@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::brush::Brush;
+use crate::brush::{Brush, Stretch};
 use crate::color::Shade;
 use crate::el::{
     Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
@@ -24,7 +24,7 @@ use crate::paint::Frame;
 use crate::pick::{Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
-use crate::touch::{Finger, Lit};
+use crate::touch::{Finger, Lit, SlotCoast};
 use crate::typed::Typed;
 use crate::window::{
     Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
@@ -118,8 +118,9 @@ struct Layer<A> {
     dims: bool,
 }
 
-/// How strong something is, and in what time it breathes if it does.
-type Faded = (f32, Option<Time>);
+/// How strong something is, in what time it breathes if it does, and how the
+/// list around it is stretched.
+type Faded = (f32, Option<Time>, Option<Stretch>);
 
 /// Around what has the keyboard.
 struct Ring {
@@ -180,6 +181,7 @@ pub struct Ui<A> {
     /// The link it is over.
     over_link: Option<Id>,
     pub(crate) finger: Option<Finger<A>>,
+    pub(crate) coast: Option<SlotCoast>,
     /// What a finger is on, or was a moment ago.
     pub(crate) lit_up: Option<Lit>,
     /// What the main button went down on.
@@ -233,7 +235,7 @@ pub struct Ui<A> {
     opened: Vec<ItemDoes<A>>,
     barred: Vec<ItemDoes<A>>,
     /// What fields that left the screen, or lost the keyboard, had not said.
-    parting: Vec<A>,
+    pub(crate) parting: Vec<A>,
     /// The person last went somewhere by Tab, not with the pointer.
     by_tab: bool,
     /// What is typed into what is no field, by [`El::types`].
@@ -363,6 +365,7 @@ impl<A: Clone + 'static> Ui<A> {
             over: Vec::new(),
             over_link: None,
             finger: None,
+            coast: None,
             lit_up: None,
             held: None,
             grip: Point::default(),
@@ -601,7 +604,8 @@ impl<A: Clone + 'static> Ui<A> {
     /// The finished places of everything, level with the screen and the time.
     pub fn level(&mut self, now: Time) -> Rc<Geometry<A>> {
         self.now = self.now.max(now);
-        if self.lists_are_due() {
+        self.run_coast();
+        if self.lists_are_due() || self.asides_run() {
             (self.stale, self.dirty) = (true, true);
         }
         if self.stale || self.easing {
@@ -981,7 +985,7 @@ impl<A: Clone + 'static> Ui<A> {
                 let [_, right, ..] = node.style.pad;
                 let ends = kids.iter().map(Rect::right).fold(0.0, f32::max);
                 let mut aside = aside.borrow_mut();
-                aside.fit(ends + right - at.width);
+                aside.fit(ends + right - at.width, at.width);
                 from.x -= aside.gone();
             }
             _ => {}
@@ -2286,7 +2290,8 @@ impl<A: Clone + 'static> Ui<A> {
         let lit = self.flashing.then(|| self.painted + FLASHES);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
         let touched = self.lit_up.and_then(|lit| lit.wakes(self.painted));
-        let own = own.chain(touched);
+        let coasts = self.coast.as_ref().map(|_| Time::ZERO);
+        let own = own.chain(touched).chain(coasts);
         let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
         let crossed = self.crossed.what.map(|(_, due)| due);
         all.chain(self.glance.due).chain(crossed).min()
@@ -2342,7 +2347,7 @@ impl<A: Clone + 'static> Ui<A> {
         let edge = |(at, clip, faded): (usize, Round, Faded), brush: &mut Brush| {
             let place = &geometry.places[at];
             brush.clip = clip;
-            (brush.fade, brush.breathes) = faded;
+            (brush.fade, brush.breathes, brush.stretch) = faded;
             if let Is::Sideways(aside) = &place.node.is {
                 let aside = aside.borrow();
                 aside.paint(brush, place.at, self.theme.scroll_bar);
@@ -2356,7 +2361,7 @@ impl<A: Clone + 'static> Ui<A> {
         let mut ring = self.ring_of(geometry);
         let draw_ring = |ring: Ring, faded: Faded, brush: &mut Brush| {
             brush.clip = brush.box_at(ring.clip, [0.0; 4]);
-            (brush.fade, brush.breathes) = faded;
+            (brush.fade, brush.breathes, brush.stretch) = faded;
             let border = Some((RING, self.theme.ring));
             brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
         };
@@ -2379,7 +2384,8 @@ impl<A: Clone + 'static> Ui<A> {
             let node = &place.node;
             let style = &node.style;
             let life = place.parent.map(|at| lives[at]);
-            let ((fade, breathes), control, group) = life.unwrap_or(((1.0, None), None, None));
+            let life = life.unwrap_or(((1.0, None, None), None, None));
+            let ((fade, breathes, stretch), control, group) = life;
             let control = if node.is_control() { Some(me) } else { control };
             let group = if style.hover_group { Some(me) } else { group };
             let lit = |at: Option<usize>| {
@@ -2410,13 +2416,24 @@ impl<A: Clone + 'static> Ui<A> {
                     .is_some_and(|(long, after)| pressed(long).is_some() != after)
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
-            lives.push(((fade, breathes), control, group));
+            let within = match &node.is {
+                Is::List(roll) => {
+                    let by = roll.borrow().stretched(self.now);
+                    let of =
+                        || Stretch::new(by, place.at * scale, place.clip.both(place.at.into()));
+                    (by != 0.0).then(of).or(stretch)
+                }
+                _ => stretch,
+            };
+            lives.push(((fade, breathes, within), control, group));
             if geometry.layers.iter().any(|it| it.from == me && it.dims) {
                 (brush.clip, brush.fade, brush.breathes) = (whole.into(), fade, breathes);
+                brush.stretch = None;
                 let window = Rect::of(Point::default(), size(width as f32, height as f32));
                 brush.fill(window * (1.0 / scale), [0.0; 4], self.theme.dim);
             }
-            let clip = brush.box_at(place.clip.rect, place.clip.radii);
+            brush.stretch = stretch;
+            let clip = brush.clip_at(place.clip);
             let reach = style.shadow.map_or(0.0, |it| 3.0 * it.soft + it.down.abs());
             if fade <= 0.0 || place.at.inset(-reach).both(place.clip.rect).is_empty() {
                 continue;
@@ -2440,7 +2457,7 @@ impl<A: Clone + 'static> Ui<A> {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
             }
             if style.clips && (style.border.is_some() || matches!(node.is, Is::Sideways(_))) {
-                borders.push((me, clip, (fade, breathes)));
+                borders.push((me, clip, (fade, breathes, stretch)));
             }
             if let Some((shade, cause)) = style.flashes
                 && let Some(since) = self.lit.get(&cause)

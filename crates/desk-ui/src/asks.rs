@@ -76,7 +76,7 @@ pub fn asks(
         .round(PANEL)
         .shadow(FLOATING)
         .role(Role::Group)
-        .name(says::headline(card));
+        .name(says::headline(&card.body));
     let enter = offer(&view.by_return).ready().cloned();
     let escape = offer(&view.by_escape).ready().cloned();
     let whole = whole.keys(move |press| match press.key {
@@ -105,7 +105,7 @@ impl Ask<'_> {
         let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
         row([
             mark(icon, 14.0, ink).stiff(),
-            said(says::headline(card), SECONDARY),
+            said(says::headline(&card.body), SECONDARY),
             space(),
             maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
         ])

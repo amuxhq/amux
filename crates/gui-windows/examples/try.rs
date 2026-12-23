@@ -22,7 +22,7 @@ mod sample {
     use gui::ui::Theme;
     use gui::window::{Around, Clip, Key, Modifiers, Selection, Shortcut, Time, Window as Asked};
     use gui_windows::page::{self, Answer, Go, NewPage, Said};
-    use gui_windows::{App, Opening, SystemFonts, Window, now, quit};
+    use gui_windows::{App, Installed, Opening, Window, now, quit};
 
     const GROUND: Shade = Shade::hex(0xF0F0F1, 0x1B1B1D);
     const PANEL: Shade = Shade::hex(0xFCFCFC, 0x101010);

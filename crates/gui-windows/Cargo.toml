@@ -23,10 +23,6 @@ windows-numerics = { workspace = true }
 name = "gui-windows-try"
 path = "examples/try.rs"
 
-# `windows`' own `implement` writes the name of this one.
-[package.metadata.cargo-shear]
-ignored = ["windows-core"]
-
 [lints]
 workspace = true
 

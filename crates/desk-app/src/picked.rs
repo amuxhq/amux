@@ -44,7 +44,8 @@ impl PickedFiles {
         let given: Vec<u64> = files.iter().map(|file| file.source).collect();
         let effects = give(files);
         for source in given {
-            let asks = |it: &Effect| matches!(it, Effect::ReadFile { source: its } if *its == source);
+            let asks =
+                |it: &Effect| matches!(it, Effect::ReadFile { source: its } if *its == source);
             if !effects.iter().any(asks) {
                 self.held.remove(&source);
             }

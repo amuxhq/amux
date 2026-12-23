@@ -43,7 +43,9 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
                 Offer::Hidden => Offer::Off("There is nowhere to go".to_owned()),
                 ready => ready,
             };
-            item(name, Some(keys.with(key, true, false, true)), ready)
+            // Elsewhere what stands for the Mac's is next agent's.
+            let shortcut = keys.with(key, mac, !mac, mac);
+            item(name, Some(shortcut), ready)
         };
     bar.extend([
         Item::Under("File".into(), file),
@@ -255,6 +257,31 @@ mod tests {
             let bar = menus(&desk, which, "amux", true);
             let does = under(&bar, "Close").and_then(Offer::ready);
             assert_eq!(does, Some(&Do::Core(DeskIntent::Window(closes))));
+        }
+    }
+
+    fn shortcuts(menu: &[Item<Do>], found: &mut Vec<(Shortcut, String)>) {
+        for item in menu {
+            match item {
+                Item::Under(_, items) => shortcuts(items, found),
+                Item::Do { name, shortcut, .. } | Item::Edit { name, shortcut, .. } => {
+                    found.extend(shortcut.map(|keys| (keys, name.clone())));
+                }
+                Item::Line => {}
+            }
+        }
+    }
+
+    #[test]
+    fn no_shortcut_is_for_two_things() {
+        for mac in [true, false] {
+            let mut found = Vec::new();
+            let bar = menus(&DeskScreen::default(), Window::Main, "amux", mac);
+            shortcuts(&bar, &mut found);
+            for (at, (keys, name)) in found.iter().enumerate() {
+                let other = found[..at].iter().find(|(its, _)| its == keys);
+                assert_eq!(other, None, "{name} has the same, mac: {mac}");
+            }
         }
     }
 }

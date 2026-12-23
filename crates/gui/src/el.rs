@@ -29,9 +29,10 @@ use crate::brush::{Brush, Drawing};
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
-use crate::list::{Listed, Rolled};
+use crate::list::{Listed, Rolled, RowId};
 use crate::paint::Pixels;
 use crate::pick::Reads;
+use crate::sideways::Sideways;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Edit, Input, KeyPress, Shortcut, Time, Typing};
 
@@ -272,6 +273,8 @@ pub(crate) struct Says<A> {
     pub selects: Option<Option<Picks<A>>>,
     /// Not part of what is selected around it.
     pub aside: bool,
+    /// The row that stays where it is as this is pressed.
+    pub holds: Option<RowId>,
     /// What copying puts between the words above it and its own.
     pub joined: Option<&'static str>,
     pub links: Vec<Rc<Link<A>>>,
@@ -295,6 +298,7 @@ impl<A> Says<A> {
             keys_are: None,
             selects: None,
             aside: false,
+            holds: None,
             joined: None,
             links: Vec::new(),
             from,
@@ -327,8 +331,8 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
+    Sideways(Box<El<A>>),
     List(Rc<dyn Listed<A>>),
-    Part(Box<dyn AnyPart<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
 
@@ -647,6 +651,15 @@ impl<A> El<A> {
         self
     }
 
+    /// Pressing it keeps this row of the list it is in where it is, until the
+    /// reader moves the list: what it asks for may come a good while later.
+    /// Without this it is the row pressed that stays, through what changes at
+    /// once.
+    pub fn holds(mut self, row: RowId) -> Self {
+        self.says.holds = Some(row);
+        self
+    }
+
     /// All the words in it can be selected, across the elements they are in,
     /// and copied as one text.
     pub fn selects(mut self) -> Self {
@@ -832,11 +845,13 @@ pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
     el.id(key).grow_down().clip()
 }
 
-/// A part of the screen that depends on `value` alone. While the value is the
-/// same the function is not run again, nor anything in it laid out again.
+/// Scrolls sideways what cannot be as narrow as its room. It is as tall as
+/// what is in it, and what goes more down than sideways scrolls what is
+/// around it. Where it is scrolled to is kept by its key.
 #[track_caller]
-pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>) -> El<A> {
-    El::new(Kind::Part(Box::new(Part { value, view })))
+pub fn sideways<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Sideways(Box::new(what)));
+    el.id(key).clip()
 }
 
 /// Something with a life of its own, made once and kept by its key: a text
@@ -1005,7 +1020,7 @@ impl<A: 'static, F: Filling<A>> AnyFilling<A> for F {
 }
 
 /// An element on screen: a description with its id and what was worked out
-/// for it. A part that is the same keeps its nodes from one screen to the
+/// for it. A row of a list that is the same keeps its nodes from one screen to the
 /// next.
 pub(crate) struct Node<A> {
     pub id: Id,
@@ -1033,6 +1048,8 @@ pub(crate) enum Is<A> {
     Page(u64),
     /// Rows, or one element that scrolls, which is then its only kid.
     List(Rolled<A>),
+    /// One element that may be wider than its room.
+    Sideways(Rc<RefCell<Sideways>>),
     /// A list's scroll bar.
     Bar(Rolled<A>),
     Slot(Filled<A>),

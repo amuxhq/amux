@@ -31,6 +31,7 @@ fn kind<A>(is: &Is<A>) -> &'static str {
         Is::Picture(_) => "picture",
         Is::Page(_) => "page",
         Is::List(_) => "list",
+        Is::Sideways(_) => "sideways",
         Is::Bar(_) => "scroll bar",
         Is::Slot(_) => "slot",
     }

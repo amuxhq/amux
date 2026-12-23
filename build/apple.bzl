@@ -618,10 +618,20 @@ _apple_binary = rule(
 def apple_binary(name, **kwargs):
     _apple_binary(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
 
+def _in_bundle(binary: Dependency) -> AppleBinaryInfo:
+    """An apple_binary, or a program made whole elsewhere, such as Rust's."""
+    return binary.get(AppleBinaryInfo) or AppleBinaryInfo(
+        executable = binary[DefaultInfo].default_outputs[0],
+        dsym = None,
+        entitlements = None,
+        linked = [],
+        resource_bundles = [],
+    )
+
 def _apple_bundle_impl(ctx: AnalysisContext) -> list[Provider]:
     product = ctx.attrs.product_name
     out = ctx.actions.declare_output("{}.{}".format(product, ctx.attrs.extension), dir = True)
-    binary = ctx.attrs.binary[AppleBinaryInfo] if ctx.attrs.binary else None
+    binary = _in_bundle(ctx.attrs.binary) if ctx.attrs.binary else None
     values = {
         "DEVELOPMENT_LANGUAGE": "en",
         "EXECUTABLE_NAME": ctx.attrs.executable_name or product,
@@ -679,7 +689,7 @@ _apple_bundle = rule(
         # app, appex or xctest.
         "extension": attrs.string(default = "app"),
         "identifier": attrs.string(),
-        "binary": attrs.option(attrs.dep(providers = [AppleBinaryInfo]), default = None),
+        "binary": attrs.option(attrs.dep(), default = None),
         "info_plist": attrs.option(attrs.source(), default = None),
         # Keys added to (or, given no Info.plist, making up) the Info.plist.
         "info": attrs.dict(attrs.string(), attrs.any(), default = {}),

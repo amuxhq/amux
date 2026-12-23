@@ -8,7 +8,7 @@ use std::sync::{Arc, Weak};
 use gui::paint::Font;
 use objc2_core_foundation::{
     CFArray, CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGAffineTransform,
-    CGFloat, CGPoint, CGRect, CGSize,
+    CGFloat, CGPoint,
 };
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, kCGColorSpaceSRGB,
@@ -161,6 +161,3 @@ fn letter(font: &CTFont, glyph: u16, along: CGFloat) -> Option<Letter> {
         colour,
     })
 }
-
-#[allow(dead_code)]
-fn unused(_: CGRect, _: CGSize) {}

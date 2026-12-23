@@ -128,7 +128,10 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
                 shortcut,
                 edit,
             } => {
-                let (key, flags) = shortcut.map(keys::equivalent).unwrap_or_default();
+                let (key, flags) = match shortcut {
+                    Some(shortcut) => keys::equivalent(*shortcut),
+                    None => (String::new(), NSEventModifierFlags::empty()),
+                };
                 // With no target the system's own commands go to whatever
                 // has the keyboard.
                 let (action, target) = match edit {

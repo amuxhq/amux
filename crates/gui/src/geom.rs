@@ -107,6 +107,27 @@ impl Rect {
         at.x >= self.x && at.y >= self.y && at.x < self.right() && at.y < self.bottom()
     }
 
+    /// Whether something that went from one place to another gets here by
+    /// going straight on.
+    pub fn is_ahead(&self, from: Point, to: Point) -> bool {
+        let gone = to - from;
+        let mut on = 0.0_f32..f32::INFINITY;
+        for (from, gone, start, end) in [
+            (from.x, gone.x, self.x, self.right()),
+            (from.y, gone.y, self.y, self.bottom()),
+        ] {
+            if gone == 0.0 {
+                if from < start || from > end {
+                    return false;
+                }
+                continue;
+            }
+            let (one, other) = ((start - from) / gone, (end - from) / gone);
+            on = on.start.max(one.min(other))..on.end.min(one.max(other));
+        }
+        gone != Point::default() && on.start <= on.end
+    }
+
     pub fn moved(self, by: Point) -> Self {
         rect(self.x + by.x, self.y + by.y, self.width, self.height)
     }

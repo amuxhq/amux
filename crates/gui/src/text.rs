@@ -410,6 +410,13 @@ impl Fonts {
             .shaping
             .ranged_builder(&mut self.fonts, &words, 1.0, true);
         builder.push_default(OverflowWrap::Anywhere);
+        // A line is at least as tall as the paragraph's own style makes it.
+        if let Some((first, (height, _))) = said.spans.first().zip(ways.first()) {
+            builder.push_default(LineHeight::Absolute(*height));
+            let family = FontFamilyName::named(first.set.face.family());
+            builder.push_default(FontFamily::from(family));
+            builder.push_default(StyleProperty::FontSize(first.set.size));
+        }
         let mut from = 0;
         for (at, (span, (height, fill_ins))) in said.spans.iter().zip(&ways).enumerate() {
             let range = match only {

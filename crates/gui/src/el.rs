@@ -783,7 +783,7 @@ pub(crate) enum Is<A> {
     Column,
     Layers,
     Hand(Hand),
-    Words(Box<RefCell<Words>>),
+    Words(Rc<RefCell<Words>>),
     Mark(Drawing, Shade),
     Picture(Arc<Pixels>),
     Page(u64),
@@ -824,10 +824,7 @@ impl<A> Node<A> {
     /// The words in it.
     pub fn said(&self) -> String {
         match &self.is {
-            Is::Words(words) => match &*words.borrow() {
-                Words::Said(said) => said.said(),
-                Words::Shaped { shaped, .. } => shaped.said().said(),
-            },
+            Is::Words(words) => words.borrow().paragraph().said(),
             Is::Slot(kept) => kept.borrow().said(),
             _ => {
                 let said = self.kids.iter().map(|kid| kid.name());

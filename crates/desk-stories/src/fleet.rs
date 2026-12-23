@@ -58,8 +58,8 @@ impl Window {
         ByteKey(self.here.profile())
     }
 
-    pub fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    pub fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.app);
     }
 
     fn fleet(&mut self, act: FleetAct) {
@@ -327,7 +327,7 @@ fn no_agents(screens: &Screens) {
     let mac = w.machine(MAC);
     let build_box = w.machine("build-box");
     w.pair(mac, build_box);
-    let window = Window::at(w, mac);
+    let mut window = Window::at(w, mac);
     let list = window.app.screen().pages.fleet.as_ref();
     let list = list.expect("the list is on screen");
     assert_eq!(list.nothing, Some(NoAgents::None { paired: true }));
@@ -347,7 +347,7 @@ fn at_work(screens: &Screens) {
         ("Name the pairing errors", "src/amux"),
         ("Pin the nightly toolchain", "src/skills"),
     ];
-    let window = busy(&more);
+    let mut window = busy(&more);
     let list = window.app.screen().pages.fleet.as_ref();
     let sections = &list.expect("the list is on screen").sections;
     let working = sections
@@ -659,10 +659,10 @@ fn new_agent(screens: &Screens) {
         page.folder.as_ref().map(|folder| folder.name.as_str()),
         Some("amux")
     );
+    let anywhere = page.choose_folder_anywhere.clone();
     window.write(screens, "new-agent.claude");
     window.write(screens, "new-agent.picker");
 
-    let anywhere = page.choose_folder_anywhere.clone();
     window.press(&anywhere);
     let page = window
         .app
@@ -672,9 +672,9 @@ fn new_agent(screens: &Screens) {
         .as_ref()
         .expect("the page is open");
     assert!(page.folders.is_some(), "the chooser is open");
+    let here = page.choose_folder.clone();
     window.write(screens, "new-agent.browsing");
 
-    let here = page.choose_folder.clone();
     window.press(&here);
     let typed = FieldId::NewAgentFolder(profile);
     window.app.write_over(&typed, "~/src/");

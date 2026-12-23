@@ -77,6 +77,8 @@ impl Cpu {
                     .builder(font)
                     .size(text.size)
                     .hint(false)
+                    // It starts from the last font's otherwise.
+                    .normalized_coords([0i16; 0])
                     .variations(axes)
                     .build();
                 let sources = [

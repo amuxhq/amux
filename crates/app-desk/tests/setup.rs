@@ -713,6 +713,32 @@ fn a_signed_out_phone_paired_on_a_signed_in_computer_is_asked_about_once() {
 }
 
 #[test]
+fn a_phone_that_goes_quiet_once_paired_is_offered_the_account_after_a_moment() {
+    let mut p = with_phone(Some(ADA), None);
+    p.s.walk_to(SetupStep::PairPhone);
+    let link = pairing(&p.s.desk).code.clone().expect("a code is up");
+    p.phone_does(DevicesAct::PairByLink(link));
+    let stage = &devices(&p.phone).pairing.as_ref().unwrap().stage;
+    let PairingStage::Compare { yes, .. } = stage else {
+        panic!("the phone is pairing: {stage:?}");
+    };
+    let yes = yes.clone();
+    p.phone.press(&yes);
+    // The computer hears of the pairing and nothing more.
+    p.s.w.step();
+    p.s.w.cut(p.s.laptop, p.pixel);
+    assert_eq!(at(&p.s.desk), Some(SetupStep::PairPhone));
+    p.s.w.advance(3_000);
+    p.s.next();
+    assert_eq!(at(&p.s.desk), Some(SetupStep::SignIn));
+    let offer = signing_in(&p.s.desk).offer.clone();
+    assert!(
+        matches!(&offer, Some(SignInOfferView::MayMake { device_name, .. }) if device_name == "pixel"),
+        "{offer:?}"
+    );
+}
+
+#[test]
 fn an_account_a_paired_phone_offers_is_named_on_the_sign_in_step() {
     let mut p = with_phone(None, Some(ADA));
     p.pairs();

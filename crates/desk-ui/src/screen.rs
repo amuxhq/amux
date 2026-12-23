@@ -19,6 +19,7 @@ use crate::over::{not_made, over};
 use crate::rail::rail;
 use crate::settings::settings;
 use crate::setup::setup;
+use crate::shortcuts::shortcuts;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::{OpensIn, title_row};
@@ -43,19 +44,21 @@ pub struct FromApp<'a> {
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
     pub frozen: Option<&'a Arc<Pixels>>,
+    /// The shortcuts are listed over it.
+    pub shortcuts: bool,
 }
 
 /// A window at a moment where the person is, with its columns as wide as they
 /// made them.
 pub fn screen(desk: &DeskScreen, which: Window, app: &FromApp) -> El<Do> {
     if which == Window::Settings {
-        return settings(desk, app.around.command);
+        return settings(desk, app);
     }
     let whole = match setup(desk, app.around.command) {
         Some(setting_up) => setting_up,
         None => workspace(desk, app),
     };
-    match over(desk, app) {
+    match over(desk, app).or_else(|| shortcuts(desk, app)) {
         Some((away, sheet)) => whole.opens(Opens::Middle, away, sheet),
         None => whole,
     }

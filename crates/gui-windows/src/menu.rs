@@ -1,6 +1,6 @@
 //! The system's own menus.
 
-use gui::window::{Key, MenuItem, Shortcut};
+use gui::window::MenuItem;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result};
@@ -37,7 +37,7 @@ fn filled(items: &[MenuItem]) -> Result<Menu> {
                     if *ticked {
                         how |= MF_CHECKED;
                     }
-                    let keys = shortcut.map(|keys| format!("\t{}", said(keys)));
+                    let keys = shortcut.map(|keys| format!("\t{}", keys.said(false)));
                     let name = shown(name) + &keys.unwrap_or_default();
                     // One more, since no choice at all is told as 0.
                     let number = *number as usize + 1;
@@ -94,32 +94,5 @@ pub fn window(window: HWND, at: POINT) {
             let command = WPARAM(chosen.0 as usize);
             let _ = PostMessageW(Some(window), WM_SYSCOMMAND, command, LPARAM(0));
         }
-    }
-}
-
-/// A shortcut as Windows writes one.
-fn said(keys: Shortcut) -> String {
-    let held = keys.modifiers;
-    let mut said = String::new();
-    for (is, name) in [
-        (held.control, "Ctrl+"),
-        (held.alt, "Alt+"),
-        (held.shift, "Shift+"),
-        (held.command, "Win+"),
-    ] {
-        if is {
-            said += name;
-        }
-    }
-    said + &match keys.key {
-        Key::Char(it) => it.to_uppercase().to_string(),
-        Key::Escape => "Esc".into(),
-        Key::Backspace => "Backspace".into(),
-        Key::Delete => "Del".into(),
-        Key::Insert => "Ins".into(),
-        Key::PageUp => "PgUp".into(),
-        Key::PageDown => "PgDn".into(),
-        Key::F(number) => format!("F{number}"),
-        key => format!("{key:?}"),
     }
 }

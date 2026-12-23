@@ -170,7 +170,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   leads back ("‹ Agents"), so one spot goes there and back; Escape does too
   while the list has the keys (and only then, so an
   ask or a comment keeps its Escape). Search narrows the list through the
-  runtime's filter: Return opens the first agent found, the down arrow
+  runtime's filter: Return opens the first agent found and ends the search, the down arrow
   goes on into the list, and Escape clears the search and leaves it. The
   arrow keys move the selection, opening each agent while the keys stay
   with the list, so the chat they open leaves its composer alone; Go ▸

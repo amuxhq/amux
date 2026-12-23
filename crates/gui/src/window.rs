@@ -300,6 +300,45 @@ pub struct Shortcut {
     pub modifiers: Modifiers,
 }
 
+impl Shortcut {
+    /// As the Mac writes it, or else as Windows does.
+    pub fn said(&self, mac: bool) -> String {
+        let held = self.modifiers;
+        let signs = match mac {
+            true => [
+                (held.control, "⌃"),
+                (held.alt, "⌥"),
+                (held.shift, "⇧"),
+                (held.command, "⌘"),
+            ],
+            false => [
+                (held.control, "Ctrl+"),
+                (held.alt, "Alt+"),
+                (held.shift, "Shift+"),
+                (held.command, "Win+"),
+            ],
+        };
+        let signs = signs.into_iter().filter(|(is, _)| *is);
+        let signs: String = signs.map(|(_, sign)| sign).collect();
+        signs
+            + &match self.key {
+                Key::Char(it) => it.to_uppercase().to_string(),
+                Key::F(number) => format!("F{number}"),
+                Key::Up if mac => "↑".into(),
+                Key::Down if mac => "↓".into(),
+                Key::Left if mac => "←".into(),
+                Key::Right if mac => "→".into(),
+                Key::Enter if mac => "↩".into(),
+                Key::Escape => "Esc".into(),
+                Key::Delete => "Del".into(),
+                Key::Insert => "Ins".into(),
+                Key::PageUp => "PgUp".into(),
+                Key::PageDown => "PgDn".into(),
+                key => format!("{key:?}"),
+            }
+    }
+}
+
 /// The key with nothing held.
 impl From<Key> for Shortcut {
     fn from(key: Key) -> Self {

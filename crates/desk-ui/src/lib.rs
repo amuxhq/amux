@@ -43,6 +43,7 @@ mod ruler;
 mod screen;
 mod settings;
 mod setup;
+mod shortcuts;
 mod sidebar;
 pub mod step;
 pub mod theme;

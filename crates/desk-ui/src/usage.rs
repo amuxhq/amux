@@ -392,7 +392,7 @@ pub fn redeems(question: &RedeemQuestion) -> El<Do> {
         said::redeem_warning(&question.account),
         vec![
             harmless("Cancel", offer(&question.no)),
-            button("Redeem", Tone::Accent, offer(&question.yes)),
+            button("Redeem", Tone::Primary, offer(&question.yes)),
         ],
     )
 }

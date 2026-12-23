@@ -69,6 +69,8 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
+    /// The shortcuts are listed over it.
+    shortcuts: bool,
     /// What has the keyboard in its window.
     pub keys: Option<KeysTarget>,
 }
@@ -80,6 +82,7 @@ impl View {
             core,
             outside,
             which,
+            shortcuts: false,
             keys: None,
         }
     }
@@ -171,6 +174,10 @@ impl View {
                 self.outside.report.set(Some(self.which));
                 Vec::new()
             }
+            Do::Shortcuts => {
+                self.shortcuts = !self.shortcuts;
+                Vec::new()
+            }
             Do::KeysAt(at) => {
                 self.keys = at;
                 match self.outside.typed_in.get() == self.which {
@@ -215,6 +222,7 @@ impl App for View {
             pages: &pages,
             opens: &self.outside.opens.borrow(),
             frozen: frozen.as_ref(),
+            shortcuts: self.shortcuts,
         };
         desk_ui::screen(&core.screen, self.which, &app)
     }

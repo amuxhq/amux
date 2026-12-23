@@ -26,21 +26,30 @@ final class CoreFieldTests: XCTestCase {
     private var field: CoreField!
     /// The core's side: what it has for the field, and the edits it heard.
     private var given = GivenView(rev: 1, words: Words(text: "", files: []))
-    private var heard: [(text: String, rev: UInt64)] = []
+    private var heard: [Edit] = []
     /// What the core does with the next edit, when it is more than keep it.
-    private var answer: ((Words) -> GivenView)?
+    private var answer: (() -> GivenView)?
 
     override func setUp() async throws {
         view = NativeTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        #if canImport(AppKit)
+        // Laid out by TextKit 1, as the app's fields are: AppKit tells nobody
+        // of an undo in a view of TextKit 2.
+        _ = view.layoutManager
+        #endif
         view.delegate = self
         field = CoreField(
             view, plain: [.font: view.font ?? .systemFont(ofSize: 13)], piece: { Piece($0) },
             given: { [unowned self] in given },
-            typed: { [unowned self] words, rev in
-                heard.append((words.text, rev))
-                given = answer?(words) ?? GivenView(rev: rev, words: words)
+            typed: { [unowned self] edit in
+                heard.append(edit)
+                if let answer { given = answer() }
                 answer = nil
             })
+    }
+
+    private func edit(_ text: String, at: Range<UInt32>, rev: UInt64 = 1) -> Edit {
+        Edit(rev: rev, start: at.lowerBound, end: at.upperBound, words: Words(text: text, files: []))
     }
 
     private func give(_ text: String, files: [FileId] = [], rev: UInt64) {
@@ -83,11 +92,10 @@ final class CoreFieldTests: XCTestCase {
         #endif
     }
 
-    func testEachEditIsHeardOnceAndWhole() {
+    func testEachEditIsHeardOnceWhereItWasMade() {
         type("a")
         type("b")
-        XCTAssertEqual(heard.map(\.text), ["a", "ab"])
-        XCTAssertEqual(heard.map(\.rev), [1, 1])
+        XCTAssertEqual(heard, [edit("a", at: 0..<0), edit("b", at: 1..<1)])
         XCTAssertEqual(text, "ab")
     }
 
@@ -98,8 +106,7 @@ final class CoreFieldTests: XCTestCase {
         XCTAssertEqual(field.caret, 9)
         XCTAssertEqual(heard.count, 1, "the core does not hear its own words")
         type("!")
-        XCTAssertEqual(heard.last?.text, "sent back!")
-        XCTAssertEqual(heard.last?.rev, 2)
+        XCTAssertEqual(heard.last, edit("!", at: 9..<9, rev: 2))
     }
 
     func testTheCaretKeepsWhatStoodAfterIt() {
@@ -108,15 +115,20 @@ final class CoreFieldTests: XCTestCase {
         give("one \u{FFFC}two", files: [FileId(5)], rev: 3)
         XCTAssertEqual(field.caret, 5)
         type("x")
-        XCTAssertEqual(heard.last?.text, "one \u{FFFC}xtwo")
+        XCTAssertEqual(heard.last, edit("x", at: 5..<5, rev: 3))
     }
 
     func testFilesStandWhereTheCoreHasThem() {
         give("\u{FFFC}and \u{FFFC}", files: [FileId(1), FileId(2)], rev: 2)
-        var edits: [Words] = []
-        answer = { edits.append($0); return GivenView(rev: 2, words: $0) }
         type("!")
-        XCTAssertEqual(edits, [Words(text: "\u{FFFC}and \u{FFFC}!", files: [1, 2])])
+        XCTAssertEqual(heard, [edit("!", at: 6..<6, rev: 2)])
+        place(1)
+        #if canImport(AppKit)
+        view.deleteBackward(nil)
+        #else
+        view.deleteBackward()
+        #endif
+        XCTAssertEqual(heard.last, edit("", at: 0..<1, rev: 2))
     }
 
     /// The core gets new words while an input method composes: a file was
@@ -131,10 +143,9 @@ final class CoreFieldTests: XCTestCase {
         XCTAssertEqual(text, "abにほ", "what is composed is not disturbed")
         compose("にほん")
         XCTAssertTrue(heard.isEmpty, "half a word is nobody's")
-        answer = { _ in GivenView(rev: 3, words: Words(text: "\u{FFFC}ab日本", files: [FileId(1)])) }
+        answer = { GivenView(rev: 3, words: Words(text: "\u{FFFC}ab日本", files: [FileId(1)])) }
         type("日本")
-        XCTAssertEqual(heard.map(\.text), ["ab日本"])
-        XCTAssertEqual(heard.map(\.rev), [1], "said to be made to the words it was made to")
+        XCTAssertEqual(heard, [edit("日本", at: 2..<2)], "said to be made to the words it was made to")
         XCTAssertEqual(text, "\u{FFFC}ab日本")
         XCTAssertEqual(field.caret, 5)
     }
@@ -142,14 +153,14 @@ final class CoreFieldTests: XCTestCase {
     func testAnInputMethodThatLetsGoIsHeard() {
         compose("にほん")
         view.unmarkText()
-        XCTAssertEqual(heard.map(\.text), ["にほん"])
+        XCTAssertEqual(heard, [edit("にほん", at: 0..<0)])
         XCTAssertEqual(text, "にほん")
     }
 
     func testWhatIsComposedIsFinishedBeforeSomethingElseIsDone() {
         compose("にほん")
         field.finish()
-        XCTAssertEqual(heard.map(\.text), ["にほん"])
+        XCTAssertEqual(heard, [edit("にほん", at: 0..<0)])
         XCTAssertEqual(text, "にほん")
         field.finish()
         XCTAssertEqual(heard.count, 1)
@@ -161,8 +172,7 @@ final class CoreFieldTests: XCTestCase {
         compose("にほん")
         view.delegate = nil
         field.finish()
-        XCTAssertEqual(heard.map(\.text), ["にほん"])
-        XCTAssertEqual(heard.map(\.rev), [1])
+        XCTAssertEqual(heard, [edit("にほん", at: 0..<0)])
         XCTAssertEqual(text, "にほん")
         field.finish()
         XCTAssertEqual(heard.count, 1)
@@ -182,7 +192,7 @@ final class CoreFieldTests: XCTestCase {
         undo.endUndoGrouping()
         undo.undo()
         XCTAssertEqual(text, "look ")
-        XCTAssertEqual(heard.last?.text, "look ")
+        XCTAssertEqual(heard.last, edit("", at: 5..<6, rev: 2))
         // A message sent is not brought back this way.
         give("", rev: 3)
         XCTAssertFalse(undo.canUndo)

@@ -248,7 +248,7 @@ private fun Writing(
     val field = rememberCoreChipField(
         given = { chat.composer.value.field },
         chips = { chat.composer.value.chips },
-        typed = { words, rev -> write(MessageAct.Typed(words, rev)) },
+        typed = { write(MessageAct.Typed(it)) },
         pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
     )
     val caret = { field.state.selection.max.toUInt() }

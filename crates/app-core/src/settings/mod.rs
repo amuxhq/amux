@@ -21,7 +21,7 @@ use wire::{
 };
 
 use crate::NotTaken;
-use crate::kit::{Asked, Cx, Effect, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
+use crate::kit::{Asked, Cx, Edit, Effect, Failure, Field, Ms, NotSent, Outcome, ProfileId, Words};
 
 /// How often an open page looks at what is in force, which another app or
 /// an editor may change.
@@ -33,11 +33,8 @@ const FIND_OUT_WITHIN_MS: Ms = 10_000;
 /// What a person does to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SettingsAct {
-    /// What the native field of the device's name holds.
-    NameTyped {
-        words: Words,
-        rev: u64,
-    },
+    /// The device's name as it is typed.
+    NameTyped(Edit),
     /// Return, or the person went elsewhere.
     TakeName,
     LeaveName,
@@ -52,11 +49,8 @@ pub enum SettingsAct {
         name: String,
         on: bool,
     },
-    /// What the native field of a repository to add holds.
-    RepositoryTyped {
-        words: Words,
-        rev: u64,
-    },
+    /// The folder of a repository to add as it is typed.
+    RepositoryTyped(Edit),
     AddRepository,
     /// Folders picked in the system's own dialog.
     AddFolders(Vec<String>),
@@ -163,8 +157,8 @@ enum Next {
 impl Settings {
     pub fn act(&mut self, act: SettingsAct, cx: &mut Cx<'_>) {
         match act {
-            SettingsAct::NameTyped { words, rev } => {
-                self.name.typed(words, rev);
+            SettingsAct::NameTyped(edit) => {
+                self.name.edit(edit);
                 let shown = self.now().map(|now| now.host_name);
                 self.naming = shown.as_ref() != Some(&self.name.words().text);
             }
@@ -184,7 +178,7 @@ impl Settings {
                     self.choose(Choice::Experiment(name, on));
                 }
             }
-            SettingsAct::RepositoryTyped { words, rev } => self.repository.typed(words, rev),
+            SettingsAct::RepositoryTyped(edit) => self.repository.edit(edit),
             SettingsAct::AddRepository => {
                 let path = self.repository.words().trimmed().text;
                 if !path.is_empty() {

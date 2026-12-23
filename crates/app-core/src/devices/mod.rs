@@ -30,7 +30,7 @@ use wire::{ByteKey, HostEntry, answer_ask_request};
 pub use crate::Reach;
 use crate::accounts::AccountsAct;
 use crate::body::News;
-use crate::kit::{Cx, Failure, Follow, Outcome, ProfileId, Told, Words};
+use crate::kit::{Cx, Edit, Failure, Follow, Outcome, ProfileId, Told};
 use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
@@ -84,20 +84,11 @@ pub enum DevicesAct {
     /// Asks how to add the machine SSH reaches by this name: one listed,
     /// or `user@host` typed by hand.
     Add(String),
-    TargetTyped {
-        words: Words,
-        rev: u64,
-    },
+    TargetTyped(Edit),
     /// Asks how to add the machine typed.
     AddTyped,
-    ConnectsAsTyped {
-        words: Words,
-        rev: u64,
-    },
-    AddNameTyped {
-        words: Words,
-        rev: u64,
-    },
+    ConnectsAsTyped(Edit),
+    AddNameTyped(Edit),
     AddChoice {
         choice: AddChoice,
         on: bool,
@@ -105,10 +96,7 @@ pub enum DevicesAct {
     /// Adds the machine as chosen.
     ConfirmAdd,
     CancelAdd,
-    ReplyTyped {
-        words: Words,
-        rev: u64,
-    },
+    ReplyTyped(Edit),
     Reply,
     StopAdding,
     AddAgain,
@@ -303,17 +291,17 @@ impl Devices {
                 });
             }
             DevicesAct::Add(target) => self.ssh.choose(&target),
-            DevicesAct::TargetTyped { words, rev } => self.ssh.target_typed(words, rev),
+            DevicesAct::TargetTyped(edit) => self.ssh.target_typed(edit),
             DevicesAct::AddTyped => self.ssh.choose_typed(),
-            DevicesAct::ConnectsAsTyped { words, rev } => self.ssh.connects_as_typed(words, rev),
-            DevicesAct::AddNameTyped { words, rev } => self.ssh.name_typed(words, rev),
+            DevicesAct::ConnectsAsTyped(edit) => self.ssh.connects_as_typed(edit),
+            DevicesAct::AddNameTyped(edit) => self.ssh.name_typed(edit),
             DevicesAct::AddChoice { choice, on } => self.ssh.tick(choice, on),
             DevicesAct::ConfirmAdd => {
                 let account = signed_in_as(profile, cx.told());
                 self.ssh.add(profile, account, cx);
             }
             DevicesAct::CancelAdd => self.ssh.cancel(),
-            DevicesAct::ReplyTyped { words, rev } => self.ssh.typed(words, rev),
+            DevicesAct::ReplyTyped(edit) => self.ssh.typed(edit),
             DevicesAct::Reply => self.ssh.reply(cx),
             DevicesAct::StopAdding | DevicesAct::PutAwayAdding => self.ssh.stop(),
             DevicesAct::AddAgain => self.ssh.again(profile, cx),

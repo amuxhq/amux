@@ -24,8 +24,8 @@ impl NewAgent {
     ) -> Vec<NewAgentNews> {
         match act {
             NewAgentAct::Write(act) => self.write(profile, act, cx),
-            NewAgentAct::Name { words, rev } => {
-                self.page.name.typed(words, rev);
+            NewAgentAct::Name(edit) => {
+                self.page.name.edit(edit);
                 self.page.why = None;
             }
             NewAgentAct::OnDevice(device) => {

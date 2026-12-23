@@ -80,8 +80,8 @@ private fun RenameQuestionCard(
     tags: AgentDialogTags,
 ) {
     val colors = AmuxTheme.colors
-    val field = rememberCoreField(given = { question.name }) { words, rev ->
-        act(Act.Fleet(profile, FleetAct.Name(words, rev)))
+    val field = rememberCoreField(given = { question.name }) {
+        act(Act.Fleet(profile, FleetAct.Name(it)))
     }
     val focus = remember { FocusRequester() }
     val photographed = LocalAmuxPhotographed.current

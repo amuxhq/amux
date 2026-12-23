@@ -22,7 +22,6 @@ import sh.amux.appcore.ProfileLine
 import sh.amux.appcore.Seller
 import sh.amux.appcore.SettingsPage
 import sh.amux.appcore.Standing
-import sh.amux.appcore.Words
 import sh.amux.features.AccountSwitcherContent
 import sh.amux.features.DeleteAccountAction
 import sh.amux.features.DeleteAccountPhaseUi
@@ -41,6 +40,7 @@ import sh.amux.features.SettingsScreen
 import sh.amux.features.SettingsScreenState
 import sh.amux.features.act
 import sh.amux.features.notTaken
+import sh.amux.features.rememberHeldWords
 import sh.amux.words.AccountWords
 
 /** What Settings shows that is the phone's own rather than its core's: what it is. */
@@ -183,28 +183,31 @@ internal fun LeavingQuestionDialog(question: LeavingQuestion, press: (Offer) -> 
                 }
             },
         )
-        is LeavingQuestion.Delete -> DeleteAccountSheet(
-            state = DeleteAccountSheetState(
-                accountId = question.profile.toString(),
-                email = question.email,
-                typedEmail = question.typed.words.text,
-                phase = when (val failed = question.failed) {
-                    null -> DeleteAccountPhaseUi.Asking
-                    is DeletionFailure.Refused -> DeleteAccountPhaseUi.Failed(failed.v1)
-                    DeletionFailure.CouldNotTell -> DeleteAccountPhaseUi.Failed(stringResource(R.string.shell_delete_could_not_tell))
-                    DeletionFailure.Unrecognised -> DeleteAccountPhaseUi.Failed(stringResource(R.string.shell_delete_unrecognised))
+        is LeavingQuestion.Delete -> {
+            val typed = rememberHeldWords(question.typed)
+            DeleteAccountSheet(
+                state = DeleteAccountSheetState(
+                    accountId = question.profile.toString(),
+                    email = question.email,
+                    typedEmail = question.typed.words.text,
+                    phase = when (val failed = question.failed) {
+                        null -> DeleteAccountPhaseUi.Asking
+                        is DeletionFailure.Refused -> DeleteAccountPhaseUi.Failed(failed.v1)
+                        DeletionFailure.CouldNotTell -> DeleteAccountPhaseUi.Failed(stringResource(R.string.shell_delete_could_not_tell))
+                        DeletionFailure.Unrecognised -> DeleteAccountPhaseUi.Failed(stringResource(R.string.shell_delete_unrecognised))
+                    },
+                ),
+                onAction = { action ->
+                    when (action) {
+                        is DeleteAccountAction.TypeEmail ->
+                            typed.typed(action.text)?.let { act(Act.Accounts(AccountsAct.EmailTyped(it))) }
+                        DeleteAccountAction.ConfirmDelete, DeleteAccountAction.TryAgain -> press(question.delete)
+                        is DeleteAccountAction.OpenBillingPortal -> Unit
+                        DeleteAccountAction.Cancel -> press(question.cancel)
+                    }
                 },
-            ),
-            onAction = { action ->
-                when (action) {
-                    is DeleteAccountAction.TypeEmail ->
-                        act(Act.Accounts(AccountsAct.EmailTyped(Words(action.text, emptyList()), question.typed.rev)))
-                    DeleteAccountAction.ConfirmDelete, DeleteAccountAction.TryAgain -> press(question.delete)
-                    is DeleteAccountAction.OpenBillingPortal -> Unit
-                    DeleteAccountAction.Cancel -> press(question.cancel)
-                }
-            },
-        )
+            )
+        }
         is LeavingQuestion.Renews -> DeleteAccountSheet(
             state = DeleteAccountSheetState(
                 accountId = question.profile.toString(),

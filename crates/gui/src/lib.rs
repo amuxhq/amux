@@ -12,11 +12,18 @@ mod access;
 pub mod brush;
 pub mod color;
 pub mod cpu;
+pub mod edit;
 pub mod el;
+pub mod field;
+#[cfg(test)]
+mod field_tests;
 pub mod geom;
+pub mod keys;
 pub mod layout;
+mod page;
 pub mod paint;
 pub mod seen;
+pub mod spot;
 #[cfg(test)]
 mod tests;
 pub mod text;

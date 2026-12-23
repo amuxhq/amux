@@ -7,7 +7,7 @@ use wire::{ByteKey, CreateProfileResponse, DeleteProfileResponse, Profile, SignO
 
 use super::view::{DeletionFailure, LeavingQuestion, offer};
 use super::{AccountChange, AccountsAct, DeletionWent, Problem, Seller};
-use crate::kit::{Cx, Effect, Failure, Field, Outcome, ProfileId, Told, Words};
+use crate::kit::{Cx, Edit, Effect, Failure, Field, Outcome, ProfileId, Told};
 use crate::{Offer, Why};
 
 #[derive(Debug, Default)]
@@ -99,8 +99,8 @@ impl Leaving {
         }
     }
 
-    pub fn typed(&mut self, words: Words, rev: u64) {
-        self.typed.typed(words, rev);
+    pub fn typed(&mut self, edit: Edit) {
+        self.typed.edit(edit);
     }
 
     pub fn put_away(&mut self) {

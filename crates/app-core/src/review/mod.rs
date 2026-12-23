@@ -48,7 +48,7 @@ use writing::Writing;
 
 use crate::composer::Comments;
 use crate::fleet::NotDone;
-use crate::kit::{Field, Memo, Ms, Outcome, Words};
+use crate::kit::{Edit, Field, Memo, Ms, Outcome};
 use crate::{ReviewChip, ReviewFound, ReviewView};
 pub use crate::{ReviewRow, ReviewRowOf};
 
@@ -104,10 +104,7 @@ pub enum ReviewAct {
     /// the page's order.
     NextFile,
     PreviousFile,
-    Search {
-        words: Words,
-        rev: u64,
-    },
+    Search(Edit),
 
     // Rows, each by its key.
     Select(String),
@@ -123,10 +120,7 @@ pub enum ReviewAct {
     CommentOn(String),
     /// Begins to change the words of a comment.
     Edit(ByteKey),
-    Typed {
-        words: Words,
-        rev: u64,
-    },
+    Typed(Edit),
     Save,
     /// Drops what is being written, which nothing else does.
     Cancel,

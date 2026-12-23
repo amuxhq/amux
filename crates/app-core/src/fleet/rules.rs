@@ -161,9 +161,9 @@ impl Fleet {
                     });
                 }
             }
-            FleetAct::Name { words, rev } => {
+            FleetAct::Name(edit) => {
                 if let Some(Asking::Rename { name, .. }) = &mut self.asking {
-                    name.typed(words, rev);
+                    name.edit(edit);
                 }
             }
             FleetAct::RenameNow(agent) => self.rename(profile, agent, cx),
@@ -183,8 +183,8 @@ impl Fleet {
             FleetAct::PutAwayTrouble => {
                 self.troubles.pop_front();
             }
-            FleetAct::Search { words, rev } => {
-                self.search.typed(words, rev);
+            FleetAct::Search(edit) => {
+                self.search.edit(edit);
                 self.highlight = None;
             }
             FleetAct::Narrow(only) => self.only = only,

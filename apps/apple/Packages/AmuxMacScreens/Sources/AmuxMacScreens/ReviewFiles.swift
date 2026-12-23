@@ -169,16 +169,7 @@ final class ReviewMapPaneView: MacView {
                 ?? (found == nil ? nil : currentRows.first(where: \.stops))
             if let row { self.press(row) }
         }
-        findField.onEscape = { [weak self] in
-            guard let self else { return }
-            self.desk.act(
-                fieldTyped(
-                    field: .reviewSearch(self.chat),
-                    words: AmuxAppCore.Words(text: "", files: []),
-                    rev: self.page.search.rev
-                )
-            )
-        }
+        findField.onEscape = { [weak self] in self?.findField.clearText() }
 
         let fieldHolder = NSView()
         fieldHolder.translatesAutoresizingMaskIntoConstraints = false

@@ -23,8 +23,8 @@ use std::fmt::Debug;
 use std::rc::Rc;
 
 use app_core::kit::{
-    App, Control, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output, ProfileId,
-    Seed, Shared, Tally, UsageEvent, Words, without_memos,
+    App, Control, Edit, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output,
+    ProfileId, Seed, Shared, Tally, UsageEvent, Words, without_memos,
 };
 use app_core::{Act, FieldId};
 use kept::Kept;
@@ -578,18 +578,28 @@ where
 
     /// What a field on screen holds.
     pub fn written(&self, id: &FieldId) -> Words {
+        (*self.given(id).words).clone()
+    }
+
+    /// The same, and the count of the words the core last gave it.
+    pub fn given(&self, id: &FieldId) -> Given {
         let inside = self.inside.borrow();
         let field = inside.fields.get(id).expect("the field is on screen");
-        (*field.words).clone()
+        field.clone()
     }
 
     /// The person leaves this in a field.
     pub fn edit_field(&mut self, id: &FieldId, words: Words) -> &mut Self {
+        let edit = self.given(id).edit(&words);
+        self.edited(id, edit, words)
+    }
+
+    /// A field sends this, and holds these words now.
+    pub fn edited(&mut self, id: &FieldId, edit: Edit, words: Words) -> &mut Self {
         let mut inside = self.inside();
         let field = inside.fields.get_mut(id).expect("the field is on screen");
-        field.words = Shared::new(words.clone());
-        let typed = id.typed(words, field.rev);
-        inside.step(Input::Intent(typed.into()));
+        field.words = Shared::new(words);
+        inside.step(Input::Intent(id.typed(edit).into()));
         drop(inside);
         self
     }

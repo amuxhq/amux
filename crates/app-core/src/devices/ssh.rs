@@ -1,6 +1,8 @@
 //! Adding a machine with nobody at it, over SSH: amux is put there,
 //! started, paired with this device and signed in, in turn.
 
+use std::collections::BTreeSet;
+
 use wire::add_over_ssh_request::Of;
 use wire::add_over_ssh_response::News as Said;
 use wire::{AddFailure, AddStage, AddedMachine, ListSshMachinesResponse, SshMachine};
@@ -18,6 +20,8 @@ use crate::{AddStepState, Device, Offer, Why, ssh_offers};
 pub(super) struct Ssh {
     /// Whether the list has been asked for since the page came on screen.
     looked: bool,
+    /// The devices this one was paired with then.
+    paired: BTreeSet<Vec<u8>>,
     asking: Option<Asked<ListSshMachinesResponse>>,
     /// Kept while the page is away, so it comes back with its machines on
     /// it, until a new answer takes its place.
@@ -263,8 +267,15 @@ impl Ssh {
             self.stop();
             return None;
         }
-        if !self.looked {
+        // What it answers names the devices one added could be paired with.
+        let fleet = cx.told().fleet(profile).newest();
+        let paired: BTreeSet<Vec<u8>> = (fleet.into_iter().flat_map(|fleet| fleet.hosts()))
+            .filter(|host| host.trusted().is_some())
+            .map(|host| host.host_id().to_vec())
+            .collect();
+        if !self.looked || self.paired != paired {
             self.looked = true;
+            self.paired = paired;
             let list = wire::ListSshMachinesRequest::default();
             self.asking = Some(cx.profile(profile).ask(list));
         }

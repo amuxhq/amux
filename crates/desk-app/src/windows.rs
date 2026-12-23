@@ -49,6 +49,8 @@ use crate::reach::Pick;
 
 #[path = "installed.rs"]
 mod installed;
+#[path = "installing.rs"]
+mod installing;
 pub use installed::{begin, newer_in_place};
 
 /// As people know it, and what the system keeps its windows' places under.

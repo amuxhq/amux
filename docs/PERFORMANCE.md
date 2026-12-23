@@ -578,9 +578,9 @@ one sample a run.
 ## The desktop app
 
 `just bench-desk` measures what the desktop app costs, on the Mac and on Windows: starting, memory, idling, a chat of
-ten thousand rows, streaming, a file of 100,000 lines and a review of 300 files with 20,000 changed lines. Like the
-chat benchmarks it has no budgets, runs by hand only, and says something about a change when it is run before and
-after it on the same machine.
+ten thousand rows, streaming, scrolling while it streams, a file of 100,000 lines and a review of 300 files with
+20,000 changed lines. Like the chat benchmarks it has no budgets, runs by hand only, and says something about a change
+when it is run before and after it on the same machine.
 
 ```sh
 just bench-desk                      # three runs of every case

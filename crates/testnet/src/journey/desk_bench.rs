@@ -93,6 +93,14 @@ const CASES: &[(&str, &str)] = &[
          time; SEND stream; wait 30000; took 30 s of streaming",
     ),
     (
+        "scroll",
+        "rest; open stream; rest;
+         time; SEND stream; wait 1500;
+         scroll 700,400 40 600; scroll 700,400 -40 600;
+         scroll 700,400 40 600; scroll 700,400 -40 600;
+         took scroll while it streams",
+    ),
+    (
         "hour",
         "rest; open hour; rest; took before the hour;
          time; SEND hour; wait 150000; took the hour;

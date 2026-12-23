@@ -131,7 +131,8 @@ struct Seen {
     below: f32,
     seen: Vec<u32>,
     wants_before: bool,
-    went: u64,
+    /// It has gone where it was first told to.
+    went: bool,
 }
 
 /// What a test asks of its list.
@@ -329,10 +330,7 @@ impl Screen {
 
     fn go(&mut self, to: To) {
         self.went += 1;
-        let go = Go {
-            number: self.went,
-            to,
-        };
+        let go = Go::once(self.went, to);
         self.change(move |made| made.go = Some(go));
     }
 
@@ -406,7 +404,7 @@ fn told(reading: Reading<'_, Rc<Line>>) -> Vec<Do> {
         below: reading.below,
         seen: reading.seen.iter().map(|line| line.id).collect(),
         wants_before: reading.wants_before,
-        went: reading.went,
+        went: reading.went_for(1_u64),
     })]
 }
 
@@ -477,18 +475,14 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
     assert_eq!(screen.row(50), 280);
     assert!(screen.told().at_end);
 
-    // A list made while the number stands somewhere has not been told to go.
+    // A list made while there is a cause already has not been told to go.
     fn at_ten(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
         let row = To::Row {
             row: RowId::of(10),
             at: Spot::Line(0.0),
             glides: false,
         };
-        let go = Go {
-            number: 7,
-            to: To::End,
-        };
-        chat(list).starts(move |_| row).go(Some(go))
+        chat(list).starts(move |_| row).go(Some(Go::once(7, To::End)))
     }
     let screen = shown(many(0..50, 20.0), at_ten);
     assert_eq!(screen.row(10), 0);
@@ -955,7 +949,7 @@ fn a_glide_ends_where_it_was_going_whatever_the_rows_on_the_way_measure() {
     screen.pass(400);
     assert_eq!(screen.row(285), 58);
     assert_eq!(screen.turns.wants().frame, None, "and it rests");
-    assert_eq!(screen.told().went, 1);
+    assert!(screen.told().went);
     // Far off it is cut to.
     screen.go(to(20, Spot::Line(0.0), true));
     assert_eq!(screen.row(20), 0);

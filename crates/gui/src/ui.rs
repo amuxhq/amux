@@ -181,7 +181,7 @@ pub struct Ui<A> {
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
     /// The highest number something took the keyboard by.
-    asked: u64,
+    asked: Option<Id>,
     /// Since when things have been lit up, by what for.
     lit: HashMap<u64, Time>,
     /// What was pressed last, and when.
@@ -334,7 +334,7 @@ impl<A: Clone + 'static> Ui<A> {
             glance: Glance::default(),
             crossed: Crossed::default(),
             focus: None,
-            asked: 0,
+            asked: None,
             lit: HashMap::new(),
             pressed_at: None,
             appeared: HashSet::new(),
@@ -732,15 +732,15 @@ impl<A: Clone + 'static> Ui<A> {
             let place = field.or(first).map(|place| place.node.id);
             self.bring(place.or(stop), self.ringed);
         }
-        let asks = geometry.live_places().filter_map(|place| {
-            let asked = place.node.says.takes_keys?;
-            Some((asked, place.node.id))
+        let mut asks = geometry.live_places().filter_map(|place| {
+            let cause = place.node.says.takes_keys?;
+            Some((cause, place.node.id))
         });
-        if let Some((asked, id)) = asks
-            .max_by_key(|(asked, _)| *asked)
-            .filter(|(asked, _)| *asked > self.asked)
+        if let Some((cause, id)) = asks
+            .next_back()
+            .filter(|(cause, _)| self.asked != Some(*cause))
         {
-            self.asked = asked;
+            self.asked = Some(cause);
             self.bring(Some(id), false);
             self.reveal(id);
         }

@@ -301,7 +301,7 @@ pub(crate) struct Says<A> {
     pub role: Option<Role>,
     /// It can be on or off, and is this.
     pub on: Option<bool>,
-    pub takes_keys: Option<u64>,
+    pub takes_keys: Option<Id>,
     pub first: bool,
     pub keys_are: Option<A>,
     pub appears: Option<A>,
@@ -860,11 +860,11 @@ impl<A> El<A> {
         self
     }
 
-    /// Takes the keyboard each time this is a higher number than any before:
-    /// what asks counts its asking, so that the same thing can be asked for
-    /// again, and is not asked for by a screen that is only drawn again.
-    pub fn takes_keys(mut self, asked: Option<u64>) -> Self {
-        self.says.takes_keys = asked;
+    /// Takes the keyboard, once for as long as the cause is the same: a
+    /// screen that is only drawn again does not take it back from where the
+    /// person went.
+    pub fn takes_keys(mut self, cause: Option<impl Hash>) -> Self {
+        self.says.takes_keys = cause.map(|cause| Id::ROOT.within(cause));
         self
     }
 

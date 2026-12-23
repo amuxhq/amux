@@ -21,6 +21,7 @@ impl<A> Place<A> {
             Is::Page(_) => Some(Role::WebView),
             Is::Picture(_) => Some(Role::Image),
             Is::Scroll => Some(Role::ScrollView),
+            Is::List(_) => Some(Role::List),
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }

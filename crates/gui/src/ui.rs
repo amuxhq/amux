@@ -19,6 +19,7 @@ use crate::el::{
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
+use crate::list::{BAR, Dragged, Rolled};
 use crate::paint::Frame;
 use crate::text::Paragraph;
 use crate::window::{
@@ -39,8 +40,6 @@ pub struct Theme<A> {
 const RESTS: Duration = Duration::from_millis(600);
 /// How often something that breathes is drawn.
 const BREATH: Duration = Duration::from_millis(66);
-/// The room scroll bars take where they are always shown.
-const BAR: f32 = 12.0;
 
 /// Everything on screen in the order it is painted, each thing after what it
 /// is in. Drawing, presses, the order of Tab and screen readers all read
@@ -61,34 +60,37 @@ pub(crate) struct Place<A> {
 pub struct Ui<A> {
     theme: Theme<A>,
     pub(crate) shop: Shop,
-    around: Around,
-    now: Time,
+    pub(crate) around: Around,
+    pub(crate) now: Time,
     root: Option<Rc<Node<A>>>,
-    geometry: Rc<Geometry<A>>,
+    pub(crate) geometry: Rc<Geometry<A>>,
     /// The geometry is of an older screen, size or moment.
-    stale: bool,
+    pub(crate) stale: bool,
     frame: Rc<Frame>,
     /// The frame does not show how things stand.
-    dirty: bool,
+    pub(crate) dirty: bool,
 
     // Kept by id.
-    parts: HashMap<Id, KeptPart<A>>,
+    pub(crate) parts: HashMap<Id, KeptPart<A>>,
     words: HashMap<Id, Rc<RefCell<Words>>>,
-    slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
-    scrolls: HashMap<Id, f32>,
+    pub(crate) slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
+    pub(crate) scrolls: HashMap<Id, f32>,
+    pub(crate) lists: HashMap<Id, Rolled<A>>,
     motions: HashMap<(Id, usize), Motion>,
 
     pointer: Option<Point>,
     /// What the pointer is over, from the innermost out.
-    over: Vec<Id>,
+    pub(crate) over: Vec<Id>,
     /// What the main button went down on.
-    held: Option<Id>,
+    pub(crate) held: Option<Id>,
     /// What moved last over something with help, and since when it rests.
     resting: Option<(Id, Time)>,
     help: Option<(Id, Rc<Node<A>>)>,
-    focus: Option<Id>,
+    pub(crate) focus: Option<Id>,
     /// The focus came by Tab, and is shown.
     ringed: bool,
+    /// What opened the menu that is open.
+    asked: Option<Id>,
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
@@ -99,12 +101,16 @@ pub struct Ui<A> {
     /// How the field with the keyboard stood when the screen was last laid
     /// out.
     laid_for: (u64, u64),
+    /// What of a tall row is put in place, from its top to its bottom.
+    pub(crate) sight: Option<[f32; 2]>,
+    /// How many screens it has been shown.
+    pub(crate) shows: u64,
     /// How many times a part's function has run.
     pub(crate) ran: usize,
 }
 
-struct KeptPart<A> {
-    value: Box<dyn Any>,
+pub(crate) struct KeptPart<A> {
+    pub value: Box<dyn Any>,
     node: Option<Rc<Node<A>>>,
 }
 
@@ -169,6 +175,7 @@ impl<A: Clone + 'static> Ui<A> {
             words: HashMap::new(),
             slots: HashMap::new(),
             scrolls: HashMap::new(),
+            lists: HashMap::new(),
             motions: HashMap::new(),
             pointer: None,
             over: Vec::new(),
@@ -177,12 +184,15 @@ impl<A: Clone + 'static> Ui<A> {
             help: None,
             focus: None,
             ringed: false,
+            asked: None,
             modifiers: Modifiers::default(),
             menu_bar: (Rc::default(), Vec::new()),
             opened: Vec::new(),
             barred: Vec::new(),
             parting: Vec::new(),
             laid_for: (0, 0),
+            sight: None,
+            shows: 0,
             ran: 0,
         }
     }
@@ -208,6 +218,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The screen as it now reads.
     pub fn show(&mut self, screen: El<A>, now: Time) {
         self.now = self.now.max(now);
+        self.shows += 1;
         self.root = self.resolve(screen, Id::ROOT, 0);
         (self.stale, self.dirty) = (true, true);
     }
@@ -240,6 +251,7 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
             Kind::Scroll(what) => (Is::Scroll, vec![*what]),
+            Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
         let kids = kids.into_iter().enumerate();
@@ -262,7 +274,7 @@ impl<A: Clone + 'static> Ui<A> {
         Some(Rc::new(node))
     }
 
-    fn part(&mut self, part: Box<dyn AnyPart<A>>, id: Id) -> Option<Rc<Node<A>>> {
+    pub(crate) fn part(&mut self, part: Box<dyn AnyPart<A>>, id: Id) -> Option<Rc<Node<A>>> {
         if let Some(kept) = self.parts.get(&id)
             && part.is(&*kept.value)
         {
@@ -326,6 +338,9 @@ impl<A: Clone + 'static> Ui<A> {
     /// The finished places of everything, level with the screen and the time.
     pub fn level(&mut self, now: Time) -> Rc<Geometry<A>> {
         self.now = self.now.max(now);
+        if self.lists_are_due() {
+            (self.stale, self.dirty) = (true, true);
+        }
         self.ease();
         if !self.stale {
             self.settle();
@@ -392,6 +407,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// input method typed, or one left the screen with half a word in it.
     pub fn drain(&mut self) -> Vec<A> {
         let mut said = std::mem::take(&mut self.parting);
+        said.extend(self.lists_say());
         for (kept, _) in self.slots.values() {
             said.extend(kept.borrow_mut().drain());
         }
@@ -405,7 +421,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// Whether [`Self::drain`] would find anything, or the screen has to be
     /// laid out again for what was typed.
     pub fn typed_into(&self) -> bool {
-        self.field_now() != self.laid_for
+        self.field_now() != self.laid_for || self.lists_have_news()
     }
 
     fn part_with(&mut self, id: Id) {
@@ -435,7 +451,7 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    fn walk(
+    pub(crate) fn walk(
         &mut self,
         node: &Rc<Node<A>>,
         at: Rect,
@@ -465,11 +481,21 @@ impl<A: Clone + 'static> Ui<A> {
             *gone = gone.clamp(0.0, most);
             from.y -= *gone;
         }
+        if let Is::List(roll) = &node.is {
+            self.rows(roll, (at, clip), me, places);
+        }
         for (kid, place) in node.kids.iter().zip(kids.iter()) {
+            if let Some([top, bottom]) = self.sight
+                && (from.y + place.bottom() < top || from.y + place.y > bottom)
+            {
+                continue;
+            }
             self.walk(kid, place.moved(from), clip, Some(me), places);
         }
         if let Some((beside, what)) = &node.float {
+            let sight = self.sight.take();
             self.float(what, *beside, me, places);
+            self.sight = sight;
         }
     }
 
@@ -506,9 +532,25 @@ impl<A: Clone + 'static> Ui<A> {
         self.walk(what, at, window.into(), Some(anchor), places);
     }
 
+    /// Adds what is in rows that are near the reader but not in place, and
+    /// what is kept for those further off.
+    fn near(&self, here: &mut HashSet<Id>) {
+        let mut left: Vec<_> = self.lists.iter().collect();
+        loop {
+            let (now, later): (Vec<_>, Vec<_>) =
+                left.into_iter().partition(|(id, _)| here.contains(id));
+            if now.is_empty() {
+                return;
+            }
+            now.iter().for_each(|(_, roll)| roll.borrow().ids(here));
+            left = later;
+        }
+    }
+
     /// Lets go of what was kept for things no longer on screen.
     fn let_go(&mut self) {
-        let here: HashSet<Id> = self.geometry.places.iter().map(|it| it.node.id).collect();
+        let mut here: HashSet<Id> = self.geometry.places.iter().map(|it| it.node.id).collect();
+        self.near(&mut here);
         self.parts.retain(|id, _| here.contains(id));
         let gone = self.slots.keys().filter(|id| !here.contains(id));
         for id in gone.copied().collect::<Vec<_>>() {
@@ -517,6 +559,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
         self.scrolls.retain(|id, _| here.contains(id));
+        self.lists.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
         self.focus = self.focus.filter(|id| here.contains(id));
         self.held = self.held.filter(|id| here.contains(id));
@@ -584,6 +627,10 @@ impl<A: Clone + 'static> Ui<A> {
         for kid in node.kids.iter().chain(node.float.iter().map(|(_, it)| it)) {
             self.ease_in(kid, moved);
         }
+        if let Is::List(roll) = &node.is {
+            let rows = roll.borrow().nodes();
+            rows.for_each(|row| self.ease_in(&row, moved));
+        }
     }
 
     // Input.
@@ -595,6 +642,9 @@ impl<A: Clone + 'static> Ui<A> {
             Input::Moved(at) => {
                 self.pointer = Some(self.in_points(at));
                 self.point();
+                if let Some(held) = self.held {
+                    self.drag_list(held, self.in_points(at), Dragged::Moved);
+                }
                 if let Some(slot) = self.held.or(self.slot_over()) {
                     self.tell(slot, Input::Moved(at), &mut came);
                 }
@@ -619,6 +669,10 @@ impl<A: Clone + 'static> Ui<A> {
                     // pressed beside.
                     let focuses = takes.filter(|id| !self.is_control(*id) && self.takes_keys(*id));
                     self.focus(focuses.or(self.focus), false);
+                    if let Some(held) = self.held {
+                        let down = Dragged::Down(press.modifiers);
+                        self.drag_list(held, self.in_points(press.at), down);
+                    }
                     if takes.is_none() && self.under(press.at) == Under::Title {
                         came.asks.push(Ask::DragWindow);
                     }
@@ -639,6 +693,7 @@ impl<A: Clone + 'static> Ui<A> {
                     && let Some(held) = self.held.take()
                 {
                     self.tell(held, Input::Up(press), &mut came);
+                    self.drag_list(held, self.in_points(press.at), Dragged::Up);
                     if self.over.contains(&held) {
                         self.act(held, &mut came);
                     }
@@ -657,6 +712,10 @@ impl<A: Clone + 'static> Ui<A> {
                     match &place.node.is {
                         Is::Slot(kept) if kept.borrow().takes_scroll() => {
                             self.tell(id, Input::Scroll(scroll), &mut came);
+                            break;
+                        }
+                        Is::List(_) => {
+                            self.scroll_list(id, scroll.by.y, scroll.how);
                             break;
                         }
                         Is::Scroll => {
@@ -701,6 +760,11 @@ impl<A: Clone + 'static> Ui<A> {
                     Some(at) => self.opened.get(at as usize),
                     None => self.barred.get(number as usize),
                 };
+                if number >= OPENED
+                    && let Some(asked) = self.asked
+                {
+                    self.hold_still(asked);
+                }
                 if let Some(does) = does.cloned() {
                     self.does(does, &mut came);
                 }
@@ -720,9 +784,11 @@ impl<A: Clone + 'static> Ui<A> {
                 match request.action {
                     accesskit::Action::Click => self.act(target, &mut came),
                     accesskit::Action::Focus => {
+                        self.reveal(target);
                         let target = Some(target).filter(|id| self.takes_keys(*id));
                         self.focus(target, true);
                     }
+                    accesskit::Action::ScrollIntoView => self.reveal(target),
                     _ => self.tell(target, Input::Access(request), &mut came),
                 }
                 self.dirty = true;
@@ -818,8 +884,11 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn takes_presses(&self, id: Id) -> bool {
-        self.geometry.find(id).is_some_and(|place| {
-            place.node.is_control() || matches!(place.node.is, Is::Slot(_) | Is::Page(_))
+        let found = self.geometry.find(id);
+        found.is_some_and(|place| match &place.node.is {
+            Is::Slot(_) | Is::Page(_) | Is::Bar(_) => true,
+            Is::List(roll) => roll.borrow().takes_presses(),
+            _ => place.node.is_control(),
         })
     }
 
@@ -829,6 +898,7 @@ impl<A: Clone + 'static> Ui<A> {
             .is_some_and(|place| match &place.node.is {
                 Is::Slot(kept) => kept.borrow().takes_keys(),
                 Is::Page(_) => true,
+                Is::List(roll) => roll.borrow().takes_keys(),
                 _ => place.node.is_ready(),
             })
     }
@@ -839,6 +909,8 @@ impl<A: Clone + 'static> Ui<A> {
         let Some(place) = geometry.find(id) else {
             return;
         };
+        self.hold_still(id);
+        self.asked = Some(id);
         let says = &place.node.says;
         if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
             came.actions.push(action.clone());
@@ -858,6 +930,7 @@ impl<A: Clone + 'static> Ui<A> {
         let geometry = self.geometry.clone();
         let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
         if let Some(place) = over.find(|place| !place.node.says.second.is_empty()) {
+            self.asked = Some(place.node.id);
             self.open(&place.node.says.second, at, came);
         }
     }
@@ -884,14 +957,19 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let held = press.modifiers;
         let plain = !(held.control || held.alt || held.command);
-        match press.key {
-            Key::Tab if plain => self.tab(held.shift),
-            Key::Enter | Key::Space if plain && !press.repeat => {
-                if let Some(focus) = self.focus {
-                    self.act(focus, came);
+        let button = self.focus.filter(|focus| self.is_control(*focus));
+        match (press.key, button) {
+            (Key::Tab, _) if plain => self.tab(held.shift),
+            (Key::Enter | Key::Space, Some(button)) if plain => {
+                if !press.repeat {
+                    self.act(button, came);
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(action) = self.key_to_list(&press) {
+                    came.actions.extend(action);
+                }
+            }
         }
     }
 
@@ -953,8 +1031,13 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         };
         let mut up = place.parent;
+        let mut inside = place;
         while let Some(at) = up {
             let around = &geometry.places[at];
+            if let Is::List(roll) = &around.node.is {
+                self.reveal_in(roll, inside.at, inside.node.id, place.at);
+            }
+            inside = around;
             if let Is::Scroll = around.node.is {
                 let over = (place.at.bottom() - around.at.bottom()).max(0.0);
                 let under = (around.at.y - place.at.y).max(0.0);
@@ -1088,6 +1171,10 @@ impl<A: Clone + 'static> Ui<A> {
                 Some(self.now + BREATH)
             }
             Is::Slot(kept) => kept.borrow().wakes(self.now),
+            Is::List(roll) => {
+                let always = self.around.scroll_bars == ScrollBars::Always;
+                roll.borrow().wakes(always)
+            }
             _ => None,
         });
         own.chain(moving).chain(help).min()
@@ -1199,7 +1286,19 @@ impl<A: Clone + 'static> Ui<A> {
                 Is::Slot(kept) => kept
                     .borrow_mut()
                     .paint(&mut self.shop, place.at, &mut brush),
-                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Scroll => {}
+                Is::Bar(roll) => {
+                    let always = self.around.scroll_bars == ScrollBars::Always;
+                    let over = hovered || held;
+                    let bar = roll.borrow().bar(self.now, always, over);
+                    if let Some(([y, long], strong)) = bar {
+                        let wide = if over { 8.0 } else { 6.0 };
+                        let x = place.at.right() - wide - 3.0;
+                        let bar = rect(x, place.at.y + y + 2.0, wide, long - 4.0);
+                        brush.fade *= strong;
+                        brush.fill(bar, [wide / 2.0; 4], self.theme.scroll_bar);
+                    }
+                }
+                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Scroll | Is::List(_) => {}
             }
             if self.ringed && self.focus == Some(node.id) {
                 let ring = Some((2.0, self.theme.ring));

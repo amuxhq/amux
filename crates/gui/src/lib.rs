@@ -20,6 +20,9 @@ mod field_tests;
 pub mod geom;
 pub mod keys;
 pub mod layout;
+pub mod list;
+#[cfg(test)]
+mod list_tests;
 mod page;
 pub mod paint;
 pub mod seen;

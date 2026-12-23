@@ -185,7 +185,6 @@ impl Desk {
             settings: view(Which::Settings, &self.settings, settings),
             settings_show: Cell::new(1),
             next_work: Cell::default(),
-            waits: Cell::default(),
             core,
             outside,
             told: RefCell::default(),
@@ -369,10 +368,8 @@ pub struct Running {
     pub settings: Shown,
     /// The screen the settings last showed.
     settings_show: Cell<u64>,
-    /// When what came back is next worked through, and whether the app is to
-    /// be woken for it.
+    /// When what came back is next worked through.
     next_work: Cell<Time>,
-    waits: Cell<bool>,
     pub core: Rc<RefCell<Core>>,
     outside: Rc<Outside>,
     told: RefCell<Told>,
@@ -407,12 +404,9 @@ impl Running {
         let now = system::now();
         let wait = self.next_work.get().saturating_sub(now);
         if !wait.is_zero() {
-            if !self.waits.replace(true) {
-                system::wake_in(wait);
-            }
+            system::wake_in(wait);
             return;
         }
-        self.waits.set(false);
         let made = self.core.borrow().made;
         let more = Rc::new(Cell::new(false));
         let says = more.clone();

@@ -80,11 +80,14 @@ pub fn wake() {
     }
 }
 
-/// The same once this long has gone, on the app's own thread.
+/// The same once this long has gone, on the app's own thread, in place of the
+/// one asked for before. The system may ring a little early, so whoever waits
+/// for a time looks at the clock and asks again.
 pub fn wake_in(time: Duration) {
     let hub = HWND(HUB.load(Ordering::Acquire) as _);
+    let time = time.as_micros().div_ceil(1000) as u32;
     // SAFETY: our own timer; it replaces the one before.
-    unsafe { SetTimer(Some(hub), WAKE_LATER, time.as_millis() as u32, None) };
+    unsafe { SetTimer(Some(hub), WAKE_LATER, time, None) };
 }
 
 /// Has [`page::news`] looked at, from any thread.

@@ -52,10 +52,18 @@ pub fn wake() {
     }
 }
 
-/// The same once this long has gone.
+/// The same once this long has gone, unless one asked for before is still to
+/// come.
 pub fn wake_in(time: Duration) {
+    static WAITS: AtomicBool = AtomicBool::new(false);
+    if WAITS.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let at = DispatchTime::try_from(time).unwrap_or(DispatchTime::NOW);
-    let _ = DispatchQueue::main().after(at, wake);
+    let _ = DispatchQueue::main().after(at, || {
+        WAITS.store(false, Ordering::Release);
+        wake();
+    });
 }
 
 #[derive(Default)]

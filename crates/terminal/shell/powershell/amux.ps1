@@ -55,7 +55,10 @@ if ($function:PSConsoleHostReadLine -and (& {
             $path = '/' + ($location.ProviderPath -replace '\\', '/')
             $marks += "$esc]7;file://$env:COMPUTERNAME$(__amuxEncode $path)$bel"
         }
-        $text = if ($global:__amuxPrompt) { & $global:__amuxPrompt } else { "PS $location> " }
+        # The person's prompt may tell how the command ended, which it reads
+        # from $?: that is the last thing done here, so fail as it did.
+        if (-not $ok) { Write-Error 'failed' -ErrorAction Ignore }
+        $text = & $global:__amuxPrompt
         $global:LASTEXITCODE = $code
         "$marks$text$esc]133;B$bel"
     }

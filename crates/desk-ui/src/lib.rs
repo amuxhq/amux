@@ -25,11 +25,10 @@ pub mod title;
 mod tools;
 pub mod words;
 
-pub use columns::{Columns, Widths};
-
 use app_core::ChatPane;
 use app_core::kit::ChatId;
 use app_desk::DeskScreen;
+pub use columns::{Columns, Widths};
 pub use does::{Do, Folders, Message};
 use gui::el::{Align, El, layers};
 pub use launch::{Launch, launch};

@@ -32,7 +32,11 @@ pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
             .cloned()
             .collect::<Vec<_>>()
     };
-    let shape = if side.settled { Shape::Settled } else { Shape::Card };
+    let shape = if side.settled {
+        Shape::Settled
+    } else {
+        Shape::Card
+    };
     let (listed, at_work) = (rows(shape), rows(Shape::Working));
     let middle = match (listed.is_empty(), at_work.is_empty()) {
         (false, _) => several(desk, "agents", listed, shape, now_ms).pads([4.0, 8.0, 8.0, 8.0]),
@@ -93,7 +97,9 @@ fn several(
 ) -> El<Do> {
     let id = |row: &Shared<AgentRow>| RowId::of(&row.row.card.agent);
     let lit = desk.frame.sidebar.lit.clone();
-    let open = rows.iter().find(|row| Some(&row.row.card.agent) == lit.as_ref());
+    let open = rows
+        .iter()
+        .find(|row| Some(&row.row.card.agent) == lit.as_ref());
     // The one opened from elsewhere is brought into sight, once.
     let go = open.map(|row| Go {
         number: Id::ROOT.within(&row.row.card.agent).0,
@@ -267,7 +273,9 @@ fn heading(section: &AgentSection) -> El<Do> {
 
 fn count(count: u32) -> El<Do> {
     let set = SMALL.weight(MEDIUM).even_digits();
-    words(span(count.to_string(), set, TERTIARY)).lines(1).stiff()
+    words(span(count.to_string(), set, TERTIARY))
+        .lines(1)
+        .stiff()
 }
 
 fn foot_row<const N: usize>(kids: [El<Do>; N]) -> El<Do> {

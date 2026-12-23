@@ -64,6 +64,9 @@ pub struct ReviewPageView {
     pub to_message: Offer,
     pub search: Given,
     pub found: SharedFound,
+    /// Which of what was found is chosen by the keyboard, counted through
+    /// the files, then the definitions, then the lines.
+    pub chosen: Option<u32>,
     pub picked: Option<ReviewPicked>,
     pub writing: Option<ReviewWritingView>,
     pub jump: Option<ReviewJump>,
@@ -355,6 +358,7 @@ impl Review {
             empty: meta.empty,
             search: self.search.given(),
             found: self.find(),
+            chosen: self.chosen.map(|at| at as u32),
             picked: self.picked(ready),
             writing: self.writing_view(ready),
             jump: page.jump.clone(),
@@ -435,7 +439,7 @@ impl Review {
     }
 
     /// What the search finds, in the files read so far.
-    fn find(&self) -> SharedFound {
+    pub(super) fn find(&self) -> SharedFound {
         let words = self.search.words().text.trim().to_owned();
         let Some((sheet, view, drawn)) = self.page.drawn().filter(|_| !words.is_empty()) else {
             return SharedFound::default();

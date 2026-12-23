@@ -378,7 +378,33 @@ impl Review {
             ReviewAct::NextFile => self.file(true),
             ReviewAct::PreviousFile => self.file(false),
             ReviewAct::PreviousChange => self.change(false),
-            ReviewAct::Search(edit) => self.search.edit(edit),
+            ReviewAct::Search(edit) => {
+                self.search.edit(edit);
+                self.chosen = None;
+            }
+            ReviewAct::Choose(on) => {
+                let found = self.find();
+                let count = found.files.len() + found.definitions.len() + found.lines.len();
+                self.chosen = match (self.chosen, on) {
+                    _ if count == 0 => None,
+                    (None, true) => Some(0),
+                    (None, false) => Some(count - 1),
+                    (Some(at), true) => Some((at + 1).min(count - 1)),
+                    (Some(at), false) => Some(at.saturating_sub(1)),
+                };
+            }
+            ReviewAct::GoToFound => {
+                let found = self.find();
+                let files = found.files.iter().map(|file| (&file.path, None));
+                let definitions = found.definitions.iter();
+                let definitions = definitions.map(|it| (&it.path, Some(&it.target)));
+                let lines = found.lines.iter().map(|it| (&it.path, Some(&it.target)));
+                let mut all = files.chain(definitions).chain(lines);
+                if let Some((path, row)) = all.nth(self.chosen.unwrap_or(0)) {
+                    let to = row.map_or(To::Head, |row| To::Row(row.clone()));
+                    self.page.go(path.clone(), to);
+                }
+            }
             ReviewAct::Select(row) => self.select(&row),
             ReviewAct::Extend(row) => self.extend(&row),
             ReviewAct::Tap(row) => self.tap(&row),

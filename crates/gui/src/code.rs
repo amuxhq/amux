@@ -31,6 +31,7 @@ pub type Inks = Arc<Vec<(Range<usize>, Shade)>>;
 pub struct Code {
     text: Arc<str>,
     inks: Inks,
+    marks: Inks,
     set: Type,
     ink: Shade,
     leading: f32,
@@ -44,6 +45,7 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
     Code {
         text: text.into(),
         inks: Arc::default(),
+        marks: Arc::default(),
         set,
         ink,
         leading: 0.0,
@@ -55,6 +57,12 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
 impl Code {
     pub fn inked(mut self, inks: Inks) -> Self {
         self.inks = inks;
+        self
+    }
+
+    /// Stretches with a shade behind them.
+    pub fn marked(mut self, marks: Inks) -> Self {
+        self.marks = marks;
         self
     }
 
@@ -599,6 +607,15 @@ impl<A> Kept<A> for CodeKept {
             }
         }
         let whole = brush.within(words);
+        let marks = self.said.marks.clone();
+        let (from, to) = (self.starts[first], self.line(last).end);
+        let after = marks.partition_point(|mark| mark.0.end <= from);
+        for (mark, shade) in marks[after..].iter().take_while(|mark| mark.0.start < to) {
+            let shows = shows.y - at.y..shows.bottom() - at.y;
+            for wash in self.washes(&mut shop.fonts, mark.clone(), shows) {
+                brush.fill(wash.moved(at.at()), [3.0; 4], *shade);
+            }
+        }
         for line in first..=last {
             let from = at.at() + self.from(line);
             let lines = self.set_line(&mut shop.fonts, line).lines.clone();

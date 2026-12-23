@@ -169,13 +169,21 @@ pub fn about(row: &FleetRow, now_ms: Ms) -> String {
         _ => format!("{since} ago"),
     };
     let words = line(row).map(|(words, _)| words);
-    let said = [Some(name(card).to_owned()), words, Some(place), Some(stands)];
+    let said = [
+        Some(name(card).to_owned()),
+        words,
+        Some(place),
+        Some(stands),
+    ];
     said.into_iter().flatten().collect::<Vec<_>>().join("\n")
 }
 
 /// What settling an agent cuts short, and whether its chat can go on.
 pub fn settling(card: &FleetCard, warning: &SettleWarning) -> String {
-    let cuts = warning.cuts_summary.as_ref().map(|cuts| cut(name(card), cuts));
+    let cuts = warning
+        .cuts_summary
+        .as_ref()
+        .map(|cuts| cut(name(card), cuts));
     let goes_on = warning.resumable || warning.provider_subagent;
     let after = match goes_on {
         true => "Its chat and edits stay, and a message resumes it.".to_owned(),
@@ -258,7 +266,9 @@ fn worktree(goes: &WorkspaceGoes) -> String {
     // A picture or a file's mode changes with no line counted.
     let lines = [('+', left.added), ('−', left.removed)];
     let lines = lines.into_iter().filter(|(_, count)| *count > 0);
-    let lines: Vec<String> = lines.map(|(sign, count)| format!("{sign}{count}")).collect();
+    let lines: Vec<String> = lines
+        .map(|(sign, count)| format!("{sign}{count}"))
+        .collect();
     let lines = match lines.is_empty() {
         true => String::new(),
         false => format!(" ({})", lines.join(" ")),

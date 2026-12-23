@@ -928,3 +928,33 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
     key(&turns, Key::Down);
     assert_eq!(count(&turns), 2, "and what is in it");
 }
+
+#[test]
+fn a_glow_goes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later() {
+    fn view(made: &Made) -> El<Do> {
+        let lit = |name: &str| {
+            let it = column([]).size(20.0, 20.0).name(name);
+            it.glows(made.wide, BLUE, after(100))
+        };
+        let late = match made.count {
+            0 => nothing(),
+            _ => lit("late"),
+        };
+        column([lit("first"), late])
+    }
+    let turns = shown(view);
+    // How much of its white is left, for each of the two.
+    let red = |at: u64| {
+        let canvas = Cpu::default().draw(&turns.frame(after(at)));
+        [10, 30].map(|y| canvas.pixels[((y * canvas.width + 10) * 4) as usize])
+    };
+    assert_eq!(red(0), [0, 255]);
+    let [halfway, _] = red(50);
+    assert!((1..255).contains(&halfway), "{halfway}");
+    assert_eq!(red(100), [255, 255]);
+    assert_eq!(turns.wants().frame, None);
+    turns.raise(|app| app.step(Do::Count, Time::ZERO), after(200));
+    assert_eq!(red(200), [255, 255], "the same cause, seen late");
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(300));
+    assert_eq!(red(300), [0, 0]);
+}

@@ -8,16 +8,14 @@ use gui::brush::Drawing;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, space, words};
 use gui::text::span;
 
-use crate::Do;
 use crate::controls::listed;
 use crate::marks::provider_mark;
-use crate::middle;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::title::agent_menu;
 use crate::words::fleet::{self, Status, line, name, status};
 use crate::words::offer;
-use crate::icons;
+use crate::{Do, icons, middle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
@@ -60,11 +58,16 @@ pub fn agent_row(it: &Listed) -> El<Do> {
     };
     let word = status(card).map(|status| status.word.to_owned());
     let said = match it.shape {
-        Shape::Card => [Some(card.place_and_device.clone()), Some(called), line, word]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(", "),
+        Shape::Card => [
+            Some(card.place_and_device.clone()),
+            Some(called),
+            line,
+            word,
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", "),
         Shape::Settled | Shape::Working => called,
     };
     let opens = SidebarAct::Open(card.agent.clone());

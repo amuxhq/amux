@@ -37,7 +37,9 @@ use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::usage::UsageAct;
-use app_core::{Act, AgentKey, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
+use app_core::{
+    Act, AgentKey, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted,
+};
 pub use history::Way;
 use keys::Owed;
 pub use place::{Place, Rail, Window};
@@ -226,7 +228,7 @@ impl Shape for Desk {
                 };
                 // Going to a file is done with the list that led there.
                 let left = match &act {
-                    Act::Review(chat, ReviewAct::GoTo { .. })
+                    Act::Review(chat, ReviewAct::GoTo { .. } | ReviewAct::GoToFound)
                     | Act::Files(FilesOf::Agent(chat), FilesAct::Open { .. }) => Some(chat),
                     _ => None,
                 };

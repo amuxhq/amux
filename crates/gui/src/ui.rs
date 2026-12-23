@@ -101,6 +101,10 @@ pub struct Ui<A> {
     pub(crate) lists: HashMap<Id, Rolled<A>>,
     pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
     motions: HashMap<(Id, usize), Motion>,
+    /// Since when things have glowed, by what for.
+    glows: HashMap<u64, Time>,
+    /// One was drawn last, so it is drawn once more when it is gone.
+    glowed: bool,
     /// What last made a thing that slides move.
     causes: HashMap<Id, u64>,
     /// Heights that ease and are as large as what is in them, each with the
@@ -249,6 +253,8 @@ impl<A: Clone + 'static> Ui<A> {
             lists: HashMap::new(),
             sideways: HashMap::new(),
             motions: HashMap::new(),
+            glows: HashMap::new(),
+            glowed: false,
             causes: HashMap::new(),
             fits: HashMap::new(),
             pointer: None,
@@ -1622,7 +1628,7 @@ impl<A: Clone + 'static> Ui<A> {
         if self.dirty || self.stale {
             return Some(Time::ZERO);
         }
-        let moving = self.moving().then_some(Time::ZERO);
+        let moving = (self.moving() || self.glowed).then_some(Time::ZERO);
         let help = self.resting.filter(|_| self.help.is_none());
         let help = help.map(|(_, since)| since + RESTS);
         let help = help.filter(|at| *at < Time::MAX);
@@ -1667,6 +1673,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     fn paint(&mut self, geometry: &Geometry<A>) -> Frame {
+        self.glowed = false;
         let Around {
             width,
             height,
@@ -1768,6 +1775,14 @@ impl<A: Clone + 'static> Ui<A> {
             }
             if style.clips && (style.border.is_some() || matches!(node.is, Is::Sideways(_))) {
                 borders.push((me, clip, fade));
+            }
+            if let Some((cause, shade, over)) = style.glows {
+                let since = *self.glows.entry(cause).or_insert(self.now);
+                let gone = self.now.saturating_sub(since).as_secs_f32() / over.as_secs_f32();
+                if gone < 1.0 {
+                    self.glowed = true;
+                    brush.fill(place.at, style.radii, shade.faded(1.0 - gone));
+                }
             }
             let ink = style.hover_ink.filter(|_| lit(control));
             if let Some(picked) = picked.filter(|words| !words.is_empty()) {

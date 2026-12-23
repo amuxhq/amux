@@ -114,6 +114,10 @@ pub enum ReviewAct {
         open: bool,
     },
     Search(Edit),
+    /// Chooses the next of what the search found, or the one before.
+    Choose(bool),
+    /// Goes to the one chosen, or the first.
+    GoToFound,
 
     // Rows, each by its key.
     Select(String),
@@ -185,6 +189,9 @@ pub struct Review {
     /// one is told of each change of what is written.
     words: Field,
     search: Field,
+    /// Which of what it found is chosen: files, then definitions, then
+    /// lines.
+    chosen: Option<usize>,
     question: Option<Question>,
     doing: Vec<(Doing, Outcome<EditReviewResponse>)>,
     trouble: Option<(Doing, NotDone)>,

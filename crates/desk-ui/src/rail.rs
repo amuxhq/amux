@@ -32,12 +32,43 @@ pub fn rail(desk: &DeskScreen, mac: bool) -> El<Do> {
     let used = [icons::USAGE, icons::USAGE_SOLID];
     let cog = [icons::SETTINGS, icons::SETTINGS_SOLID];
     column([
-        part(Rail::Agents, home, "Agents", "⌘1", asks, TERTIARY, &menu.agents),
-        part(Rail::Devices, machines, "Devices", "⌘2", devices, TERTIARY, &menu.devices),
+        part(
+            Rail::Agents,
+            home,
+            "Agents",
+            "⌘1",
+            asks,
+            TERTIARY,
+            &menu.agents,
+        ),
+        part(
+            Rail::Devices,
+            machines,
+            "Devices",
+            "⌘2",
+            devices,
+            TERTIARY,
+            &menu.devices,
+        ),
         space().grow_down(),
-        part(Rail::Usage, used, "Usage", "⌘3", false, SECONDARY, &menu.usage),
-        tile(cog, "Settings", keyed("Settings", "⌘,"), None, false, SECONDARY)
-            .press(offer(&menu.settings)),
+        part(
+            Rail::Usage,
+            used,
+            "Usage",
+            "⌘3",
+            false,
+            SECONDARY,
+            &menu.usage,
+        ),
+        tile(
+            cog,
+            "Settings",
+            keyed("Settings", "⌘,"),
+            None,
+            false,
+            SECONDARY,
+        )
+        .press(offer(&menu.settings)),
         profile(desk),
     ])
     .gap(8.0)
@@ -76,16 +107,13 @@ fn tile(
         true => format!("{name}, waiting for you"),
         false => name.to_owned(),
     };
-    let tile = layers([
-        middle(icon),
-        layers([dot]).pads([4.25, 4.25, 0.0, 0.0]),
-    ])
-    .size(SIDE, SIDE)
-    .round(RAIL)
-    .hover(HOVER)
-    .held(PRESSED)
-    .name(named)
-    .help(help);
+    let tile = layers([middle(icon), layers([dot]).pads([4.25, 4.25, 0.0, 0.0])])
+        .size(SIDE, SIDE)
+        .round(RAIL)
+        .hover(HOVER)
+        .held(PRESSED)
+        .name(named)
+        .help(help);
     let tile = match front {
         Some(front) => tile.role(Role::Tab).on(front),
         None => tile,
@@ -142,7 +170,15 @@ fn profile(desk: &DeskScreen) -> El<Do> {
             shortcut: None,
         }));
     }
-    items.retain(|item| !matches!(item, Item::Do { offer: Offer::Hidden, .. }));
+    items.retain(|item| {
+        !matches!(
+            item,
+            Item::Do {
+                offer: Offer::Hidden,
+                ..
+            }
+        )
+    });
     let name = front.map_or("?", called);
     middle(face(name, 24.0))
         .size(SIDE, SIDE)

@@ -925,6 +925,28 @@ fn a_search_finds_files_functions_and_changed_lines() {
 }
 
 #[test]
+fn the_arrows_choose_among_all_that_was_found_and_the_first_is_gone_to_with_none_chosen() {
+    let mut on = at_the_desk();
+    on.agent_writes("two.txt", "two\n");
+    on.opens();
+    on.searches("two");
+    let found = &on.page().found;
+    assert_eq!((found.files.len(), found.lines.len()), (1, 3), "{found:?}");
+    on.does(ReviewAct::GoToFound);
+    assert_eq!(on.jumped_to(), "# two.txt");
+    on.does(ReviewAct::Choose(false));
+    assert_eq!(on.page().chosen, Some(3));
+    on.does(ReviewAct::Choose(false));
+    on.does(ReviewAct::GoToFound);
+    assert_eq!(on.jumped_to(), "+TWO");
+    on.does(ReviewAct::Choose(true));
+    on.does(ReviewAct::Choose(true));
+    assert_eq!(on.page().chosen, Some(3), "it is the last");
+    on.searches("tw");
+    assert_eq!(on.page().chosen, None);
+}
+
+#[test]
 fn a_line_found_in_a_folded_file_opens_it_and_comes_into_view() {
     let mut on = at_the_desk();
     on.opens();

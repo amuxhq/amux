@@ -177,6 +177,8 @@ pub(crate) struct Style {
     /// How long it takes to come on screen, and to leave it.
     pub comes: Option<Time>,
     pub breathes: Option<Time>,
+    /// What it glows for, its shade then, and how long it takes to go.
+    pub glows: Option<(u64, Shade, Time)>,
 }
 
 impl Default for Style {
@@ -214,6 +216,7 @@ impl Default for Style {
             cause: None,
             comes: None,
             breathes: None,
+            glows: None,
         }
     }
 }
@@ -598,6 +601,13 @@ impl<A> El<A> {
     }
 
     /// Fades down and up again, each time taking this long.
+    /// This shade lies on it, and goes over this long, once for each cause:
+    /// from when the first thing with that cause was on screen.
+    pub fn glows(mut self, cause: impl Hash, shade: Shade, over: Time) -> Self {
+        self.style.glows = Some((Id::ROOT.within(cause).0, shade, over));
+        self
+    }
+
     pub fn breathes(mut self, over: Time) -> Self {
         self.style.breathes = Some(over);
         self

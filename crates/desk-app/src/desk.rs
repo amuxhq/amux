@@ -23,12 +23,12 @@ use gui::geom::{Size, size};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Content, Input as Given, Life, Opening, Time};
 
-use crate::NAME;
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Ready};
 use crate::pane::Pane;
 use crate::reach::Reach;
 use crate::system::{self, Window};
+use crate::updates::Updates;
 use crate::view::{Core, View};
 
 /// The most of a frame that goes on what came back, at 120 a second. The
@@ -61,7 +61,10 @@ pub struct Desk {
     windows: OnceCell<[Window; 2]>,
     launch: Rc<Turns<Starting>>,
     asked: Rc<Cell<Option<Starts>>>,
-    /// The newer app that is in place of this one.
+    updates: Updates,
+    /// It quits to be opened again, quietly or not.
+    again: Cell<Option<bool>>,
+    /// The version of the newer app there is to start again as.
     newer: RefCell<Option<String>>,
     attached: (Sender<Attached>, Receiver<Attached>),
     pub running: OnceCell<Running>,
@@ -97,6 +100,8 @@ impl Desk {
             windows: OnceCell::new(),
             launch,
             asked,
+            updates: Updates::new(),
+            again: Cell::default(),
             newer: RefCell::default(),
             attached: channel(),
             running: OnceCell::new(),
@@ -126,7 +131,7 @@ impl Desk {
         });
     }
 
-    /// A newer app is in place of this one: starting again starts that.
+    /// There is a newer app, and starting again starts that.
     pub fn newer(&self, version: String) {
         self.newer.replace(Some(version.clone()));
         let says = |it: &mut Starting| {
@@ -202,9 +207,12 @@ impl Desk {
 
     /// Everything there is to do after anything happened.
     fn round(&self) {
+        if let Some(version) = self.updates.found() {
+            self.newer(version);
+        }
         match self.asked.take() {
             Some(Starts::Again) => self.attach(),
-            Some(Starts::Newer) => self.start.reach.restart(false),
+            Some(Starts::Newer) => self.restart(false),
             None => {}
         }
         while let Ok(came) = self.attached.1.try_recv() {
@@ -243,10 +251,17 @@ impl Desk {
             Some(Leaving::Quit) => self.start.reach.quit(),
             Some(Leaving::Restart { quietly }) => {
                 running.outside.files.finish();
-                self.start.reach.restart(quietly);
+                self.restart(quietly);
             }
             None => {}
         }
+    }
+
+    /// Quits, and has the app opened again as the last thing of that: by then
+    /// a newer one is in place of this.
+    fn restart(&self, quietly: bool) {
+        self.again.set(Some(quietly));
+        self.start.reach.quit();
     }
 
     /// Shows and hides the windows as the core says they are.
@@ -291,7 +306,7 @@ impl Desk {
 
 impl Life for Desk {
     fn name(&self) -> &str {
-        NAME
+        system::name()
     }
 
     fn started(&self) {
@@ -316,10 +331,19 @@ impl Life for Desk {
         if !self.start.for_ask {
             self.show(0, true);
         }
+        // Before anything that can fail: an app that cannot install or reach
+        // amux may be the one a newer app puts right.
+        if reach.replaceable() {
+            let config = self.start.config.clone();
+            self.updates.look(config, self.runtime.handle());
+        }
         self.attach();
     }
 
     fn reopened(&self) {
+        if let Some(version) = system::newer_in_place() {
+            self.newer(version);
+        }
         match self.running.get() {
             Some(running) => {
                 running.tell(|core| core.send(DeskIntent::Window(WindowAct::Show)));
@@ -353,6 +377,10 @@ impl Life for Desk {
             running.tell(Owned::quit);
             running.follow_notices(self);
             running.outside.files.finish();
+        }
+        self.updates.put_in_place();
+        if let Some(quietly) = self.again.take() {
+            self.start.reach.open_again(quietly);
         }
     }
 
@@ -629,7 +657,7 @@ fn seed() -> Seed {
 struct Starting {
     state: Launch,
     asked: Rc<Cell<Option<Starts>>>,
-    /// A newer app is in place of this one.
+    /// There is a newer app to start again as.
     newer: bool,
 }
 
@@ -659,7 +687,7 @@ impl App for Starting {
     }
 
     fn title(&self) -> String {
-        NAME.to_owned()
+        system::name().to_owned()
     }
 
     fn carry_out(&mut self, (): (), _: &dyn gui::window::Window) {}

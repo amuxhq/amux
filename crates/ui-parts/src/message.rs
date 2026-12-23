@@ -219,10 +219,7 @@ fn said<A: Does>(look: &Look, line: &[InLine<'_>], message: &Message<'_, A>) -> 
             InLine::Picture(file) => {
                 spans.push(Span::hole(look.reading, size(0.0, 0.0)));
                 let [least, most, tall] = look.pictures.in_line;
-                let wide = match (file.width, file.height) {
-                    (_, 0) => (tall * 1.5).round(),
-                    (wide, high) => (tall * wide as f32 / high as f32).round(),
-                };
+                let wide = message.of.here.wide(file, tall);
                 let room = [wide.clamp(least, most), tall];
                 let one = framed(look, message.of, file, room, look.small_round);
                 kids.push(column([one]).pad_xy(2.0, 0.0));

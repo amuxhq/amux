@@ -41,7 +41,17 @@ internal class CoreChipField(
     private val typed: (Edit) -> Unit,
     private val pasted: (text: String, at: UInt) -> Unit,
     private val composing: (TextFieldState) -> TextRange? = { it.composition },
+    private val caretAway: CaretAway? = null,
 ) : ChipField {
+    /**
+     * For a core that does otherwise while the words are being changed rather than gone on with:
+     * whether the caret is away from their end, or something in them is selected. [known] is what
+     * the core has now, and [says] tells it otherwise.
+     */
+    class CaretAway(val known: () -> Boolean, val says: (Boolean) -> Unit)
+
+    private var toldAway = caretAway?.known?.invoke() ?: false
+
     override val state = TextFieldState()
 
     private val marks = mutableMapOf<UInt, Char>()
@@ -75,18 +85,23 @@ internal class CoreChipField(
 
     /** Hands each edit the field makes to the core, syncing deferred core updates once IME composition ends. */
     suspend fun hand() {
-        snapshotFlow { state.text.toString() to composing(state) }.collect { (_, composition) ->
+        snapshotFlow { Triple(state.text.toString(), state.selection, composing(state)) }.collect { (_, _, composition) ->
             handOver()
             if (composition == null) level()
         }
     }
 
     /**
-     * Hands the core what was written since the last edit it was handed. [hand] does so only once the
+     * Hands the core what was written since the last edit it was handed, and where the caret is. [hand] does so only once the
      * frame it was written in is drawn, so anything done with the words before that does this first.
      */
     fun handOver() {
         held.typed(core(state.text.toString()))?.let(typed)
+        val away = state.selection != TextRange(state.text.length)
+        if (caretAway != null && away != toldAway) {
+            toldAway = away
+            caretAway.says(away)
+        }
     }
 
     /** Takes the core's words if they are others than the field was given. */
@@ -149,7 +164,8 @@ internal class CoreChipField(
 
 /**
  * A [CoreChipField] over what [given] reads, the files in it drawn from
- * [chips]; each edit goes to [typed], and a long paste to [pasted].
+ * [chips]; each edit goes to [typed], and a long paste to [pasted]. [caretAway] is
+ * as the field first has it.
  */
 @Composable
 internal fun rememberCoreChipField(
@@ -157,6 +173,7 @@ internal fun rememberCoreChipField(
     chips: () -> List<Chip>,
     typed: (Edit) -> Unit,
     pasted: (text: String, at: UInt) -> Unit,
+    caretAway: CoreChipField.CaretAway? = null,
 ): CoreChipField {
     val read by rememberUpdatedState(given)
     val files by rememberUpdatedState(chips)
@@ -168,6 +185,7 @@ internal fun rememberCoreChipField(
             chips = { files() },
             typed = { send(it) },
             pasted = { text, at -> paste(text, at) },
+            caretAway = caretAway,
         ).also { it.level() }
     }
     LaunchedEffect(field) { field.hand() }

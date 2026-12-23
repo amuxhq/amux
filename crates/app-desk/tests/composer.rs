@@ -1606,6 +1606,28 @@ fn no_more_than_five_commands_are_offered() {
 }
 
 #[test]
+fn while_the_caret_is_away_from_the_end_no_command_is_offered_and_return_sends() {
+    let mut desk = at_the_desk();
+    desk.agent_offers_settings();
+    desk.type_words("/com");
+    let pick = desk.composer().commands[0].pick.clone();
+    assert_eq!(desk.composer().keys.enter, pick);
+
+    desk.act(ComposerAct::CaretAway(true));
+    let composer = desk.composer();
+    assert_eq!(composer.commands, []);
+    assert_eq!(
+        composer.keys.up,
+        Offer::Hidden,
+        "the arrows are the field's"
+    );
+    assert_eq!(composer.keys.enter, composer.send);
+
+    desk.act(ComposerAct::CaretAway(false));
+    assert_eq!(desk.composer().keys.enter, pick);
+}
+
+#[test]
 fn a_skill_is_offered_after_a_dollar_anywhere_in_the_words() {
     let mut desk = with_codex();
     desk.agent_offers_settings();

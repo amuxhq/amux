@@ -8,6 +8,7 @@ use app_core::ByteKey;
 use app_phone::{PhoneCore, PhoneScreen};
 use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
+pub use ui_parts::pictures::Film;
 use ui_parts::pictures::{self, Pictures};
 
 #[derive(Default)]
@@ -29,11 +30,11 @@ pub enum Made {
 }
 
 impl Work {
-    /// It takes a while.
-    pub fn run(self) -> Made {
+    /// It takes a while. The system reads a `film`.
+    pub fn run(self, film: Film) -> Made {
         match self {
             // As sharp as the sharpest phone shows it.
-            Work::Picture(key, bytes) => Made::Picture(key, pictures::read(&bytes, 1020)),
+            Work::Picture(key, bytes) => Made::Picture(key, pictures::read_any(&bytes, 1020, film)),
             Work::Patch(work) => Made::Patch(work.run()),
         }
     }
@@ -56,7 +57,7 @@ impl Drawn {
     }
 
     /// Makes all this screen needs before it returns, where nobody waits for
-    /// a page.
+    /// a page. No system is asked for a frame of a video.
     pub fn make_all(&mut self, screen: &PhoneScreen, core: &PhoneCore) {
         loop {
             let work = self.work(screen, core);
@@ -64,7 +65,7 @@ impl Drawn {
                 break;
             }
             for work in work {
-                self.take(work.run(), screen);
+                self.take(work.run(pictures::made_up), screen);
             }
         }
     }

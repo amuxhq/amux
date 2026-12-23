@@ -41,6 +41,11 @@ enum Do {
     Took(Clip, Range<usize>),
     Pressed,
     Stopped,
+    CaretAway(bool),
+}
+
+fn over(at: Point) -> FilesDrag {
+    FilesDrag::Over { at, folders: false }
 }
 
 /// An app as the core is one to a field: it holds the words, and puts words
@@ -73,6 +78,8 @@ struct Made {
     waits: bool,
     /// A long list over the field, which pages.
     history: bool,
+    /// Where it knows the caret to be, if it asks.
+    caret_away: Option<bool>,
 }
 
 impl Made {
@@ -115,7 +122,12 @@ impl App for Made {
                 self.rev += u64::from(edit.rev < self.rev);
                 self.heard.push(edit);
             }
-            other => self.did.push(other),
+            other => {
+                if let Do::CaretAway(away) = other {
+                    self.caret_away = Some(away);
+                }
+                self.did.push(other);
+            }
         }
         Vec::new()
     }
@@ -134,6 +146,9 @@ impl App for Made {
             .lines(least.max(1), most.max(1));
         if let Some(shape) = self.shape {
             made = shape(made);
+        }
+        if let Some(away) = self.caret_away {
+            made = made.caret_away(away, Do::CaretAway);
         }
         let chips = self.chips.iter().map(|id| Chip {
             id: *id,
@@ -604,6 +619,26 @@ fn enter_is_the_apps_where_it_wants_it_and_a_new_line_with_shift() {
 }
 
 #[test]
+fn it_says_once_that_the_caret_left_the_end_of_the_words_and_once_that_it_is_back() {
+    let away = Do::CaretAway;
+    let hands = writing("one two", many());
+    hands.news(|made| made.caret_away = Some(false));
+    hands.types("!");
+    assert_eq!(hands.did(), []);
+    hands.key(Key::Left, NONE).key(Key::Left, NONE).types("?");
+    assert_eq!(hands.did(), [away(true)]);
+    hands.key(Key::Right, NONE).key(Key::Right, NONE);
+    assert_eq!(hands.did(), [away(true), away(false)]);
+    // With something selected the words are being changed too.
+    hands.key(Key::Char('a'), COMMAND);
+    assert_eq!(hands.did().len(), 3);
+    // Words of the app's own leave the caret at their end.
+    hands.news(|made| made.give("", &[]));
+    hands.types("x");
+    assert_eq!(hands.did()[3..], [away(false)]);
+}
+
+#[test]
 fn a_press_puts_the_caret_and_two_or_three_take_a_word_or_a_paragraph() {
     let hands = writing("one two three\nfour", many());
     hands.clicks(hands.letter(5), 1);
@@ -1048,9 +1083,7 @@ fn files_go_where_they_are_dropped_and_leave_what_is_selected_to_the_app() {
         ..Clip::default()
     };
     let at = hands.letter(4) - point(3.0, 0.0);
-    hands
-        .turns
-        .input(Input::Files(FilesDrag::Over(at)), Time::ZERO);
+    hands.turns.input(Input::Files(over(at)), Time::ZERO);
     let shown = hands.painted(LOOK.caret);
     assert!((shown[0].x - at.x).abs() < 8.0, "where they would land");
     let dropped = FilesDrag::Dropped {
@@ -1243,11 +1276,11 @@ fn files_carried_away_again_leave_the_caret() {
         hands.turns.input(Input::Files(drag), Time::ZERO);
     };
     let at = hands.letter(1);
-    files(FilesDrag::Over(at));
+    files(over(at));
     assert_ne!(hands.painted(LOOK.caret), caret);
-    files(FilesDrag::Over(point(390.0, 290.0)));
+    files(over(point(390.0, 290.0)));
     assert_eq!(hands.painted(LOOK.caret), caret, "beside the field");
-    files(FilesDrag::Over(at));
+    files(over(at));
     files(FilesDrag::Left);
     assert_eq!(hands.painted(LOOK.caret), caret, "out of the window");
 }

@@ -875,7 +875,13 @@ LTO, 16 codegen units, line tables on workspace crates):
 | `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
 | `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
 | `aarch64-apple-darwin` | Release Mac (dependencies cached in `forge` and shared with the Mac app's bridge, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
-| The Mac app | Release Mac (`//apps/apple:AmuxMac` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
+| The Mac app | Release Mac (`//apps/apple:AmuxDesk` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
+
+Which app is packed is named once, in `crates/xtask/src/mac.rs`: the one in Rust
+([DESKTOP_UI](DESKTOP_UI.md)), and not the Swift one (`//apps/apple:AmuxMac`).
+They have the same name and identifier, and everything after the build is the same
+for both. A program in Rust is linked on the Mac that packs it, as amux's is,
+because its symbols are left beside it there.
 
 The landing queue on `nova` (`scripts/land_queue.py`) warms the Linux and
 Windows release targets in `forge` while idle after each landing, so cutting
@@ -927,6 +933,31 @@ about 50 MB that no install downloads. `just crash` reads a crash report back
 through them ([Debugging](DEBUGGING.md#reading-a-crash)). Restamping only overwrites fixed-size data
 slots, so code addresses, GNU debuglink CRCs, Mach-O UUIDs and PDB GUIDs remain
 unchanged.
+
+### The Windows app
+
+Releases don't have the Windows app ([DESKTOP_UI](DESKTOP_UI.md)) yet. Its
+packing is in [`crates/xtask/src/windows_app.rs`](../crates/xtask/src/windows_app.rs),
+switched off by `RELEASED` there. Until that is set only this makes it, on the
+release Mac or the build host:
+
+```sh
+just amux windows-app 0.90.0 <folder>
+```
+
+It builds the app for x64 and Arm64, writes the version into each, and packs
+`Amux-<version>-x64.exe`, `Amux-<version>-arm64.exe` and their `.pdb`.
+
+With `RELEASED` true, `build-nova` and `release cut` pack both, the manifest
+names them as `x86_64-pc-windows-msvc/amux-desk` and
+`aarch64-pc-windows-msvc/amux-desk`, and a deploy to stable also publishes the
+x64 one as `Amux.exe`, for a download link. The nightly's workflow needs no
+change: `build-nova` puts the files in the folder it already uploads, and its
+job builds two more programs. Before switching it on:
+
+- the operator's publish script has to serve `Amux.exe` beside `Amux.dmg`;
+- a nightly alone gives nobody a download, only installed apps an update, since
+  what amux.sh offers a new person is stable's.
 
 ## Nightly builds
 

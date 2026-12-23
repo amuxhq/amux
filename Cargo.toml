@@ -227,6 +227,7 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Imaging",
     "Win32_Security",
+    "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Xps",
     "Win32_System_Com",
@@ -252,6 +253,7 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_Pointer",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_TextServices",
     "Win32_UI_WindowsAndMessaging",
 ] }
@@ -322,10 +324,12 @@ dispatch2 = "0.3"
 memmap2 = "0.9"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core", "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityProtocols", "NSAlert", "NSAppearance", "NSApplication", "NSAttributedString", "NSBitmapImageRep", "NSButton", "NSCell", "NSColor", "NSColorSpace", "NSControl", "NSCursor", "NSDragging", "NSEvent", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSSharingService", "NSScreen", "NSScroller", "NSText", "NSTextField", "NSTextInputClient", "NSTextInputContext", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "AVAsset", "AVAssetImageGenerator"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "objc2", "CFArray", "CFCGTypes", "CFData", "CFDate", "CFDictionary", "CFNumber", "CFRunLoop", "CFString", "CFURL"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "bitflags", "CGAffineTransform", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGEvent", "CGEventTypes", "CGFont", "CGImage", "CGWindow"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime"] }
 objc2-core-text = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-graphics", "CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "NSArray", "NSAttributedString", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSEnumerator", "NSFormatter", "NSGeometry", "NSKeyValueObserving", "NSLocale", "NSNotification", "NSOperation", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSString", "NSThread", "NSTimer", "NSURL", "NSURLError", "NSURLRequest", "NSURLResponse", "NSUUID", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "objc2-core-foundation", "NSArray", "NSAttributedString", "NSBundle", "NSData", "NSDate", "NSDateFormatter", "NSDictionary", "NSDistributedNotificationCenter", "NSError", "NSEnumerator", "NSFileManager", "NSFormatter", "NSGeometry", "NSKeyValueObserving", "NSLocale", "NSNotification", "NSOperation", "NSObjCRuntime", "NSObject", "NSProcessInfo", "NSRange", "NSRunLoop", "NSString", "NSThread", "NSTimer", "NSURL", "NSURLError", "NSURLRequest", "NSURLResponse", "NSUUID", "NSUserDefaults", "NSValue"] }
 objc2-metric-kit = { version = "0.3", default-features = false, features = ["std", "MXCrashDiagnostic", "MXDiagnostic", "MXDiagnosticPayload", "MXMetricManager", "MXMetricPayload"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-foundation", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLDevice", "MTLDrawable", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "bitflags", "objc2-core-foundation", "objc2-core-graphics", "objc2-metal", "CAAnimation", "CABase", "CADisplayLink", "CAFrameRateRange", "CALayer", "CAMediaTiming", "CAMetalLayer", "CATransaction"] }

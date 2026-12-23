@@ -144,6 +144,15 @@ impl<A: Clone + 'static> Ui<A> {
                 Some(false) => out.push_str(" not on"),
                 None => {}
             }
+            if let Is::Slot(kept) = &place.node.is
+                && kept.borrow().typing().is_some()
+            {
+                let mut field = accesskit::Node::new(role);
+                kept.borrow().lines_told(place.node.id, &mut field);
+                if let Some(words) = field.value().filter(|words| !words.is_empty()) {
+                    let _ = write!(out, " holds {words:?}");
+                }
+            }
             if let Some(why) = place.node.why_not() {
                 let _ = write!(out, " cannot: {why}");
             }

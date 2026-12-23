@@ -1137,8 +1137,8 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         }
     }
 
-    fn takes_scroll(&self) -> bool {
-        self.overflows()
+    fn takes_scroll(&self, by: Point) -> bool {
+        self.overflows() && (by.x.abs() > by.y.abs()) == self.shared.one_line
     }
 
     fn typing(&self) -> Option<Rc<dyn Typing>> {

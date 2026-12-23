@@ -14,7 +14,7 @@ use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
 use crate::geom::{Point, Rect, point};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
-use crate::window::{Ask, Clip, Input, Press, Scroll, Scrolling, Time};
+use crate::window::{Ask, Clip, Press, Time};
 
 /// How much of the words a drag takes at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +44,14 @@ pub trait Reads {
     fn around(&self, at: usize, by: By) -> Range<usize>;
     /// What a selection covers of what shows between two places down.
     fn washes(&mut self, fonts: &mut Fonts, words: Range<usize>, shows: Range<f32>) -> Vec<Rect>;
+    /// Scrolls sideways within itself, and says whether that moved it.
+    fn aside(&mut self, _by: f32) -> bool {
+        false
+    }
+    /// How far it can to the left and to the right.
+    fn room_aside(&self) -> [f32; 2] {
+        [0.0; 2]
+    }
 }
 
 impl Reads for Words {
@@ -371,14 +379,8 @@ impl<A: Clone + 'static> Ui<A> {
         let leaf = places
             .iter()
             .position(|it| it.node.id == picked.from.leaf)?;
-        let scroller = self
-            .geometry
-            .up(leaf)
-            .find(|at| match &places[*at].node.is {
-                Is::Scroll => true,
-                Is::Slot(kept) => *at != leaf && kept.borrow().takes_scroll(),
-                _ => false,
-            })?;
+        let mut up = self.geometry.up(leaf);
+        let scroller = up.find(|at| matches!(places[*at].node.is, Is::Scroll))?;
         Some((places[scroller].node.id, places[scroller].at))
     }
 
@@ -390,35 +392,43 @@ impl<A: Clone + 'static> Ui<A> {
         (past != 0.0).then_some((id, past))
     }
 
+    /// The element under the drag that scrolls sideways itself, and how far
+    /// past its side the pointer is.
+    fn pulled_aside(&self) -> Option<(usize, f32)> {
+        let picked = self.picked.as_ref().filter(|it| it.held.is_some())?;
+        let pointer = self.pointer?;
+        let places = &self.geometry.places;
+        let to = places.iter().position(|it| it.node.id == picked.to.leaf)?;
+        let at = places[to].at;
+        let past = (pointer.x - at.right()).max(0.0) - (at.x - pointer.x).max(0.0);
+        let room = places[to].read(|reads| reads.room_aside())?;
+        let can = (past < 0.0 && room[0] > 0.0) || (past > 0.0 && room[1] > 0.0);
+        can.then_some((to, past))
+    }
+
     /// Whether a drag held past an edge keeps scrolling by itself.
     pub(crate) fn is_pulling(&self) -> bool {
-        self.pulled().is_some()
+        self.pulled().is_some() || self.pulled_aside().is_some()
     }
 
     /// Scrolls on for a drag held past an edge.
     pub(crate) fn pull(&mut self) {
-        let Some((id, past)) = self.pulled() else {
-            return;
-        };
+        let (down, aside) = (self.pulled(), self.pulled_aside());
         let now = self.now;
-        let Some(since) = self.picked.as_mut().and_then(|it| it.held.replace(now)) else {
+        let Some(since) = self.picked.as_mut().and_then(|it| it.held.as_mut()) else {
             return;
         };
-        let gone = now.saturating_sub(since).as_secs_f32().min(0.1);
-        let by = past * PULL * gone;
-        let is_slot = self.is_slot(id);
-        if by == 0.0 {
+        let since = std::mem::replace(since, now);
+        let gone = now.saturating_sub(since).as_secs_f32().min(0.1) * PULL;
+        if gone == 0.0 {
             return;
         }
-        if is_slot {
-            let scroll = Scroll {
-                at: self.pointer.unwrap_or_default() * self.around.scale,
-                by: point(0.0, -by * self.around.scale),
-                how: Scrolling::Wheel,
-            };
-            self.tell(id, Input::Scroll(scroll), &mut Came::default());
-        } else {
-            *self.scrolls.entry(id).or_default() += by;
+        if let Some((id, past)) = down {
+            *self.scrolls.entry(id).or_default() += past * gone;
+            (self.stale, self.dirty) = (true, true);
+        }
+        if let Some((place, past)) = aside {
+            self.geometry.places[place].read(|reads| reads.aside(past * gone));
             (self.stale, self.dirty) = (true, true);
         }
     }

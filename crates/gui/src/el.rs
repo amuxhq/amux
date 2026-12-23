@@ -796,8 +796,8 @@ pub trait Kept<A> {
     fn takes_key(&self, press: &KeyPress) -> bool {
         press.key != crate::window::Key::Tab
     }
-    /// Whether it scrolls, rather than what it is in.
-    fn takes_scroll(&self) -> bool {
+    /// Whether it scrolls this way, rather than what it is in.
+    fn takes_scroll(&self, _by: Point) -> bool {
         true
     }
     /// Its words, where they can be selected with those around it.

@@ -706,7 +706,7 @@ impl<A: Clone + 'static> Ui<A> {
                         continue;
                     };
                     match &place.node.is {
-                        Is::Slot(kept) if kept.borrow().takes_scroll() => {
+                        Is::Slot(kept) if kept.borrow().takes_scroll(scroll.by) => {
                             self.tell(id, Input::Scroll(scroll), &mut came);
                             break;
                         }
@@ -1308,9 +1308,14 @@ impl<A: Clone + 'static> Ui<A> {
             let ink = style.hover_ink.filter(|_| lit);
             if let Some(picked) = picked.filter(|words| !words.is_empty()) {
                 let boxes = place.washes(&mut self.shop.fonts, picked);
-                boxes
-                    .into_iter()
-                    .for_each(|it| brush.fill(it, [0.0; 4], wash));
+                for it in boxes {
+                    let it = if self.is_slot(node.id) {
+                        it.both(place.at)
+                    } else {
+                        it
+                    };
+                    brush.fill(it, [0.0; 4], wash);
+                }
             }
             match &node.is {
                 Is::Words(said) => {

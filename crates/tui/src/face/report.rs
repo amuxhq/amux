@@ -196,10 +196,10 @@ fn open(doc: &mut Doc, face: &ReportFace, report: &OpenReport, fields: &Fields<'
         );
     }
     let records = match report.records {
-        Records::OnTheirWay => "This device's records are being gathered to go with it.",
-        Records::Here => "This device's records go with it.",
+        Records::OnTheirWay => "This device’s records are being gathered to go with it.",
+        Records::Here => "This device’s records go with it.",
         Records::Missing => {
-            "Only the screen goes with it: this device's records could not be gathered."
+            "Only the screen goes with it: this device’s records could not be gathered."
         }
     };
     doc.para(records, MARGIN, theme.faint());

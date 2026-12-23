@@ -845,11 +845,11 @@ fn said(shown: &ReviewShown, pane: &ChatPane) -> Option<Vec<(String, Style)>> {
         if let Some(text) = &round.text {
             let why = match round.why {
                 Some(TextInstead::Unreachable) => {
-                    "The agent's device can't be reached and none of this round was loaded, so \
+                    "The agent’s device can’t be reached and none of this round was loaded, so \
                      this is what the agent read."
                 }
                 _ => {
-                    "The agent's device no longer holds this round, so this is what the agent read."
+                    "The agent’s device no longer holds this round, so this is what the agent read."
                 }
             };
             let mut said = vec![theme_free(why), theme_free("")];
@@ -1369,25 +1369,25 @@ fn banner_lines(banner: &ReviewBanner, width: usize, theme: Theme) -> Vec<Line<'
             None,
         ),
         ReviewBanner::NotARepository => (
-            "This agent's folder isn't a git repository, so it has no review.".into(),
+            "This agent’s folder isn’t a git repository, so it has no review.".into(),
             theme.muted(),
             None,
         ),
         ReviewBanner::RoundGone => (
-            "The round's snapshot is gone from the agent's device: its comments show with \
+            "The round’s snapshot is gone from the agent’s device: its comments show with \
              the code saved with them."
                 .into(),
             theme.muted(),
             None,
         ),
         ReviewBanner::SnapshotFailed { message } => (
-            format!("Couldn't take a snapshot of the working tree: {message}"),
+            format!("Couldn’t take a snapshot of the working tree: {message}"),
             theme.error(),
             Some(("r", "try again")),
         ),
         ReviewBanner::Unreachable => (
-            "This agent's device can't be reached: what was loaded still reads, and comments \
-             can't be saved until it's back."
+            "This agent’s device can’t be reached: what was loaded still reads, and comments \
+             can’t be saved until it’s back."
                 .into(),
             theme.warning(),
             None,

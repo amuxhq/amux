@@ -127,7 +127,7 @@ object ChatWords {
     fun nameProblem(problem: AgentNameProblem): String = when (problem) {
         AgentNameProblem.EMPTY -> "A name cannot be empty"
         AgentNameProblem.TOO_LONG -> "A name is at most 64 characters"
-        AgentNameProblem.CHARACTERS -> "Lowercase letters, digits and hyphens, starting with a letter or digit"
+        AgentNameProblem.CHARACTERS -> "A name is lowercase letters, digits and hyphens, starting with a letter or digit"
     }
 
     /** What is wrong with a form field's value, under the field. */
@@ -1464,6 +1464,7 @@ object ChatWords {
         is AskBody.Edit -> when {
             body.files > 1u -> "Wants to edit ${body.files} files"
             body.created == true -> "Wants to create a file"
+            body.created == null -> "Wants to write a file"
             else -> "Wants to edit a file"
         }
         is AskBody.Tool ->

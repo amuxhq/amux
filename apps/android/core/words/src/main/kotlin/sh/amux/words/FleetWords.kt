@@ -45,7 +45,7 @@ object FleetWords {
 
     /** Why the relay cannot reach this account's computers, when the person can fix it. */
     fun relayTrouble(relay: RelayLink): String? = when (relay) {
-        RelayLink.SIGN_IN_AGAIN -> "Sign in again for relayed connections"
+        RelayLink.SIGN_IN_AGAIN -> "Sign in again to stay connected"
         RelayLink.VERSION_MISMATCH -> "Update amux for relayed connections"
         RelayLink.OFF,
         RelayLink.CONNECTING,

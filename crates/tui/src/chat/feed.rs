@@ -382,9 +382,9 @@ pub fn row_lines(
                 let words = match resolution {
                     Resolution::Open => format!("{server} needs details"),
                     Resolution::Answered => format!("Sent the form to {server}"),
-                    Resolution::Declined => format!("Declined {server}'s form"),
+                    Resolution::Declined => format!("Declined {server}’s form"),
                     Resolution::Cancelled | Resolution::Dismissed | Resolution::Replied => {
-                        format!("Dismissed {server}'s form")
+                        format!("Dismissed {server}’s form")
                     }
                 };
                 let mut lines = vec![words];
@@ -404,10 +404,10 @@ pub fn row_lines(
                 // server's own message is what tells it apart.
                 let words = match resolution {
                     Resolution::Open => format!("{server} sent a link"),
-                    Resolution::Answered => format!("Opened {server}'s link"),
-                    Resolution::Declined => format!("Declined {server}'s link"),
+                    Resolution::Answered => format!("Opened {server}’s link"),
+                    Resolution::Declined => format!("Declined {server}’s link"),
                     Resolution::Cancelled | Resolution::Dismissed | Resolution::Replied => {
-                        format!("Dismissed {server}'s link")
+                        format!("Dismissed {server}’s link")
                     }
                 };
                 let mut lines = vec![words];
@@ -561,14 +561,14 @@ impl Disclosure {
         );
         if self.unreachable {
             let away = match &facts.host {
-                Some(host) => format!(" · can't open it while {host} is away"),
-                None => " · can't open it while its device is away".to_owned(),
+                Some(host) => format!(" · can’t open it while {host} is away"),
+                None => " · can’t open it while its device is away".to_owned(),
             };
             push(&mut line, away, theme.faint(), width);
         } else if self.failed {
             push(
                 &mut line,
-                " · couldn't load this turn",
+                " · couldn’t load this turn",
                 theme.faint(),
                 width,
             );

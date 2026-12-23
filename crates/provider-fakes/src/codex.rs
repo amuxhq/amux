@@ -727,7 +727,7 @@ impl Engine {
         json!({
             "activePermissionProfile": null,
             "approvalPolicy": params["approvalPolicy"].as_str().unwrap_or("on-request"),
-            "approvalsReviewer": "user",
+            "approvalsReviewer": params["approvalsReviewer"].as_str().unwrap_or("user"),
             "cwd": self.cwd,
             "disabledPluginIds": [],
             "instructionSources": [],

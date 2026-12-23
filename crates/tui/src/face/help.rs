@@ -46,7 +46,7 @@ pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'stati
         ),
         (
             "ctrl+x",
-            "interrupt: end the turn; the agent stays. In a subagent's chat, stop the subagent",
+            "interrupt: end the turn; the agent stays. In a subagent’s chat, stop the subagent",
         ),
         ("ctrl+c", "clear the draft; twice on nothing quits"),
         (
@@ -81,7 +81,7 @@ pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'stati
     // The leader's chords, by their whole keys.
     let chords: [(&str, &str); 12] = [
         ("s", "home"),
-        ("n", "new agent, starting from this chat's settings"),
+        ("n", "new agent, starting from this chat’s settings"),
         ("h", "devices"),
         ("u", "usage"),
         (",", "settings"),

@@ -23,11 +23,11 @@
 
     The relay retries now, backing off up to five seconds.
 
-  ╭─ studio is away ─────────────────────────────────────────────────────────────────────────────╮
+  ╭─ studio is out of reach ─────────────────────────────────────────────────────────────────────╮
   │ › Then run the link journeys                                                                 │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
 
-  enter can't send until its device is back
+  enter can’t send until its device is back
 --- styles
 ....................................................................................................
 ..??????????????????????........................................wwwwwwwwwwwwwwwwwwwwwwwww???mmmmmm..
@@ -54,7 +54,7 @@
 ....................................................................................................
 ....................................................................................................
 ....................................................................................................
-..mmm??????????????mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm..
+..mmm??????????????????????mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm..
 ..mmmm...........................................................................................m..
 ..mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm..
 ....................................................................................................

@@ -21,9 +21,9 @@
 
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ ● Can't answer this here                                                                     │
+  │ ● Can’t answer this here                                                                     │
   │                                                                                              │
-  │ The agent is asking something this version of amux can't read. Interrupt the turn to move    │
+  │ The agent is asking something this version of amux can’t read. Interrupt the turn to move    │
   │ on.                                                                                          │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
 

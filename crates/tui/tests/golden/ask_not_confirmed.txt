@@ -23,7 +23,7 @@
 
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ Your answer was not confirmed: the connection dropped before the agent replied.              │
+  │ Your answer may not have arrived                                                             │
   │ r resend   d discard                                                                         │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
 
@@ -54,7 +54,7 @@
 ..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU..
 ....................................................................................................
 ..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
-..aawwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww..............a..
+..aawwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww.............................................................a..
 ..aae??????????e???????????......................................................................a..
 ..aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..
 ....................................................................................................

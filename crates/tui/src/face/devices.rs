@@ -328,7 +328,7 @@ fn add_choices(doc: &mut Doc, profile: &ByteKey, choices: &AddChoices, fields: &
     fields.put(
         doc,
         FieldId::SshName(profile.clone()),
-        "machine's own name",
+        "machine’s own name",
         confirm,
     );
     if let Some(sign_in) = &choices.sign_in {

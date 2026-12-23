@@ -963,7 +963,7 @@ fn pasting_ending_and_naming_ask_over_the_window() {
 }
 
 #[test]
-fn return_pastes_but_never_ends_a_running_terminal() {
+fn return_meant_for_the_shell_neither_pastes_nor_ends_it() {
     let answered = |screen: TerminalScreenView| {
         let (_, shown) = super::asks(&chat(), &beside(screen), None).expect("it asks");
         let mut ui = gui::ui::Ui::new(theme());
@@ -991,13 +991,11 @@ fn return_pastes_but_never_ends_a_running_terminal() {
         keep: no,
     });
     let screen = shell().screen;
-    assert_eq!(
-        answered(TerminalScreenView {
-            paste,
-            ..screen.clone()
-        }),
-        1
-    );
+    let pasting = TerminalScreenView {
+        paste,
+        ..screen.clone()
+    };
+    assert_eq!(answered(pasting), 0);
     assert_eq!(answered(TerminalScreenView { ending, ..screen }), 0);
 }
 

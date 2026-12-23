@@ -714,7 +714,7 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => false,
             });
             let stop = geometry.stops().first().copied().filter(|_| self.ringed);
-            self.focus(field.map(|place| place.node.id).or(stop), self.ringed);
+            self.bring(field.map(|place| place.node.id).or(stop), self.ringed);
         }
         let asks = geometry.live_places().filter_map(|place| {
             let asked = place.node.says.takes_keys?;
@@ -725,7 +725,7 @@ impl<A: Clone + 'static> Ui<A> {
             .filter(|(asked, _)| *asked > self.asked)
         {
             self.asked = asked;
-            self.focus(Some(id), false);
+            self.bring(Some(id), false);
             self.reveal(id);
         }
         let Some(focus) = self.focus.filter(|id| !geometry.is_live(*id)) else {
@@ -793,6 +793,14 @@ impl<A: Clone + 'static> Ui<A> {
         self.dirty = true;
     }
 
+    /// The same, not by a press on it.
+    fn bring(&mut self, on: Option<Id>, ringed: bool) {
+        self.focus(on, ringed);
+        if let Some((kept, _)) = on.and_then(|id| self.slots.get(&id)) {
+            kept.borrow_mut().brought();
+        }
+    }
+
     /// What has the keyboard: the innermost [`El::keys_are`] around it, or
     /// `Some(None)` where nothing around it says.
     pub fn keyboard_at(&self) -> Option<Option<A>> {
@@ -826,10 +834,19 @@ impl<A: Clone + 'static> Ui<A> {
             parent,
         });
         let clip = match node.style.clips {
-            true => clip.both(Round {
-                rect: at,
-                radii: node.style.radii,
-            }),
+            true => {
+                // Up to the inside of its border: a line across that went on
+                // under it would show through as a darker spot.
+                let scale = self.around.scale;
+                let border = node
+                    .style
+                    .border
+                    .map_or(0.0, |(wide, _)| (wide * scale).round().max(1.0) / scale);
+                clip.both(Round {
+                    rect: at.inset(border),
+                    radii: node.style.radii.map(|radius| (radius - border).max(0.0)),
+                })
+            }
             false => clip,
         };
         let kids = node.places(&mut self.shop, at.size());
@@ -1204,8 +1221,18 @@ impl<A: Clone + 'static> Ui<A> {
                     }
                 }
             }
-            Input::Key(press) => {
+            Input::Key(mut press) => {
                 self.rested();
+                // The Mac's other Escape, where no menu has it.
+                let held = Modifiers {
+                    command: true,
+                    ..Modifiers::default()
+                };
+                let period = (press.key, press.modifiers) == (Key::Char('.'), held);
+                let free = matches!(self.shortcut(&press), None | Some(Does::Nothing));
+                if self.around.command && period && free {
+                    (press.key, press.modifiers) = (Key::Escape, Modifiers::default());
+                }
                 self.key(press, &mut came);
             }
             Input::Modifiers(modifiers) => {
@@ -1668,7 +1695,7 @@ impl<A: Clone + 'static> Ui<A> {
             true => stops.last(),
         };
         let next = self.tab_on(next, back).or(next).or(round.copied());
-        self.focus(next, true);
+        self.bring(next, true);
         if let Some(focus) = self.focus {
             self.reveal(focus);
         }

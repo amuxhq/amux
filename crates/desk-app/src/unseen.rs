@@ -31,15 +31,17 @@ STEPS are done one after another, with \";\" or a new line between them; with
 \"-\" they are read a line at a time as they come. Places and sizes are in
 points.
   press NAME        presses the control of this name; second NAME, for its menu
-  choose NAME       chooses from the menu that opened
+  choose NAME       chooses from the menu that opened, else the menu bar
   click X,Y         move X,Y          scroll X,Y BY
+  drag X,Y X,Y      presses at the first and lets go at the second
   key KEYS          as in enter, cmd+n, shift+tab
   type WORDS        into the field with the keyboard
   wait MS           until WORDS, for them to be on screen, 10 s at most
   see               says in words what is on screen
   at X,Y            says what is there, and the line of source that made it
-  picture [NAME]    size WxH
-  settings, main    the steps after this are for that window
+  picture [NAME]    size WxH          wear dark, or light
+  settings, main    the steps after this are for that window, now in front
+  away              they turn to another app
   answer PATH...    what the next dialog is told
   newer VERSION     a newer app is put in place of this one
   copied, menus     says what was last copied, and what the menus hold";
@@ -147,6 +149,10 @@ impl Player {
             "click" => self.press(place(rest)?, Button::Main),
             "move" => self.input(Input::Moved(self.pixels(place(rest)?))),
             "choose" => self.choose(rest)?,
+            "drag" => {
+                let (from, to) = rest.split_once(' ').ok_or("drag X,Y X,Y")?;
+                self.drag(place(from)?, place(to)?);
+            }
             "scroll" => {
                 let (at, by) = rest.split_once(' ').ok_or("scroll X,Y BY")?;
                 let by: f32 = by.trim().parse().map_err(|_| "BY is a number")?;
@@ -176,8 +182,13 @@ impl Player {
                 let (width, height) = pair(rest, 'x').ok_or("size WxH")?;
                 self.window().resize(width.into(), height.into());
             }
-            "main" => self.which = Which::Main,
-            "settings" => self.which = Which::Settings,
+            "wear" => system::wear(rest == "dark"),
+            "main" => self.turn_to(Which::Main),
+            "settings" => self.turn_to(Which::Settings),
+            "away" => {
+                self.unseen.front.set(None);
+                system::wake();
+            }
             "answer" => {
                 let paths = rest.split_whitespace().map(PathBuf::from).collect();
                 self.unseen.answers.borrow_mut().push_back(paths);
@@ -190,6 +201,12 @@ impl Player {
         // What it raised, and what that raised.
         turn(30);
         Ok(())
+    }
+
+    fn turn_to(&mut self, which: Which) {
+        self.which = which;
+        self.unseen.front.set(Some(which));
+        system::wake();
     }
 
     fn pane(&self) -> &Rc<Pane> {
@@ -208,6 +225,7 @@ impl Player {
 
     fn input(&self, input: Input) {
         self.pane().input(input, system::now());
+        system::wake();
     }
 
     fn pixels(&self, at: Point) -> Point {
@@ -260,8 +278,33 @@ impl Player {
         self.input(Input::Up(press));
     }
 
+    /// By way of the middle, as a hand goes: the first move past a few points
+    /// is what makes it a drag.
+    fn drag(&self, from: Point, to: Point) {
+        let press = |at| Press {
+            at: self.pixels(at),
+            button: Button::Main,
+            clicks: 1,
+            modifiers: Modifiers::default(),
+        };
+        self.input(Input::Moved(self.pixels(from)));
+        self.input(Input::Down(press(from)));
+        for part in 1..=4 {
+            let at = from + (to - from) * (part as f32 / 4.0);
+            self.input(Input::Moved(self.pixels(at)));
+            turn(20);
+        }
+        self.input(Input::Up(press(to)));
+    }
+
     fn choose(&self, name: &str) -> Result<(), String> {
         let menu = self.unseen.menu.take();
+        if menu.is_empty() {
+            let bar = self.pane().wants().menus;
+            let number = number_of(&bar, name).ok_or("the menu bar has it off, or not at all")?;
+            self.input(Input::Chosen(number));
+            return Ok(());
+        }
         let number = number_of(&menu, name).ok_or("no open menu has it ready")?;
         self.input(Input::Chosen(number));
         self.input(Input::MenuClosed);
@@ -440,7 +483,7 @@ impl gui::window::Window for Quiet {
                 say(&items, 1);
                 self.unseen.menu.replace(items);
             }
-            Ask::DragWindow => {}
+            Ask::DragWindow => self.unseen.says(format_args!("drag the window")),
         }
     }
 }

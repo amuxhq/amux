@@ -1205,6 +1205,9 @@ pub trait Kept<A> {
     /// The keyboard goes elsewhere, or it leaves the screen. It is drained
     /// after.
     fn leave(&mut self) {}
+    /// The keyboard was brought to it, by Tab or by the app: a press says
+    /// itself where in it the person went.
+    fn brought(&mut self) {}
     /// Whether a press or Tab gives it the keyboard.
     fn takes_keys(&self) -> bool {
         false

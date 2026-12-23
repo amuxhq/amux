@@ -9,14 +9,16 @@ use gui::window::{Edit, Key, Modifiers, Shortcut};
 
 use crate::does::Do;
 use crate::open_chat;
-use crate::title::agent_menu;
+use crate::over::is_covered;
+use crate::title::{OpensIn, agent_menu};
 use crate::words::offer;
 
 const GUIDE: &str = "https://amux.sh/docs";
 
-/// What they hold while this window is in front. `mac` where shortcuts are
-/// made with Command, and the app's own menu carries its name.
-pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item<Do>> {
+/// What they hold while this window is in front. On the Mac the app's own
+/// menu carries its name.
+pub fn menus(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) -> Vec<Item<Do>> {
+    let mac = opens.mac;
     let menu = &desk.frame.menu;
     let keys = Keys { mac };
     let either = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
@@ -134,10 +136,16 @@ pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item
                         None | Some(Offer::Hidden) => {
                             Offer::Off("The agent is not working".to_owned())
                         }
+                        // Its key puts away what is asked first.
+                        Some(_) if is_covered(desk, mac) => {
+                            Offer::Off("Answer what is asked first".to_owned())
+                        }
                         Some(stop) => stop,
                     };
                     let mut items = vec![item("Stop", keys.main('.'), stop), Item::Line];
-                    items.extend(agent_menu(agent));
+                    let show = keys.with(Key::Char('r'), false, true, true);
+                    let folder = [keys.main('o'), Some(show)];
+                    items.extend(agent_menu(agent, opens, folder));
                     items
                 }
                 None => vec![item(
@@ -260,6 +268,11 @@ mod tests {
 
     use super::*;
 
+    fn opens(mac: bool) -> OpensIn {
+        let editor = "Zed".into();
+        OpensIn { editor, mac }
+    }
+
     fn under<'a>(menu: &'a [Item<Do>], name: &str) -> Option<&'a Offer<Do>> {
         menu.iter().find_map(|item| match item {
             Item::Under(_, items) => under(items, name),
@@ -284,7 +297,7 @@ mod tests {
             (Window::Main, WindowAct::Close),
             (Window::Settings, WindowAct::CloseSettings),
         ] {
-            let bar = menus(&desk, which, "amux", true);
+            let bar = menus(&desk, which, "amux", &opens(true));
             let does = under(&bar, "Close").and_then(Offer::ready);
             assert_eq!(does, Some(&Do::Core(DeskIntent::Window(closes))));
         }
@@ -306,7 +319,7 @@ mod tests {
     fn no_shortcut_is_for_two_things() {
         for mac in [true, false] {
             let mut found = Vec::new();
-            let bar = menus(&DeskScreen::default(), Window::Main, "amux", mac);
+            let bar = menus(&DeskScreen::default(), Window::Main, "amux", &opens(mac));
             shortcuts(&bar, &mut found);
             for (at, (keys, name)) in found.iter().enumerate() {
                 let other = found[..at].iter().find(|(its, _)| its == keys);

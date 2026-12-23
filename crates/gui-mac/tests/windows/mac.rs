@@ -274,6 +274,15 @@ fn title_row() {
         );
         assert!((at.origin.x - 17.0).abs() <= 1.0, "{} in", at.origin.x);
     }
+    // As the system does by itself when it goes dark, with no event after.
+    let close = window.ns_window();
+    let close = close.standardWindowButton(NSWindowButton::CloseButton);
+    let bar = close.and_then(|it| unsafe { it.superview() });
+    let holder = bar.and_then(|it| unsafe { it.superview() }).expect("a bar");
+    let kept = holder.frame();
+    let (low, short) = (NSPoint::new(0.0, 608.0), NSSize::new(1000.0, 32.0));
+    holder.setFrame(NSRect::new(low, short));
+    assert_eq!(holder.frame(), kept);
     assert_eq!(sample.around_now().buttons, [160.0, 0.0]);
     // Its ground is the window's: the content hears of no press there. Only
     // the first press, since a move would bring the window onto a display.
@@ -295,16 +304,19 @@ fn keys() {
         "{told:?}"
     );
 
-    // Command with a full stop is Escape.
-    // The system offers Command keys round as shortcuts before anything else.
+    // Command with a full stop, which the toolkit reads as Escape: the system
+    // offers Command keys round as shortcuts before anything else.
     let stop = key(&window, ".", 47, NSEventModifierFlags::Command);
     assert!(window.ns_window().performKeyEquivalent(&stop));
     unseen::turn(ONCE);
     let told = sample.told.take();
     assert!(
         told.contains(&Input::Key(KeyPress {
-            key: Key::Escape,
-            modifiers: Modifiers::default(),
+            key: Key::Char('.'),
+            modifiers: Modifiers {
+                command: true,
+                ..Modifiers::default()
+            },
             repeat: false,
         })),
         "{told:?}"

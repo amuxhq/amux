@@ -257,15 +257,16 @@ shipping-check:
 # Type-check the desktop shipping binaries in the non-testing configuration
 # (`<host>-shipping-dev`, rmeta only — no codegen or linking), so shipping-only
 # `#[cfg(not(feature = "testing"))]` compile errors are caught in premerge
-# without compiling the full workspace twice.
+# without compiling the full workspace twice. The desktop app is skipped where
+# it is not offered.
 shipping-build:
-    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+    {{bounded}} 1200 {{buck2}} build --skip-incompatible-targets --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]' '//crates/desk-app:desk-app-bin[check]'
 
 # Type-check the Windows desktop shipping binaries on a Linux worker (rmeta
 # only), so Windows-only `#[cfg(not(feature = "testing"))]` compile errors are
 # caught in premerge before landing.
 shipping-build-windows:
-    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]' '//crates/desk-app:desk-app-bin[check]'
 
 # After a dependency or a crate's version changes in a Cargo.toml:
 # regenerate third-party/rust/BUCK from the manifests and Cargo.lock with

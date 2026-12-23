@@ -286,7 +286,11 @@ impl ChatPocket {
             size,
         };
         let files = vec![file];
-        self.act(ComposerAct::Write(MessageAct::Attach { files, at: None }));
+        self.act(ComposerAct::Write(MessageAct::Attach {
+            files,
+            at: None,
+            over: 0,
+        }));
     }
 
     #[allow(dead_code)]

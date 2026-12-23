@@ -139,14 +139,18 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::PickFiles { to, at } => {
+            Do::PickFiles(to) => {
                 let answer = self.answers.0.clone();
                 self.pick(Pick::Files, move |files| {
                     let clip = Clip {
                         files,
                         ..Clip::default()
                     };
-                    let _ = answer.send(Do::Attach { to, at, clip });
+                    let _ = answer.send(Do::Attach {
+                        to,
+                        over: None,
+                        clip,
+                    });
                     system::wake();
                 });
             }

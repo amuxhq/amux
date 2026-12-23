@@ -27,6 +27,7 @@ use std::time::Duration;
 use crate::color::Shade;
 use crate::el::{Align, AnyPart, El, Id, Is, Kind, Node, Part};
 use crate::geom::{Point, Rect, Round, Size, rect, size};
+use crate::heights::Heights;
 use crate::layout::Shop;
 use crate::pick::Reads;
 use crate::text::Fonts;
@@ -815,12 +816,25 @@ pub(crate) enum PutAs {
     Whole,
 }
 
+/// How many of the first `most` are so, where none is after one that is not.
+fn halves(most: usize, so: impl Fn(usize) -> bool) -> usize {
+    let (mut from, mut to) = (0, most);
+    while from < to {
+        let middle = (from + to) / 2;
+        match so(middle) {
+            true => from = middle + 1,
+            false => to = middle,
+        }
+    }
+    from
+}
+
 /// What is kept of a list.
 pub(crate) struct Roll<A> {
     id: Id,
     list: Rc<dyn Listed<A>>,
     /// How tall each row was when it was last measured, or is about.
-    tall: Vec<i32>,
+    tall: Heights,
     near: HashMap<RowId, Near<A>>,
     /// What is kept by id in rows that are no longer near, so that a row come
     /// back to is as it was left.
@@ -885,7 +899,7 @@ impl<A: 'static> Roll<A> {
         let how = list.how();
         Self {
             id,
-            tall: Vec::new(),
+            tall: Heights::default(),
             near: HashMap::new(),
             resting: HashMap::new(),
             only: None,
@@ -970,15 +984,18 @@ impl<A: 'static> Roll<A> {
         }
         let list = self.list.clone();
         let (was, now) = (old.len(), list.len());
-        let mut head = 0;
-        while head < was.min(now) && list.same(head, &*old, head) {
-            head += 1;
-        }
-        let mut tail = 0;
-        while tail < was.min(now) - head && list.same(now - 1 - tail, &*old, was - 1 - tail) {
-            tail += 1;
-        }
-        let changed = head < was.max(now) - tail;
+        let [head, tail] = self.kept(&*old);
+        let same = |at: usize| {
+            let there = match at {
+                _ if at < head => at,
+                _ if at >= was - tail => at + now - was,
+                _ => return false,
+            };
+            list.same(there, &*old, at)
+        };
+        // Of those that are nowhere near nobody sees that they changed.
+        let differs = head + tail < was.max(now);
+        let changed = differs || self.near.values().any(|near| !same(near.at));
         let mut gone: HashMap<RowId, usize> = HashMap::new();
         for at in head..was - tail {
             gone.insert(old.id(at), at);
@@ -989,13 +1006,12 @@ impl<A: 'static> Roll<A> {
             .map(|at| match gone.remove(&list.id(at)) {
                 Some(from) => {
                     came.insert(from, at);
-                    self.tall.get(from).copied().unwrap_or(about)
+                    self.tall.get(from).unwrap_or(about)
                 }
                 None => about,
             })
             .collect();
         for row in gone.keys() {
-            self.near.remove(row);
             self.resting.remove(row);
         }
         let goes = |at: usize| match at {
@@ -1004,9 +1020,16 @@ impl<A: 'static> Roll<A> {
             _ => came.get(&at).copied(),
         };
         self.hold_on(&*old, goes);
+        self.near.retain(|_, near| {
+            let at = goes(near.at);
+            near.at = at.unwrap_or(near.at);
+            at.is_some()
+        });
         let pressed = pressed.and_then(|(due, held)| {
-            let beside = held.at + 1 >= head && held.at <= was - tail;
             let at = goes(held.at)?;
+            let came = differs && held.at + 1 >= head && held.at <= was - tail;
+            let mut by = held.at.saturating_sub(1)..(held.at + 2).min(was);
+            let beside = came || by.any(|by| by != held.at && !same(by));
             Some(((due, Held { at, ..held }), beside))
         });
         if let Some(glide) = &mut self.glide {
@@ -1037,6 +1060,38 @@ impl<A: 'static> Roll<A> {
             (self.rows, self.top, self.bottom) = (0..0, 0, 0);
         }
         self.stuck = None;
+    }
+
+    /// How many rows at the start and at the end of this description are the
+    /// ones the last had there. Changes come together, a few rows at the end or
+    /// a page at the start, and so where they begin and end is found by
+    /// halves. Where the rows near the reader say otherwise, all are gone
+    /// through; others that moved about far from there are met as they come
+    /// near, and until then are only taken to be as tall as each other.
+    fn kept(&self, old: &dyn Listed<A>) -> [usize; 2] {
+        let (was, now) = (old.len(), self.list.len());
+        let most = was.min(now);
+        let first = |at: usize| self.list.id(at) == old.id(at);
+        let last = |back: usize| self.list.id(now - 1 - back) == old.id(was - 1 - back);
+        let head = halves(most, first);
+        let tail = halves(most - head, last);
+        let picking = self.picking.iter().flat_map(|it| it.rows);
+        let known = self.near.values().map(|near| near.at);
+        let known = known.chain(self.held.iter().map(|held| held.at));
+        let mut known = known
+            .chain(self.glide.iter().map(|glide| glide.at))
+            .chain(picking);
+        let is = known.all(|at| match at {
+            _ if at < head => first(at),
+            _ if at >= was - tail => last(was - 1 - at),
+            _ => true,
+        });
+        if is {
+            return [head, tail];
+        }
+        let head = (0..most).take_while(|at| first(*at)).count();
+        let tail = (0..most - head).take_while(|back| last(*back)).count();
+        [head, tail]
     }
 
     /// The row pressed holds the reader if what was pressed for came of it:
@@ -1109,8 +1164,8 @@ impl<A: 'static> Roll<A> {
             .clone()
             .map(|at| {
                 let from = y;
-                y += self.tall[at];
-                (at, from, self.tall[at])
+                y += self.tall.at(at);
+                (at, from, self.tall.at(at))
             })
             .collect();
         placed.into_iter()
@@ -1121,27 +1176,22 @@ impl<A: 'static> Roll<A> {
         self.stuck.map_or(0, |(_, y, tall)| (y + tall).max(0))
     }
 
-    fn sum(&self, rows: Range<usize>) -> i64 {
-        self.tall[rows].iter().map(|tall| i64::from(*tall)).sum()
+    #[cfg(test)]
+    pub fn heights_read(&self) -> usize {
+        self.tall.read.get()
     }
 
     /// How much there is above the view, and below it.
     pub(crate) fn beyond(&self) -> [i64; 2] {
-        let above = self.sum(0..self.rows.start) + i64::from(self.view.pad[0] - self.top);
-        let below = self.sum(self.rows.end..self.tall.len());
+        let above = self.tall.above(self.rows.start) + i64::from(self.view.pad[0] - self.top);
+        let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
         let below = below + i64::from(self.bottom + self.view.pad[1] - self.view.height);
         [above, below]
     }
 
     /// Where a row starts, by what is known of those on the way.
     fn start_of(&self, at: usize) -> i64 {
-        if at < self.rows.start {
-            i64::from(self.top) - self.sum(at..self.rows.start)
-        } else if at < self.rows.end {
-            i64::from(self.top) + self.sum(self.rows.start..at)
-        } else {
-            i64::from(self.bottom) + self.sum(self.rows.end..at)
-        }
+        i64::from(self.top) + self.tall.above(at) - self.tall.above(self.rows.start)
     }
 
     /// How tall a row is now. It is described, if it was not or reads another
@@ -1185,7 +1235,7 @@ impl<A: 'static> Roll<A> {
             level: true,
         };
         self.near.insert(row, near);
-        self.tall[at] = tall;
+        self.tall.set(at, tall);
         tall
     }
 
@@ -1236,13 +1286,13 @@ impl<A: 'static> Roll<A> {
             self.bottom += self.measure(ui, self.rows.end);
             self.rows.end += 1;
         }
-        while self.rows.len() > 1 && self.top + self.tall[self.rows.start] <= above {
-            self.top += self.tall[self.rows.start];
+        while self.rows.len() > 1 && self.top + self.tall.at(self.rows.start) <= above {
+            self.top += self.tall.at(self.rows.start);
             self.rows.start += 1;
         }
-        while self.rows.len() > 1 && self.bottom - self.tall[self.rows.end - 1] >= below {
+        while self.rows.len() > 1 && self.bottom - self.tall.at(self.rows.end - 1) >= below {
             self.rows.end -= 1;
-            self.bottom -= self.tall[self.rows.end];
+            self.bottom -= self.tall.at(self.rows.end);
         }
     }
 
@@ -1317,13 +1367,15 @@ impl<A: 'static> Roll<A> {
         let was = std::mem::replace(&mut self.view, view);
         self.round += 1;
         if self.tall.len() != self.list.len() {
-            self.tall = vec![self.about(); self.list.len()];
+            let about = vec![self.about(); self.list.len()];
+            self.tall.splice(0..self.tall.len(), about);
         }
         self.settled = now;
         if self.tall.is_empty() {
             (self.rows, self.top, self.bottom) = (0..0, 0, 0);
             (self.held, self.stuck) = (None, None);
             self.near.clear();
+            self.extra.clear();
             self.look(now);
             return;
         }
@@ -1397,7 +1449,7 @@ impl<A: 'static> Roll<A> {
     fn come_from(&mut self, was: View) {
         if was.scale != self.view.scale && was.scale > 0.0 {
             let by = |px: &mut i32| *px = whole(*px as f32 / was.scale * self.view.scale);
-            self.tall.iter_mut().for_each(by);
+            self.tall.change_all(by);
             if let Some(held) = &mut self.held {
                 by(&mut held.y);
                 held.path.iter_mut().for_each(|(_, px)| by(px));
@@ -1426,8 +1478,8 @@ impl<A: 'static> Roll<A> {
             Aim::Down(far) => {
                 let mut y = i64::from(self.view.pad[0]) - far;
                 let mut at = 0;
-                while at + 1 < self.tall.len() && y + i64::from(self.tall[at]) <= 0 {
-                    y += i64::from(self.tall[at]);
+                while at + 1 < self.tall.len() && y + i64::from(self.tall.at(at)) <= 0 {
+                    y += i64::from(self.tall.at(at));
                     at += 1;
                 }
                 self.lay(ui, at, y as i32);
@@ -1571,7 +1623,7 @@ impl<A: 'static> Roll<A> {
                 Some(Put {
                     node: self.node(at)?,
                     y,
-                    tall: self.tall[at],
+                    tall: self.tall.at(at),
                     kind,
                 })
             })
@@ -1690,7 +1742,7 @@ impl<A: 'static> Roll<A> {
                 ),
                 None => (0..0, None),
             },
-            before: self.tall.first().filter(|_| wants).map(|_| self.list.id(0)),
+            before: (wants && !self.tall.is_empty()).then(|| self.list.id(0)),
             went: self.went,
         };
         let rests = self.glide.is_none() && !self.is_moving(now);
@@ -1771,8 +1823,10 @@ impl<A: 'static> Roll<A> {
     where
         A: Clone,
     {
-        let head = (0..at).rev().find(|it| self.list.is_head(*it));
-        let head = head.filter(|_| self.list.has_heads() && !self.list.is_head(at));
+        let head = match self.list.has_heads() && !self.list.is_head(at) {
+            true => (0..at).rev().find(|it| self.list.is_head(*it)),
+            false => None,
+        };
         let line = head.map_or(0, |head| self.measure(ui, head));
         match spot {
             Spot::Line(below) => Some(line + self.view.px(self.list.how().line + below)),
@@ -1973,7 +2027,10 @@ impl<A: 'static> Roll<A> {
             return true;
         };
         let (at, to) = match end {
-            true => (last, self.view.height - self.view.pad[1] - self.tall[last]),
+            true => (
+                last,
+                self.view.height - self.view.pad[1] - self.tall.at(last),
+            ),
             false => (0, self.view.pad[0]),
         };
         self.go_to(at, to, !still, true);
@@ -2029,7 +2086,7 @@ impl<A: 'static> Roll<A> {
     fn put_places(&self) -> Vec<(usize, i32, i32)> {
         let far = self.near.values().map(|it| it.at);
         let far = far.filter(|at| *at < self.tall.len() && !self.rows.contains(at));
-        let far = far.map(|at| (at, self.start_of(at) as i32, self.tall[at]));
+        let far = far.map(|at| (at, self.start_of(at) as i32, self.tall.at(at)));
         self.placed().chain(far).collect()
     }
 

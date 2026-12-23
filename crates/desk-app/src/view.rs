@@ -119,9 +119,11 @@ impl App for View {
         system::wake();
         match action {
             Do::Core(intent) => View::step(self, |core| core.send(intent)),
-            Do::Attach { to, at, clip } => {
+            Do::Attach { to, over, clip } => {
+                let at = over.as_ref().map(|over| over.start);
+                let over = over.map_or(0, |over| over.end - over.start);
                 let give = |files| {
-                    let attach = to.write(MessageAct::Attach { files, at });
+                    let attach = to.write(MessageAct::Attach { files, at, over });
                     self.core.borrow_mut().step(|core| core.send(attach))
                 };
                 let effects = self.outside.picked.borrow_mut().attach(clip, give);

@@ -1291,6 +1291,7 @@ fn blob_write_failing() {
                     size: bytes.len() as u64,
                 }],
                 at: None,
+                over: 0,
             }),
         ));
         w.settle();
@@ -1362,6 +1363,7 @@ fn blob_write_failing() {
                     size: bytes.len() as u64,
                 }],
                 at: None,
+                over: 0,
             }),
         ));
         let composer = &window.pane().expect("pane").composer;

@@ -250,7 +250,11 @@ impl Desk {
             size,
         };
         let files = vec![file];
-        self.act(ComposerAct::Write(MessageAct::Attach { files, at: None }));
+        self.act(ComposerAct::Write(MessageAct::Attach {
+            files,
+            at: None,
+            over: 0,
+        }));
     }
 
     pub fn file_is(&mut self, source: u64, bytes: &[u8]) {

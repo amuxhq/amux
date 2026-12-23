@@ -496,6 +496,7 @@ impl Reads for CodeKept {
     }
 
     fn around(&self, at: usize, by: By) -> Range<usize> {
+        let at = self.said.text.floor_char_boundary(at);
         let line = self.line(self.line_of(at));
         let (start, end) = (line.start, (line.end + 1).min(self.said.text.len()));
         let words = &self.said.text[start..end];

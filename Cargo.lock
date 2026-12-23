@@ -1998,6 +1998,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-web-kit",
+ "page-proxy",
 ]
 
 [[package]]
@@ -2006,6 +2007,7 @@ version = "0.1.0"
 dependencies = [
  "accesskit_windows",
  "gui",
+ "page-proxy",
  "webview2-com",
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -3505,6 +3507,14 @@ name = "outref"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
+
+[[package]]
+name = "page-proxy"
+version = "0.1.0"
+dependencies = [
+ "if-addrs",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "palette"

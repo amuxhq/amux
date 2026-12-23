@@ -2250,8 +2250,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         ),
     )
     .map_err(|error| error.to_string())?;
-    os::fs::make_executable(&browser)
-        .map_err(|error| error.to_string())?;
+    os::fs::make_executable(&browser).map_err(|error| error.to_string())?;
     let browser = browser.display().to_string();
     let args = ["--cloud-url", cloud.as_str()];
     let env = [("BROWSER", browser.as_str())];

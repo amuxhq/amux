@@ -1606,7 +1606,11 @@ fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
         panic!("one dot, not {:?}", frame.breaths);
     };
     assert_eq!((breath.at.width, breath.at.height), (10.0, 10.0));
-    assert_eq!(drawn(&turns, Time::ZERO).len(), 1, "it is not drawn as well");
+    assert_eq!(
+        drawn(&turns, Time::ZERO).len(),
+        1,
+        "it is not drawn as well"
+    );
     assert_eq!(turns.wants().frame, None);
     turns.raise(|made| made.step(Do::Count), Time::ZERO);
     assert!(turns.frame(Time::ZERO).breaths.is_empty());

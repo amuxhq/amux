@@ -65,7 +65,7 @@ impl DrawnPage {
 // system's objects.
 #[uniffi::export]
 impl DrawnPage {
-    /// The page's `UIView`, which the page holds.
+    /// The page's `UIScrollView`, which the page holds.
     pub fn view(&self) -> u64 {
         #[cfg(target_os = "ios")]
         return self.held.get_on_main(|it| it.pointer());
@@ -114,7 +114,7 @@ mod ios {
     use gui::el::El;
     use gui::turns::{App, Turns};
     use gui::window::{Around, Ask, Clip, Time, Window};
-    use gui_ios::View;
+    use gui_ios::{Scroll, View};
     use jiff::Zoned;
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
@@ -145,6 +145,8 @@ mod ios {
         number: u64,
         turns: Rc<Turns<Chat>>,
         view: Retained<View>,
+        /// Around it, and what the app is given.
+        scroll: Retained<Scroll>,
         from: Rc<From>,
         app: std::sync::Weak<PhoneApp>,
     }
@@ -193,9 +195,11 @@ mod ios {
         let _window = View::window(&view);
         turns.in_window(&_window);
         let number = MADE.replace(MADE.get() + 1);
+        let scroll = Scroll::around(&view);
         let page = Rc::new(Page {
             number,
             turns,
+            scroll,
             view,
             from,
             app: Arc::downgrade(app),
@@ -241,7 +245,7 @@ mod ios {
 
     impl Held {
         pub fn pointer(&self) -> u64 {
-            Retained::as_ptr(&self.page.view) as u64
+            Retained::as_ptr(&self.page.scroll) as u64
         }
 
         pub fn has_field(&self, view: u64) {

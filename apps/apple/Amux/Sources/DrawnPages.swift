@@ -45,7 +45,7 @@ extension Phone {
         else { return nil }
         // The closures hold the page, and it holds its view.
         return DrawnChat(
-            view: Unmanaged<UIView>.fromOpaque(pointer).takeUnretainedValue(),
+            view: Unmanaged<UIScrollView>.fromOpaque(pointer).takeUnretainedValue(),
             hasField: { page.hasField(view: UInt64(UInt(bitPattern: Unmanaged.passUnretained($0).toOpaque()))) },
             fieldTall: { page.fieldTall(height: Double($0)) },
             fieldHasKeyboard: { page.fieldHasKeyboard(has: $0) })

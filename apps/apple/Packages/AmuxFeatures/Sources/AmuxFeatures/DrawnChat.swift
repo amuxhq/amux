@@ -5,7 +5,9 @@ import UIKit
 /// the one native view on it.
 @MainActor
 public struct DrawnChat {
-    public let view: UIView
+    /// It scrolls by itself: to the system it is always amid what it could
+    /// show, for a bar over it to fade it.
+    public let view: UIScrollView
     /// Has a view stand where the page has room for the field.
     public let hasField: (UIView) -> Void
     /// How tall the field wants to be at the width it has.
@@ -14,7 +16,7 @@ public struct DrawnChat {
     public let fieldHasKeyboard: (Bool) -> Void
 
     public init(
-        view: UIView,
+        view: UIScrollView,
         hasField: @escaping (UIView) -> Void,
         fieldTall: @escaping (CGFloat) -> Void,
         fieldHasKeyboard: @escaping (Bool) -> Void

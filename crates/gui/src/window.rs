@@ -178,6 +178,9 @@ pub enum Key {
     PageUp,
     PageDown,
     F(u8),
+    /// The one beside the right Control on many keyboards: opens the menu the
+    /// pointer's second button would.
+    Menu,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -248,6 +251,16 @@ pub enum Edit {
 pub struct Shortcut {
     pub key: Key,
     pub modifiers: Modifiers,
+}
+
+/// The key with nothing held.
+impl From<Key> for Shortcut {
+    fn from(key: Key) -> Self {
+        Self {
+            key,
+            modifiers: Modifiers::default(),
+        }
+    }
 }
 
 /// What the content wants of its window for as long as it says so. A window

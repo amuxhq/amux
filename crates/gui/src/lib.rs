@@ -10,6 +10,9 @@
 
 mod access;
 pub mod brush;
+pub mod code;
+#[cfg(test)]
+mod code_tests;
 pub mod color;
 pub mod cpu;
 pub mod edit;
@@ -20,6 +23,9 @@ mod field_tests;
 pub mod geom;
 pub mod keys;
 pub mod layout;
+pub mod list;
+#[cfg(test)]
+mod list_tests;
 mod page;
 pub mod paint;
 pub mod pick;

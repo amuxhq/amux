@@ -14,7 +14,7 @@ use crate::el::{Came, Id, Is, Item, Link, Node, Offer, Words};
 use crate::geom::{Point, Rect, point};
 use crate::text::{Fonts, HOLE};
 use crate::ui::{Geometry, Place, Ui};
-use crate::window::{Ask, Clip, Input, Press, Scroll, Scrolling, Time};
+use crate::window::{Ask, Clip, Press, Time};
 
 /// How much of the words a drag takes at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +41,22 @@ pub trait Reads {
     /// As they are copied, with nothing in them that is only drawn.
     fn said(&self, words: Range<usize>) -> String;
     fn nearest(&mut self, fonts: &mut Fonts, at: Point) -> usize;
+    /// The first line that ends below a place down: where its words start, and
+    /// how far down its letters stand.
+    fn line_below(&mut self, fonts: &mut Fonts, y: f32) -> Option<(usize, f32)>;
+    /// How far down the letters of the line a place in the words is on stand.
+    fn letters_at(&mut self, fonts: &mut Fonts, at: usize) -> Option<f32>;
     fn around(&self, at: usize, by: By) -> Range<usize>;
     /// What a selection covers of what shows between two places down.
     fn washes(&mut self, fonts: &mut Fonts, words: Range<usize>, shows: Range<f32>) -> Vec<Rect>;
+    /// Scrolls sideways within itself, and says whether that moved it.
+    fn aside(&mut self, _by: f32) -> bool {
+        false
+    }
+    /// How far it can to the left and to the right.
+    fn room_aside(&self) -> [f32; 2] {
+        [0.0; 2]
+    }
 }
 
 impl Reads for Words {
@@ -58,6 +71,18 @@ impl Reads for Words {
 
     fn nearest(&mut self, _: &mut Fonts, at: Point) -> usize {
         self.set().map_or(0, |shaped| shaped.nearest(at).at)
+    }
+
+    fn line_below(&mut self, _: &mut Fonts, y: f32) -> Option<(usize, f32)> {
+        let lines = self.broken()?;
+        let line = lines.lines.iter().find(|line| line.bottom > y)?;
+        Some((line.words.start, line.baseline))
+    }
+
+    fn letters_at(&mut self, _: &mut Fonts, at: usize) -> Option<f32> {
+        let lines = self.broken()?;
+        let line = lines.lines.iter().rev().find(|it| it.words.start <= at);
+        line.or(lines.lines.first()).map(|line| line.baseline)
     }
 
     fn around(&self, at: usize, by: By) -> Range<usize> {
@@ -165,7 +190,7 @@ impl<A> Place<A> {
 
     /// What a selection of its words covers of what shows, in the window.
     pub(crate) fn washes(&self, fonts: &mut Fonts, words: Range<usize>) -> Vec<Rect> {
-        let from = self.inside();
+        let from = self.inside().at();
         let shown = self.clip.rect;
         let shows = shown.y - from.y..shown.bottom() - from.y;
         let boxes = self.read(|reads| reads.washes(fonts, words, shows));
@@ -195,7 +220,7 @@ impl<A> Place<A> {
                 (None, _) => {}
             }
         }
-        let from = self.inside();
+        let from = self.inside().at();
         let Some(shaped) = words.set() else {
             return Vec::new();
         };
@@ -206,11 +231,6 @@ impl<A> Place<A> {
             .collect()
     }
 
-    /// Where its words start.
-    fn inside(&self) -> Point {
-        let [top, _, _, left] = self.node.style.pad;
-        self.at.at() + point(left, top)
-    }
 }
 
 impl<A> Node<A> {
@@ -260,7 +280,7 @@ impl<A: Clone + 'static> Ui<A> {
         })?;
         let place = &geometry.places[near];
         let fonts = &mut self.shop.fonts;
-        let at = place.read(|reads| reads.nearest(fonts, at - place.inside()))?;
+        let at = place.read(|reads| reads.nearest(fonts, at - place.inside().at()))?;
         Some(Mark {
             leaf: place.node.id,
             at,
@@ -371,14 +391,8 @@ impl<A: Clone + 'static> Ui<A> {
         let leaf = places
             .iter()
             .position(|it| it.node.id == picked.from.leaf)?;
-        let scroller = self
-            .geometry
-            .up(leaf)
-            .find(|at| match &places[*at].node.is {
-                Is::Scroll => true,
-                Is::Slot(kept) => *at != leaf && kept.borrow().takes_scroll(),
-                _ => false,
-            })?;
+        let mut up = self.geometry.up(leaf);
+        let scroller = up.find(|at| matches!(places[*at].node.is, Is::Scroll | Is::List(_)))?;
         Some((places[scroller].node.id, places[scroller].at))
     }
 
@@ -390,35 +404,47 @@ impl<A: Clone + 'static> Ui<A> {
         (past != 0.0).then_some((id, past))
     }
 
+    /// The element under the drag that scrolls sideways itself, and how far
+    /// past its side the pointer is.
+    fn pulled_aside(&self) -> Option<(usize, f32)> {
+        let picked = self.picked.as_ref().filter(|it| it.held.is_some())?;
+        let pointer = self.pointer?;
+        let places = &self.geometry.places;
+        let to = places.iter().position(|it| it.node.id == picked.to.leaf)?;
+        let at = places[to].at;
+        let past = (pointer.x - at.right()).max(0.0) - (at.x - pointer.x).max(0.0);
+        let room = places[to].read(|reads| reads.room_aside())?;
+        let can = (past < 0.0 && room[0] > 0.0) || (past > 0.0 && room[1] > 0.0);
+        can.then_some((to, past))
+    }
+
     /// Whether a drag held past an edge keeps scrolling by itself.
     pub(crate) fn is_pulling(&self) -> bool {
-        self.pulled().is_some()
+        self.pulled().is_some() || self.pulled_aside().is_some()
     }
 
     /// Scrolls on for a drag held past an edge.
     pub(crate) fn pull(&mut self) {
-        let Some((id, past)) = self.pulled() else {
-            return;
-        };
+        let (down, aside) = (self.pulled(), self.pulled_aside());
         let now = self.now;
-        let Some(since) = self.picked.as_mut().and_then(|it| it.held.replace(now)) else {
+        let Some(since) = self.picked.as_mut().and_then(|it| it.held.as_mut()) else {
             return;
         };
-        let gone = now.saturating_sub(since).as_secs_f32().min(0.1);
-        let by = past * PULL * gone;
-        let is_slot = self.is_slot(id);
-        if by == 0.0 {
+        let since = std::mem::replace(since, now);
+        let gone = now.saturating_sub(since).as_secs_f32().min(0.1) * PULL;
+        if gone == 0.0 {
             return;
         }
-        if is_slot {
-            let scroll = Scroll {
-                at: self.pointer.unwrap_or_default() * self.around.scale,
-                by: point(0.0, -by * self.around.scale),
-                how: Scrolling::Wheel,
-            };
-            self.tell(id, Input::Scroll(scroll), &mut Came::default());
-        } else {
-            *self.scrolls.entry(id).or_default() += by;
+        if let Some((id, past)) = down {
+            if self.lists.contains_key(&id) {
+                self.scroll_by(id, -past * gone);
+            } else {
+                *self.scrolls.entry(id).or_default() += past * gone;
+            }
+            (self.stale, self.dirty) = (true, true);
+        }
+        if let Some((place, past)) = aside {
+            self.geometry.places[place].read(|reads| reads.aside(past * gone));
             (self.stale, self.dirty) = (true, true);
         }
     }
@@ -468,7 +494,11 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// The selected words, as they are copied.
-    pub fn picked_words(&self) -> Option<String> {
+    pub fn picked_words(&mut self) -> Option<String> {
+        // Those out of sight between its ends are part of it.
+        if let Some((list, [a, b])) = self.picked_list() {
+            self.with_rows_between(list, a, b);
+        }
         let mut said = String::new();
         let mut last = None;
         for (at, words) in self.picks() {
@@ -483,7 +513,14 @@ impl<A: Clone + 'static> Ui<A> {
         Some(said).filter(|said| !said.is_empty())
     }
 
-    pub(crate) fn copy_picked(&self) -> Option<Ask> {
+    /// The list a selection is in, where that has rows, and its ends.
+    fn picked_list(&self) -> Option<(Id, [Id; 2])> {
+        let ends = self.picked_ends()?;
+        let [(from, _), (to, _)] = [self.list_around(ends[0])?, self.list_around(ends[1])?];
+        (from == to).then_some((from, ends))
+    }
+
+    pub(crate) fn copy_picked(&mut self) -> Option<Ask> {
         let text = Some(self.picked_words()?);
         Some(Ask::Copy(Clip {
             text,
@@ -493,6 +530,15 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Selects everything selected with what is selected now.
     pub(crate) fn pick_all(&mut self) {
+        if let Some((list, _)) = self.picked_list()
+            && let Some(picked) = &self.picked
+            && self
+                .list_around(picked.scope)
+                .is_some_and(|it| it.0 == picked.scope)
+        {
+            // The whole of the list is what is selected in.
+            self.with_all_rows(list);
+        }
         let Some(picked) = &mut self.picked else {
             return;
         };

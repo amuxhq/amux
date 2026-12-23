@@ -529,6 +529,41 @@ opt-level = 3
 [profile.dev.package.zstd]
 opt-level = 3
 
+# The toolkit that draws the desktop windows, and what it shapes and draws text
+# and writes pictures with: `just look` waits for each.
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.gui]
+opt-level = 3
+
+[profile.dev.package.look]
+opt-level = 3
+
+[profile.dev.package.harfrust]
+opt-level = 3
+
+[profile.dev.package.parley]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.read-fonts]
+opt-level = 3
+
+[profile.dev.package.simd-adler32]
+opt-level = 3
+
+[profile.dev.package.skrifa]
+opt-level = 3
+
+[profile.dev.package.swash]
+opt-level = 3
+
+[profile.dev.package.zeno]
+opt-level = 3
+
 # Full optimisation for the CI and nightly protocol-model runs, which explore
 # the seven `*-core` state machines millions of times. Keeps dev's unwind
 # panics, parallel codegen units and no LTO so compiles stay quick while the

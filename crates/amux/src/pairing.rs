@@ -208,7 +208,13 @@ pub async fn wait(
     loop {
         if let (Some(typed), Some(ask)) = (&mut typed, waiting.first().cloned()) {
             waiting = match answer(door, selected, &ask, showing.alone, typed, &mut asks).await? {
-                Answered::Paired => return Ok(()),
+                Answered::Paired => {
+                    // Another profile's devices are not this one's.
+                    if let Some(peer) = ask.peer.filter(|_| ask.profile_id == selected.id) {
+                        say_name_taken(admin, &peer.host_id, &peer.name).await?;
+                    }
+                    return Ok(());
+                }
                 Answered::Refused => next_asks(&mut asks).await?,
                 Answered::Gone(now) => now,
             };
@@ -240,6 +246,7 @@ pub async fn wait(
                 Some(News::Joining(peer)) => println!("{} scanned it…", peer.name),
                 Some(News::Paired(peer)) => {
                     println!("✓ Paired with {}", peer.name);
+                    say_name_taken(admin, &peer.host_id, &peer.name).await?;
                     say_others(Others::Pair, &others);
                     if showing.secret.is_none() {
                         return Ok(());
@@ -457,6 +464,7 @@ pub async fn pair(
         match heard(&mut news, &name).await? {
             wire::ask_to_pair_response::News::Paired(peer) => {
                 println!("✓ Paired with {}", peer.name);
+                say_name_taken(&client.admin(), &peer.host_id, &peer.name).await?;
                 say_others(Others::Pair, &others);
                 return Ok(());
             }
@@ -495,6 +503,19 @@ pub async fn pair(
             }
         }
     }
+}
+
+/// Suggests renaming a device just paired whose name another has.
+async fn say_name_taken(admin: &Admin, host: &[u8], name: &str) -> Result<()> {
+    let own = admin.get_device_identity().await.map_err(crate::refused)?;
+    let peers = admin.list_peers().await.map_err(crate::refused)?;
+    let mut others = peers.iter().filter(|peer| peer.host_id != host);
+    if wire::same_device_name(&own.name, name)
+        || others.any(|other| wire::same_device_name(&other.name, name))
+    {
+        println!("  {}", app_core::name_taken_words(name));
+    }
+    Ok(())
 }
 
 /// What an ask says next, or why it came to nothing.
@@ -715,6 +736,9 @@ async fn add_over_ssh(
                         added.run_there
                     );
                 }
+                if let Some(peer) = &added.peer {
+                    say_name_taken(&client.admin(), &peer.host_id, &peer.name).await?;
+                }
                 say_others(Others::Pair, &added.others);
                 return Ok(());
             }
@@ -840,7 +864,7 @@ fn device_table(own: &[u8], hosts: Vec<HostEntry>, now: &jiff::Zoned) -> String 
             DevicePlace::Ignored => "no: ignored".to_owned(),
         };
         rows.push([
-            name.to_owned(),
+            device.name.clone(),
             app_core::device_words(&device),
             paired,
             host(device.entry.host_id()),

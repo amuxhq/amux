@@ -318,6 +318,12 @@ impl Client {
             .and_then(|pane| pane.composer.stop.ready().cloned())
             .expect("a stop offer");
         self.send(act);
+        let act = self
+            .pane(chat)
+            .and_then(|pane| pane.card.as_ref()?.stopping.as_ref())
+            .and_then(|asked| asked.stop.ready().cloned())
+            .expect("it asks first");
+        self.send(act);
     }
 
     fn fleet_card(&self, agent: &AgentKey) -> Option<FleetCard> {

@@ -196,6 +196,7 @@ pub(super) fn draw(
     if let Some(pairing) = &view.pairing {
         doc.heading(&format!("Pairing with {}", pairing.name));
         stage(doc, &pairing.name, &pairing.stage);
+        name_taken(doc, pairing.name_taken, &pairing.name);
         doc.line().offer("close", &pairing.put_away);
     }
     if let Some(code) = &view.code {
@@ -250,6 +251,9 @@ pub(super) fn draw(
         match &adding.end {
             Some(AddEnd::Added { run_there, others }) => {
                 doc.para(&format!("{} was added.", adding.name), MARGIN, theme.ok());
+                if let Some(name) = &adding.name_taken {
+                    name_taken(doc, true, name);
+                }
                 if !others.is_empty() {
                     doc.para(
                         &format!("It pairs with {} too.", others.join(", ")),
@@ -463,6 +467,13 @@ fn stage(doc: &mut Doc, name: &str, stage: &PairingStage) {
     }
 }
 
+fn name_taken(doc: &mut Doc, taken: bool, name: &str) {
+    if taken {
+        let theme = doc.theme;
+        doc.para(&app_core::name_taken_words(name), MARGIN, theme.muted());
+    }
+}
+
 /// A device asking to pair, wherever it is shown.
 pub(super) fn ask(doc: &mut Doc, ask: &AskView) {
     let theme = doc.theme;
@@ -539,6 +550,7 @@ fn code(doc: &mut Doc, code: &CodeView) {
     }
     if let Some(paired) = &code.paired {
         doc.para(&format!("Paired with {paired}."), MARGIN, theme.ok());
+        name_taken(doc, code.name_taken, paired);
     }
     others(doc, &code.others);
     doc.line().offer("close", &code.close);

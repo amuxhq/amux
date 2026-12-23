@@ -228,13 +228,20 @@ impl Adding {
         let (peer, others): (Vec<_>, Vec<_>) = pairing::list_peers(&*self.edge)
             .into_iter()
             .partition(|peer| peer.host_id == host);
+        let own = self.edge.shown();
+        let called = |peer: wire::Peer| {
+            let host = uuid::Uuid::from_slice(&peer.host_id).ok()?;
+            pairing::Pairs::trusted(&*self.edge, |store| {
+                store.device_name(host, &own.name, own.platform())
+            })
+        };
         self.tell(News::Added(wire::AddedMachine {
             peer: peer.into_iter().next(),
             run_there,
             others: others
                 .into_iter()
                 .filter(|_| self.machine.introduce)
-                .map(|peer| peer.name)
+                .filter_map(called)
                 .collect(),
         }))
         .await;

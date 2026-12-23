@@ -796,14 +796,9 @@ impl Place {
             self.overview(body, cx);
             return;
         }
-        // Stopping is always there, whatever stands over the chat. Where
-        // the key would end the agent itself, a subagent, it asks first.
+        // Stopping is always there, whatever stands over the chat.
         if key == Key::ctrl('x') {
-            let card = pane.card.as_ref();
-            match card.map(|card| &card.stop_agent) {
-                Some(stop @ Offer::Ready(_)) => press(body, stop, cx),
-                _ => press(body, &pane.composer.stop, cx),
-            }
+            press(body, &pane.composer.stop, cx);
             return;
         }
         // Asked whether to stop: Enter stops, Esc keeps it running.
@@ -1259,13 +1254,12 @@ impl Place {
                     .pane(&chat, cx.told())
                     .map(|pane| pane.agent.name.clone());
                 let fleet = cx.told().fleet_so_far(&chat.profile);
-                let device = fleet.and_then(|fleet| fleet.host(&chat.agent.host));
+                let device =
+                    fleet.and_then(|fleet| Some(fleet.device_name(fleet.host(&chat.agent.host)?)));
                 let notice = Notice::Gone {
                     why,
                     name: name.unwrap_or_default(),
-                    device: device
-                        .map(|host| host.name().to_owned())
-                        .unwrap_or_default(),
+                    device: device.unwrap_or_default(),
                 };
                 self.say(notice, cx.now);
                 self.closed_under(cx.now);

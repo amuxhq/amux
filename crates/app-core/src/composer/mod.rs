@@ -48,8 +48,7 @@ pub enum ComposerAct {
     Resend(ByteKey),
     /// The same, given up.
     Discard(ByteKey),
-    /// Ends the turn under way, and the agent stays; in the chat of a
-    /// subagent its parent runs, stops the subagent.
+    /// Ends the turn under way, and the agent stays.
     Stop,
     /// The arrows went to this one of the commands offered.
     Light(String),

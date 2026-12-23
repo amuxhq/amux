@@ -199,6 +199,7 @@ private fun pairingDetail(state: PairingSheetState, name: String): String? = whe
     is PairingPhaseUi.Paired -> listOfNotNull(
         stringResource(R.string.pairing_paired_detail),
         phase.introducing.takeIf { it.isNotEmpty() }?.let(OthersWords.Pair::will),
+        if (phase.nameTaken) stringResource(R.string.pairing_name_taken, name) else null,
     ).joinToString(" ")
     is PairingPhaseUi.Ended ->
         // The likely causes in one breath, and the way round them.

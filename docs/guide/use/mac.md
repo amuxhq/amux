@@ -35,7 +35,8 @@ known whether the agent started; if it did, the chat carries on by itself.
 An agent stands out in the list when it has something for you: it needs you (a
 blue mark), or it finished and you haven't looked yet (a tick, or just a bright
 name if it left something running, such as a dev server). Open its chat, on any
-of your devices, and its row goes quiet everywhere. An agent you began a message
+of your devices, and its row goes quiet everywhere. A chat left open in a
+minimised window doesn't count as looked at. An agent you began a message
 to and didn't send it shows a small scribble with a cursor after it, until you
 send or clear the message.
 
@@ -99,7 +100,8 @@ name or the folder's path.
 ⌥⌘I shows and hides the tools beside the chat. Pick **Review**, **Files**,
 **Terminal** or **Browser**; each opens in a tab, and every chat keeps its own.
 Switch tabs or chats and come back, and a tab is as you left it, a comment
-you were writing included. It stays until you close it or settle the agent.
+you were writing included. It stays until you close it (⌘W) or settle the agent.
+With no tab showing, ⌘W closes the window, and your agents carry on.
 
 To give them the whole window, click the expand button beside the tools button
 (⇧⌥⌘I), and again to bring the chat back. If the agent needs you while the

@@ -215,7 +215,7 @@ fn closing_the_window_keeps_everything_and_it_comes_back_where_it_was() {
     home.open(&agent);
     let message = FieldId::Message(home.here.chat(&agent));
     home.app.write_over(&message, "half a thought");
-    let close = home.frame().windows.close.clone();
+    let close = home.frame().menu.close.clone();
     home.press_desk(&close);
     assert!(!home.frame().windows.main);
     assert!(home.app.screen().chats.is_empty());

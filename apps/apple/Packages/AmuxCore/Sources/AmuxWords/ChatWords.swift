@@ -1261,6 +1261,9 @@ public enum ChatWords {
     /// What stopping one background job leaves alone.
     public static let stopJobLeaves = String(localized: "The agent keeps running.")
 
+    /// What stopping a subagent from its own chat leaves alone.
+    public static let stopSubagentLeaves = String(localized: "The agent that started it carries on without it.")
+
     /// A background job asked to stop that has not yet ended.
     public static let stoppingJob = String(localized: "Stopping…")
 

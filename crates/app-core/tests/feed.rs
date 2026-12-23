@@ -444,17 +444,45 @@ fn a_failed_turns_words_sit_under_its_final_message() {
     assert!(row(&feed, "k2").closing.as_ref().unwrap().failed);
 }
 
-/// A turn that ended without failing or exiting closes with no words.
 #[test]
 fn a_turn_that_went_as_meant_closes_with_no_words() {
-    for outcome in [TurnOutcome::Completed, TurnOutcome::Stopped] {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Say("went"));
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k2"]);
+    assert!(closings(&chat.feed(&FoldState::default())).is_empty());
+}
+
+/// Also with the next message already under way, as when one was queued.
+#[test]
+fn an_answer_that_was_cut_off_says_it_was_stopped() {
+    for outcome in [TurnOutcome::Interrupted, TurnOutcome::Stopped] {
         let mut chat = Chat::new();
         chat.open();
         chat.add(It::Prompt("go"));
-        chat.add(It::Say("went"));
-        chat.end(outcome, "", &["k1"], &[], &["k2"]);
-        assert!(closings(&chat.feed(&FoldState::default())).is_empty());
+        chat.add(It::Read("a.rs"));
+        chat.add(It::Say("the first thing to"));
+        chat.end(outcome, "", &["k1"], &[], &["k3"]);
+        chat.open();
+        chat.add(It::Prompt("and then"));
+        for fold in [FoldState::default(), opening(&[1])] {
+            let feed = chat.feed(&fold);
+            assert_eq!(closings(&feed), [("k3", "Stopped")], "{outcome:?}");
+            assert!(!row(&feed, "k3").closing.as_ref().unwrap().failed);
+        }
     }
+}
+
+/// Its line says "Stopped after", which is all there is to say.
+#[test]
+fn a_stopped_turn_with_no_answer_says_so_on_its_line_only() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Read("a.rs"));
+    chat.end(TurnOutcome::Interrupted, "", &["k1"], &[], &[]);
+    assert!(closings(&chat.feed(&FoldState::default())).is_empty());
 }
 
 /// A failed turn that ran steps and never answered carries its words on

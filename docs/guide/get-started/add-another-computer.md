@@ -170,6 +170,12 @@ how it's reached: `local` on the same network, `direct` across networks
 without the relay, `relayed` through amux's relay, or `ssh`, or why it
 can't be reached right now, such as `away` or `offline`.
 
+Two devices of the same name are told apart by what they are, **laptop · Mac**
+and **laptop · Linux**, or by the start of their ids when they're the same,
+**laptop · 3f9a**. Pairing a device whose name another one has suggests
+renaming one of them, which you do in the settings of the device itself; you
+don't have to.
+
 To unpair a device, press **x** on it there, or run `amux unpair <name>`. Your
 other devices forget it too as each is next on, unless you untick that, or add
 `--alone`.

@@ -47,7 +47,7 @@
      2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: None, outcome: Stopped, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("Checking.")], streaming: false, working_note: false }
      4 tool:c1 Command { command: "Run cargo test", description: "", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[..tool:c1 x1 recent=0] decision=Decision { outcome: Dismissed, granted: None, note: None }
-     5 message:2 Prose { text: [Text(" Stopping.")], streaming: false, working_note: false }
+     5 message:2 Prose { text: [Text(" Stopping.")], streaming: false, working_note: false } closing[Stopped]
      6 prompt:7031 Prompt { text: [Text("Write the summary.")], steered: false }
      6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: None, outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      7 notice:3 Notice { reason: Agent, severity: Warning, title: "Slow", text: "The model is slow today." }

@@ -366,13 +366,13 @@ impl Devices {
     fn ignore(&mut self, profile: &ProfileId, host: Vec<u8>, ignored: bool, cx: &mut Cx<'_>) {
         let fleet = cx.told().fleet(profile).newest();
         let entry = fleet.and_then(|fleet| fleet.host(&host));
+        let entry = entry.filter(|entry| entry.candidate().is_some());
         let Some(name) = entry
-            .filter(|entry| entry.candidate().is_some())
-            .map(HostEntry::name)
+            .zip(fleet)
+            .map(|(entry, fleet)| fleet.device_name(entry))
         else {
             return;
         };
-        let name = name.to_owned();
         let request = wire::SetIgnoredRequest {
             host_id: host.clone(),
             ignored,
@@ -569,7 +569,7 @@ impl Devices {
             };
             DeviceRow {
                 host: key(),
-                name: entry.name().to_owned(),
+                name: device.name.clone(),
                 platform: entry.platform(),
                 place: device.place,
                 line: device.line.clone(),
@@ -650,7 +650,7 @@ impl Devices {
             },
             loading,
             pairing: self.pairing_view(profile, told),
-            code: self.code.as_ref().map(|code| code.view(profile)),
+            code: self.code.as_ref().map(|code| code.view(profile, told)),
             show_code: match self.code {
                 Some(_) => Offer::Hidden,
                 None => ready(DevicesAct::ShowCode),
@@ -660,7 +660,7 @@ impl Devices {
             ssh_typed,
             add_typed,
             choosing: self.ssh.choices(profile, signed_in_as(profile, told)),
-            adding: self.ssh.view(profile),
+            adding: self.ssh.view(profile, told),
             unpair: self.unpair_view(profile, &devices),
             problem: self
                 .problem
@@ -676,6 +676,10 @@ impl Devices {
 
     fn pairing_view(&self, profile: &ProfileId, told: &Told) -> Option<PairingView> {
         let put_away = view::offer(DevicesAct::PutAwayPairing, profile);
+        let taken = |host: &[u8], name: &str| {
+            let fleet = told.fleet(profile).newest();
+            fleet.is_some_and(|fleet| crate::name_taken(fleet, host, name))
+        };
         match self.pairing.as_ref()? {
             Pairing::Asking(asking) => {
                 let ssh = self
@@ -685,7 +689,10 @@ impl Devices {
                 let add = ssh.map_or(Offer::Hidden, |target| {
                     view::offer(DevicesAct::Add(target.to_owned()), profile)
                 });
-                Some(asking.view(profile, add))
+                let name_taken = asking
+                    .paired()
+                    .is_some_and(|host| taken(host, asking.name()));
+                Some(asking.view(profile, add, name_taken))
             }
             Pairing::Answering {
                 token,
@@ -718,6 +725,7 @@ impl Devices {
                 Some(PairingView {
                     name: name.clone(),
                     platform: *platform,
+                    name_taken: stage == PairingStage::Paired && taken(host, name),
                     stage,
                     put_away,
                 })
@@ -740,7 +748,7 @@ impl Devices {
         };
         Some(UnpairQuestion {
             host: ByteKey(unpairing.host.clone()),
-            name: device.entry.name().to_owned(),
+            name: device.name.clone(),
             platform: device.entry.platform(),
             turn_on: turn(true),
             turn_off: turn(false),
@@ -935,7 +943,7 @@ fn unpaired_here(profile: &ProfileId, host: &[u8], told: &Told) -> Option<String
     let device = devices
         .into_iter()
         .find(|device| device.entry.host_id() == host)?;
-    (device.line == DeviceLine::Unpaired).then(|| device.entry.name().to_owned())
+    (device.line == DeviceLine::Unpaired).then_some(device.name)
 }
 
 fn unpair_others(profile: &ProfileId, host: &[u8], told: &Told) -> Vec<String> {

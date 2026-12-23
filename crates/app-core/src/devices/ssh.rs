@@ -13,7 +13,7 @@ use super::view::{
 };
 use super::{AddChoice, DevicesAct};
 use crate::body::News;
-use crate::kit::{Asked, Cx, Edit, Field, Given, ProfileId, Talking, Words};
+use crate::kit::{Asked, Cx, Edit, Field, Given, ProfileId, Talking, Told, Words};
 use crate::{AddStepState, Device, Offer, Why, ssh_offers};
 
 #[derive(Debug, Default)]
@@ -420,10 +420,18 @@ impl Ssh {
         })
     }
 
-    pub fn view(&self, profile: &ProfileId) -> Option<AddingView> {
+    pub fn view(&self, profile: &ProfileId, told: &Told) -> Option<AddingView> {
         let adding = self.adding.as_ref()?;
         let ready = |act| offer(act, profile);
+        let added = match &adding.end {
+            Some(End::Added(added)) => added.peer.as_ref(),
+            _ => None,
+        };
         Some(AddingView {
+            name_taken: added
+                .zip(told.fleet(profile).newest())
+                .filter(|(peer, fleet)| crate::name_taken(fleet, &peer.host_id, &peer.name))
+                .map(|(peer, _)| peer.name.clone()),
             name: adding.machine.name.clone(),
             user: adding.machine.user.clone(),
             account: adding.account.clone(),

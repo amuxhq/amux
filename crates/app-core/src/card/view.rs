@@ -9,7 +9,7 @@ use crate::kit::{ChatId, Memo, Shared, Told};
 use crate::review::ReviewAct;
 use crate::{
     Act, ChildStanding, ControlsSummary, EffortChoice, FamilyHeader, FleetCard, JobRow, ModeChoice,
-    ModelChoice, Offer, PermissionChoice, ServerView, SettingChange, TasksView,
+    ModelChoice, Offer, PermissionChoice, ServerView, SettingChange, TasksView, Why,
 };
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -187,7 +187,7 @@ impl LiveWork {
     }
 }
 
-/// Whether to stop a job, which cannot be had back.
+/// Whether to stop a job or the agent itself, which cannot be had back.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct StopQuestion {
     /// The job, as its line names it; absent when it is the agent itself.
@@ -283,15 +283,7 @@ impl Card {
             speaks: self.speaking.is_some(),
             teaches: self.speaking.is_some_and(|speaking| speaking.teaches),
             stopping: self.stop_question(chat, &under_way),
-            stop_agent: match state.native_stop().key() {
-                // The key that ends a turn elsewhere would end the agent
-                // here, so where there are only keys it asks first.
-                Some(key) if cards.way == Overview::Pane => {
-                    Offer::Ready(of(CardAct::AskToStop(key.to_owned())))
-                }
-                Some(key) => Offer::Ready(of(CardAct::Stop(key.to_owned()))),
-                None => Offer::Hidden,
-            },
+            stop_agent: stop_agent(chat, state),
             not_done: self.not_done(chat, state),
             tasks: under_way.tasks.clone(),
             servers,
@@ -299,6 +291,18 @@ impl Card {
             subagents,
             over,
         })
+    }
+}
+
+/// Stops the agent itself, where it runs inside another. It asks first: what
+/// ends a turn in any other chat would end this agent for good.
+pub(crate) fn stop_agent(chat: &ChatId, state: &SessionState) -> Offer {
+    match state.native_stop() {
+        JobStop::Offered { key } | JobStop::Refused { key, .. } => {
+            Offer::Ready(Act::Card(chat.clone(), CardAct::AskToStop(key)))
+        }
+        JobStop::Stopping => Offer::Disabled(Why::Working),
+        JobStop::Unavailable => Offer::Hidden,
     }
 }
 

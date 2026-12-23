@@ -58,7 +58,7 @@ pub fn preview_target(fleet: &FleetState, agent: &wire::Agent) -> Option<Preview
     let workspace_id = wire::workspace_id(&row.host_id, &row.folder).to_string();
     Some(PreviewTarget {
         host_id: ByteKey(row.host_id.clone()),
-        device: host.name().to_owned(),
+        device: fleet.device_name(host),
         name: preview_name(&row.folder, &workspace_id),
         label: folder_of(&row.folder).to_owned(),
         workspace_id,

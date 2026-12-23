@@ -172,6 +172,21 @@ impl TrustStore {
             .map(|(host_id, entry)| (*host_id, entry))
     }
 
+    /// What a paired host is called, told apart from the others and from
+    /// this device, which is `own_name` on `own`, as its clients call it:
+    /// see [`wire::told_apart`].
+    pub fn device_name(&self, host: Uuid, own_name: &str, own: wire::Platform) -> Option<String> {
+        let entry = self.entry(host)?;
+        let others = self.entries().filter(|(other, _)| *other != host);
+        let others = others.map(|(_, other)| (other.name.as_str(), other.platform));
+        Some(wire::told_apart(
+            &entry.name,
+            entry.platform,
+            host.as_bytes(),
+            others.chain([(own_name, own)]),
+        ))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

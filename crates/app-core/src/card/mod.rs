@@ -4,7 +4,8 @@
 //! - A setting shows what the agent says is in force. A pick is asked for
 //!   once, and the mark moves when the agent reports it; one that did not
 //!   take says why and is not tried again.
-//! - A stopped job cannot be had back, so stopping one asks first.
+//! - A stopped job cannot be had back, so stopping one asks first, and so
+//!   does stopping the agent itself where it runs inside another.
 //! - The parts of the card under headings stay folded as the person left
 //!   them, also in the next run: see [`Overview`] for how far that goes.
 
@@ -15,6 +16,7 @@ mod view;
 
 pub use kept::Cards;
 use ui_state::{AgentKey, InputId, Refusal};
+pub(crate) use view::stop_agent;
 pub use view::{
     CardView, EffortLine, JobLine, LiveWork, ModeLine, ModelLine, NotDoneView, PermissionLine,
     RelatedAgent, RunsOn, SectionLine, StopQuestion, Urgent, WorksIn,

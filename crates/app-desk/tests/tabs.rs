@@ -122,6 +122,35 @@ fn closing_the_tab_in_front_shows_the_next_else_the_one_before_and_the_last_shut
 }
 
 #[test]
+fn close_is_for_the_tab_in_sight_and_then_for_the_window() {
+    let mut home = at_home();
+    let agent = home.agent("one");
+    home.open(&agent);
+    for shows in [Shows::Review, Shows::Files] {
+        home.tool(ToolsAct::Open(shows));
+    }
+    let close = |home: &mut Home| {
+        let menu = home.frame().menu.clone();
+        home.press_desk(&menu.close);
+        menu.closes_tab
+    };
+    assert!(close(&mut home));
+    assert_eq!(home.tabs().0, [Shows::Review]);
+    // A tab out of sight is not what the person means to close.
+    home.tool(ToolsAct::Toggle);
+    assert!(!home.frame().menu.closes_tab);
+    home.tool(ToolsAct::Toggle);
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    assert!(!home.frame().menu.closes_tab);
+    home.go(DeskIntent::OpenPage(Page::Fleet));
+    assert!(close(&mut home));
+    assert_eq!(home.tabs().0, []);
+    assert!(home.frame().windows.main);
+    assert!(!close(&mut home));
+    assert!(!home.frame().windows.main);
+}
+
+#[test]
 fn full_width_is_each_chats_own_and_ends_when_the_tools_shut() {
     let mut home = at_home();
     let one = home.agent("one");

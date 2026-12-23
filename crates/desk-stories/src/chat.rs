@@ -685,7 +685,10 @@ fn subagents(screens: &Screens) {
         matches!(card.stop_agent, Offer::Ready(_)),
         "it can be stopped"
     );
+    let stop = card.stop_agent.clone();
     desk.write(screens, "chat.subagent");
+    press(&mut desk, &stop);
+    desk.write(screens, "chat.subagent-stopping");
 }
 
 /// The ways a turn ends, one turn after another, on one agent. The test

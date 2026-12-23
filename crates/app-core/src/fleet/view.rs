@@ -264,7 +264,7 @@ impl Fleet {
                 let only = FleetOnly::Host {
                     host: ByteKey(host.host_id().to_vec()),
                 };
-                scope(Some(only), Some(host.name().to_owned()))
+                scope(Some(only), Some(fleet.device_name(host)))
             }));
         }
         scopes
@@ -284,12 +284,13 @@ impl Fleet {
             need_you: self.need_you(),
             question: fleet.and_then(|fleet| self.question(profile, fleet)),
             trouble: self.troubles.front().map(|trouble| {
-                let host = fleet.and_then(|fleet| fleet.host(&trouble.agent.host));
+                let device = fleet
+                    .and_then(|fleet| Some(fleet.device_name(fleet.host(&trouble.agent.host)?)));
                 let put_away = FleetAct::PutAwayTrouble;
                 TroubleView {
                     agent: trouble.agent.clone(),
                     name: trouble.name.clone(),
-                    device: host.map(|host| host.name().to_owned()).unwrap_or_default(),
+                    device: device.unwrap_or_default(),
                     what: trouble.what,
                     why: trouble.why.clone(),
                     put_away: Offer::Ready(Act::Fleet(ByteKey(profile.clone()), put_away)),

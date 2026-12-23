@@ -44,7 +44,7 @@ pub struct ComposerView {
     /// Starts an exited agent again with nothing to say.
     pub restart: Offer,
     /// Ends the turn under way, whatever is written meanwhile; in the chat of
-    /// a subagent its parent runs, stops the subagent.
+    /// a subagent its parent runs, asks whether to stop the subagent.
     pub stop: Offer,
     /// For a client with one button for both.
     pub button: SendOrStop,
@@ -217,9 +217,11 @@ impl Composer {
         } else {
             Vec::new()
         };
-        let stop = match rules::stop(chat, told).map(|_| of(ComposerAct::Stop)) {
-            stop if here => stop,
-            _ => Offer::Hidden,
+        let stop = match state.native() {
+            _ if !here => Offer::Hidden,
+            true => crate::card::stop_agent(chat, state),
+            false if rules::turn_to_stop(state) => Offer::Ready(of(ComposerAct::Stop)),
+            false => Offer::Hidden,
         };
         let recall = match writes && here && lists.recalls && self.message.words().is_empty() {
             true => Offer::Ready(of(ComposerAct::Recall)),
@@ -227,9 +229,10 @@ impl Composer {
         };
         let reach = crate::feed::reach(chat, told);
         let reach = reach.unwrap_or(crate::Reach::Offline(crate::Offline::Plain));
-        let host = state.host().map(wire::HostEntry::name);
+        let fleet = told.fleet_so_far(&chat.profile)?;
+        let host = state.host().map(|host| fleet.device_name(host));
         Some(ComposerView {
-            wait: crate::composer_wait(&mode, reach, host).filter(|_| here),
+            wait: crate::composer_wait(&mode, reach, host.as_deref()).filter(|_| here),
             activity: shown.activity,
             sign_in: crate::sign_in(state),
             limit: crate::limit_reached(state),

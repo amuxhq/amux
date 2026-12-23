@@ -123,8 +123,8 @@ such as Claude's Agent tool. amux shows each one as a subagent with its own
 chat, reached from the chat of the agent that started it, so you can watch what it does and
 answer its questions from any device. These are run by Claude or Codex, not by
 amux: you can't message them or resume them, and they work in their parent's
-folder. Where Claude or Codex allows it, you can stop one from its chat, and
-the agent that started it carries on without it.
+folder. Where Claude or Codex allows it, you can stop one from its chat, after
+a question, and the agent that started it carries on without it.
 
 ## Settling and deleting
 

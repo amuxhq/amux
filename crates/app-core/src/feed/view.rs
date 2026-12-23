@@ -114,7 +114,7 @@ impl Feed {
         let state = session.state();
         let fleet = told.fleet_so_far(&chat.profile)?;
         let reach = reach(chat, told)?;
-        let host = state.host().map(wire::HostEntry::name);
+        let host = state.host().map(|host| fleet.device_name(host));
         let agents = self.agents.get(
             (state.revision(), told.fleet_revision(&chat.profile)),
             || crate::chat_agents(state, fleet),
@@ -131,7 +131,7 @@ impl Feed {
         let live = crate::live_row(working.as_ref(), newest, &agents.live);
         let queued = !state.queue().is_empty();
         Some(FeedView {
-            problem: crate::chat_problem(state, reach, host),
+            problem: crate::chat_problem(state, reach, host.as_deref()),
             nothing_yet: state.caught_up()
                 && rows.is_empty()
                 && !landing

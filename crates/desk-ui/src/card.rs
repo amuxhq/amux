@@ -76,11 +76,8 @@ pub fn card(
 
 /// Whether to stop what it runs, or the agent itself, which cannot be had
 /// back.
-pub fn stops(question: &StopQuestion) -> El<Do> {
-    let title = match &question.job {
-        Some(job) => format!("Stop {job}?"),
-        None => "Stop this agent?".to_owned(),
-    };
+pub fn stops(question: &StopQuestion, agent: &str) -> El<Do> {
+    let title = format!("Stop {}?", question.job.as_deref().unwrap_or(agent));
     let answers = vec![
         harmless("Cancel", offer(&question.keep)),
         button("Stop", Tone::Destroys, offer(&question.stop)),

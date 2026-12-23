@@ -735,6 +735,66 @@ impl Platform {
     pub fn is_phone(self) -> bool {
         matches!(self, Platform::Ios | Platform::Android)
     }
+
+    /// What a person calls a device that runs it.
+    fn device_word(self) -> Option<&'static str> {
+        match self {
+            Platform::Macos => Some("Mac"),
+            Platform::Linux => Some("Linux"),
+            Platform::Windows => Some("Windows"),
+            Platform::Ios => Some("iPhone"),
+            Platform::Android => Some("Android"),
+            Platform::Unspecified => None,
+        }
+    }
+}
+
+/// A device's name without the ".local" a Mac adds to it on its own
+/// network: every Mac has it, so it tells devices apart not at all and
+/// costs a quarter of the line.
+pub fn bare_device_name(name: &str) -> &str {
+    const SUFFIX: &str = ".local";
+    match name.len().checked_sub(SUFFIX.len()) {
+        Some(at)
+            if at > 0 && name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(SUFFIX) =>
+        {
+            &name[..at]
+        }
+        _ => name,
+    }
+}
+
+/// Whether two devices read as having one name.
+pub fn same_device_name(one: &str, other: &str) -> bool {
+    bare_device_name(one).eq_ignore_ascii_case(bare_device_name(other))
+}
+
+/// What a device is called where `others` may be named beside it. A name
+/// none of them has is said as it is. One that is shared is told apart by
+/// what the device is, "laptop · Windows", since a person knows that; and
+/// where another of the name is the same thing, by the start of its id,
+/// "laptop · 3f9a".
+pub fn told_apart<'a>(
+    name: &str,
+    platform: Platform,
+    host_id: &[u8],
+    others: impl IntoIterator<Item = (&'a str, Platform)>,
+) -> String {
+    let others = others.into_iter();
+    let mut twins = others
+        .filter(|(other, _)| same_device_name(other, name))
+        .peekable();
+    if name.is_empty() || twins.peek().is_none() {
+        return name.to_owned();
+    }
+    let name = bare_device_name(name);
+    match platform.device_word() {
+        Some(word) if twins.all(|(_, other)| other != platform) => format!("{name} · {word}"),
+        _ => {
+            let id: String = host_id.iter().take(2).map(|b| format!("{b:02x}")).collect();
+            format!("{name} · {id}")
+        }
+    }
 }
 
 impl Host {
@@ -832,6 +892,42 @@ mod tests {
     use prost_types::{DescriptorProto, FileDescriptorSet};
 
     use super::*;
+
+    #[test]
+    fn devices_of_one_name_are_told_apart_by_system_and_then_by_id() {
+        const ID: [u8; 16] = [0x3f; 16];
+        use Platform::{Linux, Macos, Unspecified, Windows};
+        let called = |name, platform, others: &[(&'static str, Platform)]| {
+            told_apart(name, platform, &ID, others.iter().copied())
+        };
+        for (name, platform, others, shown) in [
+            ("laptop", Macos, &[][..], "laptop"),
+            ("laptop", Macos, &[("studio", Macos)], "laptop"),
+            ("laptop.local", Macos, &[("studio", Macos)], "laptop.local"),
+            ("laptop", Macos, &[("laptop", Windows)], "laptop · Mac"),
+            ("laptop", Windows, &[("laptop", Macos)], "laptop · Windows"),
+            ("laptop", Macos, &[("laptop", Macos)], "laptop · 3f3f"),
+            // The system says which of them it is only where one has it.
+            (
+                "laptop",
+                Linux,
+                &[("laptop", Macos), ("laptop", Macos)],
+                "laptop · Linux",
+            ),
+            (
+                "laptop",
+                Macos,
+                &[("laptop", Linux), ("laptop", Macos)],
+                "laptop · 3f3f",
+            ),
+            ("laptop", Unspecified, &[("laptop", Macos)], "laptop · 3f3f"),
+            // They read as one name, so they are one.
+            ("Laptop.local", Macos, &[("laptop", Linux)], "Laptop · Mac"),
+            ("", Macos, &[("", Linux)], ""),
+        ] {
+            assert_eq!(called(name, platform, others), shown, "{name} {others:?}");
+        }
+    }
 
     fn descriptor() -> FileDescriptorSet {
         FileDescriptorSet::decode(DESCRIPTOR_SET).expect("descriptor set should decode")

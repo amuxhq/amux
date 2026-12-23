@@ -152,7 +152,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   job still running; every other recedes a step. The third is what it is
   doing, asking, or why it stopped, and at rest what it last said, with the
   provider's glyph at the end. No card says how long: its tooltip does.
-  A chat in front of the person, in the window in use, counts as looked at.
+  A chat in front of the person, in the window in use, counts as looked at;
+  one in a minimised window does not.
   Hovering a card shows pin and settle buttons; its right-click menu is the
   agent's menu. Delete asks in a sheet rather than a system dialog, because
   its words change once the agent's host has looked at the worktree: it
@@ -438,7 +439,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   once the page rests (`FollowedFile`): opening each file passed would move the
   list about and cost the scroll its frames. It stays on one the person picked
   until they scroll, since a short file near the end cannot reach the top.
-- **The menu bar** carries what the window does: New Agent (⌘N); Show or
+- **The menu bar** carries what the window does: New Agent (⌘N); Close (⌘W),
+  which closes the tool tab in sight as its own button does, and the window
+  once there is none; Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
   Agents (⌘1) and Devices (⌘2) in View;
   Larger Code, Smaller Code and Actual Size (⌘+, ⌘−, ⌘0; of the page, with one

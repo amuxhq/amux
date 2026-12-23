@@ -52,9 +52,10 @@ impl Core {
 
     /// The pictures that came and are still to be read.
     fn unread(&mut self) -> Vec<Job> {
-        let keys = self.pictures.unread(&self.screen).into_iter();
-        let read = |key: ByteKey| Some(Job::ReadPicture(key.clone(), self.app().blob(&key.0)?));
-        keys.filter_map(read).collect()
+        let app = self.owned.app();
+        let unread = self.pictures.unread(&self.screen, |hash| app.blob(hash));
+        let read = |(key, bytes)| Job::ReadPicture(key, bytes);
+        unread.into_iter().map(read).collect()
     }
 
     pub fn picture(&mut self, key: ByteKey, read: Read) {

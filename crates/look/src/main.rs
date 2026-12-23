@@ -83,10 +83,12 @@ struct Desk<'a> {
 
 impl Desk<'_> {
     fn read_pictures(&mut self) {
-        for key in self.pictures.unread(self.app.screen()) {
-            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
-                self.pictures.put(key, read(&bytes), self.app.screen());
-            }
+        let screen = self.app.screen().clone();
+        let unread = self
+            .app
+            .beside(|core| self.pictures.unread(&screen, |hash| core.blob(hash)));
+        for (key, bytes) in unread {
+            self.pictures.put(key, read(&bytes), &screen);
         }
     }
 }

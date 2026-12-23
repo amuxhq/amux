@@ -21,7 +21,7 @@ use gui::el::El;
 use gui::geom::size;
 use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
-use gui::window::{Around, Content, Time};
+use gui::window::{Around, Content, Input as Given, Time};
 
 use crate::NAME;
 use crate::attach::attach;
@@ -193,11 +193,7 @@ impl Desk {
         };
         running.tell_facts(self);
         while let Some(does) = running.outside.answered() {
-            let now = system::now();
-            running
-                .main
-                .0
-                .raise(move |view| App::step(view, does, now), now);
+            running.answer(does);
         }
         if running.work() {
             system::wake();
@@ -409,6 +405,25 @@ impl Running {
             told.touched = Some(now);
             self.tell(|core| core.host(HostNews::Touched));
         }
+    }
+
+    /// Does what a dialog was answered with. Files picked for the message
+    /// with the keyboard go where its caret is, as if they were pasted.
+    fn answer(&self, does: Do) {
+        let (main, now) = (&self.main.0, system::now());
+        if let Do::Attach {
+            to,
+            over: None,
+            clip,
+        } = &does
+        {
+            let at = main.look(|_, ui| ui.keyboard_at());
+            let field = KeysTarget::Field(to.field());
+            if matches!(at, Some(Some(Do::KeysAt(at, _))) if at == field) {
+                return main.input(Given::Pasted(clip.clone()), now);
+            }
+        }
+        main.raise(move |view| App::step(view, does, now), now);
     }
 
     /// Where the keyboard is in the window in front.

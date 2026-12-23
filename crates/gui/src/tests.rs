@@ -1198,3 +1198,29 @@ fn a_card_stays_for_a_pointer_on_its_way_to_it_across_others() {
     assert_eq!(cards(&turns, 2229), ["card of one"]);
     assert_eq!(cards(&turns, 2230), ["card of two"]);
 }
+
+#[test]
+fn a_press_beside_a_field_gives_it_the_keyboard_where_nothing_else_takes_the_press() {
+    fn view(_: &Made) -> El<Do> {
+        let look = crate::field::Look {
+            set: Type::words(15.0),
+            leading: 0.0,
+            ink: INK,
+            placeholder: INK,
+            caret: INK,
+            wash: INK,
+            idle_wash: INK,
+        };
+        let given = crate::edit::Given::default();
+        let words = crate::field::field("draft", given, look, |_| Do::Late);
+        let foot = row([button("Send", Do::Count), space()]);
+        let frame = column([words.el([]).name("Message"), foot.height(40.0)]);
+        column([frame.name("frame").leads_to_field(), space().height(40.0)])
+    }
+    let turns = shown(view);
+    press_at(&turns, place(&turns, "Send").centre());
+    assert_eq!((count(&turns), focus(&turns)), (1, None));
+    let frame = place(&turns, "frame");
+    press_at(&turns, point(frame.right() - 5.0, frame.bottom() - 5.0));
+    assert_eq!(focus(&turns).as_deref(), Some("Message"));
+}

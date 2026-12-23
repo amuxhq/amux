@@ -171,6 +171,7 @@ pub(crate) struct Style {
     pub on_drag: bool,
     pub moves_window: bool,
     pub unfelt: bool,
+    pub leads_to_field: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
     /// They take that long only as this becomes another.
@@ -216,6 +217,7 @@ impl Default for Style {
             on_drag: false,
             moves_window: false,
             unfelt: false,
+            leads_to_field: false,
             eases: None,
             cause: None,
             comes: None,
@@ -734,6 +736,13 @@ impl<A> El<A> {
     /// What a field in it makes of a key comes first.
     pub fn keys(mut self, keys: impl Fn(&KeyPress) -> Option<A> + 'static) -> Self {
         self.says.keys = Some(Rc::new(keys));
+        self
+    }
+
+    /// A press on it, where nothing in it takes that, gives the keyboard to
+    /// the first field in it.
+    pub fn leads_to_field(mut self) -> Self {
+        self.style.leads_to_field = true;
         self
     }
 

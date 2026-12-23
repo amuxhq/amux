@@ -1096,7 +1096,10 @@ impl<A: Clone + 'static> Ui<A> {
                         Some(id) => {
                             Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id))
                         }
-                        None => around.find(|id| self.takes_keys(*id)),
+                        None => around.find_map(|id| match self.takes_keys(id) {
+                            true => Some(id),
+                            false => self.field_of(id),
+                        }),
                     };
                     let focuses = focuses.filter(|id| self.takes_keys(*id));
                     self.focus(focuses.or(self.focus), false);
@@ -1375,6 +1378,20 @@ impl<A: Clone + 'static> Ui<A> {
         self.geometry
             .find(id)
             .is_some_and(|place| place.node.takes_keys())
+    }
+
+    /// The field a press beside it is for.
+    fn field_of(&self, id: Id) -> Option<Id> {
+        let geometry = &self.geometry;
+        let around = geometry.places.iter().position(|it| it.node.id == id)?;
+        if !geometry.places[around].node.style.leads_to_field {
+            return None;
+        }
+        let mut inside = (around + 1..geometry.places.len())
+            .filter(|at| geometry.within(*at).any(|it| it == around))
+            .map(|at| &geometry.places[at].node);
+        let field = inside.find(|node| matches!(node.is, Is::Slot(_)) && node.takes_keys());
+        field.map(|node| node.id)
     }
 
     /// Whether something pressed is a row the arrows go on from.
@@ -2315,6 +2332,7 @@ impl<A> Geometry<A> {
                 || node.says.selects.is_some()
                 || node.says.aside
                 || node.says.pointed.is_some()
+                || node.style.leads_to_field
                 || node.says.drops.is_some()
                 || node.says.drags.is_some()
                 || node.says.keys.is_some()

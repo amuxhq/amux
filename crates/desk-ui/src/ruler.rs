@@ -49,7 +49,7 @@ pub fn ruler(id: &ChatId, view: &RulerView, now: &Zoned) -> El<Do> {
     let orders: Vec<u64> = view.marks.iter().map(|mark| mark.order).collect();
     let shown = orders.len().min(MOST);
     let to = |order: u64| To::Row {
-        row: RowId::of(&order),
+        row: RowId::of(order),
         at: Spot::Middle,
         glides: true,
     };

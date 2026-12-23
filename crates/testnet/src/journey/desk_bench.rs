@@ -178,8 +178,12 @@ fn measure(asked: &Asked) -> Result<(), String> {
             command.arg("--out").arg(&output.client).arg(steps);
             command.env("AMUX_CONFIG", &host.config);
             command.env("AMUX_NET_CONTROL", ready.control.to_string());
-            let samples =
+            let mut samples =
                 one(command, &log).map_err(|why| format!("{case}: {why}; {}", log.display()))?;
+            // More than one case scrolls, and says so in the same words.
+            for sample in &mut samples {
+                sample.case = format!("{case}: {}", sample.case);
+            }
             record(&mut recorder, &samples);
             if let Some(agent) = sent {
                 let settle = Control::Settle {

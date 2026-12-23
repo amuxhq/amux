@@ -8,7 +8,7 @@ use gui::color::Shade;
 use ui_state::{DeleteWarning, WorkspaceGoes};
 use wire::{Said, Wants};
 
-use super::{capital, first_line};
+use super::{capital, count_of, device, first_line};
 use crate::icons;
 use crate::theme::*;
 
@@ -19,16 +19,6 @@ pub fn age(ms: i64) -> String {
         seconds @ 60..3_600 => format!("{}m", seconds / 60),
         seconds @ 3_600..86_400 => format!("{}h", seconds / 3_600),
         seconds => format!("{}d", seconds / 86_400),
-    }
-}
-
-/// A device's name without the `.local` a Mac adds to it on its own network,
-/// which tells no two apart.
-pub fn device(name: &str) -> &str {
-    let cut = name.len().saturating_sub(".local".len());
-    match name.get(cut..) {
-        Some(end) if cut > 0 && end.eq_ignore_ascii_case(".local") => &name[..cut],
-        _ => name,
     }
 }
 
@@ -221,14 +211,6 @@ fn cut(name: &str, cuts: &SettleCuts) -> String {
         (turn, has) if has.is_empty() => format!("{name} {turn}."),
         ("", has) => format!("{name} has {has}."),
         (turn, has) => format!("{name} {turn} and has {has}."),
-    }
-}
-
-/// "1 subagent", "3 subagents".
-pub fn count_of(count: u32, one: &str) -> String {
-    match count {
-        1 => format!("1 {one}"),
-        count => format!("{count} {one}s"),
     }
 }
 

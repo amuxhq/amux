@@ -295,6 +295,16 @@ model holds as a refusal like any other, its words go back to the composer, and 
 away; it goes when the person sends it again. A rejection with the refusal `REFUSAL_EXITED`
 flips the composer to Resume for that incarnation, so a send that raced the exit keeps its draft.
 
+Messages and settings go one at a time, in the order they were made, so a message goes to the model picked before
+it. When a setting is refused, or nobody knows whether it was taken, nothing behind it goes: the messages return to
+the composer ahead of what was written since, the settings behind it are dropped, and the composer says what did not
+change.
+
+An app that is ending tells the core (`HostNews::Quitting`). Every draft is then saved at once, and a message still
+waiting its turn becomes part of its draft again, since it was never sent. The app ends when the core says all of it
+is with the daemon (`App::saved`), or after two seconds. A phone may be ended at any time after it is put away, so
+its drafts are saved as that happens.
+
 ### The fleet state
 
 [`FleetState`](../crates/ui-state/src/fleet.rs) is the inventory: hosts by id, agent rows by `AgentKey` (host

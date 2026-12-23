@@ -293,7 +293,7 @@ impl View {
             return TerminalState::Failed { why: why.clone() };
         }
         if self.gone || self.exited.is_some() {
-            let exit_code = self.exited.flatten();
+            let exit_code = self.exited.flatten().filter(|code| !super::stopped(*code));
             return TerminalState::Ended { exit_code };
         }
         match &self.link {
@@ -390,7 +390,7 @@ fn item(summary: &TerminalSummary, tab: Option<u64>, show: Offer) -> TerminalIte
             _ => TerminalRunState::Prompt,
         },
         command: summary.command.clone(),
-        exit_code: summary.exit_code,
+        exit_code: summary.exit_code.filter(|code| !super::stopped(*code)),
         last_line: summary.last_line.clone(),
         cwd: summary.cwd.clone(),
         views: summary.views,

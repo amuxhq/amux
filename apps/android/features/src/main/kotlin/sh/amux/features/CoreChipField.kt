@@ -67,6 +67,7 @@ internal class CoreChipField(
         if (words.length > 1 && words.none(::isMark) && pastesAsAttachment(words)) {
             replace(range.min, range.max, "")
             selection = TextRange(range.min)
+            handOver()
             // Kept as the agent reads text, each line ending in a line feed.
             pasted(words.replace("\r\n", "\n"), range.min.toUInt())
         }
@@ -74,10 +75,18 @@ internal class CoreChipField(
 
     /** Hands each edit the field makes to the core, syncing deferred core updates once IME composition ends. */
     suspend fun hand() {
-        snapshotFlow { state.text.toString() to composing(state) }.collect { (text, composition) ->
-            held.typed(core(text))?.let(typed)
+        snapshotFlow { state.text.toString() to composing(state) }.collect { (_, composition) ->
+            handOver()
             if (composition == null) level()
         }
+    }
+
+    /**
+     * Hands the core what was written since the last edit it was handed. [hand] does so only once the
+     * frame it was written in is drawn, so anything done with the words before that does this first.
+     */
+    fun handOver() {
+        held.typed(core(state.text.toString()))?.let(typed)
     }
 
     /** Takes the core's words if they are others than the field was given. */
@@ -86,7 +95,7 @@ internal class CoreChipField(
         val now = state.text.toString()
         // What was typed since the last edit was handed over goes first, or
         // the words put in its place would lose it.
-        held.typed(core(now))?.let(typed)
+        handOver()
         val given = given() ?: return
         held.take(given)
         val shown = shown(given.words)

@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use app_core::kit::{ChatId, Shared};
 use app_core::terminals::{
     TerminalCaptureOf, TerminalCopyOf, TerminalCursorShape, TerminalCursorView, TerminalKeyPress,
     TerminalLine, TerminalLines, TerminalLink, TerminalLinkKind, TerminalMarkView,
-    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct,
+    TerminalNamedKey, TerminalPoint, TerminalScreenView, TerminalSelection, TerminalsAct, stopped,
 };
 use gui::brush::Brush;
 use gui::color::Shade;
@@ -716,11 +717,16 @@ impl GridKept {
         came.menu = Some((self.menu(at), point(place.x, place.bottom())));
     }
 
-    /// What somebody who cannot point can do: with the commands on the
-    /// screen, the last first, and the links.
+    /// The lines in sight, from the top.
+    fn in_sight(&self) -> impl DoubleEndedIterator<Item = &Shared<TerminalLine>> {
+        (self.top()..self.top() + self.shown()).filter_map(|row| self.line(row))
+    }
+
+    /// What somebody who cannot point can do: with the commands in sight,
+    /// the last first, and the links.
     fn aside(&self) -> Vec<(String, TerminalsAct)> {
         let view = self.view();
-        let lines = || self.said.lines.iter().rev();
+        let lines = || self.in_sight().rev();
         let marked = lines().filter_map(|line| Some((line.row, line.mark.as_ref()?)));
         let commands = marked.flat_map(|(row, mark)| {
             let of = TerminalCaptureOf::Command { row };
@@ -805,7 +811,9 @@ impl GridKept {
         if mark.command.is_empty() {
             return;
         }
-        let failed = mark.exit_code.is_some_and(|code| code != 0);
+        let failed = mark
+            .exit_code
+            .is_some_and(|code| code != 0 && !stopped(code));
         let row = self.place(0, down);
         let tall = (row.height * 0.6).round();
         let at = rect(
@@ -995,10 +1003,12 @@ impl Kept<Do> for GridKept {
                 }
             }
             Input::Access(request) => {
-                if let Some(ActionData::CustomAction(at)) = request.data
-                    && let Some((_, act)) = self.aside().into_iter().nth(at as usize)
-                {
-                    came.actions.push(self.does(act));
+                // Another command may have come since it was offered: one no
+                // longer there does nothing.
+                if let Some(ActionData::CustomAction(id)) = request.data {
+                    let mut offered = self.aside().into_iter();
+                    let asked = offered.find(|aside| action_id(aside) == id);
+                    came.actions.extend(asked.map(|(_, act)| self.does(act)));
                 }
             }
             _ => {}
@@ -1116,13 +1126,12 @@ impl Kept<Do> for GridKept {
 
     fn lines_told(&self, _: Id, field: &mut Node) -> Vec<Told> {
         field.set_value(self.said());
-        let actions = self.aside().into_iter().enumerate();
-        let actions: Vec<_> = actions
-            .map(|(at, (name, _))| CustomAction {
-                id: at as i32,
-                description: name,
-            })
-            .collect();
+        field.set_description("Control-Tab leaves the terminal");
+        let action = |aside: (String, TerminalsAct)| CustomAction {
+            id: action_id(&aside),
+            description: aside.0,
+        };
+        let actions: Vec<_> = self.aside().into_iter().map(action).collect();
         if !actions.is_empty() {
             field.set_custom_actions(actions);
             field.add_action(Action::CustomAction);
@@ -1131,17 +1140,36 @@ impl Kept<Do> for GridKept {
     }
 
     fn said(&self) -> String {
-        let lines = self.said.lines.iter();
-        let lines: Vec<String> = lines.map(|line| words(line)).collect();
+        let lines: Vec<String> = self.in_sight().map(|line| words(line)).collect();
         lines.join("\n").trim().to_owned()
     }
 }
 
-/// A line's words, with the room between them.
+/// What an action is asked for by: what it is about, not where it stands
+/// among the others.
+fn action_id((name, act): &(String, TerminalsAct)) -> i32 {
+    let row = match act {
+        TerminalsAct::Send {
+            of: TerminalCaptureOf::Command { row },
+            ..
+        }
+        | TerminalsAct::Copy {
+            of: TerminalCopyOf::Output { row },
+            ..
+        } => Some(*row),
+        _ => None,
+    };
+    let mut hasher = DefaultHasher::new();
+    (name, row).hash(&mut hasher);
+    hasher.finish() as i32
+}
+
+/// A line's words, with the room between them and in place of what a program
+/// hides.
 fn words(line: &TerminalLine) -> String {
     let mut said = String::new();
     let mut at = 0;
-    for span in &line.spans {
+    for span in line.spans.iter().filter(|span| !span.invisible) {
         said.extend(std::iter::repeat_n(
             ' ',
             span.column.saturating_sub(at) as usize,

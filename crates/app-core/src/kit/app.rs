@@ -41,6 +41,12 @@ pub trait App: Sized {
     /// What is true after every step of every app. A test checks it each
     /// time; a shipped app does not.
     fn check(&self) -> Result<(), Broken>;
+
+    /// Whether everything a person wrote is where it outlives the app. It is
+    /// waited for after [`HostNews::Quitting`].
+    fn saved(&self) -> bool {
+        true
+    }
 }
 
 /// What happened.
@@ -197,7 +203,8 @@ pub enum Effect {
     },
     /// Keep something of the app's own between its runs, off the main
     /// thread and in the order asked; no bytes forgets it. A name is the
-    /// feature's own, as in `new-agent/…`. The app may be killed at any
+    /// feature's own, as in `new-agent/…`, and a path of a file: none is
+    /// also the folder of another. The app may be killed at any
     /// time, so what is kept replaces the whole of what was: a reader finds
     /// the one or the other, never part of either.
     Keep {
@@ -379,6 +386,10 @@ pub enum HostNews {
     /// A phone put the app in the background, where its streams cannot be
     /// kept. Always in the foreground on a desk.
     Foreground(bool),
+    /// The app is ending. What was written is kept at once, and a message
+    /// that still waits its turn is written again rather than sent. The app
+    /// ends once it is all [`App::saved`], or after a short wait.
+    Quitting,
     /// The person pressed, clicked or scrolled somewhere in the app, said now
     /// and then while they go on.
     Touched,

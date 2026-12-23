@@ -21,7 +21,10 @@ public protocol FilePiece: NSTextAttachment {
 extension GivenView {
     /// The edit the field's words becoming `now` is, if they are others.
     public mutating func typed(_ now: Words) -> Edit? {
-        guard now != words else { return nil }
+        // Letter for letter: strings that only read the same, an accent on its
+        // letter or after it, are equal in Swift, and the core counts in the
+        // units they are written with.
+        guard !now.text.utf8.elementsEqual(words.text.utf8) || now.files != words.files else { return nil }
         defer { words = now }
         return editBetween(held: self, now: now)
     }

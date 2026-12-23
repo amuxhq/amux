@@ -324,6 +324,10 @@ impl Profiles for Here {
         self.shell.name()
     }
 
+    fn account_service(&self) -> Option<String> {
+        Some(SERVICE.to_owned())
+    }
+
     fn new_id(&self) -> Uuid {
         node::handle::Host::new_id(self)
     }

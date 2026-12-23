@@ -2,7 +2,7 @@
 
 use app_core::accounts::AccountsAct;
 use app_core::composer::{ComposerAct, Notice};
-use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind};
+use app_core::kit::{ChatId, Effect, FileBytes, HostNews, Input, Kind};
 use app_core::message::{MessageAct, NotAttachedWhy, Picked};
 use app_core::new_agent::{
     AgentChoice, DeviceChoice, FolderGroupOf, FoldersAct, FoldersView, Manner, NewAgentAct,
@@ -1233,6 +1233,16 @@ fn what_is_written_is_there_after_quitting_with_its_file_and_where_it_was_to_run
     assert_eq!(desk.name_of(&agent), "fix-login");
     assert_eq!(desk.heard(&agent).len(), 1);
     assert_eq!(desk.files_of(&agent), 1);
+}
+
+#[test]
+fn the_last_words_for_a_new_agent_are_there_after_quitting() {
+    let mut desk = two_devices();
+    desk.write("fix the login");
+    desk.app.host(HostNews::Quitting);
+    let mut desk = desk.quit();
+    desk.open_page();
+    assert_eq!(desk.written(), "fix the login");
 }
 
 #[test]

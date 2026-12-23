@@ -160,6 +160,12 @@ impl DeskApp {
         desk_changes(self.runner.host(news))
     }
 
+    /// The app is ending: waits a short while for what was written to be
+    /// kept. The core thread is to go on meanwhile.
+    pub fn quit(&self) -> DeskChanges {
+        desk_changes(self.runner.quit())
+    }
+
     /// What [`DeskApp::pump`] made ready. The first has the whole screen.
     pub fn take(&self) -> DeskChanges {
         desk_changes(self.runner.take())

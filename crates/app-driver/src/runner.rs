@@ -14,10 +14,11 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use app_core::kit::{App, Effect, FileBytes, Handed, HostNews, Input, Output, Seed};
 
-use crate::driver::Driver;
+use crate::driver::{Driver, SAVES_WITHIN};
 use crate::wake::Woken;
 
 /// What the main thread does to be level with the core: first its copy of
@@ -184,6 +185,22 @@ where
     /// The platform said something.
     pub fn host(&self, news: HostNews) -> Changes<ChangeOf<A>> {
         self.act(Input::Host(news))
+    }
+
+    /// The app is ending: waits for what the person wrote to be kept, and for
+    /// no longer than the person would. The core thread goes on meanwhile.
+    pub fn quit(&self) -> Changes<ChangeOf<A>> {
+        let mut changes = self.host(HostNews::Quitting);
+        let by = Instant::now() + SAVES_WITHIN;
+        while !self.with(A::saved) && Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // What the platform is to keep, too.
+        let core = &mut *self.first();
+        changes
+            .effects
+            .extend(core.effects.drain(..).map(|(_, effect)| effect));
+        changes
     }
 
     fn act(&self, input: Input<A::Intent>) -> Changes<ChangeOf<A>> {

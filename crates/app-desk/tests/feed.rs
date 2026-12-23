@@ -645,10 +645,29 @@ fn a_chat_whose_agent_was_settled_does_not_say_so() {
 fn a_chat_whose_device_was_unpaired_does_not_say_its_agent_was_deleted() {
     let mut desk = far_away();
     desk.say("hello");
+    assert!(desk.pane().feed.activity.is_some());
     desk.here.unpair(desk.studio);
     desk.w.settle();
-    assert_eq!(desk.pane().gone, Some(Gone::Unlinked));
+    let pane = desk.pane();
+    assert_eq!(pane.gone, Some(Gone::Unlinked));
+    assert_eq!((&pane.feed.problem, &pane.feed.activity), (&None, &None));
+    assert_eq!(desk.composer().wait, None);
     assert_eq!(desk.read(), ["> hello"]);
+}
+
+#[test]
+fn a_chat_left_open_goes_on_once_its_device_is_paired_again() {
+    let mut desk = far_away();
+    desk.say("hello");
+    let (studio, here) = (desk.studio, desk.here);
+    here.unpair(studio);
+    desk.w.settle();
+    desk.w.pair(studio, here);
+    desk.w.advance(60_000);
+    assert_eq!(desk.pane().gone, None);
+    desk.agent_says("hi");
+    desk.say("and again");
+    assert_eq!(desk.read(), ["> hello", "hi", "> and again"]);
 }
 
 #[test]

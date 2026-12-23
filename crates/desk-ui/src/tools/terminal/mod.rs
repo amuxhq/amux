@@ -214,19 +214,20 @@ pub fn asks<'a>(
         return Some((&ask.cancel, renames(chat, ask, keys)));
     }
     let screen = terminals.screen.as_ref()?;
-    let answers = |name: &str, tone, no: &Offered, yes: &Offered| {
-        vec![
-            button("Cancel", Tone::Quiet, offer(no)),
-            button(name, tone, offer(yes)).key(Key::Enter),
-        ]
-    };
     if let Some(ask) = &screen.paste {
-        let answers = answers("Paste", Tone::Accent, &ask.keep, &ask.paste);
+        let answers = vec![
+            button("Cancel", Tone::Quiet, offer(&ask.keep)),
+            button("Paste", Tone::Accent, offer(&ask.paste)).key(Key::Enter),
+        ];
         let sheet = alert(say::paste(ask), say::PASTE_DETAIL.to_owned(), answers);
         return Some((&ask.keep, sheet));
     }
     let ask = screen.ending.as_ref()?;
-    let answers = answers("End", Tone::Destroys, &ask.keep, &ask.end);
+    // Return typed at the shell as the question came must not end it.
+    let answers = vec![
+        button("Cancel", Tone::Quiet, offer(&ask.keep)),
+        button("End", Tone::Destroys, offer(&ask.end)),
+    ];
     let sheet = alert("End Terminal?".to_owned(), say::ends(ask), answers);
     Some((&ask.keep, sheet))
 }

@@ -1,6 +1,9 @@
 //! Pages over home: the keys, settings and usage.
 
+use app_core::Act;
+use app_core::files::{FilesAct, FilesOf};
 use shot::seen::Seen;
+use tui::face::{Face, Job};
 
 #[test]
 fn the_keys_reference_wraps_at_80_columns() {
@@ -81,4 +84,61 @@ fn settings_opens_the_accounts_page() {
     assert!(seen.shows("Accounts"), "{}", seen.text());
     seen.code(crossterm::event::KeyCode::Esc);
     assert_eq!(seen.frame().at, app_term::At::Home);
+}
+
+/// Going through files faster than they are coloured starts one at a time,
+/// and the next is the one on screen, not those closed since.
+#[test]
+fn files_opened_in_a_row_are_coloured_one_at_a_time_and_only_while_open() {
+    let mut seen = Seen::at_home();
+    let names = ["one", "two", "three"];
+    for name in names {
+        seen.here
+            .write(&format!("relay/{name}.rs"), &format!("fn {name}() {{}}\n"));
+    }
+    let agent = seen.here.agent_in("fix-login", "~/relay");
+    seen.w.settle();
+    seen.open(&agent);
+    seen.chord('f');
+    let files = FilesOf::Agent(seen.chat_of(&agent));
+
+    // A face whose jobs the test does when it likes.
+    let mut face = Face::new(seen.face.theme(), seen.face.leader(), None);
+    face.resize(100, 30);
+    let backend = ratatui::backend::TestBackend::new(100, 30);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    let mut draw = |face: &mut Face, seen: &Seen| -> (Vec<Job>, String) {
+        face.show(seen.app.screen().clone());
+        face.hold_files(|key| seen.app.beside(|core| core.file(key)));
+        let frame = terminal.draw(|frame| {
+            face.draw(frame, seen.now());
+        });
+        let text = shot::seen::text(frame.unwrap().buffer);
+        (face.jobs(|_| None).0, text)
+    };
+
+    let mut started = Vec::new();
+    for name in names {
+        let link = ui_format::FileLink {
+            path: format!("{name}.rs"),
+            line: None,
+            last_line: None,
+        };
+        // Each takes the place of the last, which closes.
+        let open = FilesAct::Open { link, aside: false };
+        seen.send(Act::Files(files.clone(), open));
+        started.extend(draw(&mut face, &seen).0);
+    }
+    assert_eq!(started.len(), 1, "one at a time");
+    face.made(started.remove(0).run());
+    let (mut next, text) = draw(&mut face, &seen);
+    assert!(
+        text.contains("Reading…"),
+        "the one done was closed:\n{text}"
+    );
+    assert_eq!(next.len(), 1, "the one on screen");
+    face.made(next.remove(0).run());
+    let (left, text) = draw(&mut face, &seen);
+    assert!(text.contains("fn three() {}"), "{text}");
+    assert!(left.is_empty(), "the second was closed before its turn");
 }

@@ -44,6 +44,7 @@ pub struct HostFacts {
     pub active: bool,
     pub locked: bool,
     pub foreground: bool,
+    pub quitting: bool,
     pub zone: Zone,
     /// When the person last did anything in the app, or it came to them or
     /// went from them.
@@ -70,6 +71,7 @@ impl Default for HostFacts {
             active: true,
             locked: false,
             foreground: true,
+            quitting: false,
             zone: Zone(jiff::tz::TimeZone::UTC),
             touched: 0,
             pressed: None,
@@ -79,6 +81,13 @@ impl Default for HostFacts {
             notifying: None,
             push: None,
         }
+    }
+}
+
+impl HostFacts {
+    /// The app may be gone in a moment: nothing is put off.
+    pub fn leaving(&self) -> bool {
+        self.quitting || !self.foreground
     }
 }
 
@@ -206,6 +215,7 @@ impl Kit {
             Input::Host(HostNews::Version(version)) => self.facts.version = version,
             Input::Host(HostNews::Update(version)) => self.facts.update = version,
             Input::Host(HostNews::Foreground(foreground)) => self.facts.foreground = foreground,
+            Input::Host(HostNews::Quitting) => self.facts.quitting = true,
             Input::Host(HostNews::Zone(zone)) => self.facts.zone = zone,
             Input::Host(HostNews::Crashed(crash)) => self.crashed.push(crash),
             Input::Host(HostNews::Hearing(hearing)) => self.hearing.push(hearing),
@@ -228,6 +238,9 @@ impl Kit {
             Input::Proxy { proxy, said } => self.proxied.push((proxy, said)),
         }
         self.told.hear(now, &mut self.flight);
+        if self.facts.quitting {
+            self.told.recall(now, &mut self.flight);
+        }
         for (then, landed) in self.flight.take_handed_over() {
             then(landed, &mut self.cx(now));
         }
@@ -647,6 +660,13 @@ impl Cx<'_> {
         self.on_session(chat, |session, now, flight| {
             session.discard(now, flight, id);
         });
+    }
+
+    /// The messages that waited their turn and will not go, oldest first.
+    /// Each is answered once.
+    pub fn unsent(&mut self, chat: &ChatId) -> Vec<wire::PromptInput> {
+        let session = self.kit.told.session_mut(chat);
+        session.map(|it| it.take_unsent()).unwrap_or_default()
     }
 
     /// Whether the reader is at the newest of the chat or in its history.

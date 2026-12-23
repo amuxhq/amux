@@ -131,6 +131,9 @@ final class AddDevicePageView: MacView {
             showCodeButton.toolTip = devices.showCode.why.map(ChatWords.why)
         }
         sshGroup.update(devices: devices)
+        // Were its field there before the machines above it, they would push
+        // it from under the pointer.
+        sshGroup.isHidden = devices.sshLooking
     }
 }
 

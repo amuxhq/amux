@@ -59,6 +59,9 @@ has **q**, **Space** and the arrows instead.
 Tap anywhere in the command you're typing to put the cursor there. Pinch to
 change the text size, and drag to scroll.
 
+On a computer, Tab goes to the shell. Press **Control-Tab** to move to the
+buttons around the terminal, and Control-Shift-Tab to move back.
+
 ## Change the text size
 
 On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size. On a

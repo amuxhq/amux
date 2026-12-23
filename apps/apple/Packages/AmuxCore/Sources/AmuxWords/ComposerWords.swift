@@ -90,6 +90,25 @@ extension ChatWords {
         }
     }
 
+    /// What was asked of the agent and not done, and why, or that it may not
+    /// have been.
+    public static func notDone(_ view: NotDoneView) -> String {
+        guard let why = view.why.map(refusal) else {
+            return switch view.asked {
+            case .stop: String(localized: "The agent may not have stopped")
+            case .set(.model(let model)): String(localized: "The model may not have changed to \(model)")
+            case .set(.effort(let effort)): String(localized: "The effort may not have changed to \(effort)")
+            case .set: String(localized: "The setting may not have changed")
+            }
+        }
+        return switch view.asked {
+        case .stop: String(localized: "The agent didn’t stop: \(why)")
+        case .set(.model(let model)): String(localized: "The model didn’t change to \(model): \(why)")
+        case .set(.effort(let effort)): String(localized: "The effort didn’t change to \(effort): \(why)")
+        case .set: String(localized: "The setting didn’t change: \(why)")
+        }
+    }
+
     public static let notConfirmed = String(
         localized: "The connection dropped before the agent answered.")
 }

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use app_core::kit::{App, Effect, HostNews, Input, Output, Seed};
 
-use crate::driver::{Driver, Poster};
+use crate::driver::{Driver, Poster, SAVES_WITHIN};
 
 /// An app and the daemon it runs against, held by one thread.
 pub struct Owned<A: App> {
@@ -53,6 +53,27 @@ where
     /// The platform said something.
     pub fn host(&mut self, news: HostNews) {
         self.step(Input::Host(news));
+    }
+
+    /// The app is ending: waits for what the person wrote to be kept, and for
+    /// no longer than the person would.
+    pub fn quit(&mut self) {
+        self.host(HostNews::Quitting);
+        let by = Instant::now() + SAVES_WITHIN;
+        while !self.app.saved() {
+            let left = by.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            if !self.work(left) {
+                self.driver.wake().wait(left.as_millis() as i32);
+            }
+        }
+    }
+
+    /// The app, once told it is ending, has all that was written kept.
+    pub fn saved(&self) -> bool {
+        self.app.saved()
     }
 
     /// Steps the core with what came back, oldest first, until `most` has
@@ -143,6 +164,10 @@ mod tests {
         fn check(&self) -> Result<(), Broken> {
             Ok(())
         }
+
+        fn saved(&self) -> bool {
+            self.0.iter().any(|told| told == "saved")
+        }
     }
 
     fn came(name: &str) -> Input<&'static str> {
@@ -152,8 +177,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_flood_is_worked_through_in_parts_with_the_person_in_between() {
+    /// The app against a daemon that is not there, the runtime it runs on, and
+    /// how often it was rung for.
+    fn start() -> (Owned<Listener>, tokio::runtime::Runtime, Arc<AtomicUsize>) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let nobody = tower::service_fn(async |_| {
             Ok::<_, std::convert::Infallible>(tonic::Status::unavailable("nobody").into_http())
@@ -168,7 +194,12 @@ mod tests {
                 rung.fetch_add(1, Ordering::SeqCst);
             }),
         );
-        let mut owned = Owned::<Listener>::start([0; 32], (), driver);
+        (Owned::start([0; 32], (), driver), runtime, rings)
+    }
+
+    #[test]
+    fn a_flood_is_worked_through_in_parts_with_the_person_in_between() {
+        let (mut owned, _runtime, rings) = start();
         assert_eq!(owned.screen(), Some(Vec::new()));
         assert_eq!(owned.screen(), None, "nothing was stepped since");
 
@@ -200,5 +231,16 @@ mod tests {
 
         owned.poster().post(came("four"));
         assert_eq!(rings.load(Ordering::SeqCst), 2, "for what came after");
+    }
+
+    #[test]
+    fn an_app_that_is_ending_works_until_all_is_saved() {
+        let (mut owned, _runtime, _) = start();
+        let elsewhere = owned.poster();
+        for name in ["typed", "saved"] {
+            elsewhere.post(came(name));
+        }
+        owned.quit();
+        assert_eq!(owned.screen().unwrap(), ["typed", "saved"]);
     }
 }

@@ -26,7 +26,7 @@ use crate::forms::tick;
 use crate::patch::Patches;
 use crate::prose::{self, Leads, prose};
 use crate::theme::*;
-use crate::words::{asks as says, fleet, keys_said, offer};
+use crate::words::{asks as says, device, fleet, keys_said, offer};
 use crate::{Do, icons, middle};
 
 /// The tallest a plan is before it scrolls.
@@ -562,8 +562,8 @@ fn address(url: &str, link: &LinkView) -> El<Do> {
     } else {
         "Open Link"
     };
-    let only = maybe(link.only_on.as_ref(), |device| {
-        let said = format!("It opens only in a browser on {}.", fleet::device(device));
+    let only = maybe(link.only_on.as_ref(), |named| {
+        let said = format!("It opens only in a browser on {}.", device(named));
         words(span(said, SMALL, SECONDARY))
     });
     column([

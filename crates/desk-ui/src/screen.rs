@@ -14,7 +14,6 @@ use crate::controls::SLIDE;
 use crate::devices::{device_middle, devices};
 use crate::does::Do;
 use crate::drawn::Drawn;
-use crate::words::chat as says;
 use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
@@ -24,7 +23,7 @@ use crate::theme::*;
 use crate::title::{OpensIn, title_row};
 use crate::tools::Pages;
 use crate::usage::{accounts, usage_middle};
-use crate::words::Now;
+use crate::words::{Now, chat as says};
 
 /// What the app gives the screens beside what the core shows.
 #[derive(Clone, Copy)]
@@ -206,5 +205,7 @@ fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
         )
     });
     let jobs = jobs.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
-    jobs.chain(turn).min().map(|ms| Duration::from_millis(ms as u64))
+    jobs.chain(turn)
+        .min()
+        .map(|ms| Duration::from_millis(ms as u64))
 }

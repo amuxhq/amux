@@ -10,7 +10,7 @@ use app_core::{
 use ui_format::terminal::TerminalCard;
 use wire::{BoundaryKind, ReviewStatus};
 
-use super::{capital, duration, facts, first_line, plural};
+use super::{capital, count_of, duration, facts, first_line};
 
 /// "Read 3 files, edited 2 files, ran 4 commands".
 pub fn run(clauses: &[RunClause]) -> String {
@@ -285,11 +285,11 @@ pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>
         }
         ActivityNotice::SubagentsWaiting { summary, since_ms } => {
             let parts = summary.parts.iter().map(standing_count);
-            let who = plural(summary.total as usize, "subagent", "subagents");
+            let who = count_of(summary.total, "subagent");
             (facts([who].into_iter().chain(parts)), clock(*since_ms))
         }
         ActivityNotice::BackgroundJobs { count, .. } => {
-            let jobs = plural(*count as usize, "background job", "background jobs");
+            let jobs = count_of(*count, "background job");
             (format!("{jobs} running"), None)
         }
         ActivityNotice::Compacting { .. } => ("Compacting".to_owned(), None),

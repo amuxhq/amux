@@ -1,8 +1,9 @@
 //! What the agent asks, and the answers there are to it.
 
-use app_core::{AskBody, AskCard, ChoiceOutcome, FieldProblem, Scope};
+use app_core::{AskBody, AskCard, ChoiceOutcome, FieldProblem};
 
-use super::plural;
+use super::chat::scope;
+use super::{count_of, plural};
 
 pub const UNKNOWN: &str = "The agent is asking something this version of amux can’t read. \
                            Stop the turn to move on.";
@@ -38,16 +39,6 @@ pub fn headline(card: &AskCard) -> String {
 /// Which of those that wait this is.
 pub fn position(card: &AskCard) -> Option<String> {
     (card.count > 1).then(|| format!("{} of {}", card.position, card.count))
-}
-
-fn scope(scope: &Scope) -> &str {
-    match scope {
-        Scope::Session => "this session",
-        Scope::Project => "in this project",
-        Scope::ProjectShared => "in this project, for everyone",
-        Scope::User => "in every project",
-        Scope::Other(other) => other,
-    }
 }
 
 /// An answer by what comes of it, for a button.
@@ -118,7 +109,7 @@ pub fn besides(outcome: &ChoiceOutcome) -> String {
 
 /// What is wrong with what a form's field holds.
 pub fn problem(problem: &FieldProblem) -> String {
-    let letters = |count: u32| plural(count as usize, "character", "characters");
+    let letters = |count: u32| count_of(count, "character");
     match problem {
         FieldProblem::Required => "Required".to_owned(),
         FieldProblem::NotANumber => "Enter a number".to_owned(),

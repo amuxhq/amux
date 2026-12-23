@@ -22,8 +22,7 @@ use crate::pairing::{asked_others, ticks_others, under_way};
 use crate::qr::qr;
 use crate::theme::*;
 use crate::tile::device_tile;
-use crate::words::fleet::device;
-use crate::words::{devices as said, offer};
+use crate::words::{device, devices as said, offer};
 use crate::{Do, icons, middle};
 
 pub fn add_page(desk: &DeskScreen, list: &DevicesView) -> El<Do> {

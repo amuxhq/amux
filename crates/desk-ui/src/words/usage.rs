@@ -6,8 +6,7 @@ use app_core::{
     ResetView, UsageAccount, UsedView,
 };
 
-use crate::words::Now;
-use crate::words::fleet::device;
+use crate::words::{Now, count_of, device};
 
 /// "5-hour", "Weekly", "Opus weekly".
 pub fn window(limit: &LimitView) -> String {
@@ -293,7 +292,7 @@ pub fn missing(activity: &ActivityPage) -> Option<String> {
         return None;
     };
     let answered = activity.devices as usize - activity.missing.len();
-    let devices = format!("{answered} of {} devices", activity.devices);
+    let devices = format!("{answered} of {}", count_of(activity.devices, "device"));
     Some(match rest.is_empty() {
         true => format!("{devices}, not {}", device(one)),
         false => devices,

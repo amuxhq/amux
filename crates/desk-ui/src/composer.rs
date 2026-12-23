@@ -25,16 +25,16 @@ pub fn composer(id: &ChatId, chat: &ChatPane) -> El<Do> {
     let working = !matches!(view.button, SendOrStop::Send(_));
     let hint = message_hint(view.wait.as_ref(), host.unwrap_or_default(), working);
     let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
-    for (key, does) in [
-        (Key::Up, &view.keys.up),
-        (Key::Down, &view.keys.down),
-        (Key::Tab, &view.keys.tab),
-    ] {
+    for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {
         // One the core has nothing for is the field's own.
         if *does != kit::Offer::Hidden {
             written = written.on(key, offer(does).ready().cloned());
         }
     }
+    // Tab picks what is listed over the message or does nothing: whoever
+    // presses it there expects words to be filled in, not to leave them.
+    // Shift Tab leaves.
+    let written = written.on(Key::Tab, offer(&view.keys.tab).ready().cloned());
     let written = written.on(Key::Enter, offer(&view.keys.enter).ready().cloned());
     let attach = Do::PickFiles { to, at: None };
     let name = format!("Attach files for {}", chat.agent.name);

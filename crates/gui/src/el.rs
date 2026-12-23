@@ -331,7 +331,6 @@ pub(crate) enum Kind<A> {
     Scroll(Box<El<A>>),
     Sideways(Box<El<A>>),
     List(Rc<dyn Listed<A>>),
-    Part(Box<dyn AnyPart<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
 
@@ -846,13 +845,6 @@ pub fn sideways<A>(key: impl Hash, what: El<A>) -> El<A> {
     el.id(key).clip()
 }
 
-/// A part of the screen that depends on `value` alone. While the value is the
-/// same the function is not run again, nor anything in it laid out again.
-#[track_caller]
-pub fn part<A: 'static, T: PartialEq + 'static>(value: T, view: fn(&T) -> El<A>) -> El<A> {
-    El::new(Kind::Part(Box::new(Part { value, view })))
-}
-
 /// Something with a life of its own, made once and kept by its key: a text
 /// field, a terminal. What it holds goes with the key, so the draft of
 /// another chat needs another one.
@@ -913,6 +905,9 @@ pub struct Stands {
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
 }
+
+/// Something a screen reader is told of, under its number.
+pub type Told = (accesskit::NodeId, accesskit::Node);
 
 /// What a [`slot`] keeps. It is asked in points.
 pub trait Kept<A> {
@@ -977,6 +972,15 @@ pub trait Kept<A> {
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
     }
+    /// What it is to a screen reader.
+    fn role(&self) -> Role {
+        Role::Group
+    }
+    /// For a text field: puts its caret in what is told of it to a screen
+    /// reader, and gives its lines.
+    fn lines_told(&self, _id: Id, _field: &mut accesskit::Node) -> Vec<Told> {
+        Vec::new()
+    }
     /// What it holds, in words.
     fn said(&self) -> String;
 }
@@ -1005,7 +1009,7 @@ impl<A: 'static, F: Filling<A>> AnyFilling<A> for F {
 }
 
 /// An element on screen: a description with its id and what was worked out
-/// for it. A part that is the same keeps its nodes from one screen to the
+/// for it. A row of a list that is the same keeps its nodes from one screen to the
 /// next.
 pub(crate) struct Node<A> {
     pub id: Id,

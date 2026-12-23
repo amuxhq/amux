@@ -3148,7 +3148,8 @@ async fn a_sign_in_the_daemon_runs_hands_out_its_code_and_the_profile_stream_fol
     let mut events = door
         .sign_in(wire::SignInRequest {
             profile_id: Some(main.clone()),
-            cloud_url: relay.url().to_owned(),
+            // The net's own, wherever none is named.
+            cloud_url: String::new(),
             adopt_non_pristine: false,
         })
         .await

@@ -643,7 +643,8 @@ of what differs.
   it adds or links with over SSH runs macOS or Linux, and one Windows adds
   has to let `ssh` in without a question.
 - **Arm64 releases.** Arm64 is built and tested, and only x64 ships;
-  Windows on Arm runs it emulated.
+  Windows on Arm runs it emulated. `install.ps1` installs that one there, and
+  the app does while its channel has none for Arm.
 - **The terminal client.** It is not built for Windows: `amux` with no
   command and `amux attach` say so and exit non-zero, and every other
   command works as it does elsewhere

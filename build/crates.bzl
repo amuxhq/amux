@@ -727,6 +727,7 @@ CRATES = {
         ],
         "when": {
             "cfg(target_os = \"macos\")": [
+                "//crates/page-proxy:page-proxy",
                 "//third-party/rust:accesskit_macos",
                 "//third-party/rust:block2",
                 "//third-party/rust:dispatch2",
@@ -751,6 +752,7 @@ CRATES = {
         "when": {
             "cfg(windows)": [
                 "//crates/gui:gui",
+                "//crates/page-proxy:page-proxy",
                 "//third-party/rust:accesskit_windows",
                 "//third-party/rust:webview2-com",
                 "//third-party/rust:windows",
@@ -1137,6 +1139,19 @@ CRATES = {
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio"
         ]
+    },
+    "page-proxy": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:if-addrs"
+        ],
+        "when": {
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {},
+        "dev": []
     },
     "path-core": {
         "version": "0.1.0",

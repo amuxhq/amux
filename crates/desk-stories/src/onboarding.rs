@@ -320,8 +320,8 @@ impl Setting {
         ByteKey(self.mac.profile())
     }
 
-    fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.desk);
+    fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.desk);
     }
 
     fn does(&mut self, act: SetupAct) {

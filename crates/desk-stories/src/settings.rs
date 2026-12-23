@@ -43,7 +43,7 @@ fn lines(window: &Window) -> &SettingLines {
 }
 
 pub fn write(screens: &Screens) {
-    let window = settings(Some("ada@example.com"), false);
+    let mut window = settings(Some("ada@example.com"), false);
     let account = window.app.screen().pages.account.as_ref();
     assert_eq!(
         account.expect("there is a profile").account.email,
@@ -51,7 +51,7 @@ pub fn write(screens: &Screens) {
     );
     window.write(screens, "settings.machine");
 
-    let window = settings(None, false);
+    let mut window = settings(None, false);
     let account = window.app.screen().pages.account.as_ref();
     assert!(
         account
@@ -62,7 +62,7 @@ pub fn write(screens: &Screens) {
     );
     window.write(screens, "settings.machine-signed-out");
 
-    let window = settings(Some("ada@example.com"), true);
+    let mut window = settings(Some("ada@example.com"), true);
     let now = lines(&window);
     assert!(now.nightly.on);
     for needed in [&now.telemetry, &now.auto_reports] {

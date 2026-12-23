@@ -575,6 +575,19 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "desk-ui": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/gui:gui",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "exe-resource": {
         "version": "0.1.0",
         "deps": [],
@@ -856,6 +869,22 @@ CRATES = {
         "dev": [
             "//third-party/rust:tempfile"
         ]
+    },
+    "look": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-desk:app-desk",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/desk-stories:desk-stories",
+            "//crates/desk-ui:desk-ui",
+            "//crates/gui:gui",
+            "//third-party/rust:clap",
+            "//third-party/rust:png"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "models": {
         "version": "0.1.0",

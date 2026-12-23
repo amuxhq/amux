@@ -102,8 +102,8 @@ impl List {
         rows.iter().map(|row| (&*row.name, row.place)).collect()
     }
 
-    fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.app);
     }
 }
 
@@ -241,7 +241,7 @@ fn unpaired(screens: &Screens) {
 fn empty(screens: &Screens) {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
-    let list = List::open(w, mac);
+    let mut list = List::open(w, mac);
     assert_eq!(list.places(), [(MAC, DevicePlace::ThisDevice)]);
     assert!(!list.page().loading);
     list.write(screens, "hosts.empty");

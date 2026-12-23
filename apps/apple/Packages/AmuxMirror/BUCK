@@ -49,7 +49,7 @@ package_library(
 # drawn on.
 configured_alias(
     name = "desk-stories",
-    actual = "//crates/desk-stories:desk-stories",
+    actual = "//crates/desk-stories:desk-stories-bin",
     platform = "//build/platforms:macos-testing-dev",
 )
 

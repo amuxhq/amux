@@ -26,6 +26,8 @@ pub(crate) enum It {
     /// A command and what the agent said it is for.
     Described(&'static str, &'static str),
     Running(&'static str),
+    /// A command the person refused.
+    Refused(&'static str),
     Edit(&'static str),
     Subagent(&'static str),
     /// Not an item: the turn the items before it make ends here, as its
@@ -99,6 +101,15 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
                 "Bash",
                 format!(r#"{{"command":"{command}"}}"#),
                 ToolState::Running,
+                false,
+            ),
+            "",
+        ),
+        It::Refused(command) => (
+            tool(
+                "Bash",
+                format!(r#"{{"command":"{command}"}}"#),
+                ToolState::Denied,
                 false,
             ),
             "",
@@ -648,4 +659,13 @@ fn a_continuation_after_a_restart_draws_as_its_line_not_as_a_prompt() {
         ),
         "{kinds:?}"
     );
+}
+
+#[test]
+fn a_refused_command_is_counted_as_denied_and_not_as_run() {
+    let state = session(&[It::Run("ls", 0), It::Refused("rm -rf out"), It::Say("kept it")]);
+    let Some(Placement::Folded { counts, .. }) = placed(&state, 2) else {
+        panic!("{:?}", placed(&state, 2));
+    };
+    assert_eq!((counts.commands, counts.denied), (1, 1), "{counts:?}");
 }

@@ -481,6 +481,23 @@ fn a_device_that_goes_out_of_reach_turns_start_off_until_it_is_back_and_changes_
 }
 
 #[test]
+fn a_message_written_for_a_device_since_unpaired_waits_for_another_to_be_picked() {
+    let mut desk = two_devices();
+    desk.on("studio");
+    desk.write("fix the login");
+    desk.laptop.unpair(desk.studio);
+    desk.w.settle();
+    assert!(desk.page().device_gone);
+    assert_eq!((desk.place(), desk.folder()), (None, None));
+    assert!(matches!(desk.page().start, Offer::Disabled(_)));
+    assert_eq!(desk.written(), "fix the login");
+
+    desk.on("laptop");
+    assert!(!desk.page().device_gone);
+    assert!(matches!(desk.page().start, Offer::Ready(_)));
+}
+
+#[test]
 fn what_a_device_could_not_be_asked_is_asked_once_it_is_back() {
     let mut desk = two_devices();
     let asked = desk

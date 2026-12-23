@@ -566,6 +566,23 @@ fn the_file_looked_at_loads_before_the_rest() {
 }
 
 #[test]
+fn a_search_finds_lines_in_files_that_arrive_after_it_was_typed() {
+    let mut on = with_many_files();
+    let first = on.hold_reply(Kind::GetReviewFiles);
+    on.does_now(ReviewAct::Open(None));
+    on.w.until_held(&first);
+    let after = on.hold_reply(Kind::GetReviewFiles);
+    on.w.release(first);
+    on.w.until_held(&after);
+    on.searches("70");
+    assert_eq!(on.file("f70.txt"), ["# f70.txt", "loading"]);
+    assert_eq!(on.page().found.count, 0);
+    on.w.release(after);
+    on.w.settle();
+    assert_eq!(on.page().found.count, 1);
+}
+
+#[test]
 fn files_that_did_not_come_are_asked_for_once_more_when_the_device_is_back() {
     let mut on = far_away();
     let held = on.hold_reply(Kind::GetReviewFiles);

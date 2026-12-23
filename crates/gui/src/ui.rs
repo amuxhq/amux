@@ -61,9 +61,9 @@ const STILL: f32 = 4.0;
 /// How long a card for a glance stays once the pointer is neither over it nor
 /// over what it belongs to: there is a gap between the two.
 const LEAVES: Duration = Duration::from_millis(180);
-/// How often something that breathes is drawn.
-const BREATH: Duration = Duration::from_millis(66);
 const FLASH: Duration = Duration::from_millis(960);
+/// How often something that was lit up is drawn as it goes out.
+const FLASHES: Duration = Duration::from_millis(16);
 /// How often a drag held past an edge scrolls on.
 const PULLS: Duration = Duration::from_millis(8);
 /// How wide the ring around what has the keyboard is.
@@ -116,6 +116,9 @@ struct Layer<A> {
     /// The window is dimmed behind it.
     dims: bool,
 }
+
+/// How strong something is, and in what time it breathes if it does.
+type Faded = (f32, Option<Time>);
 
 /// Around what has the keyboard.
 struct Ring {
@@ -2194,7 +2197,6 @@ impl<A: Clone + 'static> Ui<A> {
         let shown = self.geometry.places.iter();
         let shown = shown.filter(|place| place.shows());
         let own = shown.filter_map(|place| match &place.node.is {
-            _ if place.node.style.breathes.is_some() => Some(self.now + BREATH),
             _ if let Some((long, _)) = place.node.style.pressed => {
                 let (_, since) = self.pressed_at?;
                 Some(since + long).filter(|ends| self.painted < *ends)
@@ -2207,7 +2209,7 @@ impl<A: Clone + 'static> Ui<A> {
             }
             _ => None,
         });
-        let lit = self.flashing.then(|| self.painted + BREATH / 4);
+        let lit = self.flashing.then(|| self.painted + FLASHES);
         let pulls = self.is_pulling().then(|| self.now + PULLS);
         let all = own.chain(moving).chain(help).chain(pulls).chain(lit);
         let crossed = self.crossed.what.map(|(_, due)| due);
@@ -2223,12 +2225,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.show_glance();
         self.point_at_crossed();
         let geometry = self.level(now);
-        let breathes = geometry
-            .places
-            .iter()
-            .any(|it| it.node.style.breathes.is_some());
-        let wakes = self.next().is_some_and(|at| at <= self.now);
-        if self.dirty || breathes || wakes {
+        if self.dirty || self.next().is_some_and(|at| at <= self.now) {
             self.dirty = false;
             self.painted = self.now;
             let frame = self.paint(&geometry);
@@ -2250,9 +2247,9 @@ impl<A: Clone + 'static> Ui<A> {
         } = self.around;
         let whole = rect(0.0, 0.0, width as f32, height as f32);
         let mut brush = Brush::new(scale, dark, whole.into());
-        // For each place: how faded it is, and the control and the hover
-        // group it belongs to.
-        let mut lives: Vec<(f32, Option<usize>, Option<usize>)> =
+        // For each place: how faded it is and whether it breathes, and the
+        // control and the hover group it belongs to.
+        let mut lives: Vec<(Faded, Option<usize>, Option<usize>)> =
             Vec::with_capacity(geometry.places.len());
         // What has the keyboard, and all it is in.
         let focused = self.focus.and_then(|id| geometry.by_id.get(&id));
@@ -2265,10 +2262,11 @@ impl<A: Clone + 'static> Ui<A> {
         };
         // What clips, whose border is drawn once everything in it is, since
         // that reaches to the very edge. So is the bar of what goes sideways.
-        let mut borders: Vec<(usize, Round, f32)> = Vec::new();
-        let edge = |(at, clip, fade): (usize, Round, f32), brush: &mut Brush| {
+        let mut borders: Vec<(usize, Round, Faded)> = Vec::new();
+        let edge = |(at, clip, faded): (usize, Round, Faded), brush: &mut Brush| {
             let place = &geometry.places[at];
-            (brush.clip, brush.fade) = (clip, fade);
+            brush.clip = clip;
+            (brush.fade, brush.breathes) = faded;
             if let Is::Sideways(aside) = &place.node.is {
                 let aside = aside.borrow();
                 aside.paint(brush, place.at, self.theme.scroll_bar);
@@ -2280,8 +2278,9 @@ impl<A: Clone + 'static> Ui<A> {
         };
         // Over all else on its layer, once that is drawn.
         let mut ring = self.ring_of(geometry);
-        let draw_ring = |ring: Ring, fade, brush: &mut Brush| {
-            (brush.clip, brush.fade) = (brush.box_at(ring.clip, [0.0; 4]), fade);
+        let draw_ring = |ring: Ring, faded: Faded, brush: &mut Brush| {
+            brush.clip = brush.box_at(ring.clip, [0.0; 4]);
+            (brush.fade, brush.breathes) = faded;
             let border = Some((RING, self.theme.ring));
             brush.shape(ring.at, ring.radii, [Shade::CLEAR; 2], border);
         };
@@ -2301,7 +2300,8 @@ impl<A: Clone + 'static> Ui<A> {
             }
             let node = &place.node;
             let style = &node.style;
-            let (fade, control, group) = place.parent.map_or((1.0, None, None), |at| lives[at]);
+            let life = place.parent.map(|at| lives[at]);
+            let ((fade, breathes), control, group) = life.unwrap_or(((1.0, None), None, None));
             let control = if node.is_control() { Some(me) } else { control };
             let group = if style.hover_group { Some(me) } else { group };
             let lit = |at: Option<usize>| {
@@ -2315,10 +2315,8 @@ impl<A: Clone + 'static> Ui<A> {
                 "nothing around it is a hover group: {}",
                 node.says.from
             );
-            let fade = fade
-                * node.eased.get()[2].unwrap_or(style.fade)
-                * node.here()
-                * self.breath(style.breathes);
+            let fade = fade * node.eased.get()[2].unwrap_or(style.fade) * node.here();
+            let breathes = style.breathes.or(breathes);
             let pressed = |long: Time| {
                 let (id, since) = self.pressed_at?;
                 let within = geometry
@@ -2333,9 +2331,9 @@ impl<A: Clone + 'static> Ui<A> {
                     .is_some_and(|(long, after)| pressed(long).is_some() != after)
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
-            lives.push((fade, control, group));
+            lives.push(((fade, breathes), control, group));
             if geometry.layers.iter().any(|it| it.from == me && it.dims) {
-                (brush.clip, brush.fade) = (whole.into(), fade);
+                (brush.clip, brush.fade, brush.breathes) = (whole.into(), fade, breathes);
                 let window = Rect::of(Point::default(), size(width as f32, height as f32));
                 brush.fill(window * (1.0 / scale), [0.0; 4], self.theme.dim);
             }
@@ -2344,7 +2342,7 @@ impl<A: Clone + 'static> Ui<A> {
             if fade <= 0.0 || place.at.inset(-reach).both(place.clip.rect).is_empty() {
                 continue;
             }
-            (brush.clip, brush.fade) = (clip, fade);
+            (brush.clip, brush.fade, brush.breathes) = (clip, fade, breathes);
             if let Some(shadow) = style.shadow {
                 brush.shadow(place.at, style.radii, shadow);
             }
@@ -2361,7 +2359,7 @@ impl<A: Clone + 'static> Ui<A> {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
             }
             if style.clips && (style.border.is_some() || matches!(node.is, Is::Sideways(_))) {
-                borders.push((me, clip, fade));
+                borders.push((me, clip, (fade, breathes)));
             }
             if let Some((shade, cause)) = style.flashes
                 && let Some(since) = self.lit.get(&cause)
@@ -2429,11 +2427,13 @@ impl<A: Clone + 'static> Ui<A> {
             let fade = lives[ring.of].0;
             draw_ring(ring, fade, &mut brush);
         }
+        let (layers, breaths) = brush.done();
         Frame {
             width,
             height,
             ground: self.theme.ground.now(dark),
-            layers: brush.layers,
+            layers,
+            breaths,
         }
     }
 
@@ -2488,16 +2488,6 @@ impl<A: Clone + 'static> Ui<A> {
         let mut around = geometry.within(at).map(|at| &geometry.places[at].node);
         let takes = around.find(|node| node.says.drops.is_some());
         takes.is_some_and(|node| Some(node.id) == self.drops_on)
-    }
-
-    fn breath(&self, over: Option<Time>) -> f32 {
-        const LEAST: f32 = 0.35;
-        let Some(over) = over else {
-            return 1.0;
-        };
-        let gone = self.now.as_secs_f32() / over.as_secs_f32();
-        let wave = (gone * std::f32::consts::PI).cos().abs();
-        LEAST + (1.0 - LEAST) * wave
     }
 
     pub(crate) fn state_of(&self, id: Id) -> (bool, bool) {

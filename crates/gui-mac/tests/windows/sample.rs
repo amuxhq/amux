@@ -11,7 +11,7 @@ use std::time::Duration;
 use gui::color::Shade;
 use gui::el::Align;
 use gui::geom::{Point, Rect, Round, point, rect, size};
-use gui::paint::{Frame, Layer, PagePlace, Paint, Rgba, Shape, Text, What};
+use gui::paint::{Breath, Frame, Layer, PagePlace, Paint, Rgba, Shape, Text, What};
 use gui::text::{Cut, Fonts, Lines, Paragraph, Type, span};
 use gui::window::accesskit::{self, Action, Node, NodeId, Role, TreeId, TreeInfo, TreeUpdate};
 use gui::window::{
@@ -46,6 +46,8 @@ pub struct Sample {
     pub drawn: Cell<u32>,
     pub presses: Cell<u32>,
     pub breathing: Cell<bool>,
+    /// What the system fades by itself.
+    pub breath: RefCell<Option<Breath>>,
     pub page: Cell<Option<u64>>,
     pub scrolled: Cell<f32>,
 }
@@ -92,6 +94,7 @@ impl Sample {
             drawn: Cell::new(0),
             presses: Cell::new(0),
             breathing: Cell::new(false),
+            breath: RefCell::default(),
             page: Cell::new(None),
             scrolled: Cell::new(0.0),
         })
@@ -266,6 +269,7 @@ impl Sample {
             height: around.height,
             ground: GROUND.now(dark),
             layers,
+            breaths: self.breath.borrow().iter().cloned().collect(),
         }
     }
 }

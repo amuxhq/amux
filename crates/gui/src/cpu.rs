@@ -10,7 +10,7 @@ use swash::scale::{Render, ScaleContext, Source, StrikeWith};
 use swash::zeno::{Angle, Format, Transform, Vector};
 
 use crate::geom::{Point, Rect, Round, point, rect};
-use crate::paint::{Data, Frame, Layer, Picture, Rgba, Shape, Text, What};
+use crate::paint::{Data, Frame, Layer, Paint, Picture, Rgba, Shape, Text, What};
 
 /// Rows of red, green, blue and alpha, from the top.
 pub struct Canvas {
@@ -44,15 +44,15 @@ impl Cpu {
             height: frame.height,
             pixels: [r, g, b, 255].repeat((frame.width * frame.height) as usize),
         };
-        for layer in &frame.layers {
+        for (at, layer) in frame.layers.iter().enumerate() {
             match layer {
                 Layer::Paint(paints) => {
                     for paint in paints {
-                        match &paint.what {
-                            What::Shape(shape) => canvas.shape(shape, &paint.clip),
-                            What::Text(text) => self.text(&mut canvas, text, &paint.clip),
-                            What::Picture(picture) => canvas.picture(picture, &paint.clip),
-                        }
+                        self.paint(&mut canvas, paint);
+                    }
+                    // A picture is of one moment.
+                    for breath in frame.breaths.iter().filter(|it| it.layer == at) {
+                        self.paint(&mut canvas, &breath.in_place());
                     }
                 }
                 // Where a page would be, so it is seen that one is there.
@@ -60,6 +60,14 @@ impl Cpu {
             }
         }
         canvas
+    }
+
+    fn paint(&mut self, canvas: &mut Canvas, paint: &Paint) {
+        match &paint.what {
+            What::Shape(shape) => canvas.shape(shape, &paint.clip),
+            What::Text(text) => self.text(canvas, text, &paint.clip),
+            What::Picture(picture) => canvas.picture(picture, &paint.clip),
+        }
     }
 
     fn text(&mut self, canvas: &mut Canvas, text: &Text, clip: &Round) {

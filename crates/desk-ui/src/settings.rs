@@ -115,13 +115,17 @@ fn switched(name: &str, note: &str, it: &SwitchLine) -> El<Do> {
 }
 
 fn device(desk: &DeskScreen, lines: &SettingLines, mac: bool) -> El<Do> {
-    let act = |act| Some(Do::from(Act::Settings(act)));
     let typed = |edit| Act::Settings(SettingsAct::NameTyped(edit));
+    let take = Do::from(Act::Settings(SettingsAct::TakeName));
     let name = line_field("device name", &lines.name, BODY, typed)
         .placeholder("Name")
         .hugs()
-        .on(Key::Enter, act(SettingsAct::TakeName))
-        .on(Key::Escape, act(SettingsAct::LeaveName));
+        .on(Key::Enter, Some(take));
+    // A name as it was leaves Escape to the window.
+    let name = match offer(&lines.leave_name).ready() {
+        Some(leave) => name.on(Key::Escape, Some(leave.clone())),
+        None => name,
+    };
     let at = KeysTarget::Field(FieldId::DeviceName);
     let name = typed_in(name.el([]), at, desk.pages.keys.as_ref()).name("Name");
     let here = here(mac);
@@ -349,7 +353,7 @@ fn records(it: &ExportView) -> El<Do> {
 }
 
 /// What is asked over the settings, with what putting it away does.
-fn asked(desk: &DeskScreen, mac: bool) -> Option<(Option<Do>, El<Do>)> {
+pub(crate) fn asked(desk: &DeskScreen, mac: bool) -> Option<(Option<Do>, El<Do>)> {
     let quiet = |does: &Offered| harmless("Cancel", offer(does));
     let nightly = desk.pages.settings.as_ref();
     let nightly = nightly.and_then(|it| it.nightly_question.as_ref());

@@ -21,6 +21,8 @@ pub struct SettingsPage {
 pub struct SettingLines {
     /// What other devices call this one.
     pub name: Given,
+    /// Puts back the name it has, while another is written over it.
+    pub leave_name: Offer,
     /// Absent where amux is not started by the system.
     pub start_at_login: Option<SwitchLine>,
     pub keep_awake: SwitchLine,
@@ -145,6 +147,10 @@ impl Settings {
         let sending = self.sending.iter().map(|sending| &sending.choice);
         Some(SettingLines {
             name: self.name.given(),
+            leave_name: match self.naming {
+                true => of(SettingsAct::LeaveName),
+                false => Offer::Hidden,
+            },
             start_at_login: line(Switch::StartAtLogin),
             keep_awake: always(Switch::KeepAwake),
             telemetry: always(Switch::Telemetry),

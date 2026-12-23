@@ -23,8 +23,9 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSArray, NSBundle, NSCurrentLocaleDidChangeNotification, NSDateFormatter, NSDictionary,
-    NSDistributedNotificationCenter, NSError, NSLocale, NSNotification, NSNotificationCenter,
-    NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL, NSURLQuarantinePropertiesKey, ns_string,
+    NSDistributedNotificationCenter, NSError, NSFileManager, NSFileManagerItemReplacementOptions,
+    NSLocale, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSRectEdge, NSSize, NSString,
+    NSURL, NSURLQuarantinePropertiesKey, ns_string,
 };
 use objc2_metric_kit::{MXDiagnosticPayload, MXMetricManager, MXMetricManagerSubscriber};
 use objc2_user_notifications::{
@@ -127,19 +128,31 @@ pub fn opened_for_ask() -> bool {
     opened
 }
 
-/// The bundle's, or nothing that would look older or newer than another
-/// where there is no bundle.
-pub fn version() -> String {
-    let named = ns_string!("CFBundleShortVersionString");
-    let found = NSBundle::mainBundle().objectForInfoDictionaryKey(named);
-    let found = found.and_then(|it| it.downcast::<NSString>().ok());
-    found.map_or_else(|| "0.0.0".to_owned(), |it| it.to_string())
+/// What the app's bundle says of it, where it runs from one.
+fn said_by_bundle(key: &NSString) -> Option<String> {
+    let found = NSBundle::mainBundle().objectForInfoDictionaryKey(key)?;
+    Some(found.downcast::<NSString>().ok()?.to_string())
 }
 
-/// The app's own folder for what it keeps.
+/// As people know it. A program on its own is somebody's build of it.
+pub fn name() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    let find = || said_by_bundle(ns_string!("CFBundleName"));
+    NAME.get_or_init(|| find().unwrap_or_else(|| "amux dev".to_owned()))
+}
+
+/// Nothing that would look older or newer than another where there is no
+/// bundle.
+pub fn version() -> String {
+    let found = said_by_bundle(ns_string!("CFBundleShortVersionString"));
+    found.unwrap_or_else(|| "0.0.0".to_owned())
+}
+
+/// The app's own folder for what it keeps: another for a development build
+/// than for the app somebody has installed.
 pub fn app_folder() -> PathBuf {
     let bundle = NSBundle::mainBundle().bundleIdentifier();
-    let name = bundle.map_or_else(|| "sh.amux.desk".to_owned(), |it| it.to_string());
+    let name = bundle.map_or_else(|| "sh.amux.desktop.dev".to_owned(), |it| it.to_string());
     let home = os::paths::home_dir().unwrap_or_default();
     home.join("Library/Application Support").join(name)
 }
@@ -326,6 +339,37 @@ fn over_window(panel: &NSSavePanel, mtm: MainThreadMarker, said: impl FnOnce(boo
     }
 }
 
+/// Whether this copy of the app is one a newer can take the place of: not one
+/// run from its disk image, nor from where the system moved what a browser
+/// fetched, nor a program on its own.
+pub fn replaceable() -> bool {
+    let bundle = PathBuf::from(NSBundle::mainBundle().bundlePath().to_string());
+    let Some(folder) = bundle.parent().and_then(Path::to_str) else {
+        return false;
+    };
+    bundle.extension().is_some_and(|it| it == "app")
+        && !folder.contains("/AppTranslocation/")
+        && NSFileManager::defaultManager().isWritableFileAtPath(&NSString::from_str(folder))
+}
+
+/// Puts a newer app where this one is.
+pub fn put_in_place(newer: &Path) -> Result<(), String> {
+    replace(&NSBundle::mainBundle().bundleURL(), &url(newer))
+}
+
+fn replace(app: &NSURL, newer: &NSURL) -> Result<(), String> {
+    let files = NSFileManager::defaultManager();
+    let replaced = files
+        .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+            app,
+            newer,
+            None,
+            NSFileManagerItemReplacementOptions::empty(),
+            None,
+        );
+    replaced.map_err(|error| error.localizedDescription().to_string())
+}
+
 /// Quits, and opens this app again once it has gone, on the same amux.
 /// `quietly`, it opens behind the app in front.
 pub fn restart(quietly: bool) {
@@ -487,6 +531,22 @@ define_class!(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_newer_app_takes_the_place_of_this_one_whole() {
+        let here = std::env::temp_dir().join(format!("amux-replaced-{}", std::process::id()));
+        let (app, newer) = (here.join("Amux.app"), here.join("Updates/Amux.app"));
+        for (bundle, only) in [(&app, "old"), (&newer, "new")] {
+            std::fs::create_dir_all(bundle.join("Contents")).unwrap();
+            std::fs::write(bundle.join("Contents").join(only), only).unwrap();
+        }
+        replace(&url(&app), &url(&newer)).unwrap();
+        let left = std::fs::read_dir(app.join("Contents")).unwrap();
+        let left: Vec<_> = left.map(|it| it.unwrap().file_name()).collect();
+        assert_eq!(left, ["new"]);
+        assert!(!newer.exists());
+        std::fs::remove_dir_all(&here).unwrap();
+    }
 
     #[test]
     fn a_file_an_agent_sent_is_marked_so_that_nothing_in_it_runs_unasked() {

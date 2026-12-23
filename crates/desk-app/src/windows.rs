@@ -45,11 +45,15 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use crate::NAME;
 use crate::reach::Pick;
 
 /// What the system keeps this app's own things under.
 const ID: &str = "sh.amux.desk.dev";
+
+/// As people know it.
+pub fn name() -> &'static str {
+    "amux desk"
+}
 
 /// Closing its window quits the app, as Windows' do.
 pub const STAYS: bool = false;
@@ -344,6 +348,17 @@ fn path_of(item: &IShellItem) -> Result<PathBuf> {
     }
 }
 
+/// Whether this copy of the app is one a newer can take the place of. Nothing
+/// installs one on Windows yet, so none is.
+pub fn replaceable() -> bool {
+    false
+}
+
+/// Puts a newer app where this one is.
+pub fn put_in_place(newer: &Path) -> std::result::Result<(), String> {
+    Err(format!("nothing installs {}", newer.display()))
+}
+
 /// Quits, and starts this app again once it has gone, on the same amux. If
 /// this one is in front, so is that one, but for `quietly`.
 pub fn restart(quietly: bool) {
@@ -482,7 +497,7 @@ impl Notices {
             // SAFETY: the size is that of the words with the nought after them.
             unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, what, REG_SZ.0, words, bytes) }.ok()
         };
-        say(w!("DisplayName"), HSTRING::from(NAME))?;
+        say(w!("DisplayName"), HSTRING::from(name()))?;
         let icon = app_folder().join("icon.png");
         if crate::kept::keep(&icon, Some(ICON_FILE)).is_ok() {
             say(w!("IconUri"), HSTRING::from(icon.as_path()))?;

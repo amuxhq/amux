@@ -20,7 +20,7 @@ use gui::turns::App;
 use gui::window::{Around, Clip, Time, Window};
 
 use crate::outside::{Job, Outside};
-use crate::{NAME, system};
+use crate::system;
 
 /// The core and the screen it last built, which both windows show.
 pub struct Core {
@@ -271,7 +271,13 @@ impl App for View {
 
     fn menus(&self) -> Vec<Item<Do>> {
         let opens = self.outside.opens.borrow();
-        desk_ui::menus(&self.desk(), self.which, NAME, &opens, self.shortcuts)
+        desk_ui::menus(
+            &self.desk(),
+            self.which,
+            system::name(),
+            &opens,
+            self.shortcuts,
+        )
     }
 
     fn keys_go(&self, somewhere: bool) -> Option<Do> {
@@ -285,7 +291,7 @@ impl App for View {
             Which::Settings => "Settings".to_owned(),
             Which::Main => match chat.filter(|_| desk.frame.rail == Rail::Agents) {
                 Some(chat) => called(&chat.agent.name).to_owned(),
-                None => NAME.to_owned(),
+                None => system::name().to_owned(),
             },
         }
     }

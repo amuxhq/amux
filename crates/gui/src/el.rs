@@ -929,7 +929,8 @@ impl<A> El<A> {
     /// here for `rests`, and stays while that is here or over the card, or on
     /// its way there across others that have one. What is in it can be
     /// pressed. It takes no keyboard and leaves the rest of the screen as it
-    /// is. A press here puts it away until the pointer comes again.
+    /// is. A press here puts it away until the pointer comes again, or shows
+    /// it at once where this does nothing when pressed.
     ///
     /// It has to have a [fill](Self::fill), or the pointer is not over it but
     /// over what lies behind.

@@ -81,6 +81,9 @@ struct Glance {
     /// Where the pointer was before, and when it last went towards the card.
     from: Option<Point>,
     headed: Option<Time>,
+    /// A press put it away, and the pointer has not moved since: what the press
+    /// did may have brought something else that has a card under it.
+    put_away: bool,
 }
 
 /// What the pointer came onto while it was on its way elsewhere.
@@ -1108,6 +1111,7 @@ impl<A: Clone + 'static> Ui<A> {
         match input {
             Input::Moved(at) => {
                 let was = self.pointer.replace(self.in_points(at));
+                self.glance.put_away &= was == self.pointer;
                 self.point();
                 if was != self.pointer {
                     self.moved();
@@ -1132,11 +1136,7 @@ impl<A: Clone + 'static> Ui<A> {
                 self.pointer = Some(self.in_points(press.at));
                 self.point();
                 self.rested();
-                // Not a press in the card itself.
-                if self.over.iter().any(|id| Some(*id) == self.glance.open) {
-                    (self.glance.open, self.glance.due) = (None, None);
-                    (self.stale, self.dirty) = (true, true);
-                }
+                self.press_glance();
                 self.finish_composing();
                 // Beside what is open over the screen.
                 if let Some(layer) = self.geometry.top()
@@ -1880,6 +1880,10 @@ impl<A: Clone + 'static> Ui<A> {
         if std::mem::replace(&mut is.to, to) == to && !on_its_way {
             return;
         }
+        if is.put_away {
+            is.due = None;
+            return;
+        }
         let headed = is.headed.is_some_and(|since| self.now < since + LEAVES);
         let rests = |id| match node(id)?.float.as_ref()?.until {
             Until::Left(rests) => Some(rests),
@@ -1892,6 +1896,23 @@ impl<A: Clone + 'static> Ui<A> {
             Some(_) => rests.min(LEAVES),
         };
         is.due = (to != is.open).then_some(self.now + waits);
+    }
+
+    /// A press on what has a card does what that does, which the card would
+    /// be in the way of; where it does nothing else, it shows the card. One in
+    /// the card itself is neither.
+    fn press_glance(&mut self) {
+        let geometry = self.geometry.clone();
+        let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
+        let Some(place) = over.find(|place| place.node.card().is_some()) else {
+            return;
+        };
+        let open = (!place.node.is_control()).then_some(place.node.id);
+        if self.glance.open != open {
+            (self.stale, self.dirty) = (true, true);
+        }
+        (self.glance.open, self.glance.due) = (open, None);
+        self.glance.put_away = open.is_none();
     }
 
     fn show_glance(&mut self) {
@@ -2498,6 +2519,7 @@ impl<A> Geometry<A> {
                 || node.says.selects.is_some()
                 || node.says.aside
                 || node.says.pointed.is_some()
+                || node.card().is_some()
                 || node.style.leads_to_field
                 || node.says.drops.is_some()
                 || node.says.drags.is_some()

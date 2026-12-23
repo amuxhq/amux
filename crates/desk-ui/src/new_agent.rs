@@ -32,6 +32,8 @@ use crate::{Do, Message, icons, middle};
 const SHELF_IN: f32 = 14.0;
 const SHELF: f32 = 36.0;
 const TUCKED: f32 = 16.0;
+/// A folder's name is cut past this: the switch beside it keeps its place.
+const NAME_MOST: f32 = 240.0;
 
 pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
     let Some(page) = &desk.pages.new_agent else {
@@ -161,7 +163,9 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         (Offer::Ready(_), Some(folder)) => fleet::folder(&folder.path),
         _ => help(said::CHOOSE, "", &choose),
     };
-    let named = words(span(name.to_owned(), BODY, ink)).lines(1);
+    let named = words(span(name.to_owned(), BODY, ink))
+        .cut_middle()
+        .most_width(NAME_MOST);
     let place = face(row([picture.stiff(), named.stiff(), on]).gap(6.0))
         .name(called)
         .help(whole)

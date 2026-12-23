@@ -52,6 +52,7 @@ pub fn places(profile: &ByteKey, view: &FoldersView, keys: Option<&KeysWanted>) 
     let take = maybe(view.take.as_ref(), |take| {
         let name = say::new_agent::take(&plain(&take.folder.name));
         let take = small_button(&name, Tone::Primary, offer(&take.take));
+        let take = take.most_width(FOLDERS - 20.0);
         column([
             line_across(),
             row([space(), take]).height(44.0).pad_xy(10.0, 0.0),
@@ -308,9 +309,14 @@ fn folder(
         true => span(run.text.clone(), BODY.weight(SEMIBOLD), ACCENT),
         false => span(run.text.clone(), BODY, TEXT),
     }));
-    let place = maybe(placed.then_some(&folder.shown), |shown| {
-        words(span(shown.clone(), SMALL, TERTIARY)).cut_start()
-    });
+    // It has the room the name leaves: the name is cut only once there is
+    // none.
+    let place = match placed {
+        true => words(span(folder.shown.clone(), SMALL, TERTIARY))
+            .cut_start()
+            .grow(),
+        false => space(),
+    };
     let shown_on = maybe(on.filter(|_| everywhere), |(name, icon)| {
         row([
             mark(*icon, 13.0, SECONDARY).stiff(),
@@ -345,9 +351,8 @@ fn folder(
     });
     let whole = pill([
         picture,
-        named.lines(1).stiff(),
+        named.cut_middle(),
         place,
-        space(),
         shown_on,
         chosen,
         // Room for the arrow over it.

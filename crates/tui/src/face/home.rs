@@ -553,8 +553,7 @@ fn hint_line(
         .and_then(|a| a.question.as_ref());
     let hints: Vec<(&str, &str, Click)> = match (question, footer) {
         (Some(AgentQuestion::Rename { name, refused, .. }), _) => {
-            let typed = name.words.text.trim().to_owned();
-            if let Some(problem) = wire::agent_name_problem(&typed) {
+            if let Err(problem) = wire::agent_name(&name.words.text) {
                 let room = width.saturating_sub(MARGIN + text::str_width(" · esc cancel"));
                 push(
                     &mut line,

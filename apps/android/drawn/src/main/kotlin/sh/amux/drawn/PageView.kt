@@ -119,6 +119,9 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     private val choreographer = Choreographer.getInstance()
     private val vsync = Choreographer.VsyncCallback { frame ->
         seen = frame.preferredFrameTimeline.expectedPresentationTimeNanos
+        // One asked for as the last was being made: the view was still to be
+        // drawn then, and the system takes no second asking.
+        if (due) invalidate()
     }
     private val later = Runnable(::refresh)
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener {

@@ -39,42 +39,44 @@ enum Thing {
     File { bytes: Vec<u8>, executable: bool },
 }
 
-/// Runs git in `folder`, a repository's top or what is to be one. A commit
-/// has the same time in every world, and so, of the same files, the same
-/// name.
-pub(crate) fn run(folder: &Path, args: &[&str]) {
+/// Runs git with each of `commands` in turn in `folder`, a repository's top
+/// or what is to be one. A commit has the same time in every world, and so,
+/// of the same files, the same name.
+pub(crate) fn run(folder: &Path, commands: &[&[&str]]) {
     static LEFT: Kept<Contents> = Kept::new();
-    let is_top = || folder.join(".git").is_dir() || args[0] == "init";
-    let before = match contents(folder) {
+    let is_top = || folder.join(".git").is_dir() || commands[0][0] == "init";
+    let before = match contents(folder, None) {
         Ok(before) if is_top() => before,
-        _ => return start(folder, args),
+        _ => return start(folder, commands),
     };
     let mut of = DefaultHasher::new();
-    (args, &before).hash(&mut of);
+    (commands, &before).hash(&mut of);
     let mut ran = false;
     let after = LEFT.get(of.finish(), || {
-        start(folder, args);
+        start(folder, commands);
         ran = true;
-        contents(folder).expect("what git left is read")
+        contents(folder, None).expect("what git left is read")
     });
     if !ran {
         become_of(folder, &before, &after).expect("the folder is as git leaves it");
     }
 }
 
-fn start(folder: &Path, args: &[&str]) {
+fn start(folder: &Path, commands: &[&[&str]]) {
     const WHEN: &str = "2026-01-01T00:00:00Z";
-    let ran = Command::new(git_facts::program())
-        .args(["-c", "user.name=somebody"])
-        .args(["-c", "user.email=somebody@example.invalid"])
-        .args(args)
-        .env("GIT_AUTHOR_DATE", WHEN)
-        .env("GIT_COMMITTER_DATE", WHEN)
-        .current_dir(folder)
-        .output()
-        .expect("git runs");
-    let said = String::from_utf8_lossy(&ran.stderr).into_owned();
-    assert!(ran.status.success(), "git {args:?}: {said}");
+    for args in commands {
+        let ran = Command::new(git_facts::program())
+            .args(["-c", "user.name=somebody"])
+            .args(["-c", "user.email=somebody@example.invalid"])
+            .args(*args)
+            .env("GIT_AUTHOR_DATE", WHEN)
+            .env("GIT_COMMITTER_DATE", WHEN)
+            .current_dir(folder)
+            .output()
+            .expect("git runs");
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        assert!(ran.status.success(), "git {args:?}: {said}");
+    }
 }
 
 /// Has a folder hold `after`, where it held `before`.
@@ -116,15 +118,17 @@ pub(crate) fn facts(
     let mut of = DefaultHasher::new();
     base.hash(&mut of);
     // What is in a commit is told by its name.
-    let repository = main.as_deref().map(|main| main.join(".git"));
-    for folder in [Some(&root), repository.as_ref()].into_iter().flatten() {
-        let Ok(mut contents) = contents(folder) else {
-            return read();
-        };
-        // What is in a commit is told by its name.
-        contents
-            .retain(|path, _| !path.starts_with(".git/objects") && !path.starts_with("objects"));
-        contents.hash(&mut of);
+    let git = main.as_ref().unwrap_or(&root).join(".git");
+    // What is in a commit is told by its name.
+    let objects = git.join("objects");
+    for folder in [Some(&root), main.as_ref().map(|_| &git)]
+        .into_iter()
+        .flatten()
+    {
+        match contents(folder, Some(&objects)) {
+            Ok(contents) => contents.hash(&mut of),
+            Err(_) => return read(),
+        }
     }
     let mut told = TOLD.get(of.finish(), read);
     // The same files are elsewhere in another world.
@@ -149,15 +153,18 @@ pub(crate) fn checkout(dir: &Path) -> Option<Checkout> {
     Some(Checkout { root, main, remote })
 }
 
-/// An error where there is a link, which nobody makes in a world's
-/// repositories.
-fn contents(folder: &Path) -> io::Result<Contents> {
+/// All but what is in `but`. An error where there is a link, which nobody
+/// makes in a world's repositories.
+fn contents(folder: &Path, but: Option<&Path>) -> io::Result<Contents> {
     let mut contents = Contents::new();
     let mut to_read = vec![folder.to_owned()];
     while let Some(within) = to_read.pop() {
         for entry in fs::read_dir(within)? {
             let entry = entry?;
             let (path, meta) = (entry.path(), entry.metadata()?);
+            if but == Some(&path) {
+                continue;
+            }
             let thing = if meta.is_dir() {
                 to_read.push(path.clone());
                 Thing::Folder

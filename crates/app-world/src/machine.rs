@@ -173,20 +173,14 @@ impl Machine {
         fs::create_dir_all(&folder).expect("the repository's folder is made");
         // No template: git's sample hooks are files for every test to make
         // and remove, and nothing here runs them.
-        self.git(
-            path,
-            &["init", "--quiet", "--initial-branch=main", "--template="],
-        );
-        self.git(path, &["add", "--all"]);
-        self.git(
-            path,
-            &["commit", "--quiet", "--allow-empty", "--message=start"],
-        );
+        let init = ["init", "--quiet", "--initial-branch=main", "--template="];
+        let commit = ["commit", "--quiet", "--allow-empty", "--message=start"];
+        gits::run(&folder, &[&init, &["add", "--all"], &commit]);
     }
 
     /// Runs git in the folder at `path` under the person's home.
     pub fn git(&self, path: &str, args: &[&str]) {
-        gits::run(&self.home().join(path), args);
+        gits::run(&self.home().join(path), &[args]);
     }
 
     /// Somebody uses a provider in the folder at `path` under the person's

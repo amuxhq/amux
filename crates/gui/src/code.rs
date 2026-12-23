@@ -587,7 +587,7 @@ impl<A> Kept<A> for CodeKept {
             true => 0.0,
             false => self.natural(&mut shop.fonts) + self.gutter() - at.width,
         };
-        let moved = self.aside.fit(most);
+        let moved = self.aside.fit(most, at.width - self.gutter());
         self.aside.pass(stands.now) || moved
     }
 

@@ -15,6 +15,7 @@
 mod access;
 pub mod brush;
 pub mod caret;
+mod coast;
 pub mod code;
 #[cfg(test)]
 mod code_tests;

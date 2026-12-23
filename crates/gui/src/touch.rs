@@ -9,6 +9,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::coast::{Coast, Track, carries};
 use crate::el::{Came, Id, Is, Link, Node};
 use crate::geom::{Point, Rect, Round, point, rect};
 use crate::list::Dragged;
@@ -65,8 +66,25 @@ const BLINKS: Duration = Duration::from_millis(100);
 pub(crate) struct Finger<A> {
     from: Point,
     at: Point,
+    track: Track,
+    /// How fast what it caught went as it came down, along the way that goes.
+    caught: f32,
     does: Does<A>,
 }
+
+/// Something kept that goes on scrolling after a finger let it go. What it is
+/// told is what the system would tell of a coast after a pad.
+pub(crate) struct SlotCoast {
+    what: Id,
+    at: Point,
+    down: bool,
+    coast: Coast,
+}
+
+/// A finger that rests so long on what it caught has stopped it for good.
+/// Flutter gives it 20 ms without a move; a finger tells nothing while it
+/// rests, so what is seen here is the time to its next move.
+const FORGETS: Duration = Duration::from_millis(50);
 
 enum Does<A> {
     /// It may yet be anything.
@@ -170,6 +188,14 @@ fn grown(at: Rect, least: f32) -> Rect {
     )
 }
 
+/// What of a move goes this way.
+fn along(by: Point, down: bool) -> Point {
+    match down {
+        true => point(0.0, by.y),
+        false => point(by.x, 0.0),
+    }
+}
+
 impl<A: Clone + 'static> Ui<A> {
     fn ways(&self) -> Ways {
         self.around.phone.fingers.ways()
@@ -178,19 +204,32 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn touch(&mut self, touch: Touch, came: &mut Came<A>) {
         let at = self.in_points(touch.at);
         match touch.how {
-            Touching::Down => self.finger_down(at),
-            Touching::Moved => self.finger_moved(at, came),
+            Touching::Down => self.finger_down(at, touch.when),
+            Touching::Moved => self.finger_moved(at, touch.when, came),
             Touching::Up => {
-                self.finger_moved(at, came);
-                self.finger_up(came);
+                self.finger_moved(at, touch.when, came);
+                self.finger_up(touch.when, came);
             }
             Touching::Taken => self.finger_gone(came),
         }
         self.dirty = true;
     }
 
-    fn finger_down(&mut self, at: Point) {
+    fn finger_down(&mut self, at: Point, when: Time) {
         self.no_pointer();
+        let mut track = Track::default();
+        track.push(when, at);
+        if let Some((what, down, caught)) = self.catch(at) {
+            let does = Does::Scrolls { what, down };
+            self.finger = Some(Finger {
+                from: at,
+                at,
+                track,
+                caught,
+                does,
+            });
+            return;
+        }
         let ways = self.ways();
         let geometry = self.geometry.clone();
         let hit = geometry.hit(at, ways.least);
@@ -212,8 +251,43 @@ impl<A: Clone + 'static> Ui<A> {
         self.finger = Some(Finger {
             from: at,
             at,
+            track,
+            caught: 0.0,
             does: Does::Waits(on),
         });
+    }
+
+    /// Stops what goes by itself under a finger. It is the finger's from then
+    /// on, with no way to stray first. Says how fast it went.
+    fn catch(&mut self, at: Point) -> Option<(Id, bool, f32)> {
+        let geometry = self.geometry.clone();
+        let now = self.now;
+        geometry.over(at).into_iter().find_map(|it| {
+            let node = &geometry.places[it].node;
+            let (goes, down) = match &node.is {
+                Is::List(roll) => (roll.borrow().is_coasting(now), true),
+                Is::Sideways(aside) => (aside.borrow().is_coasting(), false),
+                Is::Slot(_) => {
+                    let coast = self.coast.as_ref().filter(|it| it.what == node.id);
+                    (coast.is_some(), coast.is_some_and(|it| it.down))
+                }
+                _ => (false, false),
+            };
+            goes.then(|| (node.id, down, self.take_hold(node.id)))
+        })
+    }
+
+    /// A finger holds something that scrolls. Says how fast it went.
+    fn take_hold(&mut self, id: Id) -> f32 {
+        let fingers = self.around.phone.fingers;
+        let coast = self.coast.take().filter(|it| it.what == id);
+        let geometry = self.geometry.clone();
+        (self.stale, self.dirty) = (true, true);
+        match geometry.find(id).map(|place| &place.node.is) {
+            Some(Is::List(roll)) => roll.borrow_mut().take(fingers, self.now),
+            Some(Is::Sideways(aside)) => aside.borrow_mut().take(fingers),
+            _ => coast.map_or(0.0, |it| it.coast.speed(self.now)),
+        }
     }
 
     /// A link a finger here is for, unless a control is nearer.
@@ -229,18 +303,29 @@ impl<A: Clone + 'static> Ui<A> {
         words.node.says.links.get(link).cloned()
     }
 
-    fn finger_moved(&mut self, at: Point, came: &mut Came<A>) {
+    fn finger_moved(&mut self, at: Point, when: Time, came: &mut Came<A>) {
         let Some(mut finger) = self.finger.take() else {
             return;
         };
         let by = at - finger.at;
+        if by == Point::default() {
+            self.finger = Some(finger);
+            return;
+        }
+        if finger.track.still(when) > FORGETS {
+            finger.caught = 0.0;
+        }
         finger.at = at;
+        finger.track.push(when, at);
         if let Does::Waits(on) = &finger.does {
             let gone = at - finger.from;
             if gone.x.hypot(gone.y) >= self.ways().strays {
                 match self.strays(on, finger.from, gone) {
                     Some(does) => {
                         self.let_be();
+                        if let Does::Scrolls { what, .. } = &does {
+                            self.take_hold(*what);
+                        }
                         finger.does = does;
                     }
                     None => self.stays_on(at),
@@ -253,11 +338,7 @@ impl<A: Clone + 'static> Ui<A> {
         }
         match &finger.does {
             Does::Scrolls { what, down } => {
-                let by = match down {
-                    true => point(0.0, by.y),
-                    false => point(by.x, 0.0),
-                };
-                self.finger_scrolls(*what, at, by, Scrolling::Fingers, came);
+                self.finger_scrolls(*what, at, along(by, *down), came);
             }
             Does::Pulls(node, grip) => {
                 let does = node.says.drags.as_ref();
@@ -302,7 +383,7 @@ impl<A: Clone + 'static> Ui<A> {
         };
     }
 
-    fn finger_up(&mut self, came: &mut Came<A>) {
+    fn finger_up(&mut self, when: Time, came: &mut Came<A>) {
         let Some(finger) = self.finger.take() else {
             return;
         };
@@ -320,8 +401,12 @@ impl<A: Clone + 'static> Ui<A> {
                     self.tap(&on, finger.at, came);
                 }
             }
-            Does::Scrolls { what, .. } => {
-                self.finger_scrolls(what, finger.at, <_>::default(), Scrolling::Lifted, came);
+            Does::Scrolls { what, down } => {
+                let ways = self.around.phone.fingers;
+                let speed = finger.track.speed(when, ways);
+                let speed = if down { speed.y } else { speed.x };
+                let speed = speed + carries(ways, finger.caught, speed);
+                self.lets_go(what, finger.at, down, speed, when, came);
             }
             Does::Pulls(..) | Does::Nothing => {}
         }
@@ -330,9 +415,9 @@ impl<A: Clone + 'static> Ui<A> {
     fn finger_gone(&mut self, came: &mut Came<A>) {
         self.let_be();
         if let Some(finger) = self.finger.take()
-            && let Does::Scrolls { what, .. } = finger.does
+            && let Does::Scrolls { what, down } = finger.does
         {
-            self.finger_scrolls(what, finger.at, <_>::default(), Scrolling::Lifted, came);
+            self.lets_go(what, finger.at, down, 0.0, self.now, came);
         }
     }
 
@@ -341,14 +426,69 @@ impl<A: Clone + 'static> Ui<A> {
         (self.held, self.lit_up) = (None, None);
     }
 
-    fn finger_scrolls(&mut self, id: Id, at: Point, by: Point, how: Scrolling, came: &mut Came<A>) {
-        let scale = self.around.scale;
-        let scroll = Scroll {
-            at: at * scale,
-            by: by * scale,
-            how,
+    /// Moves something with a finger.
+    fn finger_scrolls(&mut self, id: Id, at: Point, by: Point, came: &mut Came<A>) {
+        let geometry = self.geometry.clone();
+        let place = geometry.find(id);
+        if let Some(Is::Sideways(aside)) = place.map(|place| &place.node.is) {
+            aside.borrow_mut().drag(by.x);
+            (self.stale, self.dirty) = (true, true);
+        } else {
+            self.tell_scroll(id, at, by, Scrolling::Fingers, came);
+        }
+    }
+
+    fn tell_scroll(&mut self, id: Id, at: Point, by: Point, how: Scrolling, came: &mut Came<A>) {
+        let (at, by) = (at * self.around.scale, by * self.around.scale);
+        self.scroll_what(id, Scroll { at, by, how }, came);
+    }
+
+    /// The finger lets something go that scrolls, this fast.
+    fn lets_go(
+        &mut self,
+        what: Id,
+        at: Point,
+        down: bool,
+        speed: f32,
+        when: Time,
+        came: &mut Came<A>,
+    ) {
+        let geometry = self.geometry.clone();
+        let place = geometry.find(what);
+        match place.map(|place| &place.node.is) {
+            Some(Is::List(roll)) => roll.borrow_mut().let_go_at(speed, when, self.now),
+            Some(Is::Sideways(aside)) => aside.borrow_mut().let_go(speed, when),
+            _ => {
+                self.tell_scroll(what, at, Point::default(), Scrolling::Lifted, came);
+                let coast = Coast::new(when, speed, self.around.phone.fingers, 1.0);
+                self.coast = coast.map(|coast| SlotCoast {
+                    what,
+                    at,
+                    down,
+                    coast,
+                });
+            }
+        }
+        (self.stale, self.dirty) = (true, true);
+    }
+
+    pub(crate) fn run_coast(&mut self) {
+        let Some(mut on) = self.coast.take() else {
+            return;
         };
-        self.scroll_what(id, scroll, came);
+        let by = on.coast.goes_on(self.now);
+        let by = along(point(by, by), on.down);
+        let place = self.geometry.find(on.what);
+        let goes = place.is_some_and(|place| match &place.node.is {
+            Is::Slot(kept) => kept.borrow().takes_scroll(by),
+            _ => false,
+        });
+        if goes {
+            let mut came = Came::default();
+            self.tell_scroll(on.what, on.at, by, Scrolling::Momentum, &mut came);
+            self.parting.extend(came.actions);
+            self.coast = Some(on).filter(|on| !on.coast.is_over(self.now));
+        }
     }
 
     /// Does what a press there does with a pointer.

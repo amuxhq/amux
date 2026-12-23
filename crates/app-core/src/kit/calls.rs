@@ -43,6 +43,7 @@ macro_rules! with_calls {
             Ask Profile SessionService get_item GetItem(wire::GetItemRequest) -> wire::GetItemResponse;
             Ask Profile SessionService get_blob GetBlob(wire::GetBlobRequest) -> wire::GetBlobResponse;
             Ask Profile DraftService get_draft GetDraft(wire::GetDraftRequest) -> wire::GetDraftResponse;
+            Ask Profile DraftService list_drafts ListDrafts(wire::ListDraftsRequest) -> wire::ListDraftsResponse;
             Change Profile DraftService update_draft UpdateDraft(wire::UpdateDraftRequest) -> wire::UpdateDraftResponse;
 
             Listen Profile ProfileAdminService ask_to_pair AskToPair(wire::AskToPairRequest) -> wire::AskToPairResponse;

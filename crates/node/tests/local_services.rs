@@ -15,9 +15,9 @@ use support::*;
 use tonic::transport::Channel;
 use tonic::{Code, Request};
 use wire::{
-    GetBlobRequest, GetDraftRequest, GetItemRequest, ListEntriesRequest, ListItemsRequest, Phase,
-    PutBlobRequest, ResolveHostRequest, SubscribeInventoryRequest, SubscribeSessionRequest,
-    UpdateDraftRequest,
+    GetBlobRequest, GetDraftRequest, GetItemRequest, ListDraftsRequest, ListEntriesRequest,
+    ListItemsRequest, Phase, PutBlobRequest, ResolveHostRequest, SubscribeInventoryRequest,
+    SubscribeSessionRequest, UpdateDraftRequest,
 };
 
 use crate::peer_server::{Pair, serving};
@@ -212,6 +212,17 @@ async fn on_its_tools_socket_an_agent_reads_only_its_own_childrens() {
             assert_eq!(refused, None, "{call} by a person of {}", agent.name);
         }
     }
+    let drafted = async |at: Channel| {
+        let mut drafts = wire::draft_service_client(at);
+        let listed = drafts.list_drafts(ListDraftsRequest {}).await.unwrap();
+        let mut agents = listed.into_inner().agent_ids;
+        agents.sort();
+        agents
+    };
+    let mut both = [&helper, &other].map(|agent| agent.id.as_bytes().to_vec());
+    both.sort();
+    assert_eq!(drafted(person.clone()).await, both);
+    assert_eq!(drafted(tools).await, [helper.id.as_bytes().to_vec()]);
     let draft = wire::draft_service_client(person)
         .get_draft(GetDraftRequest {
             agent_id: other.id.as_bytes().to_vec(),

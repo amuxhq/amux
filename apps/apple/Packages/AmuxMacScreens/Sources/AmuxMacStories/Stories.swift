@@ -102,6 +102,7 @@ public enum Stories {
         desk("fleet.finish-setup"),
         desk("fleet.working"),
         desk("fleet.settled"),
+        desk("fleet.unsent"),
         desk("hosts.list"),
         desk("hosts.ready"),
         desk("hosts.ignored"),

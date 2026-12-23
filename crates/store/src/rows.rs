@@ -1911,6 +1911,12 @@ impl Rows<'_> {
             .optional()?)
     }
 
+    pub(crate) fn drafted(&self) -> Result<Vec<Vec<u8>>, StoreError> {
+        let mut agents = self.conn.prepare_cached("SELECT agent_id FROM drafts")?;
+        let agents = agents.query_map([], |row| row.get(0))?;
+        Ok(agents.collect::<Result<_, _>>()?)
+    }
+
     pub(crate) fn put_draft(&self, agent_id: &[u8], draft: &[u8]) -> Result<(), StoreError> {
         self.conn
             .prepare_cached(

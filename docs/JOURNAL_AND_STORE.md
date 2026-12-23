@@ -467,7 +467,7 @@ The runtime's interface is `store::Sqlite`, in
 | `trusted_hosts`, `put_trusted_host`, `set_last_seen`, `remove_trusted_host` | Paired hosts, and when each last had a link; a removal forgets the host's generation too |
 | `known_devices`, `put_known_device`, `remove_known_device` | The unpaired hosts a person has looked at or ignores |
 | `introductions`, `put_introduction`, `remove_introduction` | What paired hosts are still to be told of each other |
-| `draft`, `put_draft`, `delete_draft` | The unsent draft for an agent, as the client encoded it |
+| `draft`, `put_draft`, `delete_draft`, `drafted` | The unsent draft for an agent, as the client encoded it, and the agents that have one |
 | `record_recent_directory`, `remove_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept, and those their person took off the list |
 | `put_delivery`, `deliveries`, `remove_delivery` | Completion reports a child owes its parent on another host |
 | `turn` | One turn's row |

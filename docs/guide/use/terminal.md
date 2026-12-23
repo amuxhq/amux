@@ -43,8 +43,8 @@ failed, or otherwise the last thing it said. A blue `●` means
 it needs you, and a `✓` that it finished and you haven't looked yet. Both
 have their names in bold, as does an agent that finished but left something
 running, such as a dev server. Open its chat, on any of your devices, and its
-row goes quiet everywhere. `⋯` means it's working and a red `●` that it
-failed. Agents are ordered by when they
+row goes quiet everywhere. `⋯` means it's working, a red `●` that it
+failed, and `~` that you began a message to it and didn't send it. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.
 
 Subagents aren't listed on home; open the agent that started them to see

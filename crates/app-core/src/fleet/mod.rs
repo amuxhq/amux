@@ -12,6 +12,7 @@
 //! `rules` is what happens, `list` the rows in their order, `view` what is
 //! shown.
 
+mod drafts;
 mod list;
 pub mod projection;
 pub mod repository;
@@ -123,6 +124,7 @@ pub struct Fleet {
     need_you: u32,
     /// The agents whose chats are open.
     open: BTreeSet<AgentKey>,
+    drafts: drafts::Drafts,
     lines: RefCell<list::Lines>,
     built: Memo<list::Key, list::List>,
     answered: Memo<u64, Vec<AgentKey>>,
@@ -212,6 +214,14 @@ impl Fleet {
     /// is not in front, as it was when it last was.
     pub fn need_you(&self) -> u32 {
         self.need_you
+    }
+
+    /// What a chat this app holds has in its message box.
+    pub fn drafted(&mut self, agent: &AgentKey, drafted: bool) {
+        match drafted {
+            true => self.drafts.of.insert(agent.agent.to_vec()),
+            false => self.drafts.of.remove(&agent.agent[..]),
+        };
     }
 
     /// Something typed here that a restart would lose.

@@ -13262,6 +13262,17 @@
         }
       }
     },
+    "Unsent message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsent message"
+          }
+        }
+      }
+    },
     "Up arrow": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/TerminalPage.swift.",
       "extractionState": "manual",

@@ -580,7 +580,7 @@ mod tests {
     use super::*;
 
     // Recent chats are counted under the true path of their folder.
-    #[cfg(unix)]
+    #[cfg(unix)] // Unix only by nature: a link anyone may make
     #[test]
     fn a_folder_picked_through_a_link_is_kept_by_its_true_path() {
         let dir = std::env::temp_dir().join(format!("amux-true-path-{}", std::process::id()));

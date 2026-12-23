@@ -11760,6 +11760,18 @@
         }
       }
     },
+    "The agent didn’t stop: %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The agent didn’t stop: %@"
+          }
+        }
+      }
+    },
     "The agent exited with this open. Resume it to carry on.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState": "manual",
@@ -11814,6 +11826,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "The agent keeps running."
+          }
+        }
+      }
+    },
+    "The agent may not have stopped": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The agent may not have stopped"
           }
         }
       }
@@ -12128,6 +12152,30 @@
         }
       }
     },
+    "The effort didn’t change to %@: %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The effort didn’t change to %@: %@"
+          }
+        }
+      }
+    },
+    "The effort may not have changed to %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The effort may not have changed to %@"
+          }
+        }
+      }
+    },
     "The folder wasn’t changed: %@": {
       "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/NewAgent.swift.",
       "extractionState": "manual",
@@ -12147,6 +12195,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "The model can be changed once the agent runs."
+          }
+        }
+      }
+    },
+    "The model didn’t change to %@: %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model didn’t change to %@: %@"
+          }
+        }
+      }
+    },
+    "The model may not have changed to %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model may not have changed to %@"
           }
         }
       }
@@ -12229,6 +12301,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "The screen could not be photographed."
+          }
+        }
+      }
+    },
+    "The setting didn’t change: %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The setting didn’t change: %@"
+          }
+        }
+      }
+    },
+    "The setting may not have changed": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ComposerWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The setting may not have changed"
           }
         }
       }

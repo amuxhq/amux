@@ -1879,9 +1879,9 @@ name = "gui"
 version = "0.1.0"
 dependencies = [
  "accesskit",
+ "icu_segmenter",
  "parley",
  "swash",
- "unicode-segmentation",
 ]
 
 [[package]]

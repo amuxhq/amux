@@ -46,6 +46,15 @@ impl<A> Geometry<A> {
 
     pub(crate) fn access(&self, focus: Option<Id>, scale: f32) -> TreeUpdate {
         let told = self.told();
+        let bounds = |at: crate::geom::Rect| {
+            let at = at * scale;
+            Bounds {
+                x0: at.x.into(),
+                y0: at.y.into(),
+                x1: at.right().into(),
+                y1: at.bottom().into(),
+            }
+        };
         let id = |at: usize| NodeId(self.places[at].node.id.0);
         let mut nodes: Vec<(NodeId, Told)> = vec![(ROOT, Told::new(Role::Window))];
         let mut kids: Vec<Vec<NodeId>> = vec![Vec::new()];
@@ -59,13 +68,7 @@ impl<A> Geometry<A> {
                 _ if !name.is_empty() => one.set_label(name),
                 _ => {}
             }
-            let r = place.at * scale;
-            one.set_bounds(Bounds {
-                x0: r.x.into(),
-                y0: r.y.into(),
-                x1: r.right().into(),
-                y1: r.bottom().into(),
-            });
+            one.set_bounds(bounds(place.at));
             if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
                 one.set_description(help);
             }
@@ -78,7 +81,18 @@ impl<A> Geometry<A> {
             number[*at] = nodes.len();
             kids[parent.map_or(0, |up| number[up])].push(id(*at));
             nodes.push((id(*at), one));
-            kids.push(Vec::new());
+            let links = place.links().into_iter().filter_map(|(link, at)| {
+                let mut one = Told::new(Role::Link);
+                one.set_label(place.node.link_said(link));
+                one.set_description(&*place.node.says.links.get(link)?.help);
+                one.set_bounds(bounds(*at.first()?));
+                one.add_action(Action::Click);
+                Some((NodeId(place.node.id.within(("link", link)).0), one))
+            });
+            let links: Vec<_> = links.collect();
+            kids.push(links.iter().map(|(id, _)| *id).collect());
+            kids.extend(links.iter().map(|_| Vec::new()));
+            nodes.extend(links);
         }
         for ((_, node), kids) in nodes.iter_mut().zip(kids) {
             node.set_children(kids);

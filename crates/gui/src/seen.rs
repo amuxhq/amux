@@ -74,6 +74,9 @@ impl<A: Clone + 'static> Ui<A> {
     /// there is none.
     pub fn named(&mut self, name: &str) -> Result<Seen<A>, String> {
         let geometry = self.level(std::time::Duration::ZERO);
+        if let Some(link) = self.link_named(name) {
+            return Ok(link);
+        }
         let controls = geometry.places.iter().filter(|it| it.node.is_control());
         let controls: Vec<_> = controls.collect();
         let same = |place: &&&Place<A>| place.node.name() == name;
@@ -90,6 +93,23 @@ impl<A: Clone + 'static> Ui<A> {
             return Err(format!("{name:?} is covered or cut off at its middle"));
         }
         Ok(self.seen(place))
+    }
+
+    /// A link in some words by what those words are.
+    fn link_named(&self, name: &str) -> Option<Seen<A>> {
+        self.geometry.places.iter().find_map(|place| {
+            let mut links = place.links().into_iter();
+            let (link, at) = links.find(|(link, _)| place.node.link_said(*link) == name)?;
+            let offer = place.node.says.links.get(link)?.press.clone();
+            Some(Seen {
+                id: place.node.id.within(("link", link)),
+                kind: "link",
+                name: name.to_owned(),
+                at: *at.first()?,
+                offer: Some(offer),
+                from: place.node.says.from,
+            })
+        })
     }
 
     /// The screen in words, a line for each thing with a name.

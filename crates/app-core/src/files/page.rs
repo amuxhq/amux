@@ -24,6 +24,8 @@ pub(super) struct OpenFile {
     pub link: FileLink,
     /// Its path is from the top of the agent's repository.
     from_top: bool,
+    /// The lines its link names were asked for, and so are picked.
+    pub picks: bool,
     /// It is drawn as a browser does, if it is there.
     page: bool,
     aside: bool,
@@ -40,7 +42,15 @@ pub(super) struct OpenFile {
     /// Where the reader is in it as it reads, and in its lines.
     places: [Option<FileAt>; 2],
     /// What its text is searched for, while that is open.
-    pub search: Option<Field>,
+    pub search: Option<InFile>,
+}
+
+/// The search of an open file's text.
+#[derive(Debug, Default)]
+pub(super) struct InFile {
+    pub words: Field,
+    /// How many matches on from the first the reader stepped.
+    pub at: i32,
 }
 
 #[derive(Debug)]
@@ -100,6 +110,7 @@ impl OpenFile {
             source: link.line.is_some(),
             link,
             from_top,
+            picks: !from_top,
             page,
             aside,
             due: true,
@@ -175,12 +186,21 @@ impl OpenFile {
         }
     }
 
-    fn take(&mut self, read: Read) {
+    fn take(&mut self, mut read: Read) {
+        // What reads the same keeps its name, so nothing made of it is made
+        // again and what is on screen stays.
+        let was = self.content().filter(|(_, was)| {
+            let now = read.content.as_ref();
+            now.is_some_and(|(_, now)| now == was)
+        });
+        if was.is_some() {
+            read.content = was.cloned();
+        }
         let first = self.read.is_none();
         let lines = read.lines;
         self.problem = None;
         self.read = Some(read);
-        if first && !self.from_top {
+        if first && self.picks {
             self.picked = self.named();
             self.picked_first = self.picked.map_or(0, |picked| picked.first);
         }
@@ -308,9 +328,18 @@ impl Files {
                 file.source = true;
                 file.search.get_or_insert_default();
             }
-            FileAct::Find(FileFind::Typed { words, rev }) => {
+            FileAct::Find(FileFind::Typed(edit)) => {
                 if let Some(search) = &mut file.search {
-                    search.typed(words, rev);
+                    let was = search.words.words().text.clone();
+                    search.words.edit(edit);
+                    if search.words.words().text != was {
+                        search.at = 0;
+                    }
+                }
+            }
+            FileAct::Find(FileFind::Step(on)) => {
+                if let Some(search) = &mut file.search {
+                    search.at += if on { 1 } else { -1 };
                 }
             }
             FileAct::Find(FileFind::Close) => file.search = None,

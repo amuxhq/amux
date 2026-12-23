@@ -208,18 +208,19 @@ public final class ChatComposerView: MacView {
         let providerName = agent.card?.providerName
 
         // Notice banner
-        if let notice = composer.notice {
-            noticeLabel.stringValue = ChatWords.notice(notice, agent: providerName)
-            noticeDismiss.isHidden = !composer.putAwayNotice.shown
-            if composer.putAwayNotice.shown {
+        let notice = notice(composer, agent: providerName)
+        if let notice {
+            noticeLabel.stringValue = notice.words
+            noticeDismiss.isHidden = !notice.putAway.shown
+            if notice.putAway.shown {
                 NSLayoutConstraint.activate(withDismiss)
             } else {
                 NSLayoutConstraint.deactivate(withDismiss)
             }
-            noticeDismiss.isEnabled = composer.putAwayNotice.ready != nil
-            noticeDismiss.toolTip = composer.putAwayNotice.why.map(ChatWords.why) ?? "Dismiss"
+            noticeDismiss.isEnabled = notice.putAway.ready != nil
+            noticeDismiss.toolTip = notice.putAway.why.map(ChatWords.why) ?? "Dismiss"
             noticeDismiss.onClick = { [weak self] in
-                if let ready = composer.putAwayNotice.ready { self?.press(ready) }
+                if let ready = notice.putAway.ready { self?.press(ready) }
             }
             noticeRow.isHidden = false
         } else {
@@ -269,7 +270,8 @@ public final class ChatComposerView: MacView {
                 composer.mode, wait: composer.wait, host: host, working: working, device: .mac)
             fieldView.bind(chat)
             fieldHandle.take()
-            attachButton.message = "Attach files for \(agent.name)"
+            let name = agent.name.isEmpty ? String(localized: "New agent") : agent.name
+            attachButton.message = "Attach files for \(name)"
 
             switch composer.button {
             case .send(let offer):
@@ -295,8 +297,8 @@ public final class ChatComposerView: MacView {
         }
 
         let sig = LayoutSignature(
-            notice: composer.notice.map { ChatWords.notice($0, agent: providerName) },
-            noticeDismiss: composer.putAwayNotice.shown,
+            notice: notice?.words,
+            noticeDismiss: notice?.putAway.shown ?? false,
             signIn: composer.signIn != nil,
             lostCount: underway.count,
             queueCount: composer.queue.count,
@@ -309,6 +311,18 @@ public final class ChatComposerView: MacView {
             lastLayoutSignature = sig
             onHeightChanged?()
         }
+    }
+
+    /// What was not done with the message, else with the agent's settings,
+    /// which are under it.
+    private func notice(
+        _ composer: ComposerView, agent: String?
+    ) -> (words: String, putAway: Offer)? {
+        if let notice = composer.notice {
+            return (ChatWords.notice(notice, agent: agent), composer.putAwayNotice)
+        }
+        guard let notDone = chat.parts.card?.notDone, notDone.asked != .stop else { return nil }
+        return (ChatWords.notDone(notDone), notDone.putAway)
     }
 
     private func press(_ ready: Act) {

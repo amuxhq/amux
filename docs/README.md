@@ -85,6 +85,8 @@ paths to the `.md` files, so they work both here and on the site.
 - [Terminal client](TERMINAL.md) — screens, keys, the leader and the CLI verbs.
 - [iPhone app](IOS.md) — packages, the chat and fleet, driving the app, snapshots and journeys.
 - [Android app](ANDROID.md) — modules, the UniFFI bridge, platform integrations, storybook, audits and journeys.
+- [The desktop app in Rust](DESKTOP_UI.md) — the app amux draws itself, for the Mac and Windows: how it is put
+  together, seeing and testing it, and why it is built this way.
 - [Mac app](MAC.md) — a client of the daemon: installing and attaching, sign-in, building and running.
 - [Prose](PROSE.md) — how every client sets an agent's markdown: one set of proportions, and the gallery each draws.
 - [Icons](ICONS.md) — the apps' one icon set: amux's own drawn icons, the Lucide ones borrowed, the style and the check.

@@ -142,10 +142,9 @@ fn the_desktop_app_writes_in_a_chat_with_a_file() {
 
     let write = |act| Act::Composer(chat.clone(), ComposerAct::Write(act));
     let bytes = b"\x89PNG\r\n\x1a\nnot much of a picture".to_vec();
-    window.send(write(MessageAct::Typed {
-        words: Words::plain("look at "),
-        rev: 0,
-    }));
+    let empty = window.pane().unwrap().composer.field.clone().unwrap();
+    let edit = empty.edit(&Words::plain("look at "));
+    window.send(write(MessageAct::Typed(edit)));
     window.send(write(MessageAct::Attach {
         files: vec![Picked {
             source: 9,
@@ -154,6 +153,7 @@ fn the_desktop_app_writes_in_a_chat_with_a_file() {
             size: bytes.len() as u64,
         }],
         at: None,
+        over: 0,
     }));
     // Which previews keep their web data is said once the fleet loads,
     // whenever that is; the attachment's only effect is its read.

@@ -65,6 +65,8 @@ pub struct WorksIn {
     /// That folder is on this device.
     pub here: bool,
     /// The folder is in a repository, on this branch unless it is detached.
+    /// Said once the folder has been read: an agent just started has only
+    /// where its folder is.
     pub repository: bool,
     pub branch: Option<String>,
     /// The branch its own was made from.
@@ -256,7 +258,9 @@ impl Card {
         let sections = self.sections(chat, cards, &shown);
         let opens_here = works_in.here && !works_in.folder.is_empty();
         Some(CardView {
-            worth_showing: works_in.repository
+            // Known to be in a repository, though its branch is still to be
+            // read: a card that came with that would push the chat aside.
+            worth_showing: state.agent().git().is_some()
                 || opens_here
                 || parent.is_some()
                 || !sections.is_empty(),
@@ -352,12 +356,18 @@ impl Card {
                 (AgentSetting::Mode, modes.is_empty()),
             ];
             let first = lists.into_iter().find(|(_, empty)| !empty);
+            let mut controls = crate::controls(state);
+            if controls.model.is_none() {
+                let asked = &self.asked_to_run;
+                controls.model.clone_from(&asked.model);
+                controls.effort = controls.effort.or_else(|| asked.effort.clone());
+            }
             RunsOn {
                 models,
                 efforts,
                 permissions,
                 modes,
-                controls: crate::controls(state),
+                controls,
                 next: match next {
                     Some(_) => Offer::Ready(Act::Card(chat.clone(), CardAct::NextSetting)),
                     None => Offer::Hidden,
@@ -534,7 +544,7 @@ fn works_in(chat: &ChatId, state: &SessionState, told: &Told) -> WorksIn {
     WorksIn {
         folder: agent.folder.clone(),
         here: here.is_some_and(|here| here.host_id() == chat.agent.host),
-        repository: git.is_some(),
+        repository: git.is_some_and(|git| git.branch.is_some() || git.uncommitted.is_some()),
         base: git
             .and_then(|git| git.base_branch.clone())
             .filter(|base| Some(base) != branch.as_ref()),

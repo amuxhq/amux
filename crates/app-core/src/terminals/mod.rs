@@ -24,9 +24,9 @@ use std::collections::BTreeMap;
 
 use keys::KeyRow;
 use screen::Screen;
-pub use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
+pub use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle, stopped};
 pub use view::{
-    CursorRoom, EndAsk, PasteAsk, TerminalItem, TerminalRunState, TerminalScreenView,
+    CursorRoom, EndAsk, NameAsk, PasteAsk, TerminalItem, TerminalRunState, TerminalScreenView,
     TerminalSized, TerminalState, TerminalTab, TerminalsView,
 };
 use wire::{
@@ -35,7 +35,7 @@ use wire::{
 };
 
 use crate::kit::calls::Carried;
-use crate::kit::{Broken, Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
+use crate::kit::{Broken, Edit, Field, Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
 
 pub(crate) fn terminal_id_text(bytes: &[u8]) -> String {
     wire::format_uuid(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
@@ -155,6 +155,13 @@ pub enum TerminalsAct {
     KeepRunning {
         view: u64,
     },
+    /// Asks for a new name, to be written in the app's own field.
+    AskName {
+        view: u64,
+    },
+    Name(Edit),
+    /// Puts that away, with nothing changed.
+    KeepName,
     /// An empty name gives it back the one the device makes up.
     Rename {
         view: u64,
@@ -415,6 +422,8 @@ pub struct Terminals {
     /// has heard it.
     leaving: Vec<Talking<AttachTerminalRequest>>,
     problem: Option<TerminalsProblem>,
+    /// The new name being written, and whose it is.
+    naming: Option<(u64, Field)>,
 }
 
 impl Terminals {

@@ -63,6 +63,9 @@ mod ios 'apps/apple/justfile'
 # The Mac app's recipes: `just mac build`, `just mac run` (`just --list mac`).
 mod mac 'apps/apple/Mac/justfile'
 
+# The desktop app's recipes: `just desk run`, `just desk unseen` (`just --list desk`).
+mod desk 'crates/desk-app/justfile'
+
 # The Android app's recipes: `just android build`, `just android unit`, ... (`just --list android`).
 mod android 'apps/android/justfile'
 
@@ -254,15 +257,16 @@ shipping-check:
 # Type-check the desktop shipping binaries in the non-testing configuration
 # (`<host>-shipping-dev`, rmeta only — no codegen or linking), so shipping-only
 # `#[cfg(not(feature = "testing"))]` compile errors are caught in premerge
-# without compiling the full workspace twice.
+# without compiling the full workspace twice. The desktop app is skipped where
+# it is not offered.
 shipping-build:
-    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+    {{bounded}} 1200 {{buck2}} build --skip-incompatible-targets --target-platforms root//build/platforms:{{host_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]' '//crates/desk-app:desk-app-bin[check]'
 
 # Type-check the Windows desktop shipping binaries on a Linux worker (rmeta
 # only), so Windows-only `#[cfg(not(feature = "testing"))]` compile errors are
 # caught in premerge before landing.
 shipping-build-windows:
-    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]'
+    {{bounded}} 1200 {{buck2}} build --target-platforms root//build/platforms:{{windows_platform}}-shipping-dev '//crates/amux:amux[check]' '//crates/launch:amux-launch[check]' '//crates/desk-app:desk-app-bin[check]'
 
 # After a dependency or a crate's version changes in a Cargo.toml:
 # regenerate third-party/rust/BUCK from the manifests and Cargo.lock with
@@ -283,7 +287,7 @@ fmt:
 fmt-check:
     "{{just_executable()}}" test //:fmt-check
 
-# The apps' icons (docs/ICONS.md): `just icons` writes the Swift and Kotlin
+# The apps' icons (docs/ICONS.md): `just icons` writes the Swift, Kotlin and Rust
 # they draw from, `just icons sheet --png` draws every one to
 # target/icons/ to look at, `just icons borrow NAME` copies a Lucide icon in.
 icons *ARGS:
@@ -335,6 +339,13 @@ full-debug:
 # Render or inspect deterministic TUI evidence.
 shot *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run //crates/shot:amux-shot -- "$@"
+
+# Draw a screen of the desktop app to target/look/ without a window, and say
+# what is on it (docs/DESKTOP_UI.md): `just look chat.conversation --dark`,
+# `--at 400,20` for what is there and the line that made it, `--play
+# "press Show tools; wait 300"` for every frame, `--list` for the stories.
+look *ARGS:
+    {{bounded}} 900 {{buck2}} run //crates/look:look -- "$@"
 
 # Replay a report (its id, its prefix in the reports bucket, its file or its
 # folder), an installation folder, or a relay's or the supervisor's report
@@ -600,6 +611,21 @@ bench-mac *ARGS:
     export TESTNET_BINARIES
     {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
     exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
+
+# What the desktop app costs (docs/PERFORMANCE.md, "The desktop app"), its
+# windows off every display; writes target/bench/desk.json. `--case NAME` for
+# one case, `--hold` to start the app by hand on the same host.
+# Measure the desktop app: starting, memory, idling, long chats, large files.
+bench-desk *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
+    app=$({{bounded}} 1800 scripts/built //crates/desk-app:desk-unseen "$release")
+    export TESTNET_BINARIES
+    exec {{bounded}} 7200 "$testnet" journey bench-desk "$app" "$@"
 
 # The same benchmarks on the iPhone app, the optimised Measured build on the
 # leased golden simulator; writes target/bench/phone.json.

@@ -920,6 +920,10 @@ object ChatWords {
     const val START_OVER_DETAIL: String =
         "Every comment on it is deleted, sent or not, and the next look is a first look. The chat keeps what was sent."
 
+    const val DELETE_COMMENT_QUESTION: String = "Delete this comment?"
+
+    const val DELETE_COMMENT_DETAIL: String = "This can’t be undone."
+
     /** A view's name on the switch between them. */
     fun reviewView(view: ReviewView): String = when (view) {
         ReviewView.ALL -> "All changes"
@@ -992,7 +996,7 @@ object ChatWords {
     fun reviewCommentAt(at: ReviewCommentAt): String? = when (at) {
         is ReviewCommentAt.Lines -> null
         ReviewCommentAt.File -> "On the file"
-        ReviewCommentAt.Outdated -> "Outdated"
+        ReviewCommentAt.Outdated -> "The lines changed since"
     }
 
     /** Beside a sent comment whose code nearby changed since it was sent. */
@@ -1526,8 +1530,8 @@ object ChatWords {
             ChoiceOutcome.Submit -> "Submit"
             ChoiceOutcome.Decline -> "Decline"
             ChoiceOutcome.OpenLink -> "I\u2019m done"
-            ChoiceOutcome.GrantForTurn -> "Grant"
-            ChoiceOutcome.GrantForSession -> "Grant"
+            ChoiceOutcome.GrantForTurn -> "Grant for this turn"
+            ChoiceOutcome.GrantForSession -> "Grant for this session"
             // The agent's own words for what it keeps deciding itself.
             is ChoiceOutcome.Offered -> outcome.name
         }

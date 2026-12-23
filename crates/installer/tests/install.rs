@@ -182,6 +182,62 @@ async fn a_download_is_installed_only_once_its_signature_and_hash_check_out() {
     assert_eq!(again, Outcome::Running);
 }
 
+/// Windows on Arm runs x64's builds: a channel with no other is installed
+/// from, its launcher too, and one with a build for Arm gives that.
+#[cfg(all(windows, target_arch = "aarch64"))] // Windows only by nature: Arm runs x64 builds there
+#[tokio::test(flavor = "multi_thread")]
+async fn windows_on_arm_takes_the_x64_build_where_there_is_no_other() {
+    const X64: &str = "x86_64-pc-windows-msvc";
+    let binary = std::fs::read(amux()).unwrap();
+    let launcher = b"the login item's launcher".to_vec();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let x64 = |path: &str| {
+        let mut signed = manifest(&base, path, &binary, "9.9.9");
+        let build = signed.targets.remove(release::TARGET).unwrap();
+        let beside = Release {
+            url: format!("{base}/launcher"),
+            sha256: release::sha256_of(&launcher),
+            size: launcher.len() as u64,
+            ..build.clone()
+        };
+        signed.targets.insert(X64.to_owned(), build);
+        let key = release::beside_key(X64, release::LAUNCHER);
+        signed.targets.insert(key, beside);
+        signed.signature = release::sign(&release::TEST_SEED, &signed);
+        signed
+    };
+    // The x64 one here is nowhere to be found.
+    let mut both = x64("/gone");
+    both.targets
+        .extend(manifest(&base, "/amux", &binary, "9.9.9").targets);
+    both.signature = release::sign(&release::TEST_SEED, &both);
+    serve(
+        vec![
+            (
+                "/x64/stable.json".into(),
+                serde_json::to_vec(&x64("/amux")).unwrap(),
+            ),
+            (
+                "/both/stable.json".into(),
+                serde_json::to_vec(&both).unwrap(),
+            ),
+            ("/amux".into(), binary.clone()),
+            ("/launcher".into(), launcher.clone()),
+        ],
+        listener,
+    );
+    for (feed, launches) in [("x64", true), ("both", false)] {
+        let home = Home::new(&format!("{base}/{feed}"));
+        let outcome = installer::ensure(&home.options(), |_| {}).await.unwrap();
+        assert!(matches!(outcome, Outcome::Installed { .. }), "{outcome:?}");
+        let beside = home
+            .installed()
+            .with_file_name(os::paths::exe_name(release::LAUNCHER));
+        assert_eq!(beside.exists(), launches, "{feed}");
+    }
+}
+
 /// A manifest that names a launcher beside this target's build, from the
 /// same release (Windows' `<target>/amux-launch`), has it installed beside
 /// amux, checked as amux is: one that isn't the entry's installs nothing,

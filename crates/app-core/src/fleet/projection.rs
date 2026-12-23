@@ -49,8 +49,8 @@ pub struct FleetCard {
     /// Where it works, as a person knows it: its repository's name, else
     /// its folder's, else its device's. "amux".
     pub place: String,
-    /// The place, and its device after it when the agents listed beside it
-    /// span more than one device: "amux · build-box". What its card's first
+    /// The place, and its device after it when the fleet spans more than
+    /// one device and the list is not of one picked: "amux · build-box". What its card's first
     /// line and its chat's header say.
     pub place_and_device: String,
     /// How loud the family is.
@@ -77,6 +77,9 @@ pub struct FleetCard {
     /// This client's close of it is held: its host could not be reached,
     /// and the close goes when the host is back. Cancel takes it back.
     pub close_held: bool,
+    /// Words wait in its message box that were never sent. Said in the list
+    /// alone, and not of one whose chat is open, where they are read.
+    pub draft: bool,
     /// How the person filed it, apart from its lifecycle.
     pub filing: Filing,
     /// It has no parent, so it may be pinned.
@@ -464,8 +467,8 @@ fn left_running(fleet: &FleetState, agent: &Agent) -> bool {
         })
 }
 
-/// `names_devices`: the agents listed beside this one span more than one
-/// device, so its place names its device too.
+/// `names_devices`: the fleet spans more than one device, so the agent's
+/// place names its device too.
 fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: bool) -> FleetCard {
     let at = ui_state::agent_key(agent);
     let attention = ui_state::attention(agent);
@@ -514,6 +517,7 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent, names_devices: boo
         descendants: agent.descendants,
         background_jobs: agent.status().background_jobs,
         close_held: fleet.close_held(&at),
+        draft: false,
         filing: match agent.filing() {
             Filing::Unspecified => Filing::Open,
             filing => filing,
@@ -556,12 +560,6 @@ fn device_name(host: &str) -> &str {
         }
         _ => host,
     }
-}
-
-/// Whether agents on `hosts` span more than one device, so each place
-/// names its device; with one device it goes without saying.
-fn spans_devices<'a>(hosts: impl IntoIterator<Item = &'a [u8]>) -> bool {
-    hosts.into_iter().collect::<BTreeSet<_>>().len() > 1
 }
 
 /// Which agents home lists: those whose row says the words, narrowed to
@@ -680,9 +678,9 @@ pub fn fleet_view(
         b.1.cmp(&a.1)
             .then_with(|| ui_state::agent_key(a.2).cmp(&ui_state::agent_key(b.2)))
     });
-    // The rows listed span more than one device, so each names its device
-    // after its place; with one device it goes without saying.
-    let names_devices = spans_devices(families.iter().map(|family| family.2.host_id.as_slice()));
+    // With one device it goes without saying. That the rows `keep` leaves
+    // happen to be on one does not say which.
+    let names_devices = whole_fleet_names_devices(fleet);
     let sections: Vec<FleetSection> = [
         SectionKind::Pinned,
         SectionKind::NeedsYou,
@@ -953,10 +951,11 @@ fn live_descendants(fleet: &FleetState, agent: &AgentKey) -> u32 {
     count
 }
 
-/// Whether the whole fleet, unfiltered, spans more than one device: what a
-/// card read on its own (a chat's, a family's) names its device by.
+/// Whether the whole fleet, unfiltered, spans more than one device: what
+/// every card names its device by.
 fn whole_fleet_names_devices(fleet: &FleetState) -> bool {
-    spans_devices(fleet.roots().map(|root| root.host_id.as_slice()))
+    let hosts = fleet.roots().map(|root| root.host_id.as_slice());
+    hosts.collect::<BTreeSet<_>>().len() > 1
 }
 
 /// One agent's card, as its chat reads it. Its place names its device when

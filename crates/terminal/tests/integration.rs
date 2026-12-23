@@ -240,6 +240,29 @@ async fn a_plain_shell_is_watched_from_the_terminal() {
     term.end().await;
 }
 
+/// Where PowerShell may run no scripts a terminal opens without a word of
+/// ours, and works without marks.
+#[tokio::test]
+async fn a_powershell_that_runs_no_scripts_opens_clean() {
+    if !Shell::NoScripts.is_here() {
+        return;
+    }
+    let term = Term::start(Shell::NoScripts).await;
+    let mut view = term.view("mac", 80, 24).await;
+    view.until("a prompt", |v| v.lines().iter().any(|l| l.ends_with('>')))
+        .await;
+    let mut lines = view.lines().iter();
+    let line = lines.find(|l| !l.trim().is_empty()).expect("the prompt");
+    assert!(line.starts_with("PS "), "{line}");
+    assert!(!view.summary().integrated);
+    view.type_text("'a' + 'b'\r").await;
+    view.until("what it printed", |v| {
+        v.lines().iter().any(|l| l.trim() == "ab")
+    })
+    .await;
+    term.end().await;
+}
+
 /// ⌃C reaches the job in the foreground, which ends, with SIGINT's status
 /// where there is one.
 /// The job says when it has started: a ⌃C typed between Enter and the
@@ -428,6 +451,47 @@ async fn resizing_the_top_view_resizes_the_program() {
         v.lines().iter().any(|l| l.trim() == "20 100")
     })
     .await;
+    term.end().await;
+}
+
+/// What was said is there still, above or on the screen, once a window that
+/// was made small is large again.
+#[tokio::test]
+async fn text_outlives_a_window_made_small() {
+    let term = Term::start(Shell::any()).await;
+    let mut view = term.view("mac", 80, 24).await;
+    view.until("a prompt", |v| {
+        v.summary().state == TerminalState::Prompt as i32
+    })
+    .await;
+    view.type_text("echo one-two; echo three-four\r").await;
+    view.until("the lines", |v| v.lines().iter().any(|l| l == "three-four"))
+        .await;
+    // Rows alone, and then lines that wrap and are whole again.
+    for (cols, rows) in [(80, 3), (80, 1), (80, 24), (20, 4), (90, 30)] {
+        let size = TerminalSize { cols, rows };
+        view.send(attach_terminal_request::Of::Resize(size)).await;
+        view.until("the size", |v| v.size() == (cols, rows)).await;
+        // Windows' console draws its screen again a moment later.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        view.drain().await;
+    }
+    view.type_text("echo five-six\r").await;
+    view.until("the last line", |v| {
+        v.lines().iter().any(|l| l == "five-six")
+    })
+    .await;
+    let above = view.last().scrollback as u32;
+    let above = match above {
+        0 => Vec::new(),
+        rows => view.fetch(0, rows).await,
+    };
+    let above = above.iter().map(terminal::grid::row_text);
+    let all: Vec<String> = above.chain(view.lines().iter().cloned()).collect();
+    let lines = ["one-two", "three-four", "five-six"];
+    let said = all.iter().filter(|line| lines.contains(&line.as_str()));
+    let said: Vec<&String> = said.collect();
+    assert_eq!(said, lines, "{all:#?}");
     term.end().await;
 }
 

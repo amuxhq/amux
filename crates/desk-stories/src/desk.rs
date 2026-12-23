@@ -1,7 +1,8 @@
 //! Where every screen is made and written: one person at one device with
 //! one agent, and the files the screens are written to.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use app_core::composer::ComposerAct;
 use app_core::files::FileShows;
@@ -16,30 +17,38 @@ use ui_state::{AgentKey, BlobStatus};
 use uniffi::Lower;
 use wire::ByteKey;
 
-/// The folder the screens go to.
-pub struct Screens {
-    to: PathBuf,
+pub type See = Arc<dyn Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync>;
+
+/// Makes some of the screens, one going on from another, and nobody else's.
+pub type Scene = fn(&Screens);
+
+/// Where the screens go as they are made.
+#[derive(Clone)]
+pub enum Screens {
+    To(PathBuf),
+    /// To somebody who looks at each while the app is still there.
+    Each(See),
 }
 
 impl Screens {
-    pub fn at(to: PathBuf) -> Self {
+    pub fn to(to: PathBuf) -> Self {
         std::fs::create_dir_all(&to).expect("the folder is made");
-        Self { to }
-    }
-
-    pub fn to(&self) -> &Path {
-        &self.to
+        Self::To(to)
     }
 
     /// What `app` shows, whole, under `name`; and beside it, under
     /// `name.held`, what the screen names but does not carry: the files it
     /// shows and the pictures it has the bytes of.
-    pub fn write(&self, name: &str, app: &TestApp<DeskCore>) {
-        let screen = app.screen();
-        let whole = [handed(None, screen)];
-        std::fs::write(self.to.join(name), bytes(&whole)).expect("the screen is written");
-        std::fs::write(self.to.join(format!("{name}.held")), held(app))
-            .expect("what it holds is written");
+    pub fn write(&self, name: &str, w: &mut World, app: &mut TestApp<DeskCore>) {
+        match self {
+            Self::To(to) => {
+                let whole = [handed(None, app.screen())];
+                std::fs::write(to.join(name), bytes(&whole)).expect("the screen is written");
+                std::fs::write(to.join(format!("{name}.held")), held(app))
+                    .expect("what it holds is written");
+            }
+            Self::Each(see) => see(name, w, app),
+        }
     }
 }
 
@@ -232,7 +241,11 @@ impl Desk {
             size,
         };
         let files = vec![file];
-        self.act(ComposerAct::Write(MessageAct::Attach { files, at: None }));
+        self.act(ComposerAct::Write(MessageAct::Attach {
+            files,
+            at: None,
+            over: 0,
+        }));
     }
 
     pub fn file_is(&mut self, source: u64, bytes: &[u8]) {
@@ -241,8 +254,8 @@ impl Desk {
         self.w.settle();
     }
 
-    pub fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    pub fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.app);
     }
 }
 
@@ -250,6 +263,6 @@ impl Desk {
 pub const PICTURE: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0,
     1, 0, 0, 0, 1, 8, 0, 0, 0, 0, 0x3a, 0x7e, 0x9b, 0x55, 0, 0, 0, 0x0a, 0x49, 0x44, 0x41, 0x54,
-    0x78, 0x9c, 0x63, 0xf8, 0x0f, 0, 1, 1, 1, 0, 0x1b, 0xb6, 0xee, 0x56, 0, 0, 0, 0, 0x49, 0x45,
+    0x78, 0x9c, 0x63, 0xf8, 0x0f, 0, 1, 1, 1, 0, 0xb1, 0x38, 0xf6, 0x14, 0, 0, 0, 0, 0x49, 0x45,
     0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];

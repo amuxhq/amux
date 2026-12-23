@@ -42,6 +42,16 @@ fn the_resource_file_holds_the_manifest_and_the_version() {
     assert_eq!(entries[2].2, version_info(program, "0.10.2"));
 }
 
+/// A program with an icon lists each size of it, with 256 written as 0.
+#[test]
+fn an_icon_lists_its_sizes() {
+    let group = sizes(program("desk-app").unwrap().icon);
+    let sides: Vec<u8> = group[6..].chunks(14).map(|size| size[0]).collect();
+    assert_eq!(sides, [16, 32, 48, 64, 128, 0]);
+    let numbers: Vec<u8> = group[6..].chunks(14).map(|size| size[12]).collect();
+    assert_eq!(numbers, [1, 2, 3, 4, 5, 6]);
+}
+
 /// The manifest says each thing the programs rely on.
 #[test]
 fn the_manifest_asks_for_what_amux_relies_on() {

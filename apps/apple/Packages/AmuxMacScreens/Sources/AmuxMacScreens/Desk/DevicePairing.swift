@@ -58,7 +58,7 @@ final class AddDevicePageView: MacView {
 
         let heading = MacLabel("Add a device", size: .heading, weight: .semibold, color: Palette.nsText, lines: 1)
         let footnote = MacLabel(
-            "A computer running amux on this network, or on your account, is listed under Ready to pair.",
+            "A device running amux on this network, or on your account, is listed under Ready to pair.",
             size: .meta,
             color: Palette.nsTextSecondary,
             lines: 0
@@ -131,6 +131,9 @@ final class AddDevicePageView: MacView {
             showCodeButton.toolTip = devices.showCode.why.map(ChatWords.why)
         }
         sshGroup.update(devices: devices)
+        // Were its field there before the machines above it, they would push
+        // it from under the pointer.
+        sshGroup.isHidden = devices.sshLooking
     }
 }
 

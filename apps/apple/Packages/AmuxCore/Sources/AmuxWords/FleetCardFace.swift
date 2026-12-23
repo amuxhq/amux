@@ -2,8 +2,8 @@ import AmuxValues
 import Foundation
 
 /// A fleet card's three lines, as every client draws them: where the agent
-/// works (its repository, its device too when the list holds agents from
-/// more than one, a pin when pinned) with the mark of its status at the right;
+/// works (its repository, its device too when the fleet is on more
+/// than one, a pin when pinned) with the mark of its status at the right;
 /// its name; then the agent's own words for where it stands, with its
 /// provider's mark at the right. No time is said: what is new reads bright,
 /// and the order says the rest.
@@ -22,6 +22,8 @@ public struct FleetCardFace: Equatable, Sendable {
         case done
         case failed
         case offline
+        /// Words wait in its message box that were never sent.
+        case draft
     }
 
     /// What a run of words is coloured as.
@@ -50,8 +52,8 @@ public struct FleetCardFace: Equatable, Sendable {
     /// build-box" when the list names devices (`FleetCard.placeAndDevice`).
     public let place: String
     public let pinned: Bool
-    /// Nil for an agent at rest with nothing new, and for one that finished
-    /// with something of its left running.
+    /// Nil for an agent at rest with nothing new and nothing half written to
+    /// it, and for one that finished with something of its left running.
     public let status: Status?
     public let name: String
     /// Every agent but one that needs the person or stopped with something
@@ -96,8 +98,11 @@ public struct FleetCardFace: Equatable, Sendable {
         case .hostOffline, .hostAway:
             return Status(mark: .offline, word: String(localized: "Offline"), tone: .faint)
         default:
-            return row.card.done
-                ? Status(mark: .done, word: String(localized: "Done"), tone: .done) : nil
+            if row.card.done {
+                return Status(mark: .done, word: String(localized: "Done"), tone: .done)
+            }
+            return row.card.draft
+                ? Status(mark: .draft, word: String(localized: "Unsent message"), tone: .faint) : nil
         }
     }
 

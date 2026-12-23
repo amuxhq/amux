@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agent_dir::local_socket::{Closer, LocalListener, LocalStream};
 use agent_dir::{read_message, write_message};
+use portable_pty::PtyPair;
 use prost::Message;
 use terminal_core::{ConnId, In, Now, Out, TerminalCore, Timing};
 use tokio::io::{ReadHalf, WriteHalf};
@@ -66,6 +67,7 @@ pub async fn run(
     id: Vec<u8>,
     mut spec: TerminalSpec,
     listener: LocalListener,
+    pty: PtyPair,
     options: Options,
 ) -> io::Result<ExitCode> {
     let Options { timing, env } = options;
@@ -87,7 +89,7 @@ pub async fn run(
     let core = TerminalCore::new(now(started), id, spec, timing).map_err(io::Error::other)?;
     let (cols, rows) = core.size();
     let exited = heard_tx.clone();
-    let pty = Pty::start(cmd, cols, rows, output_tx, move |code| {
+    let pty = Pty::start(pty, cmd, cols, rows, output_tx, move |code| {
         let _ = exited.send(Heard::In(In::Exited(code)));
     })?;
     tokio::spawn(accept(listener, heard_tx));

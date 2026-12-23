@@ -15,7 +15,7 @@ use crate::inputs::{InputId, InputOutcome, InputState, InputWhat, Inputs, SentIn
 pub use crate::model::{
     Activity, ActivityKind, BlobStatus, Composer, Connection, JobStop, PhaseView, Waiting,
 };
-use crate::transcript::{Appended, Changed, Held, Transcript, Unread};
+use crate::transcript::{Appended, Changed, Held, HeldTurn, Transcript, Unread};
 
 /// Everything the driver forwards to a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -177,6 +177,9 @@ pub struct SessionState {
     cap: usize,
     /// Which change the session is at (see [`SessionState::revision`]).
     revision: Revision,
+    /// The same for what is above the running turn (see
+    /// [`SessionState::settled`]).
+    settled: Revision,
     /// The reader is at the newest row, as the client last said.
     following: bool,
     /// What arrived above the head while the reader was in history.
@@ -349,6 +352,7 @@ impl SessionState {
             arrivals: Arrivals::default(),
             reload_owed: false,
             revision: Revision::next(),
+            settled: Revision::next(),
         }
     }
 
@@ -513,6 +517,16 @@ impl SessionState {
             .chain(self.arrivals.rows.values())
             .chain(self.pending.iter().flat_map(Transcript::iter))
             .any(|held| references(&held.item, hash))
+    }
+
+    /// What the person called the file `hash` that came with a message.
+    pub fn attached_name(&self, hash: &[u8]) -> Option<&str> {
+        self.transcript
+            .iter()
+            .chain(self.arrivals.rows.values())
+            .find_map(|held| attached(&held.item.attachments, hash))
+            .map(|blob| blob.name.as_str())
+            .filter(|name| !name.is_empty())
     }
 
     /// Whether any held row or unsettled client input references `hash`.
@@ -826,8 +840,18 @@ impl SessionState {
         self.revision.0
     }
 
+    /// Which change the transcript above the running turn is at. It stands
+    /// while that turn's own work comes and grows, which is most of what a
+    /// chat hears, so what was built from the rest need not be looked
+    /// through for each piece of a reply. The person's own words and the
+    /// turn's start and end move it.
+    pub fn settled(&self) -> u64 {
+        self.settled.0
+    }
+
     pub fn update(&mut self, msg: Msg) -> Outcome {
         self.revision = Revision::next();
+        let ran = self.transcript.running_turn().map(HeldTurn::id);
         let mut outcome = Outcome::default();
         let mut changed = Changed::default();
         match msg {
@@ -943,6 +967,17 @@ impl SessionState {
             }
         }
         (outcome.changed, outcome.turns) = changed.into_parts();
+        let transcript = &self.transcript;
+        let working = |key: &Key| {
+            let held = transcript.get(key);
+            held.is_some_and(|held| Some(held.item.turn) == ran && !held.item.from_person)
+        };
+        let stands = transcript.running_turn().map(HeldTurn::id) == ran
+            && outcome.turns.iter().all(|turn| Some(*turn) == ran)
+            && outcome.changed.iter().all(working);
+        if !stands {
+            self.settled = Revision::next();
+        }
         outcome
     }
 
@@ -1337,6 +1372,7 @@ impl SessionState {
         self.arrivals.clear();
         self.reload_owed = false;
         let old = std::mem::replace(&mut self.transcript, fresh);
+        self.settled = Revision::next();
         let new = &self.transcript;
         let keys: BTreeSet<&Key> = old.keys().chain(new.keys()).collect();
         let read = |transcript: &Transcript, held: &Held| {
@@ -1483,14 +1519,20 @@ fn references(item: &Item, hash: &[u8]) -> bool {
 }
 
 fn attachments_reference(attachments: &[wire::Attachment], hash: &[u8]) -> bool {
+    attached(attachments, hash).is_some()
+}
+
+fn attached<'a>(attachments: &'a [wire::Attachment], hash: &[u8]) -> Option<&'a wire::BlobRef> {
     use wire::attachment::Of;
-    attachments.iter().any(|attachment| match &attachment.of {
-        Some(Of::Image(blob) | Of::File(blob)) => blob.hash == hash,
-        Some(Of::Page(page)) => page
-            .comments
-            .iter()
-            .filter_map(|comment| comment.image.as_ref())
-            .any(|image| image.hash == hash),
-        Some(Of::Text(_)) | None => false,
-    })
+    attachments
+        .iter()
+        .find_map(|attachment| match &attachment.of {
+            Some(Of::Image(blob) | Of::File(blob)) => Some(blob).filter(|blob| blob.hash == hash),
+            Some(Of::Page(page)) => page
+                .comments
+                .iter()
+                .filter_map(|comment| comment.image.as_ref())
+                .find(|image| image.hash == hash),
+            Some(Of::Text(_)) | None => None,
+        })
 }

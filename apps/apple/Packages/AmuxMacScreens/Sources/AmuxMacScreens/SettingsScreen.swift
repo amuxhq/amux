@@ -1,4 +1,5 @@
 import AmuxAppCore
+import AmuxMirror
 import AmuxValues
 import AmuxWords
 import AppKit
@@ -53,11 +54,15 @@ public final class SettingsScreenView: MacView {
     // Troubleshooting
     private let troubleshootingGroup = MacTitledView("Troubleshooting")
 
-    // Page-level problem line
+    // Page-level problem line, under the form rather than in it: the page is
+    // taller than its window, and a change that did not take has to be seen
+    // wherever in it the person made it.
     private let problemRow = MacHStackView(spacing: 8, alignment: .firstBaseline)
     private let problemLabel = MacLabel("", size: .body, color: Palette.nsFailure, lines: 0, selectable: true)
     private let problemDismissButton: MacButton
     private var currentProblemPutAway: Offer = .hidden
+    private lazy var formReachesFoot = scrollView.bottomAnchor.constraint(equalTo: bottomAnchor)
+    private lazy var formEndsAtProblem = scrollView.bottomAnchor.constraint(equalTo: problemRow.topAnchor)
 
     // Cached snapshots to avoid tearing down rows on unrelated updates (e.g. typing device name)
     private var lastRepos: ([RepositoryLine], [String])?
@@ -104,7 +109,7 @@ public final class SettingsScreenView: MacView {
 
         self.reposGroup = MacTitledView(
             "Repositories",
-            footer: "Agents work in these, whether you start them here or from your phone.",
+            footer: "Offered first when you start an agent, here or from your phone.",
             trailing: addRepoButton
         )
         self.accountsGroup = MacTitledView("Accounts", trailing: addAccountButton)
@@ -172,7 +177,9 @@ public final class SettingsScreenView: MacView {
         formStack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
         documentView.addPinnedSubview(formStack)
         scrollView.documentView = documentView
-        addPinnedSubview(scrollView)
+        addSubview(scrollView)
+        scrollView.pinHorizontal(to: self)
+        scrollView.topAnchor.constraint(equalTo: topAnchor).isActive = true
 
         let clip = scrollView.contentView
         NSLayoutConstraint.activate([
@@ -214,10 +221,15 @@ public final class SettingsScreenView: MacView {
         }
         problemRow.addArrangedSubview(problemLabel)
         problemRow.addArrangedSubview(problemDismissButton)
+        problemRow.edgeInsets = NSEdgeInsets(top: 12, left: 24, bottom: 12, right: 24)
+        addSubview(problemRow)
+        problemRow.pinHorizontal(to: self)
+        problemRow.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
+        showProblemRow(false)
 
         for section in [
             staleLabel, thisMacGroup, reposGroup, improveGroup,
-            accountsGroup, experimentsGroup, troubleshootingGroup, problemRow,
+            accountsGroup, experimentsGroup, troubleshootingGroup,
         ] {
             formStack.addArrangedSubview(section)
             section.widthAnchor.constraint(equalTo: formStack.widthAnchor, constant: -48).isActive = true
@@ -251,6 +263,12 @@ public final class SettingsScreenView: MacView {
         formStack.setCustomSpacing(formStack.spacing + (group.hasFooter ? 0 : 8), after: group)
     }
 
+    private func showProblemRow(_ shown: Bool) {
+        problemRow.isHidden = !shown
+        NSLayoutConstraint.deactivate([shown ? formReachesFoot : formEndsAtProblem])
+        NSLayoutConstraint.activate([shown ? formEndsAtProblem : formReachesFoot])
+    }
+
     public func update(
         page: SettingsPage?,
         accounts: AccountsView?,
@@ -262,6 +280,7 @@ public final class SettingsScreenView: MacView {
 
         guard let page, let settings = page.settings else {
             scrollView.isHidden = true
+            showProblemRow(false)
             let unread = page?.unread == true
             unreadEmptyView.isHidden = !unread
             connectingView.isHidden = unread
@@ -296,7 +315,7 @@ public final class SettingsScreenView: MacView {
             lastRepos = reposNow
             var repoRows: [NSView] = []
             if settings.repositories.isEmpty && settings.adding.isEmpty {
-                repoRows.append(SettingRowView("No repositories yet", control: nil))
+                repoRows.append(SettingRowView("None added yet", control: nil))
             } else {
                 for line in settings.repositories {
                     repoRows.append(RepositoryRowView(path: line.path, remove: line.remove, desk: desk))
@@ -336,7 +355,8 @@ public final class SettingsScreenView: MacView {
                 let rows = profileLines.map { line -> NSView in
                     let signing: SigningInView? =
                         (line.signingIn || (line.inFront && signingNow != nil)) ? signingNow : nil
-                    return AccountLineView(line: line, signing: signing, desk: desk)
+                    return AccountLineView(
+                        line: line, signing: signing, others: profileLines.count > 1, desk: desk)
                 }
                 accountsGroup.setRows(rows)
             }
@@ -403,13 +423,13 @@ public final class SettingsScreenView: MacView {
 
         // 7. Page problem
         if let problem = page.problem {
-            problemRow.isHidden = false
+            showProblemRow(true)
             problemLabel.stringValue = "\(NoticeWords.setting(problem.setting)): \(NoticeWords.notTaken(problem.why))"
             currentProblemPutAway = problem.putAway
             problemDismissButton.isHidden = !problem.putAway.shown
             problemDismissButton.isEnabled = problem.putAway.ready != nil
         } else {
-            problemRow.isHidden = true
+            showProblemRow(false)
         }
 
         reconcileAlerts()
@@ -474,8 +494,7 @@ public final class SettingsScreenView: MacView {
 
 private final class SettingsNameField: NSTextField, NSTextFieldDelegate {
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
 
     init(desk: DeskDoing) {
         self.desk = desk
@@ -500,20 +519,15 @@ private final class SettingsNameField: NSTextField, NSTextFieldDelegate {
     }
 
     func update(given: Given) {
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if stringValue != given.words.text {
             stringValue = given.words.text
         }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: .deviceName, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(stringValue, in: .deviceName) { desk.act(act) }
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -677,7 +691,8 @@ private final class RepositoryRowView: MacView {
 }
 
 private final class AccountLineView: MacView {
-    init(line: ProfileLine, signing: SigningInView?, desk: DeskDoing) {
+    /// `others` where it is one of several, and which is in use has to be said.
+    init(line: ProfileLine, signing: SigningInView?, others: Bool, desk: DeskDoing) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         constrainMinSize(height: 44)
@@ -688,8 +703,8 @@ private final class AccountLineView: MacView {
         let nameLabel = MacLabel(shownName, size: .body, color: Palette.nsText, lines: 1)
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var titleViews: [NSView] = [nameLabel]
-        if line.inFront && signing == nil {
-            let badge = MacLabel("In front", size: .caption, color: Palette.nsTextTertiary, lines: 1)
+        if others && line.inFront && signing == nil {
+            let badge = MacLabel("In use", size: .caption, color: Palette.nsTextTertiary, lines: 1)
             badge.setContentCompressionResistancePriority(.required, for: .horizontal)
             titleViews.append(badge)
         }

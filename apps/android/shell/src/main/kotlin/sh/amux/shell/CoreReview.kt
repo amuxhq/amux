@@ -6,7 +6,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
@@ -21,6 +20,7 @@ import sh.amux.appcore.ReviewQuestion
 import sh.amux.appcore.ReviewRoundView
 import sh.amux.appcore.TextInstead
 import sh.amux.appcore.Words
+import sh.amux.appcore.editBetween
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.features.ReviewAction
 import sh.amux.features.ReviewAsking
@@ -30,6 +30,7 @@ import sh.amux.features.ReviewScreen
 import sh.amux.features.ReviewScreenState
 import sh.amux.features.act
 import sh.amux.features.notDone
+import sh.amux.features.rememberHeldWords
 import sh.amux.uiformat.FileLink
 import sh.amux.appcore.ReviewAnchor
 import sh.amux.appcore.ReviewBanner
@@ -104,6 +105,7 @@ private fun CoreReviewPage(
         asking = when (val question = question) {
             is ReviewQuestion.Discard -> ReviewAsking.Discard(question.comments.toInt())
             is ReviewQuestion.StartOver -> ReviewAsking.StartOver
+            is ReviewQuestion.Delete -> ReviewAsking.Delete
             null -> null
         },
         jump = view.jump,
@@ -117,11 +119,11 @@ private fun CoreReviewPage(
     LaunchedEffect(writing?.field?.rev, writing != null, saving) {
         val words = saving ?: return@LaunchedEffect
         val field = writing?.field ?: return@LaunchedEffect
-        review(ReviewAct.Typed(Words(words, emptyList()), field.rev))
+        review(ReviewAct.Typed(editBetween(field, Words(words, emptyList()))))
         review(ReviewAct.Save)
         saving = null
     }
-    val search by rememberUpdatedState(view.search)
+    val search = rememberHeldWords(view.search)
     ReviewScreen(
         state = state,
         onAction = { action ->
@@ -134,6 +136,7 @@ private fun CoreReviewPage(
                 is ReviewAction.Answer -> when (val question = question) {
                     is ReviewQuestion.Discard -> press(if (action.yes) question.confirm else question.cancel)
                     is ReviewQuestion.StartOver -> press(if (action.yes) question.confirm else question.cancel)
+                    is ReviewQuestion.Delete -> press(if (action.yes) question.confirm else question.cancel)
                     null -> Unit
                 }
                 is ReviewAction.GoTo -> review(ReviewAct.GoTo(action.path, action.key))
@@ -163,7 +166,7 @@ private fun CoreReviewPage(
             }
         },
         find = { words ->
-            review(ReviewAct.Search(Words(words, emptyList()), search.rev))
+            search.typed(words)?.let { review(ReviewAct.Search(it)) }
             snapshotFlow { chat.review.value?.page }.first { it == null || it.search.words.text == words }?.found
         },
     )

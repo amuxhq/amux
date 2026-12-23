@@ -139,14 +139,14 @@ class PhoneShellTest {
         val typed = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.Composer>()
         assertEquals(chat.id, typed.last().v1)
         val write = typed.last().v2 as ComposerAct.Write
-        assertEquals("hello", (write.v1 as MessageAct.Typed).words.text)
+        assertEquals("hello", (write.v1 as MessageAct.Typed).v1.words.text)
     }
 
     @Test
     fun aPictureOnScreenAsksForItsBytes() {
         val mirror = chatOnTop { it.rows.size > 20 }
         val chat = mirror.shared.chats.getValue((mirror.frame.stack.value.last().page as PhonePage.Chat).v1)
-        val picture = BlobRef(hash = ByteKey.of(1, 2, 3), name = "shot.png", mime = "image/png", size = 3uL)
+        val picture = BlobRef(hash = ByteKey.of(1, 2, 3), name = "shot.png", mime = "image/png", size = 3uL, width = 600u, height = 400u)
         val row = chat.rows.last().copy(
             id = "a-picture",
             kind = RowKind.Prompt(listOf(ProsePart.Attachment(AttachmentView.Image(picture))), steered = false),
@@ -220,7 +220,7 @@ class PhoneShellTest {
         val words = typed.v2 as AsksAct.Typed
         assertEquals(asks.card.key, words.ask)
         assertEquals(AskField.Note, words.field)
-        assertTrue(words.words.text.endsWith("Not now"))
+        assertTrue(words.edit.words.text.endsWith("Not now"))
         compose.onNodeWithTag(AskReviewTags.ASK_NOTE_BACK).performClick()
         assertEquals(PhoneIntent.Act(asks.back.act!!), sent.last())
     }
@@ -349,7 +349,7 @@ class PhoneShellTest {
         compose.onNodeWithTag(NewAgentTags.SCREEN).assertIsDisplayed()
         compose.onNodeWithTag(NewAgentTags.MESSAGE_FIELD).performTextInput("hi")
         val written = sent.filterIsInstance<PhoneIntent.Act>().map { it.v1 }.filterIsInstance<Act.NewAgent>().last().v2
-        assertEquals("hi", ((written as NewAgentAct.Write).v1 as MessageAct.Typed).words.text)
+        assertEquals("hi", ((written as NewAgentAct.Write).v1 as MessageAct.Typed).v1.words.text)
     }
 
     @Test

@@ -14,25 +14,25 @@ use app_test::TestApp;
 use app_world::{Machine, World};
 use wire::ByteKey;
 
-use crate::desk::Screens;
+use crate::desk::{Scene, Screens};
 
 const MAC: &str = "Ada’s MacBook Pro";
 const PHONE: &str = "Ada’s iPhone";
 const ADA: &str = "ada@example.com";
 
-pub fn write(screens: &Screens) {
-    hosts(screens);
-    unpaired(screens);
-    empty(screens);
-    asking(screens);
-    nobody(screens);
-    nobody_over_ssh(screens);
-    asked(screens);
-    asked_other_profile(screens);
-    adding_a_device(screens);
-    no_code(screens);
-    adding_over_ssh(screens);
-}
+pub const SCENES: &[Scene] = &[
+    hosts,
+    unpaired,
+    empty,
+    asking,
+    nobody,
+    nobody_over_ssh,
+    asked,
+    asked_other_profile,
+    adding_a_device,
+    no_code,
+    adding_over_ssh,
+];
 
 /// A person at their Mac with Devices in front.
 struct List {
@@ -102,8 +102,8 @@ impl List {
         rows.iter().map(|row| (&*row.name, row.place)).collect()
     }
 
-    fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.app);
     }
 }
 
@@ -241,7 +241,7 @@ fn unpaired(screens: &Screens) {
 fn empty(screens: &Screens) {
     let mut w = World::new(1);
     let mac = w.machine(MAC);
-    let list = List::open(w, mac);
+    let mut list = List::open(w, mac);
     assert_eq!(list.places(), [(MAC, DevicePlace::ThisDevice)]);
     assert!(!list.page().loading);
     list.write(screens, "hosts.empty");

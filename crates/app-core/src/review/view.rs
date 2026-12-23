@@ -1,13 +1,16 @@
+use std::sync::Arc;
+
 use super::round::{At, Round};
 use super::rows::ReviewRows;
 use super::sheet::Drawn;
 use super::{Doing, Question, Review, ReviewAct};
 use crate::act::{Act, Gone, Offer, Why};
+use crate::files::LineRange;
 use crate::fleet::NotDone;
 use crate::kit::{ChatId, Given, Shared, memos_off};
 use crate::{
     FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
-    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState,
+    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState, ReviewRow, ReviewRowOf,
 };
 
 pub type ReviewMap = Shared<Vec<ReviewMapFile>>;
@@ -42,6 +45,8 @@ pub enum ReviewQuestion {
         confirm: Offer,
         cancel: Offer,
     },
+    /// Deletes one comment.
+    Delete { confirm: Offer, cancel: Offer },
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -64,9 +69,19 @@ pub struct ReviewPageView {
     pub to_message: Offer,
     pub search: Given,
     pub found: SharedFound,
+    /// Which of what was found is chosen by the keyboard, counted through
+    /// the files, then the definitions, then the lines.
+    pub chosen: Option<u32>,
     pub picked: Option<ReviewPicked>,
     pub writing: Option<ReviewWritingView>,
     pub jump: Option<ReviewJump>,
+    /// What is being read.
+    pub here: Option<ReviewHere>,
+    /// The files whose changed functions and types the map lists: the one
+    /// the page rests on, and those the person opened.
+    pub outlines: Vec<String>,
+    /// Rows to show the eye once.
+    pub fresh: Option<ReviewFresh>,
     /// What each comment on the page offers, by its id, as its row names it.
     pub comments: Vec<ReviewCommentOffers>,
 }
@@ -86,7 +101,30 @@ pub struct ReviewCommentOffers {
 pub struct ReviewPicked {
     pub first: String,
     pub last: String,
+    /// Where the first stands among all the rows of the page, and how many
+    /// there are.
+    pub at: u32,
+    pub rows: u32,
+    /// The lines they are, unless it is the whole file.
+    pub lines: Option<LineRange>,
     pub comment: Offer,
+}
+
+/// The file being read, and where in it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ReviewHere {
+    pub path: String,
+    /// The definitions around it, outermost first.
+    pub scope: Vec<String>,
+    /// The nearest line from there on that the file still has.
+    pub line: Option<u32>,
+}
+
+/// Lines just opened, or a change just gone to, once for each `n`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ReviewFresh {
+    pub n: u64,
+    pub rows: Vec<String>,
 }
 
 /// The list goes to this row and stands it so far below the top, once for
@@ -96,6 +134,9 @@ pub struct ReviewJump {
     pub n: u64,
     pub row: String,
     pub below: i32,
+    /// No further than brings it into sight, wherever that is.
+    #[uniffi(default = false)]
+    pub near: bool,
 }
 
 /// What the words being written are.
@@ -230,7 +271,7 @@ impl Review {
             Some(_) => ready(ReviewAct::AskDiscard),
         };
         let (confirm, cancel) = (ready(ReviewAct::GoAhead), ready(ReviewAct::PutAway));
-        let question = self.question.map(|question| match question {
+        let question = self.question.as_ref().map(|question| match question {
             Question::Discard => ReviewQuestion::Discard {
                 comments: drafts.unwrap_or_default(),
                 confirm,
@@ -241,6 +282,7 @@ impl Review {
                 confirm,
                 cancel,
             },
+            Question::Delete(_) => ReviewQuestion::Delete { confirm, cancel },
         });
         let trouble = self.trouble.as_ref();
         let shown = ReviewShown {
@@ -327,11 +369,63 @@ impl Review {
             empty: meta.empty,
             search: self.search.given(),
             found: self.find(),
+            chosen: self.chosen.map(|at| at as u32),
             picked: self.picked(ready),
             writing: self.writing_view(ready),
             jump: page.jump.clone(),
+            here: self.here(),
+            outlines: self.outlines(),
+            fresh: page.fresh.clone(),
             comments: self.comment_offers(ready),
         }
+    }
+
+    fn here(&self) -> Option<ReviewHere> {
+        let page = &self.page;
+        let (.., drawn) = page.drawn()?;
+        let at = (page.passing.as_ref()).or(page.at.as_ref().map(|at| &at.row))?;
+        let here = self.here.get((self.drawn, at.clone()), || {
+            let (path, rows, index) = drawn.rows.find(at)?;
+            let lines = || {
+                rows[index..].iter().filter_map(|row| match &row.of {
+                    ReviewRowOf::Line(line) => Some(line),
+                    _ => None,
+                })
+            };
+            let scope = lines().next().and_then(|line| line.scope);
+            let head = rows.iter().find_map(|row| match &row.of {
+                ReviewRowOf::File(head) => Some(head),
+                _ => None,
+            });
+            let scope = scope.zip(head).map(|(at, head)| &head.scopes[at as usize]);
+            Some(ReviewHere {
+                path: path.to_owned(),
+                scope: scope.map_or(Vec::new(), |scope| scope.labels.clone()),
+                line: lines().find_map(|line| line.new_line),
+            })
+        });
+        match &page.led {
+            Some(led) if Some(&led.path) != here.as_ref().as_ref().map(|here| &here.path) => {
+                Some(ReviewHere {
+                    path: led.path.clone(),
+                    scope: Vec::new(),
+                    line: None,
+                })
+            }
+            _ => (*here).clone(),
+        }
+    }
+
+    fn outlines(&self) -> Vec<String> {
+        let page = &self.page;
+        let rests = page.led.as_ref().map(|led| led.path.as_str()).or_else(|| {
+            let (.., drawn) = page.drawn()?;
+            Some(drawn.rows.find(&page.at.as_ref()?.row)?.0)
+        });
+        let rests = rests.filter(|path| !page.outlines.contains_key(*path));
+        let opened = page.outlines.iter().filter(|(_, open)| **open);
+        let opened = opened.map(|(path, _)| path.as_str());
+        opened.chain(rests).map(str::to_owned).collect()
     }
 
     /// Each comment of the review can be changed, unless its words are in
@@ -362,7 +456,7 @@ impl Review {
     }
 
     /// What the search finds, in the files read so far.
-    fn find(&self) -> SharedFound {
+    pub(super) fn find(&self) -> SharedFound {
         let words = self.search.words().text.trim().to_owned();
         let Some((sheet, view, drawn)) = self.page.drawn().filter(|_| !words.is_empty()) else {
             return SharedFound::default();
@@ -378,14 +472,22 @@ impl Review {
         let picked = self.page.picked_rows.as_ref()?;
         let (.., drawn) = self.page.drawn()?;
         let rows = drawn.rows.file(&picked.path)?;
-        let mut ends = rows.iter().map(|row| &row.key);
-        let ends = ends
-            .by_ref()
-            .filter(|key| **key == picked.from || **key == picked.to);
-        let ends: Vec<&String> = ends.collect();
+        let is_end = |row: &Arc<ReviewRow>| row.key == picked.from || row.key == picked.to;
+        let first = rows.iter().position(is_end)?;
+        let last = rows.iter().rposition(is_end)?;
+        let line = |at: usize| match &rows[at].of {
+            ReviewRowOf::Line(line) => line.new_line.or(line.old_line),
+            _ => None,
+        };
         Some(ReviewPicked {
-            first: (*ends.first()?).clone(),
-            last: (*ends.last()?).clone(),
+            first: rows[first].key.clone(),
+            last: rows[last].key.clone(),
+            at: (drawn.rows.before(&picked.path) + first) as u32,
+            rows: (last - first + 1) as u32,
+            lines: line(first).map(|first| LineRange {
+                first,
+                last: line(last).unwrap_or(first),
+            }),
             comment: match self.page.spot() {
                 Some(_) => ready(ReviewAct::Comment),
                 None => Offer::Disabled(Why::NoLine),
@@ -396,7 +498,8 @@ impl Review {
     pub(super) fn seat(&self) -> Option<Shared<Seat>> {
         let writing = self.writing.as_ref()?;
         let (sheet, view, drawn) = self.page.drawn()?;
-        let key = (self.drawn, writing.id.clone(), writing.lines());
+        let on = (writing.removed, writing.lines());
+        let key = (self.drawn, writing.id.clone(), on);
         Some(self.seat.get(key, || {
             writing.seat(sheet, drawn, sheet.waits_for(view, &writing.path))
         }))

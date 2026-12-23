@@ -175,8 +175,8 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         menu.addItem(offer(key: "i", [.shift, .option, .command], { $0.toolsWide ? "Show Chat" : "Expand Tools" }) { $0.wide })
         menu.addItem(offer(key: "`", [.control], { $0.terminalShown ? "Hide Terminal" : "Terminal" }) { $0.terminal })
         menu.addItem(.separator())
-        menu.addItem(offer("Larger Text", key: "+") { $0.larger })
-        menu.addItem(offer("Smaller Text", key: "-") { $0.smaller })
+        menu.addItem(offer(key: "+", [.command], { $0.sizesPage ? "Larger Page" : "Larger Code" }) { $0.larger })
+        menu.addItem(offer(key: "-", [.command], { $0.sizesPage ? "Smaller Page" : "Smaller Code" }) { $0.smaller })
         menu.addItem(offer("Actual Size", key: "0") { $0.usualSize })
         menu.addItem(.separator())
         menu.addItem(offer("Agents", key: "1") { $0.agents })
@@ -311,8 +311,12 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         return item
     }
 
+    /// While a sheet is in front only its own keys work: nothing changes
+    /// behind it.
+    private var covered: Bool { NSApp.keyWindow?.isSheet == true }
+
     @objc private func pressed(_ sender: NSMenuItem) {
-        guard let asks = sender.representedObject as? Asks else { return }
+        guard !covered, let asks = sender.representedObject as? Asks else { return }
         let now = asks.offer(app)
         if now.shown, now.ready { now.press() }
     }
@@ -323,7 +327,7 @@ final class MenuBar: NSObject, NSMenuItemValidation {
         item.title = asks.title(menu)
         // Hidden items are left out, and disabled ones greyed.
         item.isHidden = !now.shown
-        return now.ready
+        return now.ready && !covered
     }
 }
 
@@ -333,7 +337,8 @@ extension MenuView {
         newAgent: .hidden, find: .hidden, goToFile: .hidden, nextChange: .hidden, previousChange: .hidden,
         nextFile: .hidden, previousFile: .hidden,
         sidebarShown: false, sidebar: .hidden, toolsShown: false, tools: .hidden, toolsWide: false, wide: .hidden,
-        terminalShown: false, terminal: .hidden, larger: .hidden, smaller: .hidden, usualSize: .hidden,
+        terminalShown: false, terminal: .hidden, newTerminal: .hidden,
+        larger: .hidden, smaller: .hidden, usualSize: .hidden, sizesPage: false,
         agents: .hidden, devices: .hidden, usage: .hidden, settings: .hidden, back: .hidden, forward: .hidden,
         nextAgent: .hidden, previousAgent: .hidden, agent: nil)
 }

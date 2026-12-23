@@ -55,6 +55,8 @@ pub struct RulerView {
     pub cards: Shared<Vec<MessageCard>>,
     /// The one being read, or on the way to being shown.
     pub at: Option<u64>,
+    /// The one looked at, until the reader looks away or goes to one.
+    pub looked_at: Option<u64>,
     pub previous: Offer,
     pub next: Offer,
 }
@@ -74,9 +76,13 @@ pub(super) struct Messages {
     /// Those asked for since the reader last looked away, unless they came
     /// with an answer from further back than the chat holds.
     looked: BTreeSet<u64>,
+    looks_at: Option<u64>,
     away: bool,
     asked: Vec<Asked<wire::ListMessagesResponse>>,
-    marks: Memo<u64, Vec<MessageMark>>,
+    /// By [`ui_state::SessionState::settled`], as they are of the whole
+    /// chat, and by how many there are, as one may be of a message that is
+    /// not among the rows yet.
+    marks: Memo<(u64, usize), Vec<MessageMark>>,
     shown: Memo<u64, Vec<MessageCard>>,
 }
 
@@ -103,6 +109,7 @@ impl Feed {
         }
         let newest = transcript.iter().next_back().map(|held| held.item.order);
         let held = transcript.at(order).is_some();
+        self.messages.looks_at = None;
         self.seek(chat, Seeking::Message(order), cx);
         if held {
             return;
@@ -241,6 +248,10 @@ impl Feed {
         cx.reader_at_newest(chat, self.messages.followed);
     }
 
+    pub(super) fn is_looking(&self) -> bool {
+        self.messages.seeking.is_some()
+    }
+
     /// The reader goes somewhere else, so what comes now moves nobody.
     pub(super) fn stop_looking(&mut self) {
         self.messages.seeking = None;
@@ -329,6 +340,7 @@ impl Feed {
             return;
         };
         let messages = &mut self.messages;
+        messages.looks_at = Some(order);
         if std::mem::take(&mut messages.away) {
             let cards = &messages.cards;
             messages.looked.retain(|order| {
@@ -361,6 +373,7 @@ impl Feed {
 
     pub(super) fn look_away(&mut self) {
         self.messages.away = true;
+        self.messages.looks_at = None;
     }
 
     fn hear_cards(&mut self, cx: &mut Cx<'_>) {
@@ -382,13 +395,13 @@ impl Feed {
         let state = told.session(chat)?.state();
         let messages = &self.messages;
         let transcript = state.transcript();
-        let marks = messages.marks.get(state.revision(), || {
-            let orders = transcript.marks().unwrap_or_default().iter();
+        let orders = transcript.marks().unwrap_or_default();
+        let marks = messages.marks.get((state.settled(), orders.len()), || {
             let mark = |order: &u64| MessageMark {
                 order: *order,
                 row: transcript.at(*order).map(|held| held.item.key.clone()),
             };
-            orders.map(mark).collect()
+            orders.iter().map(mark).collect()
         });
         let offer = |act: FeedAct| match marks.is_empty() {
             true => Offer::Hidden,
@@ -400,6 +413,7 @@ impl Feed {
                 messages.cards.values().cloned().collect()
             }),
             at: self.message_at(chat, told).map(|(_, at)| at),
+            looked_at: messages.looks_at,
             previous: offer(FeedAct::PreviousMessage),
             next: offer(FeedAct::NextMessage),
             marks,

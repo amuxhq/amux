@@ -680,3 +680,16 @@ fn an_open_account_shows_what_was_used_on_it_alone() {
     let all = p.page().activity.as_ref().expect("it was answered");
     assert_eq!(all.used.tokens, 4_000, "the page beneath still shows all");
 }
+
+#[test]
+fn a_list_shown_whole_is_short_again_on_another_account() {
+    let mut p = person();
+    p.laptop.signs_in_to("claude", WORK);
+    p.open();
+    let whole = |p: &Person| p.page().lists.iter().filter(|line| line.whole).count();
+    let show = p.page().lists[0].show_all.clone();
+    p.press(&show);
+    assert_eq!(whole(&p), 1);
+    p.open_account(WORK);
+    assert_eq!(whole(&p), 0);
+}

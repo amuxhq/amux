@@ -206,7 +206,8 @@ impl Markdown {
     /// `source` parsed. `streaming` is for text still being written: a
     /// last line that could still become a table's header waits until the
     /// line under it says whether it does, so a table does not first
-    /// appear as a paragraph of pipes.
+    /// appear as a paragraph of pipes, and marks not closed yet are drawn
+    /// as what they are becoming.
     pub fn parse(source: &str, streaming: bool) -> Markdown {
         Markdown {
             source: source.to_owned(),
@@ -376,13 +377,11 @@ fn kept(source: &str, streaming: bool) -> Arc<Vec<ProseBlock>> {
             }
         }
     }
-    let text = normalized(source);
-    let text = if streaming {
-        without_unsettled_table(&text)
-    } else {
-        &text
-    };
-    let blocks = Arc::new(parse(text, None));
+    let mut text = normalized(source);
+    if streaming {
+        text = with_last_line_settled(without_unsettled_table(&text));
+    }
+    let blocks = Arc::new(parse(&text, None));
     let mut kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if streaming {
         if kept.streaming.len() >= KEPT_STREAMING {
@@ -431,16 +430,11 @@ fn without_unsettled_table(source: &str) -> &str {
         })
         .collect();
     let last = lines.len() - 1;
-    let fences = lines[..last]
-        .iter()
-        .filter(|line| {
-            let line = line.trim_start();
-            line.starts_with("```") || line.starts_with("~~~")
-        })
-        .count();
     // Pipes in code being written are code; a row under a table's
     // delimiter row is that table's.
-    if fences % 2 == 1 || !lines[last].contains('|') && !is_delimiter_prefix(lines[last]) {
+    if in_fence(&body[..starts[last]])
+        || !lines[last].contains('|') && !is_delimiter_prefix(lines[last])
+    {
         return source;
     }
     if in_table(&lines, last) {
@@ -457,6 +451,113 @@ fn without_unsettled_table(source: &str) -> &str {
         return &source[..starts[last]];
     }
     source
+}
+
+/// Whether text after these lines is in a block of code they opened.
+fn in_fence(above: &str) -> bool {
+    let fences = above.lines().filter(|line| {
+        let line = line.trim_start();
+        line.starts_with("```") || line.starts_with("~~~")
+    });
+    fences.count() % 2 == 1
+}
+
+/// Text still streaming with its last line as it will most likely read.
+///
+/// Drawn as it arrives, the "3" of a next item is a word of the item above
+/// it, a dash under a paragraph makes that a heading, and a bold word shows
+/// its asterisks until the last of them comes. Each is there for a moment
+/// and then jumps. So a line that is only the start of a marker waits, and
+/// what is open at the end of the line is closed.
+fn with_last_line_settled(source: &str) -> String {
+    let start = source.rfind('\n').map_or(0, |at| at + 1);
+    let (above, line) = source.split_at(start);
+    if in_fence(above) {
+        return source.to_owned();
+    }
+    let marker = line.trim();
+    let number = marker.trim_end_matches(['.', ')']);
+    let waits = marker.chars().all(|c| "-+*_=#`~".contains(c))
+        || marker.len() - number.len() < 2 && number.chars().all(|c| c.is_ascii_digit());
+    if start > 0 && !marker.is_empty() && waits {
+        return above.to_owned();
+    }
+    above.to_owned() + &closed(line)
+}
+
+/// A line cut off anywhere, with the bold, code or link it ends inside
+/// closed; the marks themselves are dropped where nothing is in them yet.
+fn closed(line: &str) -> String {
+    let mut line = line.to_owned();
+    // Where a bold begins that has not ended.
+    let mut bold = None;
+    // The start of a link's text, and where its target begins.
+    let (mut label, mut target) = (None, None);
+    let mut at = 0;
+    while let Some(c) = line[at..].chars().next() {
+        let rest = &line[at..];
+        match c {
+            '\\' => at += 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+            '`' => {
+                let ticks = rest.len() - rest.trim_start_matches('`').len();
+                let mark = "`".repeat(ticks);
+                match rest[ticks..].find(&mark) {
+                    Some(end) => at += 2 * ticks + end,
+                    None if rest.len() == ticks => line.truncate(at),
+                    None => {
+                        line += &mark;
+                        at = line.len();
+                    }
+                }
+            }
+            '*' if rest.starts_with("**") => {
+                let opens = !rest[2..].starts_with(char::is_whitespace);
+                bold = match bold {
+                    Some(_) => None,
+                    None => opens.then_some(at),
+                };
+                at += 2;
+            }
+            // `places[0]` is no link.
+            '[' if target.is_none() && !line[..at].ends_with(char::is_alphanumeric) => {
+                label = Some(at);
+                at += 1;
+            }
+            ']' if label.is_some() && target.is_none() => {
+                match rest.len() == 1 || rest.starts_with("](") {
+                    true => target = Some(at),
+                    false => label = None,
+                }
+                at += 1;
+            }
+            ')' => {
+                (label, target) = (None, None);
+                at += 1;
+            }
+            _ => at += c.len_utf8(),
+        }
+    }
+    if let Some(label) = label {
+        line.truncate(target.unwrap_or(line.len()));
+        line.remove(label);
+        bold = bold.map(|open| open - usize::from(open > label));
+        bold = bold.filter(|open| *open < line.len());
+    }
+    // The first half of two asterisks.
+    if line.ends_with('*') && !line.ends_with("**") {
+        let before = &line[..line.len() - 1];
+        if bold.is_some() || before.ends_with(char::is_whitespace) {
+            line.pop();
+        }
+    }
+    if let Some(open) = bold {
+        line.truncate(line.trim_end().len());
+        match line.len() <= open + 2 {
+            true => line.truncate(open),
+            false => line += "**",
+        }
+    }
+    line
 }
 
 /// Whether line `at` belongs to a table: a line of its run of piped lines,

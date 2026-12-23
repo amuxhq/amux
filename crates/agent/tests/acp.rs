@@ -544,6 +544,7 @@ fn attached(agent: &Agent, hash: u8, bytes: &[u8], image: bool, name: &str) -> w
         name: name.into(),
         mime: if image { "image/png" } else { "text/plain" }.into(),
         size: bytes.len() as u64,
+        ..Default::default()
     };
     wire::Attachment {
         of: Some(if image {

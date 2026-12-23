@@ -1,6 +1,8 @@
 //! Adding a machine with nobody at it, over SSH: amux is put there,
 //! started, paired with this device and signed in, in turn.
 
+use std::collections::BTreeSet;
+
 use wire::add_over_ssh_request::Of;
 use wire::add_over_ssh_response::News as Said;
 use wire::{AddFailure, AddStage, AddedMachine, ListSshMachinesResponse, SshMachine};
@@ -11,13 +13,15 @@ use super::view::{
 };
 use super::{AddChoice, DevicesAct};
 use crate::body::News;
-use crate::kit::{Asked, Cx, Field, Given, ProfileId, Talking, Words};
+use crate::kit::{Asked, Cx, Edit, Field, Given, ProfileId, Talking, Words};
 use crate::{AddStepState, Device, Offer, Why, ssh_offers};
 
 #[derive(Debug, Default)]
 pub(super) struct Ssh {
     /// Whether the list has been asked for since the page came on screen.
     looked: bool,
+    /// The devices this one was paired with then.
+    paired: BTreeSet<Vec<u8>>,
     asking: Option<Asked<ListSshMachinesResponse>>,
     /// Kept while the page is away, so it comes back with its machines on
     /// it, until a new answer takes its place.
@@ -123,19 +127,19 @@ impl Ssh {
         }
     }
 
-    pub fn target_typed(&mut self, words: Words, rev: u64) {
-        self.typed.typed(words, rev);
+    pub fn target_typed(&mut self, edit: Edit) {
+        self.typed.edit(edit);
     }
 
-    pub fn connects_as_typed(&mut self, words: Words, rev: u64) {
+    pub fn connects_as_typed(&mut self, edit: Edit) {
         if let Some(choosing) = &mut self.choosing {
-            choosing.typed_as.typed(words, rev);
+            choosing.typed_as.edit(edit);
         }
     }
 
-    pub fn name_typed(&mut self, words: Words, rev: u64) {
+    pub fn name_typed(&mut self, edit: Edit) {
         if let Some(choosing) = &mut self.choosing {
-            choosing.name.typed(words, rev);
+            choosing.name.edit(edit);
         }
     }
 
@@ -232,8 +236,8 @@ impl Ssh {
         }
     }
 
-    pub fn typed(&mut self, words: Words, rev: u64) {
-        self.reply.typed(words, rev);
+    pub fn typed(&mut self, edit: Edit) {
+        self.reply.edit(edit);
     }
 
     pub fn reply(&mut self, cx: &mut Cx<'_>) {
@@ -263,8 +267,15 @@ impl Ssh {
             self.stop();
             return None;
         }
-        if !self.looked {
+        // What it answers names the devices one added could be paired with.
+        let fleet = cx.told().fleet(profile).newest();
+        let paired: BTreeSet<Vec<u8>> = (fleet.into_iter().flat_map(|fleet| fleet.hosts()))
+            .filter(|host| host.trusted().is_some())
+            .map(|host| host.host_id().to_vec())
+            .collect();
+        if !self.looked || self.paired != paired {
             self.looked = true;
+            self.paired = paired;
             let list = wire::ListSshMachinesRequest::default();
             self.asking = Some(cx.profile(profile).ask(list));
         }
@@ -322,6 +333,11 @@ impl Ssh {
             }));
         }
         news
+    }
+
+    /// No list of them has come yet.
+    pub fn looking(&self) -> bool {
+        self.listed.is_none()
     }
 
     /// The machines to offer beside the devices on the list: one that can
@@ -435,7 +451,10 @@ impl Ssh {
                     why: match failed.reason() {
                         AddFailure::TooOld => AddFailed::TooOld,
                         AddFailure::ThisDevice => AddFailed::ThisDevice,
-                        AddFailure::Unspecified => AddFailed::Said(failed.message.clone()),
+                        // Each app says it inside a sentence of its own.
+                        AddFailure::Unspecified => {
+                            AddFailed::Said(failed.message.trim_end_matches('.').to_owned())
+                        }
                     },
                 },
             }),

@@ -41,7 +41,8 @@ pub struct NewAgentView {
     /// Whether it gets a workspace of its own; absent where it can have
     /// none.
     pub new_workspace: Option<bool>,
-    /// Steps through the permissions that still ask, and planning.
+    /// Steps through the permissions that still ask, and planning: the
+    /// terminal's Shift+Tab. Tab is never it: it goes on to what is next.
     pub step: Offer,
     pub start: Offer,
     /// What Return does: starts it, or asks for a folder where that is all
@@ -142,7 +143,7 @@ impl NewAgent {
             chips: page.message.chips(),
             blank: page.message.words().is_empty(),
             name: page.name.given(),
-            name_problem: page.name_problem(),
+            name_problem: page.called().err(),
             devices: self.device_choices(profile, told),
             device_gone: page.device == Device::Gone,
             folder: folder.map(|folder| {
@@ -189,6 +190,11 @@ impl NewAgent {
             },
             waiting: self.returned.len() as u32,
         }
+    }
+
+    /// The agents there are to pick from, while the list of them is open.
+    pub fn picking(&self, profile: &ProfileId, told: &Told) -> Option<Vec<AgentChoice>> {
+        self.page.picking.then(|| self.agent_choices(profile, told))
     }
 
     fn device_choices(&self, profile: &ProfileId, told: &Told) -> Vec<DeviceChoice> {
@@ -243,12 +249,18 @@ impl NewAgent {
             .collect()
     }
 
+    /// What an agent started now would run on, once its device has said.
+    pub(super) fn settings(&self) -> Option<Shared<crate::SettingsView>> {
+        let device = self.page.device.id()?;
+        let agent = self.page.agent.as_ref()?.id.as_str();
+        self.offers.settings(device, agent, Some(&self.page.chosen))
+    }
+
     /// The next of the settings one key steps through, as in a chat.
     fn step(&self) -> Option<NewAgentAct> {
         let device = self.page.device.id()?;
         let agent = self.page.agent.as_ref()?.id.as_str();
-        let chosen = Some(&self.page.chosen);
-        let settings = self.offers.settings(device, agent, chosen)?;
+        let settings = self.settings()?;
         let plan_after = plan_after(self.offers.catalogue(device, agent)?);
         let pick = match crate::cycle_step(&settings, plan_after)? {
             SettingChange::Mode(mode) => NewAgentPick::Mode(Some(mode)),

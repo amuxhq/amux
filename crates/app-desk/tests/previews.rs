@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
-use app_core::kit::{self, Effect, HostNews, Input, KeysTarget, PageFile, ProxySaid};
+use app_core::kit::{self, Edit, Effect, HostNews, Input, KeysTarget, PageFile, ProxySaid, Words};
 use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };
 use app_core::terminals::{TerminalLink, TerminalLinkKind, TerminalsAct};
-use app_core::{Act, FilesProblem};
+use app_core::{Act, FieldId, FilesProblem};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Experiment, Machine, World};
 use ui_format::FileLink;
@@ -92,6 +92,18 @@ impl Desk {
         let link = FeedAct::Link(url.to_owned());
         self.app.press_stale(Act::Feed(self.chat.clone(), link));
         self.w.settle();
+    }
+
+    /// Writes this over all that is in the page's address field.
+    fn write_address(&mut self, words: &str) {
+        let (page, given) = (self.page().id, &self.page().typed);
+        let edit = Edit {
+            rev: given.rev,
+            start: 0,
+            end: given.words.text.encode_utf16().count() as u32,
+            words: Words::plain(words.to_owned()),
+        };
+        self.web(PreviewsAct::Type { page, edit });
     }
 
     /// What the person did to the page in front, or its web view did.
@@ -253,6 +265,9 @@ fn a_localhost_link_opens_on_the_agents_device_in_a_tab_in_front() {
         }
     ));
     assert_eq!(desk.page().address, "localhost:5173/app");
+    let tools = desk.app.screen().frame.tools.as_ref();
+    let front = tools.and_then(|tools| tools.tabs.iter().find(|tab| tab.front));
+    assert_eq!(front.expect("its tab").name, "5173/app");
 }
 
 #[test]
@@ -414,6 +429,65 @@ fn a_typed_port_or_device_name_opens_here_and_anywhere_else_in_the_browser() {
         "{opened:?}"
     );
     assert_eq!(desk.page_tabs(), 1);
+}
+
+#[test]
+fn what_is_typed_stays_while_it_is_and_the_address_comes_back_after() {
+    let mut desk = far_away();
+    let url = desk.on_a_page("/");
+    let page = desk.page().id;
+    let field = KeysTarget::Address(desk.chat.clone(), page);
+    let shows = |desk: &Desk| desk.page().typed.words.text.clone();
+    assert_eq!(shows(&desk), "localhost:5173");
+
+    // The page goes on by itself meanwhile.
+    desk.app.click_into(Some(field.clone()));
+    desk.write_address("80");
+    desk.loads(&format!("{url}orders"));
+    assert_eq!(desk.page().address, "localhost:5173/orders");
+    assert_eq!(shows(&desk), "80");
+
+    // Left without Return, it says where the page is.
+    let message = KeysTarget::Field(FieldId::Message(desk.chat.clone()));
+    desk.app.click_into(Some(message));
+    assert_eq!(shows(&desk), "localhost:5173/orders");
+
+    // With it the page goes there, and has what is typed next.
+    desk.app.click_into(Some(field));
+    desk.write_address("8080");
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    let name = desk.name();
+    assert_eq!(desk.going_to(), format!("http://{name}:8080/"));
+    assert_eq!(shows(&desk), desk.page().address);
+    let keys = KeysTarget::Page(desk.chat.clone(), page);
+    assert_eq!(desk.app.keys(), Some(keys));
+}
+
+#[test]
+fn what_is_no_address_opens_nowhere_and_is_said_until_something_else_is_typed() {
+    let mut desk = far_away();
+    desk.on_a_page("/");
+    let page = desk.page().id;
+    let went = desk.page().go.clone();
+    let field = KeysTarget::Address(desk.chat.clone(), page);
+    desk.app.click_into(Some(field.clone()));
+    desk.app.effects();
+    desk.write_address("99999/pop");
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    assert_eq!(desk.page().mistyped.as_deref(), Some("99999/pop"));
+    assert_eq!(desk.page().typed.words.text, "99999/pop", "to be put right");
+    assert_eq!(desk.app.keys(), Some(field));
+    assert_eq!(desk.page().go, went);
+    assert_eq!(desk.opened(), Vec::<String>::new());
+
+    desk.write_address("9201/pop");
+    assert_eq!(desk.page().mistyped, None);
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    let name = desk.name();
+    assert_eq!(desk.going_to(), format!("http://{name}:9201/pop"));
 }
 
 #[test]
@@ -980,4 +1054,77 @@ fn a_localhost_link_in_an_html_page_goes_where_the_same_link_in_the_chat_goes() 
         post: false,
     });
     assert_eq!(desk.page_tabs(), 2);
+}
+
+#[test]
+fn an_html_page_loads_again_once_the_agent_has_written_one_of_its_files() {
+    let mut desk = far_away();
+    let agent = desk.agent.clone();
+    let path = desk.open_page_file("report.html", "<link href=style.css>");
+    let css = desk.folder().join("style.css");
+    std::fs::write(&css, "p {}").unwrap();
+    let page = desk.page().id;
+    for (request, path) in [path.clone(), path.replace("report.html", "style.css")]
+        .into_iter()
+        .enumerate()
+    {
+        let request = request as u64;
+        desk.web(PreviewsAct::Read {
+            page,
+            request,
+            path,
+        });
+    }
+    let url = format!("amux-page://file{path}");
+    desk.loads(&url);
+
+    desk.studio.say(&agent, "Look it over");
+    desk.w.settle();
+    desk.studio.agent_says(&agent, "Nothing to change.");
+    desk.w.settle();
+    assert_eq!(desk.goes(), Some(PageTo::Address(url)), "it is as it was");
+
+    desk.studio.say(&agent, "Make it teal");
+    desk.w.settle();
+    std::fs::write(&css, "p { color: teal }").unwrap();
+    assert_ne!(desk.goes(), Some(PageTo::Again), "it is still at it");
+    desk.studio.agent_says(&agent, "It is teal.");
+    desk.w.settle();
+    assert_eq!(desk.goes(), Some(PageTo::Again));
+}
+
+#[test]
+fn a_blank_page_offers_what_a_terminal_of_the_chat_serves_while_it_does() {
+    let mut desk = far_away();
+    let chat = desk.chat.clone();
+    let new = Act::Terminals(chat.clone(), TerminalsAct::New);
+    desk.app.press_stale(new);
+    desk.w.settle();
+    let view = desk.pane().terminals.as_ref().unwrap().tabs[0].view;
+    let sized = TerminalsAct::Sized {
+        view,
+        cols: 80,
+        rows: 24,
+    };
+    desk.app.press_stale(Act::Terminals(chat, sized));
+    desk.w.settle();
+    let shell = desk.studio.terminals()[0];
+    shell.runs("python3 -m http.server 8123");
+    shell.prints("Serving on http://127.0.0.1:8123/ (see https://example.com)\r\n");
+    desk.w.advance(300);
+
+    desk.web(PreviewsAct::Browse);
+    desk.listening();
+    let served = desk.page().served.clone();
+    let addresses: Vec<_> = served.iter().map(|it| &*it.address).collect();
+    assert_eq!(addresses, ["localhost:8123"]);
+    desk.app.press(&served[0].open);
+    desk.w.settle();
+    assert!(desk.going_to().ends_with(".localhost:8123"));
+    assert!(desk.page().served.is_empty(), "it is there now");
+
+    shell.command_ends(0);
+    desk.w.advance(300);
+    desk.web(PreviewsAct::Browse);
+    assert!(desk.page().served.is_empty(), "nothing serves it");
 }

@@ -17,7 +17,7 @@ use serde_json::json;
 use ui_state::{AgentKey, DeleteWarning};
 use wire::ByteKey;
 
-use crate::desk::{PICTURE, Screens};
+use crate::desk::{PICTURE, Scene, Screens};
 
 pub(crate) const MINUTE: i64 = 60_000;
 pub(crate) const HOUR: i64 = 60 * MINUTE;
@@ -58,8 +58,8 @@ impl Window {
         ByteKey(self.here.profile())
     }
 
-    pub fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    pub fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.app);
     }
 
     fn fleet(&mut self, act: FleetAct) {
@@ -77,6 +77,13 @@ impl Window {
         let rows = self.app.screen().agents.iter();
         let settled = rows.filter(|row| row.section == SectionKind::Closed);
         settled.map(|row| row.row.card.name.clone()).collect()
+    }
+
+    /// The agent its provider gave this title.
+    fn titled(&self, title: &str) -> AgentKey {
+        let mut rows = self.app.screen().agents.iter();
+        let row = rows.find(|row| row.row.card.name == title);
+        row.expect("the agent is listed").row.card.agent.clone()
     }
 
     fn state(&self, agent: &AgentKey) -> RowState {
@@ -301,8 +308,18 @@ fn busy(more: &[(&str, &str)]) -> Window {
     window
 }
 
-pub fn write(screens: &Screens) {
-    no_agents(screens);
+pub const SCENES: &[Scene] = &[
+    no_agents,
+    a_busy_day,
+    unsent,
+    at_work,
+    finish_setup,
+    deleting,
+    new_agent,
+    new_agent_attachments,
+];
+
+fn a_busy_day(screens: &Screens) {
     let mut window = busy(&[]);
     window.write(screens, "fleet.busy");
     window.go(DeskIntent::Sidebar(SidebarAct::Settled(true)));
@@ -314,11 +331,30 @@ pub fn write(screens: &Screens) {
     ];
     assert_eq!(window.settled(), settled);
     window.write(screens, "fleet.settled");
-    at_work(screens);
-    finish_setup(screens);
-    deleting(screens);
-    new_agent(screens);
-    new_agent_attachments(screens);
+}
+
+/// Messages begun to three agents and left there for a fourth's chat. The
+/// one that failed says so rather than that something waits for it.
+fn unsent(screens: &Screens) {
+    let mut window = busy(&[]);
+    let begun = [
+        ("Ship 0.9.0", "Hold the App Store build until"),
+        ("Tidy the file explorer", "Now do the same for"),
+        ("Bump the toolchain", "Try it with"),
+    ];
+    for (title, words) in begun {
+        let agent = window.titled(title);
+        let chat = window.here.chat(&agent);
+        window.go(DeskIntent::OpenChat(chat.clone()));
+        window.app.type_into(&FieldId::Message(chat), words);
+        window.w.advance(2_000);
+    }
+    let read = window.titled("Review the store migration");
+    window.go(DeskIntent::OpenChat(window.here.chat(&read)));
+    let rows = window.app.screen().agents.iter();
+    let drafts = rows.filter(|row| row.row.card.draft).count();
+    assert_eq!(drafts, begun.len());
+    window.write(screens, "fleet.unsent");
 }
 
 /// A Mac paired with a build box, neither running anything.
@@ -327,7 +363,7 @@ fn no_agents(screens: &Screens) {
     let mac = w.machine(MAC);
     let build_box = w.machine("build-box");
     w.pair(mac, build_box);
-    let window = Window::at(w, mac);
+    let mut window = Window::at(w, mac);
     let list = window.app.screen().pages.fleet.as_ref();
     let list = list.expect("the list is on screen");
     assert_eq!(list.nothing, Some(NoAgents::None { paired: true }));
@@ -347,7 +383,7 @@ fn at_work(screens: &Screens) {
         ("Name the pairing errors", "src/amux"),
         ("Pin the nightly toolchain", "src/skills"),
     ];
-    let window = busy(&more);
+    let mut window = busy(&more);
     let list = window.app.screen().pages.fleet.as_ref();
     let sections = &list.expect("the list is on screen").sections;
     let working = sections
@@ -390,7 +426,7 @@ fn finish_setup(screens: &Screens) {
     window.go(DeskIntent::OpenPage(Page::Fleet));
     let setup = window.app.screen().pages.setup.as_ref();
     let finish = setup.and_then(|setup| setup.home.finish.as_ref());
-    assert_eq!(finish.expect("it offers to finish").left, 3);
+    assert_eq!(finish.expect("it offers to finish").steps.len(), 3);
     window.write(screens, "fleet.finish-setup");
 }
 
@@ -659,10 +695,10 @@ fn new_agent(screens: &Screens) {
         page.folder.as_ref().map(|folder| folder.name.as_str()),
         Some("amux")
     );
+    let anywhere = page.choose_folder_anywhere.clone();
     window.write(screens, "new-agent.claude");
     window.write(screens, "new-agent.picker");
 
-    let anywhere = page.choose_folder_anywhere.clone();
     window.press(&anywhere);
     let page = window
         .app
@@ -672,9 +708,9 @@ fn new_agent(screens: &Screens) {
         .as_ref()
         .expect("the page is open");
     assert!(page.folders.is_some(), "the chooser is open");
+    let here = page.choose_folder.clone();
     window.write(screens, "new-agent.browsing");
 
-    let here = page.choose_folder.clone();
     window.press(&here);
     let typed = FieldId::NewAgentFolder(profile);
     window.app.write_over(&typed, "~/src/");
@@ -721,7 +757,11 @@ fn new_agent_attachments(screens: &Screens) {
             size: PICTURE.len() as u64,
         };
         let files = vec![file];
-        window.new_agent(NewAgentAct::Write(MessageAct::Attach { files, at: None }));
+        window.new_agent(NewAgentAct::Write(MessageAct::Attach {
+            files,
+            at: None,
+            over: 0,
+        }));
         let read = Ok(FileBytes::of(PICTURE.to_vec()));
         window.app.step(Input::FileRead { source, read });
         window.w.settle();
@@ -736,6 +776,7 @@ fn new_agent_attachments(screens: &Screens) {
     window.new_agent(NewAgentAct::Write(MessageAct::AttachText {
         text: log,
         at: None,
+        over: 0,
     }));
     window.app.type_into(&field, " before you commit.");
     window.w.settle();

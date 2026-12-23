@@ -3,8 +3,8 @@
 *For anyone adding or changing an icon in the iPhone, Mac or Android app.*
 
 Every icon the apps draw comes from one set, `AmuxIcon`, generated from
-`apps/icons/` into Swift (`AmuxWords/AmuxIconData.swift`) and Kotlin
-(`sh.amux.design.AmuxIconData.kt`). No app draws an SF Symbol or a Material
+`apps/icons/` into Swift (`AmuxWords/AmuxIconData.swift`), Kotlin
+(`sh.amux.design.AmuxIconData.kt`) and Rust (`crates/desk-ui/src/icons.rs`). No app draws an SF Symbol or a Material
 icon: `just premerge` runs `//:icons-check`, which fails on one, and on
 generated code that is out of date.
 
@@ -12,8 +12,8 @@ The set has two parts:
 
 - **Drawn**: amux's own icons, in `apps/icons/drawn.py`. These are the
   things that are amux's: the places (home, devices, settings), new agent,
-  the agent and its states (working, done, needs you, settled, failed,
-  offline),
+  the agent and its states (working, done, needs you, unsent message,
+  settled, failed, offline),
   the kinds of device (laptop, desktop, phone, server), send, stop and
   review.
 - **Borrowed**: everything else (chevrons, close, copy, files, the steps of
@@ -61,7 +61,7 @@ To borrow:
 
 ```sh
 just icons borrow NAME      # Lucide's name, from lucide.dev/icons
-just icons                  # write the Swift and Kotlin
+just icons                  # write the Swift, Kotlin and Rust
 ```
 
 To draw, add an entry to `ICONS` in `apps/icons/drawn.py`: an `outline`,

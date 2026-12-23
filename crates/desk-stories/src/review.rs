@@ -8,20 +8,20 @@ use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, Step, World};
 use ui_format::{AttachmentView, LineKind, ProsePart};
 
-use crate::desk::{Desk, PICTURE, Screens};
+use crate::desk::{Desk, PICTURE, Scene, Screens};
 
-pub fn write(screens: &Screens) {
-    page(screens);
-    picked(screens);
-    since_last(screens);
-    drafts_stale(screens);
-    empty(screens);
-    loading(screens);
-    offline(screens);
-    round(screens);
-    files(screens);
-    search(screens);
-}
+pub const SCENES: &[Scene] = &[
+    page,
+    picked,
+    since_last,
+    drafts_stale,
+    empty,
+    loading,
+    offline,
+    round,
+    files,
+    search,
+];
 
 const TEST: &str = "crates/relay/tests/reconnect.rs";
 const LINK: &str = "crates/relay/src/link.rs";

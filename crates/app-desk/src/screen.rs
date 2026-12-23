@@ -6,6 +6,7 @@ use app_core::usage::UsageView;
 use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
 
 use crate::DeskIntent;
+use crate::picker::PickerView;
 use crate::place::Rail;
 use crate::tools::Shows;
 
@@ -14,6 +15,10 @@ pub struct DeviceFilesView {
     pub of: FilesOf,
     /// The name of the device they are on; empty until it is known.
     pub device: String,
+    /// The folders stand beside an open file, or were brought up over it, as
+    /// [`ToolsView`] says of an agent's.
+    pub list_beside: bool,
+    pub list_over: bool,
     /// Opens the search of them, which takes the keys.
     pub find: DeskOffer,
     pub close: DeskOffer,
@@ -68,6 +73,8 @@ parts! {
         usage: Usage(Option<Shared<UsageView>>),
         /// Opens Usage at each of those accounts.
         usage_at: UsageAt(Vec<UsageAt>),
+        /// The panel an agent's settings are picked from, while it is open.
+        picker: Picker(Option<PickerView>),
         /// How the message waiting on the New Agent page begins.
         waiting: Waiting(Option<String>),
         /// An agent that was not started, while the person was busy with
@@ -124,6 +131,11 @@ impl Default for Windows {
 pub struct SidebarView {
     /// The person wants it; the window shows it where it fits.
     pub on: bool,
+    /// It has room beside the chat, as the window last said.
+    pub fits: bool,
+    /// It has the chat's place: there is no room for both, and the person
+    /// asked for it.
+    pub alone: bool,
     /// It lists the settled agents in place of the others, with no search.
     pub settled: bool,
     /// The search field is drawn in place of its button: while it holds
@@ -137,18 +149,24 @@ pub struct SidebarView {
     pub show_others: DeskOffer,
     /// The New Agent row: not among the settled, nor while searching.
     pub new_agent: DeskOffer,
+    /// Return in the search: opens the first agent found, and the search is
+    /// over.
+    pub open_found: DeskOffer,
 }
 
 impl Default for SidebarView {
     fn default() -> Self {
         Self {
             on: false,
+            fits: true,
+            alone: false,
             settled: false,
             search: false,
             lit: None,
             show_settled: Offer::Hidden,
             show_others: Offer::Hidden,
             new_agent: Offer::Hidden,
+            open_found: Offer::Hidden,
         }
     }
 }
@@ -164,6 +182,12 @@ pub struct ToolsView {
     pub wide: bool,
     pub tabs: Vec<TabView>,
     pub new_tab: DeskOffer,
+    /// The list of files stands beside a review or an open file, where there
+    /// is room.
+    pub list_beside: bool,
+    /// It was brought up for now: over what is read, or beside it where
+    /// there is room.
+    pub list_over: bool,
     /// What a tab for choosing offers.
     pub review: DeskOffer,
     pub files: DeskOffer,
@@ -174,6 +198,10 @@ pub struct ToolsView {
 pub struct TabView {
     pub id: u64,
     pub shows: Shows,
+    /// What the file, terminal or page in it is called, once that is known;
+    /// empty for a tool there is one of. Terminals called the same are
+    /// numbered.
+    pub name: String,
     pub front: bool,
     /// A page's own text size, in percent; code's is the frame's.
     pub zoom: u32,
@@ -196,6 +224,7 @@ pub struct MenuView {
     /// To the next or previous file of the review in front.
     pub next_file: DeskOffer,
     pub previous_file: DeskOffer,
+    /// The list of the part in front is on screen.
     pub sidebar_shown: bool,
     pub sidebar: DeskOffer,
     pub tools_shown: bool,
@@ -204,9 +233,12 @@ pub struct MenuView {
     pub wide: DeskOffer,
     pub terminal_shown: bool,
     pub terminal: DeskOffer,
+    pub new_terminal: DeskOffer,
     pub larger: DeskOffer,
     pub smaller: DeskOffer,
     pub usual_size: DeskOffer,
+    /// Those are of the page in front rather than of code.
+    pub sizes_page: bool,
     pub agents: DeskOffer,
     pub devices: DeskOffer,
     pub usage: DeskOffer,
@@ -239,9 +271,11 @@ impl Default for MenuView {
             wide: off(),
             terminal_shown: false,
             terminal: off(),
+            new_terminal: off(),
             larger: off(),
             smaller: off(),
             usual_size: off(),
+            sizes_page: false,
             agents: off(),
             devices: off(),
             usage: off(),

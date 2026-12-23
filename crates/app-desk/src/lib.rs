@@ -13,6 +13,7 @@ mod history;
 mod keys;
 mod menus;
 mod notices;
+mod picker;
 mod place;
 mod screen;
 mod sidebar;
@@ -22,7 +23,7 @@ mod tools;
 use std::collections::BTreeMap;
 
 use app_core::accounts::Holder;
-use app_core::asks::Questions;
+use app_core::asks::{AsksAct, Questions};
 use app_core::card::Overview;
 use app_core::composer::ComposerNews;
 use app_core::devices::DevicesAct;
@@ -33,6 +34,7 @@ use app_core::kit::{
 };
 use app_core::new_agent::{Manner, NewAgentNews, NotMade};
 use app_core::previews::{PreviewsAct, PreviewsNews};
+use app_core::reports::ReportsAct;
 use app_core::review::{ReviewAct, ReviewPlace};
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
@@ -40,6 +42,10 @@ use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, Core, FieldId, News, Page, Screen, Shape, Tool, Wanted};
 pub use history::Way;
 use keys::Owed;
+pub use picker::{
+    Beside, NoModels, PickerAct, PickerAgent, PickerBeside, PickerFor, PickerModel, PickerOlder,
+    PickerRow, PickerView, PickerWay,
+};
 pub use place::{Place, Rail, Window};
 pub use screen::{
     DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
@@ -89,7 +95,13 @@ pub enum DeskIntent {
         profile: ByteKey,
         host: ByteKey,
     },
+    /// What [`ToolsAct::Beside`] and [`ToolsAct::Over`] do beside a chat, for
+    /// the files of a device.
+    DeviceBeside(bool),
+    DeviceOver(bool),
     CloseFiles,
+    /// In the panel an agent's settings are picked from, while it is open.
+    Picker(PickerAct),
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -107,6 +119,12 @@ pub enum SidebarAct {
     Step(Arrow),
     /// Down from the search into what it found.
     IntoList,
+    /// Return in the search: the first agent found opens, and the whole list
+    /// is back around it.
+    OpenFound,
+    /// Return in the list: the keys go to the chat that is open, and the whole
+    /// list is back.
+    Enter,
     /// Escape in the search: it is cleared, and the list has the keys.
     LeaveSearch,
     /// Find: the list with its search ready to type in.
@@ -129,6 +147,11 @@ pub enum ToolsAct {
     Terminal,
     /// A blank page of the agent's workspace.
     Browser,
+    /// Stands the list of files beside a review or an open file, or takes it
+    /// away. That is remembered, and is how every later one opens.
+    Beside(bool),
+    /// Brings the same list up over it, where there is no room beside.
+    Over(bool),
     /// Searches what is in front, with the keys: the folders of the Files
     /// tab, the review, or a file aside in its own text.
     Find,
@@ -145,8 +168,6 @@ pub enum WindowAct {
     CloseSettings,
     /// The platform says which window the person put in front.
     Front(Window),
-    /// The app is about to quit.
-    Quitting,
 }
 
 impl From<Act> for DeskIntent {
@@ -163,7 +184,7 @@ impl Shape for Desk {
 
     const QUESTIONS: Questions = Questions::Together;
     const OVERVIEW: Overview = Overview::Beside;
-    const RESTARTS_IN_FRONT: bool = false;
+    const TERMINAL: bool = false;
 
     fn new(config: DeskConfig) -> Place {
         let mut place = Place::default();
@@ -195,9 +216,30 @@ impl Shape for Desk {
                     act,
                     Act::Review(
                         _,
-                        ReviewAct::Comment | ReviewAct::CommentOn(_) | ReviewAct::Edit(_)
+                        ReviewAct::Comment
+                            | ReviewAct::CommentOn(_)
+                            | ReviewAct::Write(_)
+                            | ReviewAct::Edit(_)
                     )
                 );
+                match &act {
+                    Act::Review(_, ReviewAct::Step { .. }) => place.keys.by_arrows = true,
+                    Act::Review(
+                        _,
+                        ReviewAct::Tap(_)
+                        | ReviewAct::Select(_)
+                        | ReviewAct::Extend(_)
+                        | ReviewAct::CommentOn(_)
+                        | ReviewAct::Edit(_),
+                    ) => place.keys.by_arrows = false,
+                    // The button that did it goes with the comment.
+                    Act::Review(chat, ReviewAct::Save | ReviewAct::Cancel | ReviewAct::GoAhead)
+                        if place.keys.by_arrows =>
+                    {
+                        cx.give_keys(KeysTarget::Review(chat.clone()));
+                    }
+                    _ => {}
+                }
                 // A search opened takes them in its own.
                 let find = match &act {
                     Act::Files(of, FilesAct::Find(at, FindAct::Open)) => {
@@ -216,11 +258,54 @@ impl Shape for Desk {
                     }
                     _ => None,
                 };
+                // Going to a file is done with the list that led there.
+                let left = match &act {
+                    Act::Review(chat, ReviewAct::GoTo { .. } | ReviewAct::GoToFound)
+                    | Act::Files(FilesOf::Agent(chat), FilesAct::Open { .. }) => Some(chat),
+                    _ => None,
+                };
+                if let Some(tools) = left.and_then(|chat| place.tools.get_mut(chat)) {
+                    tools.list_over = false;
+                }
+                let marks = matches!(act, Act::Reports(ReportsAct::Mark(_)));
+                let answers = match &act {
+                    Act::Asks(
+                        chat,
+                        AsksAct::Refuse { ask, .. }
+                        | AsksAct::Do { ask, .. }
+                        | AsksAct::Key { ask, .. },
+                    ) => Some((chat.clone(), ask.clone(), body.opened_on(chat, ask))),
+                    _ => None,
+                };
+                // Whoever turns to a question has its keys on it.
+                let turned = match &act {
+                    Act::Asks(chat, AsksAct::TurnTo { .. } | AsksAct::Arrow { .. }) => {
+                        Some(chat.clone())
+                    }
+                    _ => None,
+                };
                 body.act(act, cx);
+                if let Some(chat) = turned {
+                    cx.give_keys(KeysTarget::Ask(chat));
+                }
+                // A field somebody opens to say more in is typed in at once.
+                if let Some((chat, ask, before)) = answers {
+                    let mut now = body.opened_on(&chat, &ask).into_iter();
+                    if let Some(new) = now.find(|field| !before.contains(field)) {
+                        cx.give_keys(KeysTarget::Field(FieldId::Ask(chat, ask, new)));
+                    }
+                }
+                // What is wrong with a part just marked is typed at once.
+                if let Some(mark) = body.reports.last_mark().filter(|_| marks) {
+                    cx.give_keys(KeysTarget::Field(FieldId::ReportMark(mark)));
+                }
                 if writes {
                     place.owe(Owed::Front, cx);
                 }
                 if let Some(field) = find {
+                    if let FieldId::FindFiles(FilesOf::Device { .. }, _) = field {
+                        place.device_over(true);
+                    }
                     cx.give_keys(KeysTarget::Field(field));
                 }
                 let chosen = ssh.filter(|profile| {
@@ -243,7 +328,6 @@ impl Shape for Desk {
                 (place.main, place.window) = (true, Window::Main);
                 place.for_ask = false;
             }
-            DeskIntent::Window(WindowAct::Quitting) => place.quitting(),
             DeskIntent::OpenAsk { profile, host } => place.open_ask(body, profile, host, cx),
             DeskIntent::Window(WindowAct::Close) => place.main = false,
             DeskIntent::Window(WindowAct::CloseSettings) => {
@@ -270,7 +354,13 @@ impl Shape for Desk {
                     walk.not_made = None;
                 }
             }
+            DeskIntent::DeviceBeside(beside) => {
+                place.device_over(false);
+                place.start.list_beside(beside, cx);
+            }
+            DeskIntent::DeviceOver(over) => place.device_over(over),
             DeskIntent::CloseFiles => place.device = None,
+            DeskIntent::Picker(act) => place.picker_act(body, act, cx),
         }
     }
 
@@ -332,6 +422,9 @@ impl Shape for Desk {
                     place.owe(Owed::Front, cx);
                 }
             }
+            News::Previews(chat, PreviewsNews::Visited(page)) => {
+                cx.give_keys(KeysTarget::Page(chat, page));
+            }
             // Its tabs go once it is left, and Back passes over it.
             News::Deleted(chat) => {
                 if let Some(walk) = place.walks.get_mut(&chat.profile)
@@ -344,7 +437,12 @@ impl Shape for Desk {
             News::Settled(_) => {}
             News::Paired { profile, host } => place.paired_here(profile, host),
             News::OfferAccount { .. } => {}
-            News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
+            News::OpenReview(chat) => {
+                place.tools_of(&chat).show(Shows::Review);
+                if place.chat_shown() == Some(&chat) && keys::on_no_field(cx) {
+                    place.owe(Owed::Front, cx);
+                }
+            }
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
                 let place = ReviewPlace { path, line };
@@ -359,6 +457,7 @@ impl Shape for Desk {
     fn settle(place: &mut Place, body: &mut Body, cx: &mut Cx<'_>) -> bool {
         let resumed = place.settle_start(body, cx);
         let moved = place.settle(body, cx);
+        place.settle_picker(body, cx.told());
         place.settle_notices(cx);
         // A shell a notification named shows once its chat is there.
         let asked = (place.asked).take_if(|(chat, _)| body.chats.contains_key(chat));
@@ -378,8 +477,10 @@ impl Shape for Desk {
                 depth: Depth::Wide,
                 open: true,
             };
-            interest.in_front =
-                facts.active && !facts.locked && place.window == Window::Main && !place.covered();
+            interest.in_front = facts.active
+                && !facts.locked
+                && place.window == Window::Main
+                && !place.middle_hidden();
         }
         let device = place.device_shown().and_then(|device| match &device.of {
             FilesOf::Device { profile, host } => {
@@ -501,10 +602,18 @@ impl Place {
 
     fn tools_act(&mut self, body: &mut Body, chat: ChatId, act: ToolsAct, cx: &mut Cx<'_>) {
         let shown = self.chat_shown() == Some(&chat);
+        self.alone = false;
         let tools = self.tools_of(&chat);
         let terminal = |tools: &tools::Tools| {
             let front = tools.front().map(|tab| &tab.shows);
             matches!(front, Some(Shows::Terminal(_)))
+        };
+        // Whoever opens a review with a button they came to by Tab reads on in
+        // it. One pressed with the pointer leaves the keys where they type.
+        let nowhere = keys::on_no_field(cx);
+        let typed_in = |tools: &tools::Tools| {
+            let review = tools.front().is_some_and(|tab| tab.shows == Shows::Review);
+            terminal(tools) || (review && nowhere)
         };
         let owed = match act {
             ToolsAct::Toggle => {
@@ -521,11 +630,11 @@ impl Place {
             }
             ToolsAct::Open(shows) => {
                 tools.show(shows);
-                terminal(tools).then_some(Owed::Front)
+                typed_in(tools).then_some(Owed::Front)
             }
             ToolsAct::Show(id) => {
                 tools.select(id);
-                terminal(tools).then_some(Owed::Front)
+                typed_in(tools).then_some(Owed::Front)
             }
             ToolsAct::Close(id) => {
                 let tab = tools.close(id);
@@ -545,6 +654,15 @@ impl Place {
                 }
                 None
             }
+            ToolsAct::Beside(beside) => {
+                tools.list_over = false;
+                self.start.list_beside(beside, cx);
+                return;
+            }
+            ToolsAct::Over(over) => {
+                tools.list_over = over;
+                return;
+            }
             ToolsAct::Browser => {
                 body.act(Act::Previews(chat, PreviewsAct::Browse), cx);
                 return;
@@ -555,6 +673,7 @@ impl Place {
             }
             // A review in front is searched in its own field.
             ToolsAct::Find if tools.front().is_some_and(|tab| tab.shows == Shows::Review) => {
+                tools.list_over = true;
                 if shown {
                     cx.give_keys(KeysTarget::Field(FieldId::ReviewSearch(chat)));
                 }
@@ -577,6 +696,7 @@ impl Place {
                     ToolsAct::Find => Finder::In(Listing::Tree),
                     _ => Finder::Over,
                 };
+                tools.list_over = act == ToolsAct::Find;
                 let of = FilesOf::Agent(chat);
                 let find = FilesAct::Find(finder.clone(), FindAct::Open);
                 body.act(Act::Files(of.clone(), find), cx);

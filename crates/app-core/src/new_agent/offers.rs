@@ -104,7 +104,9 @@ impl Offers {
         chosen: Option<&NewAgentChoices>,
     ) -> Option<Shared<SettingsView>> {
         let said = self.of(host, agent)?.said.as_ref()?;
-        let build = |chosen: &NewAgentChoices| crate::new_agent_settings(&said.catalogue, chosen);
+        let build = |chosen: &NewAgentChoices| {
+            crate::new_agent_settings(&said.catalogue, chosen).explained(agent)
+        };
         Some(match chosen {
             Some(chosen) => said.chosen.get(chosen.clone(), || build(chosen)),
             None => said.afresh.get((), || build(&NewAgentChoices::default())),

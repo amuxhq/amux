@@ -15,7 +15,7 @@
 ## 62 recorded 61: fact Stream type=control_request
   ask f32317b2-172a-4ee1-aadc-077b2157789c -> "toolu_01DN4rNPX6e9XsqeJ9qP7o6H" 1/1 Open
     choices AllowOnce*, AllowAlways { subjects: ["mcp__external__ask_the_operator"], directories: [], mode: "", mode_name: "", scope: Project }, Deny+note, DenyAndStop+note
-    body Tool { server: "external", tool: "ask_the_operator", arguments: "{\n  \"word\": \"ALBATROSS\"\n}" }
+    body Tool { server: "external", tool: "ask_the_operator", arguments: "word: ALBATROSS" }
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 67 recorded 66: input stdin-4
   ask none
@@ -34,7 +34,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 78ed57c7-d923-4db2-8a6c-0781c670177b Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6125), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6007), outcome: Completed, work: true, open: true, loading: false, unreachable: false, failed: false })
      3 msg_011CgZnCuYdGDKqEQu51pieB:0 Thinking { text: "", open: false, duration_ms: Some(882) }
      4 toolu_01Y6DD1aeKxBFa6S5khPo8P7 Explore { verb: Search, subject: "select:mcp__external__ask_the_operator", state: Succeeded, result: "" } run[..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2 recent=1]
      5 toolu_01DN4rNPX6e9XsqeJ9qP7o6H ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "ALBATROSS" } run[..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2 recent=0] decision=Decision { outcome: Allowed, granted: None, note: None }

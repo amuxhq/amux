@@ -182,9 +182,14 @@ public final class DeskSidebarView: MacView {
             desk.send(.sidebar(.walk(.up)))
         case 125: // Down arrow
             desk.send(.sidebar(.walk(.down)))
+        case 36, 76: // Return, Enter
+            desk.send(.sidebar(.enter))
         case 53: // Escape
             if currentBackOffer.ready != nil {
                 desk.press(currentBackOffer)
+            } else if mirror.frame.sidebar.alone {
+                // In the chat's place, Escape goes back to that.
+                desk.send(.sidebar(.enter))
             } else {
                 super.keyDown(with: event)
             }
@@ -469,8 +474,8 @@ public final class DeskSidebarView: MacView {
                     if delta > 0 { desk.send(.sidebar(.intoList)) }
                 },
                 enter: { [weak self] _ in
-                    guard let self, let current = self.mirror.shared.pages.fleet else { return }
-                    self.desk.press(current.openFirst)
+                    guard let self else { return }
+                    self.desk.press(self.mirror.frame.sidebar.openFound)
                 },
                 escape: { [desk] in
                     desk.send(.sidebar(.leaveSearch))
@@ -592,13 +597,17 @@ public final class DeskSidebarView: MacView {
             (menu.settle, .settled, "Settle"),
         ]
         return offered.compactMap { offer, symbol, help in
-            offer.ready == nil ? nil : QuickAction(symbol: symbol, help: help) { desk.press(offer) }
+            offer.ready == nil ? nil : QuickAction(symbol: symbol, help: help) {
+                // A double click's second was meant for the row that has gone.
+                if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 { return }
+                desk.press(offer)
+            }
         }
     }
 
     private func emptyWords(_ list: AgentListView, _ side: SidebarView) -> String {
         if side.settled { return "Nothing settled yet." }
-        if case .noneFound? = list.nothing { return "No agents match “\(list.search.words.text)”." }
+        if case .noneFound? = list.nothing { return "No name, folder or device matches “\(list.search.words.text)”. Chats aren’t searched." }
         return "Your agents will show up here."
     }
 }

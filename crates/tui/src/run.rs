@@ -1,7 +1,9 @@
-//! The event loop. The core runs on a thread of its own against the
-//! daemon; this one waits for a key, for the core to have something new,
-//! or for the clock while something on screen moves with it, then draws
-//! once.
+//! The event loop, and the one thread that holds the core, its screen and
+//! the face. It waits for a key, for something to come back from the
+//! daemon or from work done elsewhere, or for the clock while something on
+//! screen moves with it. What the person did goes first; then what came
+//! back has a small part of the frame, so a flood never holds up typing;
+//! then it draws once.
 
 use std::io;
 use std::path::PathBuf;
@@ -11,18 +13,18 @@ use std::time::Duration;
 use anyhow::Result;
 use app_core::Act;
 use app_core::feed::FeedAct;
-use app_core::kit::{HostNews, Seed};
-use app_driver::{Changes, Driver, Runner, Wake, Woken};
+use app_core::kit::{Effect, HostNews, Input, Seed};
+use app_driver::{Driver, Owned, SAVES_WITHIN, Wake};
 use app_term::{TermConfig, TermCore, TermIntent};
 use client::{Installation, SystemClock};
 use crossterm::event::EventStream;
 use futures_util::StreamExt as _;
 use ratatui::Terminal;
 use ratatui::backend::{Backend as _, ClearType};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use crate::dotted::DottedBackend;
-use crate::face::{Face, Out};
+use crate::face::{Face, Made, Out};
 pub use crate::host::Host;
 use crate::host::{Clipboard, Done};
 use crate::terminal::TerminalGuard;
@@ -32,6 +34,9 @@ use crate::update::{Ended, SelfUpdate};
 /// How often the client looks for a newer amux in place of its own.
 const LOOK_FOR_UPDATE: Duration = Duration::from_secs(30);
 
+/// How much of a frame goes to what came back. A frame at 120 Hz has 8.3 ms;
+/// the rest is for what the person did, the screen and drawing it.
+const WORK: Duration = Duration::from_millis(4);
 /// How long a moving thing on screen waits before it is drawn again.
 const TICK: Duration = Duration::from_secs(1);
 /// How often the screen is drawn again while a drag is held past the
@@ -66,8 +71,8 @@ pub async fn run(installation: Installation, config: TuiConfig) -> Result<Ended>
         Host::new(config.kept.clone(), config.system_clipboard),
     )?;
     let ended = session(&mut client, &config).await;
+    client.quit().await;
     let chat = app_term::open_chat(&client.face.screen).map(|chat| chat.agent.agent.clone());
-    client.stop();
     Ok(if ended? {
         Ended::Restart { chat }
     } else {
@@ -95,13 +100,17 @@ pub async fn ready(events: &mut EventStream) -> Option<io::Result<crossterm::eve
 /// The terminal client's core running against the daemon, and its face:
 /// what the event loop drives, and what a benchmark drives in its place.
 pub struct Client {
-    runner: Arc<Runner<TermCore>>,
-    pump: Option<std::thread::JoinHandle<()>>,
-    readied: mpsc::UnboundedReceiver<()>,
+    core: Owned<TermCore>,
+    /// Rung when something came back: for the core, or for the face to draw.
+    bell: Arc<Notify>,
+    /// There is something to take without waiting for the bell.
+    more: bool,
     pub face: Face,
-    /// Pictures decoded off the draw loop, by their hash.
-    decoded: mpsc::UnboundedReceiver<(Vec<u8>, Option<image::DynamicImage>)>,
-    decode: mpsc::UnboundedSender<(Vec<u8>, Option<image::DynamicImage>)>,
+    /// Something but the screen moved, and is not drawn yet.
+    stale: bool,
+    /// What was made off this thread for the face to draw.
+    made: mpsc::UnboundedReceiver<Made>,
+    making: mpsc::UnboundedSender<Made>,
     host: Host,
     restart: bool,
     /// This build's version, as a report names it.
@@ -109,69 +118,70 @@ pub struct Client {
 }
 
 impl Client {
-    /// Starts the core on a thread of its own, making its calls on the
-    /// runtime this is called from.
+    /// Starts the core, making its calls on the runtime this is called
+    /// from.
     pub fn start(
         installation: Installation,
         term: TermConfig,
         theme: Theme,
         host: Host,
     ) -> Result<Client> {
+        let bell = Arc::new(Notify::new());
+        let ring = bell.clone();
         let driver = Driver::new(
             installation,
             tokio::runtime::Handle::current(),
             Arc::new(SystemClock),
-            Wake::new(),
+            Wake::calling(move || ring.notify_one()),
         );
         let leader = term.leader;
-        let runner = Arc::new(Runner::<TermCore>::start(seed()?, term, driver));
-        let (ready, readied) = mpsc::unbounded_channel();
-        let pump = {
-            let runner = runner.clone();
-            std::thread::Builder::new()
-                .name("amux-core".into())
-                .spawn(move || {
-                    while runner.wait_wake(-1) != Woken::Stopped {
-                        if runner.pump() && ready.send(()).is_err() {
-                            break;
-                        }
-                    }
-                })?
-        };
-        let (decode, decoded) = mpsc::unbounded_channel();
+        let (making, made) = mpsc::unbounded_channel();
         let mut client = Client {
-            runner,
-            pump: Some(pump),
-            readied,
+            core: Owned::start(seed()?, term, driver),
+            bell,
+            more: false,
             face: Face::new(theme, leader, crate::terminal::image_picker()),
-            decoded,
-            decode,
+            stale: false,
+            made,
+            making,
             host,
             restart: false,
             version: String::new(),
         };
-        let first = client.runner.take();
-        client.level(first);
+        client.level();
         Ok(client)
     }
 
-    /// Waits for the core to have something new, or for a picture to be
-    /// decoded.
+    /// Waits until there is something to [`Client::take`].
     pub async fn changed(&mut self) {
-        tokio::select! {
-            readied = self.readied.recv() => {
-                if readied.is_none() {
-                    std::future::pending::<()>().await;
-                }
-            }
-            Some((hash, image)) = self.decoded.recv() => self.face.decoded(hash, image),
+        if !self.more {
+            self.bell.notified().await;
         }
     }
 
-    /// Takes what the core made ready.
-    pub fn take(&mut self) {
-        let changes = self.runner.take();
-        self.level(changes);
+    /// Works through what came back, for a part of a frame at most. True
+    /// when there is something new to draw.
+    pub fn take(&mut self) -> bool {
+        while let Ok(made) = self.made.try_recv() {
+            self.face.made(made);
+            self.stale = true;
+        }
+        self.more = self.core.work(WORK);
+        self.level();
+        std::mem::take(&mut self.stale)
+    }
+
+    /// The client is ending: waits for what the person wrote to be kept, and
+    /// for no longer than the person would.
+    async fn quit(&mut self) {
+        self.host_news(HostNews::Quitting);
+        let saved = async {
+            while !self.core.saved() {
+                self.changed().await;
+                self.take();
+            }
+        };
+        let _ = tokio::time::timeout(SAVES_WITHIN, saved).await;
     }
 
     /// Something the person did at the terminal.
@@ -185,45 +195,46 @@ impl Client {
         if let HostNews::Version(version) = &news {
             self.version = version.clone();
         }
-        let changes = self.runner.host(news);
-        self.level(changes);
+        self.core.host(news);
+        self.level();
     }
 
     pub fn send(&mut self, intent: TermIntent) {
-        let changes = self.runner.send(intent);
-        self.level(changes);
+        self.core.send(intent);
+        self.level();
     }
 
     /// Draws the screen, and tells the core what drawing found.
     pub fn draw(&mut self, frame: &mut ratatui::Frame<'_>) {
         let now = jiff::Timestamp::now().as_millisecond();
-        let runner = &self.runner;
-        self.face
-            .hold_files(|key| runner.with(|core| core.file(key)));
+        let core = self.core.app();
+        self.face.hold_files(|key| core.file(key));
         let said = self.face.draw(frame, now);
+        self.stale = false;
         self.out(said);
-        self.fetch_pictures();
+        // Another frame follows at once when what drawing found moved the
+        // screen.
+        self.more |= self.stale;
+        self.start_jobs();
     }
 
-    /// Starts what the pictures just drawn asked for: fetching bytes that
-    /// are not here, and decoding those that are, off the draw loop.
-    fn fetch_pictures(&mut self) {
-        let Some((pixels, wanted)) = self.face.wanted_pictures() else {
-            return;
-        };
-        for (chat, hash) in wanted {
-            let Some(bytes) = self.runner.with(|core| core.blob(&hash)) else {
-                // Its row changes when the bytes land, which brings it
-                // round again.
-                let fetch = FeedAct::Fetch(wire::ByteKey(hash));
-                self.send(TermIntent::Act(Act::Feed(chat, fetch)));
-                continue;
-            };
-            self.face.decoding(hash.clone());
-            let decode = self.decode.clone();
-            tokio::task::spawn_blocking(move || {
-                let image = crate::face::decode_picture(&bytes, pixels);
-                let _ = decode.send((hash, image));
+    /// Starts what was just drawn asked for, off this thread: pictures and
+    /// files that are here are made ready to draw. A picture whose bytes
+    /// are not here is fetched.
+    fn start_jobs(&mut self) {
+        let core = self.core.app();
+        let (jobs, missing) = self.face.jobs(|hash| core.blob(hash));
+        for (chat, hash) in missing {
+            // Its row changes when the bytes land, which brings it round
+            // again.
+            let fetch = FeedAct::Fetch(wire::ByteKey(hash));
+            self.send(TermIntent::Act(Act::Feed(chat, fetch)));
+        }
+        for job in jobs {
+            let (making, bell) = (self.making.clone(), self.bell.clone());
+            std::thread::spawn(move || {
+                let _ = making.send(job.run());
+                bell.notify_one();
             });
         }
     }
@@ -238,43 +249,57 @@ impl Client {
         self.restart || self.face.ended()
     }
 
-    pub fn stop(mut self) {
-        self.runner.stop();
-        if let Some(pump) = self.pump.take() {
-            let _ = pump.join();
+    /// Shows the core's screen as it stands, then does what the core asked
+    /// of this machine.
+    fn level(&mut self) {
+        if let Some(screen) = self.core.screen() {
+            self.stale |= self.face.show(screen);
+        }
+        for effect in self.core.effects() {
+            // A file of the chat's opens from the bytes the core holds.
+            let done = match effect {
+                Effect::ShowFile(file) => {
+                    let bytes = self.core.app().blob(&file.hash);
+                    match bytes.map(|bytes| crate::open::show(&file.name, &bytes)) {
+                        Some(Err(error)) => {
+                            Done::Notice(format!("could not open the file: {error}"))
+                        }
+                        _ => Done::Nothing,
+                    }
+                }
+                effect => self.host.effect(effect),
+            };
+            match done {
+                Done::Nothing => {}
+                Done::Kept(name, bytes) => {
+                    self.core.poster().post(Input::Kept { name, bytes });
+                }
+                Done::Read(source, read) => self.elsewhere(move || Input::FileRead {
+                    source,
+                    read: read(),
+                }),
+                Done::Restart => self.restart = true,
+                Done::Notice(words) => {
+                    self.face.notice(words);
+                    self.stale = true;
+                }
+            }
         }
     }
 
-    fn level(
-        &mut self,
-        changes: Changes<app_core::ScreenMoved<app_term::TermFrame, app_term::TermFrame>>,
-    ) {
-        self.face.level(changes.screen);
-        for effect in changes.effects {
-            // A file of the chat's opens from the bytes the core holds.
-            if let app_core::kit::Effect::ShowFile(file) = &effect {
-                let bytes = self.runner.with(|core| core.blob(&file.hash));
-                if let Some(Err(error)) = bytes.map(|bytes| crate::open::show(&file.name, &bytes)) {
-                    self.face
-                        .notice(format!("could not open the file: {error}"));
-                }
-                continue;
-            }
-            match self.host.effect(effect) {
-                Done::Nothing => {}
-                Done::Kept(name, bytes) => self.runner.kept(name, bytes),
-                Done::FileRead(source, read) => self.runner.file_read(source, read),
-                Done::Restart => self.restart = true,
-                Done::Notice(words) => self.face.notice(words),
-            }
-        }
+    /// Does what takes a while off this thread, and has the core hear of
+    /// it. On a thread nobody waits for, unlike the runtime's own, which
+    /// would keep a client that was quit alive until it is done.
+    fn elsewhere(&self, work: impl FnOnce() -> Input<TermIntent> + Send + 'static) {
+        let core = self.core.poster();
+        std::thread::spawn(move || core.post(work()));
     }
 
     fn out(&mut self, outs: Vec<Out>) {
         for out in outs {
             match out {
                 Out::Do(intent) => self.send(intent),
-                Out::Typed { id, words, rev } => self.send(TermIntent::Act(id.typed(words, rev))),
+                Out::Typed { id, edit } => self.send(TermIntent::Act(id.typed(edit))),
                 Out::Host(news) => self.host_news(news),
                 Out::Clipboard(field) => match self.host.clipboard() {
                     Clipboard::File(picked) => {
@@ -313,12 +338,19 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
     update.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut updated = false;
     let mut touched_at: Option<std::time::Instant> = None;
+    let mut drawn_at = tokio::time::Instant::now();
+    let mut draw = true;
     while !client.over() {
-        crate::terminal::write_begin_frame(terminal.backend_mut())?;
-        terminal.draw(|frame| client.draw(frame))?;
-        crate::terminal::write_end_frame(terminal.backend_mut())?;
+        if draw {
+            crate::terminal::write_begin_frame(terminal.backend_mut())?;
+            terminal.draw(|frame| client.draw(frame))?;
+            crate::terminal::write_end_frame(terminal.backend_mut())?;
+            drawn_at = tokio::time::Instant::now();
+        }
+        draw = true;
         let ticks = client.moving();
         tokio::select! {
+            biased;
             event = events.next() => match event {
                 Some(Ok(event)) => {
                     use crossterm::event::{Event, MouseEvent, MouseEventKind};
@@ -349,18 +381,21 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
                 Some(Err(error)) => return Err(error.into()),
                 None => break,
             },
-            () = client.changed() => client.take(),
+            () = client.changed() => draw = false,
             _ = update.tick(), if !updated => {
                 if let Some(self_update) = &config.self_update
                     && self_update.replaced()
                 {
                     updated = true;
-                    client.host_news(HostNews::Update(Some(newer_version(self_update))));
+                    let version = newer_version(self_update);
+                    client.elsewhere(|| Input::Host(HostNews::Update(Some(version()))));
                 }
+                draw = false;
             }
-            () = tokio::time::sleep(TICK), if ticks => {}
-            () = tokio::time::sleep(EDGE_TICK), if client.face.edging() => {}
+            () = tokio::time::sleep_until(drawn_at + TICK), if ticks => {}
+            () = tokio::time::sleep_until(drawn_at + EDGE_TICK), if client.face.edging() => {}
         }
+        draw |= client.take();
     }
     drop(events);
     drop(terminal);
@@ -368,15 +403,17 @@ async fn session(client: &mut Client, config: &TuiConfig) -> Result<bool> {
     Ok(client.restart)
 }
 
-/// The version of the amux that took this one's place, as it says itself.
-fn newer_version(update: &SelfUpdate) -> String {
-    let said = std::process::Command::new(update.binary())
-        .arg("--version")
+/// Asks the amux that took this one's place for its version, which means
+/// running it.
+fn newer_version(update: &SelfUpdate) -> impl FnOnce() -> String + Send + 'static {
+    let mut asks = std::process::Command::new(update.binary());
+    asks.arg("--version")
         .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output();
-    said.ok()
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .and_then(|words| words.split_whitespace().last().map(str::to_owned))
-        .unwrap_or_else(|| "a newer amux".to_owned())
+        .stderr(std::process::Stdio::null());
+    move || {
+        let said = asks.output().ok();
+        said.and_then(|out| String::from_utf8(out.stdout).ok())
+            .and_then(|words| words.split_whitespace().last().map(str::to_owned))
+            .unwrap_or_else(|| "a newer amux".to_owned())
+    }
 }

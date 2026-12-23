@@ -150,10 +150,11 @@ impl Fleet {
             FleetAct::Rename(agent) => {
                 if self.may(profile, &agent, Change::Rename, cx.told()) {
                     let mut name = Field::default();
-                    // Its name, and not the title its provider gave it,
-                    // which could not be one.
-                    let now = &listed(cx.told(), profile, &agent)?.name;
-                    name.give(Words::plain(now.clone()));
+                    // What its title makes: nobody need have seen the name its
+                    // device chose.
+                    let now = listed(cx.told(), profile, &agent)?;
+                    let made = now.title().and_then(|title| wire::agent_name(title).ok());
+                    name.give(Words::plain(made.unwrap_or_else(|| now.name.clone())));
                     self.asking = Some(Asking::Rename {
                         agent,
                         name,
@@ -161,9 +162,9 @@ impl Fleet {
                     });
                 }
             }
-            FleetAct::Name { words, rev } => {
+            FleetAct::Name(edit) => {
                 if let Some(Asking::Rename { name, .. }) = &mut self.asking {
-                    name.typed(words, rev);
+                    name.edit(edit);
                 }
             }
             FleetAct::RenameNow(agent) => self.rename(profile, agent, cx),
@@ -183,8 +184,8 @@ impl Fleet {
             FleetAct::PutAwayTrouble => {
                 self.troubles.pop_front();
             }
-            FleetAct::Search { words, rev } => {
-                self.search.typed(words, rev);
+            FleetAct::Search(edit) => {
+                self.search.edit(edit);
                 self.highlight = None;
             }
             FleetAct::Narrow(only) => self.only = only,
@@ -235,8 +236,10 @@ impl Fleet {
         else {
             return;
         };
-        let name = name.words().text.clone();
-        if *asked != agent || !may || wire::agent_name_problem(&name).is_some() {
+        let Ok(name) = wire::agent_name(&name.words().text) else {
+            return;
+        };
+        if *asked != agent || !may {
             return;
         }
         *refused = None;
@@ -308,6 +311,7 @@ impl Fleet {
             self.show_all();
         }
         self.open = open;
+        self.drafts.settle(profile, current, cx);
         self.follow_highlight(profile, cx.told());
         if let Have::Have(fleet) = cx.told().fleet(profile) {
             self.need_you = crate::need_you(fleet, super::view::here(fleet));

@@ -38,6 +38,7 @@ final class RowStateTests: XCTestCase {
                 backgroundJobs: 0,
                 unseen: false, done: false,
                 closeHeld: false,
+                draft: false,
                 filing: filing,
                 topLevel: true,
                 native: false),

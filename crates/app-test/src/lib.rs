@@ -23,8 +23,8 @@ use std::fmt::Debug;
 use std::rc::Rc;
 
 use app_core::kit::{
-    App, Control, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output, ProfileId,
-    Seed, Shared, Tally, UsageEvent, Words, without_memos,
+    App, Control, Edit, Effect, Given, Handed, HostNews, Input, KeysTarget, Ms, Offer, Output,
+    ProfileId, Seed, Shared, Tally, UsageEvent, Words, without_memos,
 };
 use app_core::{Act, FieldId};
 use kept::Kept;
@@ -57,6 +57,8 @@ struct Inside<A: App> {
     /// The native text fields on screen, each holding what was last given
     /// to it or typed.
     fields: BTreeMap<FieldId, Given>,
+    /// Whoever drives the app has real fields, and none are kept here.
+    fields_elsewhere: bool,
     /// What the core asked for and nobody has carried yet.
     asked: Rc<Vec<Output>>,
     effects: Vec<Effect>,
@@ -134,6 +136,7 @@ where
                 now,
                 copy: None,
                 fields: BTreeMap::new(),
+                fields_elsewhere: false,
                 asked: Rc::default(),
                 effects: Vec::new(),
                 recorded: Vec::new(),
@@ -218,6 +221,11 @@ where
 
     pub fn host(&mut self, news: HostNews) -> &mut Self {
         self.step(Input::Host(news))
+    }
+
+    /// Whether an app that is ending may end now.
+    pub fn saved(&self) -> bool {
+        self.inside.borrow().core.saved()
     }
 
     /// When the app next wants to run by the clock.
@@ -334,6 +342,13 @@ where
         self
     }
 
+    /// The fields on screen are real ones, which send the core what is typed
+    /// and where the keyboard is themselves.
+    pub fn fields_elsewhere(&mut self) -> &mut Self {
+        self.inside().fields_elsewhere = true;
+        self
+    }
+
     /// The next take is compared with a screen built from nothing, however
     /// many went by unchecked and whether or not it changes anything.
     pub fn check_next_take(&mut self) -> &mut Self {
@@ -401,6 +416,11 @@ where
                 Output::Wake(at) => self.wake = at,
                 Output::Record { profile, event } => self.recorded.push((profile, event)),
                 Output::Effect(Effect::Keep { name, bytes }) => {
+                    let inside = |a: &str, b: &str| a.strip_prefix(b)?.strip_prefix('/').map(drop);
+                    for kept in self.disk.keys() {
+                        let clash = inside(kept, &name).or(inside(&name, kept));
+                        assert!(clash.is_none(), "{name} and {kept}: a file and its folder");
+                    }
                     match bytes {
                         Some(bytes) => self.disk.insert(name, bytes),
                         None => self.disk.remove(&name),
@@ -455,6 +475,9 @@ where
     /// As a native window does: each request for the keyboard is carried out
     /// once, and a field that goes takes the keys with it.
     fn keys_follow(&mut self) {
+        if self.fields_elsewhere {
+            return;
+        }
         let screen = self.copy.as_ref().expect("a started app has a screen");
         if let Some(KeysTarget::Field(id)) = &self.keys
             && !screen.fields().iter().any(|(field, _)| field == id)
@@ -504,6 +527,9 @@ where
     /// As native fields do: one that comes on screen takes the words, and
     /// one whose count moved replaces its own.
     fn fields_follow(&mut self) {
+        if self.fields_elsewhere {
+            return;
+        }
         let screen = self.copy.as_ref().expect("a started app has a screen");
         let on_screen: BTreeMap<_, _> = screen.fields().into_iter().collect();
         self.fields.retain(|id, _| on_screen.contains_key(id));
@@ -578,18 +604,28 @@ where
 
     /// What a field on screen holds.
     pub fn written(&self, id: &FieldId) -> Words {
+        (*self.given(id).words).clone()
+    }
+
+    /// The same, and the count of the words the core last gave it.
+    pub fn given(&self, id: &FieldId) -> Given {
         let inside = self.inside.borrow();
         let field = inside.fields.get(id).expect("the field is on screen");
-        (*field.words).clone()
+        field.clone()
     }
 
     /// The person leaves this in a field.
     pub fn edit_field(&mut self, id: &FieldId, words: Words) -> &mut Self {
+        let edit = self.given(id).edit(&words);
+        self.edited(id, edit, words)
+    }
+
+    /// A field sends this, and holds these words now.
+    pub fn edited(&mut self, id: &FieldId, edit: Edit, words: Words) -> &mut Self {
         let mut inside = self.inside();
         let field = inside.fields.get_mut(id).expect("the field is on screen");
-        field.words = Shared::new(words.clone());
-        let typed = id.typed(words, field.rev);
-        inside.step(Input::Intent(typed.into()));
+        field.words = Shared::new(words);
+        inside.step(Input::Intent(id.typed(edit).into()));
         drop(inside);
         self
     }

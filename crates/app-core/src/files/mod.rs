@@ -30,7 +30,7 @@ pub use view::{
 };
 use wire::ByteKey;
 
-use crate::kit::{ChatId, Cx, Failure, ProfileId, Told, Words};
+use crate::kit::{ChatId, Cx, Edit, Failure, ProfileId, Told};
 use crate::{Act, FilesProblem, Tool};
 
 /// Whose files: those an agent works among, with what it changed marked, or
@@ -78,7 +78,7 @@ impl FilesOf {
 }
 
 /// A list of one folder's things.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum Listing {
     /// Open folders have theirs under them.
     Tree,
@@ -88,7 +88,7 @@ pub enum Listing {
 }
 
 /// A search, by what it looks through.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum Finder {
     In(Listing),
     /// Over the chat, with no list of files on screen.
@@ -110,6 +110,9 @@ pub enum FilesAct {
         link: FileLink,
         aside: bool,
     },
+    /// Opens a file a step changed, at the change. Nobody asked for the line,
+    /// so it is not picked.
+    OpenStep(FileLink),
     /// Opens a changed file where a review names it: from the top of the
     /// repository, at the line being read.
     OpenChanged {
@@ -128,12 +131,17 @@ pub enum FilesAct {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FindAct {
     Open,
-    Typed {
-        words: Words,
-        rev: u64,
-    },
+    Typed(Edit),
+    /// Takes away the words searched for, from the field too.
+    Clear,
     /// Shows every line found in this file.
     Whole(String),
+    /// Chooses the next of what is listed, or the one before.
+    Choose(bool),
+    /// Opens the one chosen, or the first found.
+    Go {
+        aside: bool,
+    },
     Close,
 }
 
@@ -179,7 +187,9 @@ pub enum FileAct {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FileFind {
     Open,
-    Typed { words: Words, rev: u64 },
+    Typed(Edit),
+    /// To the next match, or the one before; past the last is the first.
+    Step(bool),
     Close,
 }
 
@@ -228,7 +238,10 @@ impl Files {
     pub fn act(&mut self, of: &FilesOf, act: FilesAct, cx: &mut Cx<'_>) -> Option<FilesNews> {
         match act {
             FilesAct::Toggle(path) => self.look.toggle(path),
-            FilesAct::Folder(path) => return Some(FilesNews::Folder(path)),
+            FilesAct::Folder(path) => {
+                self.search.close(&Finder::Over);
+                return Some(FilesNews::Folder(path));
+            }
             FilesAct::Refresh => {
                 self.look.refresh();
                 for file in self.open.values_mut() {
@@ -236,13 +249,23 @@ impl Files {
                 }
                 self.search.again(cx.now);
             }
-            FilesAct::Find(at, act) => self.search.act(at, act, cx.now),
+            FilesAct::Find(at, FindAct::Go { aside }) => {
+                let act = self.search.go(&at, aside, &self.look)?;
+                return self.act(of, act, cx);
+            }
+            FilesAct::Find(at, act) => self.search.act(at, act, &self.look, cx.now),
             FilesAct::Open { link, aside } => {
                 // Found by the search over the chat, which is over.
                 self.search.close(&Finder::Over);
                 let page = of.chat().is_some() && crate::opens_as_page(&link);
                 let opened = page::OpenFile::new(link, false, page, aside);
                 return self.opened(opened);
+            }
+            FilesAct::OpenStep(link) => {
+                let page = of.chat().is_some() && crate::opens_as_page(&link);
+                let mut file = page::OpenFile::new(link, false, page, false);
+                file.picks = false;
+                return self.opened(file);
             }
             FilesAct::OpenChanged { path, line } => {
                 let link = FileLink {
@@ -293,6 +316,13 @@ impl Files {
     fn found<'a>(&'a self, asked: &'a str) -> Option<&'a str> {
         let place = self.look.place(asked)?;
         self.look.place(place)
+    }
+
+    /// What an open file is called.
+    pub fn name(&self, id: u64) -> Option<String> {
+        let file = self.open.get(&id)?;
+        let path = file.path().unwrap_or(&file.link.path);
+        Some(self.look.folders.name(path))
     }
 
     /// Lets a file go that is no longer on screen anywhere.

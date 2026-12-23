@@ -4264,7 +4264,7 @@ mod tests {
     /// line 3, as the agent reads it.
     fn review_text(comment: &str, snapshot: &str) -> String {
         format!(
-            "1 comment from a review of your changes.\n\n## deploy.sh, line 3\n\n```diff\n \
+            "I read your changes and wrote this comment myself. Act on it, also where I have changed my mind since I asked, or answer it if it asks something.\n\n## deploy.sh, line 3\n\n```diff\n \
              #!/bin/sh\n echo deploying\n-rsync build/ prod:/srv\n+rsync --delete build/ \
              prod:/srv\n```\n\n{comment}\n\n---\nLine numbers are those of snapshot \
              {snapshot}, a commit of the working tree taken for this review and kept outside \

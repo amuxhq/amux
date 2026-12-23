@@ -201,6 +201,35 @@ final class DeskWiringTests: XCTestCase {
         }
     }
 
+    func testAChangeThatDidNotTakeIsInSightInAWindowShorterThanThePage() throws {
+        let mirror = DeskScreens.window("settings.machine")
+        var page = try XCTUnwrap(mirror.shared.pages.settings)
+        let putAway = page.settings?.telemetry.flip ?? .hidden
+        page.problem = SettingProblem(setting: .switch(.telemetry), why: .notRunning, putAway: putAway)
+        let host = HostWindow(size: CGSize(width: 540, height: 500))
+        var screen: SettingsScreenView?
+        let show = { screen?.update(page: page, accounts: nil, account: nil, export: nil) }
+        host.mount {
+            let made = SettingsScreenView(page: page, accounts: nil, account: nil, export: nil, desk: $0)
+            screen = made
+            return made
+        }
+        let root = try XCTUnwrap(host.window.contentView)
+        let form = try XCTUnwrap(host.views().compactMap { $0 as? NSScrollView }.first)
+        let said = "The setting wasn’t changed: amux isn’t running."
+        let line = try XCTUnwrap(host.views().first { ($0 as? NSTextField)?.stringValue == said })
+        let shown = line.convert(line.bounds, to: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(form.documentView).frame.height, root.bounds.height)
+        XCTAssertTrue(root.convert(root.bounds, to: nil).contains(shown), "\(shown)")
+        XCTAssertFalse(form.convert(form.bounds, to: nil).intersects(shown), "\(shown)")
+
+        page.problem = nil
+        show()
+        host.flush()
+        XCTAssertTrue(line.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(form.frame.height, root.bounds.height)
+    }
+
     // MARK: - 5. Asks
 
     func testAskPermissionAndQuestionControlsSendCoreIntents() throws {
@@ -237,12 +266,38 @@ final class DeskWiringTests: XCTestCase {
         }
     }
 
+    func testAnAnswerThatMayNotHaveArrivedTakesNoMoreWords() throws {
+        let chat = try XCTUnwrap(DeskScreens.window("chat.question").chat)
+        let open = try XCTUnwrap(chat.parts.asks)
+        var unsure = open
+        unsure.card.state = .notConfirmed
+        let stop = chat.parts.composer.stop
+        let host = HostWindow(size: CGSize(width: 720, height: 640))
+        var made: AskCardView?
+        host.mount {
+            let card = AskCardView(chat: chat.id, asks: open, stop: stop, desk: $0)
+            made = card
+            return card
+        }
+        let card = try XCTUnwrap(made)
+        let field = try XCTUnwrap(host.views().compactMap { $0 as? GivenFieldView }.first)
+        XCTAssertTrue(host.window.makeFirstResponder(field))
+
+        card.update(chat: chat.id, asks: unsure, stop: stop)
+        XCTAssertFalse(field.isEnabled)
+        XCTAssertNil(field.currentEditor())
+
+        card.update(chat: chat.id, asks: open, stop: stop)
+        XCTAssertTrue(field.isEnabled)
+    }
+
     // MARK: - Pictures
 
     func testAPictureDrawnAsksForItsBytes() throws {
         let chat = try XCTUnwrap(DeskScreens.window("chat.picture-answer").chat)
         let host = HostWindow(size: CGSize(width: 480, height: 360))
-        let new = BlobRef(hash: Array("never asked for".utf8), name: "shot.png", mime: "image/png", size: 3)
+        let new = BlobRef(
+            hash: Array("never asked for".utf8), name: "shot.png", mime: "image/png", size: 3, width: 600, height: 400)
         let large = BlobRef(hash: Array("too large".utf8), name: "raw.png", mime: "image/png", size: Thumbnails.limit + 1)
         let asked = try XCTUnwrap(chat.parts.bytes.first)
         var core: CoreChat?
@@ -256,7 +311,6 @@ final class DeskWiringTests: XCTestCase {
         host.sent.removeAll()
         picture.display()
         host.flush()
-        // Its size and its drawing may each ask: the core heeds the first.
         let fetch = DeskIntent.act(.feed(chat.id, .fetch(new.hash)))
         XCTAssertFalse(host.sent.isEmpty)
         XCTAssertTrue(host.sent.allSatisfy { $0 == fetch }, "\(host.sent)")
@@ -377,7 +431,7 @@ final class DeskWiringTests: XCTestCase {
                 guard let expected = offer.ready else { continue }
                 XCTAssertTrue(host.sent.contains(expected), "Tool row '\(title)' did not send \(expected): \(host.sent)")
             }
-            if let termOffer = chat.parts.terminals?.open, let expected = termOffer.ready.map(DeskIntent.act) {
+            if let termOffer = chat.parts.terminals?.new, let expected = termOffer.ready.map(DeskIntent.act) {
                 XCTAssertTrue(host.sent.contains(expected), "Tool row 'Terminal' did not send \(expected): \(host.sent)")
             }
         }

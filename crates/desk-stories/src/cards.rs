@@ -12,16 +12,9 @@ use wire::{
     TaskListEntry, TaskListStatus, ToolServer, ToolServerStatus,
 };
 
-use crate::desk::{Desk, Screens};
+use crate::desk::{Desk, Scene, Screens};
 
-pub fn write(screens: &Screens) {
-    full(screens);
-    trouble(screens);
-    same_command(screens);
-    subagent(screens);
-    plain(screens);
-    elsewhere(screens);
-}
+pub const SCENES: &[Scene] = &[full, trouble, same_command, subagent, plain, elsewhere];
 
 /// Every section in it, then folded. The four window sizes draw the same
 /// card, which only the window's width changes.
@@ -225,7 +218,7 @@ fn subagent(screens: &Screens) {
 
 /// Agents with nothing under way, where only where they work differs.
 fn plain(screens: &Screens) {
-    let desk = building("swift-otter", false);
+    let mut desk = building("swift-otter", false);
     let card = card_of(&desk);
     assert!(card.sections.is_empty());
     assert_eq!(card.works_in.base.as_deref(), Some("main"));
@@ -234,7 +227,7 @@ fn plain(screens: &Screens) {
     let mut w = World::new(1);
     let studio = w.machine("Studio");
     repository(studio, "main", false);
-    let desk = open_in_amux(w, studio, studio, "tidy-docs");
+    let mut desk = open_in_amux(w, studio, studio, "tidy-docs");
     let card = card_of(&desk);
     assert_eq!(card.works_in.branch.as_deref(), Some("main"));
     assert_eq!(card.works_in.base, None, "it is the base itself");
@@ -246,7 +239,7 @@ fn plain(screens: &Screens) {
         "scratch/notes.md",
         "# Ideas\n\n- A card beside every chat\n",
     );
-    let desk = outside_git(w, studio, studio, "~/scratch");
+    let mut desk = outside_git(w, studio, studio, "~/scratch");
     let card = card_of(&desk);
     assert!(!card.works_in.repository && card.works_in.here);
     desk.write(screens, "card.outside-git");
@@ -259,7 +252,7 @@ fn elsewhere(screens: &Screens) {
     let laptop = w.machine("Ada's MacBook Pro");
     w.pair(studio, laptop);
     repository(studio, "grand-falcon", true);
-    let desk = open_in_amux(w, studio, laptop, "grand-falcon");
+    let mut desk = open_in_amux(w, studio, laptop, "grand-falcon");
     let card = card_of(&desk);
     assert!(!card.works_in.here && card.works_in.repository);
     desk.write(screens, "card.elsewhere");

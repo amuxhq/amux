@@ -19,8 +19,9 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinSock::{
-    AF_INET, AF_INET6, AF_UNSPEC, IpDadStatePreferred, IpSuffixOriginRandom, SIO_UDP_CONNRESET,
-    SO_EXCLUSIVEADDRUSE, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKET, SOCKET_ERROR, SOL_SOCKET,
+    AF_INET, AF_INET6, AF_UNSPEC, IpDadStatePreferred, IpSuffixOriginRandom, SIO_TCP_INITIAL_RTO,
+    SIO_UDP_CONNRESET, SO_EXCLUSIVEADDRUSE, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6, SOCKET,
+    SOCKET_ERROR, SOL_SOCKET, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, TCP_INITIAL_RTO_PARAMETERS,
     WSAGetLastError, WSAIoctl, setsockopt,
 };
 use windows_sys::Win32::Security::{
@@ -96,6 +97,37 @@ pub fn ignore_unreachable(socket: &std::net::UdpSocket) -> io::Result<()> {
             SIO_UDP_CONNRESET,
             (&raw const off).cast(),
             size_of::<u32>() as u32,
+            ptr::null_mut(),
+            0,
+            &mut returned,
+            ptr::null_mut(),
+            None,
+        )
+    };
+    if status == SOCKET_ERROR {
+        return Err(last_socket_error());
+    }
+    Ok(())
+}
+
+/// SIO_TCP_INITIAL_RTO with no second SYN: Windows otherwise answers a
+/// refusal with another, for two seconds in all.
+pub fn refuse_at_once(socket: &tokio::net::TcpSocket) -> io::Result<()> {
+    let once = TCP_INITIAL_RTO_PARAMETERS {
+        // As the system has it.
+        Rtt: u16::MAX,
+        MaxSynRetransmissions: TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS as u8,
+    };
+    let mut returned = 0u32;
+    // SAFETY: the socket is open; the input is `once`, which outlives the
+    // call, there is no output, and the call completes before it returns
+    // (no OVERLAPPED).
+    let status = unsafe {
+        WSAIoctl(
+            socket.as_raw_socket() as SOCKET,
+            SIO_TCP_INITIAL_RTO,
+            (&raw const once).cast(),
+            size_of_val(&once) as u32,
             ptr::null_mut(),
             0,
             &mut returned,

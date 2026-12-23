@@ -170,10 +170,11 @@ panel, repository tiles, rows, tabs, chips, cards).
   leads back ("‹ Agents"), so one spot goes there and back; Escape does too
   while the list has the keys (and only then, so an
   ask or a comment keeps its Escape). Search narrows the list through the
-  runtime's filter: Return opens the first agent found, the down arrow
+  runtime's filter: Return opens the first agent found and ends the search, the down arrow
   goes on into the list, and Escape clears the search and leaves it. The
   arrow keys move the selection, opening each agent while the keys stay
-  with the list, so the chat they open leaves its composer alone; Go ▸
+  with the list, so the chat they open leaves its composer alone; Return
+  goes on to that chat and ends the search. Go ▸
   Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
   anywhere, the sidebar shown or not. New Agent is the first of them, and a
   place Back and Forward go through as they do chats.
@@ -279,7 +280,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   the toolbar as it scrolls. Scrolled back, a round arrow over the foot of
   the feed returns to the newest row, and it reads **New activity** once
   rows have arrived meanwhile, as on the phone. Under the feed stands one
-  thing at a time, as on the phone: an open ask in the composer's place until it is answered,
+  thing at a time, but for an open ask, which stands over the composer until it is answered:
   the chat's ending once it ended, or the composer with the queue above it.
 - **The card** (`ChatCard`, `ChatCardView`) floats at the top right of the
   chat with what would otherwise be found by asking: the branch and its
@@ -340,10 +341,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   the card has the keys and the review's lines (which take both
   themselves) do not, so a search, a comment or a draft being typed never
   allows or refuses anything; each view tells the core when it takes or
-  loses the keys (`FocusFollower`), so the core knows which has them. Nor do they answer an ask that has only
-  just appeared, in the composer's place or after another: each takes them
-  once it has stood for half a second with no key pressed, as in the
-  terminal client. A question's options
+  loses the keys (`FocusFollower`), so the core knows which has them. An ask
+  never takes the keys from a message being written: the message box stays
+  in sight under it, and what is typed goes on into the draft. Return and
+  Escape answer once the person has turned to the ask, by Tab, an arrow or a
+  click. They also answer with an empty draft, once three seconds have passed
+  since the last letter and the ask has stood for half a second with no key
+  pressed. The core decides this (`app-core/src/asks/rules.rs`), the same for
+  every client with a keyboard. The arrows move the choice through a
+  question's options, and Return sends the one chosen. A question's options
   are picked from the card, with Reply Instead where the agent takes a
   reply, and a note for an answer that takes one. An agent that takes the
   person's own words in place of any answer (`AskCard.reply_instead`, an
@@ -400,7 +406,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   one with its round, an outdated one folded. Long lines wrap rather than
   being cut, hanging under their own indent; an added or removed line takes
   its tint across the numbers, and the words an edited line changed are
-  marked more strongly. A click picks a line and opens a comment on it;
+  marked more strongly. The line under the pointer has a plus that comments on
+  it, or on all that is picked where it is part of that, and a file's head a
+  button that comments on the file. A click picks a line;
   Shift-click or a drag takes in more, within one file, the list running
   under a pointer held at its top or bottom edge; the arrow keys move and
   Shift with them takes in more, and Return opens a comment on what is
@@ -414,7 +422,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   their lines; a message whose comments were edited before the agent took
   it closed no round, and its chip shows the text it sent. In a window too narrow for all three columns
   the tool window gives way to its narrowest, then the sidebar steps aside
-  while it is open. The window's least width fits the rail and a readable
+  while it is open. Asked for in a window with no room for both, the sidebar
+  has the chat's place until the person goes on to an agent, or presses
+  Escape. The window's least width fits the rail and a readable
   chat, and the narrowest tool window while it is open, so without the
   tools the window takes half of a 13-inch screen. It first opens at
   1280×820, and keeps the columns' widths across launches. It is the app's
@@ -431,7 +441,8 @@ panel, repository tiles, rows, tabs, chips, cards).
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Expand Tools or Show Chat (⇧⌥⌘I),
   Agents (⌘1) and Devices (⌘2) in View;
-  Larger Text, Smaller Text and Actual Size (⌘+, ⌘−, ⌘0), Go to File… (⌘P)
+  Larger Code, Smaller Code and Actual Size (⌘+, ⌘−, ⌘0; of the page, with one
+  in front), Go to File… (⌘P)
   and the moves through a review there too;
   Find (⌘F) in Edit, which searches the review or the files showing, else the
   agents; Back and Forward (⌘[, ⌘]), Next and Previous Agent (⌥⌘↓, ⌥⌘↑) and

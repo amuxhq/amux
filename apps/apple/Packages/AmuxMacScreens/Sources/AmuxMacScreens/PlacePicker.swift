@@ -23,8 +23,7 @@ final class PlacePickerView: MacView, FieldFocusDelegate {
     private let desk: DeskDoing
     private var folders: FoldersView
     private var profile: ByteKey
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private var lastLitId: String?
     private var focusedOnce = false
     private weak var registeredKeys: FocusFollower<KeysTarget>?
@@ -224,9 +223,8 @@ final class PlacePickerView: MacView, FieldFocusDelegate {
     }
 
     private func syncWordsField(_ given: Given) {
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if searchField.stringValue != given.words.text {
             searchField.stringValue = given.words.text
         }
@@ -462,11 +460,7 @@ final class PlacePickerView: MacView, FieldFocusDelegate {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = searchField.stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: .newAgentFolder(profile), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(searchField.stringValue, in: .newAgentFolder(profile)) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

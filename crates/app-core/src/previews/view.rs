@@ -2,7 +2,7 @@
 
 use super::rules::{here, target};
 use super::{Of, Page, PageGo, PageProblem, PageTo, Previews, PreviewsAct, Proxies};
-use crate::kit::{ChatId, Told};
+use crate::kit::{ChatId, Given, Told};
 use crate::{Act, Offer};
 
 #[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
@@ -24,6 +24,13 @@ pub struct PageView {
     /// As the address field reads it: the workspace's name as `localhost`,
     /// the address that failed after a failure, an `.html` file's name.
     pub address: String,
+    /// What its address field holds, which the page's going elsewhere leaves
+    /// alone while the person writes there.
+    pub typed: Given,
+    /// Goes where that says.
+    pub visit: Offer,
+    /// What was typed, where that is neither a port nor an address.
+    pub mistyped: Option<String>,
     pub failure: Option<PageProblem>,
     /// A literal loopback address the page called, which reaches this
     /// device and not the agent's.
@@ -31,6 +38,9 @@ pub struct PageView {
     /// It loaded again because the app was away long enough for its
     /// connections to end.
     pub reloaded: bool,
+    /// On a page with nothing on it yet, what a program in one of the chat's
+    /// terminals printed that it serves.
+    pub served: Vec<ServedPage>,
     /// The agent runs on this device: a literal loopback address reaches
     /// it, and nothing need be kept from the page.
     pub here: bool,
@@ -38,6 +48,13 @@ pub struct PageView {
     pub copy_address: Offer,
     pub dismiss: Offer,
     pub close: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ServedPage {
+    pub address: String,
+    /// Goes there.
+    pub open: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -58,13 +75,24 @@ pub enum PageKind {
 }
 
 impl Previews {
-    pub fn view(&self, chat: &ChatId, proxies: &Proxies, told: &Told) -> Option<PreviewsView> {
+    /// `printed` finds every address the programs in the chat's terminals
+    /// have on their screens.
+    pub fn view(
+        &self,
+        chat: &ChatId,
+        proxies: &Proxies,
+        printed: impl Fn() -> Vec<String>,
+        told: &Told,
+    ) -> Option<PreviewsView> {
         let device = target(chat, told).map(|target| target.device);
         if device.is_none() && self.pages.is_empty() {
             return None;
         }
         let here = here(chat, told);
-        let pages = self.pages.iter().map(|page| page.view(chat, proxies, here));
+        let blank = self.pages.iter().any(|page| page.go.is_none());
+        let printed = if blank { printed() } else { Vec::new() };
+        let pages = self.pages.iter();
+        let pages = pages.map(|page| page.view(chat, proxies, &printed, here));
         Some(PreviewsView {
             device,
             pages: pages.collect(),
@@ -72,8 +100,18 @@ impl Previews {
     }
 }
 
+impl Previews {
+    /// What a page is called: its file, or where it is, from the port on.
+    /// Every page is on `localhost`, so that tells none from another.
+    pub fn name(&self, page: u64) -> Option<String> {
+        let address = self.pages.iter().find(|it| it.id == page)?.address();
+        let name = address.strip_prefix("localhost:").unwrap_or(&address);
+        (!name.is_empty()).then(|| name.to_owned())
+    }
+}
+
 impl Page {
-    fn view(&self, chat: &ChatId, proxies: &Proxies, here: bool) -> PageView {
+    fn view(&self, chat: &ChatId, proxies: &Proxies, printed: &[String], here: bool) -> PageView {
         let act = |act| Offer::Ready(Act::Previews(chat.clone(), act));
         let page = self.id;
         let (kind, go, failure) = match &self.of {
@@ -97,15 +135,39 @@ impl Page {
                 (kind, self.go.clone(), self.failure.clone())
             }
         };
+        let mut served: Vec<ServedPage> = Vec::new();
+        if let (Of::Preview(target), None) = (&self.of, &self.go) {
+            for url in printed {
+                let Some(there) = crate::preview_link(url, &target.name) else {
+                    continue;
+                };
+                let address = crate::shown_address(&there, &target.name);
+                if served.iter().all(|it| it.address != address) {
+                    let typed = address.clone();
+                    let open = act(PreviewsAct::Go { page, typed });
+                    served.push(ServedPage { address, open });
+                }
+            }
+        }
         let can_reload = self.at.is_some() || self.asked.is_some();
         PageView {
             id: page,
             kind,
             go,
             address: self.address(),
+            typed: self.typed.given(),
+            visit: match self.typed.words().text.trim() {
+                "" => Offer::Hidden,
+                typed => act(PreviewsAct::Go {
+                    page,
+                    typed: typed.to_owned(),
+                }),
+            },
+            mistyped: self.mistyped.clone(),
             failure,
             notice: self.notice.clone(),
             reloaded: self.reloaded,
+            served,
             here,
             reload: match can_reload {
                 true => act(PreviewsAct::Reload { page }),
@@ -115,7 +177,7 @@ impl Page {
                 Some(_) => act(PreviewsAct::CopyAddress { page }),
                 None => Offer::Hidden,
             },
-            dismiss: match self.notice.is_some() || self.reloaded {
+            dismiss: match self.mistyped.is_some() || self.notice.is_some() || self.reloaded {
                 true => act(PreviewsAct::Dismiss { page }),
                 false => Offer::Hidden,
             },
@@ -123,7 +185,7 @@ impl Page {
         }
     }
 
-    fn address(&self) -> String {
+    pub(super) fn address(&self) -> String {
         let shown = |url: &str| match &self.of {
             Of::Preview(target) => crate::shown_address(url, &target.name),
             Of::File { path } => file_name(path).to_owned(),

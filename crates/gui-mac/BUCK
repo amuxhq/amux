@@ -1,0 +1,32 @@
+load("//build:rust.bzl", "TESTING", "amux_rust_binary", "amux_rust_library", "amux_rust_test", "cargo_deps")
+
+FEATURES = select({"DEFAULT": [], TESTING: ["unseen"]})
+
+DEPS = cargo_deps()
+
+MAC = ["prelude//os:macos"]
+
+amux_rust_library(
+    deps = DEPS,
+    features = FEATURES,
+    target_compatible_with = MAC,
+)
+
+# A program of its own rather than libtest's: AppKit runs on a process's
+# first thread, and libtest gives each test another.
+amux_rust_test(
+    name = "windows",
+    crate_root = "tests/windows/main.rs",
+    deps = DEPS,
+    harness = False,
+    target_compatible_with = MAC,
+)
+
+amux_rust_binary(
+    name = "sample",
+    srcs = glob(["examples/**", "tests/windows/sample.rs", "tests/windows/writing.rs"]),
+    crate_root = "examples/sample.rs",
+    deps = DEPS,
+    target_compatible_with = MAC,
+    tool = True,
+)

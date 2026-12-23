@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # inputs and outputs, so none may reach a runtime, a socket or a lock. Their
 # edges are a ceiling (subset check), not an exact mirror.
 CORES_ALLOWED_LOCAL = {
-    "daemon-core": {"core-ring", "journal", "store", "wire", "workspace-core"},
+    "daemon-core": {"attachments", "core-ring", "journal", "store", "wire", "workspace-core"},
     "relay-core": {"core-ring", "wire"},
     "path-core": {"core-ring", "wire"},
     "socket-core": {"path-core"},
@@ -83,6 +83,7 @@ TEST_SUPPORT = {
     "provider-script",
     "fake-amux",
     "shot",
+    "look",
     "models",
     "replay-support",
     "test-chats",
@@ -101,9 +102,11 @@ OS_FFI_HOMES = {
     "agent-dir",
     "app-bridge",
     "dev-only",
+    "gui-mac",
     "link-layer",
     "node",
     "os",
+    "page-proxy",
     "qualification",
     "tui",
 }

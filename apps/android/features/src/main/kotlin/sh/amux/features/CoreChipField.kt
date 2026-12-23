@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.TextRange
 import sh.amux.appcore.Chip
+import sh.amux.appcore.Edit
 import sh.amux.appcore.GivenView
 import sh.amux.appcore.Words
 import sh.amux.uiformat.AttachmentView
@@ -26,8 +27,8 @@ import sh.amux.uiformat.pastesAsAttachment
  * deletion, a cut or an undo moves or takes it as it would a letter; it
  * goes to the core as [FILE_PLACE], the files in the order their characters
  * stand. Otherwise it is a [CoreField]: the field owns what is being
- * written, each edit goes to the core whole with the number of the words it
- * was made to, and words the core hands back under a new number replace
+ * written, each edit goes to the core with the number of the words it was
+ * made to, and words the core hands back under a new number replace
  * what the field holds.
  *
  * A paste the shared layer takes as an attachment is not put in: it goes to
@@ -37,7 +38,7 @@ import sh.amux.uiformat.pastesAsAttachment
 internal class CoreChipField(
     private val given: () -> GivenView?,
     private val chips: () -> List<Chip>,
-    private val typed: (Words, ULong) -> Unit,
+    private val typed: (Edit) -> Unit,
     private val pasted: (text: String, at: UInt) -> Unit,
     private val composing: (TextFieldState) -> TextRange? = { it.composition },
 ) : ChipField {
@@ -47,11 +48,7 @@ internal class CoreChipField(
     private val files = mutableMapOf<Char, UInt>()
     private var next = DraftField.FIRST_MARK
 
-    /** The number of the words the field was last given. */
-    private var rev: ULong? = null
-
-    /** The core's text last handed over or given, so an edit that changes none of it sends nothing. */
-    private var said: String? = null
+    private val held = HeldWords()
 
     override fun isMark(c: Char): Boolean = c in files
 
@@ -70,6 +67,7 @@ internal class CoreChipField(
         if (words.length > 1 && words.none(::isMark) && pastesAsAttachment(words)) {
             replace(range.min, range.max, "")
             selection = TextRange(range.min)
+            handOver()
             // Kept as the agent reads text, each line ending in a line feed.
             pasted(words.replace("\r\n", "\n"), range.min.toUInt())
         }
@@ -77,25 +75,30 @@ internal class CoreChipField(
 
     /** Hands each edit the field makes to the core, syncing deferred core updates once IME composition ends. */
     suspend fun hand() {
-        snapshotFlow { state.text.toString() to composing(state) }.collect { (text, composition) ->
-            val rev = rev ?: return@collect
-            val words = core(text)
-            if (words.text != said) {
-                said = words.text
-                typed(words, rev)
-            }
+        snapshotFlow { state.text.toString() to composing(state) }.collect { (_, composition) ->
+            handOver()
             if (composition == null) level()
         }
     }
 
+    /**
+     * Hands the core what was written since the last edit it was handed. [hand] does so only once the
+     * frame it was written in is drawn, so anything done with the words before that does this first.
+     */
+    fun handOver() {
+        held.typed(core(state.text.toString()))?.let(typed)
+    }
+
     /** Takes the core's words if they are others than the field was given. */
     fun level() {
-        val given = given() ?: return
-        if (composing(state) != null || given.rev == rev) return
-        rev = given.rev
-        said = given.words.text
-        val shown = shown(given.words)
+        if (composing(state) != null || given()?.rev == held.rev) return
         val now = state.text.toString()
+        // What was typed since the last edit was handed over goes first, or
+        // the words put in its place would lose it.
+        handOver()
+        val given = given() ?: return
+        held.take(given)
+        val shown = shown(given.words)
         if (shown == now) return
         // The caret goes before what stood after it, as when something is
         // put in there or ahead of everything, else to the end.
@@ -152,7 +155,7 @@ internal class CoreChipField(
 internal fun rememberCoreChipField(
     given: () -> GivenView?,
     chips: () -> List<Chip>,
-    typed: (Words, ULong) -> Unit,
+    typed: (Edit) -> Unit,
     pasted: (text: String, at: UInt) -> Unit,
 ): CoreChipField {
     val read by rememberUpdatedState(given)
@@ -163,7 +166,7 @@ internal fun rememberCoreChipField(
         CoreChipField(
             given = { read() },
             chips = { files() },
-            typed = { words, rev -> send(words, rev) },
+            typed = { send(it) },
             pasted = { text, at -> paste(text, at) },
         ).also { it.level() }
     }

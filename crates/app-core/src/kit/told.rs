@@ -389,6 +389,13 @@ impl Told {
         self.hand_rows_over(now, flight);
     }
 
+    /// Lets no message go that still waits its turn in any chat.
+    pub(super) fn recall(&mut self, now: Ms, flight: &mut Flight) {
+        for session in self.sessions.values_mut() {
+            session.recall(now, flight);
+        }
+    }
+
     /// Hands each chat its agent's row and host, where the fleet moved.
     fn hand_rows_over(&mut self, now: Ms, flight: &mut Flight) {
         for (chat, session) in &mut self.sessions {

@@ -3,6 +3,7 @@ use ui_state::{Composer as Mode, InputId};
 
 use super::{Around, Composer, ComposerAct, Dictation, Notice, rules};
 use crate::act::Gone;
+use crate::asks::{AsksAct, AsksView};
 use crate::kit::{ChatId, Given, Shared, Told};
 use crate::message::{Chip, MessageAct};
 use crate::{
@@ -112,6 +113,7 @@ pub struct ComposerKeys {
     pub down: Offer,
     pub tab: Offer,
     pub enter: Offer,
+    pub escape: Offer,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -130,6 +132,13 @@ pub struct UnderwayView {
     pub discard: Offer,
 }
 
+impl ComposerView {
+    /// Whether there is anything to send: words, files or review comments.
+    pub fn has_message(&self) -> bool {
+        !self.blank || self.comments.is_some()
+    }
+}
+
 impl UnderwayView {
     pub fn words(&self) -> String {
         self.prompt
@@ -141,6 +150,45 @@ impl UnderwayView {
 }
 
 impl Composer {
+    /// What its keys do while the agent asks something beside it. With
+    /// nothing written they are the ask's; with words in it only Tab is, and
+    /// turns to the ask.
+    pub fn keys_beside(
+        &self,
+        chat: &ChatId,
+        around: &Around,
+        asks: &AsksView,
+        keys: ComposerKeys,
+    ) -> ComposerKeys {
+        let of = |act| Offer::Ready(Act::Asks(chat.clone(), act));
+        let ask = || asks.card.key.clone();
+        let arrow = |back| {
+            of(AsksAct::Arrow {
+                ask: ask(),
+                question: None,
+                back,
+            })
+        };
+        // Tab picks the command listed first.
+        if keys.tab != Offer::Hidden {
+            return keys;
+        }
+        let tab = of(AsksAct::TurnTo { ask: ask() });
+        if self.has_message(around) {
+            return ComposerKeys { tab, ..keys };
+        }
+        ComposerKeys {
+            up: arrow(true),
+            down: arrow(false),
+            tab,
+            enter: match &asks.by_return {
+                Offer::Hidden => keys.enter,
+                answers => answers.clone(),
+            },
+            escape: asks.by_escape.clone(),
+        }
+    }
+
     /// Absent until the chat's own agent is known.
     pub fn view(&self, chat: &ChatId, around: &Around, told: &Told) -> Option<ComposerView> {
         let session = told.session(chat)?;
@@ -181,7 +229,7 @@ impl Composer {
         let reach = reach.unwrap_or(crate::Reach::Offline(crate::Offline::Plain));
         let host = state.host().map(wire::HostEntry::name);
         Some(ComposerView {
-            wait: crate::composer_wait(&mode, reach, host),
+            wait: crate::composer_wait(&mode, reach, host).filter(|_| here),
             activity: shown.activity,
             sign_in: crate::sign_in(state),
             limit: crate::limit_reached(state),
@@ -344,6 +392,7 @@ fn keys(
             down: Offer::Hidden,
             tab: Offer::Hidden,
             enter: send.clone(),
+            escape: Offer::Hidden,
         };
     };
     let to = |one: &CommandOffer| Offer::Ready(of(ComposerAct::Light(one.command.name.clone())));
@@ -353,6 +402,7 @@ fn keys(
         down: to(commands.get(at + 1).unwrap_or(&commands[at])),
         tab: pick.clone(),
         enter: pick.clone(),
+        escape: Offer::Hidden,
     }
 }
 

@@ -4,10 +4,11 @@ use super::keys::KeyRow;
 use super::rules::offered;
 use super::{
     Link, TerminalControlKey, TerminalCursorView, TerminalHeld, TerminalLine, TerminalLines,
-    TerminalProblem, TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem, View,
+    TerminalLinkKind, TerminalProblem, TerminalRowKey, Terminals, TerminalsAct, TerminalsProblem,
+    View,
 };
 use crate::act::{Act, Offer, Why};
-use crate::kit::{ChatId, Have, Told};
+use crate::kit::{ChatId, Given, Have, Told};
 
 /// The terminals of a chat's folder, and this app's views of them.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -25,6 +26,7 @@ pub struct TerminalsView {
     /// Something asked that did not happen.
     pub problem: Option<TerminalsProblem>,
     pub dismiss: Offer,
+    pub naming: Option<NameAsk>,
 }
 
 /// A shell, as a list shows it.
@@ -164,7 +166,31 @@ pub struct EndAsk {
     pub keep: Offer,
 }
 
+/// A new name for a terminal, as it is written.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct NameAsk {
+    pub view: u64,
+    pub name: Given,
+    pub rename: Offer,
+    pub cancel: Offer,
+}
+
 impl Terminals {
+    /// The web addresses on the screens of those where a command runs, the
+    /// newest first: one it serves is among them, and one that has ended
+    /// serves nothing.
+    pub fn printed(&self, chat: &ChatId, told: &Told) -> Vec<String> {
+        let shells = told.terminals(chat).newest();
+        let shells = shells.map(|list| list.terminals.as_slice());
+        let views = self.views.values().rev().filter(|view| {
+            let summary = view.summary(shells);
+            summary.is_some_and(|it| it.state() == Running::Running)
+        });
+        let links = views.flat_map(|view| view.screen.links.iter().rev().flatten());
+        let links = links.filter(|link| link.kind == TerminalLinkKind::Url);
+        links.map(|link| link.target.clone()).collect()
+    }
+
     pub fn view(&self, chat: &ChatId, told: &Told) -> Option<TerminalsView> {
         let act = |act| Offer::Ready(Act::Terminals(chat.clone(), act));
         let list = told.terminals(chat);
@@ -187,17 +213,11 @@ impl Terminals {
             let tab = views.find(|(_, view)| view.terminal.as_deref() == Some(id.as_str()));
             item(summary, tab.map(|(id, _)| *id), act(show))
         };
-        let tabs = self.views.iter().map(|(id, view)| {
-            let summary = shells.into_iter().flatten().find(|summary| {
-                view.terminal.as_deref() == Some(super::terminal_id_text(&summary.id).as_str())
-            });
-            let summary = summary.or(view.screen.framed.then_some(&view.screen.summary));
-            TerminalTab {
-                view: *id,
-                shell: summary.map(item),
-                state: view.state(),
-                close: act(TerminalsAct::Close { view: *id }),
-            }
+        let tabs = self.views.iter().map(|(id, view)| TerminalTab {
+            view: *id,
+            shell: view.summary(shells).map(item),
+            state: view.state(),
+            close: act(TerminalsAct::Close { view: *id }),
         });
         let on_screen = self.views.iter().find(|(_, view)| view.shown);
         let screen = on_screen.map(|(id, view)| {
@@ -221,7 +241,24 @@ impl Terminals {
                 Some(_) => act(TerminalsAct::Dismiss),
                 None => Offer::Hidden,
             },
+            naming: self.naming.as_ref().map(|(view, name)| NameAsk {
+                view: *view,
+                name: name.given(),
+                rename: act(TerminalsAct::Rename {
+                    view: *view,
+                    name: name.words().text.trim().to_owned(),
+                }),
+                cancel: act(TerminalsAct::KeepName),
+            }),
         })
+    }
+
+    /// What the shell of a view is called, once that is known.
+    pub fn name(&self, chat: &ChatId, view: u64, told: &Told) -> Option<String> {
+        let shells = told.terminals(chat).newest();
+        let shells = shells.map(|list| list.terminals.as_slice());
+        let summary = self.views.get(&view)?.summary(shells)?;
+        Some(summary.name.clone())
     }
 
     /// The lines of the view on screen: what it was left with, while it is
@@ -258,12 +295,21 @@ impl Offers<'_> {
 }
 
 impl View {
+    /// Its shell as the device lists it, else as the view was last told.
+    fn summary<'a>(&'a self, shells: Option<&'a [TerminalSummary]>) -> Option<&'a TerminalSummary> {
+        let mut shells = shells.into_iter().flatten();
+        let listed = shells.find(|summary| {
+            self.terminal.as_deref() == Some(super::terminal_id_text(&summary.id).as_str())
+        });
+        listed.or(self.screen.framed.then_some(&self.screen.summary))
+    }
+
     fn state(&self) -> TerminalState {
         if let Some(why) = &self.failed {
             return TerminalState::Failed { why: why.clone() };
         }
         if self.gone || self.exited.is_some() {
-            let exit_code = self.exited.flatten();
+            let exit_code = self.exited.flatten().filter(|code| !super::stopped(*code));
             return TerminalState::Ended { exit_code };
         }
         match &self.link {
@@ -360,7 +406,7 @@ fn item(summary: &TerminalSummary, tab: Option<u64>, show: Offer) -> TerminalIte
             _ => TerminalRunState::Prompt,
         },
         command: summary.command.clone(),
-        exit_code: summary.exit_code,
+        exit_code: summary.exit_code.filter(|code| !super::stopped(*code)),
         last_line: summary.last_line.clone(),
         cwd: summary.cwd.clone(),
         views: summary.views,

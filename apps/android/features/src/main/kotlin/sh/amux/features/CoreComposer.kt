@@ -234,7 +234,7 @@ private fun Waiting(composer: ComposerView, host: String, press: (Offer) -> Unit
 private fun Writing(
     chat: ChatMirror,
     composer: ComposerView,
-    press: (Offer) -> Unit,
+    offer: (Offer) -> Unit,
     act: (Act) -> Unit,
     open: (Tool) -> Unit,
     blob: (ByteKey) -> ByteArray?,
@@ -248,10 +248,15 @@ private fun Writing(
     val field = rememberCoreChipField(
         given = { chat.composer.value.field },
         chips = { chat.composer.value.chips },
-        typed = { words, rev -> write(MessageAct.Typed(words, rev)) },
+        typed = { write(MessageAct.Typed(it)) },
         pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
     )
     val caret = { field.state.selection.max.toUInt() }
+    // Whatever is pressed is done with all that was written.
+    val press = { it: Offer ->
+        field.handOver()
+        offer(it)
+    }
     val working = composer.button !is SendOrStop.Send
     val placeholder = ChatWords.placeholder(
         composer = composer.mode,

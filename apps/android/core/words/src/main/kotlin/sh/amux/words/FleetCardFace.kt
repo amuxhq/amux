@@ -7,8 +7,8 @@ import java.time.Instant
 
 /**
  * A fleet card's three lines, as every client draws them: where the agent
- * works (its repository, its device too when the list holds agents from more
- * than one, a pin when pinned) with the mark of its status at the right; its
+ * works (its repository, its device too when the fleet is on more than
+ * one, a pin when pinned) with the mark of its status at the right; its
  * name; then the agent's own words for where it stands, with its provider's
  * mark at the right. No time is said: what is new reads bright, and the order
  * says the rest.
@@ -26,8 +26,8 @@ data class FleetCardFace(
     val place: String,
     val pinned: Boolean,
     /**
-     * Null for an agent at rest with nothing new, and for one that finished
-     * with something of its left running.
+     * Null for an agent at rest with nothing new and nothing half written to
+     * it, and for one that finished with something of its left running.
      */
     val status: Status?,
     val name: String,
@@ -54,6 +54,9 @@ data class FleetCardFace(
         Done,
         Failed,
         Offline,
+
+        /** Words wait in its message box that were never sent. */
+        Draft,
     }
 
     /** What a run of words is coloured as. */
@@ -85,6 +88,7 @@ data class FleetCardFace(
             else -> when {
                 state is RowState.Exited && state.v1 is ExitCause.Failed -> Status(Mark.Failed, "Failed", Tone.Failure)
                 row.card.done -> Status(Mark.Done, "Done", Tone.Done)
+                row.card.draft -> Status(Mark.Draft, "Unsent message", Tone.Faint)
                 else -> null
             }
         }

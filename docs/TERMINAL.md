@@ -451,10 +451,12 @@ selects instead.
 
 ### Asks
 
-When the agent waits on you, the ask takes over the composer's box, its edge in the attention ink; the draft waits
-behind it and comes back after. For half a second after an ask is first drawn, keys still go to the draft (Enter
-does nothing), so a digit or Enter typed as it appears never answers what was not read. A subagent's chat has no
-draft, so there those keys do nothing; nothing typed, pasted or quoted there is kept anywhere. An ask the agent says must not
+When the agent waits on you, the ask takes over the composer's box, its edge in the attention ink. With words in the
+draft it stands above the composer instead, which keeps the keys until Tab turns to the ask, so what is typed is never
+lost and never answers. With an empty draft the ask takes the keys once it has stood for half a second with no key
+pressed, and three seconds after the last letter typed, so a digit or Enter typed as it appears never answers what was
+not read; until then letters go to the draft and other keys only keep it waiting. A subagent's chat has no draft; nothing typed, pasted or
+quoted there is kept anywhere. An ask the agent says must not
 be approved by one stray key opens on its refusal and takes no digit. The plan or the call it is
 about stays in the feed above. A typed answer or note shows its own line breaks, its last four lines at most.
 

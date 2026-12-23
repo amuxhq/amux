@@ -220,6 +220,7 @@ holds one event. The tables name what a response holds.
 | --- | --- | --- |
 | `UpdateDraft` | `Draft` | Keeps the unsent draft of an agent's composer on this machine, for its clients; an empty draft forgets it. Never synced to other machines |
 | `GetDraft` | `Draft` | The draft this machine keeps for an agent |
+| `ListDrafts` | agent ids | The agents this machine keeps a draft for; to an agent, those of its own children |
 
 A page older than the copy holds, and a file it has not fetched yet, make the
 node ask the owner while the caller waits. Both are the copy filling itself:
@@ -1054,7 +1055,7 @@ turn through the provider's own steering path.
 message PutBlobRequest  { bytes agent_id = 1; string name = 2; string mime = 3; bytes bytes = 4; }  // AgentService
 message GetBlobRequest  { bytes agent_id = 1; bytes hash = 2; }                                     // SessionService
 message GetBlobResponse { bytes bytes = 1; }
-message BlobRef         { bytes hash = 1; string name = 2; string mime = 3; uint64 size = 4; }
+message BlobRef         { bytes hash = 1; string name = 2; string mime = 3; uint64 size = 4; uint32 width = 5; uint32 height = 6; }  // pixels, 0 when not a picture
 ```
 
 `PutBlob` writes an attachment into the named agent's directory on the

@@ -5,7 +5,7 @@ import AmuxWords
 import AppKit
 import QuartzCore
 
-/// What the agent waits on, in the composer's place: what it wants, in full,
+/// What the agent waits on, over the composer: what it wants, in full,
 /// and every answer the core offers to it. The card holds the keys when the
 /// core puts them there, and Return and Escape then answer as the core says
 /// they do.
@@ -27,6 +27,10 @@ public final class AskCardView: MacView {
     private let headerIcon = MacIconView(.shield, size: 14, tint: Palette.nsYou)
     private let headerTitle = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
     private let headerPosition = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextTertiary, lines: 1)
+
+    /// In the head, where there is always room: an answer is there in a moment,
+    /// and a line of its own would make the card jump for that long.
+    private let headerSending = MacHStackView(spacing: 6, alignment: .centerY)
 
     private let contentStack = MacVStackView(spacing: 16, alignment: .width)
     private let switchCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
@@ -83,7 +87,7 @@ public final class AskCardView: MacView {
         let headerRow = MacHStackView(
             spacing: 8,
             alignment: .centerY,
-            arrangedSubviews: [headerIcon, headerTitle, headerSpacer, headerPosition]
+            arrangedSubviews: [headerIcon, headerTitle, headerSpacer, headerSending, headerPosition]
         )
 
         switchCheckbox.translatesAutoresizingMaskIntoConstraints = false
@@ -170,6 +174,10 @@ public final class AskCardView: MacView {
             if pressOfferIfReady(asks.byReturn) { return }
         } else if event.keyCode == 53 && mods.isEmpty {
             if pressOfferIfReady(asks.byEscape) { return }
+        } else if event.keyCode == 125 || event.keyCode == 126, mods.isEmpty, asks.questions != nil {
+            let back = event.keyCode == 126
+            desk.act(.asks(chat, .arrow(ask: asks.card.key, question: nil, back: back)))
+            return
         }
         super.keyDown(with: event)
     }
@@ -319,7 +327,9 @@ public final class AskCardView: MacView {
         // Buttons
         renderButtons()
 
-        if let activeField, let window, activeField.window === window {
+        shutFields()
+
+        if let activeField, let window, activeField.window === window, whyShut == nil {
             let currentDelegate = (window.firstResponder as? NSTextView)?.delegate as? NSView
             if currentDelegate !== activeField {
                 window.makeFirstResponder(activeField)
@@ -331,6 +341,26 @@ public final class AskCardView: MacView {
 
         invalidateIntrinsicContentSize()
         onHeightChanged?()
+    }
+
+    /// Why no words are taken now. They would be in no answer: one is on its
+    /// way without them, or is sent again as it was.
+    private var whyShut: Why? {
+        switch card.state {
+        case .sending: .working
+        case .notConfirmed: .notConfirmed
+        case .open, .rejected, .dismissed: nil
+        }
+    }
+
+    private func shutFields() {
+        let why = whyShut
+        for case let field as NSTextField in keptFields.values {
+            if why != nil, field.currentEditor() != nil { window?.makeFirstResponder(nil) }
+            field.isEnabled = why == nil
+            field.alphaValue = why == nil ? 1 : 0.4
+            field.toolTip = why.map(ChatWords.why)
+        }
     }
 
     private func clearStack(_ stack: NSStackView, preserving fields: Set<FieldId> = []) {
@@ -398,15 +428,15 @@ public final class AskCardView: MacView {
                 contentStack.addArrangedSubview(proseLabel(description.isEmpty ? reason : description))
             }
             contentStack.addArrangedSubview(
-                AskMonoBoxView(text: command, folder: cwd.isEmpty ? nil : PlaceNames.path(cwd), lines: 6))
+                AskMonoBoxView(text: command, folder: cwd.isEmpty ? nil : PlaceNames.path(cwd)))
 
         case .edit(let path, _, let added, let removed, let patch, _, let reason, _):
             if !reason.isEmpty {
                 contentStack.addArrangedSubview(proseLabel(reason, color: Palette.nsTextSecondary))
             }
             let pathLabel = MacLabel(
-                path, size: .meta, mono: true, color: Palette.nsProse, lines: 1,
-                lineBreakMode: .byTruncatingHead, selectable: true)
+                path, size: .meta, mono: true, color: Palette.nsProse, lines: 0,
+                lineBreakMode: .byCharWrapping, selectable: true)
             pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             let addedLabel = MacLabel("+\(added)", size: .meta, digits: true, color: Palette.nsAdded, lines: 1)
             let removedLabel = MacLabel("−\(removed)", size: .meta, digits: true, color: Palette.nsRemoved, lines: 1)
@@ -420,7 +450,7 @@ public final class AskCardView: MacView {
 
         case .tool(_, _, let arguments):
             if !arguments.isEmpty {
-                contentStack.addArrangedSubview(AskMonoBoxView(text: arguments, lines: 12))
+                contentStack.addArrangedSubview(AskMonoBoxView(text: arguments))
             }
 
         case .question(let all):
@@ -460,8 +490,8 @@ public final class AskCardView: MacView {
             contentStack.addArrangedSubview(proseLabel(message, color: Palette.nsTextSecondary))
             if let link = asks.link {
                 let urlLabel = MacLabel(
-                    url, size: .meta, color: Palette.nsTextSecondary, lines: 1,
-                    lineBreakMode: .byTruncatingMiddle, selectable: true)
+                    url, size: .meta, color: Palette.nsTextSecondary, lines: 0,
+                    lineBreakMode: .byCharWrapping, selectable: true)
                 urlLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 let openButton = MacPillButton(
                     link.opened ? "Open Again" : "Open Link",
@@ -565,7 +595,7 @@ public final class AskCardView: MacView {
 
             let optContainer = MacVStackView(spacing: 6, alignment: .width, arrangedSubviews: [button])
             if preview, !option.preview.isEmpty {
-                optContainer.addArrangedSubview(AskMonoBoxView(text: option.preview, lines: 12))
+                optContainer.addArrangedSubview(AskMonoBoxView(text: option.preview, wraps: false))
             }
             optionsStack.addArrangedSubview(optContainer)
         }
@@ -649,20 +679,20 @@ public final class AskCardView: MacView {
 
     private func renderState() {
         clearStack(stateContainer)
-        switch card.state {
-        case .sending:
+        clearStack(headerSending)
+        headerSending.isHidden = card.state != .sending
+        if card.state == .sending {
             let spinner = NSProgressIndicator()
             spinner.translatesAutoresizingMaskIntoConstraints = false
             spinner.style = .spinning
             spinner.controlSize = .mini
             spinner.isIndeterminate = true
             spinner.startAnimation(nil)
-            let label = MacLabel("Sending…", size: .meta, color: Palette.nsTextSecondary, lines: 1)
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            stateContainer.addArrangedSubview(
-                MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [spinner, label, spacer]))
+            headerSending.addArrangedSubview(spinner)
+            headerSending.addArrangedSubview(
+                MacLabel("Sending…", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1))
+        }
+        switch card.state {
         case .rejected(let refusal):
             stateContainer.addArrangedSubview(
                 MacLabel(
@@ -682,7 +712,7 @@ public final class AskCardView: MacView {
                 items.append(makeOfferPill("Send Again", offer: asks.resend, style: .prominent, small: true))
             }
             stateContainer.addArrangedSubview(MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: items))
-        case .open, .dismissed:
+        case .open, .dismissed, .sending:
             break
         }
         stateContainer.isHidden = stateContainer.arrangedSubviews.isEmpty
@@ -708,7 +738,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             "Reply",
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: reply.send,
                             prominent: true
                         ))
@@ -741,7 +772,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             noteTitle(note.send),
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: note.send.press,
                             prominent: true
                         ))
@@ -769,7 +801,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             "Answer",
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: all.send,
                             prominent: true
                         ))
@@ -785,7 +818,8 @@ public final class AskCardView: MacView {
                     items.append(
                         makeHintedPill(
                             ChatWords.button(choice(refusal.outcome)),
-                            key: at == 0 && asks.byEscape.shown ? "Esc" : nil,
+                            key: at == 0 ? "Esc" : nil,
+                            works: asks.byEscape.shown,
                             offer: refusal.press,
                             prominent: false
                         ))
@@ -795,7 +829,8 @@ public final class AskCardView: MacView {
                     if hasOthers {
                         let mainButton = makeHintedPill(
                             ChatWords.button(choice(main.outcome)),
-                            key: asks.byReturn.shown ? "⏎" : nil,
+                            key: "⏎",
+                            works: asks.byReturn.shown,
                             offer: main.press,
                             prominent: true,
                             joined: true
@@ -808,7 +843,8 @@ public final class AskCardView: MacView {
                         items.append(
                             makeHintedPill(
                                 ChatWords.button(choice(main.outcome)),
-                                key: asks.byReturn.shown ? "⏎" : nil,
+                                key: "⏎",
+                                works: asks.byReturn.shown,
                                 offer: main.press,
                                 prominent: true
                             ))
@@ -846,9 +882,13 @@ public final class AskCardView: MacView {
         return button
     }
 
+    /// A key's sign is there, faint, before the key works, which is a moment
+    /// after the ask came, or once no message is being written: no button
+    /// moves away from under the pointer.
     private func makeHintedPill(
         _ title: String,
         key: String?,
+        works: Bool = false,
         offer: Offer,
         prominent: Bool,
         joined: Bool = false
@@ -856,6 +896,7 @@ public final class AskCardView: MacView {
         let button = AskHintedPillButton(
             title: title,
             keyHint: key,
+            keyWorks: works,
             prominent: prominent,
             joined: joined,
             help: offer.why.map(ChatWords.why)
@@ -965,6 +1006,7 @@ private final class AskHintedPillButton: MacView {
     private let titleLabel: MacLabel
     private let hintLabel: MacLabel?
     private let prominent: Bool
+    private let keyWorks: Bool
 
     var isEnabled: Bool {
         get { button.isEnabled }
@@ -974,21 +1016,20 @@ private final class AskHintedPillButton: MacView {
     init(
         title: String,
         keyHint: String?,
+        keyWorks: Bool,
         prominent: Bool,
         joined: Bool = false,
         help: String? = nil,
         action: @escaping @MainActor () -> Void
     ) {
         self.prominent = prominent
+        self.keyWorks = keyWorks
         self.titleLabel = MacLabel(
             title, size: .body, weight: prominent ? .medium : .regular,
             color: prominent ? Palette.nsOnPrimary : Palette.nsText, lines: 1)
         let hint: MacLabel?
         if let keyHint {
-            let label = MacLabel(
-                keyHint, size: .caption,
-                color: (prominent ? Palette.nsOnPrimary : Palette.nsText).withAlphaComponent(0.6), lines: 1)
-            hint = label
+            hint = MacLabel(keyHint, size: .caption, lines: 1)
         } else {
             hint = nil
         }
@@ -1030,14 +1071,15 @@ private final class AskHintedPillButton: MacView {
     }
 
     private func applyStyle() {
+        let hint = keyWorks ? 0.6 : 0.25
         if prominent {
             titleLabel.textColor = Palette.nsOnPrimary
-            hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(0.6)
+            hintLabel?.textColor = Palette.nsOnPrimary.withAlphaComponent(hint)
             button.normalFill = Palette.nsPrimary
             button.hoverFill = Palette.nsPrimary.withAlphaComponent(0.85)
         } else {
             titleLabel.textColor = Palette.nsText
-            hintLabel?.textColor = Palette.nsText.withAlphaComponent(0.6)
+            hintLabel?.textColor = Palette.nsText.withAlphaComponent(hint)
             button.normalFill = Palette.nsText.withAlphaComponent(0.065)
             button.hoverFill = Palette.nsText.withAlphaComponent(0.10)
         }
@@ -1049,8 +1091,7 @@ private final class AskHintedPillButton: MacView {
 private final class AskSecureGivenFieldView: NSSecureTextField, NSTextFieldDelegate {
     private let fieldId: FieldId
     private let desk: DeskDoing
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     var onSubmit: (@MainActor () -> Void)?
 
     init(field: FieldId, given: Given, prompt: String, desk: DeskDoing) {
@@ -1071,20 +1112,15 @@ private final class AskSecureGivenFieldView: NSSecureTextField, NSTextFieldDeleg
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func update(given: Given) {
-        lastGivenText = given.words.text
-        guard given.rev != rev else { return }
-        rev = given.rev
+        guard given.rev != held?.rev else { return }
+        held = given
         if stringValue != given.words.text {
             stringValue = given.words.text
         }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let rev else { return }
-        let now = stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(stringValue, in: fieldId) { desk.act(act) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
@@ -1150,8 +1186,10 @@ private final class AskPopUpView: NSPopUpButton {
     }
 }
 
-/// A command or arguments in mono, horizontally scrollable with a trailing
-/// fade when content extends past the right edge.
+/// A command or arguments in mono, which go on under themselves so that no
+/// part of what is to be allowed is out of sight to the side. An option's
+/// preview keeps its lines, which may be a drawing: it scrolls sideways, with
+/// a trailing fade while there is more.
 @MainActor
 private final class AskMonoBoxView: MacView {
     private let scrollView = NSScrollView()
@@ -1159,8 +1197,15 @@ private final class AskMonoBoxView: MacView {
     private let fadeLayer = CAGradientLayer()
     private let fadeOverlay = NSView()
     private var boundsObserver: NSObjectProtocol?
+    private let wraps: Bool
+    private var heightConstraint: NSLayoutConstraint?
 
-    init(text: String, folder: String? = nil, lines: Int = 6) {
+    /// The tallest it is before it scrolls: all of what is to be allowed can
+    /// be read. It ends in the middle of a line, a sign that there is more.
+    private static let tallest: CGFloat = 236
+
+    init(text: String, folder: String? = nil, wraps: Bool = true) {
+        self.wraps = wraps
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         layer?.cornerRadius = Radius.well
@@ -1172,18 +1217,19 @@ private final class AskMonoBoxView: MacView {
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.hasHorizontalScroller = false
-        scrollView.hasVerticalScroller = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.contentView.postsBoundsChangedNotifications = true
 
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
         textView.isRichText = true
-        textView.isHorizontallyResizable = true
+        textView.isHorizontallyResizable = !wraps
         textView.isVerticallyResizable = false
         textView.textContainerInset = NSSize(width: 12, height: 10)
         textView.textContainer?.lineFragmentPadding = 0
-        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.widthTracksTextView = wraps
         textView.textContainer?.containerSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -1202,10 +1248,9 @@ private final class AskMonoBoxView: MacView {
                         .paragraphStyle: paragraph,
                     ]))
         }
-        let limited = Self.limitLines(text, maxLines: lines)
         attr.append(
             NSAttributedString(
-                string: limited,
+                string: text,
                 attributes: [
                     .font: font,
                     .foregroundColor: Palette.nsProse,
@@ -1220,7 +1265,9 @@ private final class AskMonoBoxView: MacView {
 
         scrollView.documentView = textView
         addPinnedSubview(scrollView)
-        constrainSize(height: height)
+        let heightConstraint = heightAnchor.constraint(equalToConstant: min(height, Self.tallest))
+        heightConstraint.isActive = true
+        self.heightConstraint = heightConstraint
 
         fadeOverlay.translatesAutoresizingMaskIntoConstraints = false
         fadeOverlay.wantsLayer = true
@@ -1254,7 +1301,24 @@ private final class AskMonoBoxView: MacView {
     override func layout() {
         super.layout()
         fadeLayer.frame = fadeOverlay.bounds
+        wrap()
         updateFade()
+    }
+
+    /// Lays the lines out in the width there is, and is as tall as they make
+    /// it.
+    private func wrap() {
+        let width = scrollView.contentSize.width
+        guard wraps, width > 24, let container = textView.textContainer, let layout = textView.layoutManager
+        else { return }
+        textView.setFrameSize(NSSize(width: width, height: textView.frame.height))
+        layout.ensureLayout(for: container)
+        let height = ceil(layout.usedRect(for: container).height + 20)
+        textView.setFrameSize(NSSize(width: width, height: height))
+        let shown = min(height, Self.tallest)
+        if let heightConstraint, abs(heightConstraint.constant - shown) > 0.5 {
+            heightConstraint.constant = shown
+        }
     }
 
     override func applyAppearance() {
@@ -1269,14 +1333,8 @@ private final class AskMonoBoxView: MacView {
 
     private func updateFade() {
         let clip = scrollView.contentView.bounds
-        let docWidth = textView.frame.width
+        let docWidth = wraps ? 0 : textView.frame.width
         fadeOverlay.isHidden = (clip.origin.x + clip.width >= docWidth - 1)
-    }
-
-    private static func limitLines(_ text: String, maxLines: Int) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count > maxLines else { return text }
-        return lines.prefix(maxLines).joined(separator: "\n") + "…"
     }
 }
 

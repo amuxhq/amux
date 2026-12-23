@@ -1,7 +1,7 @@
 use wire::ByteKey;
 
 use super::activity::Activity;
-use super::{ResetOf, Usage, UsageAct, here};
+use super::{ResetOf, Usage, UsageAct, UsageList, here};
 use crate::kit::{Memo, ProfileId, Shared, Told};
 use crate::{
     Act, ActivityBar, ActivityRange, ActivitySummary, AgentUse, ModelUse, Offer, ProviderPart,
@@ -23,6 +23,16 @@ pub struct UsagePage {
     /// answered; absent until it has been.
     pub activity: Option<Shared<ActivityPage>>,
     pub question: Option<RedeemQuestion>,
+    /// Models, repositories and agents, in that order.
+    pub lists: Vec<ListLine>,
+}
+
+/// Whether a list of what was used shows whole, and what shows it so.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ListLine {
+    pub list: UsageList,
+    pub whole: bool,
+    pub show_all: Offer,
 }
 
 impl UsagePage {
@@ -187,6 +197,17 @@ impl Usage {
                 })
                 .to_vec(),
             activity: drawn.as_ref().map(|drawn| drawn.all.clone()),
+            lists: [
+                UsageList::Models,
+                UsageList::Repositories,
+                UsageList::Agents,
+            ]
+            .map(|list| ListLine {
+                list,
+                whole: self.whole.contains(&list),
+                show_all: of(UsageAct::ShowAll(list)),
+            })
+            .to_vec(),
             question: self.question.as_ref().and_then(|asked| {
                 let account = find(&asked.account.0)?;
                 let mut resets = account.resets.iter();

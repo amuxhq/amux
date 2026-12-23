@@ -109,9 +109,8 @@ private final class Photographer {
         guard drafts(chat) == 0, let line = line(review.line, in: chat) else { return }
         doing.act(.review(chat.id, .commentOn(line)))
         try await until("the comment being written") { chat.parts.review?.page?.writing != nil }
-        guard let writing = chat.parts.review?.page?.writing else { return }
-        let words = AmuxAppCore.Words(text: review.comment, files: [])
-        doing.act(fieldTyped(field: .reviewComment(chat.id), words: words, rev: writing.field.rev))
+        guard var held = chat.parts.review?.page?.writing?.field else { return }
+        if let act = held.typed(review.comment, in: .reviewComment(chat.id)) { doing.act(act) }
         try await until("the comment's words") { chat.parts.review?.page?.writing?.save.ready != nil }
         if let save = chat.parts.review?.page?.writing?.save { doing.press(save) }
         try await until("the comment") { drafts(chat) > 0 }

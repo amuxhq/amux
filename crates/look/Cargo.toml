@@ -1,0 +1,25 @@
+[package]
+name = "look"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Draws a screen of the desktop app to a file and says in words what is on it"
+publish = false
+
+[dependencies]
+app-core = { workspace = true }
+app-desk = { workspace = true }
+app-test = { workspace = true }
+app-world = { workspace = true }
+clap = { workspace = true }
+desk-stories = { workspace = true }
+desk-ui = { workspace = true }
+gui = { workspace = true }
+jiff = { workspace = true }
+png = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gui-mac = { workspace = true }
+
+[lints]
+workspace = true

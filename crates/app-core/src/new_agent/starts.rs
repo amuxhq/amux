@@ -358,14 +358,13 @@ impl Page {
         workspaces: bool,
         first: Option<(&Message, Vec<u8>)>,
     ) -> CreateAgentRequest {
-        let name = self.name.words().text.trim();
         let agent = self.agent.as_ref().map_or("", |agent| &agent.id);
         let folder = self.folder.as_ref();
         let picked =
             |chosen: &Option<String>, copied: &Option<String>| chosen.is_some() && chosen != copied;
         CreateAgentRequest {
             agent_id,
-            name: (!name.is_empty()).then(|| name.to_owned()),
+            name: self.called().ok().flatten(),
             folder: folder.map_or_else(String::new, |folder| folder.path.clone()),
             initial_prompt: first.map(|(message, input_id)| wire::PromptSubmission {
                 input_id,

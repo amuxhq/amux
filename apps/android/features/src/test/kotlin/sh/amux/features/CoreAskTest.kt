@@ -27,6 +27,7 @@ import sh.amux.appcore.PickOffer
 import sh.amux.appcore.QuestionOffers
 import sh.amux.appcore.QuestionsView
 import sh.amux.appcore.Why
+import sh.amux.appcore.Edit
 import sh.amux.appcore.Words
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
@@ -143,7 +144,7 @@ class CoreAskTest {
         assertEquals(listOf(offer(11), offer(15), offer(24), offer(82), offer(13), offer(90)), pressed)
         compose.onNodeWithTag(AskReviewTags.ASK_NEXT).assertIsNotEnabled()
         compose.onNodeWithTag(AskReviewTags.ASK_OTHER_INPUT).performTextInput("both")
-        assertEquals(Act.Asks(chat, AsksAct.Typed("ask", AskField.Other(0u), Words("both", emptyList()), 1uL)), acted.last())
+        assertEquals(Act.Asks(chat, AsksAct.Typed("ask", AskField.Other(0u), Edit(1uL, 0u, 0u, Words("both", emptyList())))), acted.last())
     }
 
     @Test
@@ -187,6 +188,6 @@ class CoreAskTest {
         compose.onNodeWithTag(AskReviewTags.ASK_SUBMIT).assertIsDisplayed().performClick()
         assertEquals(listOf(offer(5), offer(6)), pressed)
         compose.onNodeWithTag(AskReviewTags.askField("retries")).performTextInput("3")
-        assertEquals(Act.Asks(chat, AsksAct.Typed("ask", AskField.Form(0u), Words("3", emptyList()), 4uL)), acted.last())
+        assertEquals(Act.Asks(chat, AsksAct.Typed("ask", AskField.Form(0u), Edit(4uL, 0u, 0u, Words("3", emptyList())))), acted.last())
     }
 }

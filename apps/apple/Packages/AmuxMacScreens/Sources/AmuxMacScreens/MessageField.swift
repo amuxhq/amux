@@ -37,13 +37,14 @@ final class MessageFieldView: MessageTextView, SurfaceActiveAware {
                 return FileChip(chip, bytes: bytes)
             },
             given: { [unowned self] in composer.field },
-            typed: { [unowned self] words, rev in write(.typed(words: words, rev: rev)) })
+            typed: { [unowned self] edit in write(.typed(edit)) })
         submit = { [unowned self] in _ = press(composer.keys.enter) }
         key = { [unowned self] key in
             switch key {
             case .up: press(composer.keys.up)
             case .down: press(composer.keys.down)
             case .tab: press(composer.keys.tab)
+            case .escape: press(composer.keys.escape)
             }
         }
     }

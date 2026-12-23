@@ -1,0 +1,18 @@
+[package]
+name = "gui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "A small toolkit for windows drawn by Rust: layout, text, input and a list of what to paint"
+publish = false
+
+[dependencies]
+accesskit = { workspace = true }
+# The version Parley breaks lines with, for the same words from the same
+# dictionaries.
+icu_segmenter = { version = "~2.4.0", default-features = false, features = ["compiled_data"] }
+parley = { workspace = true }
+swash = { workspace = true }
+
+[lints]
+workspace = true

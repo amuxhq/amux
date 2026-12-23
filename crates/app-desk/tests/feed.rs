@@ -427,6 +427,32 @@ fn going_back_is_first_to_the_question_being_answered_then_one_by_one() {
 }
 
 #[test]
+fn a_message_gone_to_is_the_one_being_read_wherever_the_list_can_put_it() {
+    let mut desk = at_the_desk();
+    desk.talk(4);
+    // A short chat stays at its end, with the first question at the top.
+    let shows = FeedAct::Shows {
+        newest: true,
+        at: Some(Spot {
+            row: desk.row("question 1"),
+            below: 10,
+        }),
+    };
+    desk.feed(shows.clone());
+    for (asked, at) in [
+        (FeedAct::PreviousMessage, "question 3"),
+        (FeedAct::PreviousMessage, "question 2"),
+        (FeedAct::NextMessage, "question 3"),
+        (FeedAct::NextMessage, "question 4"),
+    ] {
+        desk.feed(asked);
+        assert_eq!(desk.landed_on().unwrap(), desk.row(at), "{at}");
+        desk.feed(shows.clone());
+        assert!(desk.pane().feed.following);
+    }
+}
+
+#[test]
 fn a_chat_with_nothing_said_has_no_message_to_go_to() {
     let desk = at_the_desk();
     assert_eq!(desk.pane().ruler.previous, Offer::Hidden);
@@ -645,10 +671,29 @@ fn a_chat_whose_agent_was_settled_does_not_say_so() {
 fn a_chat_whose_device_was_unpaired_does_not_say_its_agent_was_deleted() {
     let mut desk = far_away();
     desk.say("hello");
+    assert!(desk.pane().feed.activity.is_some());
     desk.here.unpair(desk.studio);
     desk.w.settle();
-    assert_eq!(desk.pane().gone, Some(Gone::Unlinked));
+    let pane = desk.pane();
+    assert_eq!(pane.gone, Some(Gone::Unlinked));
+    assert_eq!((&pane.feed.problem, &pane.feed.activity), (&None, &None));
+    assert_eq!(desk.composer().wait, None);
     assert_eq!(desk.read(), ["> hello"]);
+}
+
+#[test]
+fn a_chat_left_open_goes_on_once_its_device_is_paired_again() {
+    let mut desk = far_away();
+    desk.say("hello");
+    let (studio, here) = (desk.studio, desk.here);
+    here.unpair(studio);
+    desk.w.settle();
+    desk.w.pair(studio, here);
+    desk.w.advance(60_000);
+    assert_eq!(desk.pane().gone, None);
+    desk.agent_says("hi");
+    desk.say("and again");
+    assert_eq!(desk.read(), ["> hello", "hi", "> and again"]);
 }
 
 #[test]

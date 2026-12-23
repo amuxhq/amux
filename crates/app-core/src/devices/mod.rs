@@ -30,7 +30,7 @@ use wire::{ByteKey, HostEntry, answer_ask_request};
 pub use crate::Reach;
 use crate::accounts::AccountsAct;
 use crate::body::News;
-use crate::kit::{Cx, Failure, Follow, Outcome, ProfileId, Told, Words};
+use crate::kit::{Cx, Edit, Failure, Follow, Outcome, ProfileId, Told};
 use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
@@ -74,6 +74,8 @@ pub enum DevicesAct {
     CloseCode,
     Ignore(ByteKey),
     Restore(ByteKey),
+    /// Lists the ignored devices too, or no longer.
+    ShowIgnored(bool),
     /// Asks first.
     Unpair(ByteKey),
     UnpairOthers(bool),
@@ -84,20 +86,11 @@ pub enum DevicesAct {
     /// Asks how to add the machine SSH reaches by this name: one listed,
     /// or `user@host` typed by hand.
     Add(String),
-    TargetTyped {
-        words: Words,
-        rev: u64,
-    },
+    TargetTyped(Edit),
     /// Asks how to add the machine typed.
     AddTyped,
-    ConnectsAsTyped {
-        words: Words,
-        rev: u64,
-    },
-    AddNameTyped {
-        words: Words,
-        rev: u64,
-    },
+    ConnectsAsTyped(Edit),
+    AddNameTyped(Edit),
     AddChoice {
         choice: AddChoice,
         on: bool,
@@ -105,10 +98,7 @@ pub enum DevicesAct {
     /// Adds the machine as chosen.
     ConfirmAdd,
     CancelAdd,
-    ReplyTyped {
-        words: Words,
-        rev: u64,
-    },
+    ReplyTyped(Edit),
     Reply,
     StopAdding,
     AddAgain,
@@ -131,6 +121,9 @@ pub struct Devices {
     pairing: Option<Pairing>,
     asked: Asked,
     code: Option<Code>,
+    /// The device a finished pairing or code says it is paired with, once
+    /// the list has it so too.
+    stands: Option<Vec<u8>>,
     ssh: Ssh,
     unpairing: Option<Unpairing>,
     changing: Vec<Changing>,
@@ -138,6 +131,8 @@ pub struct Devices {
     /// What was new on the list while the person was in front of it, marked
     /// until they leave it.
     marked: BTreeSet<Vec<u8>>,
+    /// The person looks at the ignored devices, until they leave the list.
+    ignored: bool,
     seeing: Option<Outcome<wire::DevicesSeenResponse>>,
     /// The new devices the daemon was told were looked at.
     told_seen: BTreeSet<Vec<u8>>,
@@ -177,8 +172,13 @@ impl Devices {
                     matches!(fleet, crate::kit::Have::Have(fleet) if fleet.host(&host.0).is_none());
                 if !unlisted {
                     // The code is on the way to add a device, which this
-                    // takes the place of.
+                    // takes the place of, as it does of a pairing that is
+                    // over.
                     self.code = None;
+                    let busy = matches!(&self.pairing, Some(Pairing::Asking(it)) if it.busy());
+                    if !busy {
+                        self.put_away_pairing(cx);
+                    }
                     self.open = Some(host.0);
                 }
             }
@@ -258,6 +258,7 @@ impl Devices {
             DevicesAct::CloseCode => self.code = None,
             DevicesAct::Ignore(host) => self.ignore(profile, host.0, true, cx),
             DevicesAct::Restore(host) => self.ignore(profile, host.0, false, cx),
+            DevicesAct::ShowIgnored(on) => self.ignored = on,
             DevicesAct::Unpair(host) => {
                 let asks =
                     (self.unpairing.as_ref()).is_none_or(|unpairing| unpairing.call.is_none());
@@ -303,17 +304,17 @@ impl Devices {
                 });
             }
             DevicesAct::Add(target) => self.ssh.choose(&target),
-            DevicesAct::TargetTyped { words, rev } => self.ssh.target_typed(words, rev),
+            DevicesAct::TargetTyped(edit) => self.ssh.target_typed(edit),
             DevicesAct::AddTyped => self.ssh.choose_typed(),
-            DevicesAct::ConnectsAsTyped { words, rev } => self.ssh.connects_as_typed(words, rev),
-            DevicesAct::AddNameTyped { words, rev } => self.ssh.name_typed(words, rev),
+            DevicesAct::ConnectsAsTyped(edit) => self.ssh.connects_as_typed(edit),
+            DevicesAct::AddNameTyped(edit) => self.ssh.name_typed(edit),
             DevicesAct::AddChoice { choice, on } => self.ssh.tick(choice, on),
             DevicesAct::ConfirmAdd => {
                 let account = signed_in_as(profile, cx.told());
                 self.ssh.add(profile, account, cx);
             }
             DevicesAct::CancelAdd => self.ssh.cancel(),
-            DevicesAct::ReplyTyped { words, rev } => self.ssh.typed(words, rev),
+            DevicesAct::ReplyTyped(edit) => self.ssh.typed(edit),
             DevicesAct::Reply => self.ssh.reply(cx),
             DevicesAct::StopAdding | DevicesAct::PutAwayAdding => self.ssh.stop(),
             DevicesAct::AddAgain => self.ssh.again(profile, cx),
@@ -413,15 +414,22 @@ impl Devices {
         }
         if !seen {
             self.marked.clear();
+            self.ignored = false;
             self.told_seen.clear();
         }
         if let Some(Pairing::Asking(asking)) = &mut self.pairing {
-            news.extend(asking.settle(profile, cx));
+            let paired = asking.settle(profile, cx);
+            if let Some(News::Paired { host, .. }) = &paired {
+                // It is new to nobody who paired it themselves.
+                self.marked.remove(host);
+            }
+            news.extend(paired);
         }
         if let Some(code) = &mut self.code {
             news.extend(code.settle(profile, cx));
         }
         self.settle_unpairing(profile, cx);
+        self.settle_paired(profile, cx);
         // A page goes with its device.
         if let crate::kit::Have::Have(fleet) = cx.told().fleet(profile) {
             self.open.take_if(|host| fleet.host(host).is_none());
@@ -430,6 +438,31 @@ impl Devices {
             self.settle_seen(profile, cx);
         }
         news
+    }
+
+    /// That a device was paired is no longer so once either side unpaired
+    /// it. The list may hear of the pairing later than the one who paired.
+    fn settle_paired(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        let said = match &self.pairing {
+            Some(Pairing::Asking(asking)) => asking.paired(),
+            Some(Pairing::Answering { host, .. }) => Some(&**host),
+            None => self.code.as_ref().and_then(Code::paired),
+        };
+        let Some(host) = said.map(<[u8]>::to_vec) else {
+            self.stands = None;
+            return;
+        };
+        if !matches!(cx.told().fleet(profile), crate::kit::Have::Have(_)) {
+            return;
+        }
+        if unpair_asked(profile, &host, cx.told()) {
+            self.stands = Some(host);
+        } else if self.stands.take_if(|stood| *stood == host).is_some() {
+            match self.pairing.is_some() {
+                true => self.put_away_pairing(cx),
+                false => self.code = None,
+            }
+        }
     }
 
     fn settle_changes(&mut self, cx: &mut Cx<'_>) {
@@ -601,9 +634,15 @@ impl Devices {
                 ),
             }
         });
+        let ignored = devices.iter().any(|it| it.place == DevicePlace::Ignored);
         DevicesView {
             profile: ByteKey(profile.clone()),
             rows: rows.collect(),
+            ignored_shown: self.ignored,
+            show_ignored: match ignored {
+                true => ready(DevicesAct::ShowIgnored(!self.ignored)),
+                false => Offer::Hidden,
+            },
             open: self.open.clone().map(ByteKey),
             add_device: match self.open {
                 Some(_) => ready(DevicesAct::AddDevice),
@@ -617,6 +656,7 @@ impl Devices {
                 None => ready(DevicesAct::ShowCode),
             },
             ssh: self.ssh.offers(profile, &devices),
+            ssh_looking: self.ssh.looking(),
             ssh_typed,
             add_typed,
             choosing: self.ssh.choices(profile, signed_in_as(profile, told)),

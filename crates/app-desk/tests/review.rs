@@ -2,6 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 
+use app_core::files::LineRange;
 use app_core::kit::{ChatId, Effect, HostNews, KeysTarget, Kind};
 use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
@@ -787,6 +788,16 @@ fn folds_and_the_view_picked_hold_over_a_refresh_and_opened_lines_do_not() {
     assert!(!on.file("a.txt").contains(&" line 1".to_owned()));
 }
 
+#[test]
+fn what_changed_since_the_last_round_is_shown_from_a_file_that_did_not() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::View(ReviewView::SinceLast));
+    assert_eq!(on.header().view, ReviewView::SinceLast);
+    assert!(!on.reads().contains(&"# a.txt".to_owned()));
+}
+
 // --- finding the way ----------------------------------------------------------
 
 #[test]
@@ -925,6 +936,40 @@ fn a_search_finds_files_functions_and_changed_lines() {
 }
 
 #[test]
+fn a_search_cleared_leaves_nothing_in_its_field() {
+    let mut on = in_rust();
+    on.opens();
+    on.searches("check");
+    on.does(ReviewAct::ClearSearch);
+    let field = FieldId::ReviewSearch(on.chat.clone());
+    assert_eq!(on.app.written(&field).text, "");
+    on.searches("login");
+    assert_eq!(on.page().search.words.text, "login");
+}
+
+#[test]
+fn the_arrows_choose_among_all_that_was_found_and_the_first_is_gone_to_with_none_chosen() {
+    let mut on = at_the_desk();
+    on.agent_writes("two.txt", "two\n");
+    on.opens();
+    on.searches("two");
+    let found = &on.page().found;
+    assert_eq!((found.files.len(), found.lines.len()), (1, 3), "{found:?}");
+    on.does(ReviewAct::GoToFound);
+    assert_eq!(on.jumped_to(), "# two.txt");
+    on.does(ReviewAct::Choose(false));
+    assert_eq!(on.page().chosen, Some(3));
+    on.does(ReviewAct::Choose(false));
+    on.does(ReviewAct::GoToFound);
+    assert_eq!(on.jumped_to(), "+TWO");
+    on.does(ReviewAct::Choose(true));
+    on.does(ReviewAct::Choose(true));
+    assert_eq!(on.page().chosen, Some(3), "it is the last");
+    on.searches("tw");
+    assert_eq!(on.page().chosen, None);
+}
+
+#[test]
 fn a_line_found_in_a_folded_file_opens_it_and_comes_into_view() {
     let mut on = at_the_desk();
     on.opens();
@@ -1017,7 +1062,121 @@ fn the_next_and_previous_file_go_through_the_files_in_the_pages_order() {
     assert_eq!(on.jumped_to(), "# b.txt");
 }
 
+/// The file being read, and those whose changed functions the map lists.
+fn read(on: &Reader) -> (Option<String>, Vec<String>) {
+    let here = on.page().here.as_ref().map(|here| here.path.clone());
+    (here, on.page().outlines.clone())
+}
+
+#[test]
+fn what_is_read_changes_as_the_page_passes_and_the_map_unfolds_once_it_rests() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("+changed 30");
+    let a = "a.txt".to_owned();
+    assert_eq!(read(&on), (Some(a.clone()), vec![a.clone()]));
+    on.does(ReviewAct::Passing(on.row("+TWO")));
+    let b = "b.txt".to_owned();
+    assert_eq!(read(&on), (Some(b.clone()), vec![a.clone()]));
+    on.looks_at("+TWO");
+    assert_eq!(read(&on), (Some(b.clone()), vec![b.clone()]));
+    let (path, open) = (a.clone(), true);
+    on.does(ReviewAct::Outline { path, open });
+    let (path, open) = (b.clone(), false);
+    on.does(ReviewAct::Outline { path, open });
+    assert_eq!(read(&on), (Some(b), vec![a]), "as the person left them");
+}
+
+#[test]
+fn a_file_gone_to_is_the_one_read_until_the_reader_moves_though_it_cannot_reach_the_top() {
+    let mut on = at_the_desk();
+    on.opens();
+    let path = "c.txt".to_owned();
+    on.does(ReviewAct::GoTo { path, row: None });
+    on.looks_at("+TWO");
+    assert_eq!(read(&on).0.as_deref(), Some("c.txt"));
+    on.looks_at("+TWO");
+    assert_eq!(read(&on).0.as_deref(), Some("c.txt"), "a file came in");
+    on.does(ReviewAct::Passing(on.row(" one")));
+    assert_eq!(read(&on).0.as_deref(), Some("b.txt"));
+}
+
+#[test]
+fn the_line_to_open_a_file_at_is_the_next_it_still_has() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("-two");
+    let here = on.page().here.as_ref().expect("something is read");
+    assert_eq!((&*here.path, here.line), ("b.txt", Some(2)));
+}
+
+#[test]
+fn the_arrows_pick_the_next_line_stretch_over_it_and_stay_in_a_stretchs_file() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at(" one");
+    let step = |on: &mut Reader, down, stretch| {
+        on.does(ReviewAct::Step { on: down, stretch });
+        let picked = on.page().picked.clone().expect("lines are picked");
+        (picked.first, picked.last)
+    };
+    let (head, one) = (on.row("# b.txt"), on.row(" one"));
+    let (was, now, next) = (on.row("-two"), on.row("+TWO"), on.row("# c.txt"));
+    assert_eq!(step(&mut on, true, false), (one.clone(), one.clone()));
+    let jump = on.page().jump.clone().expect("it comes into sight");
+    assert_eq!((&jump.row, jump.near), (&one, true));
+    assert_eq!(step(&mut on, true, true), (one.clone(), was.clone()));
+    assert_eq!(step(&mut on, true, true), (one.clone(), now.clone()));
+    assert_eq!(step(&mut on, true, true), (one.clone(), now.clone()));
+    assert_eq!(step(&mut on, true, false), (next.clone(), next));
+    assert_eq!(step(&mut on, false, false), (now.clone(), now));
+    on.does(ReviewAct::Select(one));
+    assert_eq!(step(&mut on, false, false), (head.clone(), head));
+}
+
+#[test]
+fn a_change_gone_to_and_lines_opened_are_fresh_once() {
+    let mut on = at_the_desk();
+    on.opens();
+    on.looks_at("# b.txt");
+    on.does(ReviewAct::NextChange);
+    let fresh = on.page().fresh.clone().expect("the change is shown");
+    assert_eq!(fresh.rows, [on.row("-two"), on.row("+TWO")]);
+    let path = "a.txt".to_owned();
+    let (start, end) = (20, 21);
+    on.does(ReviewAct::Lines { path, start, end });
+    let opened = on.page().fresh.clone().expect("the lines are shown");
+    assert_eq!(opened.rows, [on.row(" line 20"), on.row(" line 21")]);
+    assert_ne!(opened.n, fresh.n);
+    on.looks_at("+TWO");
+    assert_eq!(on.page().fresh, Some(opened));
+}
+
 // --- writing comments ---------------------------------------------------------
+
+#[test]
+fn lines_picked_stay_those_lines_or_are_let_go_as_the_page_moves_under_them() {
+    let mut on = at_the_desk();
+    on.opens();
+    let line = on.row("+changed 30");
+    on.does(ReviewAct::Tap(line));
+    let picked = |on: &Reader| {
+        let picked = on.page().picked.as_ref()?;
+        let rows = on.rows();
+        Some(said(&rows[picked.at as usize].of))
+    };
+    assert_eq!(picked(&on).as_deref(), Some("+changed 30"));
+    // Another changed line now has its number.
+    let text = format!("one\ntwo\n{}", numbered(60, &[28, 30]));
+    on.agent_writes("a.txt", &text);
+    on.refreshes();
+    assert!(on.reads().contains(&"+changed 28".to_owned()));
+    let now = picked(&on);
+    assert!(
+        now.as_deref().is_none_or(|it| it == "+changed 30"),
+        "{now:?}"
+    );
+}
 
 #[test]
 fn lines_picked_together_take_one_comment_and_only_within_one_file() {
@@ -1028,6 +1187,10 @@ fn lines_picked_together_take_one_comment_and_only_within_one_file() {
     on.does(ReviewAct::Extend(new));
     on.does(ReviewAct::Extend(two));
     let picked = on.page().picked.clone().expect("lines are picked");
+    let rows = &on.rows()[picked.at as usize..][..picked.rows as usize];
+    let ends = [&rows[0].key, &rows[rows.len() - 1].key];
+    assert_eq!(ends, [&picked.first, &picked.last]);
+    assert_eq!(picked.lines, Some(LineRange { first: 1, last: 2 }));
     on.press(&picked.comment);
     assert_eq!((on.writing().first, on.writing().last), (Some(1), Some(2)));
     let field = on.field();
@@ -1097,6 +1260,66 @@ fn a_comment_begun_takes_the_keys_and_gives_them_back_once_saved() {
     on.saves();
     let message = FieldId::Message(on.chat.clone());
     assert_eq!(on.app.keys(), Some(KeysTarget::Field(message)));
+}
+
+#[test]
+fn words_typed_on_a_line_picked_begin_its_comment_and_go_on_in_it() {
+    let mut on = at_the_desk();
+    on.opens();
+    let row = on.row("+new");
+    on.does(ReviewAct::Tap(row));
+    on.does(ReviewAct::Write(" ".to_owned()));
+    assert_eq!(on.page().writing, None, "a space alone says nothing");
+    on.does_now(ReviewAct::Write("s".to_owned()));
+    // Typed before the field had the keys.
+    on.does(ReviewAct::Write("ay".to_owned()));
+    assert_eq!(on.words(), "say");
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    on.saves();
+    assert_eq!(on.notes(), ["\"say\""]);
+}
+
+#[test]
+fn a_review_read_with_the_arrows_has_the_keys_again_after_each_comment() {
+    let mut on = at_the_desk();
+    // On the button that opens it.
+    on.app.click_into(Some(KeysTarget::Other));
+    on.opens();
+    let review = KeysTarget::Review(on.chat.clone());
+    assert_eq!(on.app.keys(), Some(review.clone()));
+    on.looks_at(" one");
+    let step = ReviewAct::Step {
+        on: true,
+        stretch: false,
+    };
+    on.does(step.clone());
+    let comment = on.page().picked.clone().expect("a line is picked").comment;
+    on.press(&comment);
+    assert_eq!(on.app.keys(), Some(KeysTarget::Field(on.field())));
+    let field = on.field();
+    on.app.type_into(&field, "say more");
+    on.saves();
+    assert_eq!(on.app.keys(), Some(review.clone()));
+    on.does(step);
+    let picked = on.page().picked.clone().expect("a line is picked");
+    assert_eq!(picked.first, on.row("-two"), "on from the line before");
+
+    // Saved, and deleted, with a button among the lines come to by Tab, which
+    // goes with the comment.
+    on.press(&picked.comment);
+    on.app.type_into(&field, "and this");
+    let with_a_button = |on: &mut Reader, act: ReviewAct| {
+        on.app.keys_wait(true);
+        on.app.click_into(Some(review.clone()));
+        on.does(act);
+        on.app.click_into(None);
+        on.app.keys_wait(false);
+        assert_eq!(on.app.keys(), Some(review.clone()));
+    };
+    with_a_button(&mut on, ReviewAct::Save);
+    let id = on.comment_id("and this");
+    on.does(ReviewAct::Delete(id));
+    with_a_button(&mut on, ReviewAct::GoAhead);
 }
 
 #[test]
@@ -1284,6 +1507,62 @@ fn a_comment_half_written_waits_while_the_person_is_elsewhere() {
 }
 
 #[test]
+fn a_comment_half_written_is_there_again_after_the_app_was_quit() {
+    let mut on = far_away();
+    on.opens();
+    on.writes("+TWO", "say");
+    let field = on.field();
+    on.app.type_into(&field, " mo");
+    on.app.host(HostNews::Active(false));
+    on.w.settle();
+    on.w.advance(1_000);
+    let starts_again = |on: Reader| {
+        let mut desk = on.desk;
+        desk.app = desk.w.relaunch(desk.app);
+        let chat = desk.chat.clone();
+        desk.app.press_stale(DeskIntent::OpenChat(chat));
+        let mut on = Reader { desk };
+        on.opens();
+        on
+    };
+    on = starts_again(on);
+    assert_eq!(on.words(), "say mo");
+    let seat = on.row("+TWO");
+    assert_eq!(on.writing().under.as_ref(), Some(&seat));
+    on.saves();
+    assert_eq!(on.notes(), ["\"say mo\""]);
+
+    // So are other words for one the review has.
+    let id = on.comment_id("say mo");
+    on.does(ReviewAct::Edit(id));
+    on.app.write_over(&field, "say more");
+    on.w.advance(1_000);
+    on = starts_again(on);
+    assert_eq!(
+        (on.words(), &on.writing().of),
+        ("say more".to_owned(), &WrittenOf::Draft)
+    );
+    on.does(ReviewAct::Cancel);
+    on = starts_again(on);
+    assert_eq!(on.page().writing, None);
+    assert_eq!(on.notes(), ["\"say mo\""]);
+}
+
+#[test]
+fn a_comment_on_a_file_the_view_leaves_out_has_lines_out_of_sight_not_changed() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    for line in ["+changed 30", "-line 30"] {
+        on.writes(line, "why?");
+        on.does(ReviewAct::View(ReviewView::SinceLast));
+        assert!(!on.reads().contains(&"# a.txt".to_owned()));
+        assert_eq!(on.writing().at, SeatAt::Hidden, "{line}");
+        on.does(ReviewAct::View(ReviewView::All));
+        assert_eq!(on.writing().at, SeatAt::Lines, "{line}");
+    }
+}
+
+#[test]
 fn a_comment_whose_lines_are_gone_keeps_its_words_and_can_be_saved_on_its_code() {
     let mut on = at_the_desk();
     on.opens();
@@ -1310,6 +1589,7 @@ fn changed_words_of_a_draft_deleted_elsewhere_put_it_back() {
     other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Open(None)));
     on.w.settle();
     other.press_stale(Act::Review(on.chat.clone(), ReviewAct::Delete(id)));
+    other.press_stale(Act::Review(on.chat.clone(), ReviewAct::GoAhead));
     on.w.settle();
     assert_eq!(on.writing().of, WrittenOf::Deleted);
     on.saves();
@@ -1348,6 +1628,17 @@ fn a_comment_on_the_page_offers_to_change_and_delete_it() {
     assert_eq!(offers(&on).edit, Offer::Hidden);
     on.does(ReviewAct::Cancel);
     on.press(&offers(&on).delete);
+    let asked = |on: &Reader| match on.shown().question.clone() {
+        Some(ReviewQuestion::Delete { confirm, cancel }) => (confirm, cancel),
+        other => panic!("it asks first, not {other:?}"),
+    };
+    let (_, cancel) = asked(&on);
+    on.press(&cancel);
+    assert_eq!(on.shown().question, None);
+    assert_eq!(on.notes(), ["\"say more\""]);
+    on.press(&offers(&on).delete);
+    let (confirm, _) = asked(&on);
+    on.press(&confirm);
     assert_eq!(on.notes(), [""; 0]);
     assert!(on.page().comments.is_empty());
 }
@@ -1360,6 +1651,7 @@ fn a_deleted_comment_goes_from_every_device() {
     on.does(ReviewAct::View(ReviewView::All));
     let id = on.comment_id("say more");
     on.does(ReviewAct::Delete(id));
+    on.does(ReviewAct::GoAhead);
     assert_eq!(on.notes(), [""; 0]);
     assert!(
         !reads_on(&other, &on.chat)

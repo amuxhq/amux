@@ -8,6 +8,7 @@ use super::{
     Around, Carried, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated,
     Dictation, First, Notice, Parcel, Restarting, Withdrawing,
 };
+use crate::asks::Writing;
 use crate::feed::inputs::Act as KindAct;
 use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, Told, Words};
 use crate::message::{Message, MessageAct};
@@ -126,6 +127,7 @@ impl Composer {
         if !self.takes_words(chat, cx.told()) {
             return;
         }
+        self.typed = Some(cx.now);
         if matches!(act, MessageAct::Quote { .. } | MessageAct::Refer { .. }) {
             news.push(ComposerNews::TakeKeys);
         }
@@ -135,6 +137,14 @@ impl Composer {
             .is_some_and(|session| session.state().capabilities().images);
         if let Some(unattached) = self.message.act(act, images, cx) {
             self.notice = Some(Notice::NotAttached(unattached));
+        }
+    }
+
+    /// What the person is writing, for the ask that comes while they do.
+    pub(crate) fn writing(&self, around: &Around) -> Writing {
+        Writing {
+            words: self.has_message(around),
+            typed: self.typed,
         }
     }
 
@@ -197,6 +207,7 @@ impl Composer {
         self.stop_dictating(cx);
         self.once_attached = false;
         self.notice = None;
+        self.typed = None;
         let running = self.mode(chat, cx.told()) == Some(Mode::Send);
         if self.message.words().text.trim_start().starts_with('/')
             && self.command(chat, running, cx, news)
@@ -439,6 +450,10 @@ impl Composer {
         }
         if made {
             self.send_parcels(chat, cx);
+        }
+        // A setting that did not take is said with the agent's settings.
+        for unsent in cx.unsent(chat).into_iter().rev() {
+            (self.message).put_back(&unsent.text, &unsent.attachments);
         }
         self.hear_refused(chat, cx);
         self.hear_withdrawn(chat, cx);
@@ -700,11 +715,17 @@ impl Composer {
             None => return,
             Some(Commanding::Setting { id, .. }) => {
                 let state = cx.told().session(chat).map(|session| session.state());
-                let landed = match state.and_then(|state| state.input_state(id)) {
-                    Some(InputState::Sent | InputState::Queued) => return,
-                    Some(InputState::Settled) => Ok(()),
-                    Some(InputState::Rejected(why)) => Err(Notice::NotSent(why)),
-                    Some(InputState::Uncertain) | None => Err(Notice::NotConfirmed),
+                let landed = match state.map(|state| state.input_state(id)) {
+                    Some(Some(InputState::Sent | InputState::Queued)) => return,
+                    Some(Some(InputState::Settled)) => Ok(()),
+                    Some(Some(InputState::Rejected(why))) => Err(Notice::NotSent(why)),
+                    Some(Some(InputState::Uncertain)) | None => Err(Notice::NotConfirmed),
+                    // One before it did not take, which is said with the
+                    // agent's settings: this one never went.
+                    Some(None) => {
+                        self.commanding = None;
+                        return;
+                    }
                 };
                 let id = id.clone();
                 cx.discard(chat, id);
@@ -815,7 +836,7 @@ impl Composer {
             self.draft.failed = false;
             return;
         }
-        let leaving = !around.open || !cx.facts().foreground;
+        let leaving = !around.open || cx.facts().leaving();
         let at = *self.draft.save_at.get_or_insert(now + SAVE_AFTER_MS);
         if at <= now || (leaving && !self.draft.failed) {
             let save = wire::UpdateDraftRequest {
@@ -835,13 +856,30 @@ impl Composer {
         !self.message.is_blank() || self.holds()
     }
 
-    /// Whether forgetting this chat now would lose something.
-    pub fn holds(&self) -> bool {
-        let unkept = match &self.draft.kept {
+    /// Whether something waits to be sent; not known before what was left
+    /// here is read.
+    pub fn drafted(&self) -> Option<bool> {
+        let written = !self.message.is_blank();
+        (written || self.draft.kept.is_some()).then_some(written)
+    }
+
+    /// Whether words are still to be handed to the daemon, which has not
+    /// refused them.
+    pub fn unsaved(&self, chat: &ChatId, told: &Told) -> bool {
+        // Those for an agent being started are kept with its start.
+        made(chat, told) && self.unkept() && !self.draft.failed
+    }
+
+    fn unkept(&self) -> bool {
+        match &self.draft.kept {
             Some(kept) => self.message.kept() != *kept,
             None => !self.message.is_blank(),
-        };
-        unkept
+        }
+    }
+
+    /// Whether forgetting this chat now would lose something.
+    pub fn holds(&self) -> bool {
+        self.unkept()
             || self.draft.saving.is_some()
             || self.message.holds_files()
             || self.message.storing()

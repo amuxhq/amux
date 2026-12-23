@@ -19,11 +19,11 @@ use wire::inventory_service_server::InventoryService;
 use wire::session_service_server::SessionService;
 use wire::{
     ErrorCode, GetBlobRequest, GetBlobResponse, GetDraftRequest, GetDraftResponse, GetItemRequest,
-    GetItemResponse, HostEntry, ListEntriesRequest, ListEntriesResponse, ListItemsRequest,
-    ListItemsResponse, ListMessagesRequest, ListMessagesResponse, ResolveAgentRequest,
-    ResolveAgentResponse, ResolveHostRequest, ResolveHostResponse, SubscribeInventoryRequest,
-    SubscribeInventoryResponse, SubscribeSessionRequest, SubscribeSessionResponse,
-    UpdateDraftRequest, UpdateDraftResponse,
+    GetItemResponse, HostEntry, ListDraftsRequest, ListDraftsResponse, ListEntriesRequest,
+    ListEntriesResponse, ListItemsRequest, ListItemsResponse, ListMessagesRequest,
+    ListMessagesResponse, ResolveAgentRequest, ResolveAgentResponse, ResolveHostRequest,
+    ResolveHostResponse, SubscribeInventoryRequest, SubscribeInventoryResponse,
+    SubscribeSessionRequest, SubscribeSessionResponse, UpdateDraftRequest, UpdateDraftResponse,
 };
 
 use crate::api::Entry;
@@ -262,6 +262,17 @@ impl DraftService for Local {
     ) -> Result<Response<GetDraftResponse>, Status> {
         let caller = Caller::of(&request)?;
         crate::drafts::get(&*self.runtime()?, &caller, request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(status)
+    }
+
+    async fn list_drafts(
+        &self,
+        request: Request<ListDraftsRequest>,
+    ) -> Result<Response<ListDraftsResponse>, Status> {
+        let caller = Caller::of(&request)?;
+        crate::drafts::list(&*self.runtime()?, &caller)
             .await
             .map(Response::new)
             .map_err(status)

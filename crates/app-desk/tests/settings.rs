@@ -1,7 +1,7 @@
 //! A device's own settings, which every app on it shares.
 
 use app_core::accounts::AccountsAct;
-use app_core::kit::Kind;
+use app_core::kit::{HostNews, KeysTarget, Kind};
 use app_core::settings::{Setting, SettingLines, SettingsAct, SettingsPage, Switch};
 use app_core::{Act, FieldId, NotTaken, Offer, Page, Why};
 use app_desk::{DeskCore, DeskIntent, WindowAct};
@@ -260,10 +260,28 @@ fn a_name_typed_is_taken_as_the_person_goes_elsewhere() {
 }
 
 #[test]
+fn a_name_typed_is_taken_as_the_keyboard_goes_elsewhere() {
+    let mut p = at_the_settings();
+    let keys = |at| HostNews::Keys { at, asked: None };
+    let field = KeysTarget::Field(FieldId::DeviceName);
+    p.app.host(keys(Some(field)));
+    p.name_it("study");
+    p.w.settle();
+    assert_eq!(p.laptop.settings().host_name, "laptop");
+    p.app.host(keys(None));
+    p.w.settle();
+    assert_eq!(p.laptop.settings().host_name, "study");
+}
+
+#[test]
 fn leaving_a_name_keeps_the_old_one() {
     let mut p = at_the_settings();
+    let leaves = |p: &Person| p.lines().leave_name.clone();
+    assert_eq!(leaves(&p), Offer::Hidden, "there is nothing to leave");
     p.name_it("study");
+    assert!(leaves(&p).ready().is_some());
     p.act(SettingsAct::LeaveName);
+    assert_eq!(leaves(&p), Offer::Hidden);
     assert_eq!(p.name(), "laptop");
     p.close();
     assert_eq!(p.laptop.settings().host_name, "laptop");

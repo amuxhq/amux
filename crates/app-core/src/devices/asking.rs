@@ -44,7 +44,7 @@ pub(super) struct Asking {
 
 #[derive(Debug)]
 enum End {
-    Paired,
+    Paired { with: Vec<u8> },
     Failed(PairEnd),
 }
 
@@ -147,7 +147,9 @@ impl Asking {
                         self.compare = Some(compare);
                     }
                     Some(Said::Paired(peer)) => {
-                        self.end = Some(End::Paired);
+                        self.end = Some(End::Paired {
+                            with: peer.host_id.clone(),
+                        });
                         news = Some(News::Paired {
                             profile: profile.clone(),
                             host: peer.host_id,
@@ -187,6 +189,14 @@ impl Asking {
         self.end.is_none()
     }
 
+    /// The device it ended paired with.
+    pub fn paired(&self) -> Option<&[u8]> {
+        match &self.end {
+            Some(End::Paired { with }) => Some(with),
+            _ => None,
+        }
+    }
+
     pub fn unanswered(&self) -> bool {
         matches!(&self.end, Some(End::Failed(PairEnd::Unreachable)))
     }
@@ -206,7 +216,7 @@ impl Asking {
     pub fn view(&self, profile: &ProfileId, add_over_ssh: Offer) -> PairingView {
         let ready = |act| offer(act, profile);
         let stage = match (&self.end, &self.compare) {
-            (Some(End::Paired), _) => PairingStage::Paired,
+            (Some(End::Paired { .. }), _) => PairingStage::Paired,
             (Some(End::Failed(why)), _) => PairingStage::Ended {
                 why: why.clone(),
                 try_again: match self.retries() {

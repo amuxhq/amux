@@ -401,6 +401,7 @@ fn attachments_keep_their_positions() {
             name: "a.png".into(),
             mime: "image/png".into(),
             size: 10,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -2162,6 +2163,112 @@ fn tool_item(
     }
 }
 
+/// amux keeps a file that came with a message under a code, which is where
+/// the agent reads it; the step says the name the person knows.
+#[test]
+fn a_step_that_reads_an_attached_file_says_its_name() {
+    let file = wire::Attachment {
+        of: Some(wire::attachment::Of::File(wire::BlobRef {
+            hash: vec![0xe3; 32],
+            name: "words.txt".into(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let asked = Item {
+        attachments: vec![file],
+        ..said(1, 1, "\u{FFFC} read this", true)
+    };
+    let of = |order, path: String| {
+        let input = serde_json::json!({ "file_path": path });
+        let done = ToolState::Succeeded;
+        tool_item(order, "Read", input, serde_json::json!({}), done)
+    };
+    let kept = "e3".repeat(32);
+    let other = "ab".repeat(32);
+    let state = session_on(
+        &fleet_entry("a", "h1", Phase::Idle, None, 1),
+        wire::ClaudeSnapshot::default(),
+        vec![
+            asked,
+            of(2, format!("/amux/agents/a/blobs/{kept}")),
+            of(3, format!(r"C:\amux\agents\a\blobs\{kept}")),
+            of(4, format!("/amux/agents/a/blobs/{other}")),
+        ],
+    );
+    let rows = all_rows(&state);
+    let read: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match &row.kind {
+            RowKind::Explore { subject, .. } => Some(subject.clone()),
+            _ => None,
+        })
+        .collect();
+    let unknown = format!("/amux/agents/a/blobs/{other}");
+    assert_eq!(read, ["words.txt", "words.txt", unknown.as_str()]);
+}
+
+/// Claude edits files one after another, so one written after an edit that
+/// waits for the person has not begun, and does not read as running.
+#[test]
+fn an_edit_behind_one_that_waits_for_the_person_waits_too() {
+    use serde_json::json;
+    let edit = |order| {
+        let input = json!({"file_path": "a.rs", "old_string": "x", "new_string": "y"});
+        tool_item(order, "Edit", input, json!({}), ToolState::Running)
+    };
+    let ask = wire::ClaudeAsk {
+        item_key: "k2".into(),
+        ..claude_permission("Edit", json!({"file_path": "a.rs"}))
+    };
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::NeedsYou), CAP);
+    let body = full_snapshot(Kind::Claude, vec![ask], vec![]);
+    state.update(snapshot_of(Kind::Claude, Phase::NeedsYou, body, vec![]));
+    page(&mut state, vec![edit(1), edit(2), edit(3)], true);
+    state.update(caught_up());
+    let rows = feed(&state, &FoldState::default()).rows;
+    let phases: Vec<_> = rows.iter().filter_map(|row| row.call_phase()).collect();
+    assert_eq!(
+        phases,
+        [CallPhase::Running, CallPhase::Asking, CallPhase::Pending]
+    );
+}
+
+/// "Thought for 8s" leaves out how long the call before it took, or waited to
+/// be allowed.
+#[test]
+fn a_thought_is_timed_from_when_the_call_before_it_was_done() {
+    use wire::claude_item::Kind as Of;
+    let mut called = tool_item(
+        1,
+        "Bash",
+        serde_json::json!({"command": "ls"}),
+        serde_json::json!({}),
+        ToolState::Succeeded,
+    );
+    let mut body = wire::ClaudeItem::decode(called.body.as_slice()).unwrap();
+    if let Some(Of::Tool(tool)) = &mut body.kind {
+        tool.ended_at_ms = Some(24_000);
+    }
+    called.body = body.encode_to_vec();
+    let thinking = Of::Thinking(wire::Thinking { complete: true });
+    let thought = Item {
+        at_ms: 26_000,
+        ..claude_item(2, 2, thinking, "why")
+    };
+    let state = session_on(
+        &agent(Kind::Claude, Phase::Working),
+        wire::ClaudeSnapshot::default(),
+        vec![called, thought],
+    );
+    let rows = feed(&state, &FoldState::default()).rows;
+    let took = rows.iter().find_map(|row| match &row.kind {
+        RowKind::Thinking { duration_ms, .. } => Some(*duration_ms),
+        _ => None,
+    });
+    assert_eq!(took, Some(Some(2_000)));
+}
+
 /// A landed edit's patch head is its first lines, numbered on the side each
 /// belongs to, with the count of the rest; an edit still running has none.
 /// A collapsed run names its newest distinct subjects.
@@ -2462,6 +2569,7 @@ fn a_reply_opening_with_an_attachment_still_says_something_on_its_row() {
             name: "out.txt".into(),
             mime: "text/plain".into(),
             size: 16,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -2494,6 +2602,7 @@ fn an_agent_message_carries_its_attachments_as_chips() {
             name: "report.txt".into(),
             mime: "text/plain".into(),
             size: 27,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -3787,11 +3896,10 @@ fn header_counts_leave_out_agents_whose_host_is_out_of_reach() {
 
 /// Every client's first line of a card, and its chat's header, read one
 /// place: the repository's name, else the folder's, else the device's,
-/// with the device after it once the list spans two devices, and unsaid
-/// while it holds one device's agents. A Mac's
+/// with the device after it once the fleet spans two devices. A Mac's
 /// ".local" is left off, and a folder at the root names no folder.
 #[test]
-fn a_card_names_its_place_and_its_device_only_when_the_list_spans_two() {
+fn a_card_names_its_place_and_its_device_only_when_the_fleet_spans_two() {
     let mut fleet = FleetState::new();
     fleet.update(host_entry("desk.local", None));
     fleet.update(host_entry("laptop", None));
@@ -3820,11 +3928,10 @@ fn a_card_names_its_place_and_its_device_only_when_the_list_spans_two() {
             ("amux".to_owned(), "amux · desk".to_owned()),
         ]
     );
-    // Filtered to one device, the list leaves the device unsaid; a card
-    // read on its own goes by the whole fleet.
+    // Whichever rows a filter leaves, and in a card read on its own.
     assert_eq!(
         places(&fleet, &|agent| agent.name == "here"),
-        [("amux".to_owned(), "amux".to_owned())]
+        [("amux".to_owned(), "amux · desk".to_owned())]
     );
     let card = fleet_card(&fleet, b"desk.local", b"here").unwrap();
     assert_eq!(card.place_and_device, "amux · desk");
@@ -4138,6 +4245,7 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
             name: "invoice\u{202E}fdp.exe".into(),
             mime: "application/octet-stream".into(),
             size: 16,
+            ..Default::default()
         })),
         ..Default::default()
     };

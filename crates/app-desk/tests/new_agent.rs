@@ -1,15 +1,16 @@
 //! Starting an agent, from its first words until it has them.
 
 use app_core::accounts::AccountsAct;
+use app_core::card::AgentSetting;
 use app_core::composer::{ComposerAct, Notice};
-use app_core::kit::{ChatId, Effect, FileBytes, Input, Kind};
+use app_core::kit::{ChatId, Effect, FileBytes, HostNews, Input, Kind};
 use app_core::message::{MessageAct, NotAttachedWhy, Picked};
 use app_core::new_agent::{
     AgentChoice, DeviceChoice, FolderGroupOf, FoldersAct, FoldersView, Manner, NewAgentAct,
     NewAgentView, Offered, PlaceRow, UnsureStart, WhyNot,
 };
 use app_core::{Act, ChatPane, FieldId, NewAgentPick, Offer, Page, RowKind, Why};
-use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail};
+use app_desk::{Beside, DeskConfig, DeskCore, DeskIntent, PickerAct, PickerRow, PickerWay, Rail};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
 use ui_format::ProsePart;
@@ -348,6 +349,7 @@ impl Desk {
         self.act(NewAgentAct::Write(MessageAct::Attach {
             files: vec![file],
             at: None,
+            over: 0,
         }));
         self.app.effects()
     }
@@ -375,6 +377,7 @@ impl Desk {
             ComposerAct::Write(MessageAct::Attach {
                 files: vec![file],
                 at: None,
+                over: 0,
             }),
         ));
         self.file_is(Ok(bytes));
@@ -562,6 +565,29 @@ fn what_the_page_shows_is_what_the_agent_runs_on() {
 }
 
 #[test]
+fn a_new_agents_chat_says_what_it_was_asked_to_run_on_until_it_is_up() {
+    let mut desk = two_devices();
+    desk.pick(NewAgentPick::Model(Some("sonnet".to_owned())));
+    let effort = desk.effort().to_owned();
+    let settings = desk.agent().settings.as_ref().unwrap();
+    let model = settings.models.iter().find(|model| model.current).unwrap();
+    let shown = (Some(model.display_name.clone()), Some(effort));
+    let made = desk
+        .w
+        .hold_request(&desk.app, Kind::CreateAgent, desk.laptop);
+    desk.start("fix the login");
+    let says = |desk: &Desk| {
+        let card = desk.pane().card.as_ref().expect("it has a card");
+        let controls = &card.runs_on.controls;
+        (controls.model.clone(), controls.effort.clone())
+    };
+    assert_eq!(says(&desk), shown);
+    desk.w.release(made);
+    desk.w.settle();
+    assert_eq!(says(&desk), shown);
+}
+
+#[test]
 fn a_permission_picked_where_planning_is_one_takes_its_place() {
     let mut desk = two_devices();
     let step = desk.page().step.clone();
@@ -609,6 +635,59 @@ fn the_agent_picker_stays_open_through_choosing_an_agent_and_closes_on_a_setting
 }
 
 #[test]
+fn an_agent_that_is_lit_shows_its_models_and_is_chosen_with_what_is_picked_of_it() {
+    let mut desk = two_devices();
+    let open = desk.page().turn_picker.clone();
+    desk.press(&open);
+    let picker = |desk: &Desk| desk.app.screen().frame.picker.clone().expect("it is open");
+    let of_claude = picker(&desk).models;
+    assert!(of_claude.iter().any(|it| it.chosen));
+    desk.go(DeskIntent::Picker(PickerAct::Move(PickerWay::Left)));
+    desk.go(DeskIntent::Picker(PickerAct::Move(PickerWay::Down)));
+    let lit = picker(&desk);
+    assert!(lit.agents[1].lit && lit.agents[0].chosen);
+    assert_ne!(lit.models, of_claude);
+    assert!(!lit.models.iter().any(|it| it.chosen), "none is in force");
+    assert_eq!(desk.agent().name, "Claude");
+    let last = lit.models.last().unwrap().choice.clone();
+    desk.go(DeskIntent::Picker(PickerAct::Point(PickerRow::Model(
+        last.value.clone(),
+    ))));
+    let Some(Beside::Effort(effort)) = picker(&desk).beside.first().map(|it| it.what.clone())
+    else {
+        panic!("its efforts come first");
+    };
+    let pick = PickerRow::Effort(effort.value.clone());
+    desk.go(DeskIntent::Picker(PickerAct::Pick(pick)));
+    assert_eq!(desk.agent().name, "Codex");
+    assert_eq!(
+        (desk.model(), desk.effort()),
+        (&*last.value, &*effort.value)
+    );
+    assert!(desk.app.screen().frame.picker.is_none());
+}
+
+#[test]
+fn the_panel_opens_at_the_permission_in_force_and_return_leaves_it() {
+    let mut desk = two_devices();
+    let lit = |desk: &Desk| {
+        let picker = desk.app.screen().frame.picker.clone().expect("it is open");
+        let lit = picker.beside.into_iter().find(|it| it.lit);
+        let lit = lit.expect("one of them is lit");
+        assert!(matches!(lit.what, Beside::Permission(_)));
+        lit
+    };
+    let open = || DeskIntent::Picker(PickerAct::PickFrom(AgentSetting::Permission));
+    desk.go(open());
+    let in_force = lit(&desk);
+    assert!(in_force.chosen);
+    desk.go(DeskIntent::Picker(PickerAct::Enter));
+    assert!(desk.app.screen().frame.picker.is_none());
+    desk.go(open());
+    assert_eq!(lit(&desk).what, in_force.what);
+}
+
+#[test]
 fn a_model_and_permission_picked_are_the_devices_next_time_from_anywhere() {
     let mut desk = two_devices();
     desk.on("studio");
@@ -646,7 +725,7 @@ fn an_agent_starts_on_its_devices_defaults_where_its_offer_cannot_be_had() {
 fn a_name_that_is_not_allowed_is_said_before_anything_starts() {
     let mut desk = two_devices();
     desk.write("fix the login");
-    desk.name("Fix Login");
+    desk.name("修复登录");
     let problem = desk.page().name_problem.expect("it is not a name");
     assert_eq!(desk.page().start, Offer::Disabled(Why::NotAName(problem)));
     assert_eq!(desk.written(), "fix the login");
@@ -1198,6 +1277,16 @@ fn what_is_written_is_there_after_quitting_with_its_file_and_where_it_was_to_run
     assert_eq!(desk.name_of(&agent), "fix-login");
     assert_eq!(desk.heard(&agent).len(), 1);
     assert_eq!(desk.files_of(&agent), 1);
+}
+
+#[test]
+fn the_last_words_for_a_new_agent_are_there_after_quitting() {
+    let mut desk = two_devices();
+    desk.write("fix the login");
+    desk.app.host(HostNews::Quitting);
+    let mut desk = desk.quit();
+    desk.open_page();
+    assert_eq!(desk.written(), "fix the login");
 }
 
 #[test]

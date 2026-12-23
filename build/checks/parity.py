@@ -134,7 +134,7 @@ def main() -> int:
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
 
-    metadata = cargo_metadata(args.metadata)
+    metadata = cargo.load(here=True) if args.write else cargo_metadata(args.metadata)
     members = set(metadata["workspace_members"])
     # The workspace's own crates; a member elsewhere (third-party/rust/dev-only,
     # which only lists crates for reindeer) has no Buck target of its own.

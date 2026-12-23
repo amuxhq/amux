@@ -43,8 +43,8 @@ failed, or otherwise the last thing it said. A blue `●` means
 it needs you, and a `✓` that it finished and you haven't looked yet. Both
 have their names in bold, as does an agent that finished but left something
 running, such as a dev server. Open its chat, on any of your devices, and its
-row goes quiet everywhere. `⋯` means it's working and a red `●` that it
-failed. Agents are ordered by when they
+row goes quiet everywhere. `⋯` means it's working, a red `●` that it
+failed, and `~` that you began a message to it and didn't send it. Agents are ordered by when they
 last changed state, so a row doesn't jump around while its agent works.
 
 Subagents aren't listed on home; open the agent that started them to see
@@ -135,7 +135,9 @@ its folder and device, and `[Diff +42 −7]`: the lines it has changed.
 - **Ctrl+S** then `m`, `e` or `p` changes the agent's model, effort, or
   permission and mode. `p` lists the permissions and the modes in one list,
   each under its heading, with the current ones ticked. For an agent with
-  only modes, such as OpenCode, the hint at the bottom reads `p mode`.
+  only modes, such as OpenCode, the hint at the bottom reads `p mode`. If a
+  change doesn't go through, the message box's edge says why, and a message
+  you sent right after it comes back there instead of going to the old model.
 - **Ctrl+V** attaches an image or file from the clipboard, in a new agent's
   first message too. An agent that can't take images or files says so at once. A long paste becomes a single chip rather than filling
   the box.
@@ -266,7 +268,8 @@ amux config set keybinds.leader ctrl+b
 
 ## Answering an agent
 
-When an agent needs you, its question takes over the message box. Choices are
+When an agent needs you, its question takes over the message box, or stands
+above it while there's a message in it. Choices are
 numbered and worded as what will happen, such as `1. Yes`,
 `2. Yes, and always allow cargo test in this project` and `3. No`. Press a
 number, or move to a choice and press Enter. Where the agent takes a reason
@@ -274,10 +277,11 @@ with a refusal, Tab on `No` adds a note. Agents other than Claude and Codex
 offer their own choices, such as `Always allow`, and take a note on `No` or on
 `Decline` as what to do instead.
 
-For half a second after a question appears, your keys still go to what you
-were typing, so a key you'd already started pressing can't answer something
-you haven't read. In a subagent's chat, which has nothing to type in, those
-keys do nothing.
+A question never interrupts a message you're writing: what you type goes on
+into the message, and Tab turns to the question when you're ready to answer.
+With nothing written, a question takes your keys half a second after it
+appears, or three seconds after you last typed a letter, so a key you'd
+already started pressing can't answer something you haven't read.
 
 A plan offers to implement it, to implement it and switch to a mode that
 asks less, or to keep planning with a note. Questions with several parts come

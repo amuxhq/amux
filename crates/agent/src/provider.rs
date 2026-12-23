@@ -1589,6 +1589,7 @@ mod tests {
             name: name.into(),
             mime: mime.into(),
             size: 3,
+            ..Default::default()
         };
         let attachments = [
             wire::Attachment {
@@ -1665,6 +1666,7 @@ mod tests {
                             name: "region-2.png".into(),
                             mime: "image/png".into(),
                             size: 8,
+                            ..Default::default()
                         }),
                     ),
                 ],
@@ -1705,6 +1707,7 @@ mod tests {
                     name: name.into(),
                     mime: mime.into(),
                     size: bytes.len() as u64,
+                    ..Default::default()
                 })),
                 ..Default::default()
             }
@@ -1740,6 +1743,7 @@ mod tests {
                 name: "red-copy.png".into(),
                 mime: "image/png".into(),
                 size: 3,
+                ..Default::default()
             })),
             ..Default::default()
         };
@@ -1770,6 +1774,7 @@ mod tests {
                 name: "notes.txt".into(),
                 mime: "text/plain".into(),
                 size: 4,
+                ..Default::default()
             })),
             ..Default::default()
         };

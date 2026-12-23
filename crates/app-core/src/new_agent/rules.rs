@@ -24,8 +24,8 @@ impl NewAgent {
     ) -> Vec<NewAgentNews> {
         match act {
             NewAgentAct::Write(act) => self.write(profile, act, cx),
-            NewAgentAct::Name { words, rev } => {
-                self.page.name.typed(words, rev);
+            NewAgentAct::Name(edit) => {
+                self.page.name.edit(edit);
                 self.page.why = None;
             }
             NewAgentAct::OnDevice(device) => {
@@ -223,7 +223,7 @@ impl NewAgent {
         if page.folder.is_none() {
             return Err(Why::NoFolder);
         }
-        if let Some(problem) = page.name_problem() {
+        if let Err(problem) = page.called() {
             return Err(Why::NotAName(problem));
         }
         if !page.message.attached() {
@@ -247,11 +247,15 @@ impl NewAgent {
         let host = self.host(profile, cx.told());
         let folder = self.page.folder.as_ref();
         let outside = folder.and_then(|folder| in_repository(folder, host)) == Some(false);
+        let asked = self.settings().map(|it| crate::ControlsSummary::asked(&it));
         let next = self.page.next();
         self.last = Some(next.place());
         let page = std::mem::replace(&mut self.page, next);
         let start = Start::begin(profile, page, !outside, chats, cx);
         let chat = start.chat(profile);
+        if let (Some(at), Some(asked)) = (chats.get_mut(&chat), asked) {
+            at.card.asked_to_run = asked;
+        }
         self.starts.push(start);
         self.take_returned();
         NewAgentNews::Started(chat)
@@ -395,10 +399,12 @@ impl NewAgent {
 }
 
 impl Page {
-    pub(super) fn name_problem(&self) -> Option<wire::AgentNameProblem> {
-        let name = self.name.words().text.trim();
-        // Left empty, the device names it.
-        (!name.is_empty()).then(|| wire::agent_name_problem(name))?
+    /// What it is to be called; left empty, the device names it.
+    pub(super) fn called(&self) -> Result<Option<String>, wire::AgentNameProblem> {
+        match wire::agent_name(&self.name.words().text) {
+            Err(wire::AgentNameProblem::Empty) => Ok(None),
+            named => named.map(Some),
+        }
     }
 
     /// The agent's settings go back to its device's own.

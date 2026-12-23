@@ -1,0 +1,503 @@
+//! What differs on the Mac.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use block2::RcBlock;
+use desk_ui::Editor;
+use gui::window::Life;
+#[cfg(feature = "unseen")]
+pub use gui_mac::unseen;
+pub use gui_mac::{Window, now, page, quit, wake};
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};
+use objc2_app_kit::{
+    NSApplication, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel,
+    NSSharingServicePicker, NSWorkspace, NSWorkspaceOpenConfiguration,
+};
+use objc2_foundation::{
+    NSArray, NSBundle, NSCurrentLocaleDidChangeNotification, NSDateFormatter, NSDictionary,
+    NSDistributedNotificationCenter, NSError, NSLocale, NSNotification, NSNotificationCenter,
+    NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL, NSURLQuarantinePropertiesKey, ns_string,
+};
+use objc2_metric_kit::{MXDiagnosticPayload, MXMetricManager, MXMetricManagerSubscriber};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+    UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions,
+    UNNotificationRequest, UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
+};
+
+use crate::reach::Pick;
+
+/// Dark or light, whatever the person has the Mac in.
+#[cfg(feature = "unseen")]
+pub fn wear(dark: bool) {
+    use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+    let mtm = MainThreadMarker::new().expect("asked on the first thread");
+    let name = unsafe {
+        match dark {
+            true => NSAppearanceNameDarkAqua,
+            false => NSAppearanceNameAqua,
+        }
+    };
+    let look = NSAppearance::appearanceNamed(name);
+    NSApplication::sharedApplication(mtm).setAppearance(look.as_deref());
+}
+
+/// Closing its window leaves the app running, as the Mac's do.
+pub const STAYS: bool = true;
+
+/// The settings are under the system's own title bar, as every app's are.
+pub const SETTINGS_ROW: Option<f32> = None;
+
+/// Said by the system as the screen locks and unlocks.
+static LOCKED: AtomicBool = AtomicBool::new(false);
+
+pub fn run(app: Rc<dyn Life>) -> ! {
+    follow_lock();
+    gui_mac::run(app)
+}
+
+/// The system asks about the network itself, and amux asks it nothing.
+pub fn keeps_nearby_out(_: bool) -> bool {
+    false
+}
+
+/// Whether the person has the time written as "3:04 PM" rather than "15:04".
+pub fn halves() -> bool {
+    static HALVES: OnceLock<AtomicBool> = OnceLock::new();
+    fn read() -> bool {
+        let (hour, locale) = (ns_string!("j"), NSLocale::currentLocale());
+        let written =
+            NSDateFormatter::dateFormatFromTemplate_options_locale(hour, 0, Some(&locale));
+        written.is_some_and(|written| written.to_string().contains('a'))
+    }
+    let known = HALVES.get_or_init(|| {
+        let told = RcBlock::new(|_: std::ptr::NonNull<NSNotification>| {
+            if let Some(known) = HALVES.get() {
+                known.store(read(), Ordering::Release);
+            }
+            wake();
+        });
+        let center = NSNotificationCenter::defaultCenter();
+        // Heard for as long as the app runs.
+        let _ = unsafe {
+            let changed = NSCurrentLocaleDidChangeNotification;
+            center.addObserverForName_object_queue_usingBlock(Some(changed), None, None, &told)
+        };
+        AtomicBool::new(read())
+    });
+    known.load(Ordering::Acquire)
+}
+
+fn follow_lock() {
+    let center = NSDistributedNotificationCenter::defaultCenter();
+    for (name, locked) in [
+        (ns_string!("com.apple.screenIsLocked"), true),
+        (ns_string!("com.apple.screenIsUnlocked"), false),
+    ] {
+        let told = RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
+            LOCKED.store(locked, Ordering::Release);
+            wake();
+        });
+        // Heard for as long as the app runs.
+        let _ = unsafe {
+            center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &told)
+        };
+    }
+}
+
+pub fn locked() -> bool {
+    LOCKED.load(Ordering::Acquire)
+}
+
+/// Whether amux opened the app only to tell of a device asking to pair. It is
+/// taken out of what the app's own children are given.
+pub fn opened_for_ask() -> bool {
+    let opened = crate::given("AMUX_OPENED_FOR_ASK").is_some();
+    // SAFETY: the process has one thread yet.
+    unsafe { std::env::remove_var("AMUX_OPENED_FOR_ASK") };
+    opened
+}
+
+/// The bundle's, or nothing that would look older or newer than another
+/// where there is no bundle.
+pub fn version() -> String {
+    let named = ns_string!("CFBundleShortVersionString");
+    let found = NSBundle::mainBundle().objectForInfoDictionaryKey(named);
+    let found = found.and_then(|it| it.downcast::<NSString>().ok());
+    found.map_or_else(|| "0.0.0".to_owned(), |it| it.to_string())
+}
+
+/// The app's own folder for what it keeps.
+pub fn app_folder() -> PathBuf {
+    let bundle = NSBundle::mainBundle().bundleIdentifier();
+    let name = bundle.map_or_else(|| "sh.amux.desk".to_owned(), |it| it.to_string());
+    let home = os::paths::home_dir().unwrap_or_default();
+    home.join("Library/Application Support").join(name)
+}
+
+/// Fills in what the app's fonts have no sign for from the system's.
+pub fn fill_in(fonts: &mut gui::text::Fonts) {
+    fonts.from_system(gui_mac::Installed);
+}
+
+fn url(path: &Path) -> Retained<NSURL> {
+    NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
+}
+
+pub fn open(address: &str) {
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
+
+/// Opens a file in the app for its kind, once it is marked as what a browser
+/// fetched is. It came from an agent, and the system then asks before anything
+/// in it runs.
+pub fn open_file(path: &Path) {
+    let url = url(path);
+    match quarantine(&url) {
+        Ok(()) => _ = NSWorkspace::sharedWorkspace().openURL(&url),
+        Err(_) => reveal(path),
+    }
+}
+
+fn quarantine(file: &NSURL) -> Result<(), Retained<NSError>> {
+    let marks = NSDictionary::from_slices(
+        &[ns_string!("LSQuarantineType")],
+        &[ns_string!("LSQuarantineTypeOtherAttachment")],
+    );
+    // SAFETY: a plain constant, and the dictionary it is written with.
+    unsafe { file.setResourceValue_forKey_error(Some(&marks), NSURLQuarantinePropertiesKey) }
+}
+
+pub fn reveal(path: &Path) {
+    let files = NSArray::from_retained_slice(&[url(path)]);
+    NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&files);
+}
+
+const FINDER: &str = "com.apple.finder";
+
+/// The editors people use, the likeliest first.
+const EDITORS: [&str; 26] = [
+    "com.todesktop.230313mzl4w4u92", // Cursor
+    "com.microsoft.VSCode",
+    "com.microsoft.VSCodeInsiders",
+    "com.vscodium",
+    "com.exafunction.windsurf",
+    "com.google.antigravity",
+    "dev.zed.Zed",
+    "dev.zed.Zed-Preview",
+    "com.sublimetext.4",
+    "com.sublimetext.3",
+    "com.panic.Nova",
+    "com.jetbrains.intellij",
+    "com.jetbrains.intellij.ce",
+    "com.jetbrains.WebStorm",
+    "com.jetbrains.pycharm",
+    "com.jetbrains.pycharm.ce",
+    "com.jetbrains.goland",
+    "com.jetbrains.rustrover",
+    "com.jetbrains.CLion",
+    "com.jetbrains.PhpStorm",
+    "com.jetbrains.rubymine",
+    "com.jetbrains.rider",
+    "com.google.android.studio",
+    "com.apple.dt.Xcode",
+    "com.macromates.TextMate",
+    "com.barebones.bbedit",
+];
+
+fn app_called(id: &str) -> Option<Retained<NSURL>> {
+    NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+}
+
+/// What [`edit`] can open a folder in: the editors here, then the Finder.
+pub fn editors() -> Rc<[Editor]> {
+    let all = EDITORS.iter().chain([&FINDER]);
+    let here = all.filter_map(|id| {
+        let path = app_called(id)?.to_file_path()?;
+        Some(Editor {
+            id: (*id).into(),
+            name: path.file_stem()?.to_string_lossy().into(),
+            files: *id == FINDER,
+        })
+    });
+    here.collect()
+}
+
+/// Opens a file or folder in the app with this id. A file is never opened in
+/// one that would run it: where files are looked through, it goes to the app
+/// that edits plain text.
+pub fn edit(path: &Path, id: &str) {
+    let workspace = NSWorkspace::sharedWorkspace();
+    let editor = app_called(match id {
+        FINDER if !path.is_dir() => "com.apple.TextEdit",
+        id => id,
+    });
+    match editor {
+        Some(editor) => {
+            workspace.openURLs_withApplicationAtURL_configuration_completionHandler(
+                &NSArray::from_retained_slice(&[url(path)]),
+                &editor,
+                &NSWorkspaceOpenConfiguration::configuration(),
+                None,
+            );
+        }
+        None => reveal(path),
+    }
+}
+
+/// The system's list of ways to send it, in the middle of the window.
+pub fn share(path: &Path) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let window = NSApplication::sharedApplication(mtm).keyWindow();
+    let Some(view) = window.and_then(|window| window.contentView()) else {
+        return;
+    };
+    let files =
+        NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(url(path)))]);
+    let picker =
+        unsafe { NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &files) };
+    let whole = view.bounds().size;
+    let middle = NSPoint::new(whole.width / 2.0, whole.height / 2.0);
+    let at = NSRect::new(middle, NSSize::new(1.0, 1.0));
+    picker.showRelativeToRect_ofView_preferredEdge(at, &view, NSRectEdge::MinY);
+}
+
+/// Asks where a file called this is to be saved. One already there the
+/// person agrees to replace.
+pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
+    let mtm = MainThreadMarker::new().expect("asked on the first thread");
+    let panel = NSSavePanel::savePanel(mtm);
+    panel.setNameFieldStringValue(&NSString::from_str(name));
+    let asked = panel.clone();
+    over_window(&panel, mtm, move |said| {
+        let picked = said.then(|| asked.URL()).flatten();
+        answer(picked.and_then(|url| path_of(&url)));
+    });
+}
+
+pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
+    let mtm = MainThreadMarker::new().expect("asked on the first thread");
+    let panel = NSOpenPanel::openPanel(mtm);
+    let folders = what == Pick::Folders;
+    panel.setCanChooseDirectories(folders);
+    panel.setCanChooseFiles(!folders);
+    panel.setAllowsMultipleSelection(true);
+    if folders {
+        panel.setPrompt(Some(ns_string!("Add")));
+    }
+    let asked = panel.clone();
+    over_window(&panel, mtm, move |said| {
+        let picked = if said {
+            asked.URLs().to_vec()
+        } else {
+            Vec::new()
+        };
+        answer(picked.iter().filter_map(|url| path_of(url)).collect());
+    });
+}
+
+fn path_of(url: &NSURL) -> Option<PathBuf> {
+    url.path().map(|path| PathBuf::from(path.to_string()))
+}
+
+fn over_window(panel: &NSSavePanel, mtm: MainThreadMarker, said: impl FnOnce(bool) + 'static) {
+    let said = RefCell::new(Some(said));
+    let done = RcBlock::new(move |response: NSModalResponse| {
+        if let Some(said) = said.take() {
+            said(response == NSModalResponseOK);
+        }
+    });
+    match NSApplication::sharedApplication(mtm).keyWindow() {
+        Some(window) => panel.beginSheetModalForWindow_completionHandler(&window, &done),
+        None => panel.beginWithCompletionHandler(&done),
+    }
+}
+
+/// Quits, and opens this app again once it has gone, on the same amux.
+/// `quietly`, it opens behind the app in front.
+pub fn restart(quietly: bool) {
+    const AGAIN: &str = r#"pid=$1; app=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$@" "$app""#;
+    let mut again = Command::new("/bin/sh");
+    let bundle = NSBundle::mainBundle().bundlePath().to_string();
+    again.args([
+        "-c",
+        AGAIN,
+        "again",
+        &std::process::id().to_string(),
+        &bundle,
+    ]);
+    if let Some(config) = crate::given("AMUX_CONFIG") {
+        again.args(["--env", &format!("AMUX_CONFIG={config}")]);
+    }
+    if quietly {
+        again.arg("-g");
+    }
+    if let Err(error) = again.spawn() {
+        eprintln!("could not start again: {error}");
+    }
+    quit();
+}
+
+/// Has `tell` called, from any thread, with each crash of this app's the
+/// system wrote down and has not told of before.
+pub fn follow_crashes(tell: impl Fn(Vec<u8>) + Send + Sync + 'static) {
+    let follower = CrashFollower::alloc().set_ivars(Box::new(tell));
+    let follower: Retained<CrashFollower> = unsafe { msg_send![super(follower), init] };
+    let follower = ProtocolObject::from_retained(follower);
+    unsafe { MXMetricManager::sharedManager().addSubscriber(&follower) };
+    // Told for as long as the app runs.
+    std::mem::forget(follower);
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "AmuxCrashFollower"]
+    #[ivars = Box<dyn Fn(Vec<u8>) + Send + Sync>]
+    struct CrashFollower;
+
+    unsafe impl NSObjectProtocol for CrashFollower {}
+
+    unsafe impl MXMetricManagerSubscriber for CrashFollower {
+        #[unsafe(method(didReceiveDiagnosticPayloads:))]
+        fn received(&self, payloads: &NSArray<MXDiagnosticPayload>) {
+            let crashes = payloads.iter().filter_map(|it| unsafe { it.crashDiagnostics() });
+            for crash in crashes.flat_map(|it| it.to_vec()) {
+                self.ivars()(unsafe { crash.JSONRepresentation() }.to_vec());
+            }
+        }
+    }
+);
+
+/// The system's list of notifications. A program that is not an app, run on
+/// its own, has none.
+fn center() -> Option<Retained<UNUserNotificationCenter>> {
+    NSBundle::mainBundle().bundleIdentifier()?;
+    Some(UNUserNotificationCenter::currentNotificationCenter())
+}
+
+/// The system asks the person only the first time, ever.
+pub fn ask_to_notify() {
+    let Some(center) = center() else { return };
+    let done = RcBlock::new(|_, _: *mut NSError| {});
+    let what = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound;
+    center.requestAuthorizationWithOptions_completionHandler(what, &done);
+}
+
+/// Notices put up outside the app.
+pub struct Notices {
+    clicked: Receiver<String>,
+    /// The system holds it only weakly.
+    delegate: Retained<Clicks>,
+}
+
+impl Notices {
+    pub fn new() -> Self {
+        let (tell, clicked) = channel();
+        let delegate = Clicks::alloc().set_ivars(tell);
+        let delegate: Retained<Clicks> = unsafe { msg_send![super(delegate), init] };
+        // Set as the app starts: a click may be what started it.
+        if let Some(center) = center() {
+            center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        }
+        Self { clicked, delegate }
+    }
+
+    pub fn post(&self, id: &str, heading: &str, line: &str) {
+        let _ = &self.delegate;
+        let Some(center) = center() else { return };
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(heading));
+        content.setBody(&NSString::from_str(line));
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str(id),
+            &content,
+            None,
+        );
+        // Not allowed, most often, when it fails: the app shows the ask too.
+        center.addNotificationRequest_withCompletionHandler(&request, None);
+    }
+
+    pub fn take_back(&self, id: &str) {
+        let Some(center) = center() else { return };
+        let ids = NSArray::from_retained_slice(&[NSString::from_str(id)]);
+        center.removePendingNotificationRequestsWithIdentifiers(&ids);
+        center.removeDeliveredNotificationsWithIdentifiers(&ids);
+    }
+
+    /// The next notice the person clicked.
+    pub fn clicked(&self) -> Option<String> {
+        self.clicked.try_recv().ok()
+    }
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "AmuxNoticeClicks"]
+    #[ivars = Sender<String>]
+    struct Clicks;
+
+    unsafe impl NSObjectProtocol for Clicks {}
+
+    unsafe impl UNUserNotificationCenterDelegate for Clicks {
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn received(
+            &self,
+            _: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            done: &block2::DynBlock<dyn Fn()>,
+        ) {
+            let action = response.actionIdentifier();
+            if &*action == unsafe { UNNotificationDefaultActionIdentifier } {
+                let id = response.notification().request().identifier();
+                let _ = self.ivars().send(id.to_string());
+                wake();
+            }
+            done.call(());
+        }
+
+        // One is posted only while no window of the app's is in front.
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn presents(
+            &self,
+            _: &UNUserNotificationCenter,
+            _: &UNNotification,
+            done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            done.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List
+                | UNNotificationPresentationOptions::Sound,));
+        }
+    }
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_an_agent_sent_is_marked_so_that_nothing_in_it_runs_unasked() {
+        let name = format!("amux-marked-{}.terminal", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        std::fs::write(&file, "words").unwrap();
+        quarantine(&url(&file)).unwrap();
+        let mut read = Command::new("/usr/bin/xattr");
+        read.args(["-p", "com.apple.quarantine"]).arg(&file);
+        let read = read.output().unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(read.status.success(), "{read:?}");
+    }
+}

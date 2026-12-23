@@ -5,7 +5,7 @@
 //! of every display. Nothing reaches the desktop.
 
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,14 @@ use crate::journey::{door, root};
 /// benchmark, optimised as the app ships.
 const BUNDLE: &str = "target/mac/AmuxMacBench.xctest";
 /// Where the served net lives: short, so its sockets' paths fit.
-const SCRATCH: &str = "/tmp/amux-bench-mac";
+fn scratch() -> PathBuf {
+    let within = if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    within.join("amux-bench")
+}
 /// The longest one run may take.
 const RUN_LIMIT: Duration = Duration::from_secs(20 * 60);
 
@@ -161,16 +168,16 @@ fn one_run(
 }
 
 /// `testnet serve` on the bench's topology, in a process of its own.
-struct Served {
+pub(crate) struct Served {
     process: net_harness::served::ServedProcess,
-    ready: Readiness,
+    pub(crate) ready: Readiness,
 }
 
 impl Served {
-    fn start(topology: &Path, output: &Path) -> Result<Served, String> {
-        let scratch = Path::new(SCRATCH);
-        let _ = std::fs::remove_dir_all(scratch);
-        std::fs::create_dir_all(scratch).map_err(|error| error.to_string())?;
+    pub(crate) fn start(topology: &Path, output: &Path) -> Result<Served, String> {
+        let scratch = scratch();
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
         let binaries = Binaries::for_driver()?;
         let testnet = std::env::current_exe().map_err(|error| error.to_string())?;
         let mut options = net_harness::served::ServeOptions::new(
@@ -178,7 +185,7 @@ impl Served {
             topology.to_path_buf(),
             binaries.dir().to_path_buf(),
         );
-        options.root_in = Some(scratch.to_path_buf());
+        options.root_in = Some(scratch.clone());
         options.current_dir = Some(root().to_path_buf());
         options.stderr = Stdio::from(
             File::create(output.join("testnet.log")).map_err(|error| error.to_string())?,
@@ -193,9 +200,9 @@ impl Served {
         Ok(Served { process, ready })
     }
 
-    fn shutdown(&mut self) {
+    pub(crate) fn shutdown(&mut self) {
         self.process.shutdown();
-        let _ = std::fs::remove_dir_all(SCRATCH);
+        let _ = std::fs::remove_dir_all(scratch());
     }
 }
 

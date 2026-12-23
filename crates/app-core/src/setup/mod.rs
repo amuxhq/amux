@@ -21,7 +21,9 @@ use wire::{
 
 use crate::body::News;
 use crate::devices::code::Code;
-use crate::kit::{Asked, Cx, Failure, Field, Follow, Ms, NotSent, Outcome, ProfileId, Told, Words};
+use crate::kit::{
+    Asked, Cx, Edit, Failure, Field, Follow, Ms, NotSent, Outcome, ProfileId, Told, Words,
+};
 use crate::{CANT_FIND_AFTER, NotTaken, SetupOrder, SetupRun, SetupStep};
 
 /// How long a run that could offer the phone just paired this computer's
@@ -37,11 +39,8 @@ pub enum SetupAct {
     Later,
     /// Takes the choices on the step and goes on.
     Next,
-    /// What the native field for the computer's name holds.
-    NameTyped {
-        words: Words,
-        rev: u64,
-    },
+    /// The computer's name as it is typed.
+    NameTyped(Edit),
     /// The name as it was, in place of what is typed.
     KeepName,
     Reports(bool),
@@ -136,6 +135,12 @@ enum Confirming {
 }
 
 impl Setup {
+    /// Whether the step on show is the one that names this computer.
+    pub fn naming(&self) -> bool {
+        let run = self.run.as_ref();
+        run.is_some_and(|run| run.step == SetupStep::Welcome)
+    }
+
     pub fn act(&mut self, profile: &ProfileId, act: SetupAct, cx: &mut Cx<'_>) {
         let told = cx.told().setup(profile).newest();
         let Some(onboarding) = told.and_then(|told| told.onboarding.clone()) else {
@@ -302,7 +307,7 @@ impl Run {
                 self.left = true;
             }
             SetupAct::Next => self.confirm(profile, cx),
-            SetupAct::NameTyped { words, rev } => self.name.typed(words, rev),
+            SetupAct::NameTyped(edit) => self.name.edit(edit),
             SetupAct::KeepName => {
                 if let Some(read) = &self.read {
                     self.name.give(Words::plain(read.host_name.clone()));

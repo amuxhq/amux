@@ -1,0 +1,10 @@
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "cargo_deps")
+
+FEATURES = select({"DEFAULT": [], TESTING: ["unseen"]})
+
+DEPS = cargo_deps()
+
+amux_rust_library(
+    deps = DEPS,
+    features = FEATURES,
+)

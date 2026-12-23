@@ -157,7 +157,8 @@ pub fn earlier_work_id(turn: u64) -> Key {
 /// steers, its line and its final message, each built from the turn's record
 /// and those few items. Its rows are reused while its record's revision, how
 /// its work was read and the revisions of the items it draws are what they
-/// were built from.
+/// were built from. The folded turns a chat starts with are not even gone
+/// through while nothing above the running turn moved.
 #[derive(Debug, Default)]
 pub struct FeedCache {
     /// The provider the rows were built for: a line names it when the
@@ -168,7 +169,9 @@ pub struct FeedCache {
     /// turn's id and its items' revisions for different words, so nothing
     /// built before the swap is reused after it.
     epoch: u64,
-    folded: ByOrder<(FoldedFrom, Vec<Arc<Row>>)>,
+    above: Above,
+    /// The folded turns after those.
+    folded: Folded,
     /// The rows of items outside folded turns, by the item's order, which is
     /// its own for good. One built from its item alone (a prompt or prose
     /// outside runs and groups) says what it was built from, and is reused
@@ -176,6 +179,25 @@ pub struct FeedCache {
     /// compared with what they were.
     items: ByOrder<(Option<ItemFrom>, Arc<Row>)>,
 }
+
+type Folded = ByOrder<(FoldedFrom, Vec<Arc<Row>>)>;
+
+/// The folded turns a chat starts with, up to the first entry of another
+/// kind that draws: in a long chat nearly all of it.
+#[derive(Debug, Default)]
+struct Above {
+    /// What the session's [`SessionState::settled`] was, and the turns that
+    /// were open.
+    from: Option<(u64, BTreeSet<u64>)>,
+    /// The orders of the last of them.
+    last: Option<RangeInclusive<u64>>,
+    rows: Vec<Arc<Row>>,
+    seen: Seen,
+    folded: Folded,
+}
+
+/// Items drawn, by order.
+type Seen = HashSet<u64, BuildHasherDefault<OrderHasher>>;
 
 /// Rows by their item's order. Every build looks up and keeps each row it
 /// draws, so the default hasher's cost, there to resist keys chosen to
@@ -266,38 +288,67 @@ pub fn feed_rows(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
     open.extend(fold.groups.iter().cloned());
     let provider = state.provider_name();
     if cache.provider != provider || cache.epoch != state.epoch() {
+        cache.above = Above::default();
         cache.folded.clear();
         cache.items.clear();
         cache.provider = provider;
         cache.epoch = state.epoch();
     }
+    let above = &mut cache.above;
+    let mut kept = std::mem::take(&mut cache.folded);
+    let from = (state.settled(), &fold.turns);
+    let stands = above
+        .from
+        .as_ref()
+        .map(|(settled, turns)| (*settled, turns))
+        == Some(from);
+    if !stands {
+        let after = std::mem::replace(&mut kept, std::mem::take(&mut above.folded));
+        kept.extend(after);
+        *above = Above {
+            from: Some((state.settled(), fold.turns.clone())),
+            ..Above::default()
+        };
+    }
     // Each build draws about what the last one did: sized for that, the
     // maps are not grown again item by item.
-    let mut kept = std::mem::take(&mut cache.folded);
     let mut kept_items = std::mem::take(&mut cache.items);
-    cache.folded.reserve(kept.len());
     cache.items.reserve(kept_items.len());
     let drawn = kept_items.len() + kept.values().map(|(_, rows)| rows.len()).sum::<usize>();
+    let mut rows = Vec::with_capacity(above.rows.len() + drawn);
+    rows.extend(above.rows.iter().cloned());
+    let entries = state.transcript().entries_after(above.last.as_ref());
     let mut out = Out {
         state,
         open: &open,
         groups: Groups::default(),
-        seen: HashSet::with_capacity_and_hasher(drawn, Default::default()),
-        rows: Vec::with_capacity(drawn),
+        seen: Seen::with_capacity_and_hasher(drawn, Default::default()),
+        rows,
+        above,
+        starts: !stands,
         kept: &mut kept,
         built: &mut cache.folded,
         kept_items: &mut kept_items,
         built_items: &mut cache.items,
     };
-    for entry in state.transcript().entries() {
+    for entry in entries {
         match entry {
-            Entry::Item(held) => out.item(held, None),
-            Entry::Turn(turn) => out.finished(turn, fold.turns.contains(&turn.id())),
-            Entry::Running { turn, first, head } => {
-                out.running(turn, first..=head, fold.turns.contains(&turn.id()));
+            Entry::Turn(turn) if !fold.turns.contains(&turn.id()) => out.folded(turn),
+            // Every chat starts with one, before its first turn.
+            Entry::Item(held) if crate::feed::rows::only_marks(held) => {}
+            _ => {
+                out.starts_with_no_more();
+                match entry {
+                    Entry::Item(held) => out.item(held, None),
+                    Entry::Turn(turn) => out.opened(turn),
+                    Entry::Running { turn, first, head } => {
+                        out.running(turn, first..=head, fold.turns.contains(&turn.id()));
+                    }
+                }
             }
         }
     }
+    out.starts_with_no_more();
     out.rows
 }
 
@@ -308,12 +359,16 @@ struct Out<'a> {
     open: &'a HashSet<Key>,
     groups: Groups,
     /// The items drawn, by order: each once, whatever names it twice.
-    seen: HashSet<u64, BuildHasherDefault<OrderHasher>>,
+    seen: Seen,
     rows: Vec<Arc<Row>>,
+    /// What the chat starts with, and whether this build is still finding
+    /// out.
+    above: &'a mut Above,
+    starts: bool,
     /// Folded turns' rows from the last build, taken as they are reused.
-    kept: &'a mut ByOrder<(FoldedFrom, Vec<Arc<Row>>)>,
+    kept: &'a mut Folded,
     /// Folded turns' rows from this build, for the next.
-    built: &'a mut ByOrder<(FoldedFrom, Vec<Arc<Row>>)>,
+    built: &'a mut Folded,
     /// Items' rows from the last build, taken as they are reused.
     kept_items: &'a mut ByOrder<(Option<ItemFrom>, Arc<Row>)>,
     /// Items' rows from this build, for the next.
@@ -358,9 +413,7 @@ impl Out<'_> {
     /// a folded turn draws its steers as plain bubbles.
     fn item(&mut self, held: &Held, steered: Option<bool>) {
         let order = held.item.order;
-        if self.seen.contains(&order)
-            || crate::feed::run::folded_unbuilt(self.state, held, self.open)
-        {
+        if self.has_drawn(order) || crate::feed::run::folded_unbuilt(self.state, held, self.open) {
             return;
         }
         let transcript = self.state.transcript();
@@ -401,6 +454,10 @@ impl Out<'_> {
         self.draw(order, alone.then_some(from), row);
     }
 
+    fn has_drawn(&self, order: u64) -> bool {
+        self.seen.contains(&order) || self.above.seen.contains(&order)
+    }
+
     fn draw(&mut self, order: u64, from: Option<ItemFrom>, row: Arc<Row>) {
         self.seen.insert(order);
         self.built_items.insert(order, (from, row.clone()));
@@ -413,39 +470,61 @@ impl Out<'_> {
         }
     }
 
-    /// A finished turn: folded, or opened by the reader.
-    fn finished(&mut self, turn: &HeldTurn, opened: bool) {
-        // A turn whose work could not be read stays folded, its line
-        // saying why.
-        let open = opened && turn.unread.is_none();
-        if open {
-            self.finished_rows(turn, true);
-            return;
+    /// A finished turn the reader opened. One whose work could not be read
+    /// stays folded, its line saying why.
+    fn opened(&mut self, turn: &HeldTurn) {
+        match turn.unread {
+            None => self.finished_rows(turn, true),
+            Some(_) => self.folded(turn),
         }
-        if let Some((was, rows)) = self.kept.remove(&turn.id())
-            && was.matches(self.state, turn)
-            && items_of(&rows).all(|order| !self.seen.contains(&order))
-        {
-            self.seen.extend(items_of(&rows));
-            self.rows.extend(rows.iter().cloned());
-            self.built.insert(turn.id(), (was, rows));
-            return;
-        }
-        let from = self.folded_from(turn);
+    }
+
+    fn folded(&mut self, turn: &HeldTurn) {
+        let was = self.kept.remove(&turn.id());
         let first = self.rows.len();
-        self.finished_rows(turn, false);
-        let rows = &self.rows[first..];
-        // Only rows built from the turn alone are kept: a row in a run
-        // reads the reader's fold, and the rest may read the agent's state.
-        let alone = rows.iter().all(|row| {
-            row.run.is_none()
-                && matches!(
-                    row.kind,
-                    RowKind::Prompt { .. } | RowKind::Prose { .. } | RowKind::TurnLine(_)
-                )
-        });
-        if alone {
-            self.built.insert(turn.id(), (from, rows.to_vec()));
+        let kept = match was {
+            Some((was, rows))
+                if was.matches(self.state, turn)
+                    && items_of(&rows).all(|order| !self.has_drawn(order)) =>
+            {
+                self.seen.extend(items_of(&rows));
+                self.rows.extend(rows.iter().cloned());
+                Some((was, rows))
+            }
+            _ => {
+                let from = self.folded_from(turn);
+                self.finished_rows(turn, false);
+                let rows = &self.rows[first..];
+                // Only rows built from the turn alone are kept: a row in a
+                // run reads the reader's fold, and the rest may read the
+                // agent's state.
+                let alone = rows.iter().all(|row| {
+                    row.run.is_none()
+                        && matches!(
+                            row.kind,
+                            RowKind::Prompt { .. } | RowKind::Prose { .. } | RowKind::TurnLine(_)
+                        )
+                });
+                alone.then(|| (from, rows.to_vec()))
+            }
+        };
+        match (kept, turn.span()) {
+            (Some(kept), Some(span)) if self.starts => {
+                self.above.last = Some(span);
+                self.above.rows.extend(kept.1.iter().cloned());
+                self.above.folded.insert(turn.id(), kept);
+            }
+            (kept, _) => {
+                self.starts_with_no_more();
+                self.built.extend(kept.map(|kept| (turn.id(), kept)));
+            }
+        }
+    }
+
+    /// The folded turns the chat starts with end here.
+    fn starts_with_no_more(&mut self) {
+        if std::mem::take(&mut self.starts) {
+            self.above.seen = items_of(&self.above.rows).collect();
         }
     }
 

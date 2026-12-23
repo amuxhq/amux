@@ -222,6 +222,10 @@ impl Profiles for &Installation {
         "desk".into()
     }
 
+    fn account_service(&self) -> Option<String> {
+        None
+    }
+
     fn new_id(&self) -> Uuid {
         self.ids.set(self.ids.get() + 1);
         Uuid::from_u128(self.ids.get())
@@ -374,6 +378,19 @@ fn a_code_approved_in_its_own_time_signs_the_profile_in() {
         "two sign-ins and a sign-out with no runtime: {:?}",
         began.elapsed()
     );
+}
+
+#[test]
+fn a_sign_in_that_names_no_service_is_refused_where_there_is_none() {
+    let (cloud, installation) = (Cloud::default(), Installation::new());
+    let begun = now(sign_in::start(
+        &cloud,
+        || Ok(&installation),
+        Asking::default(),
+        wire::SignInRequest::default(),
+    ));
+    let refused = begun.err().expect("nobody is asked for a code");
+    assert_eq!(refused.message, "this test network has no account service");
 }
 
 #[test]

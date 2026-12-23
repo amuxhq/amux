@@ -8,8 +8,8 @@ sidebar:
 The amux Android app is your fleet in your pocket. It shows every agent on every
 device you've paired. You can start new agents from it, answer their
 questions, review what they changed and keep the conversation going. Your
-agents run on your Mac or Linux machines, never on the phone, so they keep
-working when you put it away.
+agents run on your Mac, Linux or Windows machines, never on the phone, so they
+keep working when you put it away.
 
 The app runs on Android phones with Android 14 or newer (portrait orientation).
 You don't need an account to use it on your local network.
@@ -51,7 +51,9 @@ or a device name) to narrow the list.
 An agent stands out when it has something for you: it needs you (a blue
 mark), or it finished and you haven't looked yet (a tick, or just a bright
 name if it left something running, such as a dev server). Open its chat, on
-any of your devices, and its row goes quiet everywhere.
+any of your devices, and its row goes quiet everywhere. An agent you began a
+message to and didn't send it shows a small scribble with a cursor after it,
+until you send or clear the message.
 
 Agents that are working are at the end of the list under **Working**, a line
 each, since there's nothing to do for them yet.
@@ -112,7 +114,9 @@ Tap an agent to open its chat.
   remembered for later agents of that kind. Planning is a mode, beside the
   permission: for Claude and Antigravity, picking a permission while the agent
   plans stops planning, and switching planning off goes back to the permission
-  it planned under.
+  it planned under. If a change doesn't go
+  through, the app says why above the message box, and a message you sent right
+  after it comes back there instead of going to the old model.
 - **Finished turns:** each finished turn folds to your message, any messages
   you sent while it worked, one line saying how it went and the agent's last
   reply. The line reads **Worked for 1m 31s**, **Stopped after 40s**,

@@ -3,7 +3,7 @@
 
 use app_core::accounts::{AccountView, AccountsAct, Holder, OfferFailure, SignInOfferView};
 use app_core::devices::{DevicesAct, DevicesView, PairingStage};
-use app_core::kit::Kind;
+use app_core::kit::{KeysTarget, Kind};
 use app_core::settings::SettingsAct;
 use app_core::setup::{
     SetupAct, SetupAgentState, SetupHome, SetupPairing, SetupPairingWay, SetupRepositories,
@@ -265,7 +265,10 @@ fn putting_each_step_off_walks_the_phone_first_and_home_offers_to_finish_them() 
             SetupStep::Repositories
         ]
     );
-    assert_eq!(home(&s.desk).finish.as_ref().map(|it| it.left), Some(3));
+    assert_eq!(
+        home(&s.desk).finish.as_ref().map(|it| it.steps.len()),
+        Some(3)
+    );
     assert!(s.desk.screen().pages.fleet.is_some());
 }
 
@@ -286,7 +289,7 @@ fn finishing_later_walks_only_the_steps_still_open() {
     s.laptop.sign_in(ADA);
     s.w.settle();
     let finish = home(&s.desk).finish.clone().expect("it offers to finish");
-    assert_eq!(finish.left, 2);
+    assert_eq!(finish.steps.len(), 2);
     s.press(&finish.finish);
     let mut walked = Vec::new();
     while let Some(step) = at(&s.desk) {
@@ -314,7 +317,10 @@ fn dismissing_the_offer_to_finish_takes_it_off_every_client_until_another_step_o
     assert_eq!(home(&other).finish, None);
     s.laptop.sign_out();
     s.w.settle();
-    assert_eq!(home(&s.desk).finish.as_ref().map(|it| it.left), Some(1));
+    assert_eq!(
+        home(&s.desk).finish.as_ref().map(|it| it.steps.len()),
+        Some(1)
+    );
 }
 
 #[test]
@@ -365,6 +371,20 @@ fn the_computer_is_renamed_from_welcome_for_paired_devices_to_call_it() {
     s.next();
     assert_eq!(s.laptop.settings().host_name, "studio mac");
     assert_eq!(at(&s.desk), Some(SetupStep::PairPhone));
+}
+
+#[test]
+fn welcome_gives_the_name_the_keyboard_once() {
+    let mut s = first_run();
+    let Some(KeysTarget::Field(FieldId::SetupName(profile))) = s.desk.keys() else {
+        panic!("the name has the keys: {:?}", s.desk.keys());
+    };
+    // The person puts them elsewhere, and typing there brings nothing back.
+    s.desk.click_into(Some(KeysTarget::Other));
+    s.desk
+        .press_stale(Act::Setup(profile, SetupAct::Reports(true)));
+    s.w.settle();
+    assert_eq!(s.desk.keys(), Some(KeysTarget::Other));
 }
 
 #[test]
@@ -459,7 +479,10 @@ fn a_step_being_saved_cannot_be_put_off_or_confirmed_again() {
     s.w.settle();
     assert_eq!(at(&s.desk), None);
     // Kept, not put off: only the phone and the account are left.
-    assert_eq!(home(&s.desk).finish.as_ref().map(|it| it.left), Some(2));
+    assert_eq!(
+        home(&s.desk).finish.as_ref().map(|it| it.steps.len()),
+        Some(2)
+    );
 }
 
 #[test]
@@ -493,6 +516,22 @@ fn the_pairing_step_shows_a_code_without_a_press_that_stops_working_once_left() 
     p.phone_does(DevicesAct::PairByLink(link));
     let stage = &devices(&p.phone).pairing.as_ref().unwrap().stage;
     assert!(matches!(stage, PairingStage::Ended { .. }), "{stage:?}");
+}
+
+#[test]
+fn a_code_already_given_up_never_takes_the_place_of_the_newer_one() {
+    let mut p = with_phone(None, None);
+    let held = p.s.w.hold_reply(&p.s.desk, Kind::Invite, p.s.laptop);
+    p.s.walk_to(SetupStep::PairPhone);
+    assert_eq!(pairing(&p.s.desk).code, None);
+    // Signing in takes the code down, and putting it off asks for another.
+    let through = pairing(&p.s.desk).through_account.clone();
+    p.s.press(&through);
+    p.s.later();
+    let code = pairing(&p.s.desk).code.clone().expect("a new code");
+    p.s.w.release(held);
+    p.s.w.settle();
+    assert_eq!(pairing(&p.s.desk).code, Some(code));
 }
 
 #[test]
@@ -606,7 +645,11 @@ fn putting_the_account_off_on_the_way_round_brings_the_code_back_for_a_phone_nea
     p.s.walk_to(SetupStep::PairPhone);
     let through = pairing(&p.s.desk).through_account.clone();
     p.s.press(&through);
-    p.s.later();
+    let later = step(&p.s.desk).later.clone();
+    p.s.desk.press(&later);
+    let way = |s: &Setting| pairing(&s.desk).way.clone();
+    assert_eq!(way(&p.s), SetupPairingWay::AccountPutOff, "at once");
+    p.s.w.settle();
     let after = pairing(&p.s.desk);
     assert_eq!(after.way, SetupPairingWay::AccountPutOff);
     assert!(after.code.is_some());
@@ -697,6 +740,32 @@ fn a_signed_out_phone_paired_on_a_signed_in_computer_is_asked_about_once() {
         Some(SignInOfferView::Received { .. })
     ));
     assert_eq!(at(&p.s.desk), Some(SetupStep::Repositories));
+}
+
+#[test]
+fn a_phone_that_goes_quiet_once_paired_is_offered_the_account_after_a_moment() {
+    let mut p = with_phone(Some(ADA), None);
+    p.s.walk_to(SetupStep::PairPhone);
+    let link = pairing(&p.s.desk).code.clone().expect("a code is up");
+    p.phone_does(DevicesAct::PairByLink(link));
+    let stage = &devices(&p.phone).pairing.as_ref().unwrap().stage;
+    let PairingStage::Compare { yes, .. } = stage else {
+        panic!("the phone is pairing: {stage:?}");
+    };
+    let yes = yes.clone();
+    p.phone.press(&yes);
+    // The computer hears of the pairing and nothing more.
+    p.s.w.step();
+    p.s.w.cut(p.s.laptop, p.pixel);
+    assert_eq!(at(&p.s.desk), Some(SetupStep::PairPhone));
+    p.s.w.advance(3_000);
+    p.s.next();
+    assert_eq!(at(&p.s.desk), Some(SetupStep::SignIn));
+    let offer = signing_in(&p.s.desk).offer.clone();
+    assert!(
+        matches!(&offer, Some(SignInOfferView::MayMake { device_name, .. }) if device_name == "pixel"),
+        "{offer:?}"
+    );
 }
 
 #[test]
@@ -858,6 +927,33 @@ fn a_folder_added_that_is_listed_already_is_ticked_where_it_stands() {
     });
     s.does(SetupAct::AddFolder(format!("{app}/")));
     assert_eq!(rows(&s), [(path(&s, "code/site"), true), (app, true)]);
+}
+
+#[test]
+fn recent_chats_in_the_folders_ticked_are_offered_to_be_brought_in() {
+    let mut s = used_outside();
+    s.laptop
+        .has_chats_outside(&[("code/app", 4), ("code/site", 9)]);
+    s.w.settle();
+    s.walk_to(SetupStep::Repositories);
+    let offered = |s: &Setting| {
+        let step = repositories(&s.desk);
+        (
+            step.recent_chats,
+            step.bring_in.as_ref().map(|tick| tick.on),
+        )
+    };
+    assert_eq!(offered(&s), (10, Some(true)), "the ten newest");
+    s.does(SetupAct::Tick {
+        path: path(&s, "code/site"),
+        on: false,
+    });
+    assert_eq!(offered(&s), (4, Some(true)));
+    s.does(SetupAct::Tick {
+        path: path(&s, "code/app"),
+        on: false,
+    });
+    assert_eq!(offered(&s), (0, None));
 }
 
 #[test]

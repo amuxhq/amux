@@ -129,6 +129,11 @@ final class MacPlatform: DeskPlatform {
         }
     }
 
+    /// Waits until everything asked to be kept is.
+    func finish() {
+        keeping.sync {}
+    }
+
     // MARK: - Files
 
     private func read(_ source: UInt64, _ made: @escaping @Sendable (Data) throws -> Data) {
@@ -175,10 +180,15 @@ final class MacPlatform: DeskPlatform {
     private func show(_ blob: BlobRef) {
         guard let bytes = desk?.blob(blob.hash) else { return }
         let folder = FileManager.default.temporaryDirectory.appending(path: "amux-files/\(UUID().uuidString)")
-        let file = folder.appending(path: blob.name.isEmpty ? "file" : blob.name)
+        var file = folder.appending(path: blob.name.isEmpty ? "file" : blob.name)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try bytes.write(to: file)
+            // As what a browser fetched is: the system then asks before
+            // anything in what an agent sent runs.
+            var marks = URLResourceValues()
+            marks.quarantineProperties = [kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherAttachment as String]
+            try file.setResourceValues(marks)
             Outside.current.open(file)
         } catch {
             Self.log.error("could not show a file: \(error.localizedDescription, privacy: .public)")

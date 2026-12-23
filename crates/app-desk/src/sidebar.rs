@@ -24,11 +24,13 @@ impl Place {
         };
         let settled = self.walk().is_some_and(|walk| walk.settled);
         let rows = at.fleet.rows(profile, told);
+        // A search finds the settled ones among the others.
+        let searching = at.fleet.searching();
         let listed = rows
             .iter()
-            .filter(|row| (row.section == SectionKind::Closed) == settled);
+            .filter(|row| searching || (row.section == SectionKind::Closed) == settled);
         let agents = listed.map(|row: &Shared<AgentRow>| Some(row.row.card.agent.clone()));
-        let new_agent = !settled && !at.fleet.searching();
+        let new_agent = !settled && !searching;
         new_agent
             .then_some(None)
             .into_iter()
@@ -85,8 +87,14 @@ impl Place {
             }
         };
         match act {
-            SidebarAct::Toggle => self.toggle_sidebar(),
-            SidebarAct::Fits(fits) => self.fits = fits,
+            SidebarAct::Toggle => {
+                self.toggle_sidebar();
+                // What was typed in is behind it.
+                if self.list_alone() {
+                    self.owe(Owed::Agents, cx);
+                }
+            }
+            SidebarAct::Fits(fits) => self.fit(fits),
             SidebarAct::Settled(settled) => {
                 if let Some(walk) = self.walk_mut() {
                     walk.settled = settled;
@@ -118,6 +126,18 @@ impl Place {
                     self.stop_at(body, Some(agent), cx);
                 }
                 self.owe(Owed::Agents, cx);
+            }
+            SidebarAct::OpenFound => {
+                let first = self.stops(body, cx.told()).into_iter().flatten().next();
+                if first.is_some() {
+                    self.stop_at(body, first, cx);
+                    fleet(body, FleetAct::ShowAll, cx);
+                    self.owe(Owed::Words, cx);
+                }
+            }
+            SidebarAct::Enter => {
+                fleet(body, FleetAct::ShowAll, cx);
+                self.owe(Owed::Words, cx);
             }
             SidebarAct::LeaveSearch => {
                 fleet(body, FleetAct::ShowAll, cx);

@@ -30,7 +30,7 @@ use wire::{ByteKey, WebSignInLinkResponse};
 
 use crate::NotTaken;
 use crate::body::News;
-use crate::kit::{Asked, Cx, Effect, Follow, Have, ProfileId, Told, Words};
+use crate::kit::{Asked, Cx, Edit, Effect, Follow, Have, ProfileId, Told};
 
 /// The name this is kept under on the device.
 const KEPT: &str = "accounts";
@@ -72,11 +72,8 @@ pub enum AccountsAct {
     Remove(ByteKey),
     /// Asks whether to delete this account everywhere.
     Delete(ByteKey),
-    /// What the native field for the account's email holds.
-    EmailTyped {
-        words: Words,
-        rev: u64,
-    },
+    /// The account's email as it is typed.
+    EmailTyped(Edit),
     /// Yes to what was asked.
     Confirm,
     /// Where a subscription that holds the account is stopped.
@@ -246,7 +243,7 @@ impl Accounts {
             AccountsAct::GetPro(profile) => self.open_page(profile.0, cx),
             AccountsAct::Remove(profile) => self.leaving.ask_to_remove(profile.0),
             AccountsAct::Delete(profile) => self.leaving.ask_to_delete(profile.0),
-            AccountsAct::EmailTyped { words, rev } => self.leaving.typed(words, rev),
+            AccountsAct::EmailTyped(edit) => self.leaving.typed(edit),
             AccountsAct::Confirm => {
                 if let Some(profile) = self.leaving.confirm(cx) {
                     self.solved(&profile, AccountChange::Remove);

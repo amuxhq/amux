@@ -2,10 +2,13 @@
 //! Each item is about where the person is as it is drawn, and carries what
 //! it is about: chosen a moment later it still acts on that.
 
+use std::collections::BTreeMap;
+
 use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{ChatId, Have, Keyboard, KeysTarget, Offer, ProfileId, Told};
 use app_core::review::ReviewAct;
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, Body, ByteKey, FieldId, Page, Why};
 
 use crate::history::Way;
@@ -66,12 +69,14 @@ impl Place {
             rail: self.rail,
             chat: self.centre().cloned(),
             sidebar: self.sidebar_view(body, told, keys),
-            tools: self.tools_view(told),
+            tools: self.tools_view(body, told),
             menu: self.menu(body, told),
             code_size: self.start.code_size,
             device: self.device_shown().map(|device| DeviceFilesView {
                 of: device.of.clone(),
                 device: device_name(device.of.profile(), device.of.host(), told),
+                list_beside: self.start.list_beside,
+                list_over: device.over,
                 find: ready(device_find(&device.of)),
                 close: ready(DeskIntent::CloseFiles),
             }),
@@ -84,6 +89,7 @@ impl Place {
                     open: ready(DeskIntent::UsageAt(account.key.clone())),
                 })
                 .collect(),
+            picker: self.picker_view(body, told),
             waiting: profile.and_then(|(_, at)| at.new_agent.begins()),
             notices: self.notices(body, told),
             not_made: walk
@@ -107,6 +113,8 @@ impl Place {
         let keyed = field.is_some_and(|field| keys.at() == Some(&field) || wanted == Some(field));
         SidebarView {
             on: self.sidebar,
+            fits: self.fits,
+            alone: self.list_alone(),
             settled,
             search: !settled && (typed || keyed),
             lit: self.lit(&stops, told).flatten(),
@@ -122,17 +130,40 @@ impl Place {
                 true => ready(DeskIntent::OpenPage(Page::NewAgent)),
                 false => Offer::Hidden,
             },
+            open_found: match stops.iter().any(Option::is_some) {
+                true => ready(DeskIntent::Sidebar(SidebarAct::OpenFound)),
+                false => Offer::Hidden,
+            },
         }
     }
 
-    fn tools_view(&self, told: &Told) -> Option<ToolsView> {
+    fn tools_view(&self, body: &Body, told: &Told) -> Option<ToolsView> {
         let chat = self.chat_shown()?;
         let tools = self.tools.get(chat);
         let of = |act| DeskIntent::Tools(chat.clone(), act);
         let front = tools.and_then(|tools| tools.front()).map(|tab| tab.id);
         let tabs = tools.into_iter().flat_map(|tools| &tools.tabs);
+        let mut called: BTreeMap<String, u32> = BTreeMap::new();
+        let mut name = |shows: &Shows| {
+            let of = body.chats.get(chat)?;
+            match *shows {
+                Shows::File(file) => of.files.name(file),
+                Shows::Page(page) => of.previews.name(page),
+                Shows::Terminal(view) => {
+                    let name = of.terminals.name(chat, view, told)?;
+                    let nth = called.entry(name.clone()).or_default();
+                    *nth += 1;
+                    Some(match *nth {
+                        1 => name,
+                        nth => format!("{name} {nth}"),
+                    })
+                }
+                Shows::Choosing | Shows::Review | Shows::Files => None,
+            }
+        };
         let tabs = tabs.map(|tab| TabView {
             id: tab.id,
+            name: name(&tab.shows).unwrap_or_default(),
             shows: tab.shows.clone(),
             front: Some(tab.id) == front,
             zoom: tab.zoom,
@@ -150,6 +181,8 @@ impl Place {
             wide: tools.is_some_and(|tools| tools.wide()),
             tabs: tabs.collect(),
             new_tab: ready(of(ToolsAct::NewTab)),
+            list_beside: self.start.list_beside,
+            list_over: tools.is_some_and(|tools| tools.list_over),
             review: own(of(ToolsAct::Open(Shows::Review))),
             files: own(of(ToolsAct::Open(Shows::Files))),
             previews: match app_core::previews::target(chat, told).is_some() {
@@ -220,7 +253,7 @@ impl Place {
                 _ => unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Find)),
             },
             go_to_file: tool(unless_not(own_files, Why::NoFolder), ToolsAct::GoToFile),
-            sidebar_shown: self.sidebar_shown(),
+            sidebar_shown: self.a_list_shown(),
             sidebar: unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Toggle)),
             tools_shown: shown.is_some(),
             tools: tool(unless_not(offers_tools, Why::NoFolder), ToolsAct::Toggle),
@@ -234,6 +267,13 @@ impl Place {
                 unless_not(terminals || starts, Why::NoTerminals),
                 ToolsAct::Terminal,
             ),
+            new_terminal: match chat {
+                Some(chat) => {
+                    let new = Act::Terminals(chat.clone(), TerminalsAct::New);
+                    unless(unless_not(starts, Why::NoTerminals), DeskIntent::Act(new))
+                }
+                None => Offer::Disabled(off.clone().unwrap_or(Why::NothingInFront)),
+            },
             next_change: change(ReviewAct::NextChange),
             previous_change: change(ReviewAct::PreviousChange),
             next_file: change(ReviewAct::NextFile),
@@ -241,6 +281,7 @@ impl Place {
             larger: unless(off.clone(), DeskIntent::Code(CodeStep::Larger)),
             smaller: unless(off.clone(), DeskIntent::Code(CodeStep::Smaller)),
             usual_size: unless(off.clone(), DeskIntent::Code(CodeStep::Usual)),
+            sizes_page: matches!(terminal, Some(Shows::Page(_))),
             agents: unless(off.clone(), DeskIntent::OpenPage(Page::Fleet)),
             devices: unless(off.clone(), DeskIntent::OpenPage(Page::Devices)),
             usage: unless(off.clone(), DeskIntent::OpenPage(Page::Usage)),

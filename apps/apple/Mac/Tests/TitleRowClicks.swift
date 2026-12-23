@@ -62,6 +62,34 @@ final class TitleRowClicks: XCTestCase {
         }
     }
 
+    func testAWindowTooNarrowForBothHasTheListInTheChatsPlace() async throws {
+        let desk = try await LiveDesk()
+        self.desk = desk
+        let window = try await desk.window(size: CGSize(width: 500, height: 700))
+        try await until("no room for the list") { !desk.mirror.frame.menu.sidebarShown }
+        let toggle = NSPoint(x: Metrics.windowButtons + 14, y: try buttonsLine(window))
+        try await click(window, at: toggle)
+        try await until("the list alone") { desk.mirror.frame.sidebar.alone }
+        try await Task.sleep(for: .milliseconds(400))
+        let content = try XCTUnwrap(window.contentView)
+        let list = try XCTUnwrap(first(DeskSidebarView.self, in: content))
+        XCTAssertFalse(list.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(list.bounds.width, content.bounds.width - Metrics.rail - Metrics.gap, accuracy: 1)
+        let behind = try XCTUnwrap(first(NewAgentPartView.self, in: content))
+        XCTAssertTrue(behind.isHiddenOrHasHiddenAncestor)
+
+        try await click(window, at: toggle)
+        try await until("the list put away") { !desk.mirror.frame.sidebar.alone }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(list.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(behind.isHiddenOrHasHiddenAncestor)
+    }
+
+    private func first<V: NSView>(_ kind: V.Type, in view: NSView) -> V? {
+        if let view = view as? V { return view }
+        return view.subviews.lazy.compactMap { self.first(kind, in: $0) }.first
+    }
+
     /// The window buttons' centre line, in the window's coordinates.
     private func buttonsLine(_ window: NSWindow) throws -> CGFloat {
         let close = try XCTUnwrap(window.standardWindowButton(.closeButton))

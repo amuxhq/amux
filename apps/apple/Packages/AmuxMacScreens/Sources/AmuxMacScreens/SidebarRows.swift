@@ -227,7 +227,7 @@ struct QuickAction {
 }
 
 /// A thread of work as a card of three lines: where it works (its
-/// repository's monogram and name, its device too when the list spans
+/// repository's monogram and name, its device too when the fleet is on
 /// more than one, a pin when pinned) with its status's mark at the right;
 /// its name; then the agent's own words for where it stands, with the
 /// provider's glyph at the right. Every row is the same height, so the list
@@ -506,7 +506,9 @@ final class FleetRowView: MacView {
         toolTip = described(face: face)
         let a11yName = row.card.unseen ? "\(face.name), new" : face.name
         let a11yParts = [face.place, a11yName, face.words?.text, face.status?.word].compactMap { $0 }.filter { !$0.isEmpty }
-        setAccessibilityLabel(isCard ? a11yParts.joined(separator: ", ") : a11yName)
+        // One at work shows no mark in its line.
+        let slimParts = [a11yName, shape == .working ? nil : face.status?.word].compactMap { $0 }
+        setAccessibilityLabel((isCard ? a11yParts : slimParts).joined(separator: ", "))
         setAccessibilitySelected(selected)
         applyAppearance()
     }
@@ -678,6 +680,8 @@ final class FleetRowView: MacView {
         let age = row.age(at: now)
         return [
             row.name, face.words?.text ?? "",
+            // Under the pointer the row's buttons stand where the mark did.
+            face.status?.mark == .draft ? face.status?.word ?? "" : "",
             "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))",
             row.state == .working ? "Working for \(age)" : "\(age) ago",
         ]
@@ -692,6 +696,7 @@ final class FleetRowView: MacView {
         case .done: .done
         case .failed: .failed
         case .offline: .offline
+        case .draft: .draft
         }
     }
 

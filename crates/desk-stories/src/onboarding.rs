@@ -13,22 +13,22 @@ use app_test::TestApp;
 use app_world::{Machine, World};
 use wire::ByteKey;
 
-use crate::desk::Screens;
+use crate::desk::{Scene, Screens};
 
 const MAC: &str = "Ada's MacBook Pro";
 const PHONE: &str = "Ada's iPhone";
 const ADA: &str = "ada@example.com";
 
-pub fn write(screens: &Screens) {
-    welcome(screens);
-    pairing(screens);
-    asked(screens);
-    through_account(screens);
-    offered(screens);
-    repositories(screens);
-    home_cards(screens);
-    trial(screens);
-}
+pub const SCENES: &[Scene] = &[
+    welcome,
+    pairing,
+    asked,
+    through_account,
+    offered,
+    repositories,
+    home_cards,
+    trial,
+];
 
 /// Welcome, as it opens and with the Mac's name being changed.
 fn welcome(screens: &Screens) {
@@ -193,7 +193,7 @@ fn repositories(screens: &Screens) {
     }
     s.w.settle();
     s.walk_to(SetupStep::Repositories);
-    let path = s.mac.home().join("scratch/old-api");
+    let path = s.mac.home().join("scratch").join("old-api");
     let path = path.to_string_lossy().into_owned();
     s.does(SetupAct::Tick {
         path: path.clone(),
@@ -320,8 +320,8 @@ impl Setting {
         ByteKey(self.mac.profile())
     }
 
-    fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.desk);
+    fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.desk);
     }
 
     fn does(&mut self, act: SetupAct) {

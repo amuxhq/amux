@@ -14,8 +14,7 @@ public final class FilesSearchView: MacView, FieldFocusDelegate {
     private var device: String
     private let desk: DeskDoing
 
-    private var rev: UInt64?
-    private var lastGivenText = ""
+    private var held: Given?
     private var cursor: String?
     private var currentRows: [DrawnRow] = []
     private weak var registeredKeys: FocusFollower<KeysTarget>?
@@ -136,9 +135,8 @@ public final class FilesSearchView: MacView, FieldFocusDelegate {
     private func syncAll() {
         deviceLabel.stringValue = device
 
-        lastGivenText = find.words.words.text
-        if find.words.rev != rev {
-            rev = find.words.rev
+        if find.words.rev != held?.rev {
+            held = find.words
             if textField.stringValue != find.words.words.text {
                 textField.stringValue = find.words.words.text
             }
@@ -196,11 +194,7 @@ public final class FilesSearchView: MacView, FieldFocusDelegate {
     public func controlTextDidChange(_ obj: Notification) {
         textField.joinLines()
         cursor = nil
-        guard let rev else { return }
-        let now = textField.stringValue
-        guard now != lastGivenText else { return }
-        lastGivenText = now
-        desk.act(fieldTyped(field: fieldId, words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+        if let act = held?.typed(textField.stringValue, in: fieldId) { desk.act(act) }
     }
 
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

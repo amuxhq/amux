@@ -159,11 +159,17 @@ private final class MenuClosure: NSObject {
 @MainActor
 protocol MacFileOpening: AnyObject {
     func open(file: FileLink)
+    /// Opens a file a step read or changed.
+    func open(ofStep file: FileLink)
     func open(web url: URL)
     /// The device a link would open as a preview on, from its menu; nil
     /// where links do not preview.
     var previewDevice: String? { get }
     func openAsPreview(_ url: URL)
+}
+
+extension MacFileOpening {
+    func open(ofStep file: FileLink) { open(file: file) }
 }
 
 extension NSView {
@@ -2441,7 +2447,7 @@ final class MacGridLineView: NSView {
     override func mouseUp(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
         if let file = spec?.file, fileRect?.contains(pt) == true {
-            fileOpening?.open(file: file)
+            fileOpening?.open(ofStep: file)
             return
         }
         guard let spec, spec.opens else { return }
@@ -2463,7 +2469,7 @@ final class MacGridLineView: NSView {
     @discardableResult
     private func openFile() -> Bool {
         guard let file = spec?.file, let opening = fileOpening else { return false }
-        opening.open(file: file)
+        opening.open(ofStep: file)
         return true
     }
 }
@@ -2875,8 +2881,8 @@ final class MacGridCell: MacFeedCell {
                 glyph: .play, rail: rail, verb: said ?? "In background",
                 subject: said == nil ? ChatWords.firstLine(command) : "",
                 meta: said == nil
-                    ? (running ? "running" : "finished")
-                    : (running ? "in background · running" : "in background · finished"),
+                    ? (running ? "running" : "started")
+                    : (running ? "in background · running" : "in background · started"),
                 note: said == nil ? nil : ChatWords.commandLine(command), codeNote: true, live: live))
 
         case .image(let image, let path, let generated):

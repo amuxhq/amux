@@ -8,7 +8,7 @@ use app_desk::{DeskIntent, Rail};
 use app_world::{Machine, SESSION, WEEK, World};
 use ui_state::AgentKey;
 
-use crate::desk::Screens;
+use crate::desk::{Scene, Screens};
 use crate::fleet::{HOUR, MAC, MINUTE, Window, repositories, said, titled};
 
 const DAY: i64 = 24 * HOUR;
@@ -100,6 +100,9 @@ impl Using {
         let agents: Vec<AgentKey> = (work.iter())
             .map(|one| titled(at(one.on), one.provider, one.folder, one.title))
             .collect();
+        // Nobody looks meanwhile: in front of somebody it reads the limits
+        // again twice a minute, all week.
+        self.window.app.host(HostNews::Foreground(false));
         for day in 0..7 {
             if day > 0 {
                 self.window.w.advance(DAY);
@@ -113,6 +116,8 @@ impl Using {
             }
             self.window.w.settle();
         }
+        self.window.app.host(HostNews::Foreground(true));
+        self.window.w.settle();
         agents
     }
 
@@ -163,12 +168,7 @@ fn claude_fine(u: &mut Using) {
     });
 }
 
-pub fn write(screens: &Screens) {
-    nearly_out(screens);
-    today(screens);
-    no_limits(screens);
-    blocked(screens);
-}
+pub const SCENES: &[Scene] = &[nearly_out, today, no_limits, blocked];
 
 /// Codex's week nearly out with two resets to redeem, a week of work on
 /// both devices, and the build box not answering for its part.

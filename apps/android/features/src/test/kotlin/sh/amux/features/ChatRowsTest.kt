@@ -3,6 +3,8 @@ package sh.amux.features
 import sh.amux.uiformat.SentReviewRef
 import sh.amux.wire.ByteKey
 
+import android.graphics.Bitmap
+import android.media.ExifInterface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,6 +35,7 @@ import sh.amux.appcore.TurnLine
 import sh.amux.appcore.TurnClosing
 import sh.amux.appcore.TurnEnding
 import androidx.compose.ui.test.assert
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -667,7 +670,10 @@ class ChatRowsTest {
                 kind = RowKind.Image(
                     path = "diagram.png",
                     generated = true,
-                    image = BlobRef(hash = ByteKey.of(7, 7), name = "diagram.png", mime = "image/png", size = 1024uL),
+                    image = BlobRef(
+                        hash = ByteKey.of(7, 7), name = "diagram.png", mime = "image/png", size = 1024uL,
+                        width = 600u, height = 400u,
+                    ),
                 ),
             ),
             makeRow(
@@ -738,6 +744,41 @@ class ChatRowsTest {
 
         composeRule.onNodeWithTag(ChatRowTags.IMAGE_THUMBNAIL).performClick()
         assertEquals(listOf(ByteKey.of(7, 7) to "diagram.png"), openedImages)
+    }
+
+    @Test
+    fun aPictureTakesItsOwnRoomBeforeItsBytesAreHere() {
+        // As a camera held upright stores it: lying down, with a note to turn it.
+        val file = File.createTempFile("photo", ".jpg")
+        file.outputStream().use {
+            Bitmap.createBitmap(90, 30, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it)
+        }
+        ExifInterface(file.path).run {
+            setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+            saveAttributes()
+        }
+        val photo = file.readBytes()
+        file.delete()
+        val drawn = DecodedImages.decode(photo, maxPx = 90).bitmapOrNull!!
+        assertEquals("drawn upright", 30 to 90, drawn.width to drawn.height)
+
+        val blob = BlobRef(
+            hash = ByteKey.of(8, 8), name = "photo.jpg", mime = "image/jpeg", size = photo.size.toULong(),
+            width = 30u, height = 90u,
+        )
+        var bytes by mutableStateOf<ByteArray?>(null)
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                val here = bytes
+                PictureTile(blob = blob, alone = true, imageBytes = { here }, onOpen = {})
+            }
+        }
+        fun size() = composeRule.onNodeWithTag(ChatRowTags.IMAGE_THUMBNAIL).fetchSemanticsNode().size
+        val before = size()
+        assertEquals(1f / 3f, before.width.toFloat() / before.height, 0.02f)
+        bytes = photo
+        composeRule.waitForIdle()
+        assertEquals(before, size())
     }
 
     @Test

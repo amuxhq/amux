@@ -800,15 +800,17 @@ fn title(laid: &mut Laid, shown: &ReviewShown, chat: &ChatId, width: usize, them
         push(line, drafts, theme.attention(), room);
     }
     if let Some(question) = &shown.question {
-        let (words, comments) = match question {
-            ReviewQuestion::Discard { comments, .. } => ("Discard", comments),
-            ReviewQuestion::StartOver { comments, .. } => ("Start over and discard", comments),
+        let what = match question {
+            ReviewQuestion::Discard { comments, .. } => {
+                format!("Discard {}", counted(*comments, "draft"))
+            }
+            ReviewQuestion::StartOver { comments, .. } => {
+                format!("Start over and discard {}", counted(*comments, "draft"))
+            }
+            ReviewQuestion::Delete { .. } => "Delete this comment".to_owned(),
         };
         laid.say(
-            &format!(
-                "{words} {}? This can’t be undone.",
-                counted(*comments, "draft")
-            ),
+            &format!("{what}? This can’t be undone."),
             theme.warning(),
             width,
         );
@@ -1429,12 +1431,19 @@ pub(super) fn hints(pane: &ChatPane, at: &app_term::ChatAt, full: bool) -> Vec<(
         return keys;
     };
     if let Some(question) = &shown.question {
-        let (words, comments) = match question {
-            ReviewQuestion::Discard { comments, .. } => ("discard", comments),
-            ReviewQuestion::StartOver { comments, .. } => ("start over and discard", comments),
+        let (does, not) = match question {
+            ReviewQuestion::Discard { comments, .. } => (
+                format!("discard {}", counted(*comments, "draft")),
+                "keep them",
+            ),
+            ReviewQuestion::StartOver { comments, .. } => {
+                let drafts = counted(*comments, "draft");
+                (format!("start over and discard {drafts}"), "keep them")
+            }
+            ReviewQuestion::Delete { .. } => ("delete it".to_owned(), "keep it"),
         };
-        add("y", &format!("{words} {}", counted(*comments, "draft")));
-        add("n", "keep them");
+        add("y", &does);
+        add("n", not);
         return keys;
     }
     let size = if full { "beside the chat" } else { "full size" };

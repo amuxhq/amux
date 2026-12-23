@@ -29,7 +29,7 @@ impl<const PANE: bool> Shape for Small<PANE> {
     } else {
         Overview::PulledIn
     };
-    const RESTARTS_IN_FRONT: bool = false;
+    const TERMINAL: bool = false;
 
     fn new(config: DeskConfig) -> Place {
         DeskShape::new(config)

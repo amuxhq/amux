@@ -364,10 +364,54 @@ fn both_devices_show_one_number_and_nothing_pairs_until_both_say_it_matches() {
     // The number stays up for the other person to compare.
     assert_eq!(stage(&two.here), &PairingStage::Waiting { number });
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Ready));
+    assert!(row(&two.here, "studio").new);
     two.studio_says(true);
     assert_eq!(stage(&two.here), &PairingStage::Paired);
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+    assert!(
+        !row(&two.here, "studio").new,
+        "the person paired it just now"
+    );
     assert_eq!(listed(&two.there, "laptop"), Some(DevicePlace::Paired));
+}
+
+#[test]
+fn that_a_device_was_paired_is_said_until_either_side_unpairs_it() {
+    let unpair = |two: &mut Two, on_the_laptop: bool| {
+        let (from, whom) = match on_the_laptop {
+            true => (two.laptop, two.studio),
+            false => (two.studio, two.laptop),
+        };
+        let mut other = two.w.attach::<DeskCore>(from);
+        other.press_stale(DeskIntent::OpenPage(Page::Devices));
+        two.w.settle();
+        let profile = ByteKey(from.profile());
+        let host = ByteKey(whom.host_id());
+        other.press_stale(Act::Devices(profile.clone(), DevicesAct::Unpair(host)));
+        other.press_stale(Act::Devices(profile, DevicesAct::ConfirmUnpair));
+        two.w.settle();
+    };
+    for on_the_laptop in [true, false] {
+        let mut two = two();
+        two.asks_the_studio();
+        two.says_they_match_here();
+        two.studio_says(true);
+        assert_eq!(stage(&two.here), &PairingStage::Paired);
+        unpair(&mut two, on_the_laptop);
+        assert!(page(&two.here).pairing.is_none());
+    }
+}
+
+#[test]
+fn a_device_opened_from_the_list_takes_the_place_of_a_pairing_that_is_over() {
+    let mut two = two();
+    two.asks_the_studio();
+    two.says_they_match_here();
+    two.studio_says(true);
+    let host = ByteKey(two.studio.host_id());
+    two.here_does(DevicesAct::Open(host.clone()));
+    assert!(page(&two.here).pairing.is_none());
+    assert_eq!(page(&two.here).open, Some(host));
 }
 
 #[test]
@@ -527,6 +571,21 @@ fn an_ignored_device_leaves_the_offered_ones_on_every_window_and_can_be_restored
     let restore = row(&two.here, "studio").restore.clone();
     two.press_here(&restore);
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Ready));
+}
+
+#[test]
+fn ignored_devices_are_listed_when_asked_for_until_the_list_is_left() {
+    let mut two = two();
+    assert_eq!(page(&two.here).show_ignored, Offer::Hidden);
+    let ignore = row(&two.here, "studio").ignore.clone();
+    two.press_here(&ignore);
+    assert!(!page(&two.here).ignored_shown);
+    let show = page(&two.here).show_ignored.clone();
+    two.press_here(&show);
+    assert!(page(&two.here).ignored_shown);
+    two.go_here(DeskIntent::OpenPage(Page::Usage));
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    assert!(!page(&two.here).ignored_shown);
 }
 
 #[test]
@@ -844,11 +903,26 @@ fn the_list_comes_back_with_its_ssh_machines_and_then_any_new_one() {
     two.w.reaches_over_ssh(two.laptop, attic, &[]);
     two.here.press_stale(DeskIntent::OpenPage(Page::Devices));
     assert_eq!(names(&two), ["studio"], "before the answer comes");
+    assert!(!page(&two.here).ssh_looking, "those it had stand meanwhile");
 
     two.w.settle();
     let mut now = names(&two);
     now.sort();
     assert_eq!(now, ["attic", "studio"]);
+}
+
+#[test]
+fn a_device_paired_while_the_list_is_open_is_offered_to_the_next_one_added() {
+    let mut two = over_ssh(&[]);
+    two.chooses_the_studio();
+    assert!(
+        choices(&two.here).introduce.is_none(),
+        "there are no others"
+    );
+    let pixel = two.w.phone("pixel");
+    two.w.pair(two.laptop, pixel);
+    let introduce = choices(&two.here).introduce.clone();
+    assert!(introduce.is_some_and(|tick| tick.on));
 }
 
 #[test]
@@ -902,7 +976,8 @@ fn a_failed_step_says_why_the_rest_wait_and_trying_again_picks_up() {
         panic!("it failed: {:?}", adding.end);
     };
     assert_eq!(step, AddStep::Connect);
-    assert!(matches!(why, AddFailed::Said(_)));
+    // Each app ends the sentence it says it in.
+    assert!(matches!(why, AddFailed::Said(words) if !words.is_empty() && !words.ends_with('.')));
     assert_eq!(adding.steps[1].state, AddStepState::Next);
     two.press_here(&adding.again);
     two.replies("hunter2");
@@ -1294,7 +1369,7 @@ fn quitting_takes_back_every_notice() {
     two.here.host(HostNews::Active(false));
     two.studio_asks_the_laptop();
     assert_eq!(notices(&two.here).len(), 1);
-    two.go_here(DeskIntent::Window(WindowAct::Quitting));
+    two.here.host(HostNews::Quitting);
     assert!(notices(&two.here).is_empty());
 }
 

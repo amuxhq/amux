@@ -183,6 +183,7 @@ impl EmbeddedRuntime {
             // A ticket a paired computer hands the phone signs it in as the
             // phone's own client, as its browser sign-in does.
             sign_in_client: MOBILE_CLIENT_ID.to_owned(),
+            account_service: node::account_service(),
         };
         let telemetry = Arc::new(AtomicBool::new(config.telemetry));
         let auto_reports = Arc::new(AtomicBool::new(config.auto_reports));
@@ -594,6 +595,7 @@ fn analytics_client(surface: Surface) -> analytics::Client {
     match surface {
         Surface::Terminal => analytics::Client::Terminal,
         Surface::Mac => analytics::Client::Mac,
+        Surface::Windows => analytics::Client::Windows,
         Surface::Ios => analytics::Client::Ios,
         Surface::Android => analytics::Client::Android,
         Surface::Browser => analytics::Client::Browser,

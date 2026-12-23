@@ -17,6 +17,10 @@ pub struct DevicesView {
     pub open: Option<ByteKey>,
     /// Puts the way to add a device in the device page's place.
     pub add_device: Offer,
+    /// Whether the ignored ones are to be listed now, and the other way
+    /// round; hidden while there are none.
+    pub ignored_shown: bool,
+    pub show_ignored: Offer,
     /// The list is not read yet: nothing can be said to be paired or not.
     pub loading: bool,
     pub pairing: Option<PairingView>,
@@ -24,6 +28,9 @@ pub struct DevicesView {
     pub show_code: Offer,
     /// The machines this person reaches over SSH that could be added.
     pub ssh: Vec<SshOffer>,
+    /// They are being read for the first time, so how many there are is not
+    /// known: what stands under them would move.
+    pub ssh_looking: bool,
     /// One typed by hand, `user@host` or a name ssh knows.
     pub ssh_typed: Given,
     /// Asks how to add the one typed.

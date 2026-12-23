@@ -1465,8 +1465,8 @@ impl ::prost::Name for AgentSender {
 /// a message (Sender.person).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Person {
-    /// The client the person is using: "terminal", "mac", "ios", "android"
-    /// or "browser", as the client names itself to its own node. A word this
+    /// The client the person is using: "terminal", "mac", "windows", "ios",
+    /// "android" or "browser", as the client names itself to its own node. A word this
     /// build does not know reads as another client.
     #[prost(string, tag = "1")]
     pub surface: ::prost::alloc::string::String,
@@ -2614,6 +2614,14 @@ pub struct BlobRef {
     pub mime: ::prost::alloc::string::String,
     #[prost(uint64, tag = "4")]
     pub size: u64,
+    /// A picture's width and height in pixels, as it is shown: turned, for a
+    /// photograph stored on its side. A client leaves the picture's room before
+    /// its bytes arrive. Both are 0 for a file that is not a picture, or one
+    /// whose header could not be read.
+    #[prost(uint32, tag = "5")]
+    pub width: u32,
+    #[prost(uint32, tag = "6")]
+    pub height: u32,
 }
 impl ::prost::Name for BlobRef {
     const NAME: &'static str = "BlobRef";
@@ -5630,10 +5638,11 @@ impl ::prost::Name for SubmitReportResponse {
         "type.googleapis.com/amux.v1.SubmitReportResponse".into()
     }
 }
-/// One crash of the calling app, the iPhone's or the Mac's.
+/// One crash of the calling app: the iPhone's, the Mac's or that for Windows.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReportCrashRequest {
-    /// MetricKit's crash diagnostic, as its `jsonRepresentation` writes it.
+    /// MetricKit's crash diagnostic, as its `jsonRepresentation` writes it. From
+    /// Windows, which tells an app nothing, what the app wrote down as it stopped.
     #[prost(bytes = "vec", tag = "1")]
     pub diagnostic: ::prost::alloc::vec::Vec<u8>,
 }
@@ -7727,6 +7736,34 @@ impl ::prost::Name for GetDraftResponse {
         "type.googleapis.com/amux.v1.GetDraftResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListDraftsRequest {}
+impl ::prost::Name for ListDraftsRequest {
+    const NAME: &'static str = "ListDraftsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListDraftsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListDraftsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListDraftsResponse {
+    /// In no particular order.
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    pub agent_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for ListDraftsResponse {
+    const NAME: &'static str = "ListDraftsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListDraftsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListDraftsResponse".into()
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod draft_service_client {
@@ -7857,6 +7894,31 @@ pub mod draft_service_client {
                 .insert(GrpcMethod::new("amux.v1.DraftService", "GetDraft"));
             self.inner.unary(req, path, codec).await
         }
+        /// Which agents have a draft here.
+        pub async fn list_drafts(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListDraftsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListDraftsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.DraftService/ListDrafts",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.DraftService", "ListDrafts"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -7886,6 +7948,14 @@ pub mod draft_service_server {
             request: tonic::Request<super::GetDraftRequest>,
         ) -> std::result::Result<
             tonic::Response<super::GetDraftResponse>,
+            tonic::Status,
+        >;
+        /// Which agents have a draft here.
+        async fn list_drafts(
+            &self,
+            request: tonic::Request<super::ListDraftsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListDraftsResponse>,
             tonic::Status,
         >;
     }
@@ -8040,6 +8110,51 @@ pub mod draft_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = GetDraftSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.DraftService/ListDrafts" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListDraftsSvc<T: DraftService>(pub Arc<T>);
+                    impl<
+                        T: DraftService,
+                    > tonic::server::UnaryService<super::ListDraftsRequest>
+                    for ListDraftsSvc<T> {
+                        type Response = super::ListDraftsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListDraftsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as DraftService>::list_drafts(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListDraftsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

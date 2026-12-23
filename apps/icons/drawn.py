@@ -211,6 +211,15 @@ ICONS = {
             ("s", "M7.75 11.75L10.75 14.75L20.5 5"),
         ],
     },
+    # Something written to it and never sent: a scribbled word and the caret
+    # still after it.
+    "draft": {
+        "outline": [
+            ("s", "M3 13.75C4 10.25 6.25 9.75 7.25 12C8.25 14.25 10.5 14 11.75 10.75"),
+            ("s", "M15 4.5A3 3 0 0 1 18 7.5V16.5A3 3 0 0 1 15 19.5"),
+            ("s", "M21 4.5A3 3 0 0 0 18 7.5M18 16.5A3 3 0 0 0 21 19.5"),
+        ],
+    },
     "failed": {
         "outline": [
             ("s", circle(12, 12, 8.5)),

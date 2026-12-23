@@ -6,8 +6,8 @@ use std::sync::Arc;
 use app_core::devices::DevicesAct;
 use app_core::feed::FeedAct;
 use app_core::files::{
-    FileAct, FileAt, FileContent, FileShows, FileView, FilesAct, FilesOf, FilesPane, FindAct,
-    FindView, Finder, LineRange, Listing,
+    FileAct, FileAt, FileContent, FileFind, FileShows, FileView, FilesAct, FilesOf, FilesPane,
+    FindAct, FindView, Finder, LineRange, Listing,
 };
 use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, KeysTarget, Kind, Offer};
 use app_core::{Act, FieldId, FilesProblem, FolderRow, FolderRowOf, LinesChanged, Why};
@@ -656,12 +656,25 @@ fn words_typed_on_keep_the_lines_that_still_hold_them_and_take_no_answer_to_the_
 }
 
 #[test]
+fn a_search_cleared_leaves_nothing_in_its_field_and_shows_the_folders() {
+    let mut desk = with_files();
+    desk.search("main");
+    let at = Finder::In(Listing::Tree);
+    desk.find(&at, FindAct::Clear);
+    let field = FieldId::FindFiles(desk.of(), at);
+    assert_eq!(desk.app.written(&field).text, "");
+    assert_eq!(desk.found().words.words.text, "");
+}
+
+#[test]
 fn a_search_typed_before_the_repository_is_known_runs_once_it_is() {
     let mut desk = looking();
     let first = desk.w.hold_reply(&desk.app, Kind::ListFolder, desk.studio);
     desk.app
         .press_stale(desk.tools(ToolsAct::Open(Shows::Files)));
     desk.w.until_held(&first);
+    // What the search says it looks through does not change as that comes.
+    assert!(desk.looked().folders[0].repository);
     desk.search("login");
     desk.w.advance(1000);
     assert!(desk.names_found().is_empty());
@@ -728,6 +741,101 @@ fn a_line_found_opens_its_file_there_and_the_search_is_still_there_to_come_back_
 }
 
 #[test]
+fn the_arrows_choose_among_what_a_search_found_and_the_first_opens_with_none_chosen() {
+    let mut desk = with_files();
+    let at = Finder::In(Listing::Tree);
+    let go = FindAct::Go { aside: false };
+    desk.search("login");
+    desk.w.advance(250);
+    assert_eq!((desk.names_found().len(), desk.lines_found().len()), (1, 2));
+    desk.find(&at, go.clone());
+    assert_eq!(
+        (&*desk.file().name, desk.file().opens_at),
+        ("login.rs", None)
+    );
+    for (on, chosen) in [(false, 2), (true, 2), (false, 1), (true, 2)] {
+        desk.find(&at, FindAct::Choose(on));
+        assert_eq!(desk.found().chosen, Some(chosen));
+    }
+    let last = desk.found().found.text.last().expect("lines in two files");
+    let last = (last.path.clone(), last.lines[0].line);
+    desk.find(&at, go);
+    let opened = desk.file().opens_at.map(|lines| lines.first);
+    assert_eq!((desk.file().path.clone(), opened), (last.0, Some(last.1)));
+    desk.type_search(&at, "x");
+    assert_eq!(desk.found().chosen, None);
+}
+
+#[test]
+fn with_nothing_typed_the_arrows_go_through_the_tree_and_open_what_they_come_to() {
+    let mut desk = with_files();
+    let at = Finder::In(Listing::Tree);
+    let go = FindAct::Go { aside: false };
+    desk.search("");
+    let before = desk.tree();
+    desk.find(&at, go.clone());
+    assert_eq!(desk.tree(), before, "nothing was chosen");
+    desk.find(&at, FindAct::Choose(true));
+    desk.find(&at, go);
+    assert_ne!(desk.tree(), before, "the folder opened, or closed");
+    desk.find(&at, FindAct::Choose(false));
+    assert_eq!(desk.found().chosen, Some(0));
+}
+
+#[test]
+fn a_folder_gone_to_brings_the_folders_up_over_an_open_file_until_another_opens() {
+    let mut desk = with_files();
+    let over = |desk: &Desk| {
+        let tools = desk.app.screen().frame.tools.as_ref();
+        tools.expect("beside the chat").list_over
+    };
+    desk.open_file("main.rs");
+    assert!(!over(&desk));
+    desk.file_act(FilesAct::Folder(desk.at("code/docs")));
+    assert!(over(&desk));
+    desk.open_file("login.rs");
+    assert!(!over(&desk));
+}
+
+#[test]
+fn a_devices_folders_come_up_over_its_open_file_to_be_searched_and_go_as_one_opens() {
+    let mut desk = looking();
+    desk.show_studio();
+    let of = desk.of_studio();
+    let over = |desk: &Desk| {
+        let device = desk.app.screen().frame.device.as_ref();
+        device.expect("its files are on screen").list_over
+    };
+    let find = desk.app.screen().frame.menu.find.clone();
+    desk.app.press(&find);
+    desk.w.settle();
+    assert!(over(&desk));
+    let open = FilesAct::Open {
+        link: FileLink::whole(&desk.at("code/README.md")),
+        aside: false,
+    };
+    desk.go(Act::Files(of, open));
+    assert!(!over(&desk));
+}
+
+#[test]
+fn steps_through_the_matches_in_a_file_start_again_with_other_words() {
+    let mut desk = reading();
+    desk.open_file("login.rs");
+    let find = desk.file().find.clone();
+    desk.app.press(&find);
+    let field = FieldId::FileSearch(desk.of(), desk.file().id);
+    let at = |desk: &Desk| desk.file().search.as_ref().map(|search| search.at);
+    desk.app.type_into(&field, "check");
+    for (on, now) in [(true, 1), (false, 0), (false, -1)] {
+        desk.on_file(FileAct::Find(FileFind::Step(on)));
+        assert_eq!(at(&desk), Some(now));
+    }
+    desk.app.type_into(&field, "(");
+    assert_eq!(at(&desk), Some(0));
+}
+
+#[test]
 fn a_search_over_the_chat_opens_a_file_and_is_gone() {
     let mut desk = reading();
     desk.find(&Finder::Over, FindAct::Open);
@@ -741,6 +849,9 @@ fn a_search_over_the_chat_opens_a_file_and_is_gone() {
     assert_eq!(desk.reads(), "fn main() {}\n");
     assert!(desk.looked().finds.is_empty());
     assert!(desk.looked().folders.is_empty(), "it has a tab of its own");
+    let tools = desk.app.screen().frame.tools.as_ref();
+    let front = tools.and_then(|tools| tools.tabs.iter().find(|tab| tab.front));
+    assert_eq!(front.expect("its tab").name, "main.rs");
 }
 
 #[test]
@@ -810,7 +921,20 @@ fn prose_opens_as_it_reads_unless_a_line_is_named_with_its_source_one_press_away
     assert!(matches!(desk.file().shows, FileShows::Lines(_)));
     desk.open_link(line("../docs/notes.md", 3));
     assert!(matches!(desk.file().shows, FileShows::Lines(_)));
-    assert_eq!(desk.file().opens_at, Some(LineRange { first: 3, last: 3 }));
+    let third = Some(LineRange { first: 3, last: 3 });
+    assert_eq!((desk.file().opens_at, desk.file().picked), (third, third));
+}
+
+#[test]
+fn a_file_opened_from_the_step_that_changed_it_is_at_the_change_with_nothing_picked() {
+    let mut desk = reading();
+    let of = FilesOf::Agent(desk.chat.clone());
+    let link = line("../docs/notes.md", 3);
+    desk.app
+        .press_stale(Act::Files(of, FilesAct::OpenStep(link)));
+    desk.w.settle();
+    let third = Some(LineRange { first: 3, last: 3 });
+    assert_eq!((desk.file().opens_at, desk.file().picked), (third, None));
 }
 
 #[test]
@@ -954,6 +1078,18 @@ fn a_file_read_again_keeps_the_readers_place_and_one_that_cannot_be_stays_and_sa
     desk.on_file(FileAct::Again);
     assert_eq!(desk.reads(), now);
     assert_eq!(desk.file().not_again, Some(FilesProblem::Gone));
+}
+
+#[test]
+fn a_file_read_again_that_did_not_change_is_not_drawn_afresh() {
+    let mut desk = reading();
+    desk.open_file("login.rs");
+    let shows = desk.file().shows.clone();
+    desk.on_file(FileAct::Again);
+    assert_eq!(desk.file().shows, shows);
+    desk.studio.write("code/src/login.rs", "fn other() {}\n");
+    desk.on_file(FileAct::Again);
+    assert_ne!(desk.file().shows, shows);
 }
 
 #[test]

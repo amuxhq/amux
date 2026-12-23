@@ -90,6 +90,7 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             Ok(Response::GetBlob(Box::new(blob)))
         }),
         Request::GetDraft(request) => carried!(GetDraft, drafts::get(&here, &who, *request)),
+        Request::ListDrafts(_) => carried!(ListDrafts, drafts::list(&here, &who)),
         Request::UpdateDraft(request) => {
             carried!(UpdateDraft, drafts::update(&here, &who, *request))
         }

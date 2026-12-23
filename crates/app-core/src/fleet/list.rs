@@ -71,6 +71,7 @@ pub(super) struct Key {
     doing: Vec<(AgentKey, Change)>,
     later: Vec<AgentKey>,
     open: BTreeSet<AgentKey>,
+    drafts: BTreeSet<Vec<u8>>,
 }
 
 /// What each agent's session says for its row, read again only once the
@@ -124,6 +125,7 @@ impl Fleet {
             doing: doing.map(|(at, doing)| (at.clone(), doing.what)).collect(),
             later: self.later.keys().cloned().collect(),
             open: self.open.clone(),
+            drafts: self.drafts.of.clone(),
         };
         self.built.get(key, || match told.fleet_so_far(profile) {
             Some(fleet) => self.build(profile, fleet, &lines.of),
@@ -167,6 +169,12 @@ impl Fleet {
                     continue;
                 };
                 row.card.close_held = self.later.contains_key(at);
+                let drafted = self.drafts.of.contains(&at.agent[..]);
+                row.card.draft = drafted && !self.open.contains(at);
+                // The person picked the device these are all on.
+                if matches!(self.only, Some(FleetOnly::Host { .. })) {
+                    row.card.place_and_device.clone_from(&row.card.place);
+                }
                 rows.push(Shared::new(AgentRow {
                     section: section.kind,
                     doing: self.doing.get(at).map(|doing| doing.what),

@@ -33,26 +33,17 @@ fn answered(term: &Term, agent: &ui_state::AgentKey) -> bool {
 }
 
 #[test]
-fn keys_typed_steadily_as_a_question_appears_stay_in_the_message() {
+fn what_is_typed_as_a_question_appears_stays_in_the_message_until_tab_turns_to_it() {
     let (mut term, agent) = at_work();
     term.type_words("and then");
     asks(&mut term, &agent);
     for word in [" the", " tests"] {
-        term.w.advance(300);
+        term.w.advance(10_000);
         term.type_words(word);
         assert_eq!(term.typing(), Some(term.message()));
     }
-    term.w.advance(300);
-    term.code(Code::Enter);
-    assert!(
-        !answered(&term, &agent),
-        "the Return meant for the message answers nothing"
-    );
-    term.w.advance(500);
-    assert!(
-        matches!(term.keys(), Keys::Ask(_)),
-        "half a second of quiet, and it has them"
-    );
+    term.code(Code::Tab);
+    assert!(matches!(term.keys(), Keys::Ask(_)));
     term.code(Code::Enter);
     assert!(answered(&term, &agent));
     assert_eq!(term.typing(), Some(term.message()));
@@ -61,6 +52,17 @@ fn keys_typed_steadily_as_a_question_appears_stay_in_the_message() {
         "and then the tests",
         "the message is back"
     );
+}
+
+#[test]
+fn the_return_that_ends_a_message_sends_it_and_answers_nothing() {
+    let (mut term, agent) = at_work();
+    term.type_words("and then the tests");
+    asks(&mut term, &agent);
+    term.w.advance(10_000);
+    term.code(Code::Enter);
+    assert!(!answered(&term, &agent));
+    assert_eq!(term.written(&term.message()), "");
 }
 
 #[test]

@@ -17,6 +17,185 @@ third_party_git_fetch(
     visibility = [],
 )
 
+alias(
+    name = "accesskit",
+    actual = ":accesskit-0.25",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "accesskit-0.25.2.crate",
+    sha256 = "4e883d1d28c5fd5568c79ed2d2bd48d9f2fd3945c8974ed0f53690ceddb051be",
+    size_bytes = 41312,
+    strip_prefix = "accesskit-0.25.2",
+    urls = ["https://static.crates.io/crates/accesskit/0.25.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit-0.25",
+    srcs = [":accesskit-0.25.2.crate"],
+    crate = "accesskit",
+    crate_root = "accesskit-0.25.2.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit",
+        "CARGO_CRATE_NAME": "accesskit",
+        "CARGO_MANIFEST_DIR": "accesskit-0.25.2.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "UI accessibility infrastructure across platforms",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.25.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "25",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":uuid-1"],
+)
+
+third_party_http_archive(
+    name = "accesskit_consumer-0.39.3.crate",
+    sha256 = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d",
+    size_bytes = 51404,
+    strip_prefix = "accesskit_consumer-0.39.3",
+    urls = ["https://static.crates.io/crates/accesskit_consumer/0.39.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit_consumer-0.39",
+    srcs = [":accesskit_consumer-0.39.3.crate"],
+    crate = "accesskit_consumer",
+    crate_root = "accesskit_consumer-0.39.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit_consumer",
+        "CARGO_CRATE_NAME": "accesskit_consumer",
+        "CARGO_MANIFEST_DIR": "accesskit_consumer-0.39.3.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "AccessKit consumer library (internal)",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit_consumer",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.39.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "39",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":accesskit-0.25",
+        ":hashbrown-0.17",
+    ],
+)
+
+alias(
+    name = "accesskit_macos",
+    actual = ":accesskit_macos-0.27",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "accesskit_macos-0.27.3.crate",
+    sha256 = "1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8",
+    size_bytes = 32543,
+    strip_prefix = "accesskit_macos-0.27.3",
+    urls = ["https://static.crates.io/crates/accesskit_macos/0.27.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit_macos-0.27",
+    srcs = [":accesskit_macos-0.27.3.crate"],
+    crate = "accesskit_macos",
+    crate_root = "accesskit_macos-0.27.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit_macos",
+        "CARGO_CRATE_NAME": "accesskit_macos",
+        "CARGO_MANIFEST_DIR": "accesskit_macos-0.27.3.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "AccessKit UI accessibility infrastructure: macOS adapter",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit_macos",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.27.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "27",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":accesskit-0.25",
+        ":accesskit_consumer-0.39",
+        ":hashbrown-0.17",
+        ":objc2-0.5",
+        ":objc2-app-kit-0.2",
+        ":objc2-foundation-0.2",
+    ],
+)
+
+alias(
+    name = "accesskit_windows",
+    actual = ":accesskit_windows-0.35",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "accesskit_windows-0.35.3.crate",
+    sha256 = "2cf48dbd04039df6029473f97881c7302010896ff48fa1d967422f312f44a12c",
+    size_bytes = 57278,
+    strip_prefix = "accesskit_windows-0.35.3",
+    urls = ["https://static.crates.io/crates/accesskit_windows/0.35.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "accesskit_windows-0.35",
+    srcs = [":accesskit_windows-0.35.3.crate"],
+    crate = "accesskit_windows",
+    crate_root = "accesskit_windows-0.35.3.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "accesskit_windows",
+        "CARGO_CRATE_NAME": "accesskit_windows",
+        "CARGO_MANIFEST_DIR": "accesskit_windows-0.35.3.crate",
+        "CARGO_PKG_AUTHORS": "The AccessKit contributors",
+        "CARGO_PKG_DESCRIPTION": "AccessKit UI accessibility infrastructure: Windows adapter",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "accesskit_windows",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/AccessKit/accesskit",
+        "CARGO_PKG_RUST_VERSION": "1.87",
+        "CARGO_PKG_VERSION": "0.35.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "35",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":accesskit-0.25",
+        ":accesskit_consumer-0.39",
+        ":hashbrown-0.17",
+        ":static_assertions-1",
+        ":windows-0.62",
+        ":windows-core-0.62",
+    ],
+)
+
 third_party_http_archive(
     name = "adler2-2.0.1.crate",
     sha256 = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa",
@@ -1697,6 +1876,53 @@ third_party_rust_library(
     },
     visibility = [],
     deps = [":hybrid-array-0.4"],
+)
+
+alias(
+    name = "block2",
+    actual = ":block2-0.6",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "block2-0.6.2.crate",
+    sha256 = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5",
+    size_bytes = 34505,
+    strip_prefix = "block2-0.6.2",
+    urls = ["https://static.crates.io/crates/block2/0.6.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "block2-0.6",
+    srcs = [":block2-0.6.2.crate"],
+    crate = "block2",
+    crate_root = "block2-0.6.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "block2",
+        "CARGO_CRATE_NAME": "block2",
+        "CARGO_MANIFEST_DIR": "block2-0.6.2.crate",
+        "CARGO_PKG_AUTHORS": "Mads Marquart <mads@marquart.dk>",
+        "CARGO_PKG_DESCRIPTION": "Apple's C language extension of blocks",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "block2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.6.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "6",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [":objc2-0.6"],
 )
 
 third_party_http_archive(
@@ -3898,6 +4124,61 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "dispatch2",
+    actual = ":dispatch2-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "dispatch2-0.3.1.crate",
+    sha256 = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38",
+    size_bytes = 55299,
+    strip_prefix = "dispatch2-0.3.1",
+    urls = ["https://static.crates.io/crates/dispatch2/0.3.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "dispatch2-0.3",
+    srcs = [":dispatch2-0.3.1.crate"],
+    crate = "dispatch2",
+    crate_root = "dispatch2-0.3.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "dispatch2",
+        "CARGO_CRATE_NAME": "dispatch2",
+        "CARGO_MANIFEST_DIR": "dispatch2-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "Mads Marquart <mads@marquart.dk>:Mary <mary@mary.zone>",
+        "CARGO_PKG_DESCRIPTION": "Bindings and wrappers for Apple's Grand Central Dispatch (GCD)",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "dispatch2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "block2",
+        "default",
+        "libc",
+        "objc2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":libc-0.2",
+        ":objc2-0.6",
+    ],
+)
+
 third_party_http_archive(
     name = "displaydoc-0.2.7.crate",
     sha256 = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8",
@@ -4382,6 +4663,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "7",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [":simd-adler32-0.3"],
 )
@@ -4708,6 +4990,46 @@ third_party_rust_library(
     visibility = [],
 )
 
+third_party_http_archive(
+    name = "font-types-0.12.7.crate",
+    sha256 = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d",
+    size_bytes = 33312,
+    strip_prefix = "font-types-0.12.7",
+    urls = ["https://static.crates.io/crates/font-types/0.12.7/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "font-types-0.12",
+    srcs = [":font-types-0.12.7.crate"],
+    crate = "font_types",
+    crate_root = "font-types-0.12.7.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "font_types",
+        "CARGO_CRATE_NAME": "font_types",
+        "CARGO_MANIFEST_DIR": "font-types-0.12.7.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Scalar types used in fonts.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "font-types",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/googlefonts/fontations",
+        "CARGO_PKG_RUST_VERSION": "1.85",
+        "CARGO_PKG_VERSION": "0.12.7",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "12",
+        "CARGO_PKG_VERSION_PATCH": "7",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "bytemuck",
+        "std",
+    ],
+    visibility = [],
+    deps = [":bytemuck-1"],
+)
+
 alias(
     name = "fontdue",
     actual = ":fontdue-0.9",
@@ -4755,6 +5077,51 @@ third_party_rust_library(
     deps = [
         ":hashbrown-0.15",
         ":ttf-parser-0.25",
+    ],
+)
+
+third_party_http_archive(
+    name = "fontique-0.14.0.crate",
+    sha256 = "ed8fc5fa81f4bf159a67873d2536575bc7b6e4cc21453aa232573372b19aac6b",
+    size_bytes = 64755,
+    strip_prefix = "fontique-0.14.0",
+    urls = ["https://static.crates.io/crates/fontique/0.14.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "fontique-0.14",
+    srcs = [":fontique-0.14.0.crate"],
+    crate = "fontique",
+    crate_root = "fontique-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "fontique",
+        "CARGO_CRATE_NAME": "fontique",
+        "CARGO_MANIFEST_DIR": "fontique-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Font enumeration and fallback.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "fontique",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/parley",
+        "CARGO_PKG_RUST_VERSION": "1.96",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":hashbrown-0.17",
+        ":linebender_resource_handle-0.1",
+        ":memmap2-0.9",
+        ":parlance-0.1",
+        ":read-fonts-0.47",
+        ":smallvec-1",
     ],
 )
 
@@ -5726,6 +6093,50 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "harfrust-0.16.2.crate",
+    sha256 = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f",
+    size_bytes = 432000,
+    strip_prefix = "harfrust-0.16.2",
+    urls = ["https://static.crates.io/crates/harfrust/0.16.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "harfrust-0.16",
+    srcs = [":harfrust-0.16.2.crate"],
+    crate = "harfrust",
+    crate_root = "harfrust-0.16.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "harfrust",
+        "CARGO_CRATE_NAME": "harfrust",
+        "CARGO_MANIFEST_DIR": "harfrust-0.16.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "A complete HarfBuzz shaping algorithm port to Rust.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "harfrust",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/harfbuzz/harfrust",
+        "CARGO_PKG_RUST_VERSION": "1.85",
+        "CARGO_PKG_VERSION": "0.16.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "16",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":bytemuck-1",
+        ":read-fonts-0.47",
+        ":smallvec-1",
+        ":yoke-0.8",
+    ],
+)
+
+third_party_http_archive(
     name = "hashbrown-0.14.5.crate",
     sha256 = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1",
     size_bytes = 141498,
@@ -6591,24 +7002,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_collections-2.3.0.crate",
-    sha256 = "fa68d21081c4a05d5a901a1c62add574c77048b6a1c67be3b50ce0b60d4ca513",
-    size_bytes = 87970,
-    strip_prefix = "icu_collections-2.3.0",
-    urls = ["https://static.crates.io/crates/icu_collections/2.3.0/download"],
+    name = "icu_collections-2.4.0.crate",
+    sha256 = "fe090a42a0d3140fed8c63263ed1fecc02422cb2f4bfe55cd8de2de1b8e105dd",
+    size_bytes = 102334,
+    strip_prefix = "icu_collections-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_collections/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_collections-2",
-    srcs = [":icu_collections-2.3.0.crate"],
+    srcs = [":icu_collections-2.4.0.crate"],
     crate = "icu_collections",
-    crate_root = "icu_collections-2.3.0.crate/src/lib.rs",
+    crate_root = "icu_collections-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_collections",
         "CARGO_CRATE_NAME": "icu_collections",
-        "CARGO_MANIFEST_DIR": "icu_collections-2.3.0.crate",
+        "CARGO_MANIFEST_DIR": "icu_collections-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "Collection of API for use in ICU libraries.",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6616,12 +7027,13 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.0",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -6634,24 +7046,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_locale_core-2.3.0.crate",
-    sha256 = "d56e28588da92eee5c3201a6eff33fabdd49b62269c8938d4ff050ce4d900deb",
-    size_bytes = 80250,
-    strip_prefix = "icu_locale_core-2.3.0",
-    urls = ["https://static.crates.io/crates/icu_locale_core/2.3.0/download"],
+    name = "icu_locale_core-2.4.0.crate",
+    sha256 = "25d29b57c17c6528d0dc4c2141cfa2d08200465acb537a3909c8b9b8a4a984c0",
+    size_bytes = 80269,
+    strip_prefix = "icu_locale_core-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_locale_core/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_locale_core-2",
-    srcs = [":icu_locale_core-2.3.0.crate"],
+    srcs = [":icu_locale_core-2.4.0.crate"],
     crate = "icu_locale_core",
-    crate_root = "icu_locale_core-2.3.0.crate/src/lib.rs",
+    crate_root = "icu_locale_core-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_locale_core",
         "CARGO_CRATE_NAME": "icu_locale_core",
-        "CARGO_MANIFEST_DIR": "icu_locale_core-2.3.0.crate",
+        "CARGO_MANIFEST_DIR": "icu_locale_core-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "API for managing Unicode Language and Locale Identifiers",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6659,13 +7071,16 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.0",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["zerovec"],
+    features = [
+        "alloc",
+        "zerovec",
+    ],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -6677,24 +7092,103 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_normalizer-2.3.0.crate",
-    sha256 = "12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f",
-    size_bytes = 530595,
-    strip_prefix = "icu_normalizer-2.3.0",
-    urls = ["https://static.crates.io/crates/icu_normalizer/2.3.0/download"],
+    name = "icu_locale_fallback-2.4.0.crate",
+    sha256 = "406e9ae5b95d8aa37db6293405931b766a6172d1848daee22d70eb44aa78a43c",
+    size_bytes = 16979,
+    strip_prefix = "icu_locale_fallback-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_locale_fallback/2.4.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "icu_locale_fallback-2",
+    srcs = [":icu_locale_fallback-2.4.0.crate"],
+    crate = "icu_locale_fallback",
+    crate_root = "icu_locale_fallback-2.4.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "icu_locale_fallback",
+        "CARGO_CRATE_NAME": "icu_locale_fallback",
+        "CARGO_MANIFEST_DIR": "icu_locale_fallback-2.4.0.crate",
+        "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
+        "CARGO_PKG_DESCRIPTION": "API for Locale Fallback algorithms",
+        "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
+        "CARGO_PKG_NAME": "icu_locale_fallback",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
+        "CARGO_PKG_RUST_VERSION": "1.88",
+        "CARGO_PKG_VERSION": "2.4.0",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["compiled_data"],
+    visibility = [],
+    deps = [
+        ":icu_locale_core-2",
+        ":icu_locale_fallback_data-2",
+        ":icu_provider-2",
+        ":potential_utf-0.1",
+        ":tinystr-0.8",
+        ":zerovec-0.11",
+    ],
+)
+
+third_party_http_archive(
+    name = "icu_locale_fallback_data-2.4.0.crate",
+    sha256 = "3632ebbd0c5c3637ba1a40bdf8288f2cb9d2268e73441a69d5fc73d7cfbaa87c",
+    size_bytes = 6856,
+    strip_prefix = "icu_locale_fallback_data-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_locale_fallback_data/2.4.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "icu_locale_fallback_data-2",
+    srcs = [":icu_locale_fallback_data-2.4.0.crate"],
+    crate = "icu_locale_fallback_data",
+    crate_root = "icu_locale_fallback_data-2.4.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "icu_locale_fallback_data",
+        "CARGO_CRATE_NAME": "icu_locale_fallback_data",
+        "CARGO_MANIFEST_DIR": "icu_locale_fallback_data-2.4.0.crate",
+        "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
+        "CARGO_PKG_DESCRIPTION": "Data for the icu_locale_fallback crate",
+        "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
+        "CARGO_PKG_NAME": "icu_locale_fallback_data",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
+        "CARGO_PKG_RUST_VERSION": "1.88",
+        "CARGO_PKG_VERSION": "2.4.0",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+third_party_http_archive(
+    name = "icu_normalizer-2.4.0.crate",
+    sha256 = "404a3b8c486f205c87fe7f23ab6894d84a4ad76d6e4671ae1981ba7def87c599",
+    size_bytes = 536741,
+    strip_prefix = "icu_normalizer-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_normalizer/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_normalizer-2",
-    srcs = [":icu_normalizer-2.3.0.crate"],
+    srcs = [":icu_normalizer-2.4.0.crate"],
     crate = "icu_normalizer",
-    crate_root = "icu_normalizer-2.3.0.crate/src/lib.rs",
+    crate_root = "icu_normalizer-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_normalizer",
         "CARGO_CRATE_NAME": "icu_normalizer",
-        "CARGO_MANIFEST_DIR": "icu_normalizer-2.3.0.crate",
+        "CARGO_MANIFEST_DIR": "icu_normalizer-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "API for normalizing text into Unicode Normalization Forms",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6702,13 +7196,14 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.0",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["compiled_data"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":icu_collections-2",
@@ -6720,24 +7215,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_normalizer_data-2.3.0.crate",
-    sha256 = "1563da1ed3e0b3bf3d74c9b85917ac9c56464d2f57242270c09c9e752f8021a0",
-    size_bytes = 67215,
-    strip_prefix = "icu_normalizer_data-2.3.0",
-    urls = ["https://static.crates.io/crates/icu_normalizer_data/2.3.0/download"],
+    name = "icu_normalizer_data-2.4.0.crate",
+    sha256 = "20f0088bfb7441f7a37fa0c9e20cb1e9cba1cac6b9ce8cd2a6dc44294f8e8cbc",
+    size_bytes = 68011,
+    strip_prefix = "icu_normalizer_data-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_normalizer_data/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_normalizer_data-2",
-    srcs = [":icu_normalizer_data-2.3.0.crate"],
+    srcs = [":icu_normalizer_data-2.4.0.crate"],
     crate = "icu_normalizer_data",
-    crate_root = "icu_normalizer_data-2.3.0.crate/src/lib.rs",
+    crate_root = "icu_normalizer_data-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_normalizer_data",
         "CARGO_CRATE_NAME": "icu_normalizer_data",
-        "CARGO_MANIFEST_DIR": "icu_normalizer_data-2.3.0.crate",
+        "CARGO_MANIFEST_DIR": "icu_normalizer_data-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "Data for the icu_normalizer crate",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6745,9 +7240,9 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.0",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
@@ -6755,24 +7250,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_properties-2.3.0.crate",
-    sha256 = "7e7ca276ad3145661a65914e6daf131ca5120cd3dcee8f8f3214b8875184a148",
-    size_bytes = 102637,
-    strip_prefix = "icu_properties-2.3.0",
-    urls = ["https://static.crates.io/crates/icu_properties/2.3.0/download"],
+    name = "icu_properties-2.4.0.crate",
+    sha256 = "2ea83d991c56158f7cf898bf86436c1dfe7c07ee82fe88951f2695c9f37a379f",
+    size_bytes = 146217,
+    strip_prefix = "icu_properties-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_properties/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_properties-2",
-    srcs = [":icu_properties-2.3.0.crate"],
+    srcs = [":icu_properties-2.4.0.crate"],
     crate = "icu_properties",
-    crate_root = "icu_properties-2.3.0.crate/src/lib.rs",
+    crate_root = "icu_properties-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_properties",
         "CARGO_CRATE_NAME": "icu_properties",
-        "CARGO_MANIFEST_DIR": "icu_properties-2.3.0.crate",
+        "CARGO_MANIFEST_DIR": "icu_properties-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "Definitions for Unicode properties",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6780,13 +7275,14 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.0",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["compiled_data"],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -6800,24 +7296,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_properties_data-2.3.0.crate",
-    sha256 = "e590f038c1464a96894fd6d10127e90a8be4509f56ff7ecef851b15cee0b7caa",
-    size_bytes = 169152,
-    strip_prefix = "icu_properties_data-2.3.0",
-    urls = ["https://static.crates.io/crates/icu_properties_data/2.3.0/download"],
+    name = "icu_properties_data-2.4.0.crate",
+    sha256 = "b98f29af82d02b163fe50161388350e743bb3107cc8e8c2f7314cb505faddfcf",
+    size_bytes = 186846,
+    strip_prefix = "icu_properties_data-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_properties_data/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_properties_data-2",
-    srcs = [":icu_properties_data-2.3.0.crate"],
+    srcs = [":icu_properties_data-2.4.0.crate"],
     crate = "icu_properties_data",
-    crate_root = "icu_properties_data-2.3.0.crate/src/lib.rs",
+    crate_root = "icu_properties_data-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_properties_data",
         "CARGO_CRATE_NAME": "icu_properties_data",
-        "CARGO_MANIFEST_DIR": "icu_properties_data-2.3.0.crate",
+        "CARGO_MANIFEST_DIR": "icu_properties_data-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "Data for the icu_properties crate",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6825,9 +7321,9 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.0",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
@@ -6835,24 +7331,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "icu_provider-2.3.1.crate",
-    sha256 = "d27bbb9d3abbefac45d55f647c9de1d44aafcd1186eb91879afef17c396c3e73",
-    size_bytes = 52447,
-    strip_prefix = "icu_provider-2.3.1",
-    urls = ["https://static.crates.io/crates/icu_provider/2.3.1/download"],
+    name = "icu_provider-2.4.0.crate",
+    sha256 = "413099315636c588ee8f011190b329b971a09a8fae9d157e01dcae8379468514",
+    size_bytes = 52461,
+    strip_prefix = "icu_provider-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_provider/2.4.0/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "icu_provider-2",
-    srcs = [":icu_provider-2.3.1.crate"],
+    srcs = [":icu_provider-2.4.0.crate"],
     crate = "icu_provider",
-    crate_root = "icu_provider-2.3.1.crate/src/lib.rs",
+    crate_root = "icu_provider-2.4.0.crate/src/lib.rs",
     edition = "2024",
     env = {
         "CARGO_BIN_NAME": "icu_provider",
         "CARGO_CRATE_NAME": "icu_provider",
-        "CARGO_MANIFEST_DIR": "icu_provider-2.3.1.crate",
+        "CARGO_MANIFEST_DIR": "icu_provider-2.4.0.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "Trait and struct definitions for the ICU data provider",
         "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
@@ -6860,23 +7356,117 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "2.3.1",
+        "CARGO_PKG_VERSION": "2.4.0",
         "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
-        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["baked"],
+    features = [
+        "alloc",
+        "baked",
+    ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
         ":icu_locale_core-2",
+        ":stable_deref_trait-1",
         ":writeable-0.6",
         ":yoke-0.8",
         ":zerofrom-0.1",
         ":zerotrie-0.2",
         ":zerovec-0.11",
     ],
+)
+
+alias(
+    name = "icu_segmenter",
+    actual = ":icu_segmenter-2",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "icu_segmenter-2.4.0.crate",
+    sha256 = "61b195dc605f81aa181bec9b3bd14e26cc71b903e4644f6af578ca9772c7a710",
+    size_bytes = 4474652,
+    strip_prefix = "icu_segmenter-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_segmenter/2.4.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "icu_segmenter-2",
+    srcs = [":icu_segmenter-2.4.0.crate"],
+    crate = "icu_segmenter",
+    crate_root = "icu_segmenter-2.4.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "icu_segmenter",
+        "CARGO_CRATE_NAME": "icu_segmenter",
+        "CARGO_MANIFEST_DIR": "icu_segmenter-2.4.0.crate",
+        "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
+        "CARGO_PKG_DESCRIPTION": "Unicode line breaking and text segmentation algorithms for text boundaries analysis",
+        "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
+        "CARGO_PKG_NAME": "icu_segmenter",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
+        "CARGO_PKG_RUST_VERSION": "1.88",
+        "CARGO_PKG_VERSION": "2.4.0",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["compiled_data"],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":icu_collections-2",
+        ":icu_locale_fallback-2",
+        ":icu_provider-2",
+        ":icu_segmenter_data-2",
+        ":potential_utf-0.1",
+        ":smallvec-1",
+        ":utf8_iter-1",
+        ":zerotrie-0.2",
+        ":zerovec-0.11",
+    ],
+)
+
+third_party_http_archive(
+    name = "icu_segmenter_data-2.4.0.crate",
+    sha256 = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3",
+    size_bytes = 3141236,
+    strip_prefix = "icu_segmenter_data-2.4.0",
+    urls = ["https://static.crates.io/crates/icu_segmenter_data/2.4.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "icu_segmenter_data-2",
+    srcs = [":icu_segmenter_data-2.4.0.crate"],
+    crate = "icu_segmenter_data",
+    crate_root = "icu_segmenter_data-2.4.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "icu_segmenter_data",
+        "CARGO_CRATE_NAME": "icu_segmenter_data",
+        "CARGO_MANIFEST_DIR": "icu_segmenter_data-2.4.0.crate",
+        "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
+        "CARGO_PKG_DESCRIPTION": "Data for the icu_segmenter crate",
+        "CARGO_PKG_HOMEPAGE": "https://icu4x.unicode.org",
+        "CARGO_PKG_NAME": "icu_segmenter_data",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
+        "CARGO_PKG_RUST_VERSION": "1.88",
+        "CARGO_PKG_VERSION": "2.4.0",
+        "CARGO_PKG_VERSION_MAJOR": "2",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
 )
 
 third_party_http_archive(
@@ -7111,18 +7701,33 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["link-local"],
     platform = {
+        "android-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "android-x86_64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "ios-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
         "linux-x86_64": dict(
+            features = ["link-local"],
             deps = [":libc-0.2"],
         ),
         "macos-arm64": dict(
+            features = ["link-local"],
             deps = [":libc-0.2"],
         ),
         "windows-arm64-msvc": dict(
+            features = ["link-local"],
             deps = [":windows-sys-0.61"],
         ),
         "windows-msvc": dict(
+            features = ["link-local"],
             deps = [":windows-sys-0.61"],
         ),
     },
@@ -8171,6 +8776,41 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "linebender_resource_handle-0.1.1.crate",
+    sha256 = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4",
+    size_bytes = 10920,
+    strip_prefix = "linebender_resource_handle-0.1.1",
+    urls = ["https://static.crates.io/crates/linebender_resource_handle/0.1.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "linebender_resource_handle-0.1",
+    srcs = [":linebender_resource_handle-0.1.1.crate"],
+    crate = "linebender_resource_handle",
+    crate_root = "linebender_resource_handle-0.1.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "linebender_resource_handle",
+        "CARGO_CRATE_NAME": "linebender_resource_handle",
+        "CARGO_MANIFEST_DIR": "linebender_resource_handle-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Raw resource handle for immutable blobs with dynamic lifetimes.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "linebender_resource_handle",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/raw_resource_handle",
+        "CARGO_PKG_RUST_VERSION": "1.70",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
+third_party_http_archive(
     name = "linux-raw-sys-0.4.15.crate",
     sha256 = "d26c52dbd32dccf2d10cac7725f8eae5296885fb5703b261f7d0a0739ec807ab",
     size_bytes = 2150898,
@@ -8304,6 +8944,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "3",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = ["alloc"],
     visibility = [],
 )
 
@@ -8663,6 +9304,67 @@ third_party_rust_library(
         "std",
     ],
     rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+)
+
+alias(
+    name = "memmap2",
+    actual = ":memmap2-0.9",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "memmap2-0.9.12.crate",
+    sha256 = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157",
+    size_bytes = 39123,
+    strip_prefix = "memmap2-0.9.12",
+    urls = ["https://static.crates.io/crates/memmap2/0.9.12/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "memmap2-0.9",
+    srcs = [":memmap2-0.9.12.crate"],
+    crate = "memmap2",
+    crate_root = "memmap2-0.9.12.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "memmap2",
+        "CARGO_CRATE_NAME": "memmap2",
+        "CARGO_MANIFEST_DIR": "memmap2-0.9.12.crate",
+        "CARGO_PKG_AUTHORS": "Dan Burkert <dan@danburkert.com>:Yevhenii Reizner <razrfalcon@gmail.com>:The Contributors",
+        "CARGO_PKG_DESCRIPTION": "Cross-platform Rust API for memory-mapped file IO",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "memmap2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RazrFalcon/memmap2-rs",
+        "CARGO_PKG_RUST_VERSION": "1.65",
+        "CARGO_PKG_VERSION": "0.9.12",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "9",
+        "CARGO_PKG_VERSION_PATCH": "12",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    platform = {
+        "android-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "android-x86_64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "ios-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "ios-sim-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "linux-x86_64": dict(
+            deps = [":libc-0.2"],
+        ),
+        "macos-arm64": dict(
+            deps = [":libc-0.2"],
+        ),
+    },
     visibility = [],
 )
 
@@ -9411,6 +10113,95 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "objc-sys-0.3.5.crate",
+    sha256 = "cdb91bdd390c7ce1a8607f35f3ca7151b65afc0ff5ff3b34fa350f7d7c7e4310",
+    size_bytes = 20560,
+    strip_prefix = "objc-sys-0.3.5",
+    urls = ["https://static.crates.io/crates/objc-sys/0.3.5/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc-sys-0.3",
+    srcs = [":objc-sys-0.3.5.crate"],
+    crate = "objc_sys",
+    crate_root = "objc-sys-0.3.5.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc_sys",
+        "CARGO_CRATE_NAME": "objc_sys",
+        "CARGO_MANIFEST_DIR": "objc-sys-0.3.5.crate",
+        "CARGO_PKG_AUTHORS": "Mads Marquart <mads@marquart.dk>",
+        "CARGO_PKG_DESCRIPTION": "Raw bindings to the Objective-C runtime and ABI",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.3.5",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "5",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "std",
+    ],
+    visibility = [],
+)
+
+third_party_http_archive(
+    name = "objc2-0.5.3.crate",
+    sha256 = "19d5490aaf8f1d7cf7688dfa9b0ce07900e168852c45cd2c03f534dfd27cfd0b",
+    size_bytes = 201184,
+    strip_prefix = "objc2-0.5.3",
+    urls = ["https://static.crates.io/crates/objc2/0.5.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-0.5",
+    srcs = [":objc2-0.5.3.crate"],
+    crate = "objc2",
+    crate_root = "objc2-0.5.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2",
+        "CARGO_CRATE_NAME": "objc2",
+        "CARGO_MANIFEST_DIR": "objc2-0.5.3.crate",
+        "CARGO_PKG_AUTHORS": "Steven Sheldon:Mads Marquart <mads@marquart.dk>",
+        "CARGO_PKG_DESCRIPTION": "Objective-C interface and runtime bindings",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.5.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "alloc",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":objc-sys-0.3",
+        ":objc2-encode-4",
+    ],
+)
+
+alias(
+    name = "objc2",
+    actual = ":objc2-0.6",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
     name = "objc2-0.6.4.crate",
     sha256 = "3a12a8ed07aefc768292f076dc3ac8c48f3781c8f2d5851dd3d98950e8c5a89f",
     size_bytes = 275200,
@@ -9452,6 +10243,67 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "objc2-app-kit-0.2.2.crate",
+    sha256 = "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff",
+    size_bytes = 337435,
+    strip_prefix = "objc2-app-kit-0.2.2",
+    urls = ["https://static.crates.io/crates/objc2-app-kit/0.2.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-app-kit-0.2",
+    srcs = [":objc2-app-kit-0.2.2.crate"],
+    crate = "objc2_app_kit",
+    crate_root = "objc2-app-kit-0.2.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_app_kit",
+        "CARGO_CRATE_NAME": "objc2_app_kit",
+        "CARGO_MANIFEST_DIR": "objc2-app-kit-0.2.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the AppKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-app-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.2.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "NSAccessibility",
+        "NSAccessibilityConstants",
+        "NSAccessibilityElement",
+        "NSAccessibilityProtocols",
+        "NSColor",
+        "NSResponder",
+        "NSText",
+        "NSView",
+        "NSWindow",
+        "alloc",
+        "bitflags",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.5",
+        ":objc2-foundation-0.2",
+    ],
+)
+
+alias(
+    name = "objc2-app-kit",
+    actual = ":objc2-app-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
     name = "objc2-app-kit-0.3.2.crate",
     sha256 = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c",
     size_bytes = 531744,
@@ -9484,21 +10336,79 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "NSAccessibility",
+        "NSAccessibilityConstants",
+        "NSAccessibilityProtocols",
+        "NSAlert",
+        "NSAnimation",
+        "NSAppearance",
+        "NSApplication",
+        "NSAttributedString",
+        "NSBitmapImageRep",
+        "NSButton",
+        "NSCell",
+        "NSColor",
+        "NSColorSpace",
+        "NSControl",
+        "NSCursor",
+        "NSDragging",
+        "NSEvent",
+        "NSFont",
+        "NSGraphics",
+        "NSGraphicsContext",
         "NSImage",
+        "NSImageRep",
+        "NSMenu",
+        "NSMenuItem",
+        "NSOpenPanel",
+        "NSPanel",
         "NSPasteboard",
         "NSPasteboardItem",
+        "NSPopover",
+        "NSPrintInfo",
+        "NSPrintOperation",
+        "NSResponder",
+        "NSRunningApplication",
+        "NSSavePanel",
+        "NSScreen",
+        "NSScroller",
+        "NSSharingService",
+        "NSText",
+        "NSTextField",
+        "NSTextFinder",
+        "NSTextInputClient",
+        "NSTextInputContext",
+        "NSTextView",
+        "NSTrackingArea",
+        "NSUserInterfaceItemIdentification",
+        "NSUserInterfaceValidation",
+        "NSView",
+        "NSWindow",
+        "NSWorkspace",
         "alloc",
         "bitflags",
+        "block2",
+        "objc2-core-foundation",
         "objc2-core-graphics",
+        "objc2-quartz-core",
         "std",
     ],
     visibility = [],
     deps = [
         ":bitflags-2",
+        ":block2-0.6",
         ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
         ":objc2-core-graphics-0.3",
         ":objc2-foundation-0.3",
+        ":objc2-quartz-core-0.3",
     ],
+)
+
+alias(
+    name = "objc2-core-foundation",
+    actual = ":objc2-core-foundation-0.3",
+    visibility = ["PUBLIC"],
 )
 
 third_party_http_archive(
@@ -9536,6 +10446,8 @@ third_party_rust_library(
     features = [
         "CFArray",
         "CFAttributedString",
+        "CFBundle",
+        "CFByteOrder",
         "CFCGTypes",
         "CFCalendar",
         "CFCharacterSet",
@@ -9547,20 +10459,30 @@ third_party_rust_library(
         "CFLocale",
         "CFMachPort",
         "CFMessagePort",
+        "CFNumber",
         "CFRunLoop",
         "CFSet",
         "CFStream",
+        "CFString",
         "CFURL",
         "alloc",
         "bitflags",
+        "block2",
         "objc2",
         "std",
     ],
     visibility = [],
     deps = [
         ":bitflags-2",
+        ":block2-0.6",
         ":objc2-0.6",
     ],
+)
+
+alias(
+    name = "objc2-core-graphics",
+    actual = ":objc2-core-graphics-0.3",
+    visibility = ["PUBLIC"],
 )
 
 third_party_http_archive(
@@ -9596,15 +10518,19 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "CGAffineTransform",
+        "CGBitmapContext",
         "CGColor",
         "CGColorSpace",
         "CGContext",
         "CGDataProvider",
         "CGDirectDisplay",
+        "CGEvent",
         "CGEventTypes",
         "CGFont",
         "CGImage",
         "CGPath",
+        "CGWindow",
         "alloc",
         "bitflags",
         "objc2",
@@ -9615,6 +10541,62 @@ third_party_rust_library(
         ":bitflags-2",
         ":objc2-0.6",
         ":objc2-core-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-core-text",
+    actual = ":objc2-core-text-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-core-text-0.3.2.crate",
+    sha256 = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d",
+    size_bytes = 96485,
+    strip_prefix = "objc2-core-text-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-core-text/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-core-text-0.3",
+    srcs = [":objc2-core-text-0.3.2.crate"],
+    crate = "objc2_core_text",
+    crate_root = "objc2-core-text-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_core_text",
+        "CARGO_CRATE_NAME": "objc2_core_text",
+        "CARGO_MANIFEST_DIR": "objc2-core-text-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the CoreText framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-core-text",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CTFont",
+        "CTFontDescriptor",
+        "CTFontManager",
+        "CTFontTraits",
+        "alloc",
+        "bitflags",
+        "objc2-core-graphics",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-core-foundation-0.3",
+        ":objc2-core-graphics-0.3",
     ],
 )
 
@@ -9658,6 +10640,76 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "objc2-foundation-0.2.2.crate",
+    sha256 = "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8",
+    size_bytes = 249330,
+    strip_prefix = "objc2-foundation-0.2.2",
+    urls = ["https://static.crates.io/crates/objc2-foundation/0.2.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-foundation-0.2",
+    srcs = [":objc2-foundation-0.2.2.crate"],
+    crate = "objc2_foundation",
+    crate_root = "objc2-foundation-0.2.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_foundation",
+        "CARGO_CRATE_NAME": "objc2_foundation",
+        "CARGO_MANIFEST_DIR": "objc2-foundation-0.2.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the Foundation framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-foundation",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.60",
+        "CARGO_PKG_VERSION": "0.2.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "NSArray",
+        "NSAttributedString",
+        "NSBundle",
+        "NSCoder",
+        "NSData",
+        "NSDate",
+        "NSDictionary",
+        "NSError",
+        "NSGeometry",
+        "NSNotification",
+        "NSNull",
+        "NSObjCRuntime",
+        "NSObject",
+        "NSRange",
+        "NSString",
+        "NSThread",
+        "NSURL",
+        "NSUndoManager",
+        "NSValue",
+        "alloc",
+        "bitflags",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.5",
+    ],
+)
+
+alias(
+    name = "objc2-foundation",
+    actual = ":objc2-foundation-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
     name = "objc2-foundation-0.3.2.crate",
     sha256 = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272",
     size_bytes = 345384,
@@ -9690,22 +10742,128 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "NSAffineTransform",
+        "NSAppleEventDescriptor",
         "NSArray",
+        "NSAttributedString",
         "NSBundle",
+        "NSCalendar",
+        "NSCharacterSet",
         "NSCoder",
         "NSData",
+        "NSDate",
+        "NSDateFormatter",
         "NSDictionary",
+        "NSDistributedNotificationCenter",
         "NSEnumerator",
         "NSError",
+        "NSException",
+        "NSFileManager",
         "NSFileWrapper",
+        "NSFormatter",
         "NSGeometry",
         "NSItemProvider",
+        "NSKeyValueObserving",
         "NSLocale",
+        "NSNotification",
+        "NSNull",
+        "NSObjCRuntime",
         "NSObject",
+        "NSOperation",
+        "NSOrthography",
+        "NSProcessInfo",
+        "NSRange",
+        "NSRunLoop",
         "NSSet",
         "NSString",
+        "NSTextCheckingResult",
+        "NSThread",
+        "NSTimer",
         "NSURL",
+        "NSURLAuthenticationChallenge",
+        "NSURLCredential",
+        "NSURLError",
+        "NSURLRequest",
+        "NSURLResponse",
+        "NSURLSession",
+        "NSUUID",
+        "NSUndoManager",
+        "NSUserActivity",
+        "NSUserDefaults",
         "NSValue",
+        "NSZone",
+        "alloc",
+        "bitflags",
+        "block2",
+        "objc2-core-foundation",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-metal",
+    actual = ":objc2-metal-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-metal-0.3.2.crate",
+    sha256 = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794",
+    size_bytes = 226999,
+    strip_prefix = "objc2-metal-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-metal/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-metal-0.3",
+    srcs = [":objc2-metal-0.3.2.crate"],
+    crate = "objc2_metal",
+    crate_root = "objc2-metal-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_metal",
+        "CARGO_CRATE_NAME": "objc2_metal",
+        "CARGO_MANIFEST_DIR": "objc2-metal-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the Metal framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-metal",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "MTLAllocation",
+        "MTLBlitCommandEncoder",
+        "MTLBuffer",
+        "MTLCommandBuffer",
+        "MTLCommandEncoder",
+        "MTLCommandQueue",
+        "MTLDevice",
+        "MTLDrawable",
+        "MTLGPUAddress",
+        "MTLLibrary",
+        "MTLPixelFormat",
+        "MTLRenderCommandEncoder",
+        "MTLRenderPass",
+        "MTLRenderPipeline",
+        "MTLResidencySet",
+        "MTLResource",
+        "MTLTexture",
+        "MTLTypes",
         "alloc",
         "bitflags",
         "objc2-core-foundation",
@@ -9716,6 +10874,265 @@ third_party_rust_library(
         ":bitflags-2",
         ":objc2-0.6",
         ":objc2-core-foundation-0.3",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-metric-kit",
+    actual = ":objc2-metric-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-metric-kit-0.3.2.crate",
+    sha256 = "6525965079cca1d0a7193f8159d34c043c853c7e9712fe9b30b396209c633be8",
+    size_bytes = 20036,
+    strip_prefix = "objc2-metric-kit-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-metric-kit/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-metric-kit-0.3",
+    srcs = [":objc2-metric-kit-0.3.2.crate"],
+    crate = "objc2_metric_kit",
+    crate_root = "objc2-metric-kit-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_metric_kit",
+        "CARGO_CRATE_NAME": "objc2_metric_kit",
+        "CARGO_MANIFEST_DIR": "objc2-metric-kit-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the MetricKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-metric-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "MXCrashDiagnostic",
+        "MXDiagnostic",
+        "MXDiagnosticPayload",
+        "MXMetricManager",
+        "MXMetricPayload",
+        "alloc",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-quartz-core",
+    actual = ":objc2-quartz-core-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-quartz-core-0.3.2.crate",
+    sha256 = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f",
+    size_bytes = 30036,
+    strip_prefix = "objc2-quartz-core-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-quartz-core/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-quartz-core-0.3",
+    srcs = [":objc2-quartz-core-0.3.2.crate"],
+    crate = "objc2_quartz_core",
+    crate_root = "objc2-quartz-core-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_quartz_core",
+        "CARGO_CRATE_NAME": "objc2_quartz_core",
+        "CARGO_MANIFEST_DIR": "objc2-quartz-core-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the QuartzCore/CoreAnimation framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-quartz-core",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "CABase",
+        "CADisplayLink",
+        "CALayer",
+        "CAMediaTiming",
+        "CAMediaTimingFunction",
+        "CAMetalLayer",
+        "CAOpenGLLayer",
+        "CATransaction",
+        "alloc",
+        "bitflags",
+        "objc2-core-foundation",
+        "objc2-core-graphics",
+        "objc2-metal",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
+        ":objc2-core-graphics-0.3",
+        ":objc2-foundation-0.3",
+        ":objc2-metal-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-user-notifications",
+    actual = ":objc2-user-notifications-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-user-notifications-0.3.2.crate",
+    sha256 = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e",
+    size_bytes = 12257,
+    strip_prefix = "objc2-user-notifications-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-user-notifications/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-user-notifications-0.3",
+    srcs = [":objc2-user-notifications-0.3.2.crate"],
+    crate = "objc2_user_notifications",
+    crate_root = "objc2-user-notifications-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_user_notifications",
+        "CARGO_CRATE_NAME": "objc2_user_notifications",
+        "CARGO_MANIFEST_DIR": "objc2-user-notifications-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the UserNotifications framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-user-notifications",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "UNNotification",
+        "UNNotificationContent",
+        "UNNotificationRequest",
+        "UNNotificationResponse",
+        "UNNotificationSettings",
+        "UNNotificationSound",
+        "UNNotificationTrigger",
+        "UNUserNotificationCenter",
+        "alloc",
+        "bitflags",
+        "block2",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-foundation-0.3",
+    ],
+)
+
+alias(
+    name = "objc2-web-kit",
+    actual = ":objc2-web-kit-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "objc2-web-kit-0.3.2.crate",
+    sha256 = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f",
+    size_bytes = 153073,
+    strip_prefix = "objc2-web-kit-0.3.2",
+    urls = ["https://static.crates.io/crates/objc2-web-kit/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "objc2-web-kit-0.3",
+    srcs = [":objc2-web-kit-0.3.2.crate"],
+    crate = "objc2_web_kit",
+    crate_root = "objc2-web-kit-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "objc2_web_kit",
+        "CARGO_CRATE_NAME": "objc2_web_kit",
+        "CARGO_MANIFEST_DIR": "objc2-web-kit-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings to the WebKit framework",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "objc2-web-kit",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/madsmtm/objc2",
+        "CARGO_PKG_RUST_VERSION": "1.71",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "WKBackForwardList",
+        "WKBackForwardListItem",
+        "WKContentRuleList",
+        "WKContentRuleListStore",
+        "WKFrameInfo",
+        "WKNavigation",
+        "WKNavigationAction",
+        "WKNavigationDelegate",
+        "WKOpenPanelParameters",
+        "WKScriptMessage",
+        "WKScriptMessageHandler",
+        "WKSecurityOrigin",
+        "WKUIDelegate",
+        "WKURLSchemeHandler",
+        "WKURLSchemeTask",
+        "WKUserContentController",
+        "WKUserScript",
+        "WKWebView",
+        "WKWebViewConfiguration",
+        "WKWebsiteDataStore",
+        "WKWindowFeatures",
+        "alloc",
+        "bitflags",
+        "block2",
+        "objc2-app-kit",
+        "objc2-core-foundation",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":bitflags-2",
+        ":block2-0.6",
+        ":objc2-0.6",
+        ":objc2-app-kit-0.3",
+        ":objc2-core-foundation-0.3",
+        ":objc2-foundation-0.3",
     ],
 )
 
@@ -10156,6 +11573,224 @@ third_party_buildscript_run(
 )
 
 third_party_http_archive(
+    name = "parlance-0.1.2.crate",
+    sha256 = "d4dcf6494b3c3efb17296ea83ed6b0040d857785b2806e66d61ef3f73f5e03ef",
+    size_bytes = 30210,
+    strip_prefix = "parlance-0.1.2",
+    urls = ["https://static.crates.io/crates/parlance/0.1.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "parlance-0.1",
+    srcs = [":parlance-0.1.2.crate"],
+    crate = "parlance",
+    crate_root = "parlance-0.1.2.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "parlance",
+        "CARGO_CRATE_NAME": "parlance",
+        "CARGO_MANIFEST_DIR": "parlance-0.1.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Fundamental text property types",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "parlance",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/parley",
+        "CARGO_PKG_RUST_VERSION": "1.96",
+        "CARGO_PKG_VERSION": "0.1.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+)
+
+alias(
+    name = "parley",
+    actual = ":parley-0.14",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "parley-0.14.0.crate",
+    sha256 = "61c998861be0826caf644770d2c2471af7c8167d39094dc863fa02e46de7ae73",
+    size_bytes = 140030,
+    strip_prefix = "parley-0.14.0",
+    urls = ["https://static.crates.io/crates/parley/0.14.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "parley-0.14",
+    srcs = [":parley-0.14.0.crate"],
+    crate = "parley",
+    crate_root = "parley-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "parley",
+        "CARGO_CRATE_NAME": "parley",
+        "CARGO_MANIFEST_DIR": "parley-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Parley provides an API for implementing rich text layout.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "parley",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/parley",
+        "CARGO_PKG_RUST_VERSION": "1.96",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "complex-scripts",
+        "std",
+    ],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":fontique-0.14",
+        ":hashbrown-0.17",
+        ":linebender_resource_handle-0.1",
+        ":parlance-0.1",
+        ":parley_engine-0.14",
+        ":smallvec-1",
+    ],
+)
+
+third_party_http_archive(
+    name = "parley_data-0.14.0.crate",
+    sha256 = "adaec4150e143a9e107cb1d27b79874a05b7ffb451e0dbe26d90a1b5784de6fb",
+    size_bytes = 34393,
+    strip_prefix = "parley_data-0.14.0",
+    urls = ["https://static.crates.io/crates/parley_data/0.14.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "parley_data-0.14",
+    srcs = [":parley_data-0.14.0.crate"],
+    crate = "parley_data",
+    crate_root = "parley_data-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "parley_data",
+        "CARGO_CRATE_NAME": "parley_data",
+        "CARGO_MANIFEST_DIR": "parley_data-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Unicode data for Parley",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "parley_data",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/parley",
+        "CARGO_PKG_RUST_VERSION": "1.96",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [
+        ":icu_collections-2",
+        ":icu_properties-2",
+    ],
+)
+
+third_party_http_archive(
+    name = "parley_emoji-0.14.0.crate",
+    sha256 = "5bbf00ee69c3c72a0ed82cd1a0f178db7953bbc9fb0e111a9f77e8cc9471f7a1",
+    size_bytes = 7638,
+    strip_prefix = "parley_emoji-0.14.0",
+    urls = ["https://static.crates.io/crates/parley_emoji/0.14.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "parley_emoji-0.14",
+    srcs = [":parley_emoji-0.14.0.crate"],
+    crate = "parley_emoji",
+    crate_root = "parley_emoji-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "parley_emoji",
+        "CARGO_CRATE_NAME": "parley_emoji",
+        "CARGO_MANIFEST_DIR": "parley_emoji-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Emoji presentation resolution for text layout in Parley.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "parley_emoji",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/parley",
+        "CARGO_PKG_RUST_VERSION": "1.96",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+)
+
+third_party_http_archive(
+    name = "parley_engine-0.14.0.crate",
+    sha256 = "69dd62a75f25b47df7b5eebb57206a701b92b253b99500169b7aa9c7480d06b9",
+    size_bytes = 86762,
+    strip_prefix = "parley_engine-0.14.0",
+    urls = ["https://static.crates.io/crates/parley_engine/0.14.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "parley_engine-0.14",
+    srcs = [":parley_engine-0.14.0.crate"],
+    crate = "parley_engine",
+    crate_root = "parley_engine-0.14.0.crate/src/lib.rs",
+    edition = "2024",
+    env = {
+        "CARGO_BIN_NAME": "parley_engine",
+        "CARGO_CRATE_NAME": "parley_engine",
+        "CARGO_MANIFEST_DIR": "parley_engine-0.14.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Parley Engine provides low level APIs for implementing text layout.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "parley_engine",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/linebender/parley",
+        "CARGO_PKG_RUST_VERSION": "1.96",
+        "CARGO_PKG_VERSION": "0.14.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "14",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "complex-scripts",
+        "std",
+    ],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":harfrust-0.16",
+        ":icu_locale_core-2",
+        ":icu_normalizer-2",
+        ":icu_properties-2",
+        ":icu_provider-2",
+        ":icu_segmenter-2",
+        ":linebender_resource_handle-0.1",
+        ":parlance-0.1",
+        ":parley_data-0.14",
+        ":parley_emoji-0.14",
+    ],
+)
+
+third_party_http_archive(
     name = "pem-4.0.0.crate",
     sha256 = "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120",
     size_bytes = 18770,
@@ -10496,6 +12131,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":bitflags-2",
@@ -10704,9 +12340,16 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "6",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["zerovec"],
+    features = [
+        "alloc",
+        "writeable",
+        "zerovec",
+    ],
     visibility = [],
-    deps = [":zerovec-0.11"],
+    deps = [
+        ":writeable-0.6",
+        ":zerovec-0.11",
+    ],
 )
 
 third_party_http_archive(
@@ -12908,6 +14551,51 @@ third_party_rust_library(
         ":pem-4",
         ":time-0.3",
         ":yasna-0.6",
+    ],
+)
+
+third_party_http_archive(
+    name = "read-fonts-0.47.0.crate",
+    sha256 = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897",
+    size_bytes = 938260,
+    strip_prefix = "read-fonts-0.47.0",
+    urls = ["https://static.crates.io/crates/read-fonts/0.47.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "read-fonts-0.47",
+    srcs = [":read-fonts-0.47.0.crate"],
+    crate = "read_fonts",
+    crate_root = "read-fonts-0.47.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "read_fonts",
+        "CARGO_CRATE_NAME": "read_fonts",
+        "CARGO_MANIFEST_DIR": "read-fonts-0.47.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Reading OpenType font files.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "read-fonts",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/googlefonts/fontations",
+        "CARGO_PKG_RUST_VERSION": "1.85",
+        "CARGO_PKG_VERSION": "0.47.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "47",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":bytemuck-1",
+        ":foldhash-0.2",
+        ":font-types-0.12",
+        ":once_cell-1",
+        ":smallvec-1",
+        ":yoke-0.8",
     ],
 )
 
@@ -15184,6 +16872,7 @@ third_party_rust_library(
         "default",
         "std",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
 )
 
@@ -15227,6 +16916,50 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "skrifa-0.50.0.crate",
+    sha256 = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe",
+    size_bytes = 350239,
+    strip_prefix = "skrifa-0.50.0",
+    urls = ["https://static.crates.io/crates/skrifa/0.50.0/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "skrifa-0.50",
+    srcs = [":skrifa-0.50.0.crate"],
+    crate = "skrifa",
+    crate_root = "skrifa-0.50.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "skrifa",
+        "CARGO_CRATE_NAME": "skrifa",
+        "CARGO_MANIFEST_DIR": "skrifa-0.50.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Metadata reader and glyph scaler for OpenType fonts.",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "skrifa",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/googlefonts/fontations",
+        "CARGO_PKG_RUST_VERSION": "1.85",
+        "CARGO_PKG_VERSION": "0.50.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "50",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":bytemuck-1",
+        ":once_cell-1",
+        ":read-fonts-0.47",
+        ":smallvec-1",
+        ":yoke-0.8",
+    ],
+)
+
+third_party_http_archive(
     name = "slab-0.4.12.crate",
     sha256 = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5",
     size_bytes = 19080,
@@ -15267,40 +17000,41 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "smallvec-1.15.2.crate",
-    sha256 = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90",
-    size_bytes = 34899,
-    strip_prefix = "smallvec-1.15.2",
-    urls = ["https://static.crates.io/crates/smallvec/1.15.2/download"],
+    name = "smallvec-1.16.7.crate",
+    sha256 = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b",
+    size_bytes = 37001,
+    strip_prefix = "smallvec-1.16.7",
+    urls = ["https://static.crates.io/crates/smallvec/1.16.7/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "smallvec-1",
-    srcs = [":smallvec-1.15.2.crate"],
+    srcs = [":smallvec-1.16.7.crate"],
     crate = "smallvec",
-    crate_root = "smallvec-1.15.2.crate/src/lib.rs",
+    crate_root = "smallvec-1.16.7.crate/src/lib.rs",
     edition = "2018",
     env = {
         "CARGO_BIN_NAME": "smallvec",
         "CARGO_CRATE_NAME": "smallvec",
-        "CARGO_MANIFEST_DIR": "smallvec-1.15.2.crate",
+        "CARGO_MANIFEST_DIR": "smallvec-1.16.7.crate",
         "CARGO_PKG_AUTHORS": "The Servo Project Developers",
         "CARGO_PKG_DESCRIPTION": "'Small vector' optimization: store up to a small number of items on the stack",
-        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_HOMEPAGE": "https://smallvec.rs",
         "CARGO_PKG_NAME": "smallvec",
         "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/servo/rust-smallvec",
+        "CARGO_PKG_REPOSITORY": "https://github.com/smallvec/smallvec",
         "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "1.15.2",
+        "CARGO_PKG_VERSION": "1.16.7",
         "CARGO_PKG_VERSION_MAJOR": "1",
-        "CARGO_PKG_VERSION_MINOR": "15",
-        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_MINOR": "16",
+        "CARGO_PKG_VERSION_PATCH": "7",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
         "const_generics",
         "const_new",
+        "union",
     ],
     rustc_flags = ["-Copt-level=3"],
     visibility = [],
@@ -15540,6 +17274,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "1",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = ["alloc"],
     visibility = [],
 )
 
@@ -15786,6 +17521,59 @@ third_party_rust_library(
     },
     features = ["const-generics"],
     visibility = [],
+)
+
+alias(
+    name = "swash",
+    actual = ":swash-0.2",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "swash-0.2.11.crate",
+    sha256 = "e6f621388fa1ef631c2d6e6349da3c850ef3a06df6b8c883b4ae7073046cde8e",
+    size_bytes = 238385,
+    strip_prefix = "swash-0.2.11",
+    urls = ["https://static.crates.io/crates/swash/0.2.11/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "swash-0.2",
+    srcs = [":swash-0.2.11.crate"],
+    crate = "swash",
+    crate_root = "swash-0.2.11.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "swash",
+        "CARGO_CRATE_NAME": "swash",
+        "CARGO_MANIFEST_DIR": "swash-0.2.11.crate",
+        "CARGO_PKG_AUTHORS": "Chad Brokaw <cbrokaw@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "Font introspection, complex text shaping and glyph rendering.",
+        "CARGO_PKG_HOMEPAGE": "https://github.com/dfrg/swash",
+        "CARGO_PKG_NAME": "swash",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dfrg/swash",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.2.11",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "11",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "render",
+        "scale",
+        "std",
+    ],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
+    deps = [
+        ":skrifa-0.50",
+        ":yazi-0.2",
+        ":zeno-0.3",
+    ],
 )
 
 alias(
@@ -16710,24 +18498,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "tinystr-0.8.4.crate",
-    sha256 = "b1e27c91459209c2986af3dcf603a5a74a4368754ce37414f59acc971167f643",
-    size_bytes = 25003,
-    strip_prefix = "tinystr-0.8.4",
-    urls = ["https://static.crates.io/crates/tinystr/0.8.4/download"],
+    name = "tinystr-0.8.5.crate",
+    sha256 = "abc840c238154d58f9e86b2792261edfde565a17696e1cda1a449de27979801a",
+    size_bytes = 25049,
+    strip_prefix = "tinystr-0.8.5",
+    urls = ["https://static.crates.io/crates/tinystr/0.8.5/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "tinystr-0.8",
-    srcs = [":tinystr-0.8.4.crate"],
+    srcs = [":tinystr-0.8.5.crate"],
     crate = "tinystr",
-    crate_root = "tinystr-0.8.4.crate/src/lib.rs",
+    crate_root = "tinystr-0.8.5.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "tinystr",
         "CARGO_CRATE_NAME": "tinystr",
-        "CARGO_MANIFEST_DIR": "tinystr-0.8.4.crate",
+        "CARGO_MANIFEST_DIR": "tinystr-0.8.5.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "A small ASCII-only bounded length string representation.",
         "CARGO_PKG_HOMEPAGE": "",
@@ -16735,13 +18523,16 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.82",
-        "CARGO_PKG_VERSION": "0.8.4",
+        "CARGO_PKG_VERSION": "0.8.5",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "8",
-        "CARGO_PKG_VERSION_PATCH": "4",
+        "CARGO_PKG_VERSION_PATCH": "5",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["zerovec"],
+    features = [
+        "alloc",
+        "zerovec",
+    ],
     visibility = [],
     deps = [
         ":displaydoc-0.2",
@@ -19215,6 +21006,183 @@ third_party_rust_library(
     visibility = [],
 )
 
+alias(
+    name = "webview2-com",
+    actual = ":webview2-com-0.39",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "webview2-com-0.39.1.crate",
+    sha256 = "3f89fca7a704cee10dcb3654c1dbb8941d1783132f1917358af75bec37a7d7e6",
+    size_bytes = 19283,
+    strip_prefix = "webview2-com-0.39.1",
+    urls = ["https://static.crates.io/crates/webview2-com/0.39.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "webview2-com-0.39",
+    srcs = [":webview2-com-0.39.1.crate"],
+    crate = "webview2_com",
+    crate_root = "webview2-com-0.39.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "webview2_com",
+        "CARGO_CRATE_NAME": "webview2_com",
+        "CARGO_MANIFEST_DIR": "webview2-com-0.39.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Rust bindings for the WebView2 COM APIs",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "webview2-com",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wravery/webview2-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.39.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "39",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [
+        ":webview2-com-macros-0.8",
+        ":webview2-com-sys-0.39",
+        ":windows-0.62",
+        ":windows-core-0.62",
+    ],
+)
+
+third_party_http_archive(
+    name = "webview2-com-macros-0.8.1.crate",
+    sha256 = "67a921c1b6914c367b2b823cd4cde6f96beec77d30a939c8199bb377cf9b9b54",
+    size_bytes = 3416,
+    strip_prefix = "webview2-com-macros-0.8.1",
+    urls = ["https://static.crates.io/crates/webview2-com-macros/0.8.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "webview2-com-macros-0.8",
+    srcs = [":webview2-com-macros-0.8.1.crate"],
+    crate = "webview2_com_macros",
+    crate_root = "webview2-com-macros-0.8.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "webview2_com_macros",
+        "CARGO_CRATE_NAME": "webview2_com_macros",
+        "CARGO_MANIFEST_DIR": "webview2-com-macros-0.8.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Macros which generate callback implementations for WebView2 COM APIs",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "webview2-com-macros",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wravery/webview2-rs",
+        "CARGO_PKG_RUST_VERSION": "1.74",
+        "CARGO_PKG_VERSION": "0.8.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+third_party_http_archive(
+    name = "webview2-com-sys-0.39.1.crate",
+    sha256 = "b3a07132775117d6065853d9d1178157b8c90e228de47129d6bce2c7edebedfb",
+    size_bytes = 5768930,
+    strip_prefix = "webview2-com-sys-0.39.1",
+    urls = ["https://static.crates.io/crates/webview2-com-sys/0.39.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "webview2-com-sys-0.39",
+    srcs = [":webview2-com-sys-0.39.1.crate"],
+    crate = "webview2_com_sys",
+    crate_root = "webview2-com-sys-0.39.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "webview2_com_sys",
+        "CARGO_CRATE_NAME": "webview2_com_sys",
+        "CARGO_MANIFEST_DIR": "webview2-com-sys-0.39.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings generated with the windows crate for the WebView2 COM APIs",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "webview2-com-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wravery/webview2-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.39.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "39",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+        "OUT_DIR": "$(location :webview2-com-sys-0.39-build-script-run[out_dir])",
+    },
+    rustc_flags = ["@$(location :webview2-com-sys-0.39-build-script-run[rustc_flags])"],
+    visibility = [],
+    deps = [
+        ":windows-0.62",
+        ":windows-core-0.62",
+    ],
+)
+
+cargo.rust_binary(
+    name = "webview2-com-sys-0.39-build-script-build",
+    srcs = [":webview2-com-sys-0.39.1.crate"],
+    crate = "build_script_build",
+    crate_root = "webview2-com-sys-0.39.1.crate/build.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "build-script-build",
+        "CARGO_CRATE_NAME": "build_script_build",
+        "CARGO_MANIFEST_DIR": "webview2-com-sys-0.39.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings generated with the windows crate for the WebView2 COM APIs",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "webview2-com-sys",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wravery/webview2-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.39.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "39",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":thiserror-2"],
+)
+
+third_party_buildscript_run(
+    name = "webview2-com-sys-0.39-build-script-run",
+    package_name = "webview2-com-sys",
+    buildscript_rule = ":webview2-com-sys-0.39-build-script-build",
+    env = {
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Bindings generated with the windows crate for the WebView2 COM APIs",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/wravery/webview2-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "39",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    rustc_link_lib = True,
+    rustc_link_search = True,
+    version = "0.39.1",
+)
+
 third_party_http_archive(
     name = "weedle2-5.0.0.crate",
     sha256 = "998d2c24ec099a87daf9467808859f9d82b61f1d9c9701251aea037f514eae0e",
@@ -19567,6 +21535,151 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "windows",
+    actual = ":windows-0.62",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "windows-0.62.2.crate",
+    sha256 = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580",
+    size_bytes = 9360572,
+    strip_prefix = "windows-0.62.2",
+    urls = ["https://static.crates.io/crates/windows/0.62.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-0.62",
+    srcs = [":windows-0.62.2.crate"],
+    crate = "windows",
+    crate_root = "windows-0.62.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows",
+        "CARGO_CRATE_NAME": "windows",
+        "CARGO_MANIFEST_DIR": "windows-0.62.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Rust for Windows",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.62.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "62",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "Data",
+        "Data_Xml",
+        "Data_Xml_Dom",
+        "Foundation",
+        "UI",
+        "UI_Notifications",
+        "Win32",
+        "Win32_Foundation",
+        "Win32_Globalization",
+        "Win32_Graphics",
+        "Win32_Graphics_Direct2D",
+        "Win32_Graphics_Direct2D_Common",
+        "Win32_Graphics_Direct3D",
+        "Win32_Graphics_Direct3D11",
+        "Win32_Graphics_Direct3D_Fxc",
+        "Win32_Graphics_DirectComposition",
+        "Win32_Graphics_DirectManipulation",
+        "Win32_Graphics_DirectWrite",
+        "Win32_Graphics_Dwm",
+        "Win32_Graphics_Dxgi",
+        "Win32_Graphics_Dxgi_Common",
+        "Win32_Graphics_Gdi",
+        "Win32_Graphics_Imaging",
+        "Win32_Security",
+        "Win32_Storage",
+        "Win32_Storage_FileSystem",
+        "Win32_Storage_Xps",
+        "Win32_System",
+        "Win32_System_Com",
+        "Win32_System_Com_StructuredStorage",
+        "Win32_System_DataExchange",
+        "Win32_System_Diagnostics",
+        "Win32_System_Diagnostics_Debug",
+        "Win32_System_Kernel",
+        "Win32_System_LibraryLoader",
+        "Win32_System_Memory",
+        "Win32_System_Ole",
+        "Win32_System_Power",
+        "Win32_System_ProcessStatus",
+        "Win32_System_Registry",
+        "Win32_System_RemoteDesktop",
+        "Win32_System_SystemServices",
+        "Win32_System_Threading",
+        "Win32_System_Variant",
+        "Win32_System_WinRT",
+        "Win32_System_WindowsProgramming",
+        "Win32_UI",
+        "Win32_UI_Accessibility",
+        "Win32_UI_Controls",
+        "Win32_UI_HiDpi",
+        "Win32_UI_Input",
+        "Win32_UI_Input_KeyboardAndMouse",
+        "Win32_UI_Input_Pointer",
+        "Win32_UI_Shell",
+        "Win32_UI_Shell_Common",
+        "Win32_UI_TextServices",
+        "Win32_UI_WindowsAndMessaging",
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":windows-collections-0.3",
+        ":windows-core-0.62",
+        ":windows-future-0.3",
+        ":windows-numerics-0.3",
+    ],
+)
+
+third_party_http_archive(
+    name = "windows-collections-0.3.2.crate",
+    sha256 = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610",
+    size_bytes = 13510,
+    strip_prefix = "windows-collections-0.3.2",
+    urls = ["https://static.crates.io/crates/windows-collections/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-collections-0.3",
+    srcs = [":windows-collections-0.3.2.crate"],
+    crate = "windows_collections",
+    crate_root = "windows-collections-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_collections",
+        "CARGO_CRATE_NAME": "windows_collections",
+        "CARGO_MANIFEST_DIR": "windows-collections-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Windows collection types",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-collections",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":windows-core-0.62"],
+)
+
 third_party_http_archive(
     name = "windows-core-0.58.0.crate",
     sha256 = "6ba6d44ec8c2591c134257ce647b7ea6b20335bf6379a27dac5f1641fcf59f99",
@@ -19613,6 +21726,99 @@ third_party_rust_library(
     ],
 )
 
+alias(
+    name = "windows-core",
+    actual = ":windows-core-0.62",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "windows-core-0.62.2.crate",
+    sha256 = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb",
+    size_bytes = 36932,
+    strip_prefix = "windows-core-0.62.2",
+    urls = ["https://static.crates.io/crates/windows-core/0.62.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-core-0.62",
+    srcs = [":windows-core-0.62.2.crate"],
+    crate = "windows_core",
+    crate_root = "windows-core-0.62.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_core",
+        "CARGO_CRATE_NAME": "windows_core",
+        "CARGO_MANIFEST_DIR": "windows-core-0.62.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Core type support for COM and Windows",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-core",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.62.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "62",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":windows-implement-0.60",
+        ":windows-interface-0.59",
+        ":windows-link-0.2",
+        ":windows-result-0.4",
+        ":windows-strings-0.5",
+    ],
+)
+
+third_party_http_archive(
+    name = "windows-future-0.3.2.crate",
+    sha256 = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb",
+    size_bytes = 17944,
+    strip_prefix = "windows-future-0.3.2",
+    urls = ["https://static.crates.io/crates/windows-future/0.3.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-future-0.3",
+    srcs = [":windows-future-0.3.2.crate"],
+    crate = "windows_future",
+    crate_root = "windows-future-0.3.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_future",
+        "CARGO_CRATE_NAME": "windows_future",
+        "CARGO_MANIFEST_DIR": "windows-future-0.3.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Windows async types",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-future",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.3.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [
+        ":windows-core-0.62",
+        ":windows-link-0.2",
+        ":windows-threading-0.2",
+    ],
+)
+
 third_party_http_archive(
     name = "windows-implement-0.58.0.crate",
     sha256 = "2bbd5b46c938e506ecbce286b6628a02171d56153ba733b6c741fc627ec9579b",
@@ -19643,6 +21849,47 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "58",
         "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+third_party_http_archive(
+    name = "windows-implement-0.60.2.crate",
+    sha256 = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf",
+    size_bytes = 15325,
+    strip_prefix = "windows-implement-0.60.2",
+    urls = ["https://static.crates.io/crates/windows-implement/0.60.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-implement-0.60",
+    srcs = [":windows-implement-0.60.2.crate"],
+    crate = "windows_implement",
+    crate_root = "windows-implement-0.60.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_implement",
+        "CARGO_CRATE_NAME": "windows_implement",
+        "CARGO_MANIFEST_DIR": "windows-implement-0.60.2.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "The implement macro for the Windows crates",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-implement",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.74",
+        "CARGO_PKG_VERSION": "0.60.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "60",
+        "CARGO_PKG_VERSION_PATCH": "2",
         "CARGO_PKG_VERSION_PRE": "",
     },
     proc_macro = True,
@@ -19696,6 +21943,47 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "windows-interface-0.59.3.crate",
+    sha256 = "3f316c4a2570ba26bbec722032c4099d8c8bc095efccdc15688708623367e358",
+    size_bytes = 11809,
+    strip_prefix = "windows-interface-0.59.3",
+    urls = ["https://static.crates.io/crates/windows-interface/0.59.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-interface-0.59",
+    srcs = [":windows-interface-0.59.3.crate"],
+    crate = "windows_interface",
+    crate_root = "windows-interface-0.59.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_interface",
+        "CARGO_CRATE_NAME": "windows_interface",
+        "CARGO_MANIFEST_DIR": "windows-interface-0.59.3.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "The interface macro for the Windows crates",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-interface",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.74",
+        "CARGO_PKG_VERSION": "0.59.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "59",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    proc_macro = True,
+    visibility = [],
+    deps = [
+        ":proc-macro2-1",
+        ":quote-1",
+        ":syn-2",
+    ],
+)
+
+third_party_http_archive(
     name = "windows-link-0.2.1.crate",
     sha256 = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5",
     size_bytes = 6133,
@@ -19728,6 +22016,55 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
+)
+
+alias(
+    name = "windows-numerics",
+    actual = ":windows-numerics-0.3",
+    visibility = ["PUBLIC"],
+)
+
+third_party_http_archive(
+    name = "windows-numerics-0.3.1.crate",
+    sha256 = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26",
+    size_bytes = 9772,
+    strip_prefix = "windows-numerics-0.3.1",
+    urls = ["https://static.crates.io/crates/windows-numerics/0.3.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-numerics-0.3",
+    srcs = [":windows-numerics-0.3.1.crate"],
+    crate = "windows_numerics",
+    crate_root = "windows-numerics-0.3.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_numerics",
+        "CARGO_CRATE_NAME": "windows_numerics",
+        "CARGO_MANIFEST_DIR": "windows-numerics-0.3.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Windows numeric types",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-numerics",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.3.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "std",
+    ],
+    visibility = [],
+    deps = [
+        ":windows-core-0.62",
+        ":windows-link-0.2",
+    ],
 )
 
 third_party_http_archive(
@@ -19771,6 +22108,43 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
+    name = "windows-result-0.4.1.crate",
+    sha256 = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5",
+    size_bytes = 13381,
+    strip_prefix = "windows-result-0.4.1",
+    urls = ["https://static.crates.io/crates/windows-result/0.4.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-result-0.4",
+    srcs = [":windows-result-0.4.1.crate"],
+    crate = "windows_result",
+    crate_root = "windows-result-0.4.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_result",
+        "CARGO_CRATE_NAME": "windows_result",
+        "CARGO_MANIFEST_DIR": "windows-result-0.4.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Windows error handling",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-result",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.4.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":windows-link-0.2"],
+)
+
+third_party_http_archive(
     name = "windows-strings-0.1.0.crate",
     sha256 = "4cd9b125c486025df0eabcb585e62173c6c9eddcec5d117d3b6e8c30e2ee4d10",
     size_bytes = 13832,
@@ -19811,6 +22185,43 @@ third_party_rust_library(
         ":windows-result-0.2",
         ":windows-targets-0.52",
     ],
+)
+
+third_party_http_archive(
+    name = "windows-strings-0.5.1.crate",
+    sha256 = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091",
+    size_bytes = 13966,
+    strip_prefix = "windows-strings-0.5.1",
+    urls = ["https://static.crates.io/crates/windows-strings/0.5.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-strings-0.5",
+    srcs = [":windows-strings-0.5.1.crate"],
+    crate = "windows_strings",
+    crate_root = "windows-strings-0.5.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_strings",
+        "CARGO_CRATE_NAME": "windows_strings",
+        "CARGO_MANIFEST_DIR": "windows-strings-0.5.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Windows string types",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-strings",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.5.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":windows-link-0.2"],
 )
 
 third_party_http_archive(
@@ -19996,6 +22407,42 @@ third_party_rust_library(
         "windows_raw_dylib",
     ],
     visibility = [],
+)
+
+third_party_http_archive(
+    name = "windows-threading-0.2.1.crate",
+    sha256 = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37",
+    size_bytes = 9686,
+    strip_prefix = "windows-threading-0.2.1",
+    urls = ["https://static.crates.io/crates/windows-threading/0.2.1/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "windows-threading-0.2",
+    srcs = [":windows-threading-0.2.1.crate"],
+    crate = "windows_threading",
+    crate_root = "windows-threading-0.2.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "windows_threading",
+        "CARGO_CRATE_NAME": "windows_threading",
+        "CARGO_MANIFEST_DIR": "windows-threading-0.2.1.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Windows threading",
+        "CARGO_PKG_HOMEPAGE": "",
+        "CARGO_PKG_NAME": "windows-threading",
+        "CARGO_PKG_README": "readme.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/microsoft/windows-rs",
+        "CARGO_PKG_RUST_VERSION": "1.82",
+        "CARGO_PKG_VERSION": "0.2.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":windows-link-0.2"],
 )
 
 third_party_http_archive(
@@ -20223,6 +22670,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "4",
         "CARGO_PKG_VERSION_PRE": "",
     },
+    features = ["alloc"],
     visibility = [],
 )
 
@@ -20465,24 +22913,60 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "yoke-0.8.3.crate",
-    sha256 = "709fe23a0424b6a435d82152b1bd3fdfb0833487d5fa90d05d42762a9891fef5",
-    size_bytes = 33132,
-    strip_prefix = "yoke-0.8.3",
-    urls = ["https://static.crates.io/crates/yoke/0.8.3/download"],
+    name = "yazi-0.2.2.crate",
+    sha256 = "ac366ea532fa8ee6a992cec9dea525b1dc284e69702f36c2ab5fbebadc81ec86",
+    size_bytes = 35176,
+    strip_prefix = "yazi-0.2.2",
+    urls = ["https://static.crates.io/crates/yazi/0.2.2/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "yazi-0.2",
+    srcs = [":yazi-0.2.2.crate"],
+    crate = "yazi",
+    crate_root = "yazi-0.2.2.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "yazi",
+        "CARGO_CRATE_NAME": "yazi",
+        "CARGO_MANIFEST_DIR": "yazi-0.2.2.crate",
+        "CARGO_PKG_AUTHORS": "Chad Brokaw <cbrokaw@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "DEFLATE/zlib compression and decompression.",
+        "CARGO_PKG_HOMEPAGE": "https://github.com/dfrg/yazi",
+        "CARGO_PKG_NAME": "yazi",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dfrg/yazi",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.2.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "2",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+)
+
+third_party_http_archive(
+    name = "yoke-0.8.4.crate",
+    sha256 = "417ef3fcf6c300b7dbd25c85531a746931c02ad536f3cf4786ed1e88223340b3",
+    size_bytes = 33270,
+    strip_prefix = "yoke-0.8.4",
+    urls = ["https://static.crates.io/crates/yoke/0.8.4/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "yoke-0.8",
-    srcs = [":yoke-0.8.3.crate"],
+    srcs = [":yoke-0.8.4.crate"],
     crate = "yoke",
-    crate_root = "yoke-0.8.3.crate/src/lib.rs",
+    crate_root = "yoke-0.8.4.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "yoke",
         "CARGO_CRATE_NAME": "yoke",
-        "CARGO_MANIFEST_DIR": "yoke-0.8.3.crate",
+        "CARGO_MANIFEST_DIR": "yoke-0.8.4.crate",
         "CARGO_PKG_AUTHORS": "Manish Goregaokar <manishsmail@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Abstraction allowing borrowed data to be carried along with the backing data it borrows from",
         "CARGO_PKG_HOMEPAGE": "",
@@ -20490,13 +22974,15 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.82",
-        "CARGO_PKG_VERSION": "0.8.3",
+        "CARGO_PKG_VERSION": "0.8.4",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "8",
-        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PATCH": "4",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "alloc",
+        "default",
         "derive",
         "zerofrom",
     ],
@@ -20548,6 +23034,46 @@ third_party_rust_library(
         ":syn-3",
         ":synstructure-0.14",
     ],
+)
+
+third_party_http_archive(
+    name = "zeno-0.3.3.crate",
+    sha256 = "6df3dc4292935e51816d896edcd52aa30bc297907c26167fec31e2b0c6a32524",
+    size_bytes = 46042,
+    strip_prefix = "zeno-0.3.3",
+    urls = ["https://static.crates.io/crates/zeno/0.3.3/download"],
+    visibility = [],
+)
+
+third_party_rust_library(
+    name = "zeno-0.3",
+    srcs = [":zeno-0.3.3.crate"],
+    crate = "zeno",
+    crate_root = "zeno-0.3.3.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_BIN_NAME": "zeno",
+        "CARGO_CRATE_NAME": "zeno",
+        "CARGO_MANIFEST_DIR": "zeno-0.3.3.crate",
+        "CARGO_PKG_AUTHORS": "Chad Brokaw <cbrokaw@gmail.com>",
+        "CARGO_PKG_DESCRIPTION": "High performance, low level 2D path rasterization.",
+        "CARGO_PKG_HOMEPAGE": "https://github.com/dfrg/zeno",
+        "CARGO_PKG_NAME": "zeno",
+        "CARGO_PKG_README": "README.md",
+        "CARGO_PKG_REPOSITORY": "https://github.com/dfrg/zeno",
+        "CARGO_PKG_RUST_VERSION": "",
+        "CARGO_PKG_VERSION": "0.3.3",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "3",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "eval",
+        "std",
+    ],
+    rustc_flags = ["-Copt-level=3"],
+    visibility = [],
 )
 
 third_party_http_archive(
@@ -20668,7 +23194,10 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PATCH": "8",
         "CARGO_PKG_VERSION_PRE": "",
     },
-    features = ["derive"],
+    features = [
+        "alloc",
+        "derive",
+    ],
     visibility = [],
     deps = [":zerofrom-derive-0.1"],
 )
@@ -20830,6 +23359,7 @@ third_party_rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "alloc",
         "yoke",
         "zerofrom",
     ],
@@ -20842,24 +23372,24 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "zerovec-0.11.8.crate",
-    sha256 = "bb0464e17806c1d976d5cba29399c7f08e516e279e2ba493f63123b5fca67dd8",
-    size_bytes = 130820,
-    strip_prefix = "zerovec-0.11.8",
-    urls = ["https://static.crates.io/crates/zerovec/0.11.8/download"],
+    name = "zerovec-0.11.9.crate",
+    sha256 = "f58a2799cfe9a1670c7ea8edbd52ef8edb93cb37a7f83bf31ba9e35d9dae6a40",
+    size_bytes = 132005,
+    strip_prefix = "zerovec-0.11.9",
+    urls = ["https://static.crates.io/crates/zerovec/0.11.9/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "zerovec-0.11",
-    srcs = [":zerovec-0.11.8.crate"],
+    srcs = [":zerovec-0.11.9.crate"],
     crate = "zerovec",
-    crate_root = "zerovec-0.11.8.crate/src/lib.rs",
+    crate_root = "zerovec-0.11.9.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "zerovec",
         "CARGO_CRATE_NAME": "zerovec",
-        "CARGO_MANIFEST_DIR": "zerovec-0.11.8.crate",
+        "CARGO_MANIFEST_DIR": "zerovec-0.11.9.crate",
         "CARGO_PKG_AUTHORS": "The ICU4X Project Developers",
         "CARGO_PKG_DESCRIPTION": "Zero-copy vector backed by a byte array",
         "CARGO_PKG_HOMEPAGE": "",
@@ -20867,16 +23397,18 @@ third_party_rust_library(
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
         "CARGO_PKG_RUST_VERSION": "1.83",
-        "CARGO_PKG_VERSION": "0.11.8",
+        "CARGO_PKG_VERSION": "0.11.9",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "11",
-        "CARGO_PKG_VERSION_PATCH": "8",
+        "CARGO_PKG_VERSION_PATCH": "9",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = [
+        "alloc",
         "derive",
         "yoke",
     ],
+    rustc_flags = ["-Copt-level=3"],
     visibility = [],
     deps = [
         ":yoke-0.8",
@@ -20886,35 +23418,35 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "zerovec-derive-0.11.6.crate",
-    sha256 = "34df6fc39dbd26ddc9c10e6a2984476e13acce22e64e4487636ef494369225da",
-    size_bytes = 23102,
-    strip_prefix = "zerovec-derive-0.11.6",
-    urls = ["https://static.crates.io/crates/zerovec-derive/0.11.6/download"],
+    name = "zerovec-derive-0.11.7.crate",
+    sha256 = "c3743ddbf47738d929cd1ae2e199d40d0162979dfe31aef8ae646d2bf00bf97a",
+    size_bytes = 23232,
+    strip_prefix = "zerovec-derive-0.11.7",
+    urls = ["https://static.crates.io/crates/zerovec-derive/0.11.7/download"],
     visibility = [],
 )
 
 third_party_rust_library(
     name = "zerovec-derive-0.11",
-    srcs = [":zerovec-derive-0.11.6.crate"],
+    srcs = [":zerovec-derive-0.11.7.crate"],
     crate = "zerovec_derive",
-    crate_root = "zerovec-derive-0.11.6.crate/src/lib.rs",
+    crate_root = "zerovec-derive-0.11.7.crate/src/lib.rs",
     edition = "2021",
     env = {
         "CARGO_BIN_NAME": "zerovec_derive",
         "CARGO_CRATE_NAME": "zerovec_derive",
-        "CARGO_MANIFEST_DIR": "zerovec-derive-0.11.6.crate",
+        "CARGO_MANIFEST_DIR": "zerovec-derive-0.11.7.crate",
         "CARGO_PKG_AUTHORS": "Manish Goregaokar <manishsmail@gmail.com>",
         "CARGO_PKG_DESCRIPTION": "Custom derive for the zerovec crate",
         "CARGO_PKG_HOMEPAGE": "",
         "CARGO_PKG_NAME": "zerovec-derive",
         "CARGO_PKG_README": "README.md",
         "CARGO_PKG_REPOSITORY": "https://github.com/unicode-org/icu4x",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.11.6",
+        "CARGO_PKG_RUST_VERSION": "1.83",
+        "CARGO_PKG_VERSION": "0.11.7",
         "CARGO_PKG_VERSION_MAJOR": "0",
         "CARGO_PKG_VERSION_MINOR": "11",
-        "CARGO_PKG_VERSION_PATCH": "6",
+        "CARGO_PKG_VERSION_PATCH": "7",
         "CARGO_PKG_VERSION_PRE": "",
     },
     proc_macro = True,

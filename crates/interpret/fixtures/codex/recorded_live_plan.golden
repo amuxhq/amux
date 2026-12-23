@@ -273,6 +273,6 @@ item msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab message final at=179
 ## 217 recorded 216: fact Rpc method=turn/completed
 snapshot said "Updated README.md’s only line to UPDATED. Verified the trailing newline is preserved."
 snapshot IDLE queue=[] working_on=- at=1793447687334 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20836/475000 plan=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-usage at=1793447687334 account=? worked=13037ms
-turn 2 ended completed at=1793447687334 started=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5] steers=[] answer=[msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab] measured=13037
+usage at=1793447687334 account=? worked=13026ms
+turn 2 ended completed at=1793447687334 started=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5] steers=[] answer=[msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab] measured=13026
 report 2

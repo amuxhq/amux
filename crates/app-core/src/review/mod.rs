@@ -20,6 +20,7 @@
 
 pub mod diff_rows;
 pub mod find;
+mod keep;
 pub mod page;
 mod place;
 mod round;
@@ -33,22 +34,23 @@ mod writing;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+pub use keep::forget;
 use place::Stretch;
 pub use rows::{ReviewMoved, ReviewRows};
 use sheet::Sheet;
 use ui_format::SentReviewRef;
 use view::Seat;
 pub use view::{
-    ReviewCode, ReviewCommentOffers, ReviewJump, ReviewMap, ReviewMapFile, ReviewPageView,
-    ReviewPicked, ReviewQuestion, ReviewRoundView, ReviewShown, ReviewTrouble, ReviewWritingView,
-    SeatAt, SharedFound, TextInstead, WrittenOf,
+    ReviewCode, ReviewCommentOffers, ReviewFresh, ReviewHere, ReviewJump, ReviewMap, ReviewMapFile,
+    ReviewPageView, ReviewPicked, ReviewQuestion, ReviewRoundView, ReviewShown, ReviewTrouble,
+    ReviewWritingView, SeatAt, SharedFound, TextInstead, WrittenOf,
 };
 use wire::{ByteKey, EditReviewResponse, OpenReviewResponse, ReviewSummary};
 use writing::Writing;
 
 use crate::composer::Comments;
 use crate::fleet::NotDone;
-use crate::kit::{Field, Memo, Ms, Outcome, Words};
+use crate::kit::{Edit, Field, Memo, Ms, Outcome};
 use crate::{ReviewChip, ReviewFound, ReviewView};
 pub use crate::{ReviewRow, ReviewRowOf};
 
@@ -73,6 +75,10 @@ pub enum ReviewAct {
         files: Vec<String>,
         jump: u64,
     },
+    /// The row at the top while the page still moves, for what says which
+    /// file and function that is in. [`ReviewAct::Reading`] follows once it
+    /// rests.
+    Passing(String),
     View(ReviewView),
     Fold {
         path: String,
@@ -104,32 +110,47 @@ pub enum ReviewAct {
     /// the page's order.
     NextFile,
     PreviousFile,
-    Search {
-        words: Words,
-        rev: u64,
+    /// Opens or shuts what the map lists of a file, which then stays so.
+    Outline {
+        path: String,
+        open: bool,
     },
+    Search(Edit),
+    /// Takes away the words searched for, from the field too.
+    ClearSearch,
+    /// Chooses the next of what the search found, or the one before.
+    Choose(bool),
+    /// Goes to the one chosen, or the first.
+    GoToFound,
 
     // Rows, each by its key.
     Select(String),
     /// Stretches what is picked to this row, within its file.
     Extend(String),
+    /// Picks the next line or file's head by the keyboard, or the one
+    /// before, or stretches what is picked to it, and brings it into sight.
+    Step {
+        on: bool,
+        stretch: bool,
+    },
     /// What a tap does where there is no drag: picks a row, stretches to
     /// another, and lets go of the only one.
     Tap(String),
     Unselect,
+    /// Words typed with rows picked and no field to go to: they begin a
+    /// comment on what is picked, or go on with the one begun.
+    Write(String),
     /// Begins a comment on what is picked.
     Comment,
     /// The same, on one row: a file's head is the whole file.
     CommentOn(String),
     /// Begins to change the words of a comment.
     Edit(ByteKey),
-    Typed {
-        words: Words,
-        rev: u64,
-    },
+    Typed(Edit),
     Save,
     /// Drops what is being written, which nothing else does.
     Cancel,
+    /// Asks whether to delete a comment, which nothing brings back.
     Delete(ByteKey),
 
     AskDiscard,
@@ -159,7 +180,7 @@ pub struct ReviewSpot {
 
 /// What a comment's seat is worked out from: the rows made, the comment and
 /// the lines picked.
-type SeatKey = (u64, Vec<u8>, Option<(u32, u32)>);
+type SeatKey = (u64, Vec<u8>, (bool, Option<(u32, u32)>));
 
 #[derive(Debug, Default)]
 pub struct Review {
@@ -172,10 +193,14 @@ pub struct Review {
     /// The review was on screen when last settled.
     up: bool,
     writing: Option<Writing>,
+    keeping: keep::Keeping,
     /// The comment's words. One field for every comment, so that a native
     /// one is told of each change of what is written.
     words: Field,
     search: Field,
+    /// Which of what it found is chosen: files, then definitions, then
+    /// lines.
+    chosen: Option<usize>,
     question: Option<Question>,
     doing: Vec<(Doing, Outcome<EditReviewResponse>)>,
     trouble: Option<(Doing, NotDone)>,
@@ -187,6 +212,7 @@ pub struct Review {
     drawn: u64,
     found: Memo<(u64, String), ReviewFound>,
     seat: Memo<SeatKey, Seat>,
+    here: Memo<(u64, String), Option<ReviewHere>>,
 }
 
 /// A review and how often it has changed, which starts again with each
@@ -253,16 +279,36 @@ struct Page {
     opened: Vec<Vec<u8>>,
     marks: BTreeMap<String, Marking>,
     at: Option<ReviewSpot>,
+    /// The row at the top, while the page moves.
+    passing: Option<String>,
+    /// The file last gone to, which is the one read until the reader leaves
+    /// where that brought them: its head cannot always reach the top.
+    led: Option<Led>,
+    /// Whether the map lists what changed in a file, where the person said.
+    outlines: BTreeMap<String, bool>,
+    /// Hidden lines asked for, whose rows are fresh once they are here.
+    opening: Option<(String, u32, u32)>,
+    fresh: Option<ReviewFresh>,
     /// The files on screen.
     files: Vec<String>,
     going: Option<Going>,
     jump: Option<ReviewJump>,
     jumps: u64,
     picked_rows: Option<Picked>,
+    /// The last row of those a comment was begun on, and where the reader
+    /// was: the arrows go on from it.
+    left: Option<(String, Option<ReviewSpot>)>,
     /// Something the rows are made of moved.
     stale: bool,
     /// It has moved on since a comment lost the code it was begun on.
     turned: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Led {
+    path: String,
+    /// The row at the top once the page had gone there.
+    row: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -329,10 +375,11 @@ struct Picked {
     to: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Question {
     Discard,
     StartOver,
+    Delete(ByteKey),
 }
 
 /// Something asked of the review, beside saving a comment.

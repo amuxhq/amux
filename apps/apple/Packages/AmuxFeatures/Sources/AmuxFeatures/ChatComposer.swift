@@ -877,7 +877,7 @@ final class NativeComposerView: AmuxView {
         }
 
         if let notDone = chat.parts.card?.notDone, case .stop = notDone.asked {
-            let refused = notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed
+            let refused = ChatWords.notDone(notDone)
             refusedLabel.text = refused
             refusedLabel.accessibilityLabel = refused
             refusedLabel.isHidden = false
@@ -1356,7 +1356,7 @@ final class CoreComposerTextView: UITextView, UITextViewDelegate {
             self, plain: plain,
             piece: { [unowned self] file in makePiece(file) },
             given: { [unowned self] in composer.field },
-            typed: { [unowned self] words, rev in write(.typed(words: words, rev: rev)) })
+            typed: { [unowned self] edit in write(.typed(edit)) })
         lastRev = composer.field?.rev
         if markedTextRange == nil { restyle() }
         resized()

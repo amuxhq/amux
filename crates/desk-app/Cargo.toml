@@ -1,0 +1,54 @@
+[package]
+name = "desk-app"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The desktop app: the core, the screens and the system's windows, joined"
+publish = false
+
+[features]
+# The app with its windows where nobody sees them, driven by a script
+# (src/unseen.rs).
+unseen = ["gui-mac/unseen", "gui-windows/unseen"]
+
+[dependencies]
+app-core = { workspace = true }
+app-desk = { workspace = true }
+app-driver = { workspace = true }
+aws-lc-rs = { workspace = true }
+client = { workspace = true }
+desk-ui = { workspace = true }
+gui = { workspace = true }
+installer = { workspace = true }
+jiff = { workspace = true }
+os = { workspace = true }
+png = { workspace = true }
+tokio = { workspace = true }
+wire = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true }
+gui-mac = { workspace = true }
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-metric-kit = { workspace = true }
+objc2-user-notifications = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+gui-windows = { workspace = true }
+serde_json = { workspace = true }
+windows = { workspace = true }
+
+# The icon, application manifest and version information it is linked with on
+# Windows; build.rs writes nothing for any other target.
+[build-dependencies]
+exe-resource = { workspace = true }
+
+[[bin]]
+name = "desk-unseen"
+path = "src/bin/unseen.rs"
+required-features = ["unseen"]
+
+[lints]
+workspace = true

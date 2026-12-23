@@ -8,7 +8,7 @@ sidebar:
 The amux iPhone app is your fleet in your pocket. It shows every agent on every
 device you've paired. You can start new agents from it, answer their
 questions, review what they changed and keep the conversation going. Your
-agents run on your Mac or Linux machines, never on the phone, so they keep working when
+agents run on your Mac, Linux or Windows machines, never on the phone, so they keep working when
 you put it away.
 
 The app is free on the [App Store](https://apps.apple.com/us/app/amux/id6760197635)
@@ -30,7 +30,9 @@ when the line says why. Pull down for search, by name, title, folder or device.
 An agent stands out when it has something for you: it needs you (a blue
 mark), or it finished and you haven't looked yet (a tick, or just a bright
 name if it left something running, such as a dev server). Open its chat, on
-any of your devices, and its row goes quiet everywhere.
+any of your devices, and its row goes quiet everywhere. An agent you began a
+message to and didn't send it shows a small scribble with a cursor after it,
+until you send or clear the message.
 
 Agents that are working are at the end of the list under **Working**, a line
 each, since there's nothing to do for them yet.
@@ -96,7 +98,9 @@ Tap an agent to open its chat.
   remembered for later agents of that kind. Planning is a mode, beside the
   permission: for Claude and Antigravity, picking a permission while the agent
   plans stops planning, and switching planning off goes back to the permission
-  it planned under.
+  it planned under. If a change doesn't go
+  through, the app says why above the message box, and a message you sent right
+  after it comes back there instead of going to the old model.
 - **Code:** code blocks in the agent's replies are coloured as an editor
   colours them when they're in a common language: Rust, Swift, TypeScript,
   JavaScript, Python, Go, C, C++, Java, Kotlin, shell, HTML, CSS, JSON,

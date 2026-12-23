@@ -44,7 +44,9 @@ The person's login shell starts with amux's integration scripts
 They mark where prompts, commands and output begin (OSC 133) and the folder
 (OSC 7), without writing to the person's own configuration. fish 4 marks its
 own as well, and a person's startup files may bring another integration, so a
-step marked twice counts once. Any other shell,
+step marked twice counts once. Windows may draw a prompt again on another row
+after a change of size, so as a command is run its mark is put beside its
+prompt's words. Any other shell,
 and the bash 3.2 macOS carries, runs without marks: there a terminal is at
 its prompt when the shell is the PTY's foreground group, and has no commands
 to copy, send or report. Windows has no foreground group, so there a shell
@@ -65,6 +67,12 @@ leaves it running.
 - A person ends it, its worktree is deleted, or the last non-native agent
   in its folder is deleted (`ShellWork::FolderEmptied`).
 
+When the terminal's process dies, killed or not, what runs in it ends: its end
+of the PTY closes, and on Windows its job does. Windows starts the PowerShell
+of Microsoft's store outside any job of its starter's, so there the console
+is made before the process joins its job: the console's host then outlives it
+by the moment it takes to end every program on the console.
+
 Whether a shell is at its prompt and who views it are looked at in the step
 that ends it, so a close that crosses with another device opening the
 terminal, or with a command the shell has said it started, leaves it running.
@@ -77,6 +85,10 @@ The open views form a stack, ordered by when each last opened, was focused
 or typed; losing the focus moves nothing. The terminal takes the top view's size, so opening it on a phone
 reflows it to the phone, and leaving gives the size back. A lower view draws
 the grid at the size it has, says whose it is, and offers to take it back.
+
+On Windows the history stays above the screen as that grows, where elsewhere
+its last lines come down into it. The console between the shell and us keeps no
+history: it draws its own screen again from the top, over whatever came down.
 
 ### Typing while it opens
 

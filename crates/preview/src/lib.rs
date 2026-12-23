@@ -94,15 +94,20 @@ pub fn without_direction_controls(text: &str) -> String {
 
 /// One line of markdown as the words it reads, through the parser the
 /// chat draws replies with: a link is its text, an image its description,
-/// and code, emphasis and a heading's, quote's or bullet's marks drop. The
-/// line a row quotes from a reply reads as the chat draws that reply.
+/// and code, emphasis and a heading's, quote's or bullet's marks drop. HTML
+/// stays as written, since `Vec<T>` outside code reads as a tag. The line a
+/// row quotes from a reply reads as the chat draws that reply.
 pub fn markdown_words(line: &str) -> String {
     use pulldown_cmark::{Event, Options, Parser};
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
     let mut out = String::new();
     for event in Parser::new_ext(line, options) {
-        if let Event::Text(words) | Event::Code(words) = event {
+        if let Event::Text(words)
+        | Event::Code(words)
+        | Event::Html(words)
+        | Event::InlineHtml(words) = event
+        {
             out.push_str(&words);
         }
     }
@@ -161,7 +166,7 @@ mod tests {
         let mut review = Attachment {
             of: Some(wire::attachment::Of::Text(wire::InlineText {
                 name: "review".into(),
-                text: "2 comments from a review of your changes.".into(),
+                text: "I read your changes and wrote these 2 comments myself.".into(),
             })),
             ..Default::default()
         };

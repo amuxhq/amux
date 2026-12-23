@@ -20,7 +20,7 @@ mod view;
 
 pub(crate) use rules::{accepted, show_prompt};
 use ui_state::InputId;
-pub use view::{ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
+pub use view::{CommandOffer, ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
 use wire::{Attachment, ByteKey, PromptInput};
 
 use crate::ReviewChip;
@@ -164,6 +164,8 @@ pub struct Composer {
     /// While the person speaks.
     dictated: Option<Dictated>,
     notice: Option<Notice>,
+    /// When something was last put in or taken out by the person.
+    typed: Option<Ms>,
     /// The command the arrows went to last, for as long as it is offered.
     lit: Option<String>,
     lists: Memo<view::From, view::Lists>,

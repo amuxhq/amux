@@ -108,8 +108,11 @@ pub fn command(program: &str, cwd: &Path, scripts: &Path) -> io::Result<(Command
             cmd.arg("-NoLogo");
             cmd.arg("-NoExit");
             cmd.arg("-Command");
+            // Windows PowerShell runs no scripts until the person allows it.
+            // The terminal is then without marks, which is no reason to open
+            // it with an error. Any other error of the script still shows.
             cmd.arg(format!(
-                ". '{}'",
+                "try {{ . '{}' }} catch [System.Management.Automation.PSSecurityException] {{}}",
                 dir.join("amux.ps1")
                     .display()
                     .to_string()

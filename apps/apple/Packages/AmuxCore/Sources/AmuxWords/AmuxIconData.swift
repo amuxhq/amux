@@ -50,6 +50,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case diff
     case done
     case download
+    case draft
     case ellipsis
     case ellipsisVertical = "ellipsis-vertical"
     case externalLink = "external-link"
@@ -84,6 +85,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case mail
     case maximize2 = "maximize-2"
     case messageCircleQuestion = "message-circle-question"
+    case messageSquarePlus = "message-square-plus"
     case messageSquareText = "message-square-text"
     case mic
     case minimize2 = "minimize-2"
@@ -139,7 +141,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     /// Drawn by amux rather than borrowed.
     public var drawn: Bool {
         switch self {
-        case .agent, .desktop, .devices, .done, .failed, .home, .laptop, .needsYou, .newAgent, .offline, .phone, .review, .send, .server, .settings, .settled, .stop, .usage, .working: true
+        case .agent, .desktop, .devices, .done, .draft, .failed, .home, .laptop, .needsYou, .newAgent, .offline, .phone, .review, .send, .server, .settings, .settled, .stop, .usage, .working: true
         default: false
         }
     }
@@ -193,6 +195,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .diff: [.stroke("M12 3v14"), .stroke("M5 10h14"), .stroke("M5 21h14")]
         case .done: [.stroke("M5 12.75L10 17.5L19.25 7")]
         case .download: [.stroke("M12 15V3"), .stroke("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"), .stroke("m7 10 5 5 5-5")]
+        case .draft: [.stroke("M3 13.75C4 10.25 6.25 9.75 7.25 12C8.25 14.25 10.5 14 11.75 10.75"), .stroke("M15 4.5A3 3 0 0 1 18 7.5V16.5A3 3 0 0 1 15 19.5"), .stroke("M21 4.5A3 3 0 0 0 18 7.5M18 16.5A3 3 0 0 0 21 19.5")]
         case .ellipsis: [.stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), .stroke("M18.0 12.0A1.0 1.0 0 1 0 20.0 12.0A1.0 1.0 0 1 0 18.0 12.0Z"), .stroke("M4.0 12.0A1.0 1.0 0 1 0 6.0 12.0A1.0 1.0 0 1 0 4.0 12.0Z")]
         case .ellipsisVertical: [.stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), .stroke("M11.0 5.0A1.0 1.0 0 1 0 13.0 5.0A1.0 1.0 0 1 0 11.0 5.0Z"), .stroke("M11.0 19.0A1.0 1.0 0 1 0 13.0 19.0A1.0 1.0 0 1 0 11.0 19.0Z")]
         case .externalLink: [.stroke("M15 3h6v6"), .stroke("M10 14 21 3"), .stroke("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")]
@@ -227,6 +230,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .mail: [.stroke("m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"), .stroke("M4.0 4.0H20.0A2.0 2.0 0 0 1 22.0 6.0V18.0A2.0 2.0 0 0 1 20.0 20.0H4.0A2.0 2.0 0 0 1 2.0 18.0V6.0A2.0 2.0 0 0 1 4.0 4.0Z")]
         case .maximize2: [.stroke("M15 3h6v6"), .stroke("m21 3-7 7"), .stroke("m3 21 7-7"), .stroke("M9 21H3v-6")]
         case .messageCircleQuestion: [.stroke("M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"), .stroke("M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5"), .stroke("M12 17h.01")]
+        case .messageSquarePlus: [.stroke("M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"), .stroke("M12 8v6"), .stroke("M9 11h6")]
         case .messageSquareText: [.stroke("M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"), .stroke("M7 11h10"), .stroke("M7 15h6"), .stroke("M7 7h8")]
         case .mic: [.stroke("M12 19v3"), .stroke("M19 10v2a7 7 0 0 1-14 0v-2"), .stroke("M12.0 2.0H12.0A3.0 3.0 0 0 1 15.0 5.0V12.0A3.0 3.0 0 0 1 12.0 15.0H12.0A3.0 3.0 0 0 1 9.0 12.0V5.0A3.0 3.0 0 0 1 12.0 2.0Z")]
         case .minimize2: [.stroke("m14 10 7-7"), .stroke("M20 10h-6V4"), .stroke("m3 21 7-7"), .stroke("M4 14h6v6")]

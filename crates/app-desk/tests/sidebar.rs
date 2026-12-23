@@ -60,6 +60,21 @@ fn the_arrows_go_from_the_new_agent_page_through_the_chats_with_the_keys_staying
 }
 
 #[test]
+fn a_row_pressed_opens_its_chat_to_write_in_and_the_arrows_go_on_from_it() {
+    let (mut home, [one, two, _]) = three();
+    // Pressing a row puts the keys in the list, and then opens the chat.
+    home.app.click_into(Some(KeysTarget::Agents));
+    let mut rows = home.app.screen().agents.iter();
+    let row = rows.find(|row| row.row.card.agent == two).expect("listed");
+    let open = row.menu.open.clone();
+    home.app.press(&open);
+    assert_eq!(home.centre(), Some(two.clone()));
+    assert_eq!(home.app.keys(), Some(home.message_of(&two)));
+    home.arrow(Walk::Down);
+    assert_eq!(home.centre(), Some(one));
+}
+
+#[test]
 fn the_next_agent_from_anywhere_gives_its_message_the_keys() {
     let (mut home, [_, two, three]) = three();
     home.open(&three);
@@ -76,13 +91,17 @@ fn down_from_the_search_goes_into_what_it_found_with_the_keys() {
     let (mut home, [_, two, _]) = three();
     home.search("two");
     home.go(DeskIntent::Sidebar(SidebarAct::IntoList));
-    assert_eq!(home.centre(), Some(two));
+    assert_eq!(home.centre(), Some(two.clone()));
     assert_eq!(home.app.keys(), Some(KeysTarget::Agents));
     assert_eq!(
         home.frame().sidebar.new_agent,
         Offer::Hidden,
         "no New Agent while searching"
     );
+    home.go(DeskIntent::Sidebar(SidebarAct::Enter));
+    assert_eq!(home.centre(), Some(two.clone()));
+    assert_eq!(home.app.keys(), Some(home.message_of(&two)));
+    assert_eq!(home.names(), ["three", "two", "one"], "done searching");
 }
 
 #[test]
@@ -95,13 +114,26 @@ fn escape_in_the_search_clears_it_and_leaves_the_list_the_keys() {
 }
 
 #[test]
-fn return_in_the_search_opens_the_first_found_with_its_message_ready() {
+fn return_in_the_search_opens_the_first_found_and_is_done_searching() {
     let (mut home, [one, ..]) = three();
     home.search("one");
-    let first = home.list().open_first.clone();
-    home.press(&first);
+    let first = home.frame().sidebar.open_found.clone();
+    home.press_desk(&first);
     assert_eq!(home.centre(), Some(one.clone()));
     assert_eq!(home.app.keys(), Some(home.message_of(&one)));
+    assert_eq!(home.names(), ["three", "two", "one"]);
+    assert!(!home.frame().sidebar.search);
+}
+
+#[test]
+fn a_settled_agent_a_search_finds_is_gone_to_like_the_others() {
+    let (mut home, [one, ..]) = three();
+    home.act(FleetAct::Settle(one.clone()));
+    home.search("one");
+    home.go(DeskIntent::Sidebar(SidebarAct::IntoList));
+    assert_eq!(home.centre(), Some(one));
+    home.search("nobody");
+    assert_eq!(home.frame().sidebar.open_found, Offer::Hidden);
 }
 
 #[test]
@@ -165,7 +197,10 @@ fn the_sidebar_button_does_what_is_visible() {
     let (mut home, [one, ..]) = three();
     home.open(&one);
     let chat = home.here.chat(&one);
-    home.go(DeskIntent::Tools(chat, ToolsAct::Open(Shows::Review)));
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Review),
+    ));
     // The window is too narrow for the list beside the chat and its tools.
     home.go(DeskIntent::Sidebar(SidebarAct::Fits(false)));
     assert!(!home.frame().menu.sidebar_shown);
@@ -179,4 +214,59 @@ fn the_sidebar_button_does_what_is_visible() {
     assert!(home.frame().menu.sidebar_shown);
     home.press_desk(&button);
     assert!(!home.frame().menu.sidebar_shown);
+
+    // Somebody who asks for it again where only the tools are in its way.
+    home.go(DeskIntent::Tools(
+        chat.clone(),
+        ToolsAct::Open(Shows::Review),
+    ));
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(false)));
+    home.press_desk(&button);
+    assert!(home.frame().menu.sidebar_shown);
+    assert!(!home.frame().tools.as_ref().unwrap().open);
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(true)));
+    assert!(home.frame().menu.sidebar_shown && !home.frame().sidebar.alone);
+    home.press_desk(&button);
+
+    // Nor does it do anything else beside the devices.
+    home.go(DeskIntent::OpenPage(Page::Devices));
+    home.press_desk(&button);
+    assert!(home.frame().sidebar.on && home.frame().menu.sidebar_shown);
+    home.press_desk(&button);
+    assert!(!home.frame().sidebar.on && !home.frame().menu.sidebar_shown);
+}
+
+#[test]
+fn a_window_too_narrow_for_both_has_the_list_in_the_chats_place_until_one_is_gone_on_to() {
+    let (mut home, [one, two, _]) = three();
+    home.open(&one);
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(false)));
+    assert!(!home.frame().menu.sidebar_shown);
+    let button = home.frame().menu.sidebar.clone();
+    home.press_desk(&button);
+    assert!(home.frame().sidebar.alone && home.frame().menu.sidebar_shown);
+    assert_eq!(home.app.keys(), Some(KeysTarget::Agents));
+    // The arrows look through it, and Return goes on.
+    home.arrow(Walk::Up);
+    assert_eq!(home.centre(), Some(two.clone()));
+    assert!(home.frame().sidebar.alone);
+    home.go(DeskIntent::Sidebar(SidebarAct::Enter));
+    assert!(!home.frame().sidebar.alone && !home.frame().menu.sidebar_shown);
+    assert_eq!(home.app.keys(), Some(home.message_of(&two)));
+
+    // Find brings it with the search ready, and what is found is gone on to.
+    let find = home.frame().menu.find.clone();
+    home.press_desk(&find);
+    assert!(home.frame().sidebar.alone && home.frame().sidebar.search);
+    home.search("one");
+    home.go(DeskIntent::Sidebar(SidebarAct::OpenFound));
+    assert_eq!(home.centre(), Some(one));
+    assert!(!home.frame().sidebar.alone);
+
+    // Its button puts it away again, and a wider window has both.
+    home.press_desk(&button);
+    home.press_desk(&button);
+    assert!(!home.frame().menu.sidebar_shown);
+    home.go(DeskIntent::Sidebar(SidebarAct::Fits(true)));
+    assert!(home.frame().menu.sidebar_shown && !home.frame().sidebar.alone);
 }

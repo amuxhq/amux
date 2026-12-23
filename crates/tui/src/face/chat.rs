@@ -18,7 +18,7 @@ use app_core::{
 };
 use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
-use ratatui::layout::Rect;
+use ratatui::layout::{Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
@@ -51,7 +51,7 @@ const MARGIN: usize = 2;
 /// Where the reader is in one chat, and what was laid out last.
 /// What a feed's blocks are laid out under: width, theme, leader, whether
 /// pictures keep a box, and the agent's device.
-type LaidEnv = (usize, Theme, char, bool, String);
+type LaidEnv = (usize, Theme, char, Option<Size>, String);
 
 #[derive(Debug, Default)]
 pub struct ChatFace {
@@ -336,7 +336,7 @@ struct Env<'a> {
     tail: &'a [Line<'static>],
     live: Option<&'a ui_state::Key>,
     live_time: Option<&'a str>,
-    thumbnails: bool,
+    thumbnails: Option<Size>,
     agents: &'a app_core::ChatAgents,
     host: &'a str,
 }
@@ -374,7 +374,7 @@ pub(super) fn draw(
 ) -> (Vec<Spot>, Vec<Out>) {
     let theme = face.theme();
     let leader = face.leader();
-    let thumbnails = face.thumbs.enabled();
+    let thumbnails = face.thumbs.cell();
     let chat = &at.chat;
     let Some(pane) = face.screen.chats.get(chat).cloned() else {
         let line = Line::from(Span::styled("  Opening…", theme.muted()));
@@ -476,36 +476,11 @@ pub(super) fn draw(
         bottom.push(line);
         // The answer is a key, said (and clickable) in the keys row below.
         hint = more(&[("enter", "stop"), ("esc", "cancel")], leader);
-    } else if let Some(asks) = ask_shown {
-        let above = bottom.len();
-        let (lines, at_cursor) = ask_box(face, chat, asks, &summary, height, above, width);
-        cursor = at_cursor;
-        for (line, spots) in lines {
-            bottom.push(line);
-            for (columns, click) in spots {
-                bottom.spot(Some(columns), click);
-            }
-        }
-        let mut pairs = Vec::new();
-        if asks.by_return.ready().is_some() {
-            // In a reply or a form's field, Enter sends what was written.
-            let typing = face.walked_field().is_some();
-            let enter = if typing { "send" } else { "choose" };
-            pairs.push(("enter", enter));
-        }
-        if asks.by_escape.ready().is_some() {
-            pairs.push(("esc", "back"));
-        }
-        // A subagent's chat takes no messages: Ctrl+X stops the subagent,
-        // not a turn.
-        if composer.stop.ready().is_some() {
-            let stop = match &mode {
-                Composer::Native { .. } => "stop",
-                _ => "interrupt",
-            };
-            pairs.push(("ctrl+x", stop));
-        }
-        hint = more(&pairs, leader);
+    } else if let Some(asks) =
+        ask_shown.filter(|_| composer.field.is_none() || !composer.has_message())
+    {
+        cursor = put_ask(&mut bottom, face, chat, asks, &summary, height, width);
+        hint = ask_hint(face, asks, composer, &mode, leader);
     } else if let Composer::Native { stop } = &mode {
         let who = card
             .map(|card| card.provider_name.clone())
@@ -528,6 +503,12 @@ pub(super) fn draw(
         }
         hint = more(&[], leader);
     } else {
+        // What is written stays in sight under a question, and goes on
+        // being written until Tab turns to that.
+        if let Some(asks) = ask_shown {
+            let rows = height.saturating_sub(super::compose::COMPOSER_LINES + 2);
+            cursor = put_ask(&mut bottom, face, chat, asks, &summary, rows, width);
+        }
         if !at.overview
             && let Some(line) = pane
                 .card
@@ -604,7 +585,9 @@ pub(super) fn draw(
         };
         let glyphs = crate::chat::draw::box_glyphs(&summary);
         let (mut lines, _, _) = framed(rows, edge, glyphs, &summary, width, theme);
-        if let Some((words, ink)) = edge_title(composer, &mode, &host, card, now_ms, theme)
+        let not_done = pane.card.as_ref().and_then(|card| card.not_done.as_ref());
+        let title = edge_title(composer, &mode, &host, card, not_done, now_ms, theme);
+        if let Some((words, ink)) = title
             && let Some(first) = lines.first_mut()
         {
             *first = marked_edge_in(&words, ink, edge, glyphs, width);
@@ -642,7 +625,17 @@ pub(super) fn draw(
         }
         hint = match (&keys, waiting_hint) {
             (Keys::Waiting(_), Some(pairs)) => more(pairs, leader),
-            _ if focused => composer_hint(composer, &mode, editor.is_empty(), &pane, steps, leader),
+            (Keys::Ask(_), _) if let Some(asks) = ask_shown => {
+                ask_hint(face, asks, composer, &mode, leader)
+            }
+            _ if focused => {
+                let empty = editor.is_empty();
+                let mut pairs = composer_hint(composer, &mode, empty, &pane, steps, leader);
+                if ask_shown.is_some() {
+                    pairs.insert(0, ("tab".to_owned(), "answer".to_owned()));
+                }
+                pairs
+            }
             (Keys::Tool(_, tool), _) => {
                 let full = at.tool.as_ref().is_some_and(|tool| tool.full);
                 let pairs = match tool {
@@ -828,7 +821,7 @@ pub(super) fn draw(
         let scroll = std::mem::take(&mut chat_face.scroll);
         // Some protocols draw nothing of a picture wider than its room, so
         // a narrow feed keeps the chip.
-        let thumbnails = thumbnails && feed_width >= super::thumbs::LEAST_FEED_WIDTH;
+        let thumbnails = thumbnails.filter(|_| feed_width >= super::thumbs::LEAST_FEED_WIDTH);
         let laid_env = (feed_width, theme, leader, thumbnails, host.clone());
         if chat_face.prev_env.as_ref() != Some(&laid_env) {
             chat_face.prev.clear();
@@ -905,7 +898,7 @@ pub(super) fn draw(
         };
         chat_face.held = laid.held();
         feed_lines = laid.lines.clone();
-        if thumbnails {
+        if thumbnails.is_some() {
             pictures = Some(laid.hits.clone());
         }
         text::drop_cut_padding(&mut feed_lines);
@@ -1411,11 +1404,15 @@ fn edge_title(
     mode: &Composer,
     host: &str,
     card: Option<&app_core::FleetCard>,
+    not_done: Option<&app_core::card::NotDoneView>,
     now_ms: i64,
     theme: Theme,
 ) -> Option<(String, Style)> {
     if let Some(notice) = &composer.notice {
         return Some((notice_words(notice), theme.error()));
+    }
+    if let Some(it) = not_done {
+        return Some((super::words::not_done_by_agent(it), theme.error()));
     }
     // Enter was pressed while a file was still on its way: the message goes
     // once it is in, and says so.
@@ -1710,6 +1707,57 @@ fn hint_key(name: &str) -> Option<Key> {
         ctrl,
         alt: false,
     })
+}
+
+/// Puts the question's box under what is there, and says where the caret is
+/// when it has a field.
+fn put_ask(
+    bottom: &mut Lines,
+    face: &mut Face,
+    chat: &ChatId,
+    asks: &AsksView,
+    summary: &ControlsSummary,
+    rows: usize,
+    width: usize,
+) -> Option<(usize, usize)> {
+    let (lines, cursor) = ask_box(face, chat, asks, summary, rows, bottom.len(), width);
+    for (line, spots) in lines {
+        bottom.push(line);
+        for (columns, click) in spots {
+            bottom.spot(Some(columns), click);
+        }
+    }
+    cursor
+}
+
+/// The keys of a question that has them.
+fn ask_hint(
+    face: &Face,
+    asks: &AsksView,
+    composer: &ComposerView,
+    mode: &Composer,
+    leader: char,
+) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    if asks.by_return.ready().is_some() {
+        // In a reply or a form's field, Enter sends what was written.
+        let typing = face.walked_field().is_some();
+        let enter = if typing { "send" } else { "choose" };
+        pairs.push(("enter", enter));
+    }
+    if asks.by_escape.ready().is_some() {
+        pairs.push(("esc", "back"));
+    }
+    // A subagent's chat takes no messages: Ctrl+X stops the subagent, not a
+    // turn.
+    if composer.stop.ready().is_some() {
+        let stop = match mode {
+            Composer::Native { .. } => "stop",
+            _ => "interrupt",
+        };
+        pairs.push(("ctrl+x", stop));
+    }
+    more(&pairs, leader)
 }
 
 type AskLines = Vec<(Line<'static>, Vec<((usize, usize), Click)>)>;

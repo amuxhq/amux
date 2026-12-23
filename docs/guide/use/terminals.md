@@ -59,10 +59,13 @@ has **q**, **Space** and the arrows instead.
 Tap anywhere in the command you're typing to put the cursor there. Pinch to
 change the text size, and drag to scroll.
 
+On a computer, Tab goes to the shell. Press **Control-Tab** to move to the
+buttons around the terminal, and Control-Shift-Tab to move back.
+
 ## Change the text size
 
-On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size. On a
-phone, pinch. The size applies to every terminal on that device, and to the
+On the Mac, press ⌘+ or ⌘- in a terminal, and ⌘0 for the usual size: these are
+**Larger Code** and **Smaller Code** in the View menu. On a phone, pinch. The size applies to every terminal on that device, and to the
 code in [Files](files.md) and [Review](reviews.md). It is remembered; your
 other devices keep their own.
 
@@ -96,4 +99,6 @@ your phone a notification saying how it ended.
 Marks, Send to Chat for a single command and notifications need amux to know
 where each command starts. That works by itself in zsh, fish, PowerShell and
 bash 4.4 or later. The bash that comes with macOS is older: terminals work in
-it, without those.
+it, without those. So they do in the PowerShell that comes with Windows, which
+runs no scripts unless you have allowed them; install PowerShell 7 to have
+them.

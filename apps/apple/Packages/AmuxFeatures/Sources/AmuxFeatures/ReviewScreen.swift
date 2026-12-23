@@ -31,7 +31,7 @@ public final class ReviewScreenController: AmuxViewController {
     private let back: @MainActor () -> Void
 
     private let hands = ReviewHands()
-    private var writingRev: UInt64?
+    private var writingHeld: Given?
     private var wasWriting = false
     private var currentWriting: ReviewWritingView?
     private var currentPicked: ReviewPicked?
@@ -182,10 +182,8 @@ public final class ReviewScreenController: AmuxViewController {
         ])
 
         commentFieldView.onTextChanged = { [weak self] now in
-            guard let self, let rev = self.writingRev, let writing = self.currentWriting,
-                  now != writing.field.words.text
-            else { return }
-            self.phone.act(fieldTyped(field: .reviewComment(self.id), words: AmuxAppCore.Words(text: now, files: []), rev: rev))
+            guard let self, let act = self.writingHeld?.typed(now, in: .reviewComment(self.id)) else { return }
+            self.phone.act(act)
         }
         commentFieldView.onDelete = { [weak self] in
             guard let self, let writing = self.currentWriting else { return }
@@ -309,8 +307,8 @@ public final class ReviewScreenController: AmuxViewController {
             pickedBarView.isHidden = true
             waitingBarView.isHidden = true
             let textToSync: String?
-            if writing.field.rev != writingRev {
-                writingRev = writing.field.rev
+            if writing.field.rev != writingHeld?.rev {
+                writingHeld = writing.field
                 textToSync = writing.field.words.text
             } else {
                 textToSync = nil
@@ -327,7 +325,7 @@ public final class ReviewScreenController: AmuxViewController {
         } else {
             if wasWriting {
                 wasWriting = false
-                writingRev = nil
+                writingHeld = nil
                 commentFieldView.resign()
             }
             commentFieldWrap.isHidden = true
@@ -414,6 +412,7 @@ public final class ReviewScreenController: AmuxViewController {
         let message: String = switch question {
         case .discard: ChatWords.discardDraftsDetail
         case .startOver: ChatWords.startOverDetail
+        case .delete: ChatWords.deleteCommentDetail
         }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
         switch question {
@@ -432,6 +431,14 @@ public final class ReviewScreenController: AmuxViewController {
                 self?.phone.press(confirm)
             }
             action.accessibilityIdentifier = "review.startOver.confirm"
+            alert.addAction(action)
+        case .delete(let confirm, _):
+            let action = UIAlertAction(title: String(localized: "Delete"), style: .destructive) { [weak self] _ in
+                self?.presentedQuestion = nil
+                self?.questionAlert = nil
+                self?.phone.press(confirm)
+            }
+            action.accessibilityIdentifier = "review.delete.confirm"
             alert.addAction(action)
         }
         let cancelOffer = Self.questionCancel(question)
@@ -453,13 +460,14 @@ public final class ReviewScreenController: AmuxViewController {
         switch question {
         case .discard(let count, _, _)?: ChatWords.discardDrafts(count)
         case .startOver?: ChatWords.startOverQuestion
+        case .delete?: ChatWords.deleteCommentQuestion
         case nil: ""
         }
     }
 
     private static func questionCancel(_ question: ReviewQuestion) -> AmuxAppCore.Offer {
         switch question {
-        case .discard(_, _, let cancel), .startOver(_, _, let cancel): cancel
+        case .discard(_, _, let cancel), .startOver(_, _, let cancel), .delete(_, let cancel): cancel
         }
     }
 

@@ -12,7 +12,7 @@ use ui_state::{
     BlobStatus, Connection, InputId, InputOutcome, InputWhat, Key, Msg, SessionState, Unread, Work,
 };
 use wire::dump::{ClientSessionEvents, ClientSessionHistory, ClientTraced, client_traced};
-use wire::{Agent, HostEntry, Input, SessionEvent, session_event};
+use wire::{Agent, HostEntry, Input, PromptInput, SessionEvent, session_event};
 
 use super::app::Ms;
 use super::calls::OfAgent;
@@ -159,15 +159,22 @@ pub struct SessionFollow {
     catalogue: Catalogue,
     /// What this app sent and has not heard of.
     sending: Vec<Sending>,
-    /// Messages behind the one on its way. Two calls at once may arrive in
-    /// either order, and what a person wrote arrives in theirs.
+    /// Messages and settings behind the one on its way. Two calls at once may
+    /// arrive in either order: what a person wrote arrives in theirs, for the
+    /// model they had picked by then, and an effort after the model that has
+    /// it.
     behind: VecDeque<Input>,
+    /// The messages that were behind and will not go, whose words are for the
+    /// composer to have back. A setting before them did not take, and they
+    /// were written for what was picked; or the app is ending.
+    unsent: Vec<PromptInput>,
     reported: bool,
 }
 
 struct Sending {
     id: InputId,
-    message: bool,
+    in_turn: bool,
+    setting: bool,
     outcome: Outcome<wire::SendInputResponse>,
 }
 
@@ -192,6 +199,7 @@ impl SessionFollow {
             catalogue: Catalogue::default(),
             sending: Vec::new(),
             behind: VecDeque::new(),
+            unsent: Vec::new(),
             reported: false,
         }
     }
@@ -226,7 +234,7 @@ impl SessionFollow {
 
     /// Something sent has not been answered, so this must not be let go.
     pub(super) fn busy(&self) -> bool {
-        !self.sending.is_empty() || !self.behind.is_empty()
+        !self.sending.is_empty() || !self.behind.is_empty() || !self.unsent.is_empty()
     }
 
     /// What it was told since the trace began, as a report carries it, with
@@ -456,8 +464,10 @@ impl SessionFollow {
 
     /// Sends an input already drawn as on its way.
     pub(super) fn carry(&mut self, flight: &mut Flight, input: Input) {
-        let message = matches!(InputWhat::of(&input), InputWhat::Prompt { .. });
-        if message && self.sending.iter().any(|sent| sent.message) {
+        let what = InputWhat::of(&input);
+        let setting = what == InputWhat::Setting;
+        let in_turn = setting || matches!(what, InputWhat::Prompt { .. });
+        if in_turn && self.sending.iter().any(|sent| sent.in_turn) {
             self.behind.push_back(input);
             return;
         }
@@ -469,7 +479,8 @@ impl SessionFollow {
         let to = Address::Host(self.at.profile.clone(), self.at.agent.host.clone());
         self.sending.push(Sending {
             id,
-            message,
+            in_turn,
+            setting,
             outcome: flight.change(to, request),
         });
     }
@@ -502,17 +513,41 @@ impl SessionFollow {
             let Some(result) = sent.outcome.take(flight) else {
                 return true;
             };
-            landed.push((sent.id.clone(), outcome_of(result)));
+            landed.push((sent.id.clone(), sent.setting, outcome_of(result)));
             false
         });
-        for (id, outcome) in landed {
+        for (id, setting, outcome) in landed {
+            let taken = took(&outcome);
             self.apply(now, flight, Msg::Sent(id, outcome));
+            if setting && !taken {
+                self.recall(now, flight);
+            }
         }
-        if !self.sending.iter().any(|sent| sent.message)
+        if !self.sending.iter().any(|sent| sent.in_turn)
             && let Some(next) = self.behind.pop_front()
         {
             self.carry(flight, next);
         }
+    }
+
+    /// Lets nothing more go of what waits its turn.
+    pub(super) fn recall(&mut self, now: Ms, flight: &mut Flight) {
+        for input in std::mem::take(&mut self.behind) {
+            self.apply(now, flight, Msg::Discard(input.input_id.clone()));
+            if let InputWhat::Prompt { text, attachments } = InputWhat::of(&input) {
+                self.unsent.push(PromptInput {
+                    text,
+                    attachments,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    /// The messages that will not go, oldest first, for the composer to have
+    /// back.
+    pub(super) fn take_unsent(&mut self) -> Vec<PromptInput> {
+        std::mem::take(&mut self.unsent)
     }
 
     // --- reading back -----------------------------------------------------
@@ -918,6 +953,12 @@ fn outcome_of(result: Result<wire::SendInputResponse, Failure>) -> InputOutcome 
     }
 }
 
+/// Whether the agent is known to have done what it was asked.
+fn took(outcome: &InputOutcome) -> bool {
+    use wire::send_input_response::Of;
+    matches!(outcome, InputOutcome::Reply(reply) if matches!(reply.of, Some(Of::Accepted(_))))
+}
+
 /// What kind of failure, never its words: a refusal's may be another
 /// host's, and are not this app's to put in a report.
 fn kind_of(why: &Failure) -> String {
@@ -1011,6 +1052,7 @@ mod tests {
                     name: "shot.png".into(),
                     mime: "image/png".into(),
                     size: 4,
+                    ..Default::default()
                 })),
                 ..Default::default()
             }],

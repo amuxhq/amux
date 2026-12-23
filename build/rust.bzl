@@ -407,6 +407,7 @@ _PHONES = ["prelude//os:iphoneos", "prelude//os:android"]
 _WHEN = {
     "cfg(unix)": (True, _NOT_UNIX),
     "cfg(windows)": (False, ["prelude//os:windows"]),
+    'cfg(target_os = "macos")': (False, ["prelude//os:macos"]),
     'cfg(not(any(target_os = "ios", target_os = "android")))': (True, _PHONES),
     'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))': (True, _NOT_UNIX + _PHONES),
 }

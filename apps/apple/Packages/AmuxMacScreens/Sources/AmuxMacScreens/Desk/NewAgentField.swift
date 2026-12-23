@@ -102,15 +102,10 @@ final class NewAgentTextView: MessageTextView, SurfaceActiveAware {
                 return FileChip(chip, bytes: { [desk] in desk.blob($0.hash) })
             },
             given: { [unowned self] in page?.field },
-            typed: { [unowned self] words, rev in write(.typed(words: words, rev: rev)) })
+            typed: { [unowned self] edit in write(.typed(edit)) })
         submit = { [unowned self] in if let enter = page?.enter { _ = press(enter) } }
-        key = { [unowned self] key in
-            switch key {
-            // Tab steps through the permissions that still ask, as in a chat.
-            case .tab: page.map { press($0.step) } ?? false
-            case .up, .down: false
-            }
-        }
+        // Every key is the field's own: Tab goes on to the next control.
+        key = { _ in false }
     }
 
     isolated deinit {

@@ -6,7 +6,7 @@ import AppKit
 import QuartzCore
 
 /// The chat in the middle of the window: its rows down the reading width,
-/// and under them the ask its agent waits on or the composer, with its card
+/// and under them the ask its agent waits on and the composer, with its card
 /// beside them where there is room.
 @MainActor
 public final class ChatPartView: MacView {
@@ -226,6 +226,7 @@ public final class ChatPartView: MacView {
             if let go = chat.parts.feed.goTo.first(where: { $0.agent == agent })?.go { desk.press(go) }
         }
         actions.openFile = { link in desk.act(.files(.agent(id), .open(link: link, aside: false))) }
+        actions.openStep = { link in desk.act(.files(.agent(id), .openStep(link))) }
         actions.openSentReview = { round in desk.act(.review(id, .openRound(sent: round.sent, text: round.text))) }
         actions.openWeb = { url in desk.act(.feed(id, .link(url.absoluteString))) }
         actions.previewDevice = { chat.parts.previews?.device }
@@ -303,7 +304,8 @@ private final class TopFadeView: MacView {
 }
 
 /// What stands under the rows: what the feed has to say, then the ask the
-/// agent waits on in the composer's place, or the composer. Isolated in its
+/// agent waits on, and the composer, which stays so that whoever was writing
+/// goes on. Isolated in its
 /// own `MacView` so ask changes do not re-evaluate `ChatPartView`'s feed.
 @MainActor
 private final class ChatFooterView: MacView, WrappedTextHost {
@@ -366,13 +368,12 @@ private final class ChatFooterView: MacView, WrappedTextHost {
     override func updateProperties() {
         super.updateProperties()
         if let asks = chat.parts.asks {
-            composerView.isHidden = true
             if let asksView {
                 asksView.update(chat: chat, asks: asks)
             } else {
                 let view = AsksPartView(chat: chat, asks: asks, desk: desk)
                 view.onHeightChanged = { [weak self] in self?.invalidateHeight() }
-                stack.addArrangedSubview(view)
+                stack.insertArrangedSubview(view, at: 1)
                 asksView = view
             }
             showingAsks = true
@@ -382,7 +383,6 @@ private final class ChatFooterView: MacView, WrappedTextHost {
             let wasShowingAsks = showingAsks || asksView != nil
             asksView?.removeFromSuperview()
             asksView = nil
-            composerView.isHidden = false
             showingAsks = false
             if wasShowingAsks {
                 invalidateHeight()

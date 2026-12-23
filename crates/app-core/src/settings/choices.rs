@@ -99,6 +99,10 @@ pub struct PermissionChoice {
     pub never_asks: bool,
     /// A pick sets it now: the catalogue lists it and the model takes it.
     pub settable: bool,
+    /// What it means for the person, in a few words; empty where amux does
+    /// not know.
+    #[uniffi(default = "")]
+    pub does: String,
 }
 
 /// A mode: how the agent works (whether it plans first, and an ACP
@@ -132,6 +136,20 @@ pub struct ControlsSummary {
     pub permission: Option<PermissionChoice>,
     #[uniffi(default = None)]
     pub mode: Option<ModeChoice>,
+}
+
+impl ControlsSummary {
+    /// The model and effort `settings` have in force: what an agent is
+    /// asked to run on, until it says what it runs.
+    pub(crate) fn asked(settings: &SettingsView) -> Self {
+        let model = settings.models.iter().find(|model| model.current);
+        let effort = settings.efforts.iter().find(|effort| effort.current);
+        Self {
+            model: model.map(|model| model.display_name.clone()),
+            effort: effort.map(|effort| effort.value.clone()),
+            ..Self::default()
+        }
+    }
 }
 
 /// A person's pick on the settings view.
@@ -469,6 +487,18 @@ pub fn settings(state: &SessionState) -> SettingsView {
         changeable,
         // Nothing types into a provider subagent's chat.
         commands: if state.native() { Vec::new() } else { commands },
+    }
+    .explained(&state.agent().provider)
+}
+
+impl SettingsView {
+    /// With what each permission of `provider` means to the person.
+    pub(crate) fn explained(mut self, provider: &str) -> Self {
+        for permission in &mut self.permissions {
+            let does = wire::permissions::to_you(provider, &permission.value);
+            permission.does = does.unwrap_or_default().to_owned();
+        }
+        self
     }
 }
 
@@ -1072,6 +1102,7 @@ fn permission_choices<'a>(
             normal: offered.normal,
             never_asks: offered.never_asks,
             settable: takes(&offered.models, model),
+            does: String::new(),
         })
         .collect();
     if let Some(value) = current
@@ -1086,6 +1117,7 @@ fn permission_choices<'a>(
             normal: false,
             never_asks: false,
             settable: false,
+            does: String::new(),
         });
     }
     permissions

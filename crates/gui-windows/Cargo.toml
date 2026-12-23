@@ -1,0 +1,28 @@
+[package]
+name = "gui-windows"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "A window on Windows for the gui toolkit: Direct3D, input methods, screen readers, web pages"
+publish = false
+
+[features]
+# Windows past the edge of every display, drawn as the one in front, for tools
+# that take pictures (src/unseen.rs).
+unseen = []
+
+[target.'cfg(windows)'.dependencies]
+accesskit_windows = { workspace = true }
+gui = { workspace = true }
+page-proxy = { workspace = true }
+webview2-com = { workspace = true }
+windows = { workspace = true }
+windows-core = { workspace = true }
+windows-numerics = { workspace = true }
+
+[package.metadata.cargo-shear]
+# Named only by what `#[implement]` writes.
+ignored = ["windows-core"]
+
+[lints]
+workspace = true

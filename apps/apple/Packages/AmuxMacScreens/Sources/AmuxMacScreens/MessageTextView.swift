@@ -8,6 +8,7 @@ enum DraftKey: Equatable {
     case up
     case down
     case tab
+    case escape
 }
 
 /// The field from outside it: gives it the keys and puts files where its
@@ -372,11 +373,12 @@ class MessageTextView: PreviewlessTextView {
         case #selector(moveUp(_:)): if !key(.up) { super.doCommand(by: selector) }
         case #selector(moveDown(_:)): if !key(.down) { super.doCommand(by: selector) }
         // A tab typed into a prompt is never wanted: what is listed over the
-        // field takes it, or nothing does.
-        case #selector(insertTab(_:)): _ = key(.tab)
-        case #selector(insertBacktab(_:)): break
+        // field takes it, or the keyboard goes on to the next control.
+        case #selector(insertTab(_:)): if !key(.tab) { window?.selectNextKeyView(self) }
+        case #selector(insertBacktab(_:)): window?.selectPreviousKeyView(self)
         // The text view would open its list of completions.
-        case #selector(cancelOperation(_:)): nextResponder?.tryToPerform(selector, with: self)
+        case #selector(cancelOperation(_:)):
+            if !key(.escape) { nextResponder?.tryToPerform(selector, with: self) }
         default: super.doCommand(by: selector)
         }
     }

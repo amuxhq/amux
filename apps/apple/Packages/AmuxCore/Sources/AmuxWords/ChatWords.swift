@@ -807,6 +807,13 @@ public enum ChatWords {
     public static let startOverDetail = String(
         localized: "Every comment on it is deleted, sent or not, and the next look is a first look. The chat keeps what was sent.")
 
+    public static let deleteCommentQuestion = String(localized: "Delete this comment?")
+
+    public static let deleteCommentDetail = String(localized: "This can’t be undone.")
+
+    /// Over the files of a review that are in no folder, after those that are.
+    public static let topFolder = String(localized: "Top folder")
+
     /// A view's name on the switch between them.
     public static func reviewView(_ view: ReviewView) -> String {
         switch view {
@@ -915,7 +922,7 @@ public enum ChatWords {
         switch at {
         case .lines: nil
         case .file: String(localized: "On the file")
-        case .outdated: String(localized: "Outdated")
+        case .outdated: String(localized: "The lines changed since")
         }
     }
 
@@ -1439,8 +1446,8 @@ public enum ChatWords {
         case .submit: String(localized: "Submit")
         case .decline: String(localized: "Decline")
         case .openLink: String(localized: "I’m done")
-        case .grantForTurn: String(localized: "Grant")
-        case .grantForSession: String(localized: "Grant")
+        case .grantForTurn: String(localized: "Grant for this turn")
+        case .grantForSession: String(localized: "Grant for this session")
         // The agent's own words for what it keeps deciding itself.
         case .offered(let name, _): name
         }

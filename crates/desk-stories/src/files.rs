@@ -12,13 +12,15 @@ use ui_format::FileLink;
 use ui_state::AgentKey;
 use wire::ByteKey;
 
-use crate::desk::{Desk, Screens};
+use crate::desk::{Desk, Scene, Screens};
 
 /// The file the agent fixed, which most of the screens open.
 const LINK: &str = "crates/relay/src/link.rs";
 
-pub fn write(screens: &Screens) {
-    let write = |name: &str, desk: &Desk| desk.write(screens, name);
+pub const SCENES: &[Scene] = &[write];
+
+fn write(screens: &Screens) {
+    let write = |name: &str, desk: &mut Desk| desk.write(screens, name);
 
     // The folders before the device has answered for them.
     let mut desk = relay();
@@ -31,7 +33,7 @@ pub fn write(screens: &Screens) {
         "{:?}",
         rows(&desk)
     );
-    write("files.loading", &desk);
+    write("files.loading", &mut desk);
     desk.w.release(held);
     desk.w.settle();
 
@@ -49,7 +51,7 @@ pub fn write(screens: &Screens) {
         tree.iter().any(|row| row.starts_with("      link.rs +")),
         "{tree:?}"
     );
-    write("files.tree", &desk);
+    write("files.tree", &mut desk);
 
     go(&mut desk, ToolsAct::Find);
     search(&mut desk, &Finder::In(Listing::Tree), "hello");
@@ -58,11 +60,11 @@ pub fn write(screens: &Screens) {
         !found.files.is_empty() && !found.text.is_empty(),
         "{found:?}"
     );
-    write("files.search", &desk);
+    write("files.search", &mut desk);
     search(&mut desk, &Finder::In(Listing::Tree), "timeoutt");
     let found = &pane(&desk).finds[0].found;
     assert!(found.files.is_empty() && found.text.is_empty() && !found.searching);
-    write("files.nothing-found", &desk);
+    write("files.nothing-found", &mut desk);
     let close = pane(&desk).finds[0].close.clone();
     press(&mut desk, &close);
 
@@ -70,14 +72,14 @@ pub fn write(screens: &Screens) {
     open(&mut desk, lines(LINK, 36, 36), true);
     let id = pane(&desk).open[0].id;
     assert_eq!(front(&desk), Shows::File(id));
-    write("file.page", &desk);
+    write("file.page", &mut desk);
     let tab = tab_of(&desk, &Shows::File(id));
     go(&mut desk, ToolsAct::Close(tab));
 
     open(&mut desk, lines(LINK, 36, 36), false);
     assert_eq!(front(&desk), Shows::Files);
     assert!(matches!(pane(&desk).open[0].shows, FileShows::Lines(_)));
-    write("files.floating", &desk);
+    write("files.floating", &mut desk);
 
     // The largest size but one, with the tool window over the chat.
     go(&mut desk, ToolsAct::Wide(true));
@@ -90,7 +92,7 @@ pub fn write(screens: &Screens) {
         frame.menu.larger.ready().is_some(),
         "one size larger is left"
     );
-    write("files.large-text", &desk);
+    write("files.large-text", &mut desk);
     desk.go(DeskIntent::Code(CodeStep::Usual));
 
     open(&mut desk, lines(LINK, 44, 47), false);
@@ -103,19 +105,19 @@ pub fn write(screens: &Screens) {
     );
     let tools = desk.app.screen().frame.tools.as_ref();
     assert!(tools.is_some_and(|tools| tools.wide));
-    write("files.full", &desk);
+    write("files.full", &mut desk);
     let close = pane(&desk).finds[0].close.clone();
     press(&mut desk, &close);
 
     open(&mut desk, FileLink::whole("docs/RELAY.md"), false);
     let file = &pane(&desk).open[0];
     assert!(matches!(file.shows, FileShows::Prose(_)) && file.turn.ready().is_some());
-    write("files.markdown", &desk);
+    write("files.markdown", &mut desk);
     go(&mut desk, ToolsAct::Wide(false));
 
     open(&mut desk, FileLink::whole("target/debug/relay"), false);
     assert_eq!(pane(&desk).open[0].shows, FileShows::Nothing);
-    write("files.not-text", &desk);
+    write("files.not-text", &mut desk);
 
     open(
         &mut desk,
@@ -124,7 +126,7 @@ pub fn write(screens: &Screens) {
     );
     let gone = FileShows::Not(FilesProblem::Gone);
     assert_eq!(pane(&desk).open[0].shows, gone);
-    write("files.gone", &desk);
+    write("files.gone", &mut desk);
 
     // Go to File with the tool window put away: what the agent changed, then
     // what was opened lately.
@@ -141,10 +143,10 @@ pub fn write(screens: &Screens) {
         !found.files.is_empty() && !found.lately.is_empty(),
         "{found:?}"
     );
-    write("files.quick-open-recent", &desk);
+    write("files.quick-open-recent", &mut desk);
     search(&mut desk, &Finder::Over, "rel");
     assert!(!pane(&desk).finds[0].found.files.is_empty());
-    write("files.quick-open", &desk);
+    write("files.quick-open", &mut desk);
     let close = pane(&desk).finds[0].close.clone();
     press(&mut desk, &close);
 
@@ -156,7 +158,7 @@ pub fn write(screens: &Screens) {
     desk.go(Act::Files(of.clone(), FilesAct::Toggle(src)));
     let home = drawn(&desk, &of);
     assert!(home.contains(&"  amux".to_owned()), "{home:?}");
-    write("device.files", &desk);
+    write("device.files", &mut desk);
     desk.go(DeskIntent::CloseFiles);
 
     // An agent in a folder that holds nothing yet.
@@ -164,7 +166,7 @@ pub fn write(screens: &Screens) {
     turn_to(&mut desk, website);
     go(&mut desk, ToolsAct::Open(Shows::Files));
     assert_eq!(rows(&desk), ["Empty"]);
-    write("files.empty", &desk);
+    write("files.empty", &mut desk);
 
     // An agent at home, among a folder it may not read, one with nothing in
     // it and one still being read.
@@ -186,7 +188,7 @@ pub fn write(screens: &Screens) {
     for said in ["  NotAllowed", "  Empty", "  Loading"] {
         assert!(home.contains(&said.to_owned()), "{home:?}");
     }
-    write("files.refused", &desk);
+    write("files.refused", &mut desk);
     shut_guard.undo().expect("Documents is reopened");
     desk.w.release(held);
     desk.w.settle();
@@ -198,11 +200,11 @@ pub fn write(screens: &Screens) {
     desk.w.settle();
     go(&mut desk, ToolsAct::Open(Shows::Files));
     assert_eq!(rows(&desk), ["Offline"]);
-    write("files.offline", &desk);
+    write("files.offline", &mut desk);
     desk.go(DeskIntent::OpenPage(Page::Devices));
     show_device(&mut desk);
     assert_eq!(drawn(&desk, &of_device(&desk)), ["Offline"]);
-    write("device.files-offline", &desk);
+    write("device.files-offline", &mut desk);
 }
 
 /// The relay's repository on the studio, with an agent that has fixed its

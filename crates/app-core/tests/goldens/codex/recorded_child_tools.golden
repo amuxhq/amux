@@ -7,7 +7,7 @@
 ## 89 recorded 88: fact Rpc method=mcpServer/elicitation/request
   ask 0 -> "exec-296ed999-4835-4a46-996e-de8f5133215a" 1/1 Open
     choices AllowOnce*, AllowForSession, AllowAlways { subjects: ["whoami"], directories: [], mode: "", mode_name: "", scope: User }, Deny, DenyAndStop
-    body Tool { server: "meta", tool: "whoami", arguments: "{\n  \"caller\": \"parent\"\n}" }
+    body Tool { server: "meta", tool: "whoami", arguments: "caller: parent" }
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 91 recorded 90: input stdin-8
   ask none
@@ -17,7 +17,7 @@
 ## 101 recorded 100: fact Rpc method=mcpServer/elicitation/request
   ask 1 -> "" 1/1 Open
     choices AllowOnce*, AllowForSession, AllowAlways { subjects: [""], directories: [], mode: "", mode_name: "", scope: User }, Deny, DenyAndStop
-    body Tool { server: "<REDACTED_IDENTIFIER>", tool: "", arguments: "{\n  \"working_on\": \"parent-checking\"\n}" }
+    body Tool { server: "<REDACTED_IDENTIFIER>", tool: "", arguments: "working_on: parent-checking" }
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 102 recorded 101: input stdin-9
   ask none
@@ -37,7 +37,7 @@
   agents [sub-06d04fa6 "sub-06d04fa6" NeedsYou] groups []
   [sub-06d04fa6]  ask 2 -> "exec-defcd16e-011a-4eaf-b215-306f74b8d5f8" 1/1 Open
     choices AllowOnce*, AllowForSession, AllowAlways { subjects: ["whoami"], directories: [], mode: "", mode_name: "", scope: User }, Deny, DenyAndStop
-    body Tool { server: "meta", tool: "whoami", arguments: "{\n  \"caller\": \"child\"\n}" }
+    body Tool { server: "meta", tool: "whoami", arguments: "caller: child" }
   [sub-06d04fa6] composer Native { stop: Offered { key: "01a1e1ad-5a54-7073-a758-48bae7a27a83" } } activity=None phase=NeedsYou
 ## 144 recorded 143: child_input sub-06d04fa6 stdin-10
   agents [sub-06d04fa6 "sub-06d04fa6" Working] groups []
@@ -49,7 +49,7 @@
   agents [sub-06d04fa6 "sub-06d04fa6" NeedsYou] groups []
   [sub-06d04fa6]  ask 3 -> "" 1/1 Open
     choices AllowOnce*, AllowForSession, AllowAlways { subjects: [""], directories: [], mode: "", mode_name: "", scope: User }, Deny, DenyAndStop
-    body Tool { server: "<REDACTED_IDENTIFIER>", tool: "", arguments: "{\n  \"working_on\": \"child-checking\"\n}" }
+    body Tool { server: "<REDACTED_IDENTIFIER>", tool: "", arguments: "working_on: child-checking" }
   [sub-06d04fa6] composer Native { stop: Offered { key: "01a1e1ad-5a54-7073-a758-48bae7a27a83" } } activity=None phase=NeedsYou
 ## 158 recorded 157: child_input sub-06d04fa6 stdin-11
   agents [sub-06d04fa6 "sub-06d04fa6" Working] groups []

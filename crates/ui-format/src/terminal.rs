@@ -58,6 +58,13 @@ pub enum TerminalUnderlineStyle {
     Dashed,
 }
 
+/// Whether a program that ended with this was stopped with ⌃C: ended by the
+/// person, which is no failure. A shell on Unix says 128 and the signal, 2;
+/// Windows says `STATUS_CONTROL_C_EXIT`.
+pub fn stopped(exit_code: i32) -> bool {
+    exit_code == 130 || exit_code == 0xC000_013A_u32 as i32
+}
+
 /// A terminal's output sent into the chat, as its card draws it: the
 /// command and how it went, and the output's last rows in the terminal's
 /// colours. What the agent read is the whole output, in `text` or `file`.
@@ -93,7 +100,7 @@ impl TerminalCard {
         TerminalCard {
             name: without_direction_controls(name),
             command: without_direction_controls(&capture.command),
-            exit_code: capture.exit_code,
+            exit_code: capture.exit_code.filter(|code| !stopped(*code)),
             duration_ms: capture.duration_ms,
             cwd: capture.cwd,
             text,

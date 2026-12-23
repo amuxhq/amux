@@ -64,6 +64,12 @@ pub fn thread_time() -> io::Result<Duration> {
     imp::thread_time()
 }
 
+/// How long all of this process's threads have run on processors. Returns
+/// `Unsupported` on Windows, as [`thread_time`] does.
+pub fn process_time() -> io::Result<Duration> {
+    imp::process_time()
+}
+
 /// The machine's hardware model (`hw.model` on macOS, DMI product name on
 /// Linux). Returns `Unsupported` where no hardware model is read.
 pub fn machine_model() -> io::Result<String> {

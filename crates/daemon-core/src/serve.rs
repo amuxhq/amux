@@ -279,6 +279,10 @@ impl Daemon {
                 self.get_draft(call, &agent_id, out);
                 Ok(())
             }
+            ClientRequest::ListDrafts => {
+                self.list_drafts(call, out);
+                Ok(())
+            }
             ClientRequest::RemoveFolder { path } => {
                 self.remove_folder(call, &path, out);
                 Ok(())

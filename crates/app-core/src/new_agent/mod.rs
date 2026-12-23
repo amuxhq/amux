@@ -40,7 +40,7 @@ pub use view::{AgentChoice, ChosenFolder, DeviceChoice, NewAgentView};
 use wire::ByteKey;
 
 use crate::NewAgentChoices;
-use crate::kit::{ChatId, Failure, Field, NotSent};
+use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
 pub use crate::{FolderChoice, NewAgentPick};
 
@@ -73,10 +73,7 @@ impl Default for Manner {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum NewAgentAct {
     Write(MessageAct),
-    Name {
-        words: crate::kit::Words,
-        rev: u64,
-    },
+    Name(Edit),
     /// Starts it on this device, with a folder of that device.
     OnDevice(ByteKey),
     /// Starts it in this folder: one asked for elsewhere in the app, or

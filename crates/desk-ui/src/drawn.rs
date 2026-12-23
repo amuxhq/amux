@@ -58,6 +58,20 @@ impl Drawn {
         pictures.chain(files.map(Work::File)).chain(patch).collect()
     }
 
+    /// Makes all this screen needs before it returns, where nobody waits for
+    /// a window.
+    pub fn make_all(&mut self, desk: &DeskScreen, core: &DeskCore) {
+        loop {
+            let work = self.work(desk, core);
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.take(work.run(), desk);
+            }
+        }
+    }
+
     pub fn take(&mut self, made: Made, desk: &DeskScreen) {
         match made {
             Made::Picture(key, read) => self.pictures.put(key, read, desk),

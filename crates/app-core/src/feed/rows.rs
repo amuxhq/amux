@@ -1477,21 +1477,40 @@ fn error(e: &wire::ApiError) -> (RowKind, Option<Decision>, bool) {
 /// a rule across it for each said nothing the person acts on; how an exited
 /// agent ended is the composer's to say. A compaction is drawn from its own
 /// row beside the boundary.
-fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
-    match b.kind() {
-        BoundaryKind::Cleared | BoundaryKind::DaemonLost => RowKind::Boundary {
-            kind: b.kind(),
-            cause: b.exit.as_ref().map_or_else(String::new, |exit| {
-                ui_state::exit_words(&state.provider_name(), exit)
-            }),
-        },
+fn draws(boundary: &wire::Boundary) -> bool {
+    match boundary.kind() {
+        BoundaryKind::Cleared | BoundaryKind::DaemonLost => true,
         BoundaryKind::Unspecified
         | BoundaryKind::Started
         | BoundaryKind::Compacted
         | BoundaryKind::Resumed
         | BoundaryKind::Forked
         | BoundaryKind::Restarted
-        | BoundaryKind::Exited => RowKind::Hidden,
+        | BoundaryKind::Exited => false,
+    }
+}
+
+/// A boundary that draws nothing, whatever the session's state.
+pub(crate) fn only_marks(held: &Held) -> bool {
+    use wire::{acp_item, claude_item, codex_item};
+    match &held.body {
+        ItemBody::Claude(claude_item::Kind::Boundary(b))
+        | ItemBody::Codex(codex_item::Kind::Boundary(b))
+        | ItemBody::Acp(acp_item::Kind::Boundary(b)) => !draws(b),
+        _ => false,
+    }
+}
+
+fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
+    if !draws(b) {
+        return RowKind::Hidden;
+    }
+    let exit = b.exit.as_ref();
+    RowKind::Boundary {
+        kind: b.kind(),
+        cause: exit.map_or_else(String::new, |exit| {
+            ui_state::exit_words(&state.provider_name(), exit)
+        }),
     }
 }
 

@@ -293,7 +293,12 @@ impl Desk {
     fn show(&self, at: usize, show: bool) {
         let window = &self.windows()[at];
         match (&self.start.unseen, show) {
-            (Some(unseen), _) => unseen.show(at, window.name(), show),
+            (Some(unseen), _) => {
+                unseen.show(at, window.name(), show);
+                #[cfg(feature = "unseen")]
+                [&self.main, &self.settings][at].closed.set(!show);
+                system::wake();
+            }
             (None, true) => window.show(),
             (None, false) => window.hide(),
         }
@@ -328,6 +333,8 @@ impl Life for Desk {
         if self.windows.set(windows).is_err() {
             unreachable!("an app starts once");
         }
+        #[cfg(feature = "unseen")]
+        self.settings.closed.set(self.start.unseen.is_some());
         if !self.start.for_ask {
             self.show(0, true);
         }

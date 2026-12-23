@@ -16,6 +16,8 @@ pub(crate) fn event(of: session_event::Of) -> Msg {
 
 /// What one authored item is.
 pub(crate) enum It {
+    /// The mark a session begins with.
+    Started,
     Prompt(&'static str),
     Say(&'static str),
     Think,
@@ -52,6 +54,11 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
         })
     };
     let (kind, text) = match it {
+        It::Started => {
+            let mut started = wire::Boundary::default();
+            started.set_kind(wire::BoundaryKind::Started);
+            (K::Boundary(started), "")
+        }
         It::Prompt(words) => (K::Prompt(wire::Prompt::default()), *words),
         It::Say(words) => (K::Message(wire::Text { complete: true }), *words),
         It::Think => (K::Thinking(wire::Thinking { complete: true }), "hm"),

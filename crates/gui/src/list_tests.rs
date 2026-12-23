@@ -735,6 +735,26 @@ fn a_line_of_code_holds_through_widths_and_what_comes_above_it() {
 }
 
 #[test]
+fn a_follower_who_is_selecting_words_keeps_them_under_the_pointer() {
+    let said = |id: u32| Line {
+        blocks: vec![(0, Block::Words(format!("said {id}")))],
+        ..line(id, 0.0)
+    };
+    let mut screen = shown((0..50).map(said).collect(), chat);
+    screen.change(|made| made.selects = true);
+    let (from, stood) = (screen.top("46/0") as f32 + 8.0, screen.row(46));
+    screen.pointer(from, 0.5, Input::Down);
+    let to = point(30.0, screen.top("47/0") as f32 + 8.0);
+    screen.turns.input(Input::Moved(to), screen.now);
+    screen.push(many(50..53, 20.0));
+    assert_eq!(screen.row(46), stood);
+    assert!(!screen.told().at_end);
+    screen.pointer(to.y, to.x, Input::Up);
+    screen.push(many(53..54, 20.0));
+    assert_eq!(screen.row(46), stood, "nor once they are selected");
+}
+
+#[test]
 fn words_are_copied_from_every_row_between_two_however_far_apart() {
     let said = |id: u32| Line {
         blocks: vec![(0, Block::Words(format!("said {id}")))],

@@ -1502,7 +1502,9 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Lays the rows out around the reader, for this view at this moment.
-    pub fn settle(&mut self, ui: &mut Ui<A>, view: View, pins: &[Id])
+    /// `picks` says that words in it are being selected, which stay under the
+    /// pointer.
+    pub fn settle(&mut self, ui: &mut Ui<A>, view: View, pins: &[Id], picks: bool)
     where
         A: Clone,
     {
@@ -1533,7 +1535,7 @@ impl<A: 'static> Roll<A> {
             });
         }
         let pushed = self.pushed.take();
-        let still = self.latched != Latched::No;
+        let still = self.latched != Latched::No || picks;
         let keeps = self.following && !still && !self.is_moving(now) && self.glide.is_none();
         let mut anew = pushed.is_some() || self.glide.is_some();
         let held = self.held.clone().map(|held| match pushed {
@@ -1562,7 +1564,7 @@ impl<A: 'static> Roll<A> {
             }
         }
         self.stick(ui);
-        self.follow(pushed.is_some());
+        self.follow(pushed.is_some(), picks);
         if anew {
             self.hold_top(ui);
         }
@@ -1659,7 +1661,7 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Whether the reader follows the end now.
-    fn follow(&mut self, reader: bool) {
+    fn follow(&mut self, reader: bool, picks: bool) {
         if !self.list.how().follows {
             return;
         }
@@ -1669,7 +1671,7 @@ impl<A: 'static> Roll<A> {
             self.following = under <= slack;
         } else if under <= 0 {
             self.following = self.glide.is_none();
-        } else if self.latched != Latched::No && under > slack {
+        } else if (picks || self.latched != Latched::No) && under > slack {
             self.following = false;
         }
     }
@@ -2583,7 +2585,9 @@ impl<A: Clone + 'static> Ui<A> {
         let ends = self.picked_ends().into_iter().flatten();
         let pins = [self.focus, self.held].into_iter().flatten().chain(ends);
         let pins: Vec<Id> = pins.filter_map(|pin| self.row_of(pin, node.id)).collect();
-        roll.borrow_mut().settle(self, view, &pins);
+        let picks = self.picks_from();
+        let picks = picks.is_some_and(|from| self.row_of(from, node.id).is_some());
+        roll.borrow_mut().settle(self, view, &pins, picks);
         let (puts, pulled, head) = {
             let roll = roll.borrow_mut();
             (roll.put(), roll.pulled(self.now), roll.head_ends())

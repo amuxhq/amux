@@ -788,6 +788,16 @@ fn folds_and_the_view_picked_hold_over_a_refresh_and_opened_lines_do_not() {
     assert!(!on.file("a.txt").contains(&" line 1".to_owned()));
 }
 
+#[test]
+fn what_changed_since_the_last_round_is_shown_from_a_file_that_did_not() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    on.looks_at("+changed 30");
+    on.does(ReviewAct::View(ReviewView::SinceLast));
+    assert_eq!(on.header().view, ReviewView::SinceLast);
+    assert!(!on.reads().contains(&"# a.txt".to_owned()));
+}
+
 // --- finding the way ----------------------------------------------------------
 
 #[test]

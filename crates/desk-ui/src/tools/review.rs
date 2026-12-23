@@ -77,6 +77,10 @@ pub(super) fn review(of: &Of<'_>) -> El<Do> {
     let beside = lists && roomy && (of.tools.list_beside || of.tools.list_over);
     let discard = shown.map(|shown| &shown.discard);
     let banners = page.banners.iter().filter(|_| page.header.is_some());
+    let all = || {
+        let view = ReviewAct::View(app_core::ReviewView::All);
+        ("All changes", does(of.id, view))
+    };
     let main = match (&page.header, page.empty) {
         (None, _) if page.opening => opening(),
         (None, _) => {
@@ -87,13 +91,22 @@ pub(super) fn review(of: &Of<'_>) -> El<Do> {
             centre(said)
         }
         (Some(_), Some(empty)) if !any => {
-            let all = does(of.id, ReviewAct::View(app_core::ReviewView::All));
             let (icon, act) = match empty {
                 ReviewEmpty::Nothing => (icons::CIRCLE_CHECK, None),
-                ReviewEmpty::NothingSince => (icons::DIFF, Some(("All changes", all))),
+                ReviewEmpty::NothingSince => (icons::DIFF, Some(all())),
             };
             centre([note(icon, say::empty(empty).to_owned(), act)])
         }
+        // What it does list then are the comments of the rounds before.
+        (Some(_), Some(empty)) => column([
+            strip(
+                icons::DIFF,
+                SECONDARY,
+                say::empty(empty).to_owned(),
+                Some(all()),
+            ),
+            layers([code_rows(of, page), foot(of, page)]).grow_down(),
+        ]),
         _ => layers([code_rows(of, page), foot(of, page)]),
     };
     column([
@@ -278,21 +291,24 @@ fn banner(it: &ReviewBanner, refresh: Option<&app_core::Offer>) -> El<Do> {
         ReviewBanner::SnapshotFailed { .. } => FAILURE,
         _ => SECONDARY,
     };
-    let does = say::banner_action(it).zip(refresh);
+    let does = say::banner_action(it).zip(refresh.map(offer));
+    strip(banner_icon(it), ink, say::banner(it), does)
+}
+
+/// A line across the page, over what it is about.
+fn strip(icon: Drawing, ink: Shade, said: String, does: Option<(&str, Offer<Do>)>) -> El<Do> {
     // The icon and the button are level with the first line, however many
     // there are.
     let above = if does.is_some() { 3.5 } else { 0.0 };
     column([
         row([
-            crate::middle(mark(banner_icon(it), 13.0, ink))
+            crate::middle(mark(icon, 13.0, ink))
                 .height(17.0 + 2.0 * above)
                 .stiff(),
-            words(span(say::banner(it), SMALL, SECONDARY))
+            words(span(said, SMALL, SECONDARY))
                 .pads([above, 0.0, 0.0, 0.0])
                 .grow(),
-            maybe(does, |(name, does)| {
-                small_button(name, Tone::Quiet, offer(does))
-            }),
+            maybe(does, |(name, does)| small_button(name, Tone::Quiet, does)),
         ])
         .cross(Align::Start)
         .gap(8.0)

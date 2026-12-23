@@ -219,10 +219,12 @@ impl Page {
             self.going = Some(going);
             return false;
         };
-        // A file that has not changed since the last round, though it may be
-        // listed for its comments, is among all the changes.
+        // A file asked for that has not changed since the last round, though it
+        // may be listed for its comments, is among all the changes. A place
+        // only kept while the view changes is not asked for.
         let listed = |files: &[wire::ChangedFile]| files.iter().any(|file| file.path == going.path);
-        if view == ReviewView::SinceLast
+        if going.opens
+            && view == ReviewView::SinceLast
             && !listed(&sheet.summary.since_last)
             && listed(&sheet.summary.files)
         {

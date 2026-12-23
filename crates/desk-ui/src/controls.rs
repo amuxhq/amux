@@ -286,6 +286,15 @@ pub fn waiting(name: &str) -> El<Do> {
     middle(spinner(name)).grow_down()
 }
 
+/// The answer that changes nothing, to what is asked before something is
+/// ended, sent or given away. It has the keyboard at first, so that a Return
+/// meant for what was there before does no harm; the other answer takes one
+/// only once somebody goes to it.
+#[track_caller]
+pub fn harmless(name: &str, does: Offer<Do>) -> El<Do> {
+    button(name, Tone::Quiet, does).first()
+}
+
 /// Something asked or told over the window, with what can be answered. The
 /// answers are in order, the one that goes on last.
 #[track_caller]

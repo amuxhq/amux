@@ -11,7 +11,9 @@ use gui::el::{Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row
 use gui::text::span;
 use gui::window::Key;
 
-use crate::controls::{Tone, alert, button, small_button, spinner, switch, typed_in, waiting};
+use crate::controls::{
+    Tone, alert, button, harmless, small_button, spinner, switch, typed_in, waiting,
+};
 use crate::fields::line_field;
 use crate::forms::{group, noted};
 use crate::theme::*;
@@ -330,8 +332,8 @@ fn records(it: &ExportView) -> El<Do> {
 }
 
 /// What is asked over the settings, with what putting it away does.
-fn asked(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
-    let quiet = |does: &Offered| button("Cancel", Tone::Quiet, offer(does));
+fn asked(desk: &DeskScreen, mac: bool) -> Option<(Option<Do>, El<Do>)> {
+    let quiet = |does: &Offered| harmless("Cancel", offer(does));
     let nightly = desk.pages.settings.as_ref();
     let nightly = nightly.and_then(|it| it.nightly_question.as_ref());
     let question = desk.pages.accounts.as_ref();
@@ -340,7 +342,7 @@ fn asked(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
         (Some(it), _) => {
             let detail = "Nightly builds send usage counts and reports automatically, so both \
                           turn on.";
-            let on = button("Turn On", Tone::Primary, offer(&it.yes)).key(Key::Enter);
+            let on = button("Turn On", Tone::Primary, offer(&it.yes));
             let title = "Turn on nightly builds?".to_owned();
             (
                 &it.no,
@@ -391,5 +393,5 @@ fn asked(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
         // An account is deleted from the phone alone.
         (None, Some(LeavingQuestion::Delete { .. }) | None) => return None,
     };
-    Some((offer(away).ready()?.clone(), shown))
+    Some((offer(away).ready().cloned(), shown))
 }

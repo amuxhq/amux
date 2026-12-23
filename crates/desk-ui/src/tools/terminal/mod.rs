@@ -19,7 +19,7 @@ use gui::text::span;
 use gui::window::{Key, Shortcut};
 
 use super::{Of, menu_button};
-use crate::controls::{Tone, alert, button, spinner, typed_in};
+use crate::controls::{Tone, alert, button, harmless, spinner, typed_in};
 use crate::fields::{boxed, line_field};
 use crate::menus::new_terminal;
 use crate::theme::*;
@@ -216,8 +216,8 @@ pub fn asks<'a>(
     let screen = terminals.screen.as_ref()?;
     let answers = |name: &str, tone, no: &Offered, yes: &Offered| {
         vec![
-            button("Cancel", Tone::Quiet, offer(no)),
-            button(name, tone, offer(yes)).key(Key::Enter),
+            harmless("Cancel", offer(no)),
+            button(name, tone, offer(yes)),
         ]
     };
     if let Some(ask) = &screen.paste {

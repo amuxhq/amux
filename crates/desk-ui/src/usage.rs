@@ -19,7 +19,7 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 
 use crate::controls::{
-    Tone, button, line_across, listed, segmented, small_button, spinner, waiting,
+    Tone, button, harmless, line_across, listed, segmented, small_button, spinner, waiting,
 };
 use crate::forms::{card, group, line, wide_page};
 use crate::marks::provider_mark;
@@ -391,7 +391,7 @@ pub fn redeems(question: &RedeemQuestion) -> El<Do> {
         "Redeem this reset?".to_owned(),
         said::redeem_warning(&question.account),
         vec![
-            button("Cancel", Tone::Quiet, offer(&question.no)),
+            harmless("Cancel", offer(&question.no)),
             button("Redeem", Tone::Accent, offer(&question.yes)),
         ],
     )

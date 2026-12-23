@@ -14,7 +14,7 @@ use gui::window::Key;
 use ui_state::DeleteWarning;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Tone, alert, button, sheet, spinner};
+use crate::controls::{Tone, alert, button, harmless, sheet, spinner};
 use crate::fields::{boxed, line_field, refused};
 use crate::report::report;
 use crate::screen::FromApp;
@@ -22,15 +22,16 @@ use crate::theme::*;
 use crate::words::{fleet, notices, offer};
 use crate::{Do, icons, middle};
 
-/// With what putting it away does.
-pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
+/// With what putting it away does, if it can be: not while what was asked for
+/// is under way.
+pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>)> {
     // It may be about whatever else is asked.
     if let Some(it) = &desk.pages.report {
         let (away, shown) = report(desk, it, app);
-        return Some((offer(away).ready()?.clone(), shown));
+        return Some((offer(away).ready().cloned(), shown));
     }
     let (away, shown) = asks(desk, app.around.command)?;
-    Some((offer(away).ready()?.clone(), shown))
+    Some((offer(away).ready().cloned(), shown))
 }
 
 /// Whether anything does.
@@ -79,8 +80,8 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
             cancel,
         } => {
             let answers = vec![
-                button("Cancel", Tone::Quiet, offer(cancel)),
-                button("Settle", Tone::Destroys, offer(settle)).key(Key::Enter),
+                harmless("Cancel", offer(cancel)),
+                button("Settle", Tone::Destroys, offer(settle)),
             ];
             let title = format!("Settle {}?", fleet::name(card));
             (
@@ -221,7 +222,7 @@ fn deletes(
                     spinner,
                 ),
                 space(),
-                button("Cancel", Tone::Quiet, offer(cancel)),
+                harmless("Cancel", offer(cancel)),
                 button("Delete", Tone::Destroys, delete),
             ])
             .gap(8.0),
@@ -245,9 +246,9 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
             ..
         }) => {
             let answers = vec![
-                does("Don’t Send", Tone::Quiet, dont_send),
+                harmless("Don’t Send", offer(dont_send)),
                 does("Always Send", Tone::Quiet, always_send),
-                main("Send", send),
+                does("Send", Tone::Accent, send),
             ];
             let detail = "Send a report so it can be fixed? It says where amux stopped, never \
                           your chats, code, or file names.";
@@ -260,8 +261,8 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
             dont_send,
         }) => {
             let answers = vec![
-                does("Cancel", Tone::Quiet, dont_send),
-                main("Try Again", try_again),
+                harmless("Cancel", offer(dont_send)),
+                does("Try Again", Tone::Accent, try_again),
             ];
             let title = "The report wasn’t sent".to_owned();
             return Some((dont_send, alert(title, notices::not_taken(why), answers)));
@@ -292,8 +293,8 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
                 let_go,
             }) => {
                 let answers = vec![
-                    does("Let It Go", Tone::Quiet, let_go),
-                    main(&format!("Keep {came}"), keep),
+                    harmless("Let It Go", offer(let_go)),
+                    does(&format!("Keep {came}"), Tone::Accent, keep),
                 ];
                 let detail = format!(
                     "This device was signing back in to {wanted}, and {came} came back. Keep \
@@ -331,8 +332,8 @@ fn told(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
                  confirm."
             );
             let answers = vec![
-                does("Not Now", Tone::Quiet, not_now),
-                main(&format!("Sign In {device_name}"), make),
+                harmless("Not Now", offer(not_now)),
+                does(&format!("Sign In {device_name}"), Tone::Accent, make),
             ];
             let title = format!("Sign {device_name} in too?");
             return Some((not_now, alert(title, detail, answers)));

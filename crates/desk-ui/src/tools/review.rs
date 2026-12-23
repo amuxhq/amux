@@ -34,7 +34,8 @@ use super::review_files::{files, tall};
 use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
 use crate::controls::{
-    Tone, alert, button, icon_button, line_across, small_button, spinner, typed_in, waiting,
+    Tone, alert, button, harmless, icon_button, line_across, small_button, spinner, typed_in,
+    waiting,
 };
 use crate::theme::*;
 use crate::words::notices::not_done;
@@ -1142,7 +1143,7 @@ pub fn asks(shown: &ReviewShown) -> Option<(&app_core::Offer, El<Do>)> {
         ),
     };
     let answers = vec![
-        button("Cancel", Tone::Quiet, offer(cancel)),
+        harmless("Cancel", offer(cancel)),
         button(name, Tone::Destroys, offer(confirm)),
     ];
     Some((cancel, alert(title, detail.to_owned(), answers)))

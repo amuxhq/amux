@@ -273,6 +273,11 @@ fn a_picker_or_the_card_over_the_chat_covers_it_and_back_puts_it_away_first() {
         p.back();
         assert!(card(&p).is_some_and(|card| !card.open));
         assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
+
+        p.go(Act::Card(chat.clone(), CardAct::Open));
+        p.open_over(PhonePage::Tool(chat.clone(), Tool::Files));
+        p.back();
+        assert_eq!(p.reading(), Some(chat.clone()), "the chat, not its card");
     });
 }
 

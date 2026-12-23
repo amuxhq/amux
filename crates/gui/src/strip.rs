@@ -89,8 +89,12 @@ impl Kids {
 
 impl<A> Kept<A> for Kids {
     fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
-        let natural: f32 = self.sizes.iter().map(|size| size.width).sum();
-        (0.0, natural + self.gaps())
+        let widths = || self.sizes.iter().map(|size| size.width);
+        // The one in front keeps the room it is read in, and what stands
+        // beside the strip gives way before that.
+        let front = self.front.and_then(|at| widths().nth(at));
+        let least = front.map_or(0.0, |width| width.min(self.least));
+        (least, widths().sum::<f32>() + self.gaps())
     }
 
     fn kids(&mut self, sizes: &[Size]) {

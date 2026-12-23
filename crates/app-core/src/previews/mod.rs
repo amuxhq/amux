@@ -26,7 +26,7 @@ pub use rules::target;
 pub use view::{PageKind, PageView, PreviewsView};
 
 pub use crate::PreviewTarget;
-use crate::kit::{Listening, Ms};
+use crate::kit::{Edit, Field, Listening, Ms};
 
 /// What a person does to a chat's pages, and what their web views report.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -43,6 +43,11 @@ pub enum PreviewsAct {
     },
     /// A blank page of the agent's workspace.
     Browse,
+    /// The person writes in a page's address field.
+    Type {
+        page: u64,
+        edit: Edit,
+    },
     /// What the person typed into a page's address field, with Go.
     Go {
         page: u64,
@@ -122,6 +127,9 @@ pub enum NotLoaded {
 pub enum PreviewsNews {
     /// A page was opened: it goes in front.
     Shown(u64),
+    /// A page goes where its address field said, and what is typed next is
+    /// for it.
+    Visited(u64),
 }
 
 /// Why a page shows nothing. Each client words it, naming the device.
@@ -175,6 +183,9 @@ pub struct Previews {
 struct Page {
     id: u64,
     of: Of,
+    /// What the address field holds: where the page is, but for what the
+    /// person writes while the field has the keyboard.
+    typed: Field,
     go: Option<PageGo>,
     /// The address last asked for, or that failed: what Reload tries, as
     /// the web view still holds the page before it.
@@ -219,6 +230,10 @@ impl Previews {
     /// Whether closing them would lose anything: a page is the person's.
     pub fn holds(&self) -> bool {
         !self.pages.is_empty()
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = u64> {
+        self.pages.iter().map(|page| page.id)
     }
 
     /// Whether nothing has been opened on the page yet.

@@ -193,6 +193,7 @@ impl App for View {
         match self.which {
             Which::Main => {
                 let (core, frozen) = (self.core.borrow(), self.outside.frozen());
+                let pages = self.outside.pages.now();
                 let app = FromApp {
                     around,
                     widths: self.widths,
@@ -201,6 +202,7 @@ impl App for View {
                         halves: system::halves(),
                     },
                     drawn: &core.drawn,
+                    pages: &pages,
                     opens: &self.opens,
                     frozen: frozen.as_ref(),
                 };

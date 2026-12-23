@@ -25,8 +25,10 @@ use tokio::runtime::Handle;
 
 use crate::copies::Copies;
 use crate::kept::{self, Files};
+use crate::pages::WebPages;
 use crate::picked::PickedFiles;
 use crate::system;
+use crate::system::page::{self, Go};
 use crate::view::Core;
 
 pub enum Job {
@@ -69,6 +71,8 @@ pub enum Ready {
 
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
+/// Whose sites the web pages have remembered something of.
+const SITES: &str = "desk/sites";
 
 pub struct Outside {
     core: Poster<DeskIntent>,
@@ -76,6 +80,7 @@ pub struct Outside {
     kept: PathBuf,
     pub files: Files,
     pub picked: RefCell<PickedFiles>,
+    pub pages: WebPages,
     /// What the person answered in a dialog, to be done as if they had
     /// pressed it.
     answers: (Sender<Do>, Receiver<Do>),
@@ -157,7 +162,9 @@ impl Outside {
         unseen: Option<Rc<Unseen>>,
     ) -> Self {
         let (ready, files) = (channel(), Files::new());
+        let sites = unseen.is_none().then(|| kept::file(&kept, SITES));
         Self {
+            pages: WebPages::new(core.clone(), files.kept.clone(), sites),
             picked: RefCell::default(),
             answers: channel(),
             copies: Copies::new(files.copies.clone(), &kept, core.clone(), ready.0.clone()),
@@ -211,6 +218,8 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
+            Do::Back(page) => page::go(page, Go::Back),
+            Do::Forward(page) => page::go(page, Go::Forward),
             Do::PickFiles(to) => {
                 let answer = self.answers.0.clone();
                 self.pick(Pick::Files, move |files| {
@@ -350,8 +359,11 @@ impl Outside {
                 .core
                 .post(Input::Host(HostNews::Hearing(Hearing::Unavailable))),
             Effect::StopListening => {}
-            // The browser's to answer, once there is one.
-            Effect::PageFile { .. } | Effect::KeepPreviewData { .. } => {}
+            Effect::PageFile { request, answer } => self.pages.answer(request, answer),
+            Effect::KeepPreviewData {
+                profile,
+                workspaces,
+            } => self.pages.keep_sites(&profile, &workspaces),
             // The daemon holds this device's accounts, and signs them in by
             // a page in the browser. The rest is a phone's, or the driver's.
             Effect::SignIn { .. }

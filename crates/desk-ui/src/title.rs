@@ -84,7 +84,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
         }
     };
     let front = match columns.wide {
-        true => row([front]).most_width(420.0).pads([0.0, 8.0, 0.0, 0.0]),
+        true => row([front]).most_width(420.0),
         false => row([front]).grow(),
     };
     let over = row([

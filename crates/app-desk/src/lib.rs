@@ -390,6 +390,9 @@ impl Shape for Desk {
                     place.owe(Owed::Front, cx);
                 }
             }
+            News::Previews(chat, PreviewsNews::Visited(page)) => {
+                cx.give_keys(KeysTarget::Page(chat, page));
+            }
             // Its tabs go once it is left, and Back passes over it.
             News::Deleted(chat) => {
                 if let Some(walk) = place.walks.get_mut(&chat.profile)

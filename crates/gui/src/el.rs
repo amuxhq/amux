@@ -1087,6 +1087,9 @@ pub struct Stands {
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
+    /// The person asked for less motion: what only moves to be lively stays
+    /// as it is.
+    pub still: bool,
 }
 
 /// Something a screen reader is told of, under its number.
@@ -1153,7 +1156,9 @@ pub trait Kept<A> {
     fn now(&self) -> (u64, u64) {
         (0, 0)
     }
-    /// When it next wants to be looked at though nothing happened.
+    /// When it next wants to be settled and painted though nothing happened:
+    /// for as long as it says now, on every frame. It is not asked while it is
+    /// out of sight or its window cannot be seen.
     fn wakes(&self, _now: Time) -> Option<Time> {
         None
     }

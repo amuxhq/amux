@@ -661,6 +661,7 @@ impl<A: Clone + 'static> Ui<A> {
                 focused: self.focus == Some(place.node.id),
                 active: self.around.active,
                 command: self.around.command,
+                still: self.around.reduced_motion,
             };
             let at = place.inside();
             self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);

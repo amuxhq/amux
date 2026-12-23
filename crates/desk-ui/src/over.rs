@@ -29,7 +29,7 @@ pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     let (away, shown) = match question {
         Some(question) => asked(desk, question),
-        None => match of_devices(desk, mac) {
+        None => match of_devices(desk, mac).or_else(|| of_usage(desk)) {
             Some(asked) => asked,
             None => match told(desk) {
                 Some(told) => told,
@@ -85,6 +85,13 @@ fn of_devices(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
         return Some((&it.cancel, unpairs(it, mac)));
     }
     choosing.map(|it| (&it.cancel, choices(desk, it, &list.profile, mac)))
+}
+
+/// What the Usage page asks before it spends something that cannot be had
+/// back.
+fn of_usage(desk: &DeskScreen) -> Option<(&Offered, El<Do>)> {
+    let question = desk.pages.usage.as_ref()?.question.as_ref()?;
+    Some((&question.no, crate::usage::redeems(question)))
 }
 
 fn renames(

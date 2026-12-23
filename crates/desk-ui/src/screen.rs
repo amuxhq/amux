@@ -20,6 +20,7 @@ use crate::rail::rail;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::title_row;
+use crate::usage::{accounts, usage_middle};
 
 /// The main window at a moment where the person is, with its columns as wide
 /// as they made them.
@@ -37,7 +38,7 @@ pub fn screen(
     let list = match desk.frame.rail {
         Rail::Agents => agents(desk, tall, around.command, now_ms),
         Rail::Devices => devices(desk, around.command, now),
-        Rail::Usage => nothing(),
+        Rail::Usage => accounts(desk),
     };
     let sidebar = match columns.sidebar > 0.0 {
         true => row([
@@ -52,7 +53,8 @@ pub fn screen(
     };
     let middle = match (desk.frame.rail, columns.wide) {
         // It is behind the tools, which have all the room.
-        (_, true) | (Rail::Usage, _) => nothing(),
+        (_, true) => nothing(),
+        (Rail::Usage, _) => usage_middle(desk, now),
         (Rail::Devices, _) => device_middle(desk, around.command, now),
         (Rail::Agents, false) => layers([chat(desk, now, pictures).least(CHAT_LEAST, 0.0)])
             .grow()
@@ -151,7 +153,8 @@ pub fn settings(_: &DeskScreen) -> El<Do> {
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let until = |every: i64| Duration::from_millis((every - now_ms.rem_euclid(every)) as u64);
     let ages = desk.frame.menu.sidebar_shown.then(|| until(AGES));
-    let days = (desk.frame.rail == Rail::Devices).then(|| until(60_000));
+    // Days among the devices, and times of day among the limits.
+    let days = (desk.frame.rail != Rail::Agents).then(|| until(60_000));
     let ages = ages.into_iter().chain(days);
     ages.chain(chat_stands_for(desk, now_ms)).min()
 }

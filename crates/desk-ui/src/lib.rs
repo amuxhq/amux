@@ -37,6 +37,7 @@ pub mod theme;
 pub mod tile;
 pub mod title;
 mod tools;
+mod usage;
 pub mod words;
 
 use app_core::ChatPane;

@@ -4,11 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::brush::Brush;
 use crate::color::Shade;
 use crate::cpu::Cpu;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
+use crate::layout::Shop;
 use crate::paint::{Frame, Layer, What};
+use crate::sketch::{Drawn, Line, Sketch, dot, rounded};
 use crate::strip::strip;
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
@@ -1223,4 +1226,111 @@ fn a_press_beside_a_field_gives_it_the_keyboard_where_nothing_else_takes_the_pre
     let frame = place(&turns, "frame");
     press_at(&turns, point(frame.right() - 5.0, frame.bottom() - 5.0));
     assert_eq!(focus(&turns).as_deref(), Some("Message"));
+}
+
+/// A line with dashes that run along it, over a box and in a round one.
+struct Runs;
+#[derive(Default)]
+struct Running {
+    stands: Stands,
+    drawn: Drawn,
+}
+
+impl Filling<Do> for Runs {
+    type Kept = Running;
+    fn make(&self) -> Running {
+        Running::default()
+    }
+    fn update(&self, _: &mut Running) {}
+}
+
+impl Kept<Do> for Running {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (100.0, 100.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        60.0
+    }
+    fn settle(&mut self, _: &mut Shop, _: Rect, stands: &Stands) -> bool {
+        self.stands = *stands;
+        false
+    }
+    fn wakes(&self, now: Time) -> Option<Time> {
+        (!self.stands.still).then_some(now)
+    }
+    fn paint(&mut self, _: &mut Shop, at: Rect, brush: &mut Brush) {
+        let gone = match self.stands.still {
+            true => 0.0,
+            false => self.stands.now.as_millis() as f32 / 10.0,
+        };
+        let mut sketch = Sketch::default();
+        sketch.fill("M0 0H100V20H0Z", BLUE);
+        let line = Line {
+            wide: 4.0,
+            dash: Some([10.0, 20.0]),
+            phase: -gone,
+        };
+        sketch.stroke("M15 10H100", RED, line);
+        sketch.within(rounded(rect(0.0, 30.0, 40.0, 30.0), 10.0), |sketch| {
+            sketch.fill(dot(point(0.0, 30.0), 100.0), RED.alpha(51, 51));
+        });
+        brush.sketch(at, sketch, &mut self.drawn);
+    }
+    fn input(&mut self, _: &Input, _: Rect, _: Time) -> Came<Do> {
+        Came::default()
+    }
+    fn said(&self) -> String {
+        "runs".into()
+    }
+}
+
+#[test]
+fn a_slot_draws_paths_anew_each_frame_unless_the_person_wants_less_motion() {
+    fn view(made: &Made) -> El<Do> {
+        let above = space().height(if made.wide { 2000.0 } else { 0.0 });
+        scroll(
+            "all",
+            column([above, slot("runs", Runs)]).cross(Align::Start),
+        )
+    }
+    let turns = shown(view);
+    let draw = |at: u64| {
+        let canvas = Cpu::default().draw(&turns.frame(after(at)));
+        move |x: u32, y: u32| {
+            let at = ((y * canvas.width + x) * 4) as usize;
+            [0, 1, 2].map(|part| canvas.pixels[at + part])
+        }
+    };
+    let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+    let start = draw(0);
+    assert_eq!(
+        (start(20, 10), start(35, 10), start(50, 10)),
+        (red, blue, red)
+    );
+    assert_eq!(
+        (start(20, 4), start(14, 10)),
+        (blue, red),
+        "its ends are round"
+    );
+    assert_eq!(start(20, 45), [255, 204, 204], "a fifth of it");
+    assert_eq!(start(1, 31), [255; 3], "the round corner");
+    assert_eq!(start(45, 45), [255; 3], "outside");
+    assert_eq!(turns.wants().frame, Some(after(0)));
+    let later = draw(150);
+    assert_eq!((later(20, 10), later(35, 10)), (blue, red), "15 points on");
+    let still = Around {
+        reduced_motion: true,
+        ..AROUND
+    };
+    turns.around(still, after(150));
+    let rests = turns.frame(after(200));
+    assert_eq!(turns.wants().frame, None);
+    turns.input(Input::Moved(point(5.0, 5.0)), after(300));
+    turns.around(still, after(300));
+    assert!(*turns.frame(after(300)) == *rests, "nor is it drawn again");
+    turns.around(AROUND, after(300));
+    turns.frame(after(300));
+    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(300));
+    turns.frame(after(310));
+    assert_eq!(turns.wants().frame, None, "it is out of sight");
 }

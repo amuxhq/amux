@@ -31,6 +31,10 @@ pub enum Shell {
     /// PowerShell 7 or Windows PowerShell; tested on Windows, whose shell
     /// it is.
     Pwsh,
+    /// The PowerShell that comes with Windows, told to run no scripts, as it
+    /// is until somebody allows them.
+    #[cfg(windows)]
+    NoScripts,
     /// A POSIX shell amux has no integration for.
     Plain,
 }
@@ -124,6 +128,8 @@ impl Shell {
                     == terminal::shell::Kind::PowerShell)
                     .then_some(shell);
             }
+            #[cfg(windows)]
+            Shell::NoScripts => &["C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"],
             Shell::Plain => &["/bin/sh"],
         };
         candidates
@@ -196,7 +202,8 @@ impl Term {
         };
         agent_dir::terminal::write_spec(dir.path(), &spec).expect("the spec");
         let home_text = home_path.display().to_string();
-        let options = Options {
+        #[cfg_attr(not(windows), expect(unused_mut))]
+        let mut options = Options {
             timing: timing(),
             env: vec![
                 ("HOME".into(), home_text.clone()),
@@ -209,6 +216,12 @@ impl Term {
                 ),
             ],
         };
+        // What `-ExecutionPolicy` sets, for that process alone.
+        #[cfg(windows)]
+        if shell == Shell::NoScripts {
+            let policy = ("PSExecutionPolicyPreference".into(), "Restricted".into());
+            options.env.push(policy);
+        }
         let pty = terminal::pty::open().expect("a pseudo-terminal");
         let task = tokio::spawn(terminal::serve(dir.path().to_path_buf(), pty, options));
         Term {

@@ -506,6 +506,8 @@ private final class AgentQuestionsObserverView: MacView {
                 "Discard Drafts", confirm, cancel)
         case .startOver(_, let confirm, let cancel)?:
             ask("startOver", ChatWords.startOverQuestion, ChatWords.startOverDetail, "Start Over", confirm, cancel)
+        case .delete(let confirm, let cancel)?:
+            ask("delete", ChatWords.deleteCommentQuestion, ChatWords.deleteCommentDetail, "Delete", confirm, cancel)
         case nil:
             reviewQuestions.dismiss()
         }

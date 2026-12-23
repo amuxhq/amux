@@ -11,6 +11,14 @@ use wire::TerminalCommandMark;
 /// show a command's status and a capture find its output.
 const KEPT: usize = 500;
 
+/// How far above a command's output its prompt is looked for.
+const PROMPT_ROWS: u32 = 20;
+
+fn row_text(term: &Terminal, row: u32) -> String {
+    let text = term.text_between(row, row).unwrap_or_default();
+    text.trim_end().to_owned()
+}
+
 #[derive(Debug)]
 pub struct Command {
     pub prompt: Option<MarkId>,
@@ -19,6 +27,8 @@ pub struct Command {
     end: Option<(MarkId, u16)>,
     /// Where the command line starts: its row and column.
     input: Option<(MarkId, u16)>,
+    /// What the prompt's first row read before anything was typed.
+    words: String,
     pub line: String,
     /// The shell's folder when the command started.
     pub cwd: String,
@@ -36,6 +46,7 @@ impl Command {
             output: None,
             end: None,
             input: None,
+            words: String::new(),
             line: String::new(),
             cwd: String::new(),
             started: None,
@@ -53,6 +64,30 @@ impl Command {
             command: self.line.clone(),
             exit_code: self.exit_code,
             duration_ms: self.duration_ms(),
+        }
+    }
+
+    /// Windows draws its screen again after a change of size, and may put a
+    /// prompt on another row than the emulator moved it to: as the command
+    /// is run, its mark goes to where the prompt is.
+    fn find_prompt(&mut self, term: &mut Terminal, below: MarkId) {
+        let (Some(prompt), Some(below)) = (self.prompt, term.mark_row(below)) else {
+            return;
+        };
+        let reads = |row| {
+            let text = row_text(term, row);
+            // Of a narrower screen a row holds only the start.
+            !text.is_empty() && (text.starts_with(&self.words) || self.words.starts_with(&text))
+        };
+        if self.words.is_empty() || term.mark_row(prompt).is_none_or(reads) {
+            return;
+        }
+        let near = below.saturating_sub(PROMPT_ROWS)..below;
+        if let Some(row) = near.rev().find(|row| reads(*row))
+            && let Ok(found) = term.mark_history_row(row)
+        {
+            term.unmark(prompt);
+            self.prompt = Some(found);
         }
     }
 
@@ -125,6 +160,8 @@ impl Commands {
                     if let Some((old, _)) = command.input.replace((mark, x)) {
                         term.unmark(old);
                     }
+                    let row = command.prompt.and_then(|prompt| term.mark_row(prompt));
+                    command.words = row.map_or_else(String::new, |row| row_text(term, row));
                 }
                 _ => term.unmark(mark),
             },
@@ -141,6 +178,7 @@ impl Commands {
                     self.push(term, Command::at(None));
                 }
                 let current = self.list.back_mut().expect("a command was just made");
+                current.find_prompt(term, mark);
                 current.output = Some(mark);
                 current.line = line;
                 current.cwd = cwd;
@@ -307,6 +345,25 @@ mod tests {
         assert_eq!(commands.list.len(), 1);
         assert_eq!(commands.marks_by_row(&term)[0].0, 3);
         assert_eq!(commands.waiting_at(&term), None);
+    }
+
+    /// Windows draws a prompt again two rows further down than the emulator
+    /// moved it, as it does after some changes of size, with the mark left
+    /// on an empty row.
+    #[test]
+    fn a_commands_mark_is_beside_its_prompt_though_that_was_drawn_again_elsewhere() {
+        let mut term = Terminal::new(40, 10, 1_000).unwrap();
+        let mut commands = Commands::default();
+        heard(
+            &mut term,
+            &mut commands,
+            "said\r\n\x1b]133;A\x07PS C:\\> \x1b]133;B\x07",
+        );
+        let again = "\x1b[H\x1b[Ksaid\r\n\x1b[K\r\n\x1b[Kmore\r\n\x1b[KPS C:\\> ";
+        heard(&mut term, &mut commands, again);
+        let runs = "ls\r\n\x1b]133;C;cmdline_url=ls\x07";
+        heard(&mut term, &mut commands, runs);
+        assert_eq!(commands.marks_by_row(&term)[0].0, 3);
     }
 
     /// Prompts go down the history, so one that starts above a command took

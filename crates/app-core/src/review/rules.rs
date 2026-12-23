@@ -128,7 +128,7 @@ impl Page {
         Spot::of(drawn.header()?, &picked.path, rows, ends)
     }
 
-    fn go(&mut self, path: String, to: To) {
+    pub(super) fn go(&mut self, path: String, to: To) {
         self.going = Some(Going {
             path,
             to,
@@ -426,14 +426,12 @@ impl Review {
                 }
                 self.begin(cx);
             }
+            ReviewAct::Write(words) => self.write(&words, cx),
             ReviewAct::Edit(id) => self.change_words(&id.0),
             ReviewAct::Typed { .. } => {}
             ReviewAct::Save => self.save(chat, cx),
             ReviewAct::Cancel => self.stop_writing(cx),
-            ReviewAct::Delete(id) => {
-                let delete = review_edit::Of::Delete(id.0.clone());
-                self.ask(chat, Doing::Delete(id), delete, cx);
-            }
+            ReviewAct::Delete(id) => self.question = Some(Question::Delete(id)),
             ReviewAct::AskDiscard => {
                 self.question = row.chip.map(|_| Question::Discard);
             }
@@ -448,6 +446,10 @@ impl Review {
                 Some(Question::StartOver) => {
                     let over = review_edit::Of::StartOver(wire::Empty {});
                     self.ask(chat, Doing::StartOver, over, cx);
+                }
+                Some(Question::Delete(id)) => {
+                    let delete = review_edit::Of::Delete(id.0.clone());
+                    self.ask(chat, Doing::Delete(id), delete, cx);
                 }
                 None => {}
             },
@@ -644,7 +646,13 @@ impl Review {
         let takes =
             |at: &usize| matches!(rows[*at].of, ReviewRowOf::Line(_) | ReviewRowOf::File(_));
         let picked = (self.page.picked_rows.as_ref()).and_then(|picked| stands(&picked.to));
-        let found = match picked {
+        let left = self
+            .page
+            .left
+            .as_ref()
+            .filter(|(_, at)| *at == self.page.at);
+        let left = left.and_then(|(row, _)| stands(row));
+        let found = match picked.or(left) {
             Some(at) if on => (at + 1..rows.len()).find(takes),
             Some(at) => (0..at).rev().find(takes),
             // With nothing picked, the first there is to see.
@@ -702,6 +710,19 @@ impl Review {
         }
     }
 
+    fn write(&mut self, words: &str, cx: &mut Cx<'_>) {
+        let begun = self.writing.as_ref().is_some_and(Writing::is_new);
+        if !begun && words.trim().is_empty() {
+            return;
+        }
+        self.begin(cx);
+        let writing = self.writing.as_ref();
+        if writing.is_some_and(|writing| writing.is_new() && writing.saving.is_none()) {
+            let so_far = &self.words.words().text;
+            self.words.give(Words::plain(format!("{so_far}{words}")));
+        }
+    }
+
     fn change_words(&mut self, id: &[u8]) {
         let same = |writing: &Writing| writing.id == id;
         let half_written = |writing: &Writing| {
@@ -756,7 +777,9 @@ impl Review {
             cx.let_go(outcome);
         }
         self.words.clear();
-        self.page.picked_rows = None;
+        if let Some(picked) = self.page.picked_rows.take() {
+            self.page.left = Some((picked.to, self.page.at.clone()));
+        }
     }
 
     fn hear_save(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
@@ -1004,6 +1027,8 @@ impl Review {
         self.follow(&row);
         // A review stays open beside its chat, and is in sight with it.
         self.show(open && tools.contains(&Tool::Review), cx);
+        self.read_kept(chat, cx);
+        self.keep(chat, cx);
         if self.link.cut.is_none() {
             self.read_review(chat, &row, open, cx);
         }

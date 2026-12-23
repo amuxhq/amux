@@ -146,6 +146,9 @@ sealed interface ReviewAsking {
 
     /** The whole review, sent comments too. */
     data object StartOver : ReviewAsking
+
+    /** One comment. */
+    data object Delete : ReviewAsking
 }
 
 /** What the person does on the review page. */
@@ -501,6 +504,14 @@ fun ReviewScreen(
             detail = ChatWords.START_OVER_DETAIL,
             confirm = stringResource(R.string.review_start_over),
             confirmTag = ReviewTags.START_OVER_CONFIRM,
+            onConfirm = { onAction(ReviewAction.Answer(true)) },
+            onDismiss = { onAction(ReviewAction.Answer(false)) },
+        )
+        ReviewAsking.Delete -> ReviewConfirm(
+            question = ChatWords.DELETE_COMMENT_QUESTION,
+            detail = ChatWords.DELETE_COMMENT_DETAIL,
+            confirm = stringResource(R.string.review_delete),
+            confirmTag = ReviewTags.DELETE_CONFIRM,
             onConfirm = { onAction(ReviewAction.Answer(true)) },
             onDismiss = { onAction(ReviewAction.Answer(false)) },
         )

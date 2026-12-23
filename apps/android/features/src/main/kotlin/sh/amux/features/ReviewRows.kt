@@ -91,6 +91,7 @@ object ReviewTags {
     const val DISCARD_CONFIRM: String = "review.discard.confirm"
     const val START_OVER: String = "review.startOver"
     const val START_OVER_CONFIRM: String = "review.startOver.confirm"
+    const val DELETE_CONFIRM: String = "review.delete.confirm"
     const val VIEWS: String = "review.views"
     const val BANNER: String = "review.banner"
     const val BANNER_ACTION: String = "review.banner.action"

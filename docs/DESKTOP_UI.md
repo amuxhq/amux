@@ -32,7 +32,9 @@ attach. Something the core already asks for as an effect goes through the core.
 
 **The keyboard** follows the core. `pages.keys` says what should have it, and
 whatever is typed in is wrapped in `controls::typed_in` with the name the core
-knows it by. The app tells the core where the keyboard went.
+knows it by. The app tells the core where the keyboard went. What is no field
+and still takes words, as a line picked in a review does, says what they do
+with `El::types`; an input method and dead keys work there as in a field.
 
 **What differs by system** is in `gui-mac` and `gui-windows` for windows, and
 in `desk-app/src/mac.rs` and `windows.rs` for the rest: opening things,

@@ -105,6 +105,7 @@ private fun CoreReviewPage(
         asking = when (val question = question) {
             is ReviewQuestion.Discard -> ReviewAsking.Discard(question.comments.toInt())
             is ReviewQuestion.StartOver -> ReviewAsking.StartOver
+            is ReviewQuestion.Delete -> ReviewAsking.Delete
             null -> null
         },
         jump = view.jump,
@@ -135,6 +136,7 @@ private fun CoreReviewPage(
                 is ReviewAction.Answer -> when (val question = question) {
                     is ReviewQuestion.Discard -> press(if (action.yes) question.confirm else question.cancel)
                     is ReviewQuestion.StartOver -> press(if (action.yes) question.confirm else question.cancel)
+                    is ReviewQuestion.Delete -> press(if (action.yes) question.confirm else question.cancel)
                     null -> Unit
                 }
                 is ReviewAction.GoTo -> review(ReviewAct.GoTo(action.path, action.key))

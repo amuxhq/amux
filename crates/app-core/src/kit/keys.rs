@@ -17,6 +17,9 @@ pub enum KeysTarget {
     Agents,
     /// The question a chat's agent asks, for its own keys.
     Ask(ChatId),
+    /// The lines of a chat's review, for the arrows, and for what is typed on
+    /// those picked.
+    Review(ChatId),
     /// A terminal, by its number.
     Terminal(ChatId, u64),
     /// The address field of a page, by its number.

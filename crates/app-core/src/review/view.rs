@@ -45,6 +45,8 @@ pub enum ReviewQuestion {
         confirm: Offer,
         cancel: Offer,
     },
+    /// Deletes one comment.
+    Delete { confirm: Offer, cancel: Offer },
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -269,7 +271,7 @@ impl Review {
             Some(_) => ready(ReviewAct::AskDiscard),
         };
         let (confirm, cancel) = (ready(ReviewAct::GoAhead), ready(ReviewAct::PutAway));
-        let question = self.question.map(|question| match question {
+        let question = self.question.as_ref().map(|question| match question {
             Question::Discard => ReviewQuestion::Discard {
                 comments: drafts.unwrap_or_default(),
                 confirm,
@@ -280,6 +282,7 @@ impl Review {
                 confirm,
                 cancel,
             },
+            Question::Delete(_) => ReviewQuestion::Delete { confirm, cancel },
         });
         let trouble = self.trouble.as_ref();
         let shown = ReviewShown {

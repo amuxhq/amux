@@ -807,6 +807,13 @@ public enum ChatWords {
     public static let startOverDetail = String(
         localized: "Every comment on it is deleted, sent or not, and the next look is a first look. The chat keeps what was sent.")
 
+    public static let deleteCommentQuestion = String(localized: "Delete this comment?")
+
+    public static let deleteCommentDetail = String(localized: "This can’t be undone.")
+
+    /// Over the files of a review that are in no folder, after those that are.
+    public static let topFolder = String(localized: "Top folder")
+
     /// A view's name on the switch between them.
     public static func reviewView(_ view: ReviewView) -> String {
         switch view {

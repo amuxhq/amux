@@ -24,6 +24,8 @@ pub(super) struct OpenFile {
     pub link: FileLink,
     /// Its path is from the top of the agent's repository.
     from_top: bool,
+    /// The lines its link names were asked for, and so are picked.
+    pub picks: bool,
     /// It is drawn as a browser does, if it is there.
     page: bool,
     aside: bool,
@@ -108,6 +110,7 @@ impl OpenFile {
             source: link.line.is_some(),
             link,
             from_top,
+            picks: !from_top,
             page,
             aside,
             due: true,
@@ -197,7 +200,7 @@ impl OpenFile {
         let lines = read.lines;
         self.problem = None;
         self.read = Some(read);
-        if first && !self.from_top {
+        if first && self.picks {
             self.picked = self.named();
             self.picked_first = self.picked.map_or(0, |picked| picked.first);
         }

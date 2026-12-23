@@ -216,9 +216,24 @@ impl Shape for Desk {
                     act,
                     Act::Review(
                         _,
-                        ReviewAct::Comment | ReviewAct::CommentOn(_) | ReviewAct::Edit(_)
+                        ReviewAct::Comment
+                            | ReviewAct::CommentOn(_)
+                            | ReviewAct::Write(_)
+                            | ReviewAct::Edit(_)
                     )
                 );
+                match &act {
+                    Act::Review(_, ReviewAct::Step { .. }) => place.keys.by_arrows = true,
+                    Act::Review(
+                        _,
+                        ReviewAct::Tap(_)
+                        | ReviewAct::Select(_)
+                        | ReviewAct::Extend(_)
+                        | ReviewAct::CommentOn(_)
+                        | ReviewAct::Edit(_),
+                    ) => place.keys.by_arrows = false,
+                    _ => {}
+                }
                 // A search opened takes them in its own.
                 let find = match &act {
                     Act::Files(of, FilesAct::Find(at, FindAct::Open)) => {
@@ -416,7 +431,12 @@ impl Shape for Desk {
             News::Settled(_) => {}
             News::Paired { profile, host } => place.paired_here(profile, host),
             News::OfferAccount { .. } => {}
-            News::OpenReview(chat) => place.tools_of(&chat).show(Shows::Review),
+            News::OpenReview(chat) => {
+                place.tools_of(&chat).show(Shows::Review);
+                if place.chat_shown() == Some(&chat) && keys::on_no_field(cx) {
+                    place.owe(Owed::Front, cx);
+                }
+            }
             // The review goes to the file's changes as it comes up.
             News::Files(FilesOf::Agent(chat), FilesNews::Change { path, line }) => {
                 let place = ReviewPlace { path, line };
@@ -582,6 +602,13 @@ impl Place {
             let front = tools.front().map(|tab| &tab.shows);
             matches!(front, Some(Shows::Terminal(_)))
         };
+        // Whoever opens a review with a button they came to by Tab reads on in
+        // it. One pressed with the pointer leaves the keys where they type.
+        let nowhere = keys::on_no_field(cx);
+        let typed_in = |tools: &tools::Tools| {
+            let review = tools.front().is_some_and(|tab| tab.shows == Shows::Review);
+            terminal(tools) || (review && nowhere)
+        };
         let owed = match act {
             ToolsAct::Toggle => {
                 tools.toggle();
@@ -597,11 +624,11 @@ impl Place {
             }
             ToolsAct::Open(shows) => {
                 tools.show(shows);
-                terminal(tools).then_some(Owed::Front)
+                typed_in(tools).then_some(Owed::Front)
             }
             ToolsAct::Show(id) => {
                 tools.select(id);
-                terminal(tools).then_some(Owed::Front)
+                typed_in(tools).then_some(Owed::Front)
             }
             ToolsAct::Close(id) => {
                 let tab = tools.close(id);

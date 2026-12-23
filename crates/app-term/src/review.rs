@@ -34,7 +34,8 @@ pub(crate) fn key(
             }
             | ReviewQuestion::StartOver {
                 confirm, cancel, ..
-            } => (confirm, cancel),
+            }
+            | ReviewQuestion::Delete { confirm, cancel } => (confirm, cancel),
         };
         match key.code {
             Code::Enter | Code::Char('y') => press(body, confirm, cx),

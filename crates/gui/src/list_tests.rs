@@ -1246,6 +1246,29 @@ fn review(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
         )
 }
 
+#[test]
+fn a_key_a_button_in_a_list_has_no_use_for_is_the_lists_and_return_after_it_too() {
+    let mut lines = many(0..5, 20.0);
+    lines[1].folded = Some((false, 40.0));
+    let mut screen = shown(lines, |list| {
+        list.keys(|press| match press.key {
+            Key::Down | Key::Enter => Some(Do::Key(press.key)),
+            _ => None,
+        })
+    });
+    let open = |screen: &Screen| screen.made(|made| made.lines[1].folded.unwrap().0);
+    // The list, then the button in it.
+    screen.key(Key::Tab);
+    screen.key(Key::Tab);
+    screen.key(Key::Enter);
+    assert!(open(&screen), "it is the button's");
+    screen.key(Key::Down);
+    screen.key(Key::Enter);
+    assert!(open(&screen), "and now the list's");
+    let keys = screen.made(|made| made.keys.clone());
+    assert_eq!(keys, [Key::Down, Key::Enter]);
+}
+
 /// Files of so many lines, each under its head: 100, 101… then 200, 201….
 fn files(lines: &[u32]) -> Vec<Line> {
     let mut all = Vec::new();

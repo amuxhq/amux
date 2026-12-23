@@ -64,6 +64,11 @@ impl Leads {
         Act::Files(self.files.clone(), open).into()
     }
 
+    /// The file a step changed, at the change.
+    pub fn changed(&self, link: &FileLink) -> Do {
+        Act::Files(self.files.clone(), FilesAct::OpenStep(link.clone())).into()
+    }
+
     fn web(&self, url: &str) -> Do {
         match &self.chat {
             Some(chat) => Act::Feed(chat.clone(), FeedAct::Link(url.to_owned())).into(),

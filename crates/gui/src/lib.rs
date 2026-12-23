@@ -48,6 +48,7 @@ mod tests;
 pub mod text;
 mod told;
 pub mod turns;
+pub mod typed;
 pub mod ui;
 pub mod web;
 pub mod window;

@@ -369,7 +369,9 @@ final class ReviewFeedView: NSScrollView {
     /// How long the list stands still before it counts as at rest.
     private static let rest = Duration.milliseconds(150)
 
-    private var input: ReviewFeedInput?
+    private var input: ReviewFeedInput? { didSet { mountKeys() } }
+    private weak var mountedKeys: FocusFollower<KeysTarget>?
+    private var mountedTarget: KeysTarget?
     /// The file at the top of the page, which the list of files lights.
     var following: FollowedFile?
     private let document = ReviewDocumentView(frame: .zero)
@@ -488,6 +490,36 @@ final class ReviewFeedView: NSScrollView {
 
     public nonisolated override class var isCompatibleWithResponsiveScrolling: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
+
+    public override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took, let input { input.keys?.took(.review(input.chat)) }
+        return took
+    }
+
+    public override func resignFirstResponder() -> Bool {
+        let left = super.resignFirstResponder()
+        if left, let input { input.keys?.lost(.review(input.chat)) }
+        return left
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        mountKeys()
+    }
+
+    /// Tells what hands out the keys that the lines can have them.
+    private func mountKeys() {
+        let target = window == nil ? nil : input.map { KeysTarget.review($0.chat) }
+        guard target != mountedTarget || mountedKeys !== input?.keys else { return }
+        if let mountedTarget { mountedKeys?.unmount(mountedTarget) }
+        (mountedKeys, mountedTarget) = (input?.keys, target)
+        guard let target else { return }
+        mountedKeys?.mount(target) { [weak self] in
+            guard let self, let window = self.window else { return false }
+            return window.makeFirstResponder(self)
+        }
+    }
 
     isolated deinit {
         edgeScrollTask?.cancel()
@@ -1313,7 +1345,8 @@ final class ReviewFeedView: NSScrollView {
     // MARK: - The keys
 
     /// The arrows pick a line at a time, Shift with them stretching what is
-    /// picked; Return begins a comment on it.
+    /// picked; Return begins a comment on it, and so do words typed, with
+    /// themselves in it.
     override func keyDown(with event: NSEvent) {
         let shift = event.modifierFlags.contains(.shift)
         switch event.keyCode {
@@ -1321,8 +1354,22 @@ final class ReviewFeedView: NSScrollView {
             moveSelection(by: event.keyCode == 125 ? 1 : -1, extending: shift)
         case 36 where page?.picked?.comment.ready != nil, 76 where page?.picked?.comment.ready != nil:
             if let comment = page?.picked?.comment { input?.desk.press(comment) }
-        default: super.keyDown(with: event)
+        default:
+            if let input, page?.picked?.comment.ready != nil,
+                event.modifierFlags.isDisjoint(with: [.command, .control]),
+                let words = event.characters, !words.isEmpty, words.unicodeScalars.allSatisfy(Self.types)
+            {
+                input.desk.act(.review(input.chat, .write(words)))
+            } else {
+                super.keyDown(with: event)
+            }
         }
+    }
+
+    /// Whether a key's character is one to write: the arrows and the like
+    /// have ones of their own, for private use.
+    private static func types(_ scalar: Unicode.Scalar) -> Bool {
+        !CharacterSet.controlCharacters.contains(scalar) && !(0xF700...0xF8FF).contains(scalar.value)
     }
 
     private func moveSelection(by step: Int, extending: Bool) {

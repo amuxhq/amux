@@ -408,6 +408,16 @@ impl Transcript {
     /// once, at its first order, every other held item below the running
     /// turn as itself, and the running turn last.
     pub fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
+        self.entries_after(None)
+    }
+
+    /// The outline after the finished turn that has these orders, or all of
+    /// it.
+    pub fn entries_after(
+        &self,
+        turn: Option<&RangeInclusive<u64>>,
+    ) -> impl Iterator<Item = Entry<'_>> + use<'_> {
+        let (item, turn) = turn.map_or((0, 0), |it| (it.end() + 1, it.start() + 1));
         let running = self.running();
         let until = running.as_ref().map_or(u64::MAX, |(_, span)| *span.start());
         let mut running = running.map(|(turn, span)| Entry::Running {
@@ -417,12 +427,12 @@ impl Transcript {
         });
         let mut items = self
             .items
-            .range(..until)
+            .range(item.min(until)..until)
             .map(|(_, held)| &**held)
             .peekable();
         let mut turns = self
             .placed
-            .range(..until)
+            .range(turn.min(until)..until)
             .map(|(_, id)| &self.turns[id])
             .peekable();
         std::iter::from_fn(move || match (items.peek(), turns.peek()) {

@@ -510,11 +510,11 @@ impl<A: Clone + 'static> Ui<A> {
     fn let_go(&mut self) {
         let here: HashSet<Id> = self.geometry.places.iter().map(|it| it.node.id).collect();
         self.parts.retain(|id, _| here.contains(id));
-        self.words.retain(|id, _| here.contains(id));
         let gone = self.slots.keys().filter(|id| !here.contains(id));
         for id in gone.copied().collect::<Vec<_>>() {
             self.part_with(id);
         }
+        self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
         self.scrolls.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));

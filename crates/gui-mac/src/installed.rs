@@ -132,6 +132,7 @@ mod tests {
                 lines: None,
                 cut: Cut::End,
                 leading: 0.0,
+                centred: false,
             };
             let mut shaped = fonts.shape(said);
             let lines = fonts.lines(&mut shaped, 500.0);

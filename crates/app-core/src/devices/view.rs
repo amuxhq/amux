@@ -17,6 +17,10 @@ pub struct DevicesView {
     pub open: Option<ByteKey>,
     /// Puts the way to add a device in the device page's place.
     pub add_device: Offer,
+    /// Whether the ignored ones are to be listed now, and the other way
+    /// round; hidden while there are none.
+    pub ignored_shown: bool,
+    pub show_ignored: Offer,
     /// The list is not read yet: nothing can be said to be paired or not.
     pub loading: bool,
     pub pairing: Option<PairingView>,

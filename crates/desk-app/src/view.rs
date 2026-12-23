@@ -11,6 +11,7 @@ use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
 use gui::window::{Around, Time, Window};
+use jiff::Zoned;
 
 use crate::outside::{Job, Outside};
 use crate::{NAME, system};
@@ -100,7 +101,7 @@ impl App for View {
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
-            Which::Main => desk_ui::screen(&self.desk(), around, self.widths, now_ms()),
+            Which::Main => desk_ui::screen(&self.desk(), around, self.widths, &Zoned::now()),
             Which::Settings => desk_ui::settings(&self.desk()),
         }
     }

@@ -15,6 +15,7 @@ use wire::AgentNameProblem;
 use crate::does::Do;
 use crate::icons;
 
+pub mod devices;
 pub mod fleet;
 pub mod notices;
 

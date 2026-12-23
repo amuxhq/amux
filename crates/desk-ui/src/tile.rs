@@ -2,6 +2,7 @@
 //! person's face.
 
 use app_core::Repository;
+use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{El, mark, words};
 use gui::text::span;
@@ -37,6 +38,17 @@ pub fn provider_tile(provider: &str, name: &str, side: f32) -> El<Do> {
     let initial = || initial(name, side, SECONDARY);
     let shown = provider_mark(provider, side * 0.57, TEXT).unwrap_or_else(initial);
     middle(shown)
+        .size(side, side)
+        .round(side * 0.3)
+        .fill(WELL)
+        .border(1.0, LINE)
+        .stiff()
+}
+
+/// A kind of device on a plain tile.
+#[track_caller]
+pub fn device_tile(icon: Drawing, side: f32) -> El<Do> {
+    middle(mark(icon, side * 0.56, SECONDARY))
         .size(side, side)
         .round(side * 0.3)
         .fill(WELL)

@@ -74,6 +74,8 @@ pub enum DevicesAct {
     CloseCode,
     Ignore(ByteKey),
     Restore(ByteKey),
+    /// Lists the ignored devices too, or no longer.
+    ShowIgnored(bool),
     /// Asks first.
     Unpair(ByteKey),
     UnpairOthers(bool),
@@ -126,6 +128,8 @@ pub struct Devices {
     /// What was new on the list while the person was in front of it, marked
     /// until they leave it.
     marked: BTreeSet<Vec<u8>>,
+    /// The person looks at the ignored devices, until they leave the list.
+    ignored: bool,
     seeing: Option<Outcome<wire::DevicesSeenResponse>>,
     /// The new devices the daemon was told were looked at.
     told_seen: BTreeSet<Vec<u8>>,
@@ -246,6 +250,7 @@ impl Devices {
             DevicesAct::CloseCode => self.code = None,
             DevicesAct::Ignore(host) => self.ignore(profile, host.0, true, cx),
             DevicesAct::Restore(host) => self.ignore(profile, host.0, false, cx),
+            DevicesAct::ShowIgnored(on) => self.ignored = on,
             DevicesAct::Unpair(host) => {
                 let asks =
                     (self.unpairing.as_ref()).is_none_or(|unpairing| unpairing.call.is_none());
@@ -401,6 +406,7 @@ impl Devices {
         }
         if !seen {
             self.marked.clear();
+            self.ignored = false;
             self.told_seen.clear();
         }
         if let Some(Pairing::Asking(asking)) = &mut self.pairing {
@@ -589,9 +595,15 @@ impl Devices {
                 ),
             }
         });
+        let ignored = devices.iter().any(|it| it.place == DevicePlace::Ignored);
         DevicesView {
             profile: ByteKey(profile.clone()),
             rows: rows.collect(),
+            ignored_shown: self.ignored,
+            show_ignored: match ignored {
+                true => ready(DevicesAct::ShowIgnored(!self.ignored)),
+                false => Offer::Hidden,
+            },
             open: self.open.clone().map(ByteKey),
             add_device: match self.open {
                 Some(_) => ready(DevicesAct::AddDevice),

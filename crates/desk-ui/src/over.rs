@@ -13,6 +13,7 @@ use gui::text::span;
 use gui::window::Key;
 use ui_state::DeleteWarning;
 
+use crate::add_device::{choices, unpairs};
 use crate::controls::{Tone, alert, button, sheet, spinner, typed_in};
 use crate::fields::{boxed, line_field, refused};
 use crate::theme::*;
@@ -20,7 +21,7 @@ use crate::words::{fleet, notices, offer};
 use crate::{Do, icons, middle};
 
 /// With what putting it away does.
-pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
+pub fn over(desk: &DeskScreen, mac: bool) -> Option<(Do, El<Do>)> {
     let question = desk
         .pages
         .agents
@@ -28,7 +29,10 @@ pub fn over(desk: &DeskScreen) -> Option<(Do, El<Do>)> {
         .and_then(|it| it.question.as_ref());
     let (away, shown) = match question {
         Some(question) => asked(desk, question),
-        None => told(desk)?,
+        None => match of_devices(desk, mac) {
+            Some(asked) => asked,
+            None => told(desk)?,
+        },
     };
     Some((offer(away).ready()?.clone(), shown))
 }
@@ -65,6 +69,16 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
             cancel,
         } => (cancel, deletes(card, warning.as_ref(), [cancel, delete])),
     }
+}
+
+/// What a device is asked about, while Devices is in front.
+fn of_devices(desk: &DeskScreen, mac: bool) -> Option<(&Offered, El<Do>)> {
+    let list = desk.pages.devices.as_ref()?;
+    let choosing = list.choosing.as_ref();
+    if let Some(it) = &list.unpair {
+        return Some((&it.cancel, unpairs(it, mac)));
+    }
+    choosing.map(|it| (&it.cancel, choices(desk, it, &list.profile, mac)))
 }
 
 fn renames(

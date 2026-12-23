@@ -167,6 +167,7 @@ impl Sample {
                             lines: None,
                             cut: Cut::End,
                             leading: 0.0,
+                            centred: false,
                         });
                         fonts.lines(&mut shaped, room)
                     });

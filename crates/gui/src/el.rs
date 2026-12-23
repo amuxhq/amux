@@ -777,6 +777,14 @@ impl<A> El<A> {
         self
     }
 
+    /// Each line of its words in the middle of its width.
+    pub fn centred(mut self) -> Self {
+        if let Kind::Words(said, _) = &mut self.kind {
+            said.centred = true;
+        }
+        self
+    }
+
     /// More room between lines of words.
     pub fn leading(mut self, leading: f32) -> Self {
         if let Kind::Words(said, _) = &mut self.kind {
@@ -856,6 +864,7 @@ pub fn rich_with<A>(
         lines: None,
         cut: Cut::End,
         leading: 0.0,
+        centred: false,
     };
     El::new(Kind::Words(said, kids.into_iter().collect()))
 }

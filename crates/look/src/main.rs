@@ -25,6 +25,8 @@ use gui::geom::{Point, Size, point};
 use gui::paint::Frame;
 use gui::turns::{App, Turns};
 use gui::window::{Around, Button, Content, Input, Modifiers, Press, ScrollBars, Time, Window};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 #[derive(Parser)]
 struct Args {
@@ -98,7 +100,10 @@ impl App for Desk<'_> {
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
-        desk_ui::screen(self.app.screen(), around, self.widths, self.app.now())
+        // The day is told as somebody in one place reads it, wherever this runs.
+        let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
+        let now = now.to_zoned(TimeZone::UTC);
+        desk_ui::screen(self.app.screen(), around, self.widths, &now)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {

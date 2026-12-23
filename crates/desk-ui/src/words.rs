@@ -10,6 +10,7 @@ pub mod files;
 pub mod fleet;
 pub mod new_agent;
 pub mod notices;
+pub mod page;
 pub mod picker;
 pub mod review;
 pub mod settings;

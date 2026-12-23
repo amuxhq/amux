@@ -275,6 +275,7 @@ impl Shape for Phone {
             }
             // Where each of these goes is built with the pages.
             News::Terminals(_, TerminalsNews::OpenFile { .. } | TerminalsNews::Link(_)) => {}
+            News::Previews(_, PreviewsNews::Visited(_)) => {}
             News::Previews(chat, PreviewsNews::Shown(page)) => {
                 if let Some(close) = place.browse(chat, page) {
                     body.act(close, cx);

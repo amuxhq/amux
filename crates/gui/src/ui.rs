@@ -665,6 +665,15 @@ impl<A: Clone + 'static> Ui<A> {
         self.dirty = true;
     }
 
+    /// What has the keyboard: the innermost [`El::keys_are`] around it, or
+    /// `Some(None)` where nothing around it says.
+    pub fn keyboard_at(&self) -> Option<Option<A>> {
+        let geometry = &self.geometry;
+        let at = *geometry.by_id.get(&self.focus?)?;
+        let says = |at: usize| geometry.places[at].node.says.keys_are.clone();
+        Some(geometry.within(at).find_map(says))
+    }
+
     /// Ends what an input method is composing, so that what is done next is
     /// done with the last word in.
     fn finish_composing(&mut self) {

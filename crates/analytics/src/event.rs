@@ -62,6 +62,7 @@ tokens! {
     Client {
         Terminal => "terminal",
         Mac => "mac",
+        Windows => "windows",
         Ios => "ios",
         Android => "android",
         Browser => "browser",

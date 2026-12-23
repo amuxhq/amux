@@ -556,6 +556,37 @@ CRATES = {
             "//third-party/rust:tempfile"
         ]
     },
+    "desk-app": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-driver:app-driver",
+            "//crates/attachments:attachments",
+            "//crates/client:client",
+            "//crates/desk-ui:desk-ui",
+            "//crates/gui:gui",
+            "//crates/installer:installer",
+            "//crates/os:os",
+            "//third-party/rust:aws-lc-rs",
+            "//third-party/rust:jiff",
+            "//third-party/rust:png",
+            "//third-party/rust:tokio"
+        ],
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//crates/gui-mac:gui-mac",
+                "//third-party/rust:block2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-metric-kit",
+                "//third-party/rust:objc2-user-notifications"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
     "desk-stories": {
         "version": "0.1.0",
         "deps": [
@@ -686,6 +717,7 @@ CRATES = {
                 "//third-party/rust:accesskit_macos",
                 "//third-party/rust:block2",
                 "//third-party/rust:dispatch2",
+                "//third-party/rust:memmap2",
                 "//third-party/rust:objc2",
                 "//third-party/rust:objc2-app-kit",
                 "//third-party/rust:objc2-core-foundation",
@@ -695,6 +727,22 @@ CRATES = {
                 "//third-party/rust:objc2-metal",
                 "//third-party/rust:objc2-quartz-core",
                 "//third-party/rust:objc2-web-kit"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "gui-windows": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {
+            "cfg(windows)": [
+                "//crates/gui:gui",
+                "//third-party/rust:accesskit_windows",
+                "//third-party/rust:webview2-com",
+                "//third-party/rust:windows",
+                "//third-party/rust:windows-core",
+                "//third-party/rust:windows-numerics"
             ]
         },
         "optional": {},

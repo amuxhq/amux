@@ -264,6 +264,7 @@ pub(crate) struct Says<A> {
     /// It can be on or off, and is this.
     pub on: Option<bool>,
     pub takes_keys: Option<u64>,
+    pub keys_are: Option<A>,
     /// Presses it from anywhere in the topmost layer.
     pub key: Option<Shortcut>,
     pub drops: Option<Drops<A>>,
@@ -294,6 +295,7 @@ impl<A> Says<A> {
             key: None,
             drops: None,
             takes_keys: None,
+            keys_are: None,
             selects: None,
             aside: false,
             holds: None,
@@ -628,6 +630,13 @@ impl<A> El<A> {
     /// again, and is not asked for by a screen that is only drawn again.
     pub fn takes_keys(mut self, asked: Option<u64>) -> Self {
         self.says.takes_keys = asked;
+        self
+    }
+
+    /// What says that this, or something in it, has the keyboard, for
+    /// [`crate::ui::Ui::keyboard_at`].
+    pub fn keys_are(mut self, at: A) -> Self {
+        self.says.keys_are = Some(at);
         self
     }
 

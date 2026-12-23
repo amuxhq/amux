@@ -67,6 +67,7 @@ use wire::ErrorCode;
 pub enum Surface {
     Terminal,
     Mac,
+    Windows,
     Ios,
     Android,
     Browser,
@@ -78,6 +79,7 @@ impl Surface {
         match self {
             Surface::Terminal => "terminal",
             Surface::Mac => "mac",
+            Surface::Windows => "windows",
             Surface::Ios => "ios",
             Surface::Android => "android",
             Surface::Browser => "browser",

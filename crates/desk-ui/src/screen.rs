@@ -4,6 +4,7 @@ use app_core::kit::{ChatId, Shared};
 use app_core::{ActivityNotice, ChatPane, Row};
 use app_desk::{DeskScreen, Rail};
 use gui::el::{Align, El, column, nothing, row};
+use gui::geom::{Size, size};
 use gui::list::{Go, RowId, To, list_of};
 use gui::window::Around;
 
@@ -48,6 +49,20 @@ pub fn screen(desk: &DeskScreen, around: &Around, now_ms: i64) -> El<Do> {
         .grow_down()
         .pads([0.0, GAP, GAP, 0.0]),
     ])
+}
+
+/// The least size the window works at: the rail, a chat that can be read, and
+/// the tools at their narrowest while they are open.
+pub fn least(desk: &DeskScreen) -> Size {
+    let open = desk.frame.tools.as_ref().is_some_and(|tools| tools.open);
+    let tools = if open { TOOLS_LEAST + 1.0 } else { 0.0 };
+    size(RAIL_WIDTH + CHAT_LEAST + tools + GAP, 560.0)
+}
+
+/// The settings, in a window of their own.
+pub fn settings(_: &DeskScreen) -> El<Do> {
+    // The window is there before its screen is.
+    column([]).fill(CONTENT)
 }
 
 /// How much longer the screen reads as it does if nothing happens: until a
@@ -96,7 +111,8 @@ fn chat(desk: &DeskScreen, now_ms: i64) -> El<Do> {
             .go(Some(newest))
             .el()
             .pads([16.0, 0.0, 16.0, 0.0]),
-        reading_width(composer(id, chat)).pads([0.0, GUTTER, 18.0, GUTTER]),
+        reading_width(composer(id, chat, desk.pages.keys.as_ref()))
+            .pads([0.0, GUTTER, 18.0, GUTTER]),
     ])
     .grow()
 }

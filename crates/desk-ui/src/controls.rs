@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
 use gui::el::{El, Offer, layers, mark, maybe, row, words};
 use gui::text::span;
@@ -11,6 +12,14 @@ use gui::window::accesskit::Role;
 
 use crate::theme::*;
 use crate::{Do, icons, middle};
+
+/// Something typed in that the core gives the keyboard to and wants to know
+/// has it.
+pub fn typed_in(what: El<Do>, at: KeysTarget, wanted: Option<&KeysWanted>) -> El<Do> {
+    let wanted = wanted.filter(|wanted| wanted.target == at);
+    let asked = wanted.map(|wanted| wanted.asked);
+    what.takes_keys(asked).keys_are(Do::KeysAt(at, asked))
+}
 
 /// How long something takes to come over the screen, and to go.
 const COMES: Duration = Duration::from_millis(120);

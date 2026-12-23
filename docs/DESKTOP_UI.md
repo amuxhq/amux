@@ -4,10 +4,11 @@
 of, how to see and test a change, and why it is built this way.*
 
 One app in Rust, drawn by us, for the Mac and Windows from the same code. It
-is not released: the Mac app people have is the Swift one ([MAC.md](MAC.md)).
-On a Mac it has that app's names and identifiers, `sh.amux.desktop` released and
-`sh.amux.desktop.dev` in development, so that a release of it can take that app's
-place and a development build touches nothing the installed one keeps.
+is the Mac app that is released ([RELEASE.md](RELEASE.md#amux-and-the-mac-app));
+the Swift one before it ([MAC.md](MAC.md)) is still in the tree. The two have the
+same names and identifiers, `sh.amux.desktop` released and `sh.amux.desktop.dev`
+in development, so that this one takes that one's place as an ordinary update
+and a development build touches nothing the installed one keeps.
 
 ## How it is put together
 

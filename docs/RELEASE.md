@@ -875,11 +875,11 @@ LTO, 16 codegen units, line tables on workspace crates):
 | `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
 | `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
 | `aarch64-apple-darwin` | Release Mac (dependencies cached in `forge` and shared with the Mac app's bridge, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
-| The Mac app | Release Mac (`//apps/apple:AmuxMac` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
+| The Mac app | Release Mac (`//apps/apple:AmuxDesk` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
 
-Which app is packed is named once, in `crates/xtask/src/mac.rs`: the Swift one
-or the one in Rust (`//apps/apple:AmuxDesk`, [DESKTOP_UI](DESKTOP_UI.md)). They
-have the same name and identifier, and everything after the build is the same
+Which app is packed is named once, in `crates/xtask/src/mac.rs`: the one in Rust
+([DESKTOP_UI](DESKTOP_UI.md)), and not the Swift one (`//apps/apple:AmuxMac`).
+They have the same name and identifier, and everything after the build is the same
 for both. A program in Rust is linked on the Mac that packs it, as amux's is,
 because its symbols are left beside it there.
 

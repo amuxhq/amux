@@ -1423,6 +1423,20 @@ fn a_comment_half_written_waits_while_the_person_is_elsewhere() {
 }
 
 #[test]
+fn a_comment_on_a_file_the_view_leaves_out_has_lines_out_of_sight_not_changed() {
+    let mut on = after_a_round();
+    on.does(ReviewAct::View(ReviewView::All));
+    for line in ["+changed 30", "-line 30"] {
+        on.writes(line, "why?");
+        on.does(ReviewAct::View(ReviewView::SinceLast));
+        assert!(!on.reads().contains(&"# a.txt".to_owned()));
+        assert_eq!(on.writing().at, SeatAt::Hidden, "{line}");
+        on.does(ReviewAct::View(ReviewView::All));
+        assert_eq!(on.writing().at, SeatAt::Lines, "{line}");
+    }
+}
+
+#[test]
 fn a_comment_whose_lines_are_gone_keeps_its_words_and_can_be_saved_on_its_code() {
     let mut on = at_the_desk();
     on.opens();

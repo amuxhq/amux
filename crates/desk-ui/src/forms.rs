@@ -76,6 +76,19 @@ pub fn line(said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     row(kids).gap(8.0).least(0.0, 36.0).pad_xy(EDGE_IN, 0.0)
 }
 
+/// A row of a card that says more under its name, with what it is set by at
+/// its end.
+#[track_caller]
+pub fn noted(name: &str, note: &str, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let note = maybe(Some(note).filter(|note| !note.is_empty()), |note| {
+        words(span(note.to_owned(), SMALL, SECONDARY))
+    });
+    let said = column([words(span(name.to_owned(), BODY, TEXT)), note]);
+    let mut kids = vec![said.gap(2.0).grow()];
+    kids.extend(end);
+    row(kids).gap(12.0).least(0.0, 44.0).pad_xy(EDGE_IN, 10.0)
+}
+
 /// A row with a picture before two lines of words, or before a field.
 #[track_caller]
 pub fn pictured(tile: El<Do>, said: El<Do>, end: El<Do>) -> El<Do> {

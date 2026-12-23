@@ -137,12 +137,6 @@ pub fn least(desk: &DeskScreen) -> Size {
     size(RAIL_WIDTH + CHAT_LEAST + tools + GAP, 560.0)
 }
 
-/// The settings, in a window of their own.
-pub fn settings(_: &DeskScreen) -> El<Do> {
-    // The window is there before its screen is.
-    column([]).fill(CONTENT)
-}
-
 /// How much longer the screen reads as it does if nothing happens: until a
 /// clock on it moves on, or among the devices the day may have.
 pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {

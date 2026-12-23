@@ -102,7 +102,7 @@ impl App for View {
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
             Which::Main => desk_ui::screen(&self.desk(), around, self.widths, &Zoned::now()),
-            Which::Settings => desk_ui::settings(&self.desk()),
+            Which::Settings => desk_ui::settings(&self.desk(), around.command),
         }
     }
 

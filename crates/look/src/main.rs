@@ -79,6 +79,13 @@ struct Desk<'a> {
     widths: Widths,
 }
 
+impl Desk<'_> {
+    /// The window a story is of: the settings', where it opened them.
+    fn settings(&self) -> bool {
+        self.app.screen().frame.windows.settings
+    }
+}
+
 impl App for Desk<'_> {
     type Action = Do;
     type Effect = String;
@@ -100,6 +107,9 @@ impl App for Desk<'_> {
     }
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
+        if self.settings() {
+            return desk_ui::settings(self.app.screen(), around.command);
+        }
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
         let now = now.to_zoned(TimeZone::UTC);

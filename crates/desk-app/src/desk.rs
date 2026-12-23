@@ -257,7 +257,7 @@ impl system::App for Desk {
         };
         let settings = Opening {
             name: "settings",
-            size: size(480.0, 640.0),
+            size: size(540.0, 720.0),
             title_row: None,
         };
         let windows = [open(main, &self.main), open(settings, &self.settings)];

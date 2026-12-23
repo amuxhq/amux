@@ -11,6 +11,7 @@ use wire::Platform;
 
 use super::facts;
 use super::fleet::device;
+use super::settings::sentence;
 use crate::icons;
 
 pub fn icon(platform: Platform) -> Drawing {
@@ -44,12 +45,6 @@ pub fn here(mac: bool) -> &'static str {
         true => "this Mac",
         false => "this PC",
     }
-}
-
-fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
 }
 
 /// "today", "yesterday", else the date, with its year when that is not this

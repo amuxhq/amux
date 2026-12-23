@@ -112,10 +112,14 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::Attach { to, at, clip } => {
+            Do::Attach { to, over, clip } => {
                 let files = lock(&self.picked).clip(clip);
                 if !files.is_empty() {
-                    let attach = to.write(MessageAct::Attach { files, at });
+                    let attach = to.write(MessageAct::Attach {
+                        files,
+                        at: Some(over.start),
+                        over: over.end - over.start,
+                    });
                     self.core.post(Input::Intent(attach));
                 }
             }
@@ -123,7 +127,7 @@ impl Outside {
                 let (core, picked) = (self.core.clone(), self.picked.clone());
                 self.pick(Pick::Files, move |paths| {
                     let files = lock(&picked).files(&paths);
-                    let attach = to.write(MessageAct::Attach { files, at });
+                    let attach = to.write(MessageAct::Attach { files, at, over: 0 });
                     core.post(Input::Intent(attach));
                 });
             }

@@ -2,6 +2,7 @@
 //! input method does behind their back.
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,7 +35,7 @@ enum Do {
     Typed(Edit),
     Sent,
     Listed,
-    Took(Clip, usize),
+    Took(Clip, Range<usize>),
     Pressed,
 }
 
@@ -885,11 +886,11 @@ fn the_caret_blinks_from_the_last_key_and_only_where_the_keyboard_is() {
 }
 
 #[test]
-fn files_go_where_they_are_dropped_or_over_what_is_selected() {
+fn files_go_where_they_are_dropped_and_leave_what_is_selected_to_the_app() {
     let takes = |made: Field<Do>| {
-        made.takes(|clip, at| {
+        made.takes(|clip, over| {
             let ours = !clip.files.is_empty() || (clip.text.is_none() && clip.picture.is_some());
-            ours.then(|| Do::Took(clip.clone(), at))
+            ours.then(|| Do::Took(clip.clone(), over))
         })
     };
     let hands = writing("one two", many());
@@ -909,11 +910,12 @@ fn files_go_where_they_are_dropped_or_over_what_is_selected() {
         files: files.files.clone(),
     };
     hands.turns.input(Input::Files(dropped), Time::ZERO);
-    assert_eq!(hands.did(), [Do::Took(files.clone(), 4)]);
+    assert_eq!(hands.did(), [Do::Took(files.clone(), 4..4)]);
     hands.keys(Key::Right, SHIFT, 3);
     hands.turns.input(Input::Pasted(files.clone()), Time::ZERO);
-    assert_eq!(hands.has(), "one ", "in place of the selection");
-    assert_eq!(hands.did()[1], Do::Took(files, 4));
+    assert_eq!(hands.has(), "one two", "the app may take none of it");
+    assert_eq!(hands.selected(), (4, 7));
+    assert_eq!(hands.did()[1], Do::Took(files, 4..7));
     // Words copied with a picture are words.
     let both = Clip {
         text: Some("words".into()),

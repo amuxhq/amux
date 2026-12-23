@@ -3,6 +3,8 @@
 //! person's browser and the system's own dialogs, and tells the core what
 //! came of it.
 
+use std::ops::Range;
+
 use app_core::composer::ComposerAct;
 use app_core::kit::{ChatId, KeysTarget};
 use app_core::message::MessageAct;
@@ -19,11 +21,11 @@ pub enum Do {
     /// Opens a page in the person's browser.
     Open(String),
     Copy(String),
-    /// Puts the files or the picture pasted or dropped into a message, at
-    /// this place in its words as an edit counts them.
+    /// Puts the files or the picture pasted or dropped into a message, over
+    /// these of its words as an edit counts them.
     Attach {
         to: Message,
-        at: Option<u32>,
+        over: Range<u32>,
         clip: Clip,
     },
     /// Asks the person which files to put there.

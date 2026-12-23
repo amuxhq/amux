@@ -348,6 +348,7 @@ impl Desk {
         self.act(NewAgentAct::Write(MessageAct::Attach {
             files: vec![file],
             at: None,
+            over: 0,
         }));
         self.app.effects()
     }
@@ -375,6 +376,7 @@ impl Desk {
             ComposerAct::Write(MessageAct::Attach {
                 files: vec![file],
                 at: None,
+                over: 0,
             }),
         ));
         self.file_is(Ok(bytes));

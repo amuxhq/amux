@@ -24,10 +24,22 @@ const BEGINS: usize = 200;
 pub enum MessageAct {
     /// The message as it is typed.
     Typed(Edit),
-    /// Files picked, dropped or pasted. Nothing of them has been read.
-    Attach { files: Vec<Picked>, at: Option<u32> },
+    /// Files picked, dropped or pasted. Nothing of them has been read. So
+    /// many units on from there are what they go `over`, which stays where
+    /// all of them are refused.
+    Attach {
+        files: Vec<Picked>,
+        at: Option<u32>,
+        #[uniffi(default = 0)]
+        over: u32,
+    },
     /// A paste too long to be words (see [`ui_format::pastes_as_attachment`]).
-    AttachText { text: String, at: Option<u32> },
+    AttachText {
+        text: String,
+        at: Option<u32>,
+        #[uniffi(default = 0)]
+        over: u32,
+    },
     /// Words being replied to.
     Quote { words: String, at: Option<u32> },
     /// A place in a file, as [`crate::file_reference`] writes it.
@@ -156,7 +168,7 @@ impl Message {
                     self.field.give(known);
                 }
             }
-            MessageAct::Attach { files, at } => {
+            MessageAct::Attach { files, at, over } => {
                 let mut placed = Vec::new();
                 for picked in files {
                     let image = attachments::native_image_type(&picked.mime);
@@ -186,9 +198,9 @@ impl Message {
                     let name = picked.name;
                     refused.get_or_insert(NotAttached { name, why });
                 }
-                self.insert_files(placed, at);
+                self.insert_files(placed, at, over);
             }
-            MessageAct::AttachText { text, at } => {
+            MessageAct::AttachText { text, at, over } => {
                 let name = format!("pasted-{}", self.last + 1);
                 let of = Some(Of::Text(wire::InlineText { name, text }));
                 let attachment = Attachment {
@@ -196,7 +208,7 @@ impl Message {
                     ..Default::default()
                 };
                 let file = self.hold(attachment, State::Stored);
-                self.insert_files(vec![file], at);
+                self.insert_files(vec![file], at, over);
             }
             MessageAct::Quote { words, at } => {
                 let block = ui_format::quote_block(&self.words().before(at), &words);
@@ -241,9 +253,9 @@ impl Message {
         id
     }
 
-    fn insert_files(&mut self, files: Vec<FileId>, at: Option<u32>) {
+    fn insert_files(&mut self, files: Vec<FileId>, at: Option<u32>, over: u32) {
         if !files.is_empty() {
-            self.field.insert(&Words::placed("", files), at);
+            self.field.replace(&Words::placed("", files), at, over);
         }
     }
 

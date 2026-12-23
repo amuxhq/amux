@@ -68,7 +68,7 @@ pub struct Field<A> {
     secret: bool,
 }
 
-type Takes<A> = Rc<dyn Fn(&Clip, usize) -> Option<A>>;
+type Takes<A> = Rc<dyn Fn(&Clip, Range<usize>) -> Option<A>>;
 
 /// A chip among a field's words: its number, what copying it says, and how
 /// it is drawn.
@@ -131,8 +131,10 @@ impl<A: Clone + 'static> Field<A> {
     }
 
     /// What the app would rather have of what is pasted or dropped, with the
-    /// place in the words it goes to; the field takes the rest as words.
-    pub fn takes(mut self, takes: impl Fn(&Clip, usize) -> Option<A> + 'static) -> Self {
+    /// words it goes over; the field takes the rest as words. Those it goes
+    /// over stay until the app puts something in their place, since it may
+    /// refuse what it is given.
+    pub fn takes(mut self, takes: impl Fn(&Clip, Range<usize>) -> Option<A> + 'static) -> Self {
         self.takes = Some(Rc::new(takes));
         self
     }
@@ -874,13 +876,13 @@ impl<A: Clone + 'static> FieldKept<A> {
     fn take(&mut self, clip: &Clip, came: &mut Came<A>) {
         let shared = self.shared.clone();
         shared.writing.borrow_mut().finish();
-        let at = {
+        let over = {
             let writing = shared.writing.borrow();
-            writing.units(writing.selected().start)
+            let selected = writing.selected();
+            writing.units(selected.start)..writing.units(selected.end)
         };
-        let taken = self.said.takes.as_ref().and_then(|takes| takes(clip, at));
-        if let Some(action) = taken {
-            shared.writing.borrow_mut().rub_out(0..0);
+        let taken = self.said.takes.as_ref();
+        if let Some(action) = taken.and_then(|takes| takes(clip, over)) {
             came.actions.extend(self.drain());
             came.actions.push(action);
             return;

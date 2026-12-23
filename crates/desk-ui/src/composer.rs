@@ -79,15 +79,20 @@ pub fn message_field(
     let field = field(key, given, LOOK, move |edit| {
         Do::Core(typed.write(MessageAct::Typed(core_edit(edit))))
     });
-    field.lines(2, 12).takes(move |clip, at| {
-        let at = Some(at as u32);
+    field.lines(2, 12).takes(move |clip, over| {
+        let over = over.start as u32..over.end as u32;
         if let Some(text) = long_paste(clip) {
-            return Some(Do::Core(taken.write(MessageAct::AttachText { text, at })));
+            let attach = MessageAct::AttachText {
+                text,
+                at: Some(over.start),
+                over: over.end - over.start,
+            };
+            return Some(Do::Core(taken.write(attach)));
         }
         let words = clip.files.is_empty() && (clip.picture.is_none() || clip.text.is_some());
         (!words).then(|| Do::Attach {
             to: taken.clone(),
-            at,
+            over,
             clip: clip.clone(),
         })
     })

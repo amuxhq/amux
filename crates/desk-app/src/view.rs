@@ -4,10 +4,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use app_core::ByteKey;
 use app_core::kit::Effect;
 use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
+use desk_ui::pictures::{Pictures, Read};
 use desk_ui::{Do, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
@@ -22,7 +24,8 @@ use crate::{NAME, system};
 pub struct Core {
     owned: Owned<DeskCore>,
     pub screen: Rc<DeskScreen>,
-    /// Moves with the screen.
+    pictures: Pictures,
+    /// Moves with the screen and the pictures.
     pub made: u64,
 }
 
@@ -32,6 +35,7 @@ impl Core {
         Self {
             owned,
             screen: Rc::new(screen),
+            pictures: Pictures::default(),
             made: 1,
         }
     }
@@ -44,6 +48,18 @@ impl Core {
             self.made += 1;
         }
         self.owned.effects()
+    }
+
+    /// The pictures that came and are still to be read.
+    fn unread(&mut self) -> Vec<Job> {
+        let keys = self.pictures.unread(&self.screen).into_iter();
+        let read = |key: ByteKey| Some(Job::ReadPicture(key.clone(), self.app().blob(&key.0)?));
+        keys.filter_map(read).collect()
+    }
+
+    pub fn picture(&mut self, key: ByteKey, read: Read) {
+        self.pictures.put(key, read, &self.screen);
+        self.made += 1;
     }
 
     /// The core, to read what is too large to be on its screen.
@@ -75,12 +91,18 @@ impl View {
     }
 
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
-        jobs(self.core.borrow_mut().step(step))
+        let effects = self.core.borrow_mut().step(step);
+        self.jobs(effects)
     }
-}
 
-fn jobs(effects: Vec<Effect>) -> Vec<Job> {
-    effects.into_iter().map(Job::Core).collect()
+    fn jobs(&self, effects: Vec<Effect>) -> Vec<Job> {
+        let effects = effects.into_iter().map(Job::Core);
+        effects.chain(self.core.borrow_mut().unread()).collect()
+    }
+
+    pub fn picture(&mut self, key: ByteKey, read: Read) {
+        self.core.borrow_mut().picture(key, read);
+    }
 }
 
 fn now_ms() -> i64 {
@@ -97,12 +119,15 @@ impl App for View {
         system::wake();
         match action {
             Do::Core(intent) => View::step(self, |core| core.send(intent)),
-            Do::Attach { to, at, clip } => {
+            Do::Attach { to, over, clip } => {
+                let at = over.as_ref().map(|over| over.start);
+                let over = over.map_or(0, |over| over.end - over.start);
                 let give = |files| {
-                    let attach = to.write(MessageAct::Attach { files, at });
+                    let attach = to.write(MessageAct::Attach { files, at, over });
                     self.core.borrow_mut().step(|core| core.send(attach))
                 };
-                jobs(self.outside.picked.borrow_mut().attach(clip, give))
+                let effects = self.outside.picked.borrow_mut().attach(clip, give);
+                self.jobs(effects)
             }
             Do::Widths(widths) => {
                 self.widths = widths;
@@ -114,7 +139,16 @@ impl App for View {
 
     fn screen(&self, around: &Around, _: Time) -> El<Do> {
         match self.which {
-            Which::Main => desk_ui::screen(&self.desk(), around, self.widths, &Zoned::now()),
+            Which::Main => {
+                let core = self.core.borrow();
+                desk_ui::screen(
+                    &core.screen,
+                    around,
+                    self.widths,
+                    &Zoned::now(),
+                    &core.pictures,
+                )
+            }
             Which::Settings => desk_ui::settings(&self.desk()),
         }
     }

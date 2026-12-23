@@ -1,5 +1,6 @@
 //! The list on made-up rows.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -64,7 +65,13 @@ fn line(id: u32, height: f32) -> Line {
     }
 }
 
+thread_local! {
+    /// How many rows were told apart from others.
+    static ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
 fn row_id(line: &Rc<Line>) -> RowId {
+    ASKED.set(ASKED.get() + 1);
     RowId::of(line.id)
 }
 
@@ -384,15 +391,15 @@ fn plain(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
     list.pages().tells(told)
 }
 
-fn told(reading: Reading<'_, Rc<Line>>) -> Do {
-    Do::Told(Seen {
+fn told(reading: Reading<'_, Rc<Line>>) -> Vec<Do> {
+    vec![Do::Told(Seen {
         at_end: reading.at_end,
         row: reading.row.map(|line| line.id),
         below: reading.below,
         seen: reading.seen.iter().map(|line| line.id).collect(),
         wants_before: reading.wants_before,
         went: reading.went,
-    })
+    })]
 }
 
 // Whether the reader follows the end.
@@ -510,6 +517,46 @@ fn only_rows_near_the_reader_are_ever_described() {
     screen.key(Key::Home);
     assert_eq!(screen.row(0), 0);
     assert!(screen.ui(|ui| ui.ran) < before + 80);
+}
+
+#[test]
+fn a_change_at_the_end_costs_a_long_list_no_more_than_a_short_one() {
+    let work = |rows: u32| {
+        let mut screen = shown(many(0..rows, 20.0), chat);
+        screen.pass(2000);
+        let looked = || {
+            let heights = |ui: &mut Ui<Do>| {
+                let lists = ui.lists.values();
+                lists
+                    .map(|roll| roll.borrow().heights_read())
+                    .sum::<usize>()
+            };
+            ASKED.get() + screen.ui(heights)
+        };
+        let before = looked();
+        screen.change(move |made| made.change(rows - 1, |_| {}));
+        screen.push(many(rows..rows + 1, 20.0));
+        screen.turns.frame(screen.now);
+        screen.turns.wants();
+        looked() - before
+    };
+    let (short, long) = (work(1_000), work(100_000));
+    assert!(long < short * 2, "{short} looks, and {long}");
+}
+
+#[test]
+fn a_list_can_lose_all_its_rows_while_the_keyboard_is_in_one() {
+    let mut lines = many(0..60, 100.0);
+    lines[0].folded = Some((false, 10.0));
+    let mut screen = shown(lines, plain);
+    screen.key(Key::Tab);
+    screen.wheel(-3000.0);
+    screen.around(|around| around.width = 300);
+    assert!(screen.try_top("fold 0").is_some(), "it is kept in place");
+    screen.change(|made| made.lines().clear());
+    assert_eq!(screen.names(), [""; 0]);
+    screen.push(many(0..3, 100.0));
+    assert_eq!(screen.names().len(), 3);
 }
 
 #[test]

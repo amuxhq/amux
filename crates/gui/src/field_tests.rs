@@ -2,6 +2,7 @@
 //! input method does behind their back.
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -34,8 +35,9 @@ enum Do {
     Typed(Edit),
     Sent,
     Listed,
-    Took(Clip, usize),
+    Took(Clip, Range<usize>),
     Pressed,
+    Stopped,
 }
 
 /// An app as the core is one to a field: it holds the words, and puts words
@@ -54,6 +56,8 @@ struct Made {
     lines: (usize, usize),
     chips: Vec<u64>,
     shape: Option<fn(Field<Do>) -> Field<Do>>,
+    /// Its button stops while nothing is written.
+    stops: bool,
 }
 
 impl Made {
@@ -121,7 +125,11 @@ impl App for Made {
             name: format!("file {id}"),
             el: layers([]).size(60.0, 15.0).name(format!("chip {id}")),
         });
-        let press = layers([say("Send")]).press(Offer::Ready(Do::Pressed));
+        let (name, does) = match self.stops && self.text.is_empty() {
+            true => ("Stop", Do::Stopped),
+            false => ("Send", Do::Pressed),
+        };
+        let press = layers([say(name)]).press(Offer::Ready(does));
         let field = made.el(chips).width(200.0).name("field");
         // Not the same thing in the same place any more.
         let field = match self.above {
@@ -885,11 +893,11 @@ fn the_caret_blinks_from_the_last_key_and_only_where_the_keyboard_is() {
 }
 
 #[test]
-fn files_go_where_they_are_dropped_or_over_what_is_selected() {
+fn files_go_where_they_are_dropped_and_leave_what_is_selected_to_the_app() {
     let takes = |made: Field<Do>| {
-        made.takes(|clip, at| {
+        made.takes(|clip, over| {
             let ours = !clip.files.is_empty() || (clip.text.is_none() && clip.picture.is_some());
-            ours.then(|| Do::Took(clip.clone(), at))
+            ours.then(|| Do::Took(clip.clone(), over))
         })
     };
     let hands = writing("one two", many());
@@ -909,11 +917,12 @@ fn files_go_where_they_are_dropped_or_over_what_is_selected() {
         files: files.files.clone(),
     };
     hands.turns.input(Input::Files(dropped), Time::ZERO);
-    assert_eq!(hands.did(), [Do::Took(files.clone(), 4)]);
+    assert_eq!(hands.did(), [Do::Took(files.clone(), 4..4)]);
     hands.keys(Key::Right, SHIFT, 3);
     hands.turns.input(Input::Pasted(files.clone()), Time::ZERO);
-    assert_eq!(hands.has(), "one ", "in place of the selection");
-    assert_eq!(hands.did()[1], Do::Took(files, 4));
+    assert_eq!(hands.has(), "one two", "the app may take none of it");
+    assert_eq!(hands.selected(), (4, 7));
+    assert_eq!(hands.did()[1], Do::Took(files, 4..7));
     // Words copied with a picture are words.
     let both = Clip {
         text: Some("words".into()),
@@ -1033,4 +1042,56 @@ fn a_screen_reader_hears_each_line_and_letter_and_moves_the_caret() {
     assert_eq!(hands.selected(), (8, 9), "the chip");
     ask(Action::ReplaceSelectedText, ActionData::Value("it".into()));
     assert!(hands.has().starts_with("Look at it e"));
+}
+
+#[test]
+fn a_press_does_what_the_button_said_as_it_went_down() {
+    let made = Made {
+        stops: true,
+        ..many()
+    };
+    let hands = writing("", made);
+    let at = hands.box_of("Stop").centre();
+    hands.typing().compose(None, "\u{306b}", 1..1);
+    hands.press(at, 1, NONE);
+    assert_eq!(hands.has(), "\u{306b}", "the press ends what is composed");
+    assert!(hands.box_of("Send").holds(at));
+    hands.lift(at);
+    assert_eq!(hands.did(), [Do::Stopped]);
+    hands.clicks(at, 1);
+    assert_eq!(hands.did(), [Do::Stopped, Do::Pressed]);
+}
+
+#[test]
+fn a_drag_of_words_ends_when_they_change_under_it() {
+    let hands = writing("one two three", many());
+    let end = hands.letter(12);
+    hands.key(Key::Home, NONE).keys(Key::Right, SHIFT, 3);
+    hands.press(hands.letter(1), 1, NONE).moves(end);
+    assert!(
+        !hands.painted(LOOK.caret).is_empty(),
+        "where they would land"
+    );
+    hands.key(Key::Backspace, NONE);
+    assert_eq!(hands.has(), " two three");
+    hands.lift(end);
+    assert_eq!(hands.has(), " two three");
+    assert_eq!(hands.selected(), (0, 0));
+}
+
+#[test]
+fn files_carried_away_again_leave_the_caret() {
+    let hands = writing("one two", many());
+    let caret = hands.painted(LOOK.caret);
+    let files = |drag| {
+        hands.turns.input(Input::Files(drag), Time::ZERO);
+    };
+    let at = hands.letter(1);
+    files(FilesDrag::Over(at));
+    assert_ne!(hands.painted(LOOK.caret), caret);
+    files(FilesDrag::Over(point(390.0, 290.0)));
+    assert_eq!(hands.painted(LOOK.caret), caret, "beside the field");
+    files(FilesDrag::Over(at));
+    files(FilesDrag::Left);
+    assert_eq!(hands.painted(LOOK.caret), caret, "out of the window");
 }

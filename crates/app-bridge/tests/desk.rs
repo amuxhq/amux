@@ -153,6 +153,7 @@ fn the_desktop_app_writes_in_a_chat_with_a_file() {
             size: bytes.len() as u64,
         }],
         at: None,
+        over: 0,
     }));
     // Which previews keep their web data is said once the fleet loads,
     // whenever that is; the attachment's only effect is its read.

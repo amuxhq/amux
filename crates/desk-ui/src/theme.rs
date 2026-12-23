@@ -17,6 +17,8 @@ pub const CARD: Shade = Shade::hex(0xFFFFFF, 0x131313);
 pub const RAISED: Shade = Shade::hex(0xFFFFFF, 0x0E0E0E);
 /// Behind what stands in the words: a message, a tag, a tile.
 pub const WELL: Shade = Shade::hex(0xEBEBED, 0x1E1E1E);
+/// What a message turns to for a moment, as the reader is taken to it.
+pub const LIT: Shade = Shade::hex(0xC1C1C2, 0x404040);
 /// Behind output and code.
 pub const INSET: Shade = Shade::hex(0xF5F5F6, 0x0A0A0A);
 
@@ -25,6 +27,9 @@ pub const INSET: Shade = Shade::hex(0xF5F5F6, 0x0A0A0A);
 pub const EDGE: Shade = INK.alpha(20, 18);
 pub const LINE: Shade = INK.alpha(20, 20);
 pub const RULE: Shade = INK.alpha(41, 51);
+/// A message's mark beside the chat, and that of the one being read.
+pub const MARK: Shade = Shade::hex(0x18181B, 0xFFFFFF).alpha(43, 43);
+pub const MARK_READ: Shade = Shade::hex(0x18181B, 0xFFFFFF).alpha(153, 158);
 /// Around a field with the keyboard.
 pub const FOCUSED: Shade = TEXT.alpha(41, 41);
 
@@ -42,11 +47,11 @@ pub const SELECTION_RING: Shade = INK.alpha(20, 20);
 
 // Words, from the loudest to the quietest.
 pub const TEXT: Shade = Shade::hex(0x18181B, 0xF5F5F5);
+/// What an agent writes: a step back from the person's own words.
+pub const PROSE: Shade = TEXT.alpha(230, 230);
 pub const SECONDARY: Shade = Shade::hex(0x71717B, 0xA1A1A1);
 pub const TERTIARY: Shade = Shade::hex(0xA1A1AA, 0x737373);
 pub const QUATERNARY: Shade = Shade::hex(0xC4C4CA, 0x4A4A4A);
-/// The agent's words, which there are most of.
-pub const PROSE: Shade = TEXT.alpha(230, 230);
 
 /// What to press first, and the words on it.
 pub const PRIMARY: Shade = TEXT;

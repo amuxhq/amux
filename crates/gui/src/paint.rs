@@ -153,6 +153,16 @@ impl Rgba {
         let [r, g, b, a] = self.0;
         Self([r, g, b, (f32::from(a) * by).round() as u8])
     }
+
+    /// Some of the way to another, from 0 to 1.
+    pub fn towards(self, other: Self, by: f32) -> Self {
+        let mix = |from: u8, to: u8| f32::from(from) + (f32::from(to) - f32::from(from)) * by;
+        let mut mixed = self;
+        for (mine, its) in mixed.0.iter_mut().zip(other.0) {
+            *mine = mix(*mine, its).round() as u8;
+        }
+        mixed
+    }
 }
 
 /// A number for a font or for pixels, never given twice.

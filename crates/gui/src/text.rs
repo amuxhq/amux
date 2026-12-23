@@ -13,10 +13,11 @@ use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle,
     FontWeight, GenericFamily, IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap,
-    PositionedLayoutItem, StyleProperty, VerticalAlign,
+    PositionedLayoutItem, StyleProperty, TextWrapMode, VerticalAlign,
 };
 
 use crate::color::Shade;
+use crate::el::Align;
 use crate::geom::{Point, Rect, Size, point, rect, size};
 use crate::paint::{Font, Glyph, new_id};
 
@@ -112,6 +113,10 @@ pub struct Span {
     pub set: Type,
     pub color: Shade,
     pub under: Option<Shade>,
+    /// The line under them is a row of dots.
+    pub dots: bool,
+    /// They go on one line where they fit on one.
+    pub whole: bool,
     pub through: Option<Shade>,
     /// Drawn behind the words, with rounded ends: a span of code.
     pub behind: Option<Shade>,
@@ -131,6 +136,8 @@ pub fn span(words: impl Into<Cow<'static, str>>, set: Type, color: Shade) -> Spa
         set,
         color,
         under: None,
+        dots: false,
+        whole: false,
         through: None,
         behind: None,
         link: None,
@@ -151,6 +158,21 @@ impl Span {
     pub fn under(self, shade: Shade) -> Self {
         Self {
             under: Some(shade),
+            ..self
+        }
+    }
+
+    pub fn dotted(self, shade: Shade) -> Self {
+        Self {
+            dots: true,
+            ..self.under(shade)
+        }
+    }
+
+    /// No line ends in these words where one has room for all of them.
+    pub fn whole(self) -> Self {
+        Self {
+            whole: true,
             ..self
         }
     }
@@ -195,11 +217,21 @@ pub struct Paragraph {
     pub cut: Cut,
     /// Room added between its lines.
     pub leading: f32,
-    /// Each line in the middle of the width.
-    pub centred: bool,
+    /// Where lines shorter than the room for them stand.
+    pub align: Align,
 }
 
 impl Paragraph {
+    pub fn of(spans: Vec<Span>) -> Self {
+        Self {
+            spans,
+            lines: None,
+            cut: Cut::End,
+            leading: 0.0,
+            align: Align::Start,
+        }
+    }
+
     pub fn said(&self) -> String {
         self.spans.iter().map(|span| &*span.words).collect()
     }
@@ -281,6 +313,7 @@ pub struct Run {
     pub size: f32,
     pub color: Shade,
     pub under: Option<Shade>,
+    pub dots: bool,
     pub through: Option<Shade>,
     pub behind: Option<Shade>,
     /// Where its first glyph stands on the baseline.
@@ -469,6 +502,13 @@ impl Fonts {
                 StyleProperty::FontWeight(FontWeight::new(f32::from(set.weight))),
                 range.clone(),
             );
+            if span.whole {
+                // Whether a line may end after a letter goes by that letter,
+                // and after the last it may.
+                let last = words[range.clone()].chars().next_back();
+                let to = range.end - last.map_or(0, char::len_utf8);
+                builder.push(TextWrapMode::NoWrap, range.start..to);
+            }
             if set.italic {
                 builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
             }
@@ -494,9 +534,12 @@ impl Fonts {
             }
         }
         let mut layout = builder.build(&words);
-        if said.centred {
-            layout.set_alignment(Alignment::Center, AlignmentOptions::default());
-        }
+        let align = match said.align {
+            Align::Start | Align::Stretch => Alignment::Start,
+            Align::Middle => Alignment::Center,
+            Align::End => Alignment::End,
+        };
+        layout.set_alignment(align, AlignmentOptions::default());
         layout.break_all_lines(None);
         layout
     }
@@ -506,6 +549,12 @@ impl Fonts {
         // A paragraph given the width it asked for must not wrap because the
         // sum of its words came out a hair wider.
         let room = width + 0.01;
+        if shaped.least > room && shaped.said.spans.iter().any(|span| span.whole) {
+            let mut loose = shaped.said.clone();
+            loose.spans.iter_mut().for_each(|span| span.whole = false);
+            let mut loose = self.shape(loose);
+            return self.lines(&mut loose, width);
+        }
         shaped.layout.break_all_lines(Some(room));
         let over = (shaped.said.lines).is_some_and(|most| {
             shaped.layout.len() > most || (most == 1 && shaped.layout.width() > room)
@@ -545,15 +594,7 @@ impl Fonts {
         let Some(sign) = last.map(|like| span("…", like.set, like.color)) else {
             return said.clone();
         };
-        let sign = self
-            .build(&Paragraph {
-                spans: vec![sign],
-                lines: None,
-                cut: Cut::End,
-                leading: 0.0,
-                centred: false,
-            })
-            .width();
+        let sign = self.build(&Paragraph::of(vec![sign])).width();
         // The last line it may take starts where the wrapped one does, and
         // takes in as much of the rest as fits beside the ellipsis.
         let (from, first_break) = match most {
@@ -663,6 +704,7 @@ impl Fonts {
                     size: run.run().font_size(),
                     color: like.color,
                     under: like.under,
+                    dots: like.dots,
                     through: like.through,
                     behind: like.behind,
                     at: point(run.offset(), run.baseline() + down),
@@ -748,11 +790,8 @@ mod tests {
 
     fn paragraph(words: &'static str, lines: Option<usize>) -> Paragraph {
         Paragraph {
-            spans: vec![span(words, Type::words(15.0), INK)],
             lines,
-            cut: Cut::End,
-            leading: 0.0,
-            centred: false,
+            ..Paragraph::of(vec![span(words, Type::words(15.0), INK)])
         }
     }
 
@@ -775,7 +814,7 @@ mod tests {
     fn centred_words_have_each_line_in_the_middle_and_are_pointed_at_there() {
         let mut fonts = Fonts::new();
         let mut shaped = fonts.shape(Paragraph {
-            centred: true,
+            align: Align::Middle,
             ..paragraph("a longer line\nshort", None)
         });
         let wide = shaped.natural + 100.0;
@@ -831,6 +870,49 @@ mod tests {
     }
 
     #[test]
+    fn words_held_together_go_to_the_next_line_and_break_only_where_nothing_fits() {
+        let mut fonts = Fonts::new();
+        let set = Type::words(15.0);
+        let said = Paragraph::of(vec![
+            span("some words and ", set, INK),
+            span("git push", set, INK).whole(),
+        ]);
+        let starts = |lines: &Lines| {
+            lines
+                .lines
+                .iter()
+                .map(|it| it.words.start)
+                .collect::<Vec<_>>()
+        };
+        let mut shaped = fonts.shape(said);
+        assert_eq!(starts(&fonts.lines(&mut shaped, 150.0)), [0, 15]);
+        assert!(fonts.lines(&mut shaped, 30.0).size.width <= 31.0);
+        let said = Paragraph::of(vec![
+            span("words (", set, INK),
+            span("http://", set, INK).whole(),
+            span("localhost", set, INK).whole(),
+        ]);
+        let mut shaped = fonts.shape(said);
+        let parted = starts(&fonts.lines(&mut shaped, 125.0));
+        assert_eq!(parted, [0, 14], "between two of them");
+    }
+
+    #[test]
+    fn words_start_where_the_room_does_or_end_where_it_ends() {
+        let mut fonts = Fonts::new();
+        let mut first = |align| {
+            let mut said = paragraph("a word", None);
+            said.align = align;
+            let mut shaped = fonts.shape(said);
+            let lines = fonts.lines(&mut shaped, 200.0);
+            (lines.runs[0].at.x, lines.runs[0].width)
+        };
+        let (start, wide) = first(Align::Start);
+        assert_eq!(start, 0.0);
+        assert!((first(Align::End).0 - (200.0 - wide)).abs() < 0.1);
+    }
+
+    #[test]
     fn a_weight_and_a_face_are_their_own_fonts_and_code_keeps_its_characters() {
         let mut fonts = Fonts::new();
         let mut said = paragraph("a ", None);
@@ -844,13 +926,7 @@ mod tests {
         };
         assert_ne!(plain.font.id, bold.font.id);
         assert_eq!(bold.font.axes, [(*b"wght", 600.0)]);
-        let mut apart = fonts.shape(Paragraph {
-            spans: vec![span("!", Type::code(13.0), INK)],
-            lines: None,
-            cut: Cut::End,
-            leading: 0.0,
-            centred: false,
-        });
+        let mut apart = fonts.shape(Paragraph::of(vec![span("!", Type::code(13.0), INK)]));
         let alone = fonts.lines(&mut apart, 500.0);
         assert_eq!(code.glyphs[0].id, alone.runs[0].glyphs[0].id);
     }

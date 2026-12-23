@@ -421,6 +421,7 @@ fn paste(desk: &mut Desk, text: &str) {
     desk.act(ComposerAct::Write(MessageAct::AttachText {
         text: text.to_owned(),
         at: None,
+        over: 0,
     }));
 }
 

@@ -326,7 +326,7 @@ fn work_in_the_background_reads_as_started_and_then_as_it_ended() {
             duration_ms: None,
         }))
     };
-    assert_eq!(begun(""), "In background | just build | finished");
+    assert_eq!(begun(""), "In background | just build | started");
 }
 
 #[test]

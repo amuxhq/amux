@@ -2875,8 +2875,8 @@ final class MacGridCell: MacFeedCell {
                 glyph: .play, rail: rail, verb: said ?? "In background",
                 subject: said == nil ? ChatWords.firstLine(command) : "",
                 meta: said == nil
-                    ? (running ? "running" : "finished")
-                    : (running ? "in background · running" : "in background · finished"),
+                    ? (running ? "running" : "started")
+                    : (running ? "in background · running" : "in background · started"),
                 note: said == nil ? nil : ChatWords.commandLine(command), codeNote: true, live: live))
 
         case .image(let image, let path, let generated):

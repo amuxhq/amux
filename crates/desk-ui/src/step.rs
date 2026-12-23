@@ -656,7 +656,8 @@ fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
             running,
             ..
         } => {
-            let how = if *running { "running" } else { "finished" };
+            // What is over is the start: how the work ends is its own row's to say.
+            let how = if *running { "running" } else { "started" };
             match first_line(description).trim() {
                 "" => Line::new(icons::PLAY, "In background")
                     .subject(first_line(command))

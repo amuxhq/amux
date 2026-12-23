@@ -29,5 +29,3 @@ ignored = ["windows-core"]
 
 [lints]
 workspace = true
-
-# Named by what `implement` of `windows` writes.

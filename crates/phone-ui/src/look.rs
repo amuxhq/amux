@@ -13,12 +13,12 @@ pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
 pub const RAISED: Shade = Shade::hex(0xFDFDFD, 0x1C1C1E);
 /// Behind a message, code and a round button.
 pub const SUNKEN: Shade = Shade::hex(0xF2F2F4, 0x161618);
-/// The same on a card.
-pub const WELL: Shade = Shade::hex(0xF2F2F4, 0x2A2A2D);
 /// What a control under a finger turns to.
 pub const HELD: Shade = Shade::hex(0xE4E4E8, 0x38383B);
 /// What a message turns to for a moment, as the reader is taken to it.
 pub const LIT: Shade = Shade::hex(0xD2D2D6, 0x3A3A3D);
+/// The one picked of what stands side by side.
+pub const THUMB: Shade = Shade::hex(0xFFFFFF, 0x636366);
 pub const LINE: Shade = Shade::hex(0xDCDCE0, 0x38383A);
 
 pub const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);

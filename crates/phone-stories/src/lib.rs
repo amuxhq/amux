@@ -11,6 +11,7 @@ mod pocket;
 mod review;
 mod settings;
 mod steps;
+mod turns;
 mod usage;
 
 use std::panic::resume_unwind;
@@ -24,12 +25,13 @@ use app_world::World;
 use pocket::{Scene, Screens};
 
 /// Each module by its name.
-const PARTS: [(&str, &[Scene]); 7] = [
+const PARTS: [(&str, &[Scene]); 8] = [
     ("fleet", fleet::SCENES),
     ("devices", devices::SCENES),
     ("usage", usage::SCENES),
     ("new_agent", new_agent::SCENES),
     ("chat", chat::SCENES),
+    ("turns", turns::SCENES),
     ("review", review::SCENES),
     ("settings", settings::SCENES),
 ];

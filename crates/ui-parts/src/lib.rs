@@ -6,6 +6,7 @@
 
 pub mod ansi;
 pub mod around;
+pub mod asking;
 pub mod code;
 mod does;
 pub mod feed;

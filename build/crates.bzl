@@ -1192,6 +1192,7 @@ CRATES = {
             "//crates/app-world:app-world",
             "//crates/ui-format:ui-format",
             "//crates/wire:wire",
+            "//third-party/rust:serde_json",
             "//third-party/rust:uniffi"
         ],
         "when": {},

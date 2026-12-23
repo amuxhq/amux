@@ -3,15 +3,17 @@
 
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
-use app_core::{Act, AgentExit, AwayReason, ChatPane, ChatProblem, ComposerWait};
+use app_core::{Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait};
 use app_phone::PhoneScreen;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::rect;
 use gui::text::span;
+use ui_parts::feed::{leads, preview_of};
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::said::offer;
 use ui_parts::{around, icons, middle, writing};
 
+use crate::asks::asks;
 use crate::composer::{composer, device};
 use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
@@ -35,10 +37,19 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
     let under_line = if parent.is_some() { line + 8.0 } else { 0.0 };
     let head = top + under_line;
     let clear = [head + 8.0, right + MARGIN, 0.0, left + MARGIN];
+    // An ask takes the composer's place, but for one whose agent has exited:
+    // a message starts that again.
+    let asked = chat.asks.as_ref().map(|asks| &asks.card.state);
+    let writes = asked.is_none_or(|state| *state == CardState::Dismissed);
     let foot = column([
         held(look, chat),
         notices(look, chat),
-        composer(id, chat, app),
+        maybe(chat.asks.as_ref(), |view| {
+            let leads = leads(id, &preview_of(chat));
+            let stop = &chat.composer.stop;
+            asks(look, id, view, stop, leads, &app.drawn.patches)
+        }),
+        maybe(writes.then_some(()), |()| composer(id, chat, app)),
     ])
     .gap(8.0);
     let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND).unfelt();

@@ -91,13 +91,17 @@ fn down_from_the_search_goes_into_what_it_found_with_the_keys() {
     let (mut home, [_, two, _]) = three();
     home.search("two");
     home.go(DeskIntent::Sidebar(SidebarAct::IntoList));
-    assert_eq!(home.centre(), Some(two));
+    assert_eq!(home.centre(), Some(two.clone()));
     assert_eq!(home.app.keys(), Some(KeysTarget::Agents));
     assert_eq!(
         home.frame().sidebar.new_agent,
         Offer::Hidden,
         "no New Agent while searching"
     );
+    home.go(DeskIntent::Sidebar(SidebarAct::Enter));
+    assert_eq!(home.centre(), Some(two.clone()));
+    assert_eq!(home.app.keys(), Some(home.message_of(&two)));
+    assert_eq!(home.names(), ["three", "two", "one"], "done searching");
 }
 
 #[test]

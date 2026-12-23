@@ -95,6 +95,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<
             }
             Key::Up => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Up)).into()),
             Key::Down => Some(DeskIntent::Sidebar(SidebarAct::Walk(Walk::Down)).into()),
+            Key::Enter => Some(DeskIntent::Sidebar(SidebarAct::Enter).into()),
             Key::Escape => back.ready().cloned(),
             _ => None,
         });
@@ -308,6 +309,8 @@ fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
         let these = sections.filter(|it| (it.kind == SectionKind::Closed) == settled);
         these.map(|it| it.count).sum()
     };
+    // While a search narrows them they count what it found, not what is there.
+    let number = |of: u32| maybe(list.search.words.text.is_empty().then_some(of), count);
     let title = |said: &'static str| words(span(said, SMALL.weight(MEDIUM), SECONDARY)).lines(1);
     let arrow = |icon| mark(icon, 12.0, TERTIARY);
     let (back, others) = (offer(&side.show_others), held(false));
@@ -317,7 +320,7 @@ fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
         (Offer::Hidden, does) => foot_row([
             title("Settled"),
             space(),
-            count(away),
+            number(away),
             arrow(icons::CHEVRON_RIGHT),
         ])
         .name(format!("Settled, {away}"))
@@ -326,7 +329,7 @@ fn foot(desk: &DeskScreen, list: &AgentListView) -> El<Do> {
             arrow(icons::CHEVRON_LEFT),
             title("Agents"),
             space(),
-            count(others),
+            number(others),
         ])
         .name(format!("Agents, {others}"))
         .help("Back (Esc)")

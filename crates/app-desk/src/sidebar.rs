@@ -129,6 +129,10 @@ impl Place {
                     self.owe(Owed::Words, cx);
                 }
             }
+            SidebarAct::Enter => {
+                fleet(body, FleetAct::ShowAll, cx);
+                self.owe(Owed::Words, cx);
+            }
             SidebarAct::LeaveSearch => {
                 fleet(body, FleetAct::ShowAll, cx);
                 self.owe(Owed::Agents, cx);

@@ -33,6 +33,7 @@ impl Writing {
             wash: WASH.faded(0.3),
             idle_wash: INK.faded(0.15),
             scroll_bar: INK.faded(0.4),
+            dim: INK.faded(0.2),
             help: |said| words(span(said.to_owned(), SET, INK)),
         };
         let turns = Turns::new(Self::default(), theme);
@@ -59,7 +60,7 @@ impl App for Writing {
         Vec::new()
     }
 
-    fn screen(&self) -> El<Typed> {
+    fn screen(&self, _: Time) -> El<Typed> {
         let given = Given {
             rev: 0,
             text: self.text.clone(),

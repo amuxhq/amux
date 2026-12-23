@@ -4,7 +4,8 @@
 STEPS` runs the same app with its windows off every display, on a net made
 for the run (crates/desk-app/world.json, or another topology with `--world`),
 and takes both down when it ends. `--here` runs it on the amux AMUX_CONFIG
-names instead, and leaves that as it was.
+names instead, and leaves that as it was. The net's first host is as one set
+up long ago; with `--new` the app opens on setting up.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -47,13 +49,25 @@ def run(arguments: list[str]) -> int:
     return subprocess.run([str(app), *arguments], check=False).returncode
 
 
+def ask(control: str, request: dict[str, object]) -> None:
+    host, port = control.rsplit(":", 1)
+    with socket.create_connection((host, int(port)), timeout=20) as door:
+        door.sendall(json.dumps(request).encode() + b"\n")
+        reply = json.loads(door.makefile().readline())
+    if "ok" not in reply:
+        sys.exit(f"desk: the net refused {request}: {reply}")
+
+
 def unseen(arguments: list[str]) -> int:
-    world, here = WORLD, False
-    while arguments and arguments[0] in ("--world", "--here"):
-        if arguments.pop(0) == "--here":
-            here = True
-        else:
-            world = Path(arguments.pop(0))
+    world, here, new = WORLD, False, False
+    while arguments and arguments[0] in ("--world", "--here", "--new"):
+        match arguments.pop(0):
+            case "--here":
+                here = True
+            case "--new":
+                new = True
+            case _:
+                world = Path(arguments.pop(0))
     app = built("//crates/desk-app:desk-unseen")
     if here:
         return subprocess.run([str(app), *arguments], check=False).returncode
@@ -71,7 +85,10 @@ def unseen(arguments: list[str]) -> int:
             if not ready:
                 log.seek(0)
                 sys.exit(f"desk: the net did not start\n{log.read().decode(errors='replace')}")
-            host = json.loads(ready)["hosts"][0]
+            ready = json.loads(ready)
+            host = ready["hosts"][0]
+            if not new:
+                ask(ready["control"], {"SetUp": {"host": host["name"]}})
             env = dict(os.environ, AMUX_CONFIG=host["config"])
             return subprocess.run([str(app), *arguments], env=env, check=False).returncode
         finally:

@@ -172,7 +172,7 @@ define_class!(
 
 /// Puts the system's buttons in the middle of a title row this tall. The
 /// system lays them out anew, against the top edge, whenever the window
-/// changes size or front.
+/// changes size, front or title.
 pub(crate) fn place_buttons(window: &NSWindow, row: f64) {
     let button = |kind| window.standardWindowButton(kind);
     let Some(bar) = button(NSWindowButton::CloseButton).and_then(|it| unsafe { it.superview() })

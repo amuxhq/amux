@@ -35,7 +35,7 @@ points.
   click X,Y         move X,Y          scroll X,Y BY
   key KEYS          as in enter, cmd+n, shift+tab
   type WORDS        into the field with the keyboard
-  wait MS           until WORDS, for them to be on screen, 30 s at most
+  wait MS           until WORDS, for them to be on screen, 10 s at most
   see               says in words what is on screen
   at X,Y            says what is there, and the line of source that made it
   picture [NAME]    size WxH
@@ -44,7 +44,7 @@ points.
   copied, menus     says what was last copied, and what the menus hold";
 
 /// How long something is waited for.
-const PATIENCE: Duration = Duration::from_secs(30);
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub fn main() -> ! {
     match play() {
@@ -346,6 +346,22 @@ fn key(text: &str) -> Result<KeyPress, String> {
     })
 }
 
+/// As a script writes them.
+fn keys(modifiers: Modifiers, key: Key) -> String {
+    let held = [
+        (modifiers.control, "ctrl+"),
+        (modifiers.alt, "alt+"),
+        (modifiers.shift, "shift+"),
+        (modifiers.command, "cmd+"),
+    ];
+    let mut said: String = held.iter().filter(|it| it.0).map(|it| it.1).collect();
+    match key {
+        Key::Char(letter) => said.push(letter),
+        other => said += &format!("{other:?}").to_lowercase(),
+    }
+    said
+}
+
 fn number_of(menu: &[MenuItem], wanted: &str) -> Option<u32> {
     menu.iter().find_map(|item| match item {
         MenuItem::Item {
@@ -377,7 +393,7 @@ fn say(menu: &[MenuItem], within: usize) {
             } => {
                 let ticked = if *ticked { " (ticked)" } else { "" };
                 let off = off.as_ref().map(|why| format!(" off: {why}"));
-                let keys = shortcut.map(|it| format!(" {:?} {:?}", it.modifiers, it.key));
+                let keys = shortcut.map(|it| format!(" ({})", keys(it.modifiers, it.key)));
                 let (off, keys) = (off.unwrap_or_default(), keys.unwrap_or_default());
                 println!("{room}{name}{ticked}{keys}{off}");
             }

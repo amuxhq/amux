@@ -17,14 +17,14 @@ use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskNotice, Window as Which, Wi
 use app_driver::{Driver, Owned, Wake};
 use client::{Installation, SystemClock};
 use desk_ui::Launch;
-use gui::el::{El, Offer};
+use gui::el::El;
 use gui::geom::size;
 use gui::paint::{Data, Pixels};
 use gui::turns::{App, Turns};
 use gui::window::{Content, Time};
 
 use crate::attach::attach;
-use crate::outside::{Job, Leaving, Outside, Unseen, read_png};
+use crate::outside::{Leaving, Outside, Unseen, read_png};
 use crate::pane::Pane;
 use crate::system::{self, Opening, Window};
 use crate::view::{Core, View};
@@ -77,7 +77,7 @@ impl Desk {
                 icon: icon.clone(),
                 again: again.clone(),
             };
-            Rc::new(Turns::new(starting, desk_ui::theme::theme()))
+            turns(starting)
         };
         let launch = starting();
         let (main, settings) = (Pane::new(launch.clone()), Pane::new(starting()));
@@ -142,7 +142,7 @@ impl Desk {
         let core = Rc::new(RefCell::new(Core::new(owned)));
         let view = |which, pane: &Rc<Pane>, window: &Window| {
             let view = View::new(core.clone(), outside.clone(), which);
-            let turns = Rc::new(Turns::new(view, desk_ui::theme::theme()));
+            let turns = turns(view);
             let window: Rc<dyn gui::window::Window> = match &self.start.unseen {
                 #[cfg(feature = "unseen")]
                 Some(unseen) => Rc::new(crate::unseen::Quiet {
@@ -416,6 +416,13 @@ impl Running {
             }
         }
     }
+}
+
+/// An app in the look every window here has.
+fn turns<M: App>(app: M) -> Rc<Turns<M>> {
+    let turns = Turns::new(app, desk_ui::theme::theme());
+    turns.look(|_, ui| ui.fonts().from_system(system::Installed));
+    Rc::new(turns)
 }
 
 fn hex(key: &ByteKey) -> String {

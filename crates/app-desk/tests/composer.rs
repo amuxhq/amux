@@ -1013,6 +1013,24 @@ fn a_file_taken_out_comes_back_with_undo() {
 }
 
 #[test]
+fn a_chips_cross_takes_it_out_of_the_field_too_and_undo_puts_it_back() {
+    let mut desk = at_the_desk();
+    desk.type_words("see ");
+    desk.pick("notes.txt", 5, None);
+    desk.file_is(Ok(b"hello"));
+    let field = desk.field();
+    let with = desk.app.given(&field);
+    let chip = desk.composer().chips[0].file;
+    desk.write(MessageAct::TakeOut(chip));
+    assert!(desk.composer().chips.is_empty());
+    let without = desk.app.given(&field);
+    assert_eq!(without.words.text, "see ");
+    assert_ne!(without.rev, with.rev, "the field is told");
+    desk.app.edit_field(&field, (*with.words).clone());
+    assert_eq!(desk.composer().chips.len(), 1);
+}
+
+#[test]
 fn a_long_paste_is_one_chip_with_all_its_words() {
     let mut desk = at_the_desk();
     let long = "a line\n".repeat(20);

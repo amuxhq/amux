@@ -40,6 +40,9 @@ pub enum MessageAct {
         #[uniffi(default = 0)]
         over: u32,
     },
+    /// A file taken out by its chip, not by an edit of the field's own.
+    /// Undo puts it back.
+    TakeOut(FileId),
     /// Words being replied to.
     Quote { words: String, at: Option<u32> },
     /// A place in a file, as [`crate::file_reference`] writes it.
@@ -225,6 +228,10 @@ impl Message {
                 };
                 let file = self.hold(attachment, State::Stored);
                 self.insert_files(vec![file], at, over);
+            }
+            MessageAct::TakeOut(id) => {
+                let left = self.words().without(|file| file == id);
+                self.field.give(left);
             }
             MessageAct::Quote { words, at } => {
                 let block = ui_format::quote_block(&self.words().before(at), &words);

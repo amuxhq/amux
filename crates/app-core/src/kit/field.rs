@@ -194,6 +194,12 @@ pub struct Given {
 }
 
 impl Given {
+    /// Which of the core's fields it is, for a client that tells its own
+    /// apart by it: a form left and opened again has another.
+    pub fn field(&self) -> u64 {
+        self.rev >> 32
+    }
+
     /// The edit that made these words, as a client holds them, into `now`.
     pub fn edit(&self, now: &Words) -> Edit {
         let was = self.words.units();

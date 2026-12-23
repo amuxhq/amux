@@ -416,6 +416,11 @@ where
                 Output::Wake(at) => self.wake = at,
                 Output::Record { profile, event } => self.recorded.push((profile, event)),
                 Output::Effect(Effect::Keep { name, bytes }) => {
+                    let inside = |a: &str, b: &str| a.strip_prefix(b)?.strip_prefix('/').map(drop);
+                    for kept in self.disk.keys() {
+                        let clash = inside(kept, &name).or(inside(&name, kept));
+                        assert!(clash.is_none(), "{name} and {kept}: a file and its folder");
+                    }
                     match bytes {
                         Some(bytes) => self.disk.insert(name, bytes),
                         None => self.disk.remove(&name),

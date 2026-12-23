@@ -1526,8 +1526,8 @@ object ChatWords {
             ChoiceOutcome.Submit -> "Submit"
             ChoiceOutcome.Decline -> "Decline"
             ChoiceOutcome.OpenLink -> "I\u2019m done"
-            ChoiceOutcome.GrantForTurn -> "Grant"
-            ChoiceOutcome.GrantForSession -> "Grant"
+            ChoiceOutcome.GrantForTurn -> "Grant for this turn"
+            ChoiceOutcome.GrantForSession -> "Grant for this session"
             // The agent's own words for what it keeps deciding itself.
             is ChoiceOutcome.Offered -> outcome.name
         }

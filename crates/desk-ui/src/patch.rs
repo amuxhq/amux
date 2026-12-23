@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use app_core::{AskBody, FilePatch};
+use app_core::kit::{ChatId, Shared};
+use app_core::{AskBody, AskCard, FilePatch};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, column, rich, row, scroll, words};
 use gui::list::{RowId, list};
@@ -19,22 +20,30 @@ const SCROLLS: usize = 14;
 
 /// The patch of the ask on screen.
 #[derive(Default)]
-pub struct Patches(Option<Patch>);
+pub struct Patches {
+    now: Option<Patch>,
+    /// How many there have been.
+    made: u64,
+}
 
 struct Patch {
-    ask: String,
+    /// Which of them all it is: agents number what they ask each for
+    /// themselves, so two chats have asks of one name.
+    number: u64,
+    chat: ChatId,
+    card: Shared<AskCard>,
     rows: Arc<Vec<Row>>,
 }
 
 /// Its lines, to be coloured.
 pub struct Work {
-    ask: String,
+    number: u64,
     path: String,
     patch: Vec<FilePatch>,
 }
 
 pub struct Made {
-    ask: String,
+    number: u64,
     rows: Vec<Row>,
 }
 
@@ -63,7 +72,7 @@ impl Work {
             ui_code::highlight_patch(path, &file.hunks)
         });
         Made {
-            ask: self.ask,
+            number: self.number,
             rows,
         }
     }
@@ -72,42 +81,58 @@ impl Work {
 impl Patches {
     /// A patch is shown plain until its colours come.
     pub(crate) fn work(&mut self, desk: &DeskScreen) -> Option<Work> {
-        let asks = open_chat(desk).and_then(|(_, chat)| chat.asks.as_ref());
-        let edit = asks.and_then(|asks| match &asks.card.body {
-            AskBody::Edit { path, patch, .. } => Some((&asks.card.key, path, patch)),
+        let asks = open_chat(desk).and_then(|(id, chat)| Some((id, &chat.asks.as_ref()?.card)));
+        self.wants(asks)
+    }
+
+    pub(crate) fn wants(&mut self, asks: Option<(&ChatId, &Shared<AskCard>)>) -> Option<Work> {
+        let edit = asks.and_then(|(chat, card)| match &card.body {
+            AskBody::Edit { path, patch, .. } => Some((chat, card, path, patch)),
             _ => None,
         });
-        let Some((ask, path, patch)) = edit else {
-            self.0 = None;
+        let Some((chat, card, path, patch)) = edit else {
+            self.now = None;
             return None;
         };
-        if self.0.as_ref().is_some_and(|held| held.ask == *ask) {
+        let is = |held: &Patch| {
+            held.chat == *chat && held.card.key == card.key && held.card.body == card.body
+        };
+        if self.now.as_ref().is_some_and(is) {
             return None;
         }
-        self.0 = Some(Patch {
-            ask: ask.clone(),
+        self.made += 1;
+        self.now = Some(Patch {
+            number: self.made,
+            chat: chat.clone(),
+            card: card.clone(),
             rows: Arc::new(rows(patch, |_| HighlightedCode::default())),
         });
         Some(Work {
-            ask: ask.clone(),
+            number: self.made,
             path: path.clone(),
             patch: patch.clone(),
         })
     }
 
     pub(crate) fn take(&mut self, made: Made) {
-        if let Some(held) = self.0.as_mut().filter(|held| held.ask == made.ask) {
+        let now = self.now.as_mut();
+        if let Some(held) = now.filter(|held| held.number == made.number) {
             held.rows = Arc::new(made.rows);
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn lines(&self) -> &[impl std::fmt::Debug + use<>] {
+        self.now.as_ref().map_or(&[], |now| &now.rows)
+    }
+
     pub fn shown(&self) -> El<Do> {
-        let Some(Patch { ask, rows }) = &self.0 else {
+        let Some(Patch { number, rows, .. }) = &self.now else {
             return column([]);
         };
         let shown = match rows.len() < SCROLLS {
-            true => scroll(("patch", ask), column(rows.iter().map(drawn))).most_height(TALLEST),
-            false => list(("patch", ask), rows.clone(), |row| RowId::of(row.at), drawn)
+            true => scroll(("patch", number), column(rows.iter().map(drawn))).most_height(TALLEST),
+            false => list(("patch", number), rows.clone(), |row| RowId::of(row.at), drawn)
                 .el()
                 .height(TALLEST),
         };
@@ -209,7 +234,7 @@ mod tests {
     #[test]
     fn a_patchs_parts_are_told_apart_and_coloured_each_by_itself() {
         let work = Work {
-            ask: "one".to_owned(),
+            number: 1,
             path: "/app/main.rs".to_owned(),
             patch: vec![FilePatch {
                 file: None,

@@ -979,7 +979,8 @@ fn editor(view: &ReviewWritingView, wanted: Option<&KeysWanted>, look: &Look2) -
     };
     let chat = look.chat.clone();
     let typed = move |edit| act(&chat, ReviewAct::Typed(core_edit(edit)));
-    let written = field(("comment", &look.chat), given, LOOK, typed)
+    let which = ("comment", &look.chat, view.field.field());
+    let written = field(which, given, LOOK, typed)
         .placeholder(say::comment_on(view.first, view.last))
         .lines(1, 8)
         .on(Key::Enter, offer(&view.save).ready().cloned())

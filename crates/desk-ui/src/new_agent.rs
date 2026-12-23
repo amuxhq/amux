@@ -228,7 +228,7 @@ fn composer(
         Offered::Hidden => written,
         step => written.on(Key::Tab, offer(step).ready().cloned()),
     };
-    let written = written.el(chips(to, &page.field, &page.chips, &here));
+    let written = written.el(chips(to, &page.chips, &here));
     let at = KeysTarget::Field(to.field());
     let written = typed_in(written.name("Message"), at, desk.pages.keys.as_ref());
     let device = said::device(page, mac);

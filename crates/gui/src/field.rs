@@ -84,7 +84,9 @@ pub struct Chip<A> {
 ///
 /// The caret, the selection and undo belong to `key`, which says whose words
 /// they are, such as a chat's draft. They stay wherever on the screen the
-/// field is, and are never another's. No two fields on a screen have one key.
+/// field is, and are never another's. No two fields of one window have one
+/// key, whether or not they are ever on screen together: the second would
+/// take up where the first left off.
 pub fn field<A>(
     key: impl Hash,
     given: Given,
@@ -168,7 +170,9 @@ impl<A: Clone + 'static> Field<A> {
             self.chips.push((chip.id, chip.name));
             drawn.push(chip.el.id(("chip", chip.id)));
         }
-        let key = self.key;
+        // Whatever they are called, a secret is not in the field that showed
+        // what was written before it.
+        let key = self.key.within(self.secret);
         slot_with((), self, drawn).clip().id_anywhere(key)
     }
 }

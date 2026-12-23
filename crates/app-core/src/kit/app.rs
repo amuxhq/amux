@@ -203,7 +203,8 @@ pub enum Effect {
     },
     /// Keep something of the app's own between its runs, off the main
     /// thread and in the order asked; no bytes forgets it. A name is the
-    /// feature's own, as in `new-agent/…`. The app may be killed at any
+    /// feature's own, as in `new-agent/…`, and a path of a file: none is
+    /// also the folder of another. The app may be killed at any
     /// time, so what is kept replaces the whole of what was: a reader finds
     /// the one or the other, never part of either.
     Keep {

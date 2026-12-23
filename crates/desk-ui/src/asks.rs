@@ -14,13 +14,15 @@ use app_core::{
 };
 use gui::code::code;
 use gui::el::{
-    Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, scroll, space, words,
+    Align, El, Item, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, space,
+    words,
 };
+use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
 use gui::window::{Key, Modifiers};
 
-use crate::controls::{Tone, button, chip, field_frame, hinted, small_button, spinner, typed_in};
+use crate::controls::{Tone, answer, button, chip, field_frame, small_button, spinner, typed_in};
 use crate::fields::line_field;
 use crate::forms::tick;
 use crate::patch::Patches;
@@ -31,9 +33,10 @@ use crate::{Do, icons, middle};
 
 /// The tallest a plan is before it scrolls.
 const PLAN: f32 = 280.0;
-/// How much of a command or of what a tool is given is shown.
-const COMMAND_LINES: usize = 6;
-const LINES: usize = 12;
+/// The tallest what an agent would do is before it scrolls: all of it can be
+/// read before it is allowed. It ends in the middle of a line, as a sign
+/// that there are more.
+const LINES: f32 = 236.0;
 
 struct Ask<'a> {
     id: &'a ChatId,
@@ -76,7 +79,7 @@ pub fn asks(
         .round(PANEL)
         .shadow(FLOATING)
         .role(Role::Group)
-        .name(says::headline(card));
+        .name(says::headline(&card.body));
     let enter = offer(&view.by_return).ready().cloned();
     let escape = offer(&view.by_escape).ready().cloned();
     let whole = whole.keys(move |press| match press.key {
@@ -105,7 +108,7 @@ impl Ask<'_> {
         let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
         row([
             mark(icon, 14.0, ink).stiff(),
-            said(says::headline(card), SECONDARY),
+            said(says::headline(&card.body), SECONDARY),
             space(),
             maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
         ])
@@ -136,7 +139,7 @@ impl Ask<'_> {
                 };
                 vec![
                     why(said, PROSE),
-                    set("command", &folder, command, COMMAND_LINES),
+                    set("command", &folder, command),
                 ]
             }
             AskBody::Edit {
@@ -151,7 +154,7 @@ impl Ask<'_> {
                 vec![
                     why(reason, SECONDARY),
                     row([
-                        words(span(path.clone(), SMALL_CODE, PROSE)).cut_start(),
+                        words(span(path.clone(), SMALL_CODE, PROSE)),
                         count(format!("+{added}"), ADDED),
                         count(format!("−{removed}"), REMOVED),
                     ])
@@ -160,7 +163,7 @@ impl Ask<'_> {
                 ]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
-            AskBody::Tool { arguments, .. } => vec![set("arguments", "", arguments, LINES)],
+            AskBody::Tool { arguments, .. } => vec![set("arguments", "", arguments)],
             AskBody::Question(all) => {
                 let offers = self.view.questions.iter().flat_map(|it| &it.each);
                 let each = (0..).zip(all.iter().zip(offers));
@@ -227,7 +230,7 @@ impl Ask<'_> {
             column([
                 choice(question.multi_select, option, offer),
                 maybe(preview.then_some(&option.preview), |preview| {
-                    set(("preview", at, nth), "", preview, LINES)
+                    set(("preview", at, nth), "", preview)
                 }),
             ])
             .gap(6.0)
@@ -267,7 +270,7 @@ impl Ask<'_> {
     ) -> El<Do> {
         let (id, ask) = (self.id.clone(), self.view.card.key.clone());
         let at = FieldId::Ask(id.clone(), ask.clone(), which);
-        let mut field = line_field(which, given, READING, move |edit| {
+        let mut field = line_field(&at, given, READING, move |edit| {
             let ask = ask.clone();
             Act::Asks(
                 id.clone(),
@@ -384,14 +387,14 @@ impl Ask<'_> {
 
     fn buttons(&self, stop: &Offered) -> El<Do> {
         let view = self.view;
-        let quiet = |name: &str, does| button(name, Tone::Quiet, offer(does));
         let shown = |by: &Offered, key: &str| match by {
             Offered::Hidden => String::new(),
             _ => keys_said(key, self.mac),
         };
         let enter = shown(&view.by_return, "⏎");
-        let first = |name: &str, does| hinted(name, &enter, Tone::Primary, offer(does));
-        let kids = match view.mode {
+        let quiet = |name: &str, does| answer(name, "", Tone::Quiet, offer(does));
+        let first = |name: &str, does| answer(name, &enter, Tone::Primary, offer(does));
+        match view.mode {
             AskMode::ReplyInstead => {
                 let Some(reply) = &view.replying else {
                     return nothing();
@@ -404,11 +407,8 @@ impl Ask<'_> {
                     false,
                     Some(&reply.send),
                 );
-                vec![
-                    written.grow(),
-                    quiet("Cancel", &view.back),
-                    first("Reply", &reply.send),
-                ]
+                let give = [quiet("Cancel", &view.back), first("Reply", &reply.send)];
+                answers(written, true, give)
             }
             AskMode::DenyNote => {
                 let Some(note) = &view.note else {
@@ -422,16 +422,16 @@ impl Ask<'_> {
                 let written = note.field.as_ref().map(|given| {
                     let send = Some(&send.press);
                     self.written(AskField::Note, given, hint, false, send)
-                        .grow()
                 });
-                let mut kids = vec![written.unwrap_or_else(space), quiet("Cancel", &view.back)];
+                let writes = written.is_some();
+                let mut kids = vec![quiet("Cancel", &view.back)];
                 let others = note.others.iter();
                 kids.extend(others.map(|it| quiet(&says::answer(&it.outcome), &it.press)));
                 kids.push(first(&says::answer(&send.outcome), &send.press));
-                kids
+                answers(written.unwrap_or_else(nothing), writes, kids)
             }
             AskMode::Normal => {
-                let mut kids = vec![quiet("Reply Instead", &view.reply), space()];
+                let mut kids = Vec::new();
                 if view.card.body == AskBody::Unknown {
                     kids.push(button("Stop", Tone::Primary, offer(stop)));
                 } else if let Some(all) = &view.questions {
@@ -442,7 +442,7 @@ impl Ask<'_> {
                     for (at, no) in view.refusals.iter().enumerate() {
                         let key = if at == 0 { &*escape } else { "" };
                         let name = self.named(&no.outcome);
-                        kids.push(hinted(&name, key, Tone::Quiet, offer(&no.press)));
+                        kids.push(answer(&name, key, Tone::Quiet, offer(&no.press)));
                     }
                     let others = view.others.iter();
                     match &view.main {
@@ -458,10 +458,9 @@ impl Ask<'_> {
                         }
                     }
                 }
-                kids
+                answers(quiet("Reply Instead", &view.reply), false, kids)
             }
-        };
-        row(kids).gap(8.0)
+        }
     }
 
     /// The expected answer, with the others behind the arrow at its end.
@@ -476,7 +475,8 @@ impl Ask<'_> {
         row([
             main.rounds([CONTROL, 0.0, 0.0, CONTROL]),
             middle(mark(icons::CHEVRON_DOWN, 12.0, ON_PRIMARY))
-                .size(26.0, BUTTON)
+                .width(26.0)
+                .least(0.0, BUTTON)
                 .fill(PRIMARY)
                 .hover(PRIMARY.alpha(217, 217))
                 .rounds([0.0, CONTROL, CONTROL, 0.0])
@@ -486,8 +486,71 @@ impl Ask<'_> {
                 .menu(items.collect()),
         ])
         .gap(1.0)
-        .stiff()
+        .cross(Align::Stretch)
     }
+}
+
+/// What the person can say to the ask: `first` at the left, which is `written`
+/// in or pressed, and the answers at the right, the expected one last. In a
+/// narrow card they go on below, and none is cut.
+fn answers(first: El<Do>, written: bool, given: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    const GAP: f32 = 8.0;
+    /// The least a field is worth writing in beside its buttons.
+    const WRITES: f32 = 160.0;
+    let given = given.into_iter().filter(|one| !one.is_nothing());
+    let alone = first.is_nothing();
+    let kids: Vec<_> = (!alone).then_some(first).into_iter().chain(given).collect();
+    let from = usize::from(!alone);
+    by_hand(kids, move |room| {
+        let whole = room.width;
+        let wide: Vec<f32> = (0..room.count())
+            .map(|one| room.natural(one).min(whole))
+            .collect();
+        let answers: f32 = wide[from..].iter().map(|wide| wide + GAP).sum();
+        let least = match (alone, written) {
+            (true, _) => 0.0,
+            (_, true) => WRITES,
+            _ => wide[0],
+        };
+        let one_line = least + answers <= whole + if alone { GAP } else { 0.0 };
+        let mut lines: Vec<Vec<usize>> = Vec::new();
+        let mut left = 0.0;
+        for (one, wide) in wide.iter().enumerate().skip(from) {
+            if lines.is_empty() || *wide > left {
+                lines.push(Vec::new());
+                left = whole;
+            }
+            left -= wide + GAP;
+            lines.last_mut().expect("just begun").push(one);
+        }
+        if lines.is_empty() {
+            lines.push(Vec::new());
+        }
+        let mut y = 0.0;
+        if !alone && !one_line {
+            let wide = if written { whole } else { wide[0] };
+            let tall = room.height_at(0, wide);
+            room.put(0, rect(0.0, 0.0, wide, tall));
+            y = tall + GAP;
+        }
+        for line in lines {
+            let talls = line.iter().map(|one| room.height_at(*one, wide[*one]));
+            let talls: Vec<f32> = talls.collect();
+            let tall = talls.iter().copied().fold(0.0, f32::max);
+            let mut x = whole - line.iter().map(|one| wide[*one] + GAP).sum::<f32>() + GAP;
+            if !alone && one_line {
+                let wide = if written { x - GAP } else { wide[0] };
+                let own = room.height_at(0, wide);
+                room.put(0, rect(0.0, y + (tall - own) / 2.0, wide, own));
+            }
+            for (one, own) in line.into_iter().zip(talls) {
+                room.put(one, rect(x, y + (tall - own) / 2.0, wide[one], own));
+                x += wide[one] + GAP;
+            }
+            y += tall + GAP;
+        }
+        (y - GAP).max(0.0)
+    })
 }
 
 fn small(name: &str, does: &Offered) -> El<Do> {
@@ -535,20 +598,16 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
     .press(does)
 }
 
-/// Lines as they are, the first of them, after the folder they are for.
-fn set(key: impl std::hash::Hash, folder: &str, text: &str, most: usize) -> El<Do> {
-    let mut shown = folder.to_owned();
-    match text.match_indices('\n').nth(most - 1) {
-        Some((end, _)) => shown.extend([&text[..end], "…"]),
-        None => shown.push_str(text),
-    }
+/// Lines as they are, after the folder they are for.
+fn set(key: impl std::hash::Hash, folder: &str, text: &str) -> El<Do> {
+    let shown = format!("{folder}{text}");
     let before: Range<usize> = 0..folder.len();
     let shown = code(shown, CODE, PROSE)
         .inked(Arc::new(vec![(before, TERTIARY)]))
         .leading(3.0)
         .fades(INSET)
-        .el(key);
-    layers([shown.pad_xy(12.0, 10.0)])
+        .el("lines");
+    layers([scroll(key, shown.pad_xy(12.0, 10.0)).most_height(LINES)])
         .fill(INSET)
         .border(1.0, LINE)
         .round(CONTROL)
@@ -568,7 +627,7 @@ fn address(url: &str, link: &LinkView) -> El<Do> {
     });
     column([
         row([
-            words(span(url.to_owned(), SMALL, SECONDARY)).cut_middle(),
+            words(span(url.to_owned(), SMALL, SECONDARY)).grow(),
             small(opens, &link.open),
         ])
         .gap(8.0),
@@ -576,3 +635,6 @@ fn address(url: &str, link: &LinkView) -> El<Do> {
     ])
     .gap(16.0)
 }
+
+#[cfg(test)]
+mod tests;

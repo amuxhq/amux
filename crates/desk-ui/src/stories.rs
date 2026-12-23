@@ -91,6 +91,7 @@ fn every_story_can_be_shown_and_pressed() {
                         mac: true,
                     },
                     frozen: frozen.as_ref(),
+                    nearby: crate::Nearby::LetIn,
                     shortcuts,
                 };
                 screen(desk, which, &from_app)

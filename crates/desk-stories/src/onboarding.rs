@@ -193,7 +193,7 @@ fn repositories(screens: &Screens) {
     }
     s.w.settle();
     s.walk_to(SetupStep::Repositories);
-    let path = s.mac.home().join("scratch/old-api");
+    let path = s.mac.home().join("scratch").join("old-api");
     let path = path.to_string_lossy().into_owned();
     s.does(SetupAct::Tick {
         path: path.clone(),

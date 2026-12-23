@@ -86,8 +86,8 @@ pub enum AskBody {
         /// which only once it is done ("Wants to write").
         created: Option<bool>,
     },
-    /// A tool call. Its arguments are the input pretty-printed, except
-    /// for Claude's web fetch and web search, whose arguments are the
+    /// A tool call. Its arguments are the input, each by its name on a line
+    /// of its own, except for Claude's web fetch and web search, whose arguments are the
     /// address it would fetch or the words it would search for, as Claude's
     /// own dialog shows them.
     Tool {
@@ -516,7 +516,7 @@ fn permission_body(p: &wire::ClaudePermissionAsk) -> AskBody {
         arguments,
     };
     match of {
-        Some(Of::Other(other)) => tool(pretty(
+        Some(Of::Other(other)) => tool(named(
             &serde_json::from_slice(&other.json).unwrap_or(Value::Null),
         )),
         Some(Of::Shell(shell)) => AskBody::Command {
@@ -579,19 +579,36 @@ fn notebook_change(cell: &wire::NotebookCell) -> String {
     }
 }
 
-/// A tool called with no arguments shows no arguments block: null, `{}`
-/// and `[]` all read as nothing.
-fn pretty(value: &Value) -> String {
-    let empty = match value {
-        Value::Null => true,
-        Value::Object(fields) => fields.is_empty(),
-        Value::Array(items) => items.is_empty(),
-        _ => false,
+/// What a tool was given: each argument by its name, on a line of its own
+/// ("path: /tmp/a.txt"), and one of several lines under its name. A tool
+/// called with none shows no arguments block: null, `{}` and `[]` all read as
+/// nothing.
+fn named(value: &Value) -> String {
+    let said = |value: &Value| match value {
+        Value::String(words) => words.clone(),
+        Value::Array(items) if items.iter().all(|it| !it.is_object() && !it.is_array()) => {
+            let items = items.iter().map(|item| match item {
+                Value::String(words) => words.clone(),
+                item => item.to_string(),
+            });
+            items.collect::<Vec<_>>().join(", ")
+        }
+        value @ (Value::Array(_) | Value::Object(_)) => {
+            serde_json::to_string_pretty(value).unwrap_or_default()
+        }
+        value => value.to_string(),
     };
-    if empty {
-        String::new()
-    } else {
-        serde_json::to_string_pretty(value).unwrap_or_default()
+    match value {
+        Value::Null => String::new(),
+        Value::Object(fields) => {
+            let lines = fields.iter().map(|(name, value)| {
+                let said = said(value);
+                let sep = if said.contains('\n') { "\n" } else { " " };
+                format!("{name}:{sep}{said}")
+            });
+            lines.collect::<Vec<_>>().join("\n")
+        }
+        value => said(value),
     }
 }
 
@@ -878,9 +895,7 @@ fn codex(state: &SessionState, ask: &wire::CodexAsk) -> (AskBody, Vec<Choice>) {
             AskBody::Tool {
                 server: t.server.clone(),
                 tool: t.tool.clone(),
-                arguments: pretty(
-                    &serde_json::from_slice(&t.arguments_json).unwrap_or(Value::Null),
-                ),
+                arguments: named(&serde_json::from_slice(&t.arguments_json).unwrap_or(Value::Null)),
             },
             decision_choices(vec![], vec![], vec![]),
         ),
@@ -1126,7 +1141,7 @@ fn acp_permission_body(
         _ => AskBody::Tool {
             server: String::new(),
             tool: title,
-            arguments: pretty(&input),
+            arguments: named(&input),
         },
     }
 }
@@ -1405,12 +1420,33 @@ mod tests {
 
     #[test]
     fn a_tool_called_with_no_arguments_shows_no_arguments_block() {
-        assert_eq!(pretty(&Value::Null), "");
-        assert_eq!(pretty(&serde_json::json!({})), "");
-        assert_eq!(pretty(&serde_json::json!([])), "");
+        assert_eq!(named(&Value::Null), "");
+        assert_eq!(named(&serde_json::json!({})), "");
+        assert_eq!(named(&serde_json::json!([])), "");
+    }
+
+    #[test]
+    fn a_tools_arguments_are_said_by_name_with_nothing_of_json() {
+        let given = serde_json::json!({
+            "path": "C:\\Users\\ada\\tally",
+            "pattern": "**/*.rs",
+            "limit": 20,
+            "kinds": ["file", "folder"],
+            "words": "one\ntwo",
+        });
+        let mut lines = named(&given).lines().map(str::to_owned).collect::<Vec<_>>();
+        lines.sort();
         assert_eq!(
-            pretty(&serde_json::json!({"path": "a.txt"})),
-            "{\n  \"path\": \"a.txt\"\n}"
+            lines,
+            [
+                "kinds: file, folder",
+                "limit: 20",
+                "one",
+                "path: C:\\Users\\ada\\tally",
+                "pattern: **/*.rs",
+                "two",
+                "words:",
+            ]
         );
     }
 

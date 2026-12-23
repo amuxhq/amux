@@ -34,7 +34,7 @@ use objc2_user_notifications::{
     UNUserNotificationCenterDelegate,
 };
 
-use crate::outside::Pick;
+use crate::reach::Pick;
 
 /// Dark or light, whatever the person has the Mac in.
 #[cfg(feature = "unseen")]
@@ -60,6 +60,11 @@ static LOCKED: AtomicBool = AtomicBool::new(false);
 pub fn run(app: Rc<dyn Life>) -> ! {
     follow_lock();
     gui_mac::run(app)
+}
+
+/// The system asks about the network itself, and amux asks it nothing.
+pub fn keeps_nearby_out(_: bool) -> bool {
+    false
 }
 
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".

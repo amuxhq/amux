@@ -4,17 +4,21 @@ use ui_state::{InputState, Refusal, RefusalReason};
 use wire::Input;
 
 use super::view::opens_here;
-use super::{AskField, Asks, AsksAct, Entered, Keys, Questions};
-use crate::kit::{ChatId, Cx, Effect, Field, Ms, Offer, Shared, Told, Words};
+use super::{AskField, Asks, AsksAct, Entered, Keys, Questions, Writing};
+use crate::act::FieldId;
+use crate::kit::{ChatId, Cx, Effect, Field, KeysTarget, Ms, Offer, Shared, Told, Words};
 use crate::{
     Act, AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
-    CardState, FormValue, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
+    CardState, FormValue, StepAdvance, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
 };
 
 /// How long an ask stands with no key pressed before Return or Escape
 /// answers it. Every key starts the wait again, so steady typing never
 /// answers what was not read.
 pub(super) const QUIET_MS: Ms = 500;
+/// How long after the last letter somebody may still be thinking of the next,
+/// though nothing is written.
+pub(super) const WRITING_MS: Ms = 3_000;
 
 impl Asks {
     pub fn act(&mut self, chat: &ChatId, act: AsksAct, way: Questions, cx: &mut Cx<'_>) {
@@ -38,6 +42,32 @@ impl Asks {
                     && let Offer::Ready(Act::Asks(_, act)) = view.answer(key)
                 {
                     self.act(chat, act.clone(), way, cx);
+                }
+            }
+            AsksAct::TurnTo { ask } => {
+                if let Some(entered) = self.entered.as_mut().filter(|_| ask == card.key) {
+                    entered.turn_to();
+                }
+            }
+            AsksAct::Arrow {
+                ask,
+                question,
+                back,
+            } => {
+                let Some(entered) = self.entered.as_mut().filter(|_| ask == card.key) else {
+                    return;
+                };
+                entered.turn_to();
+                let question = question.unwrap_or(entered.question);
+                let next = next_option(&card, &entered.draft, question, back);
+                if let Some(option) = next.filter(|_| answerable(&card)) {
+                    let event = AskEvent::ToggleOption {
+                        question,
+                        option,
+                        auto_advance: false,
+                        advance: StepAdvance::NextUnanswered,
+                    };
+                    self.change(chat, &card, event, cx);
                 }
             }
             AsksAct::Do { ask, event } => {
@@ -121,13 +151,21 @@ impl Asks {
         chat: &ChatId,
         way: Questions,
         open: bool,
+        writing: Writing,
         cx: &mut Cx<'_>,
     ) -> Option<Refusal> {
-        self.stand(chat, way, open, cx);
+        self.stand(chat, way, open, writing, cx);
         self.hear_given(chat, cx)
     }
 
-    fn stand(&mut self, chat: &ChatId, way: Questions, open: bool, cx: &mut Cx<'_>) {
+    fn stand(
+        &mut self,
+        chat: &ChatId,
+        way: Questions,
+        open: bool,
+        writing: Writing,
+        cx: &mut Cx<'_>,
+    ) {
         let Some(card) = self.card(chat, cx.told()) else {
             // One that is only not known to be open any more still may be.
             let current = cx.told().session(chat);
@@ -142,17 +180,36 @@ impl Asks {
         }
         let held = self.entered.take();
         let held = held.filter(|held| held.draft.ask_key == card.key);
+        // The keyboard may be on an ask because it was on the one before.
+        let came = held.is_none();
         let entered = self
             .entered
             .insert(held.unwrap_or_else(|| Entered::new(&card, way)));
+        // A client that says what has the keyboard has said whether it is
+        // the ask.
+        if let Some(at) = cx.keys().at() {
+            let on = is_on(at, chat, &card.key);
+            if on && !entered.turned && !came {
+                entered.turn_to();
+            }
+            entered.turned = on;
+        }
+        let writes = !entered.turned && writing.words;
+        let typed = writing.typed.filter(|_| !entered.turned);
+        let thinks = typed.map(|typed| typed + WRITING_MS);
+        let thinks = thinks.filter(|until| cx.now < *until);
         entered.keys = match entered.keys {
             _ if !open => Keys::Away,
             Keys::Away => Keys::Quiet(cx.now),
-            Keys::Quiet(since) if cx.now >= since + QUIET_MS => Keys::Taken,
+            _ if writes => Keys::Quiet(cx.now),
+            Keys::Taken if thinks.is_some() => Keys::Quiet(cx.now),
+            Keys::Quiet(since) if thinks.is_none() && cx.now >= since + QUIET_MS => Keys::Taken,
             keys => keys,
         };
-        if let Keys::Quiet(since) = entered.keys {
-            cx.wake(since + QUIET_MS);
+        if let Keys::Quiet(since) = entered.keys
+            && !writes
+        {
+            cx.wake(thinks.unwrap_or_default().max(since + QUIET_MS));
         }
     }
 
@@ -223,8 +280,15 @@ impl Asks {
         let Some(entered) = &mut self.entered else {
             return;
         };
+        let answers_in = match event {
+            AskEvent::ToggleOption { question, .. } => Some(question),
+            _ => None,
+        };
         let AskTransition { draft, submit, .. } = ask_reduce(&card.spec(), &entered.draft, event);
         entered.draft = draft;
+        if let Some(question) = answers_in {
+            entered.question = question;
+        }
         if entered.draft.mode != AskMode::DenyNote {
             entered.refusing = None;
         }
@@ -272,9 +336,19 @@ impl Entered {
             draft,
             refusing: None,
             keys: Keys::Away,
+            turned: false,
+            question: 0,
         };
         entered.show_words();
         entered
+    }
+
+    /// Its keys are for it from now on.
+    fn turn_to(&mut self) {
+        self.turned = true;
+        if self.keys != Keys::Away {
+            self.keys = Keys::Taken;
+        }
     }
 
     /// Whether anything was entered.
@@ -330,6 +404,36 @@ fn text_in(draft: &AskDraft, field: AskField) -> &str {
             _ => "",
         },
     }
+}
+
+/// Whether the keyboard is on this ask or a field of it.
+fn is_on(at: &KeysTarget, chat: &ChatId, ask: &str) -> bool {
+    match at {
+        KeysTarget::Ask(on) => on == chat,
+        KeysTarget::Field(FieldId::Ask(on, key, _)) => on == chat && key == ask,
+        _ => false,
+    }
+}
+
+/// The option an arrow goes to in a question of one answer, round from the
+/// last to the first: another than is picked, or none.
+fn next_option(card: &AskCard, draft: &AskDraft, question: u32, back: bool) -> Option<u32> {
+    let AskSpecBody::Question(questions) = card.spec().body else {
+        return None;
+    };
+    let asked = questions.get(question as usize)?;
+    let options = asked.options.len() as u32;
+    if asked.multi_select || options == 0 || draft.mode != AskMode::Normal {
+        return None;
+    }
+    let picked = draft.questions.get(question as usize)?.picked.first();
+    let next = match (picked, back) {
+        (Some(at), false) => (at + 1) % options,
+        (Some(at), true) => (at + options - 1) % options,
+        (None, false) => 0,
+        (None, true) => options - 1,
+    };
+    (Some(&next) != picked).then_some(next)
 }
 
 /// Whether the ask takes an answer now.

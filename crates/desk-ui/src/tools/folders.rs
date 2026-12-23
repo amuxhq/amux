@@ -117,10 +117,10 @@ pub(super) fn folders(look: &Look<'_>) -> El<Do> {
     let find = finding(look);
     let folder = look.pane.and_then(|pane| pane.folders.first());
     let prompt = say::search(folder.is_some_and(|folder| folder.repository));
-    let hint = keys_said("⌘F", look.command);
+    let hint = keys_said("⌘F", look.mac);
     let field = match find {
         Some(find) => {
-            let field = field(look.of, find, look.command, BODY);
+            let field = field(look.of, find, look.mac, BODY);
             search(
                 field,
                 prompt,
@@ -197,20 +197,15 @@ fn target(of: &FilesOf, at: &Finder) -> KeysTarget {
     KeysTarget::Field(FieldId::FindFiles(of.clone(), at.clone()))
 }
 
-fn field(
-    of: &FilesOf,
-    find: &FindView,
-    command: bool,
-    set: gui::text::Type,
-) -> gui::field::Field<Do> {
+fn field(of: &FilesOf, find: &FindView, mac: bool, set: gui::text::Type) -> gui::field::Field<Do> {
     let does = |it| Some(act(of, FilesAct::Find(find.at.clone(), it)));
     let typed = {
         let (of, at) = (of.clone(), find.at.clone());
         move |edit| Act::Files(of.clone(), FilesAct::Find(at.clone(), FindAct::Typed(edit)))
     };
     let held = Modifiers {
-        command,
-        control: !command,
+        command: mac,
+        control: !mac,
         ..Modifiers::default()
     };
     line_field(("find files", of, &find.at), &find.words, set, typed)
@@ -500,7 +495,7 @@ const DOWN: f32 = 96.0;
 
 /// Finds a file of the open agent's without leaving its chat. Nothing under
 /// it is reached until it is gone.
-pub(super) fn go_to_file(desk: &DeskScreen, command: bool) -> El<Do> {
+pub(super) fn go_to_file(desk: &DeskScreen, mac: bool) -> El<Do> {
     let Some(tools) = &desk.frame.tools else {
         return nothing();
     };
@@ -515,7 +510,7 @@ pub(super) fn go_to_file(desk: &DeskScreen, command: bool) -> El<Do> {
         aside: true,
     };
     let (list, tall) = found(&of, &tools.device, find, around);
-    let field = field(&of, find, command, READING)
+    let field = field(&of, find, mac, READING)
         .placeholder(say::SEARCH)
         .el([])
         .name(say::SEARCH)

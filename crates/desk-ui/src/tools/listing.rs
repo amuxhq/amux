@@ -11,7 +11,7 @@ use gui::window::{Key, Modifiers};
 use ui_format::FoundRun;
 
 use super::counts;
-use crate::controls::spinner;
+use crate::controls::{Controls, spinner};
 use crate::theme::*;
 use crate::{Do, icons, middle};
 
@@ -160,7 +160,7 @@ impl Row {
             .round(TAG);
         let pill = match self.lit {
             true => pill.fill(CHIP),
-            false => pill.hover(HOVER),
+            false => pill.lights(),
         };
         let does = self.press.clone().map_or(Offer::Hidden, Offer::Ready);
         let mut pill = pill

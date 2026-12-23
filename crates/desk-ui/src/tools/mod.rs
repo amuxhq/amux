@@ -25,7 +25,7 @@ use gui::text::{Type, span};
 use gui::window::Key;
 use gui::window::accesskit::Role;
 
-use crate::controls::{Tone, icon_button_in, line_across, small_button, spinner};
+use crate::controls::{Controls, Tone, icon_button_in, line_across, small_button, spinner};
 use crate::drawn::Drawn;
 use crate::theme::*;
 use crate::words::{offer, tools as say};
@@ -54,12 +54,10 @@ pub fn strip(desk: &DeskScreen, pages: &Pages) -> El<Do> {
     let new = middle(mark(icons::PLUS, 14.0, SECONDARY))
         .size(BUTTON, 26.0)
         .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
         .round(CONTROL)
         .name(say::NEW_TAB)
         .help(say::NEW_TAB)
-        .press(offer(&tools.new_tab));
+        .pressable(offer(&tools.new_tab));
     row([
         strip::strip(("tabs", &tools.chat), TAB_LEAST, 4.0, front, tabs),
         new,
@@ -89,12 +87,10 @@ fn tab(tab: &TabView, chat: Option<&ChatPane>, title: &str) -> El<Do> {
     let close = middle(mark(icons::X, 12.0, TERTIARY))
         .size(18.0, 18.0)
         .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
         .round(TAG)
         .name(format!("{}: {name}", say::CLOSE_TAB))
         .help(say::CLOSE_TAB)
-        .press(offer(&tab.close));
+        .pressable(offer(&tab.close));
     let whole = row([
         match standing {
             Standing::Busy => row([middle(spinner("Running")).size(14.0, 14.0)]).stiff(),
@@ -120,7 +116,7 @@ fn tab(tab: &TabView, chat: Option<&ChatPane>, title: &str) -> El<Do> {
     .press(offer(&tab.show));
     match tab.front {
         true => whole.fill(SELECTION).border(1.0, SELECTION_RING),
-        false => whole.hover(HOVER),
+        false => whole.lights(),
     }
 }
 
@@ -170,7 +166,7 @@ struct Of<'a> {
     chat: &'a ChatPane,
     width: f32,
     /// Shortcuts are held with ⌘ here, not Ctrl.
-    command: bool,
+    mac: bool,
     dark: bool,
 }
 
@@ -180,7 +176,7 @@ impl Of<'_> {
     }
 
     fn keys(&self, keys: &str) -> String {
-        crate::words::keys_said(keys, self.command)
+        crate::words::keys_said(keys, self.mac)
     }
 }
 
@@ -198,7 +194,7 @@ pub fn panel(desk: &DeskScreen, app: &FromApp, width: f32) -> El<Do> {
         id: &tools.chat,
         chat,
         width,
-        command: app.around.command,
+        mac: app.around.command,
         dark: app.around.dark,
     });
     let shown = match (&tab.shows, of) {
@@ -265,11 +261,10 @@ fn foot_bar(said: String, away: Option<Do>, does: impl IntoIterator<Item = El<Do
             .size(24.0, 24.0)
             .stiff()
             .round(CONTROL)
-            .hover(HOVER)
             .name("Cancel")
             .help("Cancel (Esc)")
             .key(Key::Escape)
-            .press(Offer::Ready(away))
+            .pressable(Offer::Ready(away))
     });
     let words = words(span(said, SMALL, SECONDARY))
         .lines(1)
@@ -289,8 +284,7 @@ fn menu_button(icon: Drawing, name: &str, items: Vec<Item<Do>>) -> El<Do> {
     middle(mark(icon, 16.0, SECONDARY))
         .size(BUTTON, BUTTON)
         .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .round(CONTROL)
         .name(name)
         .help(name)
@@ -340,8 +334,8 @@ fn near(row: RowId) -> Go {
 }
 
 /// What stands over the whole window: the search for a file.
-pub fn over(desk: &DeskScreen, command: bool) -> El<Do> {
-    folders::go_to_file(desk, command)
+pub fn over(desk: &DeskScreen, mac: bool) -> El<Do> {
+    folders::go_to_file(desk, mac)
 }
 
 /// The tools there are, each with what it is for. One that cannot be opened
@@ -420,8 +414,7 @@ fn tool(
     .gap(12.0)
     .pad_xy(14.0, 11.0)
     .name(name)
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .press(does);
     let more = match shells {
         [] => nothing(),
@@ -458,7 +451,6 @@ fn shell(shell: &TerminalItem) -> El<Do> {
     .id(&shell.id)
     .name(said)
     .help("Show the terminal")
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .press(offer(&shell.show))
 }

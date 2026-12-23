@@ -20,7 +20,7 @@ object FilesWords {
     const val CUT: String = "There is more here than is listed."
     const val TRY_AGAIN: String = "Try Again"
     const val FIND: String = "Find"
-    const val FIND_IN_FILE: String = "Find in this file"
+    const val FIND_IN_FILE: String = "Find in file"
     const val NEXT_MATCH: String = "Next Match"
     const val PREVIOUS_MATCH: String = "Previous Match"
 

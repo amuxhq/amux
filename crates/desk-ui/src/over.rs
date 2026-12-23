@@ -6,20 +6,21 @@ use app_core::accounts::{SignInEnd, SignInOfferView};
 use app_core::crashes::CrashesView;
 use app_core::fleet::{AgentQuestion, FleetAct, NotDone};
 use app_core::kit::{ChatId, Given, KeysTarget};
-use app_core::{Act, FieldId, FleetCard, Offer as Offered};
+use app_core::{Act, FieldId, FleetCard, Offer as Offered, Why};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, space, words};
 use gui::text::span;
 use gui::window::Key;
 use ui_state::DeleteWarning;
+use wire::AgentNameProblem;
 
 use crate::add_device::{choices, unpairs};
-use crate::controls::{Tone, alert, button, harmless, sheet, spinner};
-use crate::fields::{boxed, line_field, refused};
+use crate::controls::{Controls, Tone, alert, button, harmless, sheet, spinner};
+use crate::fields::{boxed, line_field};
 use crate::report::report;
 use crate::screen::FromApp;
 use crate::theme::*;
-use crate::words::{fleet, notices, offer};
+use crate::words::{fleet, notices, offer, why_not};
 use crate::{Do, icons, middle};
 
 /// With what putting it away does, if it can be: not while what was asked for
@@ -142,7 +143,13 @@ fn renames(
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));
     let field = boxed(field, "Name", at, desk.pages.keys.as_ref());
-    let refused = refused(why.as_ref().map(fleet::not_renamed));
+    let refused = match rename {
+        // An empty field says enough itself.
+        Offered::Disabled(Why::NotAName(AgentNameProblem::Empty)) => None,
+        Offered::Disabled(why @ Why::NotAName(_)) => Some(format!("{}.", why_not(why))),
+        _ => why.as_ref().map(fleet::not_renamed),
+    };
+    let refused = crate::fields::refused(refused);
     asks_name(&title, field, refused, [cancel, rename])
 }
 
@@ -367,10 +374,9 @@ pub fn not_made(desk: &DeskScreen) -> El<Do> {
     let away = middle(mark(icons::X, 12.0, TERTIARY))
         .size(20.0, 20.0)
         .round(TAG)
-        .hover(HOVER)
         .name("Dismiss")
         .help("Dismiss")
-        .press(offer(&notice.put_away));
+        .pressable(offer(&notice.put_away));
     let title = format!("“{}…” wasn’t started", it.begins);
     row([
         mark(icons::TRIANGLE_ALERT, 14.0, FAILURE),

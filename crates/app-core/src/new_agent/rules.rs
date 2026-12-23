@@ -223,7 +223,7 @@ impl NewAgent {
         if page.folder.is_none() {
             return Err(Why::NoFolder);
         }
-        if let Some(problem) = page.name_problem() {
+        if let Err(problem) = page.called() {
             return Err(Why::NotAName(problem));
         }
         if !page.message.attached() {
@@ -399,10 +399,12 @@ impl NewAgent {
 }
 
 impl Page {
-    pub(super) fn name_problem(&self) -> Option<wire::AgentNameProblem> {
-        let name = self.name.words().text.trim();
-        // Left empty, the device names it.
-        (!name.is_empty()).then(|| wire::agent_name_problem(name))?
+    /// What it is to be called; left empty, the device names it.
+    pub(super) fn called(&self) -> Result<Option<String>, wire::AgentNameProblem> {
+        match wire::agent_name(&self.name.words().text) {
+            Err(wire::AgentNameProblem::Empty) => Ok(None),
+            named => named.map(Some),
+        }
     }
 
     /// The agent's settings go back to its device's own.

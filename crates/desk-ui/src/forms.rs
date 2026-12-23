@@ -7,7 +7,7 @@ use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, row, scrol
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 
-use crate::controls::line_across;
+use crate::controls::{Controls, faded, line_across};
 use crate::prose::COPIED;
 use crate::theme::*;
 use crate::{Do, icons, middle};
@@ -117,7 +117,7 @@ pub fn two_lines(name: impl Into<String>, more: impl Into<String>) -> El<Do> {
 /// A choice to make or leave, with what comes of it under its name.
 #[track_caller]
 pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
-    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    let fade = faded(&does);
     let why = match &does {
         Offer::Off(why) => why.clone(),
         _ => String::new(),
@@ -157,7 +157,7 @@ pub fn check_square(on: bool) -> El<Do> {
 /// Words that lead somewhere, or do something small.
 #[track_caller]
 pub fn link(name: &str, set: Type, does: Offer<Do>) -> El<Do> {
-    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    let fade = faded(&does);
     let said = span(name.to_owned(), set, TEXT).under(QUATERNARY);
     words(said).lines(1).fade(fade).stiff().press(does)
 }
@@ -173,8 +173,7 @@ pub fn copies(what: &str, name: &str) -> El<Do> {
     ])
     .size(BUTTON, BUTTON)
     .stiff()
-    .hover(HOVER)
-    .held(PRESSED)
+    .lights()
     .round(CONTROL)
     .name(name)
     .help(name)

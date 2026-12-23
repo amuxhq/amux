@@ -12,7 +12,7 @@ phone away, and you can pick it up again from anything you've paired.
 ## Start one
 
 **From your phone.** Tap **+**, pick a repository, and say what the agent
-should work on. The agent runs on your Mac or Linux machine, not on the phone; the phone
+should work on. The agent runs on your Mac, Linux or Windows machine, not on the phone; the phone
 is just where you're steering it from.
 
 **From the Mac app.** Press **⌘N**, check the folder above the message, write
@@ -83,7 +83,8 @@ plan ready, or has a question, it moves to **Needs you**. Open its chat and
 the question takes the place of the message box, with numbered choices such
 as `1. Yes`, `2. Yes, and always allow cargo test in this project` and `No`.
 Press the number, or move to a choice and press **Enter**. **Esc** never
-answers for you.
+answers for you. If you're in the middle of a message, it stays where it is:
+finish it, or press **Tab** to answer first.
 
 On the phone, the same question appears in the chat; tap your answer. An
 agent waiting on you can be answered from whichever device is closest.

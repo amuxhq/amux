@@ -649,19 +649,46 @@ fn what_is_selected_is_carried_to_where_it_is_let_go() {
 }
 
 #[test]
+fn a_chip_cut_and_pasted_in_its_field_is_a_chip_again_and_never_there_twice() {
+    let hands = writing("", many());
+    hands.news(|made| made.give(&format!("see {HOLE} now"), &[7]));
+    hands.key(Key::Char('a'), hands.held());
+    hands.key(Key::Char('x'), hands.held());
+    let Some(Ask::Copy(clip)) = hands.asked.0.borrow_mut().pop() else {
+        panic!("it is cut");
+    };
+    let paste = |clip: &Clip| hands.turns.input(Input::Pasted(clip.clone()), Time::ZERO);
+    paste(&clip);
+    assert_eq!(hands.has(), format!("see {HOLE} now"));
+    let chips = hands.turns.look(|made, _| made.text.chips.clone());
+    assert_eq!(chips, [7]);
+    paste(&clip);
+    assert_eq!(hands.has(), format!("see {HOLE} nowsee  now"));
+    // Another field's is read by its words.
+    let theirs = Clip {
+        own: clip.own.map(|mut own| {
+            own[8] ^= 1;
+            own
+        }),
+        ..clip
+    };
+    hands.key(Key::Char('a'), hands.held());
+    paste(&theirs);
+    assert_eq!(hands.has(), "see [file 7] now");
+}
+
+#[test]
 fn copying_says_chips_by_name_and_a_secret_is_copied_nowhere() {
     let hands = writing("", many());
     hands.news(|made| made.give(&format!("see {HOLE} now"), &[7]));
     hands.key(Key::Char('a'), hands.held());
     hands.key(Key::Char('c'), hands.held());
     let copied = |hands: &Hands| hands.asked.0.borrow_mut().pop();
-    let clip = |text: &str| {
-        let text = Some(text.to_owned());
-        Some(Ask::Copy(Clip {
-            text,
-            ..Clip::default()
-        }))
+    let copied = |hands: &Hands| match copied(hands) {
+        Some(Ask::Copy(clip)) => clip.text,
+        _ => None,
     };
+    let clip = |text: &str| Some(text.to_owned());
     assert_eq!(copied(&hands), clip("see [file 7] now"));
     hands.key(Key::Char('x'), hands.held());
     assert_eq!(

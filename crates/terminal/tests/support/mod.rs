@@ -209,7 +209,8 @@ impl Term {
                 ),
             ],
         };
-        let task = tokio::spawn(terminal::serve(dir.path().to_path_buf(), options));
+        let pty = terminal::pty::open().expect("a pseudo-terminal");
+        let task = tokio::spawn(terminal::serve(dir.path().to_path_buf(), pty, options));
         Term {
             dir,
             _home: home,

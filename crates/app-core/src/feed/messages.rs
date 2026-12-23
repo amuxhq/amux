@@ -248,6 +248,10 @@ impl Feed {
         cx.reader_at_newest(chat, self.messages.followed);
     }
 
+    pub(super) fn is_looking(&self) -> bool {
+        self.messages.seeking.is_some()
+    }
+
     /// The reader goes somewhere else, so what comes now moves nobody.
     pub(super) fn stop_looking(&mut self) {
         self.messages.seeking = None;

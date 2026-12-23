@@ -16,7 +16,7 @@ use gui::text::span;
 use gui::window::Time;
 use wire::BackgroundKind;
 
-use crate::controls::{Tone, alert, button, harmless, help, icon_button, popover};
+use crate::controls::{Controls, Tone, alert, button, harmless, help, icon_button, popover};
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::title::OpensIn;
@@ -100,11 +100,7 @@ fn said_in(words_: &str, ink: Shade) -> El<Do> {
 
 /// A row that opens something, lit under the pointer.
 fn opens(row: El<Do>, name: &str, does: Offer<Do>) -> El<Do> {
-    row.round(CONTROL)
-        .hover(HOVER)
-        .held(PRESSED)
-        .name(name)
-        .press(does)
+    row.round(CONTROL).lights().name(name).press(does)
 }
 
 fn rule() -> El<Do> {
@@ -150,6 +146,7 @@ fn folder_button(at: &WorksIn, open: Offer<Do>, opens: &OpensIn) -> El<Do> {
         .press(open);
     let more = middle(mark(icons::CHEVRON_DOWN, 10.0, TERTIARY))
         .size(16.0, 22.0)
+        // Half of a split button, which lights as a whole.
         .held(PRESSED)
         .name("Open in another app")
         .help("Open in another app")
@@ -372,6 +369,7 @@ fn job(it: &JobLine, now_ms: i64) -> El<Do> {
             .pad_xy(6.0, 0.0)
             .round(6.0)
             .fill(WELL)
+            // On a ground of its own, so it goes a step darker.
             .hover(PRESSED)
             .name("Stop")
             .help(said::KEEPS_RUNNING)
@@ -446,8 +444,7 @@ fn over(all: &[RelatedAgent]) -> El<Do> {
     });
     line(icons::CIRCLE_CHECK, SECONDARY, [said_in(&title, SECONDARY)])
         .round(CONTROL)
-        .hover(HOVER)
-        .held(PRESSED)
+        .lights()
         .name(title)
         .menu(menu.collect())
 }

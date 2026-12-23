@@ -304,8 +304,8 @@ fn find(look: &Look<'_>, file: &FileView) -> El<Do> {
         ..Modifiers::default()
     };
     let command = Modifiers {
-        command: look.command,
-        control: !look.command,
+        command: look.mac,
+        control: !look.mac,
         ..Modifiers::default()
     };
     let back = Modifiers {
@@ -336,7 +336,7 @@ fn find(look: &Look<'_>, file: &FileView) -> El<Do> {
         let button = icon_button(
             icon,
             name,
-            &crate::words::keys_said(keys, look.command),
+            &crate::words::keys_said(keys, look.mac),
             steps(on),
         );
         button.key(gui::window::Shortcut {

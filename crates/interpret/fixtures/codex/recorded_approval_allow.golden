@@ -59,6 +59,6 @@ item msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de message final at=179
 ## 63 recorded 62: fact Rpc method=turn/completed
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1793447664243 conversation=01a191cf-7a78-7c60-9d4c-f7e828a88e74 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15483/475000 plan=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-usage at=1793447664243 account=? worked=8124ms
-turn 1 ended completed at=1793447664243 started=1793447656114 opened_by=[prompt:8ed461e43ee6414099f0b8bb242c08ae] steers=[] answer=[msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de] measured=8124
+usage at=1793447664243 account=? worked=8087ms
+turn 1 ended completed at=1793447664243 started=1793447656114 opened_by=[prompt:8ed461e43ee6414099f0b8bb242c08ae] steers=[] answer=[msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de] measured=8087
 report 1

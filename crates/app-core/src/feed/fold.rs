@@ -181,7 +181,7 @@ pub struct FeedCache {
 type Folded = ByOrder<(FoldedFrom, Vec<Arc<Row>>)>;
 
 /// The folded turns a chat starts with, up to the first entry of another
-/// kind: in a long chat nearly all of it.
+/// kind that draws: in a long chat nearly all of it.
 #[derive(Debug, Default)]
 struct Above {
     /// What the session's [`SessionState::settled`] was, and the turns that
@@ -332,6 +332,8 @@ pub fn feed_rows(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
     for entry in entries {
         match entry {
             Entry::Turn(turn) if !fold.turns.contains(&turn.id()) => out.folded(turn),
+            // Every chat starts with one, before its first turn.
+            Entry::Item(held) if crate::feed::rows::only_marks(held) => {}
             _ => {
                 out.starts_with_no_more();
                 match entry {

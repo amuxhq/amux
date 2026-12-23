@@ -511,9 +511,17 @@ impl TerminalCore {
         if (cols, rows) == self.size {
             return;
         }
+        let top = self.term.scrollback_rows() as u32;
+        let top = match cfg!(windows) && !self.term.alt_screen() {
+            true => self.term.mark_history_row(top).ok(),
+            false => None,
+        };
         if let Err(error) = self.term.resize(cols, rows) {
             tracing::warn!(%error, "resizing the emulator");
             return;
+        }
+        if let Some(top) = top {
+            self.keep_history_above(top);
         }
         out.push(Out::Resize { cols, rows });
         self.size = (cols, rows);
@@ -524,6 +532,19 @@ impl TerminalCore {
             view.full = true;
         }
         self.summary_dirty = true;
+    }
+
+    /// Scrolls back up the history that came down as the screen grew. Windows'
+    /// console keeps none, and draws its screen again from the top, over it.
+    fn keep_history_above(&mut self, top: ghostty_vt::MarkId) {
+        let down = self.term.mark_row(top).unwrap_or(0);
+        let down = down.saturating_sub(self.term.scrollback_rows() as u32);
+        self.term.unmark(top);
+        if down > 0 {
+            let up = "\n".repeat(down as usize);
+            let lines = format!("\x1b7\x1b[m\x1b[999;1H{up}\x1b8\x1b[{down}A");
+            self.term.write(lines.as_bytes());
+        }
     }
 
     fn view_message(&mut self, id: ConnId, message: AttachTerminalRequest, out: &mut Vec<Out>) {

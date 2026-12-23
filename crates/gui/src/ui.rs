@@ -2394,10 +2394,14 @@ impl<A: Clone + 'static> Ui<A> {
         };
         let place = &geometry.places[at];
         // What is all in sight has its ring whole, though the ring reaches
-        // over the edge of what clips it. Where part is scrolled out of
-        // sight so is that part of the ring.
+        // over the edge of what clips it, where a border of a point may hide
+        // its own edge. Where part is scrolled out of sight so is that part
+        // of the ring.
         let (it, clip) = (place.at, place.clip.rect);
-        let past = |inside: f32| if inside > -0.5 { RING } else { 0.0 };
+        let past = |inside: f32| match inside > -1.5 {
+            true => RING - inside.min(0.0),
+            false => 0.0,
+        };
         let (left, top) = (past(it.x - clip.x), past(it.y - clip.y));
         let right = past(clip.right() - it.right());
         let bottom = past(clip.bottom() - it.bottom());
@@ -2582,6 +2586,7 @@ impl<A> Node<A> {
             Is::Slot(kept) => kept.borrow().takes_keys(),
             Is::Page(_) => true,
             Is::List(roll) => roll.borrow().takes_keys(),
+            _ if self.says.passed_by => false,
             _ => (self.is_ready() && !self.says.for_pointer) || self.says.keys.is_some(),
         }
     }

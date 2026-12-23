@@ -3,13 +3,17 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+/// What a bell calls each time it rings.
+type Call = Box<dyn Fn() + Send + Sync>;
+
 /// A bell one thread waits at and any thread rings. Made apart from the
 /// driver because a phone hosts the daemon too and steps it on the same
 /// thread: both ring the one bell.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Wake {
     state: Mutex<State>,
     rang: Condvar,
+    call: Option<Call>,
 }
 
 #[derive(Debug, Default)]
@@ -34,6 +38,15 @@ impl Wake {
         Arc::default()
     }
 
+    /// A bell nobody waits at: for a thread that waits for the person too,
+    /// `call` wakes it from whatever it waits in.
+    pub fn calling(call: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            call: Some(Box::new(call)),
+            ..Self::default()
+        })
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -41,6 +54,9 @@ impl Wake {
     pub fn ring(&self) {
         self.state().rung = true;
         self.rang.notify_all();
+        if let Some(call) = &self.call {
+            call();
+        }
     }
 
     pub(crate) fn stop(&self) {

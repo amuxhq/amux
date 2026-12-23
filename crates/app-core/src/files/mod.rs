@@ -30,7 +30,7 @@ pub use view::{
 };
 use wire::ByteKey;
 
-use crate::kit::{ChatId, Cx, Failure, ProfileId, Told, Words};
+use crate::kit::{ChatId, Cx, Edit, Failure, ProfileId, Told};
 use crate::{Act, FilesProblem, Tool};
 
 /// Whose files: those an agent works among, with what it changed marked, or
@@ -128,10 +128,7 @@ pub enum FilesAct {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FindAct {
     Open,
-    Typed {
-        words: Words,
-        rev: u64,
-    },
+    Typed(Edit),
     /// Shows every line found in this file.
     Whole(String),
     Close,
@@ -179,7 +176,7 @@ pub enum FileAct {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FileFind {
     Open,
-    Typed { words: Words, rev: u64 },
+    Typed(Edit),
     Close,
 }
 

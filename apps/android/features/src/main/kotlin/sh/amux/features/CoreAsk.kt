@@ -54,6 +54,7 @@ import sh.amux.appcore.AskField
 import sh.amux.appcore.AsksAct
 import sh.amux.appcore.AsksView
 import sh.amux.appcore.ChatId
+import sh.amux.appcore.Edit
 import sh.amux.appcore.FormEntry
 import sh.amux.appcore.FormFieldView
 import sh.amux.appcore.GivenView
@@ -104,7 +105,7 @@ internal fun CoreAsk(
 ) {
     val card = asks.card
     val colors = AmuxTheme.colors
-    val typed = { field: AskField -> { words: sh.amux.appcore.Words, rev: ULong -> act(Act.Asks(chat, AsksAct.Typed(card.key, field, words, rev))) } }
+    val typed = { field: AskField -> { edit: Edit -> act(Act.Asks(chat, AsksAct.Typed(card.key, field, edit))) } }
     // The way out of the step the person is in, as the screen's own back.
     BackHandler(enabled = asks.back.act != null) { press(asks.back) }
     AmuxPanel(
@@ -178,7 +179,7 @@ private fun ColumnScope.Answering(
     asks: AsksView,
     stop: Offer,
     press: (Offer) -> Unit,
-    typed: (AskField) -> (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (AskField) -> (Edit) -> Unit,
 ) {
     val card = asks.card
     val body = card.body
@@ -409,7 +410,7 @@ private fun StepHead(title: String?, back: Offer, backTag: String, press: (Offer
 @Composable
 private fun AskWriting(
     given: GivenView,
-    typed: (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (Edit) -> Unit,
     label: String,
     tag: String,
     modifier: Modifier = Modifier,
@@ -441,7 +442,7 @@ private fun NoteStep(
     card: AskCard,
     note: NoteView,
     back: Offer,
-    typed: (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (Edit) -> Unit,
     press: (Offer) -> Unit,
 ) {
     val heading = stringResource(
@@ -482,7 +483,7 @@ private fun NoteStep(
 private fun ReplyStep(
     reply: ReplyView,
     back: Offer,
-    typed: (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (Edit) -> Unit,
     press: (Offer) -> Unit,
 ) {
     val title = stringResource(R.string.ask_question_reply_title)
@@ -507,7 +508,7 @@ private fun ColumnScope.Questions(
     questions: QuestionsView,
     reply: Offer,
     press: (Offer) -> Unit,
-    typed: (AskField) -> (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (AskField) -> (Edit) -> Unit,
 ) {
     val reviewing = questions.reviewing
     val step = questions.step.toInt()
@@ -607,7 +608,7 @@ private fun ColumnScope.Question(
     offers: QuestionOffers,
     at: UInt,
     press: (Offer) -> Unit,
-    typed: (AskField) -> (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (AskField) -> (Edit) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     Column(
@@ -758,7 +759,7 @@ private fun AnswerSummary(question: QuestionView, offers: QuestionOffers, press:
 private fun FormFieldEntry(
     field: FormField,
     view: FormFieldView,
-    typed: (sh.amux.appcore.Words, ULong) -> Unit,
+    typed: (Edit) -> Unit,
     press: (Offer) -> Unit,
 ) {
     val colors = AmuxTheme.colors

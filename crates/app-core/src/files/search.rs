@@ -197,9 +197,9 @@ impl Search {
                     names.stale |= names.problem.is_some();
                 }
             }
-            FindAct::Typed { words, rev } => {
+            FindAct::Typed(edit) => {
                 let was = find.typed().to_owned();
-                find.words.typed(words, rev);
+                find.words.edit(edit);
                 if find.typed() != was {
                     find.looking = None;
                     find.narrow();

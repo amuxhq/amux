@@ -20,7 +20,7 @@ use ui_format::{FileLink, FoundRun};
 use wire::ByteKey;
 
 use super::doc::{Doc, MARGIN};
-use super::{Click, Face, Spot};
+use super::{Click, Face, Job, Spot};
 use crate::code::Runs;
 use crate::text;
 use crate::theme::Theme;
@@ -57,8 +57,18 @@ struct FileMatches {
 #[derive(Debug)]
 struct Held {
     content: Arc<FileContent>,
-    /// Its lines coloured, once something drew them.
-    runs: Option<Vec<Runs>>,
+    code: Code,
+}
+
+/// A file's lines, coloured away from the thread the person waits for: a
+/// large file takes far longer than a frame.
+#[derive(Debug)]
+enum Code {
+    /// Nothing drew it yet.
+    Unasked,
+    Wanted,
+    Making,
+    Here(Vec<Runs>),
 }
 
 impl FilesFace {
@@ -92,10 +102,29 @@ impl FilesFace {
                     key.clone(),
                     Held {
                         content,
-                        runs: None,
+                        code: Code::Unasked,
                     },
                 );
             }
+        }
+    }
+
+    /// The files drawn whose lines are not coloured, each asked for once.
+    pub(crate) fn jobs(&mut self, theme: Theme) -> Vec<Job> {
+        let wanted = self.contents.iter_mut();
+        let wanted = wanted.filter(|(_, held)| matches!(held.code, Code::Wanted));
+        wanted
+            .map(|(key, held)| {
+                held.code = Code::Making;
+                Job::Code(key.clone(), held.content.clone(), theme)
+            })
+            .collect()
+    }
+
+    /// A file's lines are coloured, unless it closed meanwhile.
+    pub(crate) fn made(&mut self, key: &ByteKey, runs: Vec<Runs>) {
+        if let Some(held) = self.contents.get_mut(key) {
+            held.code = Code::Here(runs);
         }
     }
 
@@ -512,6 +541,13 @@ fn file(
         doc.para("Reading…", 2, theme.faint());
         return None;
     };
+    let Code::Here(runs) = &held.code else {
+        if matches!(held.code, Code::Unasked) {
+            held.code = Code::Wanted;
+        }
+        doc.para("Reading…", 2, theme.faint());
+        return None;
+    };
     let matched_lines: HashSet<u32> = match &search_state {
         Some((line_idx, query)) if !query.is_empty() => {
             let found = held.content.find(query);
@@ -528,10 +564,6 @@ fn file(
         }
         _ => HashSet::new(),
     };
-    let text = held.content.text();
-    let runs = held
-        .runs
-        .get_or_insert_with(|| crate::code::file(&file.path, text, theme));
     let digits = runs.len().to_string().len().max(3);
     let room = doc.width.saturating_sub(digits + 4).max(8);
     let mut match_doc_lines = Vec::new();

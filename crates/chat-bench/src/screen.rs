@@ -36,6 +36,32 @@ const TICK: Duration = Duration::from_secs(1);
 pub struct Pass {
     pub start: Instant,
     pub busy: Duration,
+    /// How much of that the thread ran for.
+    pub ran: Duration,
+}
+
+/// Times a pass.
+struct Timer {
+    start: Instant,
+    ran: Duration,
+}
+
+impl Timer {
+    fn start() -> Timer {
+        Timer {
+            start: Instant::now(),
+            ran: os::system::thread_time().unwrap_or_default(),
+        }
+    }
+
+    fn pass(&self) -> Pass {
+        let ran = os::system::thread_time().unwrap_or_default();
+        Pass {
+            start: self.start,
+            busy: self.start.elapsed(),
+            ran: ran.saturating_sub(self.ran),
+        }
+    }
 }
 
 pub struct Screen {
@@ -93,8 +119,13 @@ impl Screen {
 
     /// One pass: `act` on the client, then one frame, timed together.
     pub fn step(&mut self, act: impl FnOnce(&mut Client)) {
-        let start = Instant::now();
+        let timer = Timer::start();
         act(&mut self.client);
+        self.draw(&timer);
+    }
+
+    /// Draws one frame, which ends the pass `timer` times.
+    fn draw(&mut self, timer: &Timer) {
         let client = &mut self.client;
         let drawn = self
             .terminal
@@ -107,10 +138,7 @@ impl Screen {
             .chunks(width)
             .map(|row| row.iter().map(|cell| cell.symbol()).collect())
             .collect();
-        self.passes.push(Pass {
-            start,
-            busy: start.elapsed(),
-        });
+        self.passes.push(timer.pass());
         for row in self.client.face.screen.agents.iter() {
             if let Some(open) = row.menu.open.ready() {
                 let id = row.row.card.agent.agent.clone();
@@ -129,11 +157,12 @@ impl Screen {
             () = tokio::time::sleep(TICK), if ticks => false,
             () = tokio::time::sleep_until(deadline.into()) => return false,
         };
-        self.step(|client| {
-            if changed {
-                client.take();
-            }
-        });
+        let timer = Timer::start();
+        match self.client.take() || !changed {
+            true => self.draw(&timer),
+            // Nothing to draw, but the thread was busy.
+            false => self.passes.push(timer.pass()),
+        }
         true
     }
 
@@ -243,15 +272,6 @@ impl Screen {
 
     pub fn passes_since(&self, from: Instant) -> impl Iterator<Item = &Pass> {
         self.passes.iter().filter(move |pass| pass.start >= from)
-    }
-
-    /// The longest pass since `from`: the longest the loop's thread was
-    /// busy at a stretch, so the longest a key could wait.
-    pub fn stretch_since(&self, from: Instant) -> Duration {
-        self.passes_since(from)
-            .map(|pass| pass.busy)
-            .max()
-            .unwrap_or_default()
     }
 
     /// Writes what the screen shows to `<label>.txt` in the folder

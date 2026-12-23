@@ -14,8 +14,7 @@ impl From<Act> for TermIntent {
     }
 }
 
-/// The terminal's frame. It is small and changes as a whole, so it is
-/// handed over whole each time it changes.
+/// The terminal's frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TermFrame {
     pub at: At,
@@ -188,6 +187,8 @@ pub struct Selected {
     pub copy: Offer,
 }
 
+/// The terminal reads its frame where the core built it. Only `app-test`,
+/// which keeps a copy of every app's screen, hands it over, as one part.
 impl Parts for TermFrame {
     type Part = TermFrame;
 

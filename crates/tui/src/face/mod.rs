@@ -1,4 +1,4 @@
-//! The terminal client's face: it draws what the core's screen holds and
+//! The terminal client's face: it draws the screen the core built and
 //! hands back what the person did.
 //!
 //! What it keeps is only what the core leaves to the platform: the words
@@ -36,8 +36,9 @@ mod words;
 use std::collections::BTreeMap;
 
 use app_core::feed::FeedAct;
-use app_core::kit::{ChatId, Handed as _, HostNews};
-use app_core::{Act, FieldId, ScreenMoved};
+use app_core::files::FileContent;
+use app_core::kit::{ChatId, Edit, Given, HostNews, Shared, Words};
+use app_core::{Act, FieldId};
 use app_term::{Code, Go, Key, Keys, Leader, TermFrame, TermIntent, TermScreen};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -56,12 +57,10 @@ use crate::theme::Theme;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     Do(TermIntent),
-    /// A field's words after an edit, and the count of the words the core
-    /// last gave it, as a native text field passes them on.
+    /// The person edited a field.
     Typed {
         id: FieldId,
-        words: app_core::kit::Words,
-        rev: u64,
+        edit: Edit,
     },
     Host(HostNews),
     /// Ctrl+V in this field: what the clipboard holds goes into it, a
@@ -70,16 +69,6 @@ pub enum Out {
     /// The screen as drawn when a problem was to be reported, for the
     /// report to carry.
     Freeze(ratatui::buffer::Buffer),
-}
-
-impl Out {
-    fn typed(id: &FieldId, words: app_core::kit::Words, rev: u64) -> Self {
-        Out::Typed {
-            id: id.clone(),
-            words,
-            rev,
-        }
-    }
 }
 
 impl From<TermIntent> for Out {
@@ -130,15 +119,35 @@ pub(crate) struct Spot {
     pub(crate) click: Click,
 }
 
-/// One text field's words as they are being typed, and the last words the
-/// core gave it.
+/// One text field's words as they are being typed.
 #[derive(Debug)]
 struct Held {
     editor: Editor,
-    rev: u64,
+    /// What the core last gave it, with what it told the core since.
+    given: Given,
+}
+
+impl Held {
+    fn new(given: Given) -> Self {
+        let mut editor = Editor::default();
+        editor.give(&given.words);
+        Self { editor, given }
+    }
+
+    /// Tells the core of what the editor has just changed.
+    fn typed(&mut self, id: &FieldId) -> Out {
+        let now = self.editor.words();
+        let edit = self.given.edit(&now);
+        self.given.words = Shared::new(now);
+        Out::Typed {
+            id: id.clone(),
+            edit,
+        }
+    }
 }
 
 pub struct Face {
+    /// The core's screen, as it last built one.
     pub screen: TermScreen,
     theme: Theme,
     leader: char,
@@ -235,15 +244,32 @@ impl Fields<'_> {
     }
 }
 
-/// The size pictures are decoded to, and the pictures wanted, each by its
-/// hash with the chat whose feed fetches it.
-pub type WantedPictures = ((u32, u32), Vec<(ChatId, Vec<u8>)>);
-
-/// Reads a picture's bytes and shrinks it to fit `pixels`. Slow: not for
-/// the draw loop.
-pub fn decode_picture(bytes: &[u8], pixels: (u32, u32)) -> Option<image::DynamicImage> {
-    thumbs::decode(bytes, pixels)
+/// Something slow to make before it can be drawn, made away from the thread
+/// the person waits for.
+pub enum Job {
+    Picture(thumbs::Picture),
+    /// A file's lines, coloured.
+    Code(wire::ByteKey, std::sync::Arc<FileContent>, Theme),
 }
+
+/// What a job made.
+pub enum Made {
+    Picture(Vec<u8>, thumbs::Thumb),
+    Code(wire::ByteKey, Vec<crate::code::Runs>),
+}
+
+impl Job {
+    pub fn run(self) -> Made {
+        match self {
+            Job::Picture(picture) => picture.make(),
+            Job::Code(key, content, theme) => Made::Code(key, crate::code::file(&content, theme)),
+        }
+    }
+}
+
+/// Pictures whose bytes are not here, each by its hash with the chat whose
+/// feed fetches it.
+pub type Missing = Vec<(ChatId, Vec<u8>)>;
 
 impl Face {
     /// A face for a terminal drawing in `theme`, whose leader is Ctrl and
@@ -277,22 +303,23 @@ impl Face {
         }
     }
 
-    /// The pictures drawing wants, each with the chat it is in, and the
-    /// size to decode them to: their bytes are fetched, or decoded once
-    /// here.
-    pub fn wanted_pictures(&mut self) -> Option<WantedPictures> {
-        let pixels = self.thumbs.pixels()?;
-        Some((pixels, self.thumbs.take_wanted()))
+    /// What the last frame drawn wants made, each asked for once, out of the
+    /// bytes `read` has.
+    pub fn jobs(
+        &mut self,
+        read: impl Fn(&[u8]) -> Option<std::sync::Arc<[u8]>>,
+    ) -> (Vec<Job>, Missing) {
+        let mut jobs = self.files.jobs(self.theme);
+        let missing = self.thumbs.jobs(read, &mut jobs);
+        (jobs, missing)
     }
 
-    /// A picture is being decoded.
-    pub fn decoding(&mut self, hash: Vec<u8>) {
-        self.thumbs.decoding(hash);
-    }
-
-    /// A picture was decoded, or could not be read.
-    pub fn decoded(&mut self, hash: Vec<u8>, image: Option<image::DynamicImage>) {
-        self.thumbs.decoded(hash, image);
+    /// A job was done.
+    pub fn made(&mut self, made: Made) {
+        match made {
+            Made::Picture(hash, thumb) => self.thumbs.made(hash, thumb),
+            Made::Code(key, runs) => self.files.made(&key, runs),
+        }
     }
 
     /// Something this machine has to say, in the footer until the next key.
@@ -362,34 +389,26 @@ impl Face {
         self.screen.frame.ended
     }
 
-    /// Brings the copy of the screen level with the core's, and each field
-    /// with the words the core gave it.
-    pub fn level(&mut self, moved: Vec<ScreenMoved<TermFrame, TermFrame>>) {
-        if moved.is_empty() {
-            return;
+    /// Takes the core's screen in place of the last, and brings each field
+    /// level with the words the core gave it. False when it is the same as
+    /// the last.
+    pub fn show(&mut self, screen: TermScreen) -> bool {
+        if self.screen == screen {
+            return false;
         }
-        let screen = std::mem::take(&mut self.screen);
-        self.screen = TermScreen::apply(Some(screen), moved).unwrap_or_default();
+        self.screen = screen;
         let given = self.screen.fields();
         self.fields
             .retain(|id, _| given.iter().any(|(shown, _)| shown == id));
         for (id, given) in given {
             match self.fields.get_mut(&id) {
-                Some(held) if held.rev == given.rev => {}
+                Some(held) if held.given.rev == given.rev => {}
                 Some(held) => {
                     held.editor.give(&given.words);
-                    held.rev = given.rev;
+                    held.given = given;
                 }
                 None => {
-                    let mut editor = Editor::default();
-                    editor.give(&given.words);
-                    self.fields.insert(
-                        id,
-                        Held {
-                            editor,
-                            rev: given.rev,
-                        },
-                    );
+                    self.fields.insert(id, Held::new(given));
                 }
             }
         }
@@ -399,6 +418,12 @@ impl Face {
         for chat in self.screen.chats.keys() {
             self.chats.entry(chat.clone()).or_default();
         }
+        true
+    }
+
+    /// What a field on screen holds.
+    pub fn written(&self, id: &FieldId) -> Option<Words> {
+        self.editor(id).map(Editor::words)
     }
 
     /// The field's editor, where it is on screen.
@@ -462,7 +487,7 @@ impl Face {
             && let Some(held) = self.fields.get_mut(id)
             && held.editor.kill_all()
         {
-            return vec![Out::typed(id, held.editor.words(), held.rev)];
+            return vec![held.typed(id)];
         }
         let leader = key.ctrl && key.code == Code::Char(self.leader);
         if frame.leader != Leader::Off || leader {
@@ -635,7 +660,7 @@ impl Face {
         }
         let changed = editor.key(event);
         Some(match changed {
-            true => vec![Out::typed(id, editor.words(), held.rev)],
+            true => vec![held.typed(id)],
             false => Vec::new(),
         })
     }
@@ -688,7 +713,7 @@ impl Face {
                 Code::Char('c') if key.ctrl => {
                     let held = self.fields.get_mut(id)?;
                     if held.editor.kill_all() {
-                        return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
+                        return Some(vec![held.typed(id)]);
                     }
                     return None;
                 }
@@ -697,7 +722,7 @@ impl Face {
                     if key.alt || !held.editor.key(event) {
                         return Some(Vec::new());
                     }
-                    return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
+                    return Some(vec![held.typed(id)]);
                 }
             }
         }
@@ -764,7 +789,7 @@ impl Face {
                 Code::Char('c') if key.ctrl => {
                     let held = self.fields.get_mut(id)?;
                     if held.editor.kill_all() {
-                        return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
+                        return Some(vec![held.typed(id)]);
                     }
                     return None;
                 }
@@ -773,7 +798,7 @@ impl Face {
                     if key.alt || !held.editor.key(event) {
                         return Some(Vec::new());
                     }
-                    return Some(vec![Out::typed(id, held.editor.words(), held.rev)]);
+                    return Some(vec![held.typed(id)]);
                 }
             }
         }
@@ -896,7 +921,7 @@ impl Face {
             if let Some(held) = self.fields.get_mut(&id)
                 && held.editor.kill_all()
             {
-                return vec![Out::typed(&id, held.editor.words(), held.rev)];
+                return vec![held.typed(&id)];
             }
             return vec![TermIntent::Key(key).into()];
         }
@@ -928,7 +953,7 @@ impl Face {
                 };
                 let changed = !key.alt && held.editor.key(event);
                 match changed {
-                    true => vec![Out::typed(&id, held.editor.words(), held.rev)],
+                    true => vec![held.typed(&id)],
                     false => Vec::new(),
                 }
             }
@@ -1012,7 +1037,7 @@ impl Face {
             return vec![act.into()];
         }
         held.editor.paste(&text);
-        vec![Out::typed(&id, held.editor.words(), held.rev)]
+        vec![held.typed(&id)]
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Out> {
@@ -1240,7 +1265,7 @@ impl Face {
         let held = self.fields.get_mut(id)?;
         let (from, to) = compose::folded_quote_above(&held.editor, chips, width)?;
         held.editor.remove_chars(from, to);
-        Some(vec![Out::typed(id, held.editor.words(), held.rev)])
+        Some(vec![held.typed(id)])
     }
 
     /// The caret to where a click landed in the message, which then has

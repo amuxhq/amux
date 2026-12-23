@@ -1,6 +1,7 @@
 package sh.amux.shell
 
 import sh.amux.features.FileFindUi
+import sh.amux.features.rememberHeldWords
 import sh.amux.uiformat.FoundInFile
 import sh.amux.appcore.FileFind
 import androidx.activity.compose.BackHandler
@@ -24,7 +25,6 @@ import sh.amux.appcore.FindAct
 import sh.amux.appcore.Finder
 import sh.amux.appcore.Listing
 import sh.amux.appcore.Offer
-import sh.amux.appcore.Words
 import sh.amux.appphone.PhoneIntent
 import sh.amux.bridge.ReadFileInterface
 import sh.amux.core.mirror.FilesMirror
@@ -68,13 +68,14 @@ internal fun CoreFolder(
     val find = files?.finds?.value?.firstOrNull { it.at == Finder.In(at) }
     if (find != null) {
         BackHandler { press(find.close) }
+        val words = rememberHeldWords(find.words)
         FilesSearchScreen(
             state = FilesSearchState(device = device, words = find.words.words.text, repository = find.all, found = find.found),
             onAction = { action ->
                 when (action) {
                     FilesSearchAction.Close -> press(find.close)
                     is FilesSearchAction.Type ->
-                        act(FilesAct.Find(find.at, FindAct.Typed(Words(action.words, emptyList()), find.words.rev)))
+                        words.typed(action.words)?.let { act(FilesAct.Find(find.at, FindAct.Typed(it))) }
                     is FilesSearchAction.OpenFolder -> act(FilesAct.Folder(action.path))
                     is FilesSearchAction.OpenFile -> act(FilesAct.Open(FileLink(action.path, action.line, null), aside = false))
                     is FilesSearchAction.ShowAll -> act(FilesAct.Find(find.at, FindAct.Whole(action.path)))
@@ -131,6 +132,7 @@ internal fun CoreFile(
     // What the search finds is worked out here, off the main thread, from
     // the text the core holds: a file can be megabytes.
     val search = view?.search
+    val searched = search?.let { rememberHeldWords(it.words) }
     val words = search?.words?.words?.text.orEmpty()
     val content = (view?.shows as? FileShows.Lines)?.v1 ?: (view?.shows as? FileShows.Prose)?.v1
     var found by remember { mutableStateOf<FoundInFile?>(null) }
@@ -176,7 +178,7 @@ internal fun CoreFile(
                 is FileAction.OpenLink -> uris.openUri(action.link.url)
                 is FileAction.OpenFile -> act(FilesAct.Open(action.link, aside = false))
                 FileAction.Find -> fileAct(FileAct.Find(FileFind.Open))
-                is FileAction.FindTyped -> search?.let { fileAct(FileAct.Find(FileFind.Typed(Words(action.words, emptyList()), it.words.rev))) }
+                is FileAction.FindTyped -> searched?.typed(action.words)?.let { fileAct(FileAct.Find(FileFind.Typed(it))) }
                 FileAction.FindClose -> search?.close?.act?.let { send(PhoneIntent.Act(it)) }
             }
         },

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::color::Shade;
 use crate::el::*;
-use crate::geom::{point, size};
+use crate::geom::point;
 use crate::list::{Go, List, Pick, Reading, RowId, Spot, To, list};
 use crate::text::{Type, span};
 use crate::turns::{App, Turns};
@@ -107,12 +107,15 @@ struct Seen {
     went: u64,
 }
 
+/// What a test asks of its list.
+type Dressed = fn(List<Do, Rc<Line>>) -> List<Do, Rc<Line>>;
+
 struct Made {
     lines: Rc<Vec<Rc<Line>>>,
     go: Option<Go>,
     above: f32,
     under: f32,
-    list: fn(List<Do, Rc<Line>>) -> List<Do, Rc<Line>>,
+    list: Dressed,
     told: Vec<Seen>,
     picked: Vec<(u32, u32, bool)>,
     keys: Vec<Key>,
@@ -173,15 +176,11 @@ fn many(rows: Range<u32>, height: f32) -> Vec<Line> {
     rows.map(|id| line(id, height)).collect()
 }
 
-fn shown(lines: Vec<Line>, list: fn(List<Do, Rc<Line>>) -> List<Do, Rc<Line>>) -> Screen {
+fn shown(lines: Vec<Line>, list: Dressed) -> Screen {
     shown_in(AROUND, lines, list)
 }
 
-fn shown_in(
-    around: Around,
-    lines: Vec<Line>,
-    list: fn(List<Do, Rc<Line>>) -> List<Do, Rc<Line>>,
-) -> Screen {
+fn shown_in(around: Around, lines: Vec<Line>, list: Dressed) -> Screen {
     let made = Made {
         lines: Rc::new(lines.into_iter().map(Rc::new).collect()),
         go: None,
@@ -198,6 +197,7 @@ fn shown_in(
         scroll_bar: INK,
         wash: INK,
         idle_wash: INK,
+        dim: INK,
         help: |help| words(span(help.to_owned(), Type::words(13.0), INK)),
     };
     let screen = Screen {
@@ -1180,7 +1180,6 @@ fn rows_between_two_are_put_in_place_for_as_long_as_they_are_asked_for() {
     assert_eq!(all, 400);
     assert!(screen.names().len() < 12);
     screen.wheel(-30.0);
-    let _ = size(0.0, 0.0);
 }
 
 // Everything at once.

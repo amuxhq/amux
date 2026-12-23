@@ -20,8 +20,8 @@ impl<A> Place<A> {
             Is::Slot(_) => Some(Role::Group),
             Is::Page(_) => Some(Role::WebView),
             Is::Picture(_) => Some(Role::Image),
-            Is::Scroll => Some(Role::ScrollView),
-            Is::List(_) => Some(Role::List),
+            Is::List(_) if node.kids.is_empty() => Some(Role::List),
+            Is::List(_) => Some(Role::ScrollView),
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }
@@ -37,6 +37,7 @@ impl<A> Geometry<A> {
             let (parent, within) = place.parent.map_or((None, false), |up| near[up]);
             let control = place.node.is_control();
             let role = place.role().filter(|_| !within || control);
+            let role = role.filter(|_| self.lives(at));
             if let Some(role) = role {
                 told.push((at, role, parent));
             }

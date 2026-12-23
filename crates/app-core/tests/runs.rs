@@ -663,7 +663,11 @@ fn a_continuation_after_a_restart_draws_as_its_line_not_as_a_prompt() {
 
 #[test]
 fn a_refused_command_is_counted_as_denied_and_not_as_run() {
-    let state = session(&[It::Run("ls", 0), It::Refused("rm -rf out"), It::Say("kept it")]);
+    let state = session(&[
+        It::Run("ls", 0),
+        It::Refused("rm -rf out"),
+        It::Say("kept it"),
+    ]);
     let Some(Placement::Folded { counts, .. }) = placed(&state, 2) else {
         panic!("{:?}", placed(&state, 2));
     };

@@ -239,6 +239,11 @@ fontdue = "0.9"
 png = "0.18.1"
 # What a screen reader is told, as plain data; each system's adapter reads it.
 accesskit = "0.25"
+# Breaks lines and shapes words, from the fonts it is given: without `system`
+# it reads none of the machine's.
+parley = { version = "0.14", default-features = false, features = ["std"] }
+# Draws glyphs and icons on the processor, for pictures without a window.
+swash = "0.2.11"
 # The system clipboard, for pasting an image or a file into a chat draft.
 arboard = "3.6"
 socket2 = "0.6"

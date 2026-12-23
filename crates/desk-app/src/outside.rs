@@ -434,7 +434,11 @@ impl Outside {
         // Links come from what agents write: nothing but a page, or a letter
         // to write, is opened for one.
         let web = ["https://", "http://", "mailto:"];
-        if !web.iter().any(|scheme| url.starts_with(scheme)) {
+        let is = |scheme: &&str| {
+            let starts = url.get(..scheme.len());
+            starts.is_some_and(|it| it.eq_ignore_ascii_case(scheme))
+        };
+        if !web.iter().any(is) {
             return;
         }
         match &self.unseen {

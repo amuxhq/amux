@@ -2217,6 +2217,9 @@ impl<A: 'static> Roll<A> {
         }
         match pushed {
             Some(Scrolling::Fingers) => self.pull.fingers += past as f32,
+            // An end came in from under a finger, as when it drags the keyboard
+            // away: its own move is still to come, and starts from there.
+            None if self.is_held() => self.pull.fingers += past as f32,
             Some(Scrolling::Momentum) => {
                 self.pull.back = Some((now, 0.0, self.speed));
                 self.coast = None;
@@ -2852,6 +2855,12 @@ impl<A: Clone + 'static> Ui<A> {
         let runs = asides.filter(|aside| aside.borrow_mut().runs(self.now));
         // Every one of them has to go on.
         runs.count() > 0
+    }
+
+    pub(crate) fn is_scrolling(&self) -> bool {
+        self.lists
+            .values()
+            .any(|roll| roll.borrow().is_coasting(self.now))
     }
 
     pub(crate) fn scroll_list(&mut self, id: Id, by: f32, how: Scrolling) {

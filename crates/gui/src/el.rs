@@ -19,6 +19,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -163,9 +164,12 @@ pub(crate) struct Style {
     pub clips: bool,
     pub hover_group: bool,
     pub on_hover: bool,
+    pub on_drag: bool,
     pub moves_window: bool,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
+    /// How long it takes to come on screen, and to leave it.
+    pub comes: Option<Time>,
     pub breathes: Option<Time>,
 }
 
@@ -196,8 +200,10 @@ impl Default for Style {
             clips: false,
             hover_group: false,
             on_hover: false,
+            on_drag: false,
             moves_window: false,
             eases: None,
+            comes: None,
             breathes: None,
         }
     }
@@ -211,6 +217,24 @@ pub struct Beside {
     pub align: Align,
 }
 
+/// Where what [opens](El::opens) stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// Beside what opened it.
+    Beside(Beside),
+    /// In the middle of the window, which is dimmed behind it.
+    Middle,
+}
+
+/// Something over the rest of the screen.
+pub(crate) struct Floating<A, What> {
+    pub stands: Opens,
+    /// What a press outside it does. Without one it is only drawn over the
+    /// screen, and takes nothing from it.
+    pub dismissed: Option<A>,
+    pub what: What,
+}
+
 /// A part of a screen, described.
 #[must_use]
 pub struct El<A> {
@@ -220,7 +244,7 @@ pub struct El<A> {
     pub(crate) key: Option<u64>,
     /// The key is its id, whatever it is in.
     pub(crate) anywhere: bool,
-    pub(crate) float: Option<Box<(Beside, El<A>)>>,
+    pub(crate) float: Option<Box<Floating<A, El<A>>>>,
 }
 
 /// What an element is to the person, apart from how it looks.
@@ -234,6 +258,9 @@ pub(crate) struct Says<A> {
     pub help: Option<String>,
     pub role: Option<Role>,
     pub takes_keys: Option<u64>,
+    /// Presses it from anywhere in the topmost layer.
+    pub key: Option<Shortcut>,
+    pub drops: Option<Drops<A>>,
     /// What is in it is selected as one text, with what a menu over the
     /// selection offers.
     pub selects: Option<Option<Picks<A>>>,
@@ -255,6 +282,8 @@ pub struct Link<A> {
     /// Where it leads.
     pub help: String,
 }
+
+type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
 
 pub(crate) type Hand = Rc<dyn Fn(&mut Placing<'_>) -> f32>;
 
@@ -287,6 +316,8 @@ impl<A> El<A> {
                 help: None,
                 role: None,
                 takes_keys: None,
+                key: None,
+                drops: None,
                 selects: None,
                 aside: false,
                 joined: None,
@@ -482,10 +513,32 @@ impl<A> El<A> {
         self
     }
 
+    /// Shows only while files are held over the [`Self::drops`] around it,
+    /// where they would come to it. It takes nothing itself.
+    pub fn on_drag(mut self) -> Self {
+        self.style.on_drag = true;
+        self
+    }
+
     /// Its width, height and fade come to a new value over this long, rather
-    /// than at once.
+    /// than at once. So does a height that is only as large as what is in it,
+    /// but for a new width, which is followed at once.
     pub fn eases(mut self, over: Time) -> Self {
         self.style.eases = Some(over);
+        self
+    }
+
+    /// Fades in when it comes to a screen already there, and out when it is no
+    /// longer described: the toolkit keeps it that long. In a row its width
+    /// opens and closes with it, and in a column its height; the first in
+    /// either slides past the near edge, any other past the far one. On its
+    /// way out nothing in it can be pressed, tabbed to or read out.
+    ///
+    /// It is for one in a row, in a column, among layers, or
+    /// [opened](Self::opens), and tells what comes back from what is new by
+    /// its [`Self::id`].
+    pub fn comes_and_goes(mut self, over: Time) -> Self {
+        self.style.comes = Some(over);
         self
     }
 
@@ -502,6 +555,20 @@ impl<A> El<A> {
             Offer::Hidden => self.kind = Kind::Nothing,
             offer => self.says.press = Some(offer),
         }
+        self
+    }
+
+    /// The key that presses it wherever the keyboard is, unless what has it
+    /// takes that key. While something is open over the screen, only the
+    /// keys of what is in that do anything.
+    pub fn key(mut self, key: impl Into<Shortcut>) -> Self {
+        self.says.key = Some(key.into());
+        self
+    }
+
+    /// What files let go over it do, where nothing nearer takes them.
+    pub fn drops(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+        self.says.drops = Some(Rc::new(does));
         self
     }
 
@@ -576,9 +643,28 @@ impl<A> El<A> {
         self
     }
 
-    /// Something that stands beside this, over everything else.
+    /// Something that stands beside this, over everything else, and leaves
+    /// the rest as it is.
     pub fn floats(mut self, beside: Beside, what: El<A>) -> Self {
-        self.float = Some(Box::new((beside, what)));
+        self.float = Some(Box::new(Floating {
+            stands: Opens::Beside(beside),
+            dismissed: None,
+            what,
+        }));
+        self
+    }
+
+    /// Something over the screen that has to be done with first: a popover,
+    /// a sheet. Until it is gone nothing below it is pressed, tabbed to or
+    /// read out. Escape, or a press outside it, does `dismissed`. It takes
+    /// the keyboard, for its first text field where it has one, and gives it
+    /// back when it goes. With [`nothing`] in it nothing is open.
+    pub fn opens(mut self, stands: Opens, dismissed: A, what: El<A>) -> Self {
+        self.float = Some(Box::new(Floating {
+            stands,
+            dismissed: Some(dismissed),
+            what,
+        }));
         self
     }
 
@@ -875,9 +961,12 @@ pub(crate) struct Node<A> {
     pub kids: Vec<Rc<Node<A>>>,
     pub style: Style,
     pub says: Says<A>,
-    pub float: Option<(Beside, Rc<Node<A>>)>,
-    /// Its width, height and fade on their way to what the style says.
-    pub eased: Cell<[Option<f32>; 3]>,
+    pub float: Option<Floating<A, Rc<Node<A>>>>,
+    /// Its width, height and fade on their way to what the style says, and
+    /// how far it has come on screen.
+    pub eased: Cell<[Option<f32>; 4]>,
+    /// It is no longer described, and only shown on its way out.
+    pub leaving: Cell<bool>,
     pub laid: Laid,
 }
 
@@ -905,6 +994,16 @@ pub(crate) enum Words {
 }
 
 impl<A> Node<A> {
+    /// How far it has come on screen, from 0 to 1.
+    pub fn here(&self) -> f32 {
+        self.eased.get()[3].unwrap_or(1.0)
+    }
+
+    /// Nothing of it is left.
+    pub fn is_gone(&self) -> bool {
+        self.leaving.get() && self.here() <= 0.0
+    }
+
     /// Can be pressed, now or at another time.
     pub fn is_control(&self) -> bool {
         self.says.press.is_some() || !self.says.menu.is_empty()

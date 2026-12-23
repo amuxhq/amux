@@ -39,7 +39,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self) -> El<Do> {
+    fn screen(&self, _: crate::window::Time) -> El<Do> {
         (self.view)(self)
     }
 
@@ -334,7 +334,7 @@ fn a_menu_over_selected_words_offers_what_the_screen_does_with_them_and_copy() {
 fn a_drag_held_past_the_edge_scrolls_on_and_takes_the_words_that_come() {
     fn view(_: &Made) -> El<Do> {
         let lines = (0..100).map(|line| say(&format!("line {line}")));
-        column([say("head"), scroll(column(lines).selects())])
+        column([say("head"), scroll("lines", column(lines).selects())])
     }
     let hands = shown(view);
     let from = hands.start("line 2");

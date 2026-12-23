@@ -149,7 +149,7 @@ impl<A: Clone + 'static> Field<A> {
     /// The field on screen, what is undone and where the caret is kept by
     /// its key. Each chip among the words given needs one here.
     #[track_caller]
-    pub fn el(mut self, key: impl Hash, chips: impl IntoIterator<Item = Chip<A>>) -> El<A> {
+    pub fn el(mut self, chips: impl IntoIterator<Item = Chip<A>>) -> El<A> {
         let mut drawn = Vec::new();
         for chip in chips {
             self.chips.push((chip.id, chip.name));

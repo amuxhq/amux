@@ -250,6 +250,16 @@ pub struct Shortcut {
     pub modifiers: Modifiers,
 }
 
+/// The key with nothing held.
+impl From<Key> for Shortcut {
+    fn from(key: Key) -> Self {
+        Self {
+            key,
+            modifiers: Modifiers::default(),
+        }
+    }
+}
+
 /// What the content wants of its window for as long as it says so. A window
 /// compares it with what it last did.
 #[derive(Clone, Debug, Default, PartialEq)]

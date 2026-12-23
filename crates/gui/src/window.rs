@@ -39,6 +39,10 @@ pub struct Around {
     pub height: u32,
     /// Pixels to a point: 2 on most Macs, 1, 1.25, 1.5 and so on in Windows.
     pub scale: f32,
+    /// The room the system's own window buttons take at the left and at the
+    /// right of the title row; nothing in full screen, or where they stand in
+    /// a bar of their own.
+    pub buttons: [f32; 2],
     pub dark: bool,
     pub reduced_motion: bool,
     pub scroll_bars: ScrollBars,
@@ -250,7 +254,9 @@ pub enum Keyboard {
     Keys,
     /// The field in [`Content::typing`].
     Field(FieldNow),
-    /// A web page has the system's own focus.
+    /// A web page has the system's own focus, and its keys are its own. The
+    /// window still takes those that are a shortcut in [`Wants::menus`], and
+    /// tells them as [`Input::Key`].
     Page(u64),
 }
 

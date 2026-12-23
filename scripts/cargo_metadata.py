@@ -30,8 +30,11 @@ def read(path: Path) -> dict:
     return json.loads(path.read_text().replace("@ROOT@", root))
 
 
-def load() -> dict:
-    linux = subprocess.run(
+def load(here: bool = False) -> dict:
+    """`here` asks this machine's Cargo: //:cargo-metadata is built from the
+    crates build/crates.bzl lists, so writing that list can't start from it
+    once a crate is added."""
+    linux = not here and subprocess.run(
         [*PY, str(ROOT / "scripts/buck-config.py"), "linux"], cwd=ROOT, stdin=subprocess.DEVNULL
     ).returncode == 0
     if not linux:

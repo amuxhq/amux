@@ -1,0 +1,95 @@
+//! The screen for a screen reader: every control and every run of words by
+//! name, from the same finished places that are drawn and pressed.
+
+use accesskit::{Action, Node as Told, NodeId, Rect as Bounds, Role, TreeId, TreeInfo, TreeUpdate};
+
+use crate::el::{Id, Is};
+use crate::ui::{Geometry, Place};
+
+const ROOT: NodeId = NodeId(0);
+
+impl<A> Place<A> {
+    /// What it is to somebody who cannot see it, if it is anything: a box
+    /// that only holds others is not.
+    pub(crate) fn role(&self) -> Option<Role> {
+        let node = &self.node;
+        node.says.role.or(match &node.is {
+            _ if node.is_control() => Some(Role::Button),
+            Is::Words(_) => Some(Role::Label),
+            Is::Slot(kept) if kept.borrow().typing().is_some() => Some(Role::MultilineTextInput),
+            Is::Slot(_) => Some(Role::Group),
+            Is::Page(_) => Some(Role::WebView),
+            Is::Picture(_) => Some(Role::Image),
+            Is::Scroll => Some(Role::ScrollView),
+            _ => node.says.name.as_ref().map(|_| Role::Group),
+        })
+    }
+}
+
+impl<A> Geometry<A> {
+    /// Each place that is something, by its number, with the nearest such
+    /// place it is in. What is in a control is part of its name.
+    pub(crate) fn told(&self) -> Vec<(usize, Role, Option<usize>)> {
+        let mut near: Vec<(Option<usize>, bool)> = Vec::with_capacity(self.places.len());
+        let mut told = Vec::new();
+        for (at, place) in self.places.iter().enumerate() {
+            let (parent, within) = place.parent.map_or((None, false), |up| near[up]);
+            let control = place.node.is_control();
+            let role = place.role().filter(|_| !within || control);
+            if let Some(role) = role {
+                told.push((at, role, parent));
+            }
+            near.push((role.map(|_| at).or(parent), within || control));
+        }
+        told
+    }
+
+    pub(crate) fn access(&self, focus: Option<Id>, scale: f32) -> TreeUpdate {
+        let told = self.told();
+        let id = |at: usize| NodeId(self.places[at].node.id.0);
+        let mut nodes: Vec<(NodeId, Told)> = vec![(ROOT, Told::new(Role::Window))];
+        let mut kids: Vec<Vec<NodeId>> = vec![Vec::new()];
+        let mut number = vec![0; self.places.len()];
+        for (at, role, parent) in &told {
+            let place = &self.places[*at];
+            let mut one = Told::new(*role);
+            let name = place.node.name();
+            match role {
+                Role::Label => one.set_value(name),
+                _ if !name.is_empty() => one.set_label(name),
+                _ => {}
+            }
+            let r = place.at * scale;
+            one.set_bounds(Bounds {
+                x0: r.x.into(),
+                y0: r.y.into(),
+                x1: r.right().into(),
+                y1: r.bottom().into(),
+            });
+            if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
+                one.set_description(help);
+            }
+            if place.node.is_ready() {
+                one.add_action(Action::Click);
+                one.add_action(Action::Focus);
+            } else if place.node.is_control() {
+                one.set_disabled();
+            }
+            number[*at] = nodes.len();
+            kids[parent.map_or(0, |up| number[up])].push(id(*at));
+            nodes.push((id(*at), one));
+            kids.push(Vec::new());
+        }
+        for ((_, node), kids) in nodes.iter_mut().zip(kids) {
+            node.set_children(kids);
+        }
+        let focus = focus.map(|focus| NodeId(focus.0));
+        let focus = focus.filter(|focus| nodes.iter().any(|(id, _)| id == focus));
+        TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(ROOT)),
+            tree_id: TreeId::ROOT,
+            focus: focus.unwrap_or(ROOT),
+        }
+    }
+}

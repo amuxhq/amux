@@ -283,7 +283,7 @@ fmt:
 fmt-check:
     "{{just_executable()}}" test //:fmt-check
 
-# The apps' icons (docs/ICONS.md): `just icons` writes the Swift and Kotlin
+# The apps' icons (docs/ICONS.md): `just icons` writes the Swift, Kotlin and Rust
 # they draw from, `just icons sheet --png` draws every one to
 # target/icons/ to look at, `just icons borrow NAME` copies a Lucide icon in.
 icons *ARGS:
@@ -335,6 +335,13 @@ full-debug:
 # Render or inspect deterministic TUI evidence.
 shot *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run //crates/shot:amux-shot -- "$@"
+
+# Draw a screen of the desktop app to target/look/ without a window, and say
+# what is on it: `just look chat.conversation --dark --press "Back"`,
+# `--at 400,20` for what is there and the line that made it, `--play
+# "press Show tools; wait 300"` for every frame.
+look *ARGS:
+    {{bounded}} 900 {{buck2}} run //crates/look:look -- "$@"
 
 # Replay a report (its id, its prefix in the reports bucket, its file or its
 # folder), an installation folder, or a relay's or the supervisor's report

@@ -22,6 +22,17 @@ package_library(
     mac = True,
 )
 
+# The faces, for //crates/gui, which sets its text in the same ones.
+[
+    export_file(
+        name = font,
+        src = font,
+        mode = "reference",
+        visibility = ["PUBLIC"],
+    )
+    for font in glob(["Sources/AmuxMacScreens/Resources/Fonts/*.ttf"])
+]
+
 # The named screens the storybook draws. The app does not link this.
 package_library(
     name = "AmuxMacStories",

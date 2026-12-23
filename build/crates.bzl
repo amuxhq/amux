@@ -575,6 +575,19 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "desk-ui": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/gui:gui",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "exe-resource": {
         "version": "0.1.0",
         "deps": [],
@@ -649,6 +662,41 @@ CRATES = {
         "dev": [
             "//crates/os:os"
         ]
+    },
+    "gui": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:accesskit",
+            "//third-party/rust:parley",
+            "//third-party/rust:swash"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "gui-mac": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//third-party/rust:accesskit_macos",
+                "//third-party/rust:block2",
+                "//third-party/rust:dispatch2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-core-graphics",
+                "//third-party/rust:objc2-core-text",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-metal",
+                "//third-party/rust:objc2-quartz-core",
+                "//third-party/rust:objc2-web-kit"
+            ]
+        },
+        "optional": {},
+        "dev": []
     },
     "highlight": {
         "version": "0.1.0",
@@ -821,6 +869,22 @@ CRATES = {
         "dev": [
             "//third-party/rust:tempfile"
         ]
+    },
+    "look": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-desk:app-desk",
+            "//crates/app-test:app-test",
+            "//crates/app-world:app-world",
+            "//crates/desk-stories:desk-stories",
+            "//crates/desk-ui:desk-ui",
+            "//crates/gui:gui",
+            "//third-party/rust:clap",
+            "//third-party/rust:png"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "models": {
         "version": "0.1.0",

@@ -1,0 +1,9 @@
+load("//build:rust.bzl", "amux_rust_binary", "cargo_deps")
+
+amux_rust_binary(
+    name = "look",
+    crate_root = "src/main.rs",
+    link_library = False,
+    deps = cargo_deps(),
+    tool = True,
+)

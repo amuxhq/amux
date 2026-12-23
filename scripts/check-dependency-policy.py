@@ -83,6 +83,7 @@ TEST_SUPPORT = {
     "provider-script",
     "fake-amux",
     "shot",
+    "look",
     "models",
     "replay-support",
     "test-chats",

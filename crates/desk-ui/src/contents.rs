@@ -9,7 +9,7 @@ use app_core::files::{FileContent, FileShows, FileView};
 use app_desk::DeskScreen;
 use gui::code::Inks;
 use gui::paint::Pixels;
-use ui_format::{CodeScope, FoundInFile, FoundPlace, HighlightedCode, Markdown, TokenKind};
+use ui_format::{CodeScope, FoundPlace, HighlightedCode, ProseBlock, TokenKind};
 
 use crate::code::shade;
 use crate::pictures::{self, Read};
@@ -37,10 +37,17 @@ struct Held {
 #[derive(Clone)]
 pub enum Shown {
     Lines(Arc<Lines>),
-    Prose(Markdown),
+    Prose(Prose),
     Picture(Arc<Pixels>),
     /// A picture that could not be read after all.
     Not,
+}
+
+/// A text that reads as prose: its blocks, and the number of each, from 1.
+#[derive(Clone)]
+pub struct Prose {
+    pub blocks: Arc<Vec<ProseBlock>>,
+    pub numbers: Arc<Vec<u32>>,
 }
 
 /// One line of a text: its number, from 1, and where it is.
@@ -66,7 +73,10 @@ pub struct Code {
 #[derive(Debug, PartialEq)]
 pub struct Found {
     pub words: String,
-    pub places: FoundInFile,
+    /// The first of them: the line each is on, from 1, and where in it.
+    pub places: Vec<(u32, Range<usize>)>,
+    /// How many there are.
+    pub count: u32,
 }
 
 pub struct Work(ByteKey, Arc<FileContent>, What);
@@ -95,7 +105,11 @@ impl Work {
                 let code = (content.text().len() < AT_ONCE).then(|| Code::of(&content));
                 MadeOf::Shown(Shown::Lines(Arc::new(Lines::of(content))), code)
             }
-            What::Prose => MadeOf::Shown(Shown::Prose(content.prose()), None),
+            What::Prose => {
+                let blocks = content.prose().blocks;
+                let numbers = Arc::new((1..=blocks.len() as u32).collect());
+                MadeOf::Shown(Shown::Prose(Prose { blocks, numbers }), None)
+            }
             What::Picture => {
                 let shown = match pictures::read(content.bytes(), LONGEST) {
                     Read::Picture(pixels) => Shown::Picture(pixels),
@@ -104,10 +118,14 @@ impl Work {
                 MadeOf::Shown(shown, None)
             }
             What::Code => MadeOf::Code(Code::of(&content)),
-            What::Find(words) => MadeOf::Found(Found {
-                places: content.find(&words),
-                words,
-            }),
+            What::Find(words) => {
+                let found = content.find(&words);
+                MadeOf::Found(Found {
+                    places: in_bytes(content.text(), &found.places),
+                    count: found.count,
+                    words,
+                })
+            }
         };
         Made(key, made)
     }
@@ -263,65 +281,83 @@ impl Code {
 }
 
 impl Found {
+    /// Whether this is the answer for these words, not for ones before.
+    pub fn answers(&self, words: &str) -> bool {
+        self.words == words
+    }
+
     /// The match gone to after so many steps from the first, round and round.
     pub fn at(&self, steps: i32) -> Option<usize> {
-        let count = self.places.places.len() as i32;
+        let count = self.places.len() as i32;
         (count > 0).then(|| steps.rem_euclid(count) as usize)
     }
 
     /// Those on a line, in bytes of it, each with its number among all.
-    pub fn on(&self, line: Line, text: &str) -> Vec<(Range<usize>, usize)> {
-        let all = &self.places.places;
-        let first = all.partition_point(|it| it.line < line.number);
-        let here = all[first..]
-            .iter()
-            .take_while(|it| it.line == line.number)
-            .zip(first..);
-        here.map(|(place, number)| (bytes(text, place), number))
-            .collect()
+    pub fn on(&self, line: u32) -> impl Iterator<Item = (Range<usize>, usize)> {
+        let first = self.places.partition_point(|it| it.0 < line);
+        let here = self.places[first..].iter().zip(first..);
+        here.take_while(move |(it, _)| it.0 == line)
+            .map(|((_, place), number)| (place.clone(), number))
     }
 }
 
-/// Where a match counted in UTF-16 units is.
-fn bytes(text: &str, place: &FoundPlace) -> Range<usize> {
-    let mut units = 0;
-    let mut ends = [text.len(); 2];
-    let wanted = [place.start, place.end];
-    let signs = text.char_indices().chain([(text.len(), ' ')]);
-    for (at, sign) in signs {
-        for (end, wanted) in ends.iter_mut().zip(wanted) {
-            if units == wanted {
-                *end = at;
-            }
+/// The places on their lines in bytes, from UTF-16 units: gone along once,
+/// for the many a long line can have.
+fn in_bytes(text: &str, places: &[FoundPlace]) -> Vec<(u32, Range<usize>)> {
+    let mut places = places.iter().peekable();
+    let mut all = Vec::with_capacity(places.len());
+    for (number, line) in (1..).zip(text.split('\n')) {
+        if places.peek().is_none() {
+            break;
         }
-        units += sign.len_utf16() as u32;
+        let (mut units, mut at) = (0, 0);
+        let mut goes_to = |wanted: u32| {
+            for sign in line[at..].chars() {
+                if units >= wanted {
+                    break;
+                }
+                units += sign.len_utf16() as u32;
+                at += sign.len_utf8();
+            }
+            at
+        };
+        while let Some(place) = places.next_if(|it| it.line == number) {
+            all.push((number, goes_to(place.start)..goes_to(place.end)));
+        }
     }
-    ends[0]..ends[1]
+    all
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn found(text: &str, words: &str) -> Found {
+        let found = ui_format::find_in_text(text, words);
+        Found {
+            words: words.to_owned(),
+            places: in_bytes(text, &found.places),
+            count: found.count,
+        }
+    }
+
     #[test]
-    fn a_match_is_where_it_is_after_signs_of_two_units_and_of_several_bytes() {
-        let text = "🦀 é find";
-        let place = ui_format::find_in_text(text, "find").places[0];
-        assert_eq!(&text[bytes(text, &place)], "find");
+    fn matches_are_where_they_are_after_signs_of_two_units_and_of_several_bytes() {
+        let text = "find\nnothing\n🦀 é find, 🦀find\nfind";
+        let found = found(text, "find");
+        let line = text.split('\n').nth(2).unwrap();
+        let on: Vec<_> = found.on(3).collect();
+        let numbers: Vec<_> = on.iter().map(|(_, number)| *number).collect();
+        assert_eq!(numbers, [1, 2]);
+        assert!(on.iter().all(|(place, _)| &line[place.clone()] == "find"));
+        assert_eq!(on[1].0, line.rfind("find").unwrap()..line.len());
+        assert_eq!((found.on(2).count(), found.on(4).count()), (0, 1));
     }
 
     #[test]
     fn steps_go_round_the_matches_either_way() {
-        let found = Found {
-            words: "a".to_owned(),
-            places: ui_format::find_in_text("a a a", "a"),
-        };
-        let at = [-4, -1, 0, 2, 3].map(|steps| found.at(steps));
+        let at = [-4, -1, 0, 2, 3].map(|steps| found("a a a", "a").at(steps));
         assert_eq!(at, [2, 2, 0, 2, 0].map(Some));
-        let none = Found {
-            words: "b".to_owned(),
-            places: ui_format::find_in_text("a", "b"),
-        };
-        assert_eq!(none.at(1), None);
+        assert_eq!(found("a", "b").at(0), None);
     }
 }

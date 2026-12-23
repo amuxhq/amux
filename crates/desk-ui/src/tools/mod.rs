@@ -33,7 +33,7 @@ use crate::{Do, FromApp, icons, middle};
 
 /// How wide a list of files is over what is read.
 const LIST_OVER: f32 = 284.0;
-const TAB_LEAST: f32 = 104.0;
+const TAB_LEAST: f32 = 132.0;
 const TAB_MOST: f32 = 200.0;
 
 /// The tabs, in the window's own row over the tools.

@@ -3,12 +3,12 @@
 use app_core::review::{ReviewPicked, ReviewWritingView, SeatAt, TextInstead, WrittenOf};
 use app_core::{
     FileStatus, ReviewBanner, ReviewBreak, ReviewCommentAt, ReviewCommentRow, ReviewCommentState,
-    ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewHeader, ReviewNoLines, ReviewRow,
-    ReviewRowOf, ReviewView, ReviewWhole, ReviewWholeOf,
+    ReviewEmpty, ReviewFileFlag, ReviewFileHead, ReviewHeader, ReviewNoLines, ReviewView,
+    ReviewWhole, ReviewWholeOf,
 };
 use ui_format::LineKind;
 
-use super::fleet::count_of;
+use super::count_of;
 
 pub const OPENING: &str = "Opening the review…";
 pub const SEARCH: &str = "Search the changes";
@@ -195,21 +195,10 @@ pub fn lines(first: u32, last: u32) -> String {
     }
 }
 
-/// What is picked, from its first row and its last.
-pub fn picked<'a>(picked: &ReviewPicked, rows: impl Iterator<Item = &'a ReviewRow>) -> String {
-    let ends: Vec<_> = rows
-        .filter(|row| row.key == picked.first || row.key == picked.last)
-        .map(|row| match &row.of {
-            ReviewRowOf::Line(line) => line.new_line.or(line.old_line),
-            _ => None,
-        })
-        .collect();
-    match (
-        ends.first().copied().flatten(),
-        ends.last().copied().flatten(),
-    ) {
-        (Some(first), last) => lines(first, last.unwrap_or(first)),
-        _ => "The whole file".to_owned(),
+pub fn picked(picked: &ReviewPicked) -> String {
+    match picked.lines {
+        Some(it) => lines(it.first, it.last),
+        None => "The whole file".to_owned(),
     }
 }
 

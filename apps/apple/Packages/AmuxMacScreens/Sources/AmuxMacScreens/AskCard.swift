@@ -398,15 +398,15 @@ public final class AskCardView: MacView {
                 contentStack.addArrangedSubview(proseLabel(description.isEmpty ? reason : description))
             }
             contentStack.addArrangedSubview(
-                AskMonoBoxView(text: command, folder: cwd.isEmpty ? nil : PlaceNames.path(cwd), lines: 6))
+                AskMonoBoxView(text: command, folder: cwd.isEmpty ? nil : PlaceNames.path(cwd)))
 
         case .edit(let path, _, let added, let removed, let patch, _, let reason, _):
             if !reason.isEmpty {
                 contentStack.addArrangedSubview(proseLabel(reason, color: Palette.nsTextSecondary))
             }
             let pathLabel = MacLabel(
-                path, size: .meta, mono: true, color: Palette.nsProse, lines: 1,
-                lineBreakMode: .byTruncatingHead, selectable: true)
+                path, size: .meta, mono: true, color: Palette.nsProse, lines: 0,
+                lineBreakMode: .byCharWrapping, selectable: true)
             pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             let addedLabel = MacLabel("+\(added)", size: .meta, digits: true, color: Palette.nsAdded, lines: 1)
             let removedLabel = MacLabel("−\(removed)", size: .meta, digits: true, color: Palette.nsRemoved, lines: 1)
@@ -420,7 +420,7 @@ public final class AskCardView: MacView {
 
         case .tool(_, _, let arguments):
             if !arguments.isEmpty {
-                contentStack.addArrangedSubview(AskMonoBoxView(text: arguments, lines: 12))
+                contentStack.addArrangedSubview(AskMonoBoxView(text: arguments))
             }
 
         case .question(let all):
@@ -460,8 +460,8 @@ public final class AskCardView: MacView {
             contentStack.addArrangedSubview(proseLabel(message, color: Palette.nsTextSecondary))
             if let link = asks.link {
                 let urlLabel = MacLabel(
-                    url, size: .meta, color: Palette.nsTextSecondary, lines: 1,
-                    lineBreakMode: .byTruncatingMiddle, selectable: true)
+                    url, size: .meta, color: Palette.nsTextSecondary, lines: 0,
+                    lineBreakMode: .byCharWrapping, selectable: true)
                 urlLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 let openButton = MacPillButton(
                     link.opened ? "Open Again" : "Open Link",
@@ -565,7 +565,7 @@ public final class AskCardView: MacView {
 
             let optContainer = MacVStackView(spacing: 6, alignment: .width, arrangedSubviews: [button])
             if preview, !option.preview.isEmpty {
-                optContainer.addArrangedSubview(AskMonoBoxView(text: option.preview, lines: 12))
+                optContainer.addArrangedSubview(AskMonoBoxView(text: option.preview))
             }
             optionsStack.addArrangedSubview(optContainer)
         }
@@ -1154,7 +1154,11 @@ private final class AskMonoBoxView: MacView {
     private let fadeOverlay = NSView()
     private var boundsObserver: NSObjectProtocol?
 
-    init(text: String, folder: String? = nil, lines: Int = 6) {
+    /// The tallest it is before it scrolls: all of what is to be allowed can
+    /// be read. It ends in the middle of a line, a sign that there is more.
+    private static let tallest: CGFloat = 236
+
+    init(text: String, folder: String? = nil) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         layer?.cornerRadius = Radius.well
@@ -1166,7 +1170,8 @@ private final class AskMonoBoxView: MacView {
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.hasHorizontalScroller = false
-        scrollView.hasVerticalScroller = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.contentView.postsBoundsChangedNotifications = true
 
         textView.isEditable = false
@@ -1196,10 +1201,9 @@ private final class AskMonoBoxView: MacView {
                         .paragraphStyle: paragraph,
                     ]))
         }
-        let limited = Self.limitLines(text, maxLines: lines)
         attr.append(
             NSAttributedString(
-                string: limited,
+                string: text,
                 attributes: [
                     .font: font,
                     .foregroundColor: Palette.nsProse,
@@ -1214,7 +1218,7 @@ private final class AskMonoBoxView: MacView {
 
         scrollView.documentView = textView
         addPinnedSubview(scrollView)
-        constrainSize(height: height)
+        constrainSize(height: min(height, Self.tallest))
 
         fadeOverlay.translatesAutoresizingMaskIntoConstraints = false
         fadeOverlay.wantsLayer = true
@@ -1265,12 +1269,6 @@ private final class AskMonoBoxView: MacView {
         let clip = scrollView.contentView.bounds
         let docWidth = textView.frame.width
         fadeOverlay.isHidden = (clip.origin.x + clip.width >= docWidth - 1)
-    }
-
-    private static func limitLines(_ text: String, maxLines: Int) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.count > maxLines else { return text }
-        return lines.prefix(maxLines).joined(separator: "\n") + "…"
     }
 }
 

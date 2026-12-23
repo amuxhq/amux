@@ -1,13 +1,16 @@
+use std::sync::Arc;
+
 use super::round::{At, Round};
 use super::rows::ReviewRows;
 use super::sheet::Drawn;
 use super::{Doing, Question, Review, ReviewAct};
 use crate::act::{Act, Gone, Offer, Why};
+use crate::files::LineRange;
 use crate::fleet::NotDone;
 use crate::kit::{ChatId, Given, Shared, memos_off};
 use crate::{
     FileStatus, ReviewBanner, ReviewCodeLine, ReviewEmpty, ReviewFileHead, ReviewFound,
-    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState, ReviewRowOf,
+    ReviewHeader, ReviewOutline, ReviewPageComposer, ReviewPageState, ReviewRow, ReviewRowOf,
 };
 
 pub type ReviewMap = Shared<Vec<ReviewMapFile>>;
@@ -96,6 +99,12 @@ pub struct ReviewCommentOffers {
 pub struct ReviewPicked {
     pub first: String,
     pub last: String,
+    /// Where the first stands among all the rows of the page, and how many
+    /// there are.
+    pub at: u32,
+    pub rows: u32,
+    /// The lines they are, unless it is the whole file.
+    pub lines: Option<LineRange>,
     pub comment: Offer,
 }
 
@@ -460,14 +469,22 @@ impl Review {
         let picked = self.page.picked_rows.as_ref()?;
         let (.., drawn) = self.page.drawn()?;
         let rows = drawn.rows.file(&picked.path)?;
-        let mut ends = rows.iter().map(|row| &row.key);
-        let ends = ends
-            .by_ref()
-            .filter(|key| **key == picked.from || **key == picked.to);
-        let ends: Vec<&String> = ends.collect();
+        let is_end = |row: &Arc<ReviewRow>| row.key == picked.from || row.key == picked.to;
+        let first = rows.iter().position(is_end)?;
+        let last = rows.iter().rposition(is_end)?;
+        let line = |at: usize| match &rows[at].of {
+            ReviewRowOf::Line(line) => line.new_line.or(line.old_line),
+            _ => None,
+        };
         Some(ReviewPicked {
-            first: (*ends.first()?).clone(),
-            last: (*ends.last()?).clone(),
+            first: rows[first].key.clone(),
+            last: rows[last].key.clone(),
+            at: (drawn.rows.before(&picked.path) + first) as u32,
+            rows: (last - first + 1) as u32,
+            lines: line(first).map(|first| LineRange {
+                first,
+                last: line(last).unwrap_or(first),
+            }),
             comment: match self.page.spot() {
                 Some(_) => ready(ReviewAct::Comment),
                 None => Offer::Disabled(Why::NoLine),

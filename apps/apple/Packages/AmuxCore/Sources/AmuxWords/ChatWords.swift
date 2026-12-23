@@ -1439,8 +1439,8 @@ public enum ChatWords {
         case .submit: String(localized: "Submit")
         case .decline: String(localized: "Decline")
         case .openLink: String(localized: "I’m done")
-        case .grantForTurn: String(localized: "Grant")
-        case .grantForSession: String(localized: "Grant")
+        case .grantForTurn: String(localized: "Grant for this turn")
+        case .grantForSession: String(localized: "Grant for this session")
         // The agent's own words for what it keeps deciding itself.
         case .offered(let name, _): name
         }

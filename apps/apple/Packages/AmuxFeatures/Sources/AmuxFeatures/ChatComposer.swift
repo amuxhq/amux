@@ -877,7 +877,7 @@ final class NativeComposerView: AmuxView {
         }
 
         if let notDone = chat.parts.card?.notDone, case .stop = notDone.asked {
-            let refused = notDone.why.map(ChatWords.refusal) ?? ChatWords.notConfirmed
+            let refused = ChatWords.notDone(notDone)
             refusedLabel.text = refused
             refusedLabel.accessibilityLabel = refused
             refusedLabel.isHidden = false

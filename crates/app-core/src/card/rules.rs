@@ -32,7 +32,7 @@ impl Card {
                     self.set(chat, change, cx);
                 }
             }
-            CardAct::PutAwayNotice => self.not_done = None,
+            CardAct::PutAwayNotice => self.put_away_not_done(),
             CardAct::AskToStop(key) => {
                 if can_stop(chat, &key, cx) {
                     self.stopping = Some(key);
@@ -69,6 +69,11 @@ impl Card {
             (None, true) => Some(CardAct::Close),
             (None, false) => None,
         }
+    }
+
+    /// What was asked and not done is said no longer.
+    pub fn put_away_not_done(&mut self) {
+        self.not_done = None;
     }
 
     /// Which setting the list that is open is to pick.
@@ -156,14 +161,17 @@ impl Card {
     fn hear(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
         for (asked, id) in std::mem::take(&mut self.asked) {
             let state = cx.told().session(chat).map(|session| session.state());
-            let why = match state.and_then(|state| state.input_state(&id)) {
-                Some(InputState::Sent | InputState::Queued) => {
+            let why = match state.map(|state| state.input_state(&id)) {
+                Some(Some(InputState::Sent | InputState::Queued)) => {
                     self.asked.push((asked, id));
                     continue;
                 }
-                Some(InputState::Settled) => None,
-                Some(InputState::Rejected(why)) => Some(Some(why)),
-                Some(InputState::Uncertain) | None => Some(None),
+                Some(Some(InputState::Settled)) => None,
+                Some(Some(InputState::Rejected(why))) => Some(Some(why)),
+                Some(Some(InputState::Uncertain)) | None => Some(None),
+                // It never went, as one before it did not take: that one is
+                // what there is to say.
+                Some(None) => continue,
             };
             if let Some(why) = why {
                 self.not_done = Some(NotDone { asked, why });

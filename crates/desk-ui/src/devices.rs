@@ -17,8 +17,7 @@ use crate::forms::link;
 use crate::pairing::{asked_others, number, pairing_page, waits_for};
 use crate::theme::*;
 use crate::tile::device_tile;
-use crate::words::fleet::device;
-use crate::words::{Now, devices as said, notices, offer};
+use crate::words::{Now, device, devices as said, notices, offer};
 use crate::{Do, icons, middle};
 
 /// Where shortcuts are made with Command the device is a Mac.

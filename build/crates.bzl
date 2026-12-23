@@ -571,6 +571,7 @@ CRATES = {
             "//crates/gui:gui",
             "//crates/installer:installer",
             "//crates/os:os",
+            "//crates/wire:wire",
             "//third-party/rust:aws-lc-rs",
             "//third-party/rust:jiff",
             "//third-party/rust:png",
@@ -948,7 +949,11 @@ CRATES = {
             "//third-party/rust:jiff",
             "//third-party/rust:png"
         ],
-        "when": {},
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//crates/gui-mac:gui-mac"
+            ]
+        },
         "optional": {},
         "dev": []
     },

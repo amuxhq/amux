@@ -186,6 +186,8 @@ struct Page {
     /// What the address field holds: where the page is, but for what the
     /// person writes while the field has the keyboard.
     typed: Field,
+    /// What was typed that is no address, while the field still has it.
+    mistyped: Option<String>,
     go: Option<PageGo>,
     /// The address last asked for, or that failed: what Reload tries, as
     /// the web view still holds the page before it.

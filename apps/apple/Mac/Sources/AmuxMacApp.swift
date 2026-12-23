@@ -74,8 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        app.desk?.send(.window(.quitting))
-        app.desk?.stop()
+        app.desk?.quit()
+        app.platform.finish()
         MacApp.applyUpdate()
     }
 }

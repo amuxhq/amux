@@ -105,4 +105,28 @@ class CoreChipFieldTest {
         assertEquals("other", field.state.text.toString())
         assertEquals(listOf(Edit(1uL, 0u, 0u, Words(text = "hel", files = emptyList()))), typed)
     }
+
+    @Test
+    fun whatIsWrittenIsHandedOverBeforeAPressOfTheSameFrame() {
+        val typed = mutableListOf<Edit>()
+        val given = GivenView(rev = 1uL, words = Words(text = "", files = emptyList()))
+        lateinit var field: CoreChipField
+        compose.setContent {
+            field = rememberCoreChipField(
+                given = { given },
+                chips = { emptyList() },
+                typed = { typed += it },
+                pasted = { _, _ -> },
+            )
+        }
+        compose.waitForIdle()
+        val hello = listOf(Edit(1uL, 0u, 0u, Words(text = "hello", files = emptyList())))
+        compose.runOnIdle {
+            field.state.edit { append("hello") }
+            field.handOver()
+            assertEquals(hello, typed)
+        }
+        compose.waitForIdle()
+        assertEquals("it goes once", hello, typed)
+    }
 }

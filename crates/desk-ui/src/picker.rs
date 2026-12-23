@@ -150,7 +150,7 @@ pub fn panel(view: &PickerView, device: &str) -> El<Do> {
 fn search(view: &PickerView) -> El<Do> {
     let does = |act| Some(Do::Core(DeskIntent::Picker(act)));
     let goes = |way| does(PickerAct::Move(way));
-    let field = line_field("models", &view.words, BODY, |edit| {
+    let field = line_field(("models", view.words.field()), &view.words, BODY, |edit| {
         DeskIntent::Picker(PickerAct::Typed(edit))
     });
     let field = field

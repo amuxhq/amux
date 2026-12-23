@@ -22,7 +22,7 @@ use gui::window::Key;
 use gui::window::accesskit::Role;
 use wire::ByteKey;
 
-use crate::controls::{Tone, button, spinner, typed_in};
+use crate::controls::{Tone, button, dismiss, spinner, typed_in};
 use crate::does::{Do, Folders};
 use crate::drawing::{Scene, dashes, drawing};
 use crate::fields::line_field;
@@ -65,18 +65,11 @@ fn whole(desk: &DeskScreen, setup: &SetupView, step: &SetupStepView, mac: bool) 
         SetupScreen::Repositories(it) => repositories(it, profile),
     };
     let problem = maybe(step.problem.as_ref(), |it| {
-        let away = middle(mark(icons::X, 11.0, SECONDARY))
-            .size(20.0, 20.0)
-            .round(TAG)
-            .hover(HOVER)
-            .name("Dismiss")
-            .help("Dismiss")
-            .press(offer(&it.put_away));
         row([
             words(span(notices::not_taken(&it.why), SMALL, FAILURE))
                 .selects()
                 .grow(),
-            away.stiff(),
+            dismiss(offer(&it.put_away)),
         ])
         .gap(8.0)
         .cross(Align::Start)
@@ -528,7 +521,7 @@ fn through_account(
 
 /// A phone that asked from its app: the number both show, to answer here.
 fn asked(ask: &AskView) -> El<Do> {
-    let name = crate::words::fleet::device(&ask.name);
+    let name = crate::words::device(&ask.name);
     let answers = match ask.waiting {
         true => waits_for(name),
         false => column([

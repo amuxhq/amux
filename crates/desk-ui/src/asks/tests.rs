@@ -1,0 +1,326 @@
+//! What an ask's card shows of what is asked, and whose words are in it.
+
+use app_core::asks::{AnswerOffer, QuestionsView};
+use app_core::files::FilesOf;
+use app_core::kit::{Field, Shared, Words};
+use app_core::{AskCard, FilePatch, QuestionAnswerSummary};
+use gui::geom::Rect;
+use gui::turns::{App, Turns};
+use gui::window::{
+    Around, Bounce, Button, Content as _, Input, KeyPress, Press, ScrollBars, Time, Window,
+};
+use ui_state::AgentKey;
+
+use super::*;
+use crate::theme::theme;
+
+fn chat(agent: u8) -> ChatId {
+    ChatId {
+        profile: vec![1],
+        agent: AgentKey {
+            host: vec![2],
+            agent: vec![agent],
+        },
+    }
+}
+
+fn does() -> Offered {
+    Offered::Ready(Act::Asks(chat(1), AsksAct::KeyPressed))
+}
+
+/// An ask as an agent numbers its own: each has a first.
+fn view(body: AskBody) -> AsksView {
+    let card = AskCard {
+        kind: wire::Kind::Acp,
+        key: "ask-1".to_owned(),
+        item_key: "call-1".to_owned(),
+        position: 1,
+        count: 1,
+        body,
+        choices: Vec::new(),
+        reply_instead: true,
+        stops_turn: true,
+        default_to_no: false,
+        state: CardState::Open,
+    };
+    AsksView {
+        card: Shared::new(card),
+        mode: AskMode::Normal,
+        main: None,
+        others: Vec::new(),
+        refusals: Vec::new(),
+        refuse: Offered::Hidden,
+        note: None,
+        reply: does(),
+        replying: None,
+        switch: None,
+        link: None,
+        questions: None,
+        form: Vec::new(),
+        back: Offered::Hidden,
+        resend: Offered::Hidden,
+        discard: Offered::Hidden,
+        takes_keys: true,
+        by_return: Offered::Hidden,
+        by_escape: Offered::Hidden,
+    }
+}
+
+fn command(command: &str) -> AskBody {
+    AskBody::Command {
+        command: command.to_owned(),
+        cwd: String::new(),
+        reason: String::new(),
+        description: String::new(),
+    }
+}
+
+/// A question to be answered in the person's own words, these so far.
+fn question(secret: bool, words: &str) -> AsksView {
+    let asked = QuestionView {
+        header: String::new(),
+        question: "Which?".to_owned(),
+        header_runs: Vec::new(),
+        question_runs: Vec::new(),
+        multi_select: false,
+        options: Vec::new(),
+        allow_other: true,
+        secret,
+    };
+    let mut other = Field::default();
+    other.give(Words::plain(words));
+    let offers = QuestionOffers {
+        options: Vec::new(),
+        preview: None,
+        other: Some(other.given()),
+        something_else: Offered::Hidden,
+        note: None,
+        add_note: Offered::Hidden,
+        summary: QuestionAnswerSummary::Unanswered,
+        go: Offered::Hidden,
+        next: Offered::Hidden,
+        skip: Offered::Hidden,
+    };
+    AsksView {
+        questions: Some(QuestionsView {
+            step: 0,
+            reviewing: false,
+            picking_answers: false,
+            each: vec![offers],
+            send: does(),
+            skip_all: does(),
+            review: Offered::Hidden,
+        }),
+        ..view(AskBody::Question(vec![asked]))
+    }
+}
+
+struct Asked(ChatId, AsksView);
+
+impl App for Asked {
+    type Action = Do;
+    type Effect = ();
+
+    fn step(&mut self, _: Do, _: Time) -> Vec<()> {
+        Vec::new()
+    }
+
+    fn screen(&self, _: &Around, _: Time) -> El<Do> {
+        let leads = Leads {
+            files: FilesOf::Agent(self.0.clone()),
+            chat: Some(self.0.clone()),
+            preview: None,
+        };
+        let (stop, patches) = (Offered::Hidden, Patches::default());
+        column([asks(&self.0, &self.1, &stop, None, &leads, &patches, true)])
+    }
+
+    fn carry_out(&mut self, (): (), _: &dyn Window) {}
+}
+
+fn show(asked: Asked, width: u32) -> Turns<Asked> {
+    let turns = Turns::new(asked, theme());
+    let around = Around {
+        width,
+        height: 700,
+        scale: 1.0,
+        dark: false,
+        active: true,
+        command: true,
+        buttons: [0.0; 2],
+        more_contrast: false,
+        reduced_motion: true,
+        scroll_bars: ScrollBars::Overlay,
+        bounce: Bounce::default(),
+    };
+    turns.around(around, Time::ZERO);
+    turns.frame(Time::ZERO);
+    turns
+}
+
+fn words(turns: &Turns<Asked>) -> String {
+    turns.look(|_, ui| ui.in_words())
+}
+
+/// What a reader of the screen is told is written in its field.
+fn written(turns: &Turns<Asked>) -> String {
+    let told = turns.access();
+    let mut fields = told.nodes.iter().map(|(_, node)| node);
+    let field = fields.find(|node| node.label() == Some("Something else"));
+    let field = field.expect("there is a field");
+    let runs = field.children().iter().filter_map(|run| {
+        let mut nodes = told.nodes.iter();
+        nodes.find(|(id, _)| id == run)?.1.value()
+    });
+    runs.collect()
+}
+
+#[test]
+fn a_secret_answer_is_not_in_the_field_of_another_chats_plain_one() {
+    let turns = show(Asked(chat(1), question(false, "the harbour")), 600);
+    assert_eq!(written(&turns), "the harbour");
+    let next = |asked: &mut Asked| {
+        *asked = Asked(chat(2), question(true, "hunter2"));
+        Vec::new()
+    };
+    turns.raise(next, Time::ZERO);
+    assert_eq!(written(&turns), "•••••••");
+}
+
+#[test]
+fn undo_in_an_answer_brings_back_nothing_of_another_chats() {
+    let turns = show(Asked(chat(1), question(false, "the harbour")), 600);
+    let next = |asked: &mut Asked| {
+        *asked = Asked(chat(2), question(false, "the pier"));
+        Vec::new()
+    };
+    turns.raise(next, Time::ZERO);
+    let press = Press {
+        at: named(&turns, "Something else").centre(),
+        button: Button::Main,
+        clicks: 1,
+        modifiers: Modifiers::default(),
+    };
+    turns.input(Input::Down(press), Time::ZERO);
+    turns.input(Input::Up(press), Time::ZERO);
+    let undo = KeyPress {
+        key: Key::Char('z'),
+        modifiers: Modifiers {
+            command: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    };
+    turns.input(Input::Key(undo), Time::ZERO);
+    assert_eq!(written(&turns), "the pier");
+}
+
+#[test]
+fn all_of_what_is_to_be_allowed_can_be_read() {
+    let lines: Vec<String> = (1..=60).map(|line| format!("echo {line}")).collect();
+    let long = lines.join("\n");
+    let tool = AskBody::Tool {
+        server: String::new(),
+        tool: "run".to_owned(),
+        arguments: long.clone(),
+    };
+    for body in [command(&long), tool] {
+        let turns = show(Asked(chat(1), view(body)), 600);
+        assert!(words(&turns).contains("echo 60"), "{}", words(&turns));
+        let reply = named(&turns, "Reply Instead");
+        assert!(reply.bottom() < 400.0, "it scrolls: {reply:?}");
+    }
+}
+
+fn named(turns: &Turns<Asked>, name: &str) -> Rect {
+    turns.look(|_, ui| ui.named(name)).expect(name).at
+}
+
+#[test]
+fn every_answer_is_in_a_narrow_card_and_all_in_a_line_in_a_wide_one() {
+    let answer = |outcome| AnswerOffer {
+        outcome,
+        press: does(),
+    };
+    let always = ChoiceOutcome::Offered {
+        name: "Always allow every command that begins with cargo test in this repository"
+            .to_owned(),
+        refuses: false,
+    };
+    let asked = |main: ChoiceOutcome| AsksView {
+        main: Some(answer(main)),
+        refusals: vec![
+            answer(ChoiceOutcome::Deny),
+            answer(ChoiceOutcome::DenyAndStop),
+        ],
+        ..view(command("cargo test"))
+    };
+    let names = ["Reply Instead", "Deny", "Deny and stop"];
+    for (main, name) in [
+        (ChoiceOutcome::AllowOnce, "Allow"),
+        (always.clone(), says::answer(&always).leak()),
+    ] {
+        let turns = show(Asked(chat(1), asked(main)), 316);
+        let all: Vec<Rect> = names
+            .iter()
+            .chain([&name])
+            .map(|name| named(&turns, name))
+            .collect();
+        for (at, one) in all.iter().enumerate() {
+            assert!(one.x >= 20.0 && one.right() <= 296.5, "{name}: {all:?}");
+            assert!(
+                all[..at].iter().all(|other| one.both(*other).is_empty()),
+                "{name}: {all:?}"
+            );
+        }
+        let main = all.last().expect("four");
+        assert!((main.right() - 296.0).abs() < 1.0, "{main:?}");
+    }
+    let turns = show(Asked(chat(1), asked(ChoiceOutcome::AllowOnce)), 700);
+    let all = names.map(|name| named(&turns, name));
+    assert!(all.iter().all(|it| it.y == all[0].y), "{all:?}");
+    assert_eq!(all[0].x, 20.0);
+}
+
+#[test]
+fn a_patch_is_the_one_asked_about_though_two_asks_have_one_name() {
+    let edit = |path: &str| {
+        let body = AskBody::Edit {
+            path: path.to_owned(),
+            files: 1,
+            added: 1,
+            removed: 0,
+            patch: vec![FilePatch {
+                file: None,
+                hunks: vec![ui_format::PatchHunk {
+                    start: None,
+                    lines: vec![ui_format::PatchLine {
+                        number: None,
+                        kind: ui_format::LineKind::Added,
+                        text: format!("// {path}"),
+                    }],
+                }],
+            }],
+            line: None,
+            reason: String::new(),
+            created: None,
+        };
+        view(body).card
+    };
+    let mut patches = Patches::default();
+    let shown = |patches: &Patches| format!("{:?}", patches.lines());
+    let first = patches.wants(Some((&chat(1), &edit("a.rs"))));
+    assert!(shown(&patches).contains("a.rs"));
+    let second = patches.wants(Some((&chat(2), &edit("b.rs"))));
+    assert!(shown(&patches).contains("b.rs"));
+    // Its colours come late, when it is no longer the one on screen.
+    patches.take(first.expect("to be coloured").run());
+    assert!(shown(&patches).contains("b.rs") && !shown(&patches).contains("a.rs"));
+    patches.take(second.expect("this too").run());
+    assert!(shown(&patches).contains("b.rs"));
+    // An agent that starts again counts from one again, in the same chat.
+    assert!(patches.wants(Some((&chat(2), &edit("c.rs")))).is_some());
+    assert!(shown(&patches).contains("c.rs"));
+    let same = edit("c.rs");
+    assert!(patches.wants(Some((&chat(2), &same))).is_none());
+}

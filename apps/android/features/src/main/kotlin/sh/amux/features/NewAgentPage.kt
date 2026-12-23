@@ -122,7 +122,10 @@ fun NewAgentPage(
                     starting = false,
                     ready = page.start.act != null,
                     failure = page.why?.let { whyNot(it) },
-                    onStart = { press(page.start) },
+                    onStart = {
+                        message.handOver()
+                        press(page.start)
+                    },
                 )
             },
         ) { innerPadding ->

@@ -125,6 +125,10 @@ pub struct EdgeOptions {
     /// The client kind a sign-in ticket a paired host hands this device is
     /// redeemed as: the daemon's own, or the phone's.
     pub sign_in_client: String,
+    /// The account service of a sign-in that names none. `None` on a test
+    /// network with no service of its own, whose hosts must not reach the
+    /// real one.
+    pub account_service: Option<String>,
 }
 
 pub type DiscoveryFactory = Arc<dyn Fn() -> Result<Arc<dyn Discovery>, String> + Send + Sync>;
@@ -176,6 +180,17 @@ pub fn test_interfaces() -> Option<Vec<std::net::IpAddr>> {
     None
 }
 
+/// The account service of a sign-in that names none: amux.sh, unless a test
+/// build is told of a test network's own with `AMUX_TEST_ACCOUNT_SERVICE`,
+/// empty where the network has none.
+pub fn account_service() -> Option<String> {
+    #[cfg(any(test, feature = "testing"))]
+    if let Ok(told) = std::env::var("AMUX_TEST_ACCOUNT_SERVICE") {
+        return Some(told).filter(|told| !told.is_empty());
+    }
+    Some(settings::DEFAULT_CLOUD_URL.to_owned())
+}
+
 impl Default for EdgeOptions {
     fn default() -> Self {
         Self {
@@ -192,6 +207,7 @@ impl Default for EdgeOptions {
             interfaces: None,
             liveness: Default::default(),
             sign_in_client: link_layer::auth::session::CLI_CLIENT_ID.to_owned(),
+            account_service: Some(settings::DEFAULT_CLOUD_URL.to_owned()),
         }
     }
 }

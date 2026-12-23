@@ -47,7 +47,9 @@ fn file_row(path: &str) -> RowId {
     RowId::of(("file", path))
 }
 
-pub(super) fn files(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
+/// The files to go to, and how tall they are with nothing searched for, which
+/// what they are in stays while something is.
+pub(super) fn files(of: &Of<'_>, page: &ReviewPageView) -> (El<Do>, f32) {
     let given = &page.search;
     let searching = !given.words.text.trim().is_empty();
     let chat = of.id.clone();
@@ -77,17 +79,16 @@ pub(super) fn files(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         of.desk.pages.keys.as_ref(),
     );
     let map = &of.chat.parts.review_map;
+    let rows = rows(page, map);
+    let tall = tall(&rows);
     let list = match searching {
         true => found(of, page),
-        false => listed(of, page, map),
+        false => listed(of, page, rows),
     };
-    column([column([field]).pad(8.0), list])
+    (column([column([field]).pad(8.0), list]), tall)
 }
 
-/// How tall it is with nothing searched for, which it stays while something
-/// is.
-pub(super) fn tall(of: &Of<'_>, page: &ReviewPageView) -> f32 {
-    let rows = rows(page, &of.chat.parts.review_map);
+fn tall(rows: &[At]) -> f32 {
     let row = |At(_, is): &At| match is {
         Is::Folder(_) => 28.0,
         Is::Entry(..) => 24.0,
@@ -119,17 +120,17 @@ fn rows(page: &ReviewPageView, map: &ReviewMap) -> Vec<At> {
     rows
 }
 
-fn listed(of: &Of<'_>, page: &ReviewPageView, map: &ReviewMap) -> El<Do> {
+fn listed(of: &Of<'_>, page: &ReviewPageView, rows: Vec<At>) -> El<Do> {
     let go = page.here.as_ref().map(|here| near(file_row(&here.path)));
     let shown = Listed {
         chat: of.id.clone(),
-        map: map.clone(),
+        map: of.chat.parts.review_map.clone(),
         here: page.here.clone(),
         outlines: page.outlines.clone(),
     };
     let list = list_of(
         ("review files", of.id),
-        Rc::new(rows(page, map)),
+        Rc::new(rows),
         |row: &At| row.0,
         move |rows, at| shown.row(&rows[at].1),
         Row::el,

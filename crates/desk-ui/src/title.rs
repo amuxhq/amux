@@ -16,8 +16,8 @@ use crate::controls::{SLIDE, Tone, icon_button, small_button};
 use crate::does::Do;
 use crate::theme::*;
 use crate::tile::tile;
-use crate::words::fleet::{self, status};
-use crate::words::{keys_said, offer};
+use crate::words::fleet::status;
+use crate::words::{self, keys_said, offer};
 use crate::{icons, open_chat};
 
 /// Its parts stand over the columns below them, and move with them. It keeps
@@ -84,7 +84,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &
         }
     };
     let front = match columns.wide {
-        true => row([front]).most_width(420.0).pads([0.0, 8.0, 0.0, 0.0]),
+        true => row([front]).most_width(420.0),
         false => row([front]).grow(),
     };
     let over = row([
@@ -166,7 +166,7 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<
         .name(agent.name.clone()),
         maybe(device, |card| {
             let tag = words(span(
-                fleet::device(&card.host).to_owned(),
+                words::device(&card.host).to_owned(),
                 CAPTION.weight(MEDIUM),
                 SECONDARY,
             ));

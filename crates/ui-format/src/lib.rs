@@ -44,5 +44,5 @@ pub use scopes::{CodeScope, code_scopes, scope_at};
 pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };
-pub use terminal::{TerminalCard, TerminalInk, TerminalSpan, TerminalUnderlineStyle};
+pub use terminal::{TerminalCard, TerminalInk, TerminalSpan, TerminalUnderlineStyle, stopped};
 pub use text::{terminal_line, terminal_text, within};

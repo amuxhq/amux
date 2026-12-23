@@ -4,13 +4,13 @@ use app_core::feed::NotRead;
 use app_core::kit::Older;
 use app_core::{
     ActivityNotice, AgentExit, AgentStanding, AnswerView, AwayReason, CallPhase, ChatProblem,
-    CompactionKind, Decision, DecisionView, NoticeReason, PermissionGrant, Resolution, RunClause,
-    RunClauseKind, RunCount, Scope, StandingCount, TurnEnding, TurnLine, Underway,
+    CompactionKind, Decision, DecisionView, Gone, NoticeReason, PermissionGrant, Resolution,
+    RunClause, RunClauseKind, RunCount, Scope, StandingCount, TurnEnding, TurnLine, Underway,
 };
 use ui_format::terminal::TerminalCard;
 use wire::{BoundaryKind, ReviewStatus};
 
-use super::{capital, duration, facts, first_line, plural};
+use super::{capital, count_of, duration, facts, first_line};
 
 /// "Read 3 files, edited 2 files, ran 4 commands".
 pub fn run(clauses: &[RunClause]) -> String {
@@ -285,11 +285,11 @@ pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>
         }
         ActivityNotice::SubagentsWaiting { summary, since_ms } => {
             let parts = summary.parts.iter().map(standing_count);
-            let who = plural(summary.total as usize, "subagent", "subagents");
+            let who = count_of(summary.total, "subagent");
             (facts([who].into_iter().chain(parts)), clock(*since_ms))
         }
         ActivityNotice::BackgroundJobs { count, .. } => {
-            let jobs = plural(*count as usize, "background job", "background jobs");
+            let jobs = count_of(*count, "background job");
             (format!("{jobs} running"), None)
         }
         ActivityNotice::Compacting { .. } => ("Compacting".to_owned(), None),
@@ -306,6 +306,20 @@ pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>
             (words, left.map(|left| format!("in {}", duration(left))))
         }
     }
+}
+
+/// How long the clock beside those words reads as it does; nothing where there
+/// is none.
+pub fn activity_stands_for(notice: &ActivityNotice, now_ms: i64) -> Option<i64> {
+    activity(notice, now_ms).1?;
+    let from = match notice {
+        ActivityNotice::Retrying {
+            retry_at_ms: Some(at),
+            ..
+        } => *at,
+        _ => crate::feed::began(notice),
+    };
+    Some(1000 - (now_ms - from).rem_euclid(1000))
 }
 
 /// How long something has gone on, in whole seconds that have passed, so
@@ -330,6 +344,14 @@ pub fn underway(underway: Underway, device: &str) -> Option<String> {
         Underway::Sending { waiting: false } => None,
         Underway::Sending { waiting: true } => Some(format!("waiting for {device}…")),
         Underway::MayNotHaveArrived => Some("may not have arrived".to_owned()),
+    }
+}
+
+/// Why nothing more comes of a chat.
+pub fn gone(gone: Gone) -> &'static str {
+    match gone {
+        Gone::Deleted => "This agent was deleted.",
+        Gone::Unlinked => "This agent’s device is no longer paired.",
     }
 }
 
@@ -390,4 +412,33 @@ pub fn outcome(card: &TerminalCard) -> String {
     let exit = exit.map(|code| format!("exit {code}"));
     let took = card.duration_ms.map(|ms| duration(ms as i64));
     facts([exit, took].into_iter().flatten())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clock_and_a_countdown_are_drawn_again_as_they_move_on() {
+        let next = |notice: &ActivityNotice, now| {
+            let after = activity_stands_for(notice, now)?;
+            let clock = |at| activity(notice, at).1;
+            assert_eq!(clock(now), clock(now + after - 1));
+            assert_ne!(clock(now), clock(now + after));
+            Some(after)
+        };
+        let working = ActivityNotice::Working { since_ms: 10_000 };
+        assert_eq!(next(&working, 12_400), Some(600));
+        assert_eq!(next(&working, 13_000), Some(1000));
+        let retrying = |retry_at_ms| ActivityNotice::Retrying {
+            attempt: 2,
+            max_attempts: Some(5),
+            retry_at_ms,
+            since_ms: 10_000,
+        };
+        assert_eq!(next(&retrying(Some(20_000)), 17_500), Some(500));
+        assert_eq!(next(&retrying(Some(20_000)), 19_000), Some(1000));
+        assert_eq!(next(&retrying(Some(20_000)), 20_000), None);
+        assert_eq!(next(&retrying(None), 17_500), None);
+    }
 }

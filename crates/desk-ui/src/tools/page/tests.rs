@@ -57,6 +57,7 @@ fn orders() -> PageView {
             page: ID,
             typed: "localhost:5173/orders".to_owned(),
         }),
+        mistyped: None,
         failure: None,
         notice: None,
         reloaded: false,
@@ -334,6 +335,13 @@ fn a_page_that_calls_this_device_or_was_loaded_again_says_so_over_itself() {
     assert_eq!(shown.heard(), [act(PreviewsAct::Dismiss { page: ID })]);
     let now = PageNow::default();
     show(calls, now, false).has(&["which means this PC, not build-box"]);
+
+    let mistyped = on(PageView {
+        mistyped: Some("99999/pop".to_owned()),
+        ..orders()
+    });
+    assert!(mistyped.page_is_there());
+    mistyped.has(&["“99999/pop” isn’t a port or an address."]);
 
     let again = on(PageView {
         reloaded: true,

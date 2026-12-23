@@ -152,6 +152,7 @@ const STEP: f32 = 40.0;
 /// How near an edge a drag that picks makes the list run, and how fast, in
 /// points a second.
 const EDGE: f32 = 36.0;
+const FINGERS_EDGE: f32 = 56.0;
 const RUNS: Range<f32> = 120.0..1200.0;
 /// No row is put further from the view than this: pixels past it are no longer
 /// whole ones once they are counted in points.
@@ -852,6 +853,7 @@ struct Picking {
     /// The pointer, below the top of the view.
     y: f32,
     dragged: bool,
+    by_finger: bool,
     modifiers: Modifiers,
     ran: Time,
 }
@@ -1025,6 +1027,10 @@ impl<A: 'static> Roll<A> {
 
     pub fn only(&mut self, only: Option<&Rc<Node<A>>>) {
         self.only = only.cloned();
+    }
+
+    pub fn picks(&self) -> bool {
+        self.list.picks()
     }
 
     pub fn takes_presses(&self) -> bool {
@@ -2480,17 +2486,38 @@ impl<A: 'static> Roll<A> {
                 rows: [at, at],
                 y,
                 dragged: false,
+                by_finger: false,
                 modifiers,
                 ran: now,
             });
         }
     }
 
-    pub fn drag_rows(&mut self, y: f32, now: Time) {
-        if let Some(picking) = &mut self.picking {
-            (picking.y, picking.ran) = (y, now);
-            self.reach();
+    /// Says whether it came to another row.
+    pub fn drag_rows(&mut self, y: f32, now: Time) -> bool {
+        let Some(picking) = &mut self.picking else {
+            return false;
+        };
+        (picking.y, picking.ran) = (y, now);
+        let was = picking.rows;
+        self.reach();
+        self.picking.is_some_and(|it| it.rows != was)
+    }
+
+    /// A finger that has stayed picks the row under it, and from then on
+    /// drags. Says whether there was one to pick.
+    pub fn hold_row(&mut self, y: f32, now: Time) -> bool {
+        self.take_rows(y, Modifiers::default(), now);
+        let first = self.picking.as_mut().and_then(|picking| {
+            (picking.dragged, picking.by_finger) = (true, true);
+            let [at, _] = picking.rows;
+            self.list.pick(at, at, true, picking.modifiers)
+        });
+        if first.is_none() {
+            self.picking = None;
         }
+        self.said.extend(first);
+        self.picking.is_some()
     }
 
     /// Picks up every row between where the drag was and where it is.
@@ -2537,13 +2564,20 @@ impl<A: 'static> Roll<A> {
             return 0.0;
         };
         let height = self.view.height as f32 / self.view.scale;
+        // A finger cannot go past the edge of a screen, and what lies over
+        // the ends of the rows hides them.
+        let pad = self.view.pad.map(|px| px as f32 / self.view.scale);
+        let (edge, [top, end]) = match picking.by_finger {
+            true => (FINGERS_EDGE, pad),
+            false => (EDGE, [0.0; 2]),
+        };
         let into = |far: f32| match far {
-            far if far < EDGE => {
-                RUNS.start + (RUNS.end - RUNS.start) * ((EDGE - far) / EDGE).min(1.0)
+            far if far < edge => {
+                RUNS.start + (RUNS.end - RUNS.start) * ((edge - far) / edge).min(1.0)
             }
             _ => 0.0,
         };
-        (into(picking.y) - into(height - picking.y)) * self.view.scale
+        (into(picking.y - top) - into(height - end - picking.y)) * self.view.scale
     }
 
     fn run_edge(&mut self, now: Time) {
@@ -2899,28 +2933,45 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The pointer goes down, moves while held, or lets go, on a list or its
     /// bar. The place is in points.
-    pub(crate) fn drag_list(&mut self, id: Id, at: Point, step: Dragged) {
+    /// Says whether a drag that picks rows came to another.
+    pub(crate) fn drag_list(&mut self, id: Id, at: Point, step: Dragged) -> bool {
         let geometry = self.geometry.clone();
         let Some(place) = geometry.find(id) else {
-            return;
+            return false;
         };
         let (roll, bar) = match &place.node.is {
             Is::Bar(roll) => (roll, true),
             Is::List(roll) => (roll, false),
-            _ => return,
+            _ => return false,
         };
         let (y, now, still) = (at.y - place.at.y, self.now, self.still());
         let mut roll = roll.borrow_mut();
+        let mut came = false;
         match (step, bar) {
             (Dragged::Down(_), true) => roll.take_bar(y, still, now),
             (Dragged::Down(held), false) => roll.take_rows(y, held, now),
             (Dragged::Moved, true) => {
                 roll.drag_bar(y, now);
             }
-            (Dragged::Moved, false) => roll.drag_rows(y, now),
+            (Dragged::Moved, false) => came = roll.drag_rows(y, now),
             (Dragged::Up, _) => roll.release(now),
         }
         (self.stale, self.dirty) = (true, true);
+        came
+    }
+
+    /// A finger rests on a list whose rows can be picked. Says whether it
+    /// took one.
+    pub(crate) fn hold_row(&mut self, id: Id, at: Point) -> bool {
+        let geometry = self.geometry.clone();
+        let Some(place) = geometry.find(id) else {
+            return false;
+        };
+        let Is::List(roll) = &place.node.is else {
+            return false;
+        };
+        (self.stale, self.dirty) = (true, true);
+        roll.borrow_mut().hold_row(at.y - place.at.y, self.now)
     }
 
     /// A key nothing nearer the keyboard took: for the list it is in, or the

@@ -634,6 +634,28 @@ fn a_double_click_selects_the_word_the_core_finds() {
 }
 
 #[test]
+fn a_drag_from_a_double_click_keeps_the_word_whole_either_way() {
+    let menus = edits();
+    let mut here = open(Shell { menus, ..shell() }, true);
+    here.down(cell(4, 0), 2, Modifiers::default());
+    let word = TerminalSelection {
+        start: at(100, 2),
+        end: at(100, 6),
+    };
+    here.change(move |shell| {
+        shell.screen.held = Some(TerminalHeld {
+            at: at(100, 4),
+            word: Some(word),
+        });
+    });
+    for (to, start, end) in [(9, 2, 9), (5, 2, 6), (0, 6, 0)] {
+        here.turns.input(Input::Moved(cell(to, 0)), here.now);
+        let (start, end) = (at(100, start), at(100, end));
+        assert_eq!(here.copies(), Some(TerminalSelection { start, end }));
+    }
+}
+
+#[test]
 fn a_link_is_opened_with_the_shortcut_key_held() {
     for (mac, held) in [(true, COMMAND), (false, CONTROL)] {
         let here = open(shell(), mac);

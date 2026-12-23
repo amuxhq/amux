@@ -68,6 +68,8 @@ struct Drag {
     selects: bool,
     /// Something was selected, which the press let go of.
     lets_go: bool,
+    /// It began on this word, which stays selected whole.
+    word: Option<TerminalSelection>,
     pulled: Time,
 }
 
@@ -158,7 +160,13 @@ impl<A: Does> Filling<A> for Grid {
         kept.other = true;
         if kept.asked_word && now.screen.held != was.screen.held {
             kept.asked_word = false;
-            kept.selection = now.screen.held.and_then(|held| held.word);
+            let word = now.screen.held.and_then(|held| held.word);
+            if let Some(drag) = &mut kept.drag {
+                drag.word = word;
+            }
+            if kept.drag.is_none_or(|drag| !drag.selects) {
+                kept.selection = word;
+            }
         }
         if now.screen.cursor != was.screen.cursor {
             kept.still_since = kept.stands.now;
@@ -451,12 +459,21 @@ impl GridKept {
                     from: at,
                     selects: false,
                     lets_go,
+                    word: None,
                     pulled: now,
                 });
             }
             // What a word is on the screen is the core's to say.
             2 => {
                 self.asked_word = true;
+                self.drag = Some(Drag {
+                    from: at,
+                    selects: false,
+                    // It is no click, however it ends.
+                    lets_go: true,
+                    word: None,
+                    pulled: now,
+                });
                 came.actions
                     .push(self.does(TerminalsAct::Hold { view, at }));
             }
@@ -478,8 +495,18 @@ impl GridKept {
             && (drag.selects || drag.from != end)
         {
             drag.selects = true;
-            let start = drag.from;
-            self.selection = Some(TerminalSelection { start, end });
+            let place = |at: TerminalPoint| (at.row, at.column);
+            self.selection = Some(match drag.word {
+                Some(word) if place(end) < place(word.start) => TerminalSelection {
+                    start: word.end,
+                    end,
+                },
+                Some(word) if place(end) <= place(word.end) => word,
+                word => TerminalSelection {
+                    start: word.map_or(drag.from, |word| word.start),
+                    end,
+                },
+            });
             self.other = true;
         }
     }
@@ -981,6 +1008,10 @@ impl<A: Does> Kept<A> for GridKept {
     }
 
     fn takes_keys(&self) -> bool {
+        true
+    }
+
+    fn takes_holds(&self) -> bool {
         true
     }
 

@@ -33,6 +33,8 @@ pub(crate) struct Ways {
     least: f32,
     /// How long one rests on words to select one.
     rests: Duration,
+    /// How long one rests on a row that can be picked to pick it.
+    takes: Duration,
 }
 
 impl Fingers {
@@ -50,6 +52,8 @@ impl Fingers {
                 least: 44.0,
                 // UILongPressGestureRecognizer.minimumPressDuration.
                 rests: Duration::from_millis(500),
+                // Sooner than for words: there is nothing else to wait for.
+                takes: Duration::from_millis(300),
             },
             // ViewConfiguration's TOUCH_SLOP and TAP_TIMEOUT; a view keeps a
             // press within the slop of its edge. 48 dp is from the
@@ -61,6 +65,7 @@ impl Fingers {
                 least: 48.0,
                 // DEFAULT_LONG_PRESS_TIMEOUT.
                 rests: Duration::from_millis(400),
+                takes: Duration::from_millis(400),
             },
         }
     }
@@ -116,7 +121,7 @@ pub(crate) struct Finger<A> {
     shown: bool,
     /// How fast what it caught went as it came down, along the way that goes.
     caught: f32,
-    /// When it has rested long enough on words to take one.
+    /// When it has rested long enough to take what is there.
     rests: Option<Time>,
     does: Does<A>,
 }
@@ -163,6 +168,9 @@ enum Does<A> {
     Pulls(Rc<Node<A>>, Point),
     /// It selects words, up to where it is but for this.
     Picks(Point),
+    /// It goes on as a pointer does that is held down: over the rows of a
+    /// list, or in something kept.
+    Holds(Rc<Node<A>>),
 }
 
 /// What a finger came down on.
@@ -241,6 +249,15 @@ impl<A: 'static> Geometry<A> {
                 && place.clip.holds(at)
                 && !self.within(over).any(|up| up == it)
         })
+    }
+}
+
+/// Whether a finger that rests on this takes something there.
+fn takes_holds<A: 'static>(node: &Node<A>) -> bool {
+    match &node.is {
+        Is::Slot(kept) => kept.borrow().takes_holds(),
+        Is::List(roll) => roll.borrow().picks(),
+        _ => false,
     }
 }
 
@@ -346,7 +363,12 @@ impl<A: Clone + 'static> Ui<A> {
             On::This(node) => node.is_control(),
             On::Nothing => false,
         };
-        let waits = !pressed && self.has_words(at);
+        let rests = match &on {
+            _ if pressed => None,
+            _ if self.has_words(at) => Some(ways.rests),
+            On::This(node) => takes_holds(node).then_some(ways.takes),
+            _ => None,
+        };
         self.finger = Some(Finger {
             from: at,
             at,
@@ -354,26 +376,57 @@ impl<A: Clone + 'static> Ui<A> {
             trails: Duration::ZERO,
             shown: false,
             caught: 0.0,
-            rests: waits.then_some(when + ways.rests),
+            rests: rests.map(|rests| when + rests),
             does: Does::Waits(on),
         });
     }
 
-    /// A finger that has stayed on words takes the one under it.
+    /// A finger that has stayed takes the word under it, or the row.
     pub(crate) fn rest_finger(&mut self) {
         let Some(finger) = &self.finger else { return };
         if finger.rests().is_none_or(|due| self.now < due) {
             return;
         }
         let at = finger.at;
-        let taken = self.pick_word(at);
-        if let Some(finger) = &mut self.finger {
-            finger.rests = None;
-            if taken {
-                finger.does = Does::Picks(Point::default());
-                self.ticks += 1;
-                self.let_be();
-            }
+        let on = match &finger.does {
+            Does::Waits(On::This(node)) if takes_holds(node) => Some(node.clone()),
+            _ => None,
+        };
+        let does = match on {
+            _ if self.pick_word(at) => Some(Does::Picks(Point::default())),
+            Some(node) => self.hold(&node, at).then_some(Does::Holds(node)),
+            None => None,
+        };
+        let Some(finger) = &mut self.finger else {
+            return;
+        };
+        finger.rests = None;
+        if let Some(does) = does {
+            finger.does = does;
+            self.ticks += 1;
+            self.let_be();
+        }
+    }
+
+    /// A finger takes what it rests on. Says whether there was anything.
+    fn hold(&mut self, node: &Node<A>, at: Point) -> bool {
+        if matches!(node.is, Is::List(_)) {
+            return self.hold_row(node.id, at);
+        }
+        // As a pointer takes a word.
+        let press = self.finger_press(at, Button::Main, 2);
+        let mut came = Came::default();
+        self.tell(node.id, Input::Down(press), &mut came);
+        self.parting.extend(came.actions);
+        true
+    }
+
+    fn finger_press(&self, at: Point, button: Button, clicks: u32) -> Press {
+        Press {
+            at: at * self.around.scale,
+            button,
+            clicks,
+            modifiers: Modifiers::default(),
         }
     }
 
@@ -497,6 +550,15 @@ impl<A: Clone + 'static> Ui<A> {
                 came.actions.extend(does.map(|does| does(at - *grip)));
             }
             Does::Picks(_) => self.pick_on(),
+            Does::Holds(node) if matches!(node.is, Is::List(_)) => {
+                if self.drag_list(node.id, at, Dragged::Moved) {
+                    self.ticks += 1;
+                }
+            }
+            Does::Holds(node) => {
+                let to = at * self.around.scale;
+                self.tell(node.id, Input::Moved(to), came);
+            }
             Does::Waits(_) => {}
         }
         self.finger = Some(finger);
@@ -569,16 +631,38 @@ impl<A: Clone + 'static> Ui<A> {
             }
             Does::Pulls(..) => {}
             Does::Picks(_) => self.pick_done(),
+            Does::Holds(node) => {
+                self.lets_be_held(&node, finger.at, came);
+                if !matches!(node.is, Is::List(_)) {
+                    // What can be done with what it took.
+                    let press = self.finger_press(finger.at, Button::Second, 1);
+                    self.tell(node.id, Input::Down(press), came);
+                }
+            }
+        }
+    }
+
+    fn lets_be_held(&mut self, node: &Node<A>, at: Point, came: &mut Came<A>) {
+        if matches!(node.is, Is::List(_)) {
+            self.drag_list(node.id, at, Dragged::Up);
+        } else {
+            let press = self.finger_press(at, Button::Main, 2);
+            self.tell(node.id, Input::Up(press), came);
         }
     }
 
     fn finger_gone(&mut self, came: &mut Came<A>) {
         self.let_be();
         self.pick_done();
-        if let Some(finger) = self.finger.take()
-            && let Does::Scrolls { what, down } = finger.does
-        {
-            self.lets_go(what, finger.at, down, 0.0, self.now, came);
+        let Some(finger) = self.finger.take() else {
+            return;
+        };
+        match finger.does {
+            Does::Scrolls { what, down } => {
+                self.lets_go(what, finger.at, down, 0.0, self.now, came);
+            }
+            Does::Holds(node) => self.lets_be_held(&node, finger.at, came),
+            _ => {}
         }
     }
 
@@ -677,12 +761,7 @@ impl<A: Clone + 'static> Ui<A> {
         let keys = self.keys_go_to(node.map(|node| node.id), &over);
         self.give_keys(keys);
         let Some(node) = node else { return };
-        let press = Press {
-            at: at * self.around.scale,
-            button: Button::Main,
-            clicks: 1,
-            modifiers: Modifiers::default(),
-        };
+        let press = self.finger_press(at, Button::Main, 1);
         self.tell(node.id, Input::Down(press), came);
         self.tell(node.id, Input::Up(press), came);
         if matches!(node.is, Is::List(_)) {

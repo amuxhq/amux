@@ -180,11 +180,13 @@ pub(super) fn draw(
             );
         }
         if let Some(failed) = &question.failed {
-            doc.para(
-                &format!("It is still paired: {}", super::words::not_taken(failed)),
-                MARGIN,
-                theme.warning(),
-            );
+            let said = match failed {
+                app_core::NotTaken::Lost => {
+                    "No answer came, so it may be unpaired already.".to_owned()
+                }
+                why => format!("It is still paired: {}", super::words::not_taken(why)),
+            };
+            doc.para(&said, MARGIN, theme.warning());
         }
         doc.line()
             .offer("unpair", &question.unpair)

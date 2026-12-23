@@ -76,6 +76,7 @@ impl Code {
         self
     }
 
+    /// How far it is scrolled sideways is kept by its key.
     #[track_caller]
     pub fn el<A: 'static>(self, key: impl Hash) -> El<A> {
         slot(key, self)
@@ -498,6 +499,26 @@ impl Reads for CodeKept {
         let set = self.set_line(fonts, line);
         let near = set.shaped.nearest(at - from);
         start + set.meant(near.at)
+    }
+
+    fn line_below(&mut self, fonts: &mut Fonts, y: f32) -> Option<(usize, f32)> {
+        let line = self.line_at(y);
+        let top = self.top(line);
+        let start = self.starts[line];
+        let set = self.set_line(fonts, line);
+        let lines = set.lines.clone();
+        let row = lines.lines.iter().find(|row| top + row.bottom > y)?;
+        Some((start + set.meant(row.words.start), top + row.baseline))
+    }
+
+    fn letters_at(&mut self, fonts: &mut Fonts, at: usize) -> Option<f32> {
+        let line = self.line_of(at.min(self.said.text.len()));
+        let (top, start) = (self.top(line), self.starts[line]);
+        let set = self.set_line(fonts, line);
+        let shown = set.shown(at.min(start + set.meant(set.lines_long())) - start);
+        let mut rows = set.lines.lines.iter().rev();
+        let row = rows.find(|row| row.words.start <= shown)?;
+        Some(top + row.baseline)
     }
 
     fn around(&self, at: usize, by: By) -> Range<usize> {

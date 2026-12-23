@@ -28,6 +28,7 @@ use crate::brush::{Brush, Drawing};
 use crate::color::Shade;
 use crate::geom::{Point, Rect, Size};
 use crate::layout::{Laid, Placing, Shop};
+use crate::list::{Listed, Rolled};
 use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
@@ -246,6 +247,25 @@ pub(crate) struct Says<A> {
     pub from: &'static Location<'static>,
 }
 
+impl<A> Says<A> {
+    fn nothing(from: &'static Location<'static>) -> Self {
+        Self {
+            press: None,
+            menu: Vec::new(),
+            second: Vec::new(),
+            name: None,
+            help: None,
+            role: None,
+            takes_keys: None,
+            selects: None,
+            aside: false,
+            joined: None,
+            links: Vec::new(),
+            from,
+        }
+    }
+}
+
 /// The menu for selected words.
 pub(crate) type Picks<A> = Rc<dyn Fn(&str) -> Vec<Item<A>>>;
 
@@ -269,6 +289,7 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
+    List(Rc<dyn Listed<A>>),
     Part(Box<dyn AnyPart<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -276,23 +297,14 @@ pub(crate) enum Kind<A> {
 impl<A> El<A> {
     #[track_caller]
     fn new(kind: Kind<A>) -> Self {
+        Self::from(kind, Location::caller())
+    }
+
+    pub(crate) fn from(kind: Kind<A>, from: &'static Location<'static>) -> Self {
         Self {
             kind,
             style: Style::default(),
-            says: Says {
-                press: None,
-                menu: Vec::new(),
-                second: Vec::new(),
-                name: None,
-                help: None,
-                role: None,
-                takes_keys: None,
-                selects: None,
-                aside: false,
-                joined: None,
-                links: Vec::new(),
-                from: Location::caller(),
-            },
+            says: Says::nothing(from),
             key: None,
             anywhere: false,
             float: None,
@@ -729,9 +741,9 @@ pub fn slot_with<A: 'static, F: Filling<A>>(key: impl Hash, filling: F, kids: Ve
     El::new(Kind::Slot(Box::new(filling), kids)).id(key)
 }
 
-struct Part<A, T> {
-    value: T,
-    view: fn(&T) -> El<A>,
+pub(crate) struct Part<A, T> {
+    pub value: T,
+    pub view: fn(&T) -> El<A>,
 }
 
 pub(crate) trait AnyPart<A> {
@@ -891,6 +903,9 @@ pub(crate) enum Is<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll,
+    List(Rolled<A>),
+    /// A list's scroll bar.
+    Bar(Rolled<A>),
     Slot(Filled<A>),
 }
 
@@ -905,6 +920,20 @@ pub(crate) enum Words {
 }
 
 impl<A> Node<A> {
+    /// One that nothing described.
+    pub fn plain(id: Id, is: Is<A>, from: &'static Location<'static>) -> Self {
+        Self {
+            id,
+            is,
+            kids: Vec::new(),
+            style: Style::default(),
+            says: Says::nothing(from),
+            float: None,
+            eased: Cell::default(),
+            laid: Laid::default(),
+        }
+    }
+
     /// Can be pressed, now or at another time.
     pub fn is_control(&self) -> bool {
         self.says.press.is_some() || !self.says.menu.is_empty()

@@ -1,19 +1,15 @@
-//! What a chat's rows say, and what stands around them.
+//! What is said around a chat's rows: what the agent is at, why the chat is
+//! not current, what was not read.
 
 use app_core::feed::NotRead;
 use app_core::kit::Older;
 use app_core::{ActivityNotice, AgentExit, AwayReason, ChatProblem, Gone, Underway};
-pub use ui_parts::said::{
-    answer, auto_review, background_task, boundary, clock, compaction, meta, notice, outcome,
-    resolution, run, scope, standing, standing_count, thinking, tokens, turn_line, unfolding,
-};
 
-use super::devices::here;
-use super::{count_of, duration, facts};
+use crate::said::{self, capital, count_of, duration, facts, standing_count};
 
 /// What the agent is doing: its words, and the clock beside them.
 pub fn activity(notice: &ActivityNotice, now_ms: i64) -> (String, Option<String>) {
-    let clock = |since: i64| (since > 0).then(|| clock(since, now_ms));
+    let clock = |since: i64| (since > 0).then(|| said::clock(since, now_ms));
     match notice {
         ActivityNotice::Working { since_ms } => ("Working".to_owned(), clock(*since_ms)),
         ActivityNotice::Thinking { .. } => ("Thinking".to_owned(), None),
@@ -55,7 +51,7 @@ pub fn activity_stands_for(notice: &ActivityNotice, now_ms: i64) -> Option<i64> 
             retry_at_ms: Some(at),
             ..
         } => *at,
-        _ => ui_parts::feed::began(notice),
+        _ => crate::feed::began(notice),
     };
     Some(1000 - (now_ms - from).rem_euclid(1000))
 }
@@ -88,11 +84,12 @@ pub fn gone(gone: Gone) -> &'static str {
 }
 
 /// Why a chat is not current; nothing where the person knows it already.
-/// `resumes` is whether a message starts its agent again.
-pub fn problem(problem: &ChatProblem, resumes: bool, mac: bool) -> Option<String> {
+/// `resumes` is whether a message starts its agent again, and `here` what the
+/// device the person is on is called: "this Mac".
+pub fn problem(problem: &ChatProblem, resumes: bool, here: &str) -> Option<String> {
     match problem {
         ChatProblem::ExitedAway { exit, host, away } => {
-            let away = out_of_reach(host.as_deref(), *away, mac);
+            let away = out_of_reach(host.as_deref(), *away, here);
             Some(match exited(exit) {
                 Some(exited) => format!("{exited} {away}"),
                 None => away,
@@ -109,9 +106,9 @@ pub fn problem(problem: &ChatProblem, resumes: bool, mac: bool) -> Option<String
             }
             false => said,
         }),
-        ChatProblem::HostAway { host, away } => Some(out_of_reach(host.as_deref(), *away, mac)),
+        ChatProblem::HostAway { host, away } => Some(out_of_reach(host.as_deref(), *away, here)),
         ChatProblem::Detached { host } => {
-            Some(out_of_reach(host.as_deref(), AwayReason::Offline, mac))
+            Some(out_of_reach(host.as_deref(), AwayReason::Offline, here))
         }
         ChatProblem::Reconnecting => Some("Reconnecting…".to_owned()),
         ChatProblem::CatchingUp => Some("Catching up…".to_owned()),
@@ -129,17 +126,15 @@ fn exited(exit: &AgentExit) -> Option<String> {
     }
 }
 
-fn out_of_reach(device: Option<&str>, why: AwayReason, mac: bool) -> String {
-    let device = device.map_or("Its device", super::device);
+fn out_of_reach(device: Option<&str>, why: AwayReason, here: &str) -> String {
+    let device = device.map_or("Its device", said::device);
     match why {
         AwayReason::Offline => format!("{device} can’t be reached."),
         AwayReason::RelayNeedsPro => {
             format!("{device} is reached only through the relay, which needs Pro.")
         }
-        AwayReason::DeviceSignedOut => {
-            super::capital(&format!("{} is signed out of its account.", here(mac)))
-        }
-        AwayReason::DeviceRevoked => format!("{device} no longer trusts {}.", here(mac)),
+        AwayReason::DeviceSignedOut => capital(&format!("{} is signed out of its account.", here)),
+        AwayReason::DeviceRevoked => format!("{device} no longer trusts {}.", here),
     }
 }
 
@@ -147,7 +142,7 @@ pub fn not_read(why: &NotRead) -> String {
     match why {
         NotRead::Unreachable(device) => format!(
             "Only {} has that message, and it can’t be reached.",
-            super::device(device)
+            said::device(device)
         ),
         NotRead::Failed => "That message couldn’t be read.".to_owned(),
     }
@@ -159,7 +154,7 @@ mod tests {
 
     #[test]
     fn an_agent_that_ended_says_that_a_message_resumes_it() {
-        let ended = |exit, resumes| problem(&ChatProblem::Exited(exit), resumes, true);
+        let ended = |exit, resumes| problem(&ChatProblem::Exited(exit), resumes, "this Mac");
         assert_eq!(
             ended(AgentExit::Stopped, true).as_deref(),
             Some("The agent stopped. A message resumes it.")

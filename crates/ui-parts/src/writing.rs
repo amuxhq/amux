@@ -3,12 +3,38 @@
 
 use app_core::composer::{Notice, QueuedView, UnderwayView};
 use app_core::message::{NotAttached, NotAttachedWhy};
-use app_core::{ClientCommand, ControlsSummary, PermissionChoice, SignInView, Underway};
+use app_core::{
+    AwayReason, ClientCommand, ComposerWait, ControlsSummary, PermissionChoice, SignInView,
+    Underway,
+};
 use ui_format::{ProsePart, Segment};
 use ui_state::{Refusal, RefusalReason};
 use wire::SignInState;
 
-use super::{capital, chat, chip_words};
+use crate::around;
+use crate::said::{capital, chip_words};
+
+/// What the message field says while nothing is written in it. `here` is what
+/// the device it is on is called: "this Mac".
+pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool, here: &str) -> String {
+    let why = match wait {
+        None if working => return "Queue a message".to_owned(),
+        None => return "Reply".to_owned(),
+        Some(ComposerWait::CatchingUp) => "Catching up".to_owned(),
+        Some(ComposerWait::Reconnecting) => "Reconnecting".to_owned(),
+        Some(ComposerWait::HostAway { host: named, away }) => {
+            let host = named.as_deref().unwrap_or(host);
+            match away {
+                AwayReason::DeviceRevoked => format!("{host} unpaired {}", here),
+                AwayReason::DeviceSignedOut => capital(&format!("{} is signed out", here)),
+                AwayReason::Offline | AwayReason::RelayNeedsPro => {
+                    format!("{host} is out of reach")
+                }
+            }
+        }
+    };
+    format!("{why} · your draft is kept")
+}
 
 /// `agent` is the program's name, as its host gives it.
 pub fn notice(notice: &Notice, agent: &str) -> String {
@@ -157,7 +183,7 @@ pub fn underway(view: &UnderwayView, device: &str) -> (String, String) {
         ProsePart::Text(words) => Segment::Text(words.source.clone()),
         ProsePart::Attachment(view) => Segment::Attachment(view.clone()),
     });
-    let state = chat::underway(view.prompt.underway, device);
+    let state = around::underway(view.prompt.underway, device);
     let words = line(&parts.collect::<Vec<_>>());
     (words, state.unwrap_or_else(|| "queued".to_owned()))
 }
@@ -213,6 +239,35 @@ pub fn runs_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_message_says_what_sending_would_do_or_why_it_waits() {
+        let away = |away, host: Option<&str>| ComposerWait::HostAway {
+            host: host.map(str::to_owned),
+            away,
+        };
+        let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true, "this Mac");
+        let kept = [
+            (ComposerWait::CatchingUp, "Catching up"),
+            (away(AwayReason::Offline, None), "studio is out of reach"),
+            (
+                away(AwayReason::DeviceRevoked, Some("attic")),
+                "attic unpaired this Mac",
+            ),
+            (
+                away(AwayReason::DeviceSignedOut, None),
+                "This Mac is signed out",
+            ),
+        ];
+        for (wait, why) in kept {
+            assert_eq!(hint(wait), format!("{why} · your draft is kept"));
+        }
+        assert_eq!(message_hint(None, "studio", false, "this Mac"), "Reply");
+        assert_eq!(
+            message_hint(None, "studio", true, "this Mac"),
+            "Queue a message"
+        );
+    }
 
     #[test]
     fn of_what_an_agent_runs_on_only_a_permission_that_never_asks_warns() {

@@ -20,6 +20,7 @@ use crate::feed::feed;
 use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
+use crate::words::devices::here;
 use crate::words::{chat as says, offer};
 use crate::{FromApp, icons, middle, open_chat};
 
@@ -166,7 +167,7 @@ fn notices(chat: &ChatPane, mac: bool) -> El<Do> {
     let gone = chat.gone.map(|gone| says::gone(gone).to_owned());
     let resumes = chat.composer.mode == ui_state::Composer::Resume;
     let problem = view.problem.as_ref();
-    let problem = gone.or_else(|| problem.and_then(|it| says::problem(it, resumes, mac)));
+    let problem = gone.or_else(|| problem.and_then(|it| says::problem(it, resumes, here(mac))));
     let not_read = view.not_read.as_ref().map(says::not_read);
     let opening = view.opening.as_ref();
     let failed = opening.and_then(|it| Some((it, it.failed.as_ref()?)));

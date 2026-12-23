@@ -12,6 +12,7 @@ use ui_format::ProsePart;
 use ui_parts::feed::{AtWork, Feed, What, replies};
 use ui_parts::message::{Message, attached_to};
 use ui_parts::prose::{aside, prose};
+use ui_parts::said;
 
 use crate::chat::column_in;
 use crate::does::Do;
@@ -121,10 +122,10 @@ fn row_of(shown: &Shown) -> El<Do> {
         RowKind::TurnLine(line) => fold(
             shown,
             line.turn,
-            says::turn_line(line),
+            said::turn_line(line),
             line.outcome == TurnEnding::Failed,
             line.work.then_some(line.open),
-            says::unfolding(line.unreachable, line.failed, line.loading, &shown.device),
+            said::unfolding(line.unreachable, line.failed, line.loading, &shown.device),
         ),
         RowKind::EarlierWork {
             turn,
@@ -138,7 +139,7 @@ fn row_of(shown: &Shown) -> El<Do> {
             "Earlier work".to_owned(),
             false,
             Some(*open),
-            says::unfolding(*unreachable, *failed, *loading, &shown.device),
+            said::unfolding(*unreachable, *failed, *loading, &shown.device),
         ),
         RowKind::Compaction {
             tokens_before,
@@ -147,9 +148,9 @@ fn row_of(shown: &Shown) -> El<Do> {
             idle,
         } => {
             let kind = compaction_kind(*idle, *automatic);
-            rule(says::compaction(*tokens_before, *tokens_after, kind))
+            rule(said::compaction(*tokens_before, *tokens_after, kind))
         }
-        RowKind::Boundary { kind, cause } => rule(says::boundary(*kind, cause)),
+        RowKind::Boundary { kind, cause } => rule(said::boundary(*kind, cause)),
         _ => step(shown),
     };
     let closing = maybe(shown.row.closing.as_ref(), |closing| {

@@ -23,8 +23,9 @@ use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
 use crate::words::card::not_done;
+use crate::words::devices::here;
 use crate::words::fleet::called;
-use crate::words::{chip_words, composer as says, count_of, keys_said, message_hint, offer};
+use crate::words::{chip_words, composer as says, count_of, keys_said, offer};
 use crate::{Do, Message, icons, middle};
 
 pub fn composer(
@@ -53,7 +54,7 @@ pub fn composer(
             let working = !matches!(view.button, SendOrStop::Send(_));
             let hint = match chat.gone {
                 Some(_) => String::new(),
-                None => message_hint(view.wait.as_ref(), device, working, mac),
+                None => says::message_hint(view.wait.as_ref(), device, working, here(mac)),
             };
             let here = pictures
                 .all()

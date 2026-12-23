@@ -5,6 +5,7 @@
 //! which app it is in.
 
 pub mod ansi;
+pub mod around;
 pub mod code;
 mod does;
 pub mod feed;
@@ -19,6 +20,7 @@ pub mod prose;
 pub mod said;
 pub mod step;
 pub mod tile;
+pub mod writing;
 
 pub use does::Does;
 use gui::el::{Align, El, layers};

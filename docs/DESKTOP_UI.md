@@ -76,8 +76,10 @@ this one in `desk-ui/src/words`, the terminal in `tui/src/face/words.rs`, the
 Apple and Android apps in their own languages. They have different room, one
 says "press" where another says "tap", and an icon here is a word there. So a
 new state is worded once in each, and nothing shares a sentence with another
-client by reaching for it. The one exception is what a chat's rows say of the
-agent's work, `ui_parts::said`, which reads the same on every screen we draw. What must read alike everywhere, such as a provider's
+client by reaching for it. The one exception is a chat, which
+reads the same on every screen we draw: what its rows say is in
+`ui_parts::said`, and what stands around them and the message being written in
+`around` and `writing` beside it. What must read alike everywhere, such as a provider's
 own refusal, comes from the core as text.
 
 ## Adding a screen

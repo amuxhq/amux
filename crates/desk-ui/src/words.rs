@@ -3,8 +3,6 @@
 
 pub mod asks;
 pub mod card;
-pub mod chat;
-pub mod composer;
 pub mod devices;
 pub mod files;
 pub mod fleet;
@@ -18,15 +16,16 @@ pub mod terminal;
 pub mod tools;
 pub mod usage;
 
+use app_core::Why;
 use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;
-use app_core::{AwayReason, ComposerWait, Why};
 use app_desk::DeskIntent;
 use gui::el::Offer;
 pub use ui_parts::said::{
     Now, bytes, capital, chip_icon, chip_words, count_of, device, duration, explored, facts,
     first_line, plural, state, verb, when, why_not,
 };
+pub use ui_parts::{around as chat, writing as composer};
 
 use crate::does::Do;
 
@@ -69,58 +68,9 @@ pub fn asks_to_pair(ask: &AskView) -> (String, String) {
     (format!("{} wants to pair", ask.name), line)
 }
 
-/// What the message field says while nothing is written in it.
-pub fn message_hint(wait: Option<&ComposerWait>, host: &str, working: bool, mac: bool) -> String {
-    let why = match wait {
-        None if working => return "Queue a message".to_owned(),
-        None => return "Reply".to_owned(),
-        Some(ComposerWait::CatchingUp) => "Catching up".to_owned(),
-        Some(ComposerWait::Reconnecting) => "Reconnecting".to_owned(),
-        Some(ComposerWait::HostAway { host: named, away }) => {
-            let host = named.as_deref().unwrap_or(host);
-            match away {
-                AwayReason::DeviceRevoked => format!("{host} unpaired {}", devices::here(mac)),
-                AwayReason::DeviceSignedOut => {
-                    capital(&format!("{} is signed out", devices::here(mac)))
-                }
-                AwayReason::Offline | AwayReason::RelayNeedsPro => {
-                    format!("{host} is out of reach")
-                }
-            }
-        }
-    };
-    format!("{why} · your draft is kept")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_empty_message_says_what_sending_would_do_or_why_it_waits() {
-        let away = |away, host: Option<&str>| ComposerWait::HostAway {
-            host: host.map(str::to_owned),
-            away,
-        };
-        let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true, true);
-        let kept = [
-            (ComposerWait::CatchingUp, "Catching up"),
-            (away(AwayReason::Offline, None), "studio is out of reach"),
-            (
-                away(AwayReason::DeviceRevoked, Some("attic")),
-                "attic unpaired this Mac",
-            ),
-            (
-                away(AwayReason::DeviceSignedOut, None),
-                "This Mac is signed out",
-            ),
-        ];
-        for (wait, why) in kept {
-            assert_eq!(hint(wait), format!("{why} · your draft is kept"));
-        }
-        assert_eq!(message_hint(None, "studio", false, true), "Reply");
-        assert_eq!(message_hint(None, "studio", true, true), "Queue a message");
-    }
 
     #[test]
     fn keys_are_said_as_each_system_has_them() {

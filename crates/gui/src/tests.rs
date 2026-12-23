@@ -1290,6 +1290,26 @@ fn the_one_in_front_of_a_strip_stays_in_sight_as_it_widens_unless_scrolled_away(
     assert_eq!(place(&turns, "tab 0").x, 0.0);
 }
 
+#[test]
+fn what_is_stretched_keeps_its_height_as_what_is_in_it_changes() {
+    fn view(made: &Made) -> El<Do> {
+        let tall = if made.wide { 10.0 } else { 80.0 };
+        let what = column([layers([]).size(50.0, tall)]).name("stretched");
+        let beside = layers([]).size(50.0, 200.0);
+        row([what.eases(Duration::from_millis(100)), beside]).cross(Align::Stretch)
+    }
+    let turns = shown(view);
+    let tall = |now| {
+        turns.frame(now);
+        place(&turns, "stretched").height
+    };
+    let whole = tall(Time::ZERO);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    for ms in [0, 50, 100] {
+        assert_eq!(tall(Duration::from_millis(ms)), whole);
+    }
+}
+
 /// The colours of the boxes drawn, and how many things there are.
 fn drawn(turns: &Turns<Made>, now: Time) -> Vec<What> {
     let frame = turns.frame(now);

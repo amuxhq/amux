@@ -31,7 +31,7 @@ pub fn devices(desk: &DeskScreen, mac: bool, now: &Now) -> El<Do> {
     let rows = |place| of(place).map(|row| device_row(row, list, mac, now));
     let titled = |title: &'static str, place| {
         let title = words(span(title, CAPTION.weight(SEMIBOLD), TERTIARY)).lines(1);
-        let title = column([title]).pads([18.0, 6.0, 6.0, 6.0]);
+        let title = column([title]).pads([16.0, 6.0, 6.0, 6.0]);
         let shown: Vec<_> = rows(place).collect();
         match shown.is_empty() {
             true => nothing(),

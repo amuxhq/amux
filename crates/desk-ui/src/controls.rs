@@ -125,9 +125,11 @@ pub fn chip(icon: Option<Drawing>, name: &str, opens: bool) -> El<Do> {
 /// `name` says what it turns on, which stands beside it.
 #[track_caller]
 pub fn switch(name: &str, on: bool, does: Offer<Do>) -> El<Do> {
-    let (track, knob) = match on {
-        true => (PRIMARY, ON_PRIMARY),
-        false => (TEXT.alpha(41, 41), ON_COLOR),
+    let (track, knob) = match (on, does.ready().is_some()) {
+        (true, true) => (PRIMARY, ON_PRIMARY),
+        (true, false) => (PRIMARY.alpha(115, 115), ON_PRIMARY),
+        (false, true) => (TEXT.alpha(41, 41), ON_COLOR),
+        (false, false) => (TEXT.alpha(18, 18), ON_COLOR),
     };
     let knob = layers([])
         .size(16.0, 16.0)
@@ -138,13 +140,11 @@ pub fn switch(name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .width(if on { 16.0 } else { 2.0 })
         .eases(SWITCHES);
     let help = help(name, "", &does);
-    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
     row([past, knob])
         .size(34.0, 20.0)
         .stiff()
         .round(10.0)
         .fill(track)
-        .fade(fade)
         .name(name)
         .help(help)
         .role(Role::Switch)

@@ -4,9 +4,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gui::el::{Align, El, Offer, column, layers, picture, row, words};
+use gui::el::{Align, El, Offer, column, layers, picture, rich, row, words};
 use gui::paint::Pixels;
-use gui::text::span;
+use gui::text::{Span, span};
+use gui::window::Key;
 
 use crate::theme::*;
 
@@ -66,13 +67,29 @@ fn failed<A: Clone + 'static>(why: &str, again: A, restart: Offer<A>) -> El<A> {
             .press(does)
             .name(name)
     };
-    let again = button("Try Again", PRIMARY, ON_PRIMARY, Offer::Ready(again));
+    let again = button("Try Again", PRIMARY, ON_PRIMARY, Offer::Ready(again)).key(Key::Enter);
     let restart = button("Restart to Finish Updating", QUIET, TEXT, restart);
     column([
         words(span("amux isn’t running", HEADING.weight(SEMIBOLD), TEXT)),
-        words(span(why.to_owned(), BODY, SECONDARY)).lines(12),
+        rich(marked(why)).lines(12).lines_stand(Align::Middle).selects(),
         row([again, restart]).gap(8.0).side(Align::Middle),
     ])
     .gap(12.0)
     .cross(Align::Middle)
+}
+
+/// A path in it, such as a socket's, is something to look for on disk, and is
+/// set as code.
+fn marked(why: &str) -> Vec<Span> {
+    let set = |said: &str, set| span(said.to_owned(), set, SECONDARY);
+    let mut spans = Vec::new();
+    for word in why.split_inclusive(' ') {
+        let path = word.trim_end_matches([' ', '.', ',', ':', ';', ')']);
+        let (path, after) = word.split_at(path.len());
+        match path.contains(['/', '\\']) {
+            true => spans.extend([set(path, SMALL_CODE), set(after, BODY)]),
+            false => spans.push(set(word, BODY)),
+        }
+    }
+    spans
 }

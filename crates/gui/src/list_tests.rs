@@ -792,6 +792,21 @@ fn the_room_around_it_changing_leaves_the_line_and_follows_the_end() {
     assert_eq!(screen.row(0), 37, "but it covers no first line");
 }
 
+#[test]
+fn a_reader_at_the_start_sees_what_comes_first_where_the_list_is_read_from_there() {
+    fn from_start(list: List<Do, Rc<Line>>) -> List<Do, Rc<Line>> {
+        list.from_start().tells(told)
+    }
+    let mut screen = shown(many(0..50, 20.0), from_start);
+    screen.put_first(many(100..101, 20.0));
+    assert_eq!(screen.row(100), 0);
+    assert_eq!(screen.row(0), 20);
+    screen.wheel(-7.0);
+    let stood = screen.row(1);
+    screen.put_first(many(101..102, 20.0));
+    assert_eq!(screen.row(1), stood, "one who went down stays put");
+}
+
 // Pressing what opens and closes.
 
 fn folds(at: u32, open: bool, count: u32) -> Vec<Line> {

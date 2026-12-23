@@ -76,6 +76,10 @@ impl Options {
     }
 }
 
+/// The file in the install directory that keeps two installs from being in
+/// each other's way.
+pub const LOCK: &str = ".install.lock";
+
 /// What [`ensure`] found or did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -240,7 +244,7 @@ async fn install(
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(io("creating", dir))?;
-    let lock_path = dir.join(".install.lock");
+    let lock_path = dir.join(LOCK);
     let lock = std::fs::File::create(&lock_path).map_err(io("opening", &lock_path))?;
     let lock = tokio::task::spawn_blocking(move || lock.lock().map(|()| lock))
         .await

@@ -3,7 +3,7 @@
 
 use app_core::Why;
 use app_core::kit::Offer as Offered;
-use app_desk::{DeskIntent, DeskScreen};
+use app_desk::{DeskIntent, DeskScreen, Window};
 use gui::el::{Item, Offer};
 use gui::window::{Edit, Key, Modifiers, Shortcut};
 
@@ -14,22 +14,18 @@ use crate::words::offer;
 
 const GUIDE: &str = "https://amux.sh/docs";
 
-/// `mac` where shortcuts are made with Command, and the app's own menu
-/// carries its name.
-pub fn menus(desk: &DeskScreen, app: &str, mac: bool) -> Vec<Item<Do>> {
+/// What they hold while this window is in front. `mac` where shortcuts are
+/// made with Command, and the app's own menu carries its name.
+pub fn menus(desk: &DeskScreen, which: Window, app: &str, mac: bool) -> Vec<Item<Do>> {
     let menu = &desk.frame.menu;
     let keys = Keys { mac };
     let either = |on: bool, yes: &'static str, no: &'static str| if on { yes } else { no };
     let settings = keys.does("Settings…", keys.main(','), &menu.settings);
     let mut file = vec![keys.does("New Agent", keys.main('n'), &menu.new_agent)];
-    let windows = &desk.frame.windows;
-    let (close, close_settings) = (&windows.close, &windows.close_settings);
     file.push(Item::Line);
-    // Of the window in front: Settings closes first, being over the other.
-    let closes = if windows.settings {
-        close_settings
-    } else {
-        close
+    let closes = match which {
+        Window::Main => &desk.frame.windows.close,
+        Window::Settings => &desk.frame.windows.close_settings,
     };
     file.push(keys.does("Close", keys.main('w'), closes));
     let mut bar = Vec::new();
@@ -223,5 +219,42 @@ impl Keys {
         offered: &Offered<DeskIntent, Why>,
     ) -> Item<Do> {
         item(name, shortcut, offer(offered))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_desk::{WindowAct, Windows};
+
+    use super::*;
+
+    fn under<'a>(menu: &'a [Item<Do>], name: &str) -> Option<&'a Offer<Do>> {
+        menu.iter().find_map(|item| match item {
+            Item::Under(_, items) => under(items, name),
+            Item::Do {
+                name: its, offer, ..
+            } if its == name => Some(offer),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn close_is_for_the_window_whose_menu_it_is() {
+        let act = |act| Offered::Ready(DeskIntent::Window(act));
+        let mut desk = DeskScreen::default();
+        desk.frame.windows = Windows {
+            main: true,
+            settings: true,
+            close: act(WindowAct::Close),
+            close_settings: act(WindowAct::CloseSettings),
+        };
+        for (which, closes) in [
+            (Window::Main, WindowAct::Close),
+            (Window::Settings, WindowAct::CloseSettings),
+        ] {
+            let bar = menus(&desk, which, "amux", true);
+            let does = under(&bar, "Close").and_then(Offer::ready);
+            assert_eq!(does, Some(&Do::Core(DeskIntent::Window(closes))));
+        }
     }
 }

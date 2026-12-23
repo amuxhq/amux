@@ -14,7 +14,7 @@ use gui::el::{Align, Beside, El, Item, Offer, Opens, column, mark, nothing, row,
 use gui::list::{List, RowId, list_of};
 use gui::text::span;
 use gui::window::{Key, Modifiers};
-use ui_format::FileLink;
+use ui_format::{FileLink, FoundRun};
 
 use super::files::{Look, problem_note};
 use super::listing::{Row, Shape, Twist, plain};
@@ -283,7 +283,8 @@ fn folder_row(of: &FilesOf, device: &str, row: &FolderRow, around: Around) -> Ro
         press,
         aside,
         menu: around.menu(of, &row.path, open.is_some()),
-        said: said(&row.path, row.changed),
+        said: said(&row.name, "", row.changed),
+        path: row.path.clone(),
         ..Row::default()
     }
 }
@@ -292,11 +293,22 @@ fn counted(changed: Option<LinesChanged>) -> (u32, u32) {
     changed.map_or((0, 0), |it| (it.added, it.removed))
 }
 
-fn said(path: &str, changed: Option<LinesChanged>) -> String {
-    match counted(changed) {
-        (0, 0) => path.to_owned(),
-        (added, removed) => format!("{path}, {added} added, {removed} removed"),
+/// A file or folder aloud: its name, the folder it is in where that is
+/// written beside it, and what changed.
+fn said(name: &str, place: &str, changed: Option<LinesChanged>) -> String {
+    let mut said = name.to_owned();
+    if !place.is_empty() {
+        said += &format!(", in {place}");
     }
+    let (added, removed) = counted(changed);
+    if added + removed > 0 {
+        said += &format!(", {added} added, {removed} removed");
+    }
+    said
+}
+
+fn text(runs: &[FoundRun]) -> String {
+    runs.iter().map(|run| run.text.as_str()).collect()
 }
 
 // --- what a search found -------------------------------------------------
@@ -409,7 +421,8 @@ fn found_row(
             press,
             aside,
             menu: around.menu(of, &file.path, file.folder),
-            said: said(&file.path, file.changed),
+            said: said(&text(&file.name), &text(&file.place), file.changed),
+            path: file.path.clone(),
             ..Row::default()
         }
     };
@@ -434,7 +447,8 @@ fn found_row(
                 number: (file.lines.len() as u32 + file.more).to_string(),
                 press,
                 aside,
-                said: file.path.clone(),
+                said: said(&file.name, &file.place, None),
+                path: file.path.clone(),
                 ..of_text(file, Shape::Group)
             }
         }
@@ -447,7 +461,7 @@ fn found_row(
                 number: it.line.to_string(),
                 press,
                 aside,
-                said: it.runs.iter().map(|run| run.text.as_str()).collect(),
+                said: text(&it.runs),
                 ..of_text(file, Shape::Text)
             }
         }

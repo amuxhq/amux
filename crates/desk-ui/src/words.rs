@@ -1,14 +1,17 @@
 //! What the desktop app says about the core's values: here what more than
 //! one screen says, and below it what each has to itself.
 
+pub mod card;
 pub mod chat;
 pub mod composer;
 pub mod devices;
 pub mod files;
 pub mod fleet;
 pub mod notices;
+pub mod picker;
 pub mod review;
 pub mod settings;
+pub mod terminal;
 pub mod tools;
 pub mod usage;
 

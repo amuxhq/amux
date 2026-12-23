@@ -34,7 +34,7 @@ use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::sideways::Sideways;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
-use crate::window::{Ask, Edit, Input, KeyPress, Shortcut, Time, Typing};
+use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
 /// own key if it was given one, or else its place among its siblings, within
@@ -1159,6 +1159,9 @@ pub struct Stands {
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
+    /// Where the pointer is, while it is over this and nothing in it.
+    pub over: Option<Point>,
+    pub held: Modifiers,
     /// The person asked for less motion: what only moves to be lively stays
     /// as it is.
     pub still: bool,
@@ -1211,6 +1214,10 @@ pub trait Kept<A> {
     fn takes_key(&self, press: &KeyPress) -> bool {
         press.key != crate::window::Key::Tab
     }
+    /// Whether a key is its own even where the menus have it as a shortcut.
+    fn keeps_key(&self, _press: &KeyPress) -> bool {
+        false
+    }
     /// Whether it scrolls this way, rather than what it is in.
     fn takes_scroll(&self, _by: Point) -> bool {
         true
@@ -1227,6 +1234,15 @@ pub trait Kept<A> {
     /// moves with its selection and its place.
     fn now(&self) -> (u64, u64) {
         (0, 0)
+    }
+    /// Whether [`Self::drain`] would find something the keyboard did not put
+    /// there, as what came of being given another size.
+    fn has_news(&self) -> bool {
+        false
+    }
+    /// The pointer over it, where that is not the usual one.
+    fn cursor(&self) -> Option<Cursor> {
+        None
     }
     /// When it next wants to be settled and painted though nothing happened:
     /// for as long as it says now, on every frame. It is not asked while it is

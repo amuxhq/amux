@@ -1,7 +1,12 @@
 //! What a terminal printed, in the colours the app has for a terminal's own.
+//!
+//! Programs name colours chosen for some other ground, so every ink is held
+//! to a least contrast against the ground it is drawn on: light yellow and
+//! white can be read whatever asked for them.
 
 use gui::color::Shade;
 use gui::el::{El, rich, words};
+use gui::paint::Rgba;
 use gui::text::{Span, Type, span};
 use ui_format::{TerminalInk, TerminalSpan, TerminalUnderlineStyle};
 
@@ -63,8 +68,71 @@ fn shade(ink: TerminalInk, own: Shade) -> Shade {
     }
 }
 
-/// Its ground, where that is not the terminal's own, and its words'.
-pub fn inks(of: &TerminalSpan) -> (Option<Shade>, Shade) {
+/// How strongly a colour shows, by the web's rules for contrast.
+fn luminance(color: Rgba) -> f32 {
+    let [red, green, blue, _] = color.0.map(|part| {
+        let part = f32::from(part) / 255.0;
+        match part <= 0.04045 {
+            true => part / 12.92,
+            false => ((part + 0.055) / 1.055).powf(2.4),
+        }
+    });
+    0.2126 * red + 0.7152 * green + 0.0722 * blue
+}
+
+fn contrast(one: Rgba, other: Rgba) -> f32 {
+    let (one, other) = (luminance(one), luminance(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// Moved towards black or white, whichever is further from the ground, only
+/// as far as it needs to be read there.
+fn lifted_on(ink: Rgba, ground: Rgba) -> Rgba {
+    const FLOOR: f32 = 3.0;
+    if contrast(ink, ground) >= FLOOR {
+        return ink;
+    }
+    let ends = [Rgba::hex(0xFFFFFF), Rgba::hex(0x000000)];
+    let [white, black] = ends.map(|end| contrast(end, ground));
+    let away = if white > black { ends[0] } else { ends[1] };
+    let mut steps = (1..=32).map(|step| ink.towards(away, step as f32 / 32.0));
+    let found = steps.find(|ink| contrast(*ink, ground) >= FLOOR);
+    found.unwrap_or(away)
+}
+
+pub fn lifted(ink: Shade, ground: Shade) -> Shade {
+    Shade {
+        light: lifted_on(ink.light, ground.light),
+        dark: lifted_on(ink.dark, ground.dark),
+    }
+}
+
+/// What its blocks and its separators are filled with: the colour as it was
+/// asked for, to match the cells beside them.
+pub fn paint(of: &TerminalSpan, own: Shade) -> Shade {
+    let (ink, ground) = (shade(of.fg, INK), shade(of.bg, own));
+    let (ink, ground) = if of.inverse {
+        (ground, ink)
+    } else {
+        (ink, ground)
+    };
+    if of.faint {
+        ink.towards(ground, 0.45)
+    } else {
+        ink
+    }
+}
+
+/// The colour of the line under it, where it has one of its own.
+pub fn underline(of: &TerminalSpan, ink: Shade, own: Shade) -> Shade {
+    match of.underline_color {
+        TerminalInk::Default => ink,
+        asked => lifted(shade(asked, INK), own),
+    }
+}
+
+/// Its ground, where that is not the terminal's `own`, and its words'.
+pub fn inks(of: &TerminalSpan, own: Shade) -> (Option<Shade>, Shade) {
     // Bold words are in the bright form of their colour.
     let bright = of.bold && !of.inverse;
     let ink = match of.fg {
@@ -72,13 +140,14 @@ pub fn inks(of: &TerminalSpan) -> (Option<Shade>, Shade) {
         TerminalInk::Default if bright => palette(15),
         ink => shade(ink, INK),
     };
-    let ground = (of.bg != TerminalInk::Default).then(|| shade(of.bg, GROUND));
+    let ground = (of.bg != TerminalInk::Default).then(|| shade(of.bg, own));
     let (ground, ink) = match of.inverse {
-        true => (Some(ink), ground.unwrap_or(GROUND)),
+        true => (Some(ink), ground.unwrap_or(own)),
         false => (ground, ink),
     };
-    let faint = |ink: Shade| ink.towards(ground.unwrap_or(GROUND), 0.45);
-    (ground, if of.faint { faint(ink) } else { ink })
+    let on = ground.unwrap_or(own);
+    let ink = if of.faint { ink.towards(on, 0.45) } else { ink };
+    (ground, lifted(ink, on))
 }
 
 /// One line of it, as cut as its room makes it.
@@ -91,7 +160,7 @@ pub fn line(line: &[TerminalSpan], set: Type) -> El<Do> {
             spans.push(span(blank, set, INK));
         }
         at = one.column + one.cells;
-        let (ground, ink) = inks(one);
+        let (ground, ink) = inks(one, GROUND);
         let set = if one.bold { set.weight(700) } else { set };
         let set = if one.italic { set.italic() } else { set };
         let mut said = span(one.text.clone(), set, ink);
@@ -102,7 +171,7 @@ pub fn line(line: &[TerminalSpan], set: Type) -> El<Do> {
             said = said.through(ink);
         }
         if one.underline != TerminalUnderlineStyle::None {
-            said = said.under(shade(one.underline_color, ink));
+            said = said.under(underline(one, ink, GROUND));
         }
         if one.invisible {
             said.color = Shade::CLEAR;

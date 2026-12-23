@@ -169,6 +169,7 @@ pub enum Key {
     Escape,
     Backspace,
     Delete,
+    Insert,
     Left,
     Right,
     Up,
@@ -371,6 +372,13 @@ pub trait Typing {
     fn recompose(&self, range: Range<usize>);
     /// What is being composed stays as it is.
     fn finish(&self);
+    /// It is no text but takes what is typed as it comes, as a terminal does:
+    /// between words being composed a key that types nothing is its own
+    /// before the input method's, and a letter held down repeats rather than
+    /// offering its accents.
+    fn raw(&self) -> bool {
+        false
+    }
     fn select(&self, selection: Selection);
 }
 

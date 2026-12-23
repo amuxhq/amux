@@ -178,6 +178,9 @@ pub enum Key {
     PageUp,
     PageDown,
     F(u8),
+    /// The one beside the right Control on many keyboards: opens the menu the
+    /// pointer's second button would.
+    Menu,
 }
 
 #[derive(Clone, Debug, PartialEq)]

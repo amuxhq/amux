@@ -73,6 +73,9 @@ impl<A> Geometry<A> {
             if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
                 one.set_description(help);
             }
+            if let Some(on) = place.node.says.on {
+                one.set_toggled(on.into());
+            }
             if place.node.is_ready() {
                 one.add_action(Action::Click);
                 one.add_action(Action::Focus);

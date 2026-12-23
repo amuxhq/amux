@@ -3,6 +3,7 @@
 //! returns the very action the core offered ([`Do`]).
 
 pub mod composer;
+pub mod controls;
 mod does;
 #[rustfmt::skip]
 pub mod icons;

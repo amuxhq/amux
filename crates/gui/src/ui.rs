@@ -541,13 +541,7 @@ impl<A: Clone + 'static> Ui<A> {
                 active: self.around.active,
                 command: self.around.command,
             };
-            let [top, right, bottom, left] = place.node.style.pad;
-            let at = rect(
-                place.at.x + left,
-                place.at.y + top,
-                place.at.width - left - right,
-                place.at.height - top - bottom,
-            );
+            let at = place.inside();
             self.dirty |= kept.borrow_mut().settle(&mut self.shop, at, &stands);
         }
         self.laid_for = self.field_now();
@@ -1068,7 +1062,7 @@ impl<A: Clone + 'static> Ui<A> {
             }
             other => other,
         };
-        let more = kept.borrow_mut().input(&input, place.at, self.now);
+        let more = kept.borrow_mut().input(&input, place.inside(), self.now);
         self.add(more, came);
         // It may stand another way now, and be of another size.
         self.shop.round += 1;
@@ -1214,6 +1208,16 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         }
         if press.repeat {
+            return;
+        }
+        if press.key == Key::Menu {
+            let at = self.focus.and_then(|id| geometry.by_id.get(&id).copied());
+            let mut around = at.into_iter().flat_map(|at| geometry.within(at));
+            let place = around.find(|&at| !geometry.places[at].node.says.second.is_empty());
+            if let Some(place) = place.map(|at| &geometry.places[at]) {
+                let corner = point(place.at.x, place.at.bottom());
+                self.open(&place.node.says.second, corner * self.around.scale, came);
+            }
             return;
         }
         if let (Key::Enter | Key::Space, true, Some(focus)) = (press.key, plain, self.focus)
@@ -1501,9 +1505,16 @@ impl<A: Clone + 'static> Ui<A> {
         // group it belongs to.
         let mut lives: Vec<(f32, Option<usize>, Option<usize>)> =
             Vec::with_capacity(geometry.places.len());
-        let ringed = self.focus.filter(|_| self.ringed);
-        let ringed = ringed.and_then(|id| geometry.by_id.get(&id));
-        let ringed: Vec<usize> = ringed.map_or(Vec::new(), |&at| geometry.within(at).collect());
+        // What has the keyboard, and all it is in.
+        let focused = self.focus.and_then(|id| geometry.by_id.get(&id));
+        let focused: Vec<usize> =
+            focused.map_or(Vec::new(), |&at| geometry.within(at).collect());
+        let border_of = |at: usize| {
+            let style = &geometry.places[at].node.style;
+            let focus = style.focus_border.filter(|_| focused.contains(&at));
+            let (wide, usual) = style.border?;
+            Some((wide, focus.unwrap_or(usual)))
+        };
         // The borders of what clips, drawn once everything in it is: it
         // reaches to the very edge.
         let mut borders: Vec<(usize, Round, f32)> = Vec::new();
@@ -1511,7 +1522,7 @@ impl<A: Clone + 'static> Ui<A> {
             let place = &geometry.places[at];
             (brush.clip, brush.fade) = (clip, fade);
             let style = &place.node.style;
-            brush.shape(place.at, style.radii, [Shade::CLEAR; 2], style.border);
+            brush.shape(place.at, style.radii, [Shade::CLEAR; 2], border_of(at));
         };
         let mut picks = self.picks().into_iter().peekable();
         let wash = match self.around.active {
@@ -1531,7 +1542,8 @@ impl<A: Clone + 'static> Ui<A> {
             let group = if style.hover_group { Some(me) } else { group };
             let lit = |at: Option<usize>| {
                 at.is_some_and(|at| {
-                    self.over.contains(&geometry.places[at].node.id) || ringed.contains(&at)
+                    self.over.contains(&geometry.places[at].node.id)
+                        || (self.ringed && focused.contains(&at))
                 })
             };
             debug_assert!(
@@ -1569,7 +1581,7 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => None,
             };
             let fill = over.map(|shade| [shade; 2]).or(style.fill);
-            let border = style.border.filter(|_| !style.clips);
+            let border = border_of(me).filter(|_| !style.clips);
             if fill.is_some() || border.is_some() {
                 brush.shape(place.at, style.radii, fill.unwrap_or_default(), border);
             }
@@ -1608,7 +1620,7 @@ impl<A: Clone + 'static> Ui<A> {
                 Is::Page(page) => brush.page(*page, place.at),
                 Is::Slot(kept) => kept
                     .borrow_mut()
-                    .paint(&mut self.shop, place.at, &mut brush),
+                    .paint(&mut self.shop, place.inside(), &mut brush),
                 Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Scroll => {}
             }
             if self.ringed && self.focus == Some(node.id) {
@@ -1767,6 +1779,17 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<Does<A>>) -> 
 }
 
 impl<A> Place<A> {
+    /// Without the room inside its edges.
+    pub(crate) fn inside(&self) -> Rect {
+        let [top, right, bottom, left] = self.node.style.pad;
+        rect(
+            self.at.x + left,
+            self.at.y + top,
+            (self.at.width - left - right).max(0.0),
+            (self.at.height - top - bottom).max(0.0),
+        )
+    }
+
     fn takes_keys(&self) -> bool {
         match &self.node.is {
             Is::Slot(kept) => kept.borrow().takes_keys(),

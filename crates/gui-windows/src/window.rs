@@ -63,6 +63,8 @@ pub struct Inner {
     pub hwnd: HWND,
     name: &'static str,
     title_row: Option<f32>,
+    /// Nobody sees it, and it is drawn as the window in front all the same.
+    unseen: bool,
     pub content: Rc<dyn Content>,
     scene: RefCell<Scene>,
     symbols: Option<Symbols>,
@@ -114,14 +116,22 @@ struct Clicks {
 impl Window {
     /// Makes a window with this in it, drawn but not shown.
     pub fn open(opening: Opening, content: Rc<dyn Content>) -> Self {
+        Self::with(opening, content, false)
+    }
+
+    pub(crate) fn with(opening: Opening, content: Rc<dyn Content>, unseen: bool) -> Self {
         let title = HSTRING::from(content.wants().title);
         // SAFETY: a window of our own class, on the app's thread.
         let hwnd = unsafe {
             let module = windows::Win32::System::LibraryLoader::GetModuleHandleW(None)
                 .expect("a program has a module");
             let [x, y, w, h] = [CW_USEDEFAULT, 0, CW_USEDEFAULT, 0];
+            let style = match unseen {
+                true => STYLE_EX | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                false => STYLE_EX,
+            };
             let made = CreateWindowExW(
-                STYLE_EX,
+                style,
                 app::class(),
                 &title,
                 STYLE,
@@ -142,6 +152,7 @@ impl Window {
             hwnd,
             name: opening.name,
             title_row: opening.title_row,
+            unseen,
             scene: RefCell::new(scene),
             symbols: opening.title_row.and_then(|_| Symbols::new()),
             access: Access::new(hwnd),
@@ -297,7 +308,7 @@ impl Inner {
                 Some((&raw mut place).cast()),
                 Some(&mut long),
             );
-            if read.is_ok() && long == size_of::<WINDOWPLACEMENT>() as u32 {
+            if !self.unseen && read.is_ok() && long == size_of::<WINDOWPLACEMENT>() as u32 {
                 let was = SHOW_WINDOW_CMD(place.showCmd as i32);
                 place.showCmd = SW_HIDE.0 as u32;
                 // Moves it onto a screen when the one it was on is gone.
@@ -323,7 +334,11 @@ impl Inner {
             let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
             let wide = (at.right - at.left).min(room.right - room.left);
             let tall = (at.bottom - at.top).min(room.bottom - room.top);
-            let x = room.left + (room.right - room.left - wide) / 2;
+            let x = match self.unseen {
+                // Past every display.
+                true => -20000,
+                false => room.left + (room.right - room.left - wide) / 2,
+            };
             let y = room.top + (room.bottom - room.top - tall) / 2;
             let how = SWP_NOZORDER | SWP_NOACTIVATE;
             let _ = SetWindowPos(self.hwnd, None, x, y, wide, tall, how);
@@ -331,6 +346,9 @@ impl Inner {
     }
 
     pub fn remember(&self) {
+        if self.unseen {
+            return;
+        }
         let mut place = WINDOWPLACEMENT {
             length: size_of::<WINDOWPLACEMENT>() as u32,
             ..Default::default()
@@ -376,7 +394,7 @@ impl Inner {
                 true => ScrollBars::Always,
                 false => ScrollBars::Overlay,
             },
-            active: self.front.get() && !self.locked.get(),
+            active: self.unseen || (self.front.get() && !self.locked.get()),
             command: false,
         };
         if self.around.replace(Some(around)) != Some(around) {
@@ -488,7 +506,7 @@ impl Inner {
         if gone || self.locked.get() {
             return None;
         }
-        Some(match self.covered() {
+        Some(match !self.unseen && self.covered() {
             true => due.max(now + LOOKS),
             false => due,
         })
@@ -1043,7 +1061,12 @@ impl Inner {
             }
             _ => {}
         }
-        if let Some(key) = keys::key(code) {
+        let key = match VIRTUAL_KEY(code) {
+            // What people press on a keyboard without the Menu key.
+            VK_F10 if held.shift => Some(Key::Menu),
+            _ => keys::key(code),
+        };
+        if let Some(key) = key {
             self.press_key(KeyPress {
                 key,
                 modifiers: held,
@@ -1068,7 +1091,7 @@ impl Inner {
         }
     }
 
-    fn system_changed(&self) {
+    pub fn system_changed(&self) {
         let look = Look::now();
         if self.look.replace(look) != look {
             look::menus_changed();
@@ -1132,6 +1155,10 @@ impl Inner {
                     let bar = if framed { at.top + self.grip() } else { 0 };
                     about.ptMinTrackSize.x = at.right - at.left;
                     about.ptMinTrackSize.y = at.bottom - at.top + bar;
+                    if self.unseen {
+                        // The system would keep it no larger than a display.
+                        about.ptMaxTrackSize = POINT { x: 16000, y: 16000 };
+                    }
                 }
             }
             WM_SHOWWINDOW => {

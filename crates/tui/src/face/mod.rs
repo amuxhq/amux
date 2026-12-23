@@ -1,4 +1,4 @@
-//! The terminal client's face: it draws what the core's screen holds and
+//! The terminal client's face: it draws the screen the core built and
 //! hands back what the person did.
 //!
 //! What it keeps is only what the core leaves to the platform: the words
@@ -36,8 +36,9 @@ mod words;
 use std::collections::BTreeMap;
 
 use app_core::feed::FeedAct;
-use app_core::kit::{ChatId, Edit, Given, Handed as _, HostNews, Shared, Words};
-use app_core::{Act, FieldId, ScreenMoved};
+use app_core::files::FileContent;
+use app_core::kit::{ChatId, Edit, Given, HostNews, Shared, Words};
+use app_core::{Act, FieldId};
 use app_term::{Code, Go, Key, Keys, Leader, TermFrame, TermIntent, TermScreen};
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -146,6 +147,7 @@ impl Held {
 }
 
 pub struct Face {
+    /// The core's screen, as it last built one.
     pub screen: TermScreen,
     theme: Theme,
     leader: char,
@@ -242,15 +244,32 @@ impl Fields<'_> {
     }
 }
 
-/// The size pictures are decoded to, and the pictures wanted, each by its
-/// hash with the chat whose feed fetches it.
-pub type WantedPictures = ((u32, u32), Vec<(ChatId, Vec<u8>)>);
-
-/// Reads a picture's bytes and shrinks it to fit `pixels`. Slow: not for
-/// the draw loop.
-pub fn decode_picture(bytes: &[u8], pixels: (u32, u32)) -> Option<image::DynamicImage> {
-    thumbs::decode(bytes, pixels)
+/// Something slow to make before it can be drawn, made away from the thread
+/// the person waits for.
+pub enum Job {
+    Picture(thumbs::Picture),
+    /// A file's lines, coloured.
+    Code(wire::ByteKey, std::sync::Arc<FileContent>, Theme),
 }
+
+/// What a job made.
+pub enum Made {
+    Picture(Vec<u8>, thumbs::Thumb),
+    Code(wire::ByteKey, Vec<crate::code::Runs>),
+}
+
+impl Job {
+    pub fn run(self) -> Made {
+        match self {
+            Job::Picture(picture) => picture.make(),
+            Job::Code(key, content, theme) => Made::Code(key, crate::code::file(&content, theme)),
+        }
+    }
+}
+
+/// Pictures whose bytes are not here, each by its hash with the chat whose
+/// feed fetches it.
+pub type Missing = Vec<(ChatId, Vec<u8>)>;
 
 impl Face {
     /// A face for a terminal drawing in `theme`, whose leader is Ctrl and
@@ -284,22 +303,23 @@ impl Face {
         }
     }
 
-    /// The pictures drawing wants, each with the chat it is in, and the
-    /// size to decode them to: their bytes are fetched, or decoded once
-    /// here.
-    pub fn wanted_pictures(&mut self) -> Option<WantedPictures> {
-        let pixels = self.thumbs.pixels()?;
-        Some((pixels, self.thumbs.take_wanted()))
+    /// What the last frame drawn wants made, each asked for once, out of the
+    /// bytes `read` has.
+    pub fn jobs(
+        &mut self,
+        read: impl Fn(&[u8]) -> Option<std::sync::Arc<[u8]>>,
+    ) -> (Vec<Job>, Missing) {
+        let mut jobs = self.files.jobs(self.theme);
+        let missing = self.thumbs.jobs(read, &mut jobs);
+        (jobs, missing)
     }
 
-    /// A picture is being decoded.
-    pub fn decoding(&mut self, hash: Vec<u8>) {
-        self.thumbs.decoding(hash);
-    }
-
-    /// A picture was decoded, or could not be read.
-    pub fn decoded(&mut self, hash: Vec<u8>, image: Option<image::DynamicImage>) {
-        self.thumbs.decoded(hash, image);
+    /// A job was done.
+    pub fn made(&mut self, made: Made) {
+        match made {
+            Made::Picture(hash, thumb) => self.thumbs.made(hash, thumb),
+            Made::Code(key, runs) => self.files.made(&key, runs),
+        }
     }
 
     /// Something this machine has to say, in the footer until the next key.
@@ -369,14 +389,14 @@ impl Face {
         self.screen.frame.ended
     }
 
-    /// Brings the copy of the screen level with the core's, and each field
-    /// with the words the core gave it.
-    pub fn level(&mut self, moved: Vec<ScreenMoved<TermFrame, TermFrame>>) {
-        if moved.is_empty() {
-            return;
+    /// Takes the core's screen in place of the last, and brings each field
+    /// level with the words the core gave it. False when it is the same as
+    /// the last.
+    pub fn show(&mut self, screen: TermScreen) -> bool {
+        if self.screen == screen {
+            return false;
         }
-        let screen = std::mem::take(&mut self.screen);
-        self.screen = TermScreen::apply(Some(screen), moved).unwrap_or_default();
+        self.screen = screen;
         let given = self.screen.fields();
         self.fields
             .retain(|id, _| given.iter().any(|(shown, _)| shown == id));
@@ -398,6 +418,7 @@ impl Face {
         for chat in self.screen.chats.keys() {
             self.chats.entry(chat.clone()).or_default();
         }
+        true
     }
 
     /// What a field on screen holds.

@@ -2614,6 +2614,14 @@ pub struct BlobRef {
     pub mime: ::prost::alloc::string::String,
     #[prost(uint64, tag = "4")]
     pub size: u64,
+    /// A picture's width and height in pixels, as it is shown: turned, for a
+    /// photograph stored on its side. A client leaves the picture's room before
+    /// its bytes arrive. Both are 0 for a file that is not a picture, or one
+    /// whose header could not be read.
+    #[prost(uint32, tag = "5")]
+    pub width: u32,
+    #[prost(uint32, tag = "6")]
+    pub height: u32,
 }
 impl ::prost::Name for BlobRef {
     const NAME: &'static str = "BlobRef";

@@ -1,0 +1,49 @@
+{
+  "hosts": [
+    {
+      "name": "studio",
+      "no_acp": true,
+      "repositories": ["tides"],
+      "files": {
+        "tides/README.md": "# tides\n\nTide tables for small harbours.\n",
+        "tides/src/lib.rs": "//! What the water does at a place, hour by hour.\n\npub fn height(minute: u32) -> f64 {\n    let hours = f64::from(minute) / 60.0;\n    3.3 + 1.7 * (28.984 * hours - 110.0).to_radians().cos()\n}\n"
+      },
+      "script": {
+        "steps": [
+          {"pause": {"ms": 400}},
+          {"text": {"chunks": ["Read it. ", "The table starts at midnight."]}},
+          "turn_end"
+        ]
+      }
+    },
+    {"name": "laptop", "no_acp": true}
+  ],
+  "links": [{"a": "studio", "b": "laptop"}],
+  "settle": true,
+  "agents": [
+    {
+      "name": "tide-tables", "host": "studio", "repository": "tides",
+      "prompt": "What does src/lib.rs work out?",
+      "script": {
+        "steps": [
+          {"thinking": {"text": "The person wants to know what the one function is for."}},
+          {"text": {"chunks": ["`height` gives the **metres of water** a number of minutes into the day.\n\n", "1. It turns minutes into hours.\n2. It follows the moon's half-day pull, 28.984 degrees an hour.\n\n", "```rust\nlet high = height(228);\n```\n"]}},
+          "turn_end",
+          {"pause": {"ms": 600}},
+          {"text": {"chunks": ["Added, ", "with a test."]}},
+          "turn_end"
+        ]
+      }
+    },
+    {
+      "name": "harbour-names", "host": "laptop", "kind": "codex",
+      "prompt": "List three harbours.",
+      "script": {
+        "steps": [
+          {"text": {"chunks": ["Whitby, Staithes and Runswick Bay."]}},
+          "turn_end"
+        ]
+      }
+    }
+  ]
+}

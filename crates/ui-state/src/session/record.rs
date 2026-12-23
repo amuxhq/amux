@@ -260,12 +260,15 @@ fn item(kind: Kind, item: Item, hashes: &mut Hashes) -> Item {
 }
 
 /// An attachment by its arm and the alias of the hash of the bytes it
-/// names: what a row redraws on when those bytes arrive.
+/// names: what a row redraws on when those bytes arrive, and the size of the
+/// picture they hold, which is the room the row leaves for it.
 fn attachment(held: Attachment, hashes: &mut Hashes) -> Attachment {
     use attachment::Of;
     let mut blob = |blob: wire::BlobRef| wire::BlobRef {
         hash: hashes.alias(blob.hash),
         size: blob.size,
+        width: blob.width,
+        height: blob.height,
         ..Default::default()
     };
     Attachment {

@@ -81,12 +81,12 @@ fn image(data: &str, mime: &str) -> Option<wire::Attachment> {
         .decode(data)
         .ok()?;
     Some(wire::Attachment {
-        of: Some(wire::attachment::Of::Image(wire::BlobRef {
-            hash: sha2::Sha256::digest(&bytes).to_vec(),
-            name: String::new(),
-            mime: mime.to_owned(),
-            size: bytes.len() as u64,
-        })),
+        of: Some(wire::attachment::Of::Image(attachments::blob_ref(
+            sha2::Sha256::digest(&bytes).to_vec(),
+            String::new(),
+            mime.to_owned(),
+            &bytes,
+        ))),
         ..Default::default()
     })
 }

@@ -674,7 +674,7 @@ answers never carry a provider's answer body across the bridge: the phone names 
 ### Attachments
 
 To attach bytes, the client calls `put_blob(name, mime, bytes)`, which stores them in the agent's directory on
-its host and returns a `BlobRef` (hash, name, mime, size). A prompt on the wire is text with one placeholder
+its host and returns a `BlobRef` (hash, name, mime, size, and a picture's width and height). A prompt on the wire is text with one placeholder
 character (U+FFFC, `attachments::PLACEHOLDER`) per attachment and the attachments in order; `composer_tokens` and
 `segments` split it into text runs and chips. The phone's bridge takes a `Draft` instead, an ordered list of
 word runs and attachments, and writes the placeholders itself, so a draft cannot carry an attachment without
@@ -838,22 +838,31 @@ clears `caught_up`; the rows stay.
 
 ## The two draw loops
 
-Both clients make the same three moves: when the change signal fires, ask for rows; keep the model a page ahead
-of the screen; own the view state. Each redraws on change and never on a clock. The change signal is a
-level-triggered `watch` channel, so every change that lands during a draw collapses into the next one: a flood of
-records costs whatever draw rate the machine sustains, and each frame shows the latest state.
+Every client redraws on change and never on a clock, except while something on screen moves with time. Whatever
+lands while one is busy is in its next frame, so a flood of records costs whatever draw rate the machine sustains.
 
-**The terminal is immediate mode.** [`tui::run`](../crates/tui/src/run.rs) waits in one `select!` on a key, the
-fleet's change signal, the open chat's change signal, a finished task, or a tick. Ticks are scheduled only while
-something on screen moves with time: every 250 ms while the agent works (the activity line's elapsed time) or the
-chat is still empty, and at the end of the quit guard or a notice. Each frame,
-[`chat/feed.rs`](../crates/tui/src/chat/feed.rs) lays rows out from the anchor (a row key and line offset, or
-pinned to the bottom) at the known width until the feed is full, so heights are exact before anything is painted
-and the cost is the visible rows; ratatui then writes only the cells that differ. The rows are the feed's, read
-again when the session or the fold moves. When fewer than `LOOKAHEAD` (40) held rows sit above the screen and older history exists,
-layout asks for a page, no larger than the room under the cap while the reader follows. After every key, mouse
-event and frame the app tells the session whether the anchor is pinned to the bottom, and the "new activity"
-line under a scrolled-back feed reads `arrivals_held()`.
+**The terminal is immediate mode, on one thread.** [`tui::run`](../crates/tui/src/run.rs) holds the core, its screen
+and the drawing. The core is run by [`app_driver::Owned`](../crates/app-driver/src/owned.rs), which knows nothing of
+terminals: any client in Rust can hold its core this way. The daemon's calls, colouring an open file, making
+thumbnails and reading attached files happen on other threads, and what they bring waits in a queue that wakes the
+loop. Each turn of the loop is a frame:
+
+1. what the person did, all of it that is waiting;
+2. what came back, for 4 ms at most (`WORK`), so a flood never holds up typing; what is left goes in the next frame;
+3. the screen, built once if the core was stepped, and drawn if it differs from the last.
+
+There is one screen value and no copy of it kept level by changes, and no lock, because nobody shares the core. A
+client that draws only what moved keeps the last screen beside the new one and compares the parts it draws. That is
+cheap: a part of a screen is a plain value, and a long list in it is the same shared one until a row of it changes.
+The price is that one long step holds up the person, so slow work belongs on another thread; `bench-tui` and
+`bench-core` measure the longest steps.
+
+A frame comes every second while something on screen moves with time. [`chat/feed.rs`](../crates/tui/src/chat/feed.rs)
+lays rows out from the anchor (a row key and line offset, or pinned to the bottom) at the known width until the feed is
+full, so heights are exact before anything is painted and the cost is the visible rows; ratatui then writes only the
+cells that differ. When fewer than `LOOKAHEAD` (40) rows held sit above the
+screen and older history exists, layout asks for a page. The "new
+activity" line under a scrolled-back feed reads `arrivals_held()`.
 
 **The phones and Mac are retained mode.** [`app-bridge`](../crates/app-bridge/src/core.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) step `app-phone` and `app-desk` and coalesce changes so the host wakes once per turn, however many updates land. On the host's step it hands over one `PhoneChanges` or `DeskChanges` diff computed against what it last handed over (the splices that move the feed's row ids, the rows that changed, the kept draft, and only the pane parts that moved). [IOS.md](IOS.md) and [EMBEDDED.md](EMBEDDED.md) cover the phone side.
 

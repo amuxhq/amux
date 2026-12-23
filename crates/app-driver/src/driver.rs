@@ -38,15 +38,10 @@ struct Inner<I> {
     places: Places,
     hosted: Option<Arc<dyn Hosted>>,
     clock: Arc<dyn Clock>,
-    inbox: Mutex<Inbox<I>>,
+    /// What came back, oldest first.
+    inbox: Mutex<VecDeque<Input<I>>>,
     wake: Arc<Wake>,
     flying: Mutex<Flying>,
-}
-
-struct Inbox<I> {
-    came: VecDeque<Input<I>>,
-    /// The bell was rung for what is here.
-    rung: bool,
 }
 
 #[derive(Default)]
@@ -77,6 +72,22 @@ impl Flying {
     }
 }
 
+/// Posts an input from any thread: what was read, or found out, away from
+/// the thread that steps the core.
+pub struct Poster<I>(Arc<Inner<I>>);
+
+impl<I> Clone for Poster<I> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<I> Poster<I> {
+    pub fn post(&self, input: Input<I>) {
+        self.0.post(input);
+    }
+}
+
 impl<I: Send + 'static> Driver<I> {
     /// A driver of the daemon behind `installation`, over a socket or in
     /// this process, making its calls on `runtime`. It rings `wake` when
@@ -92,10 +103,7 @@ impl<I: Send + 'static> Driver<I> {
                 places: Places::new(installation),
                 hosted: None,
                 clock,
-                inbox: Mutex::new(Inbox {
-                    came: VecDeque::new(),
-                    rung: false,
-                }),
+                inbox: Mutex::default(),
                 wake,
                 flying: Mutex::default(),
             }),
@@ -286,11 +294,20 @@ impl<I: Send + 'static> Driver<I> {
         self.inner.post(input);
     }
 
+    /// A way for another thread to post what it did.
+    pub fn poster(&self) -> Poster<I> {
+        Poster(self.inner.clone())
+    }
+
     /// Everything that came back since this was last asked, oldest first.
     pub fn poll(&self) -> VecDeque<Input<I>> {
-        let mut inbox = self.inner.inbox();
-        inbox.rung = false;
-        std::mem::take(&mut inbox.came)
+        std::mem::take(&mut self.inner.inbox())
+    }
+
+    /// The oldest thing that came back. The bell rings again only for what
+    /// comes once this has given none.
+    pub(crate) fn next(&self) -> Option<Input<I>> {
+        self.inner.inbox().pop_front()
     }
 
     /// Lets every call go and carries nothing more. Whoever waits at the
@@ -317,7 +334,7 @@ impl<I> Inner<I> {
         self.flying.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn inbox(&self) -> MutexGuard<'_, Inbox<I>> {
+    fn inbox(&self) -> MutexGuard<'_, VecDeque<Input<I>>> {
         self.inbox.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -325,9 +342,10 @@ impl<I> Inner<I> {
     /// rest with it.
     fn post(&self, input: Input<I>) {
         let mut inbox = self.inbox();
-        inbox.came.push_back(input);
-        if !std::mem::replace(&mut inbox.rung, true) {
-            drop(inbox);
+        let first = inbox.is_empty();
+        inbox.push_back(input);
+        drop(inbox);
+        if first {
             self.wake.ring();
         }
     }

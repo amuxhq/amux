@@ -17,7 +17,7 @@
 
 use std::ops::Range;
 
-use unicode_segmentation::UnicodeSegmentation;
+use icu_segmenter::{GraphemeClusterSegmenter, WordSegmenter};
 
 use crate::spot::Spot;
 use crate::text::HOLE;
@@ -610,8 +610,8 @@ impl Writing {
 
     /// One letter on, in the order they are written.
     pub fn after(&self, at: usize) -> usize {
-        let next = self.words()[at..].graphemes(true).next();
-        at + next.map_or(0, str::len)
+        let mut ends = GraphemeClusterSegmenter::new().segment_str(&self.words()[at..]);
+        at + ends.find(|end| *end > 0).unwrap_or(0)
     }
 
     pub fn before(&self, at: usize) -> usize {
@@ -621,8 +621,8 @@ impl Writing {
         } else {
             paragraph.start
         };
-        let last = self.words()[from..at].graphemes(true).next_back();
-        at - last.map_or(0, str::len)
+        let ends = GraphemeClusterSegmenter::new().segment_str(&self.words()[from..at]);
+        from + ends.take_while(|end| from + end < at).last().unwrap_or(0)
     }
 
     /// The end of the word here or of the next one.
@@ -661,10 +661,12 @@ impl Writing {
     fn starts(&self, line: Range<usize>) -> Vec<usize> {
         let mut starts = Vec::new();
         let mut in_signs = false;
-        for (at, word) in self.words()[line.clone()].split_word_bound_indices() {
-            let signs = !is_space(word) && !is_word(word);
-            if !is_space(word) && !(signs && in_signs) {
-                starts.push(line.start + at);
+        let words = &self.words()[line.clone()];
+        for (at, is_word) in segments(words) {
+            let is_space = words[at.clone()].chars().all(char::is_whitespace);
+            let signs = !is_space && !is_word;
+            if !is_space && !(signs && in_signs) {
+                starts.push(line.start + at.start);
             }
             in_signs = signs;
         }
@@ -672,13 +674,33 @@ impl Writing {
     }
 }
 
-fn is_space(word: &str) -> bool {
-    word.chars().all(char::is_whitespace)
+/// A line cut into words and what is between them, saying of each whether it
+/// is a word. Where a script writes none between them, by a dictionary.
+fn segments(line: &str) -> Vec<(Range<usize>, bool)> {
+    let segmenter = WordSegmenter::new_dictionary(Default::default());
+    let mut start = 0;
+    let ends = segmenter.segment_str(line).filter(|end| *end > 0);
+    ends.map(|end| {
+        let range = std::mem::replace(&mut start, end)..end;
+        // The segmenter's own answer is no for a word that ends in an accent
+        // written apart from its letter, as in the names of files on a Mac.
+        let mut signs = line[range.clone()].chars();
+        let is_word = signs.any(|sign| sign.is_alphanumeric() || sign == HOLE);
+        (range, is_word)
+    })
+    .collect()
 }
 
-fn is_word(word: &str) -> bool {
-    word.chars()
-        .any(|sign| sign.is_alphanumeric() || sign == HOLE)
+/// Where each letter ends.
+pub(crate) fn letters(words: &str) -> Vec<usize> {
+    let ends = GraphemeClusterSegmenter::new().segment_str(words);
+    ends.filter(|end| *end > 0).collect()
+}
+
+/// Where each word starts.
+pub(crate) fn word_starts(words: &str) -> Vec<usize> {
+    let found = segments(words).into_iter().filter(|it| it.1);
+    found.map(|it| it.0.start).collect()
 }
 
 /// Where the nearest word on, or back, ends or starts: signs and spaces on
@@ -690,9 +712,9 @@ fn ends_of(words: &str, at: usize, on: bool) -> usize {
         Some((here, line))
     });
     let bounds = |(start, line): (usize, &str)| -> Vec<Range<usize>> {
-        let found = line.split_word_bound_indices().filter(|it| is_word(it.1));
+        let found = segments(line).into_iter().filter(|it| it.1);
         found
-            .map(|(at, word)| start + at..start + at + word.len())
+            .map(|(word, _)| start + word.start..start + word.end)
             .collect()
     };
     if on {
@@ -718,8 +740,8 @@ pub fn word_around(words: &str, at: usize) -> Range<usize> {
     let start = words[..at].rfind('\n').map_or(0, |it| it + 1);
     let end = words[at..].find('\n').map_or(words.len(), |it| at + it);
     let mut last = start..start;
-    for (from, word) in words[start..end].split_word_bound_indices() {
-        last = start + from..start + from + word.len();
+    for (word, _) in segments(&words[start..end]) {
+        last = start + word.start..start + word.end;
         if last.end > at {
             break;
         }

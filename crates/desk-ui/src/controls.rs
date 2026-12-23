@@ -1,0 +1,171 @@
+//! What is pressed, switched and typed into, each made in one place so that
+//! it looks and answers the same on every screen. Every one has a name, for
+//! somebody who cannot see it and for whoever tests a screen.
+
+use std::time::Duration;
+
+use app_core::kit::{KeysTarget, KeysWanted};
+use gui::brush::Drawing;
+use gui::el::{El, Offer, layers, mark, maybe, row, words};
+use gui::text::span;
+use gui::window::accesskit::Role;
+
+use crate::theme::*;
+use crate::{Do, icons, middle};
+
+/// Something typed in that the core gives the keyboard to and wants to know
+/// has it.
+pub fn typed_in(what: El<Do>, at: KeysTarget, wanted: Option<&KeysWanted>) -> El<Do> {
+    let wanted = wanted.filter(|wanted| wanted.target == at);
+    let asked = wanted.map(|wanted| wanted.asked);
+    what.takes_keys(asked).keys_are(Do::KeysAt(at, asked))
+}
+
+/// How long something takes to come over the screen, and to go.
+const COMES: Duration = Duration::from_millis(120);
+const SWITCHES: Duration = Duration::from_millis(150);
+
+/// How a button of words stands out from those beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Quiet,
+    /// The one to press first.
+    Primary,
+    Accent,
+    /// Takes something away.
+    Destructive,
+    /// The same, where it is what the sheet was opened for.
+    Destroys,
+}
+
+/// Its name with its keys, and why it does nothing now.
+fn help(name: &str, keys: &str, does: &Offer<Do>) -> String {
+    let named = match keys {
+        "" => name.to_owned(),
+        keys => format!("{name} ({keys})"),
+    };
+    match does {
+        Offer::Off(why) if !why.is_empty() => format!("{named} · {why}"),
+        _ => named,
+    }
+}
+
+/// `keys` are those that do the same, as the menu bar has them, or "".
+#[track_caller]
+pub fn icon_button(icon: Drawing, name: &str, keys: &str, does: Offer<Do>) -> El<Do> {
+    let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
+    middle(mark(icon, 16.0, SECONDARY).fade(fade))
+        .size(BUTTON, BUTTON)
+        .stiff()
+        .hover(HOVER)
+        .held(PRESSED)
+        .round(CONTROL)
+        .name(name)
+        .help(help(name, keys, &does))
+        .press(does)
+}
+
+#[track_caller]
+pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
+    let (fill, hover, ink) = match tone {
+        Tone::Quiet => (QUIET, QUIET_HOVER, TEXT),
+        Tone::Destructive => (QUIET, QUIET_HOVER, FAILURE),
+        Tone::Primary => (PRIMARY, PRIMARY.alpha(217, 217), ON_PRIMARY),
+        Tone::Accent => (ACCENT, ACCENT.alpha(217, 217), ON_COLOR),
+        Tone::Destroys => (FAILURE, FAILURE.alpha(217, 217), ON_COLOR),
+    };
+    let weight = match tone {
+        Tone::Quiet | Tone::Destructive => REGULAR,
+        Tone::Primary | Tone::Accent | Tone::Destroys => MEDIUM,
+    };
+    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    middle(words(span(name.to_owned(), BODY.weight(weight), ink)).lines(1))
+        .height(BUTTON)
+        .pad_xy(12.0, 0.0)
+        .stiff()
+        .fill(fill)
+        .hover(hover)
+        .round(CONTROL)
+        .fade(fade)
+        .press(does)
+}
+
+/// A choice as it stands, to press or to open a menu of others.
+#[track_caller]
+pub fn chip(icon: Option<Drawing>, name: &str, opens: bool) -> El<Do> {
+    row([
+        maybe(icon, |icon| mark(icon, 13.0, SECONDARY)),
+        words(span(name.to_owned(), BODY, SECONDARY)).lines(1),
+        maybe(opens.then_some(icons::CHEVRON_DOWN), |icon| {
+            mark(icon, 11.0, TERTIARY)
+        }),
+    ])
+    .gap(5.0)
+    .height(BUTTON)
+    .pad_xy(8.0, 0.0)
+    .hover(HOVER)
+    .held(PRESSED)
+    .round(CONTROL)
+}
+
+/// `name` says what it turns on, which stands beside it.
+#[track_caller]
+pub fn switch(name: &str, on: bool, does: Offer<Do>) -> El<Do> {
+    let (track, knob) = match on {
+        true => (PRIMARY, ON_PRIMARY),
+        false => (TEXT.alpha(41, 41), ON_COLOR),
+    };
+    let knob = layers([])
+        .size(16.0, 16.0)
+        .round(8.0)
+        .fill(knob)
+        .shadow(KNOB);
+    let past = layers([])
+        .width(if on { 16.0 } else { 2.0 })
+        .eases(SWITCHES);
+    let help = help(name, "", &does);
+    let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
+    row([past, knob])
+        .size(34.0, 20.0)
+        .stiff()
+        .round(10.0)
+        .fill(track)
+        .fade(fade)
+        .name(name)
+        .help(help)
+        .role(Role::Switch)
+        .on(on)
+        .press(does)
+}
+
+/// Around a field to write in.
+#[track_caller]
+pub fn field_frame(field: El<Do>) -> El<Do> {
+    layers([field])
+        .fill(RAISED)
+        .border(1.0, LINE)
+        .focus_border(FOCUSED)
+        .round(CONTROL)
+}
+
+/// What [opens](El::opens) beside what was pressed.
+#[track_caller]
+pub fn popover(what: El<Do>) -> El<Do> {
+    over(what).round(CARD_CORNER)
+}
+
+/// What [opens](El::opens) in the middle of the window.
+#[track_caller]
+pub fn sheet(what: El<Do>) -> El<Do> {
+    over(what).round(PANEL)
+}
+
+fn over(what: El<Do>) -> El<Do> {
+    layers([what])
+        .fill(CARD)
+        .border(1.0, LINE)
+        .clip()
+        .shadow(FLOATING)
+        .role(Role::Dialog)
+        .comes_and_goes(COMES)
+}

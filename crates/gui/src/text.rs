@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use parley::fontique::{Blob, Collection, CollectionOptions};
+use parley::fontique::{Blob, Collection, CollectionOptions, FamilyId, FontInfo};
 use parley::{
     FontContext, FontFamily, FontFamilyName, FontFeature, FontStyle, FontWeight, GenericFamily,
-    InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty,
-    VerticalAlign,
+    IndentOptions, InlineBox, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem,
+    StyleProperty, VerticalAlign,
 };
 
 use crate::color::Shade;
@@ -213,7 +213,8 @@ pub struct SystemFont {
 /// Where the fonts of the system are found. Asked once for each character
 /// the bundled fonts lack, so none is read before it is needed.
 pub trait SystemFonts {
-    /// The font the system would draw this in, beside words in `like`.
+    /// The font the system would draw this in, beside words in `like`. The
+    /// same file is the same [`Arc`] each time.
     fn font_for(&self, sign: char, like: Type) -> Option<SystemFont>;
 }
 
@@ -228,6 +229,9 @@ pub struct Fonts {
     /// The family each character is drawn in that is not in a bundled face.
     /// None where nothing has a sign for it.
     lacked: HashMap<(Face, char), Option<Arc<str>>>,
+    /// The families in each file of the system's read so far, by where its
+    /// bytes are, and which faces each has.
+    files: HashMap<usize, Vec<(FamilyId, Vec<u32>)>>,
     /// How far apart lines of a face are, by its size.
     heights: HashMap<(Face, u32), f32>,
 }
@@ -303,6 +307,7 @@ impl Fonts {
             faces: HashMap::new(),
             system: None,
             lacked: HashMap::new(),
+            files: HashMap::new(),
             heights: HashMap::new(),
         }
     }
@@ -366,11 +371,14 @@ impl Fonts {
             return other.map(|face| face.family().into());
         };
         let fonts = &mut self.fonts.collection;
-        let made = fonts.register_fonts(Blob::new(found.file), None);
-        let has_face = |(_, faces): &&(_, Vec<parley::fontique::FontInfo>)| {
-            faces.iter().any(|face| face.index() == found.face)
-        };
-        let (family, _) = made.iter().find(has_face)?;
+        // One file has the signs of a whole script, and is read once.
+        let file = Arc::as_ptr(&found.file).cast::<()>() as usize;
+        let made = self.files.entry(file).or_insert_with(|| {
+            let made = fonts.register_fonts(Blob::new(found.file), None);
+            let faces = |faces: Vec<FontInfo>| faces.iter().map(FontInfo::index).collect();
+            made.into_iter().map(|(id, its)| (id, faces(its))).collect()
+        });
+        let (family, _) = made.iter().find(|(_, faces)| faces.contains(&found.face))?;
         if is_picture(sign) {
             fonts.set_generic_families(GenericFamily::Emoji, [*family].into_iter());
         }
@@ -390,7 +398,15 @@ impl Fonts {
     }
 
     fn build(&mut self, said: &Paragraph) -> parley::Layout<u16> {
+        // No font has a sign for a tab or another control sign. Each is one
+        // byte, as a space is, so every place in the words stays.
         let mut words = said.said();
+        let mut tabs = Vec::new();
+        if words.contains(char::is_control) {
+            tabs.extend(words.match_indices('\t').map(|(at, _)| at));
+            let blank = |sign: char| sign.is_ascii_control() && sign != '\n';
+            words = words.replace(blank, " ");
+        }
         // A line nothing is written on is as tall as one that has words.
         if words.is_empty() {
             words.push(' ');
@@ -411,13 +427,24 @@ impl Fonts {
             .ranged_builder(&mut self.fonts, &words, 1.0, true);
         builder.push_default(OverflowWrap::Anywhere);
         // A line is at least as tall as the paragraph's own style makes it.
-        if let Some(first) = said.spans.first() {
+        if let Some((first, (height, _))) = said.spans.first().zip(ways.first()) {
+            builder.push_default(LineHeight::Absolute(*height));
             let family = FontFamilyName::named(first.set.face.family());
             builder.push_default(FontFamily::from(family));
             builder.push_default(StyleProperty::FontSize(first.set.size));
         }
         let mut from = 0;
         for (at, (span, (height, fill_ins))) in said.spans.iter().zip(&ways).enumerate() {
+            let is_tab = |at: &&usize| (from..from + span.words.len()).contains(*at);
+            for &tab in tabs.iter().filter(is_tab) {
+                // As wide as four spaces of the face.
+                let more = match span.set.face {
+                    Face::Words => 0.75,
+                    Face::Code => 1.8,
+                };
+                let more = StyleProperty::LetterSpacing(more * span.set.size);
+                builder.push(more, tab..tab + 1);
+            }
             let range = match only {
                 true => 0..words.len(),
                 false => from..from + span.words.len(),
@@ -489,6 +516,16 @@ impl Fonts {
             Some(room)
         });
         self.read(&short, &layout, true)
+    }
+
+    /// Breaks a paragraph after so many characters, and so many again.
+    pub fn rows(&mut self, shaped: &mut Shaped, long: &[usize]) -> Lines {
+        let mut breaker = shaped.layout.break_lines();
+        for &long in long {
+            breaker.break_next_with_length(long as u32);
+        }
+        breaker.finish();
+        self.read(&shaped.said, &shaped.layout, false)
     }
 
     /// The paragraph with an ellipsis where it no longer fits.
@@ -681,6 +718,16 @@ fn is_picture(sign: char) -> bool {
 }
 
 impl Shaped {
+    /// Lines that go on from the one above start this far in. For the next
+    /// time it is broken into lines.
+    pub fn hang(&mut self, by: f32) {
+        let options = IndentOptions {
+            hanging: true,
+            each_line: false,
+        };
+        self.layout.set_text_indent(by, options);
+    }
+
     pub fn said(&self) -> &Paragraph {
         &self.said
     }
@@ -689,6 +736,7 @@ impl Shaped {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spot::Spot;
 
     const INK: Shade = Shade::hex(0, 0);
 
@@ -714,6 +762,23 @@ mod tests {
         assert_eq!(two.lines[0].bottom, two.lines[1].top, "no gap between them");
         // Narrower than any word, it still breaks rather than runs over.
         assert!(fonts.lines(&mut shaped, 16.0).size.width <= 16.0);
+    }
+
+    #[test]
+    fn a_tab_is_room_and_not_a_box_and_moves_no_place_in_the_words() {
+        let mut fonts = Fonts::new();
+        let mut shaped = fonts.shape(paragraph("a\tb\u{7}", None));
+        let lines = fonts.lines(&mut shaped, 500.0);
+        let glyphs: Vec<_> = lines
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter())
+            .collect();
+        // No glyph is the one a font has for what it does not know.
+        assert!(glyphs.iter().all(|glyph| glyph.id != 0));
+        let [before, after] = [1, 2].map(|at| shaped.caret(Spot::new(at)).x);
+        assert!(after - before > 10.0, "{before} {after}");
+        assert_eq!(shaped.said().said(), "a\tb\u{7}");
     }
 
     #[test]

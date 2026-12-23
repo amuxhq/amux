@@ -11,20 +11,25 @@
 //! and what it asks about places from the last finished layout.
 
 use std::cell::{Cell, RefCell};
+use std::hash::Hash;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
+use accesskit::Role;
+
 use crate::brush::Brush;
 use crate::color::Shade;
 use crate::edit::{Edit, Given, Text, Writing, cleaned, paragraph_around, word_around};
-use crate::el::{Came, El, Filling, Item, Kept, Stands, slot_with};
+use crate::el::{Came, El, Filling, Id, Item, Kept, Stands, Told, slot_with};
 use crate::geom::{Point, Rect, Size, point, rect, size};
 use crate::keys::{Does, Go, does};
 use crate::layout::Shop;
 use crate::page::Page;
+use crate::pick::By;
 use crate::spot::Spot;
 use crate::text::{HOLE, Span, Type, span};
+use crate::told::{Asked, Lines};
 use crate::window::{
     self, Ask, Button, Clip, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Selection, Time,
     Typing,
@@ -50,6 +55,7 @@ pub type Styled = (Range<usize>, Type, Shade);
 
 /// A field as a screen describes it. See [`field`].
 pub struct Field<A> {
+    key: Id,
     given: Given,
     typed: Rc<dyn Fn(Edit) -> A>,
     look: Look,
@@ -74,8 +80,18 @@ pub struct Chip<A> {
 
 /// A field for these words. `typed` makes the action that tells the app of
 /// an edit.
-pub fn field<A>(given: Given, look: Look, typed: impl Fn(Edit) -> A + 'static) -> Field<A> {
+///
+/// The caret, the selection and undo belong to `key`, which says whose words
+/// they are, such as a chat's draft. They stay wherever on the screen the
+/// field is, and are never another's. No two fields on a screen have one key.
+pub fn field<A>(
+    key: impl Hash,
+    given: Given,
+    look: Look,
+    typed: impl Fn(Edit) -> A + 'static,
+) -> Field<A> {
     Field {
+        key: Id::ROOT.within(("field", key)),
         given,
         typed: Rc::new(typed),
         look,
@@ -141,7 +157,8 @@ impl<A: Clone + 'static> Field<A> {
             self.chips.push((chip.id, chip.name));
             drawn.push(chip.el.id(("chip", chip.id)));
         }
-        slot_with(self, drawn).clip()
+        let key = self.key;
+        slot_with((), self, drawn).clip().id_anywhere(key)
     }
 }
 
@@ -295,13 +312,6 @@ enum Drag {
     Carry(Point, Option<Spot>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum By {
-    Letter,
-    Word,
-    Paragraph,
-}
-
 const BLINK: Duration = Duration::from_millis(530);
 /// How often the words move while a selection is dragged past an edge.
 const STEP: Duration = Duration::from_millis(16);
@@ -395,6 +405,45 @@ impl<A: Clone + 'static> Filling<A> for Field<A> {
 }
 
 impl<A: Clone + 'static> FieldKept<A> {
+    /// Its words, or the dots that stand for them.
+    fn words_shown(&self) -> String {
+        let writing = self.shared.writing.borrow();
+        match self.shared.secret {
+            true => DOT.repeat(writing.words().chars().count()),
+            false => writing.words().to_owned(),
+        }
+    }
+
+    fn lines_for_ears(&self, id: Id, page: &Page, words: &str) -> Lines {
+        let writing = self.shared.writing.borrow();
+        let name = |at: usize| {
+            let chip = writing.text().chip_at(at);
+            let found = self.said.chips.iter().find(|it| Some(it.0) == chip);
+            found.map_or(String::new(), |it| it.1.clone())
+        };
+        Lines::new(id, page, words, name)
+    }
+
+    /// A screen reader moves the caret, or writes.
+    fn asked(&mut self, request: &accesskit::ActionRequest) {
+        let words = self.words_shown();
+        let asked = {
+            let page = self.shared.page.borrow();
+            let lines = self.lines_for_ears(Id(request.target_node.0), &page, &words);
+            Asked::of(request, &lines)
+        };
+        let shared = &self.shared;
+        match asked {
+            Some(Asked::Select(from, to)) => {
+                let [from, to] = [from, to].map(|at| shared.meant(Spot::new(at)).at);
+                shared.writing.borrow_mut().select(from, to);
+            }
+            Some(Asked::Replace(with)) => shared.replace(None, &with),
+            Some(Asked::ReplaceAll(with)) => shared.replace(Some(0..shared.len()), &with),
+            None => {}
+        }
+    }
+
     fn spans(&self) -> Vec<Vec<Span>> {
         let look = self.said.look;
         let writing = self.shared.writing.borrow();
@@ -745,11 +794,7 @@ impl<A: Clone + 'static> FieldKept<A> {
         if press.button != Button::Main {
             return;
         }
-        let by = match press.clicks {
-            0 | 1 => By::Letter,
-            2 => By::Word,
-            _ => By::Paragraph,
-        };
+        let by = By::clicks(press.clicks);
         if by == By::Letter && on_selected && !press.modifiers.shift && !shared.secret {
             self.drag = Some(Drag::Carry(press.at, None));
             return;
@@ -769,7 +814,14 @@ impl<A: Clone + 'static> FieldKept<A> {
 
     fn dragged(&mut self) {
         let shared = self.shared.clone();
-        let near = shared.nearest_in(shared.inside(self.pointer));
+        // Past an edge it is what shows there, as far as it has scrolled.
+        let at = shared.placed.get().at;
+        let within = |here: f32, from: f32, to: f32| here.clamp(from, (to - 1.0).max(from));
+        let within = point(
+            within(self.pointer.x, at.x, at.right()),
+            within(self.pointer.y, at.y, at.bottom()),
+        );
+        let near = shared.nearest_in(shared.inside(within));
         match &mut self.drag {
             Some(Drag::Select(By::Letter, _)) => shared.writing.borrow_mut().go(near, true),
             Some(Drag::Select(by, first)) => {
@@ -1062,6 +1114,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
                 self.take(&clip, &mut came);
             }
             Input::Pasted(clip) => self.take(clip, &mut came),
+            Input::Access(request) => self.asked(request),
             _ => {}
         }
         came.actions.extend(self.drain());
@@ -1127,8 +1180,8 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         }
     }
 
-    fn takes_scroll(&self) -> bool {
-        self.overflows()
+    fn takes_scroll(&self, by: Point) -> bool {
+        self.overflows() && (by.x.abs() > by.y.abs()) == self.shared.one_line
     }
 
     fn typing(&self) -> Option<Rc<dyn Typing>> {
@@ -1152,6 +1205,36 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         }
         let gone = now.saturating_sub(self.still_since).as_millis() / BLINK.as_millis();
         Some(self.still_since + BLINK * (gone as u32 + 1))
+    }
+
+    fn role(&self) -> Role {
+        match (self.shared.secret, self.shared.one_line) {
+            (true, _) => Role::PasswordInput,
+            (_, true) => Role::TextInput,
+            _ => Role::MultilineTextInput,
+        }
+    }
+
+    fn lines_told(&self, id: Id, field: &mut accesskit::Node) -> Vec<Told> {
+        let shared = &self.shared;
+        if !self.said.placeholder.is_empty() {
+            field.set_placeholder(&*self.said.placeholder);
+        }
+        let (anchor, caret) = {
+            let writing = shared.writing.borrow();
+            (writing.anchor(), writing.caret())
+        };
+        let ends = [Spot::new(anchor), caret];
+        let ends = ends.map(|spot| Spot {
+            at: shared.shown(spot.at),
+            ..spot
+        });
+        let placed = shared.placed.get();
+        let from = placed.at.at() - placed.gone;
+        let words = self.words_shown();
+        let page = shared.page.borrow();
+        self.lines_for_ears(id, &page, &words)
+            .tell(field, &page, &words, ends, from, placed.scale)
     }
 
     fn said(&self) -> String {

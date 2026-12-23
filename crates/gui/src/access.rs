@@ -16,11 +16,11 @@ impl<A> Place<A> {
         node.says.role.or(match &node.is {
             _ if node.is_control() => Some(Role::Button),
             Is::Words(_) => Some(Role::Label),
-            Is::Slot(kept) if kept.borrow().typing().is_some() => Some(Role::MultilineTextInput),
-            Is::Slot(_) => Some(Role::Group),
+            Is::Slot(kept) => Some(kept.borrow().role()),
             Is::Page(_) => Some(Role::WebView),
             Is::Picture(_) => Some(Role::Image),
-            Is::Scroll => Some(Role::ScrollView),
+            Is::List(_) if node.kids.is_empty() => Some(Role::List),
+            Is::List(_) => Some(Role::ScrollView),
             _ => node.says.name.as_ref().map(|_| Role::Group),
         })
     }
@@ -36,6 +36,7 @@ impl<A> Geometry<A> {
             let (parent, within) = place.parent.map_or((None, false), |up| near[up]);
             let control = place.node.is_control();
             let role = place.role().filter(|_| !within || control);
+            let role = role.filter(|_| self.lives(at));
             if let Some(role) = role {
                 told.push((at, role, parent));
             }
@@ -46,6 +47,15 @@ impl<A> Geometry<A> {
 
     pub(crate) fn access(&self, focus: Option<Id>, scale: f32) -> TreeUpdate {
         let told = self.told();
+        let bounds = |at: crate::geom::Rect| {
+            let at = at * scale;
+            Bounds {
+                x0: at.x.into(),
+                y0: at.y.into(),
+                x1: at.right().into(),
+                y1: at.bottom().into(),
+            }
+        };
         let id = |at: usize| NodeId(self.places[at].node.id.0);
         let mut nodes: Vec<(NodeId, Told)> = vec![(ROOT, Told::new(Role::Window))];
         let mut kids: Vec<Vec<NodeId>> = vec![Vec::new()];
@@ -53,21 +63,26 @@ impl<A> Geometry<A> {
         for (at, role, parent) in &told {
             let place = &self.places[*at];
             let mut one = Told::new(*role);
-            let name = place.node.name();
+            let field = match &place.node.is {
+                Is::Slot(kept) if kept.borrow().typing().is_some() => Some(kept),
+                _ => None,
+            };
+            let name = match field {
+                // What is in it is told line by line.
+                Some(_) => place.node.says.name.clone().unwrap_or_default(),
+                None => place.node.name(),
+            };
             match role {
                 Role::Label => one.set_value(name),
                 _ if !name.is_empty() => one.set_label(name),
                 _ => {}
             }
-            let r = place.at * scale;
-            one.set_bounds(Bounds {
-                x0: r.x.into(),
-                y0: r.y.into(),
-                x1: r.right().into(),
-                y1: r.bottom().into(),
-            });
+            one.set_bounds(bounds(place.at));
             if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
                 one.set_description(help);
+            }
+            if let Some(on) = place.node.says.on {
+                one.set_toggled(on.into());
             }
             if place.node.is_ready() {
                 one.add_action(Action::Click);
@@ -75,10 +90,27 @@ impl<A> Geometry<A> {
             } else if place.node.is_control() {
                 one.set_disabled();
             }
+            let lines = field.map(|kept| {
+                let kept = kept.borrow();
+                kept.lines_told(place.node.id, &mut one)
+            });
+            let lines = lines.unwrap_or_default();
             number[*at] = nodes.len();
             kids[parent.map_or(0, |up| number[up])].push(id(*at));
             nodes.push((id(*at), one));
-            kids.push(Vec::new());
+            let links = place.links().into_iter().filter_map(|(link, at)| {
+                let mut one = Told::new(Role::Link);
+                one.set_label(place.node.link_said(link));
+                one.set_description(&*place.node.says.links.get(link)?.help);
+                one.set_bounds(bounds(*at.first()?));
+                one.add_action(Action::Click);
+                Some((NodeId(place.node.id.within(("link", link)).0), one))
+            });
+            // What a run of words or a field has in it of its own.
+            let links: Vec<_> = links.chain(lines).collect();
+            kids.push(links.iter().map(|(id, _)| *id).collect());
+            kids.extend(links.iter().map(|_| Vec::new()));
+            nodes.extend(links);
         }
         for ((_, node), kids) in nodes.iter_mut().zip(kids) {
             node.set_children(kids);

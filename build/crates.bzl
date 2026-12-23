@@ -434,7 +434,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//third-party/rust:image"
+        ]
     },
     "chat-bench": {
         "version": "0.1.0",
@@ -535,6 +537,7 @@ CRATES = {
     "daemon-core": {
         "version": "0.1.0",
         "deps": [
+            "//crates/attachments:attachments",
             "//crates/core-ring:core-ring",
             "//crates/journal:journal",
             "//crates/store:store",
@@ -555,6 +558,37 @@ CRATES = {
             "//crates/store:store",
             "//third-party/rust:tempfile"
         ]
+    },
+    "desk-app": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-desk:app-desk",
+            "//crates/app-driver:app-driver",
+            "//crates/attachments:attachments",
+            "//crates/client:client",
+            "//crates/desk-ui:desk-ui",
+            "//crates/gui:gui",
+            "//crates/installer:installer",
+            "//crates/os:os",
+            "//third-party/rust:aws-lc-rs",
+            "//third-party/rust:jiff",
+            "//third-party/rust:png",
+            "//third-party/rust:tokio"
+        ],
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//crates/gui-mac:gui-mac",
+                "//third-party/rust:block2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-metric-kit",
+                "//third-party/rust:objc2-user-notifications"
+            ]
+        },
+        "optional": {},
+        "dev": []
     },
     "desk-stories": {
         "version": "0.1.0",
@@ -581,6 +615,7 @@ CRATES = {
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/gui:gui",
+            "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire"
         ],
@@ -667,11 +702,36 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//third-party/rust:accesskit",
+            "//third-party/rust:icu_segmenter",
             "//third-party/rust:parley",
-            "//third-party/rust:swash",
-            "//third-party/rust:unicode-segmentation"
+            "//third-party/rust:swash"
         ],
         "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "gui-mac": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//third-party/rust:accesskit_macos",
+                "//third-party/rust:block2",
+                "//third-party/rust:dispatch2",
+                "//third-party/rust:memmap2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-core-graphics",
+                "//third-party/rust:objc2-core-text",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-metal",
+                "//third-party/rust:objc2-quartz-core",
+                "//third-party/rust:objc2-web-kit"
+            ]
+        },
         "optional": {},
         "dev": []
     },

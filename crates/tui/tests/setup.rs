@@ -1,6 +1,5 @@
 //! Setting up, drawn over home on a first run.
 
-use app_core::kit::Handed as _;
 use app_world::World;
 use crossterm::event::KeyCode;
 use shot::seen::Seen;
@@ -103,14 +102,13 @@ fn repositories_arriving_later_keep_enter_on_continue() {
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30))
         .expect("a test terminal");
     let now = seen.app.now();
-    face.level(empty.since(None));
+    face.show(empty);
     terminal
         .draw(|frame| {
             face.draw(frame, now);
         })
         .expect("empty repositories frame");
-    let populated = seen.app.screen().clone();
-    face.level(populated.since(Some(&empty)));
+    face.show(seen.app.screen().clone());
     terminal
         .draw(|frame| {
             face.draw(frame, now);

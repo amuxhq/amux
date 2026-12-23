@@ -31,8 +31,13 @@ An attachment is one of four kinds:
 | `text` | an `InlineText`: a name and the text | inline, no blob |
 | `page` | a `PageReview`: a web page's address and title, and a person's comments on it | each dragged box's screenshot, a blob |
 
-A `BlobRef` is the SHA-256 of the bytes (32 bytes), a name, a mime type and a
-size. The name belongs to the reference, not to the bytes: the same bytes
+A `BlobRef` is the SHA-256 of the bytes (32 bytes), a name, a mime type, a
+size, and for a picture its width and height in pixels, so a client leaves its
+room before the bytes arrive. Whoever makes the reference reads them from the
+picture's header (`attachments::blob_ref`), as it is shown: turned, for a
+photograph whose EXIF data says it was stored on its side. Both are 0 for
+anything that is not an image by [`native_image`](#bytes-and-metadata), and for
+one whose header cannot be read. The name belongs to the reference, not to the bytes: the same bytes
 attached twice under two names are one file with two references.
 
 Text that carries attachments marks each one's position with U+FFFC, the
@@ -70,7 +75,7 @@ crate, and it exists only inside the model's conversation: clients never see
 element syntax or a host-local path.
 
 ```text
-<amux-attachment kind="image" hash="sha256:…" name="shot.png" mime="image/png" size="1204" path="/…/blobs/…"/>
+<amux-attachment kind="image" hash="sha256:…" name="shot.png" mime="image/png" size="1204" width="1280" height="800" path="/…/blobs/…"/>
 <amux-attachment kind="file" hash="sha256:…" name="trace.json" mime="application/json" size="8192" path="/…"/>
 <amux-attachment kind="text" name="pasted-1">the pasted text…</amux-attachment>
 <amux-attachment kind="page" url="http://localhost:5173/pricing" title="Pricing" comments="2">…</amux-attachment>
@@ -84,7 +89,7 @@ element syntax or a host-local path.
   of every line it has, then those lines in a fixed order as `label: value`,
   so the model reads labelled fields and no value can be taken for the next
   line. A line with an empty value is left out. A box's screenshot adds its
-  hash and size to the heading and its name, type and path as lines:
+  hash, size, width and height to the heading and its name, type and path as lines:
 
   ```text
   ## comment selector-bytes=8 element-bytes=13 quote-bytes=7 text-bytes=19
@@ -92,7 +97,7 @@ element syntax or a host-local path.
   element: Pricing cards
   quote: monthly
   text: Say annual pricing.
-  ## comment selector-bytes=4 image-hash=sha256:… image-size=1208 image-bytes=12 image-mime-bytes=9 image-path-bytes=14 text-bytes=7
+  ## comment selector-bytes=4 image-hash=sha256:… image-size=1208 image-width=1280 image-height=800 image-bytes=12 image-mime-bytes=9 image-path-bytes=14 text-bytes=7
   selector: main
   image: region-2.png
   image-mime: image/png
@@ -258,11 +263,10 @@ placeholder from the reference and update when the fetch lands. Fetched bytes
 are held in memory for as long as the chat is open. The Mac and phone apps read
 them through `DeskApp::blob` / `PhoneApp::blob`.
 
-An image at or under `ui_format::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn
-and shown in a box of a fixed size, the same before and after it lands, because
-a reference does not carry an image's shape. The Mac, iPhone and Android apps
-give a picture that stands alone its own shape once its bytes are here, the feed holding the
-reader's place as the row changes height. A video (`AttachmentView::Video`, a
+An image at or under `ui_format::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn.
+Its box takes the image's shape from the reference, so it is the same before and after
+the image lands and nothing around it moves. An image whose reference carries no size
+stays a chip: drawing it would mean guessing its room. A video (`AttachmentView::Video`, a
 file whose type or name says it is one) goes by the same limit and stands where
 a picture would, drawn by one of its frames with a play button and its length;
 a tap plays it. On the Mac and the iPhone its size and length are read from the

@@ -13,11 +13,12 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Button, Content, Input, Key, KeyPress, Modifiers, Press, Scroll, ScrollBars,
-    Scrolling, Time, Under, Window,
+    Around, Ask, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Scroll,
+    ScrollBars, Scrolling, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
+pub(crate) const WASH: Shade = Shade::hex(0xAACCFF, 0xAACCFF);
 const RED: Shade = Shade::hex(0xFF0000, 0xFF0000);
 const BLUE: Shade = Shade::hex(0x0000FF, 0x0000FF);
 
@@ -33,7 +34,10 @@ pub(crate) fn theme<A>() -> Theme<A> {
     Theme {
         ground: Shade::hex(0xFFFFFF, 0),
         ring: BLUE,
+        dim: RED.alpha(100, 100),
         scroll_bar: INK,
+        wash: WASH,
+        idle_wash: INK,
         help: |help| say(help),
     }
 }
@@ -84,7 +88,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self) -> El<Do> {
+    fn screen(&self, _: &Around, _: Time) -> El<Do> {
         (self.view)(self)
     }
 
@@ -290,12 +294,15 @@ fn a_press_counts_only_where_it_began_and_off_says_why() {
 #[test]
 fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
     fn view(_: &Made) -> El<Do> {
-        scroll(column([
-            button("Count", Do::Count),
-            say("Off").press(Offer::Off("no".to_owned())),
-            layers([]).height(600.0),
-            button("Wide", Do::Wide),
-        ]))
+        scroll(
+            "list",
+            column([
+                button("Count", Do::Count),
+                say("Off").press(Offer::Off("no".to_owned())),
+                layers([]).height(600.0),
+                button("Wide", Do::Wide),
+            ]),
+        )
     }
     let turns = shown(view);
     key(&turns, Key::Tab);
@@ -314,10 +321,13 @@ fn tab_goes_round_what_can_be_done_and_scrolls_it_into_sight() {
 #[test]
 fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     fn view(made: &Made) -> El<Do> {
-        scroll(column([
-            say(&made.count.to_string()),
-            layers([]).height(1000.0).name("tall"),
-        ]))
+        scroll(
+            "list",
+            column([
+                say(&made.count.to_string()),
+                layers([]).height(1000.0).name("tall"),
+            ]),
+        )
     }
     let turns = shown(view);
     let by = |y: f32| {
@@ -441,7 +451,7 @@ fn a_slot_outlives_the_screens_around_it_and_moves_with_its_key() {
             0 => nothing(),
             _ => say("above"),
         };
-        column([first, slot(Pad).id("pad")]).cross(Align::Start)
+        column([first, slot("pad", Pad)]).cross(Align::Start)
     }
     let turns = shown(view);
     let around = Around {
@@ -456,6 +466,24 @@ fn a_slot_outlives_the_screens_around_it_and_moves_with_its_key() {
     let pad = place(&turns, "pressed 1");
     assert!(pad.y > 0.0 && pad.height == 30.0, "{pad:?}");
     assert_eq!(turns.look(|made, _| made.count), 1);
+}
+
+#[test]
+fn a_slot_is_drawn_and_pressed_within_its_padding() {
+    let turns = shown(|_| {
+        let pad = slot("pad", Pad).pads([10.0, 0.0, 0.0, 30.0]);
+        column([pad]).cross(Align::Start)
+    });
+    let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
+    let red = |x: u32, y: u32| {
+        let at = ((y * canvas.width + x) * 4) as usize;
+        canvas.pixels[at..at + 3] == [255, 0, 0]
+    };
+    assert!(red(31, 11) && !red(29, 11) && !red(31, 9));
+    press_at(&turns, point(20.0, 5.0));
+    assert_eq!(count(&turns), 0);
+    press_at(&turns, point(40.0, 15.0));
+    assert_eq!(count(&turns), 1);
 }
 
 #[test]
@@ -546,4 +574,255 @@ fn the_painter_draws_boxes_borders_clips_and_words_where_they_are() {
         .filter(|(x, y)| at(*x, *y)[0] < 90)
         .count();
     assert!(dark > 15, "{dark} dark pixels");
+}
+
+fn focus(turns: &Turns<Made>) -> Option<String> {
+    turns.look(|_, ui| {
+        let focus = ui.focused()?;
+        let seen = ui.all_seen();
+        Some(seen.into_iter().find(|it| it.id == focus)?.name)
+    })
+}
+
+#[test]
+fn tab_goes_on_from_where_it_was_when_what_had_the_keyboard_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let middle = match made.count {
+            0 => button("Count", Do::Count).id("middle"),
+            _ => nothing(),
+        };
+        column([
+            button("First", Do::Late),
+            middle,
+            button("Last", Do::Wide).id("last"),
+        ])
+    }
+    let turns = shown(view);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Enter);
+    assert_eq!(
+        focus(&turns).as_deref(),
+        Some("Last"),
+        "it stands there now"
+    );
+    key(&turns, Key::Enter);
+    assert!(turns.look(|made, _| made.wide));
+}
+
+#[test]
+fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_is_drawn() {
+    fn view(made: &Made) -> El<Do> {
+        let asked = made.wide.then_some(3);
+        column([
+            slot("pad", Pad).takes_keys(asked),
+            button("Count", Do::Count),
+        ])
+    }
+    let turns = shown(view);
+    assert_eq!(focus(&turns), None);
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    assert_eq!(focus(&turns).as_deref(), Some("pressed 0"));
+    key(&turns, Key::Tab);
+    turns.raise(|app| app.step(Do::Late, Time::ZERO), Time::ZERO);
+    assert_eq!(
+        focus(&turns).as_deref(),
+        Some("Count"),
+        "Tab left it, and drawing it again does not take the keyboard back"
+    );
+}
+
+#[test]
+fn a_hover_group_shows_what_is_hidden_in_it_from_anywhere_over_it() {
+    fn view(_: &Made) -> El<Do> {
+        let row = |name: &str| {
+            let hidden = layers([]).size(10.0, 10.0).fill(RED).on_hover();
+            row([say(name), space(), hidden]).height(20.0).hover_group()
+        };
+        column([row("one").id(1), row("two").id(2)])
+    }
+    let turns = shown(view);
+    let red = |at: Option<Point>| {
+        let moved = at.map_or(Input::Left, Input::Moved);
+        turns.input(moved, Time::ZERO);
+        let frame = turns.frame(Time::ZERO);
+        let canvas = Cpu::default().draw(&frame);
+        [5, 25].map(|y| {
+            let at = ((y + 5) * canvas.width + 395) as usize * 4;
+            canvas.pixels[at] == 255 && canvas.pixels[at + 1] == 0
+        })
+    };
+    assert_eq!(red(None), [false, false]);
+    assert_eq!(red(Some(point(200.0, 10.0))), [true, false]);
+    assert_eq!(red(Some(point(200.0, 30.0))), [false, true]);
+}
+
+#[test]
+#[should_panic(expected = "two siblings have one key")]
+fn two_siblings_with_one_key_are_told_apart_by_nobody() {
+    shown(|_| column([scroll("list", say("a")), scroll("list", say("b"))]));
+}
+
+const MIDDLE: Beside = Beside {
+    below: true,
+    align: Align::Middle,
+};
+
+fn after(ms: u64) -> Time {
+    Duration::from_millis(ms)
+}
+
+/// A button that opens something with two more in it, and one below it that
+/// the same key presses.
+fn opening(stands: Opens, made: &Made) -> El<Do> {
+    let inside = column([
+        button("Yes", Do::Count).key(Key::Enter),
+        button("No", Do::Hide),
+    ])
+    .fill(BLUE)
+    .comes_and_goes(after(100));
+    let open = made.wide && !made.hidden;
+    let inside = if open { inside } else { nothing() };
+    column([
+        button("Open", Do::Wide).opens(stands, Do::Hide, inside),
+        space().height(100.0),
+        button("Below", Do::Late).key(Key::Enter),
+    ])
+    .cross(Align::Start)
+}
+
+fn count(turns: &Turns<Made>) -> u32 {
+    turns.look(|made, _| made.count)
+}
+
+#[test]
+fn what_is_open_over_the_screen_has_the_presses_and_the_keyboard_until_it_is_gone() {
+    let turns = shown(|made| opening(Opens::Middle, made));
+    key(&turns, Key::Enter);
+    assert_eq!(count(&turns), 10, "the key of the only layer there is");
+    key(&turns, Key::Tab);
+    key(&turns, Key::Enter);
+    assert_eq!(focus(&turns).as_deref(), Some("Yes"));
+    let told = turns.look(|_, ui| ui.in_words());
+    assert!(!told.contains("Below") && told.contains("No"), "{told}");
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("No"));
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("Yes"));
+    let yes = place(&turns, "Yes");
+    assert!((yes.bottom() + 6.0 - 150.0).abs() < 1.0, "{yes:?}");
+    // Over a button of the screen below, which is not pressed.
+    press_at(&turns, place(&turns, "Below").centre());
+    assert_eq!(count(&turns), 10);
+    assert!(turns.look(|made, _| made.hidden), "dismissed");
+    assert_eq!(focus(&turns).as_deref(), Some("Open"));
+    press_at(&turns, place(&turns, "Below").centre());
+    assert_eq!(count(&turns), 20, "though it still fades");
+}
+
+#[test]
+fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
+    let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
+    press_at(&turns, place(&turns, "Open").centre());
+    assert_eq!(focus(&turns), None, "nobody came by Tab");
+    assert!(place(&turns, "Yes").y > place(&turns, "Open").bottom());
+    key(&turns, Key::Enter);
+    assert_eq!(count(&turns), 1);
+    key(&turns, Key::Escape);
+    assert!(turns.look(|made, _| made.hidden));
+    key(&turns, Key::Enter);
+    assert_eq!(count(&turns), 11);
+}
+
+#[test]
+fn what_comes_opens_its_room_and_what_goes_closes_it_and_is_not_pressed() {
+    fn view(made: &Made) -> El<Do> {
+        let banner = button("Banner", Do::Count)
+            .height(40.0)
+            .comes_and_goes(after(100));
+        let banner = match made.wide && !made.hidden {
+            true => banner,
+            false => nothing(),
+        };
+        column([button("First", Do::Wide).height(20.0), banner, say("last")]).gap(10.0)
+    }
+    let turns = shown(view);
+    let last = |at: u64| {
+        turns.frame(after(at));
+        place(&turns, "last").y
+    };
+    assert_eq!(last(0), 30.0);
+    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(1000));
+    assert_eq!(last(1000), 30.0);
+    let halfway = last(1050);
+    assert!(halfway > 30.0 && halfway < 80.0, "{halfway}");
+    assert_eq!(last(1100), 80.0);
+    assert_eq!(turns.wants().frame, None, "and is then still");
+    turns.raise(|made| made.step(Do::Hide, Time::ZERO), after(2000));
+    assert_eq!(last(2000), 80.0);
+    let banner = turns.look(|_, ui| ui.named("Banner").map(|it| it.name));
+    assert!(banner.is_err(), "it can no longer be pressed");
+    assert!(last(2050) < 80.0);
+    assert_eq!(last(2100), 30.0);
+    let left = turns.look(|_, ui| ui.all_seen().iter().any(|it| it.name == "Banner"));
+    assert!(!left);
+}
+
+#[test]
+fn a_height_that_follows_what_is_in_it_eases_there_but_not_for_a_new_width() {
+    fn view(made: &Made) -> El<Do> {
+        let grown = column([]).height(if made.wide { 60.0 } else { 20.0 });
+        let around = column([grown, words(span("a b c d", Type::words(13.0), INK))])
+            .eases(after(100))
+            .clip();
+        column([around, say("last")])
+    }
+    let turns = shown(view);
+    let last = |at: u64| {
+        turns.frame(after(at));
+        place(&turns, "last").y
+    };
+    let small = last(0);
+    turns.raise(|made| made.step(Do::Wide, Time::ZERO), after(1000));
+    assert_eq!(last(1000), small);
+    let halfway = last(1050);
+    assert!(halfway > small && halfway < small + 40.0, "{halfway}");
+    assert_eq!(last(1100), small + 40.0);
+    let narrow = Around {
+        width: 12,
+        ..AROUND
+    };
+    turns.around(narrow, after(1200));
+    assert!(last(1200) > small + 41.0, "its words wrap, at once");
+}
+
+#[test]
+fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
+    fn view(_: &Made) -> El<Do> {
+        let hint = column([]).fill(RED).on_drag();
+        let area = layers([button("Count", Do::Count), hint]).drops(|files| {
+            assert_eq!(files, [std::path::PathBuf::from("a")]);
+            Do::Late
+        });
+        column([area.size(100.0, 100.0)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    let red = || {
+        let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
+        let at = ((90 * canvas.width + 90) * 4) as usize;
+        canvas.pixels[at..at + 3] == [255, 0, 0]
+    };
+    let over = |at| turns.input(Input::Files(FilesDrag::Over(at)), Time::ZERO);
+    press_at(&turns, place(&turns, "Count").centre());
+    assert_eq!(count(&turns), 1, "nothing is in the way of a press");
+    assert!(!red());
+    over(point(50.0, 50.0));
+    assert!(red());
+    over(point(300.0, 50.0));
+    assert!(!red());
+    let files = vec!["a".into()];
+    let at = point(50.0, 50.0);
+    turns.input(Input::Files(FilesDrag::Dropped { at, files }), Time::ZERO);
+    assert!(!red());
+    assert_eq!(count(&turns), 11);
 }

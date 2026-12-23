@@ -192,6 +192,7 @@ async fn claude_gets_a_persons_image_as_an_image_block() {
             name: "square.png".into(),
             mime: "image/png".into(),
             size: bytes.len() as u64,
+            ..Default::default()
         })),
         ..Default::default()
     };
@@ -902,6 +903,7 @@ async fn claude_gets_an_image_block_typed_by_its_bytes_and_anything_else_as_a_fi
                 name: name.into(),
                 mime: mime.into(),
                 size: bytes.len() as u64,
+                ..Default::default()
             })),
             ..Default::default()
         }

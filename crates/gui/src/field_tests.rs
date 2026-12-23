@@ -49,6 +49,8 @@ struct Made {
     heard: Vec<Edit>,
     did: Vec<Do>,
     left: bool,
+    chat: u32,
+    above: bool,
     lines: (usize, usize),
     chips: Vec<u64>,
     shape: Option<fn(Field<Do>) -> Field<Do>>,
@@ -61,6 +63,8 @@ impl Made {
             chips: chips.to_vec(),
         };
         self.chips.extend(chips);
+        self.chips.sort_unstable();
+        self.chips.dedup();
         self.rev += 1;
     }
 
@@ -97,7 +101,7 @@ impl App for Made {
         Vec::new()
     }
 
-    fn screen(&self) -> El<Do> {
+    fn screen(&self, _: &Around, _: Time) -> El<Do> {
         if self.left {
             return say("gone");
         }
@@ -106,7 +110,7 @@ impl App for Made {
             text: self.text.clone(),
         };
         let (least, most) = self.lines;
-        let mut made = field(given, LOOK, Do::Typed)
+        let mut made = field(("draft", self.chat), given, LOOK, Do::Typed)
             .placeholder("Reply")
             .lines(least.max(1), most.max(1));
         if let Some(shape) = self.shape {
@@ -118,9 +122,13 @@ impl App for Made {
             el: layers([]).size(60.0, 15.0).name(format!("chip {id}")),
         });
         let press = layers([say("Send")]).press(Offer::Ready(Do::Pressed));
-        column([made.el(chips).width(200.0).id("field").name("field"), press])
-            .pad(20.0)
-            .cross(Align::Start)
+        let field = made.el(chips).width(200.0).name("field");
+        // Not the same thing in the same place any more.
+        let field = match self.above {
+            true => column([say("above"), field]),
+            false => field,
+        };
+        column([field, press]).pad(20.0).cross(Align::Start)
     }
 
     fn carry_out(&mut self, _: (), _: &dyn Window) {}
@@ -716,6 +724,35 @@ fn a_field_that_leaves_keeps_its_half_word_and_answers_whoever_still_asks() {
     assert_eq!(hands.turns.look(|made, _| made.heard.len()), 1);
 }
 
+#[test]
+fn a_caret_and_undo_belong_to_whose_words_they_are_not_to_the_place_on_screen() {
+    let hands = writing("", many());
+    hands.types("one").key(Key::Left, NONE);
+    hands.news(|made| made.above = true);
+    assert_eq!(hands.selected(), (2, 2), "the same one further down");
+    hands.key(Key::Char('z'), COMMAND);
+    assert_eq!(hands.has(), "");
+    hands.types("two").key(Key::Left, NONE);
+    hands.news(|made| made.chat = 2);
+    // It was gone to by Tab, which goes on to what stands there now.
+    assert_eq!(hands.selected(), (3, 3), "another chat's starts at its end");
+    hands.key(Key::Char('z'), COMMAND);
+    assert_eq!(hands.has(), "two", "and has nothing to undo");
+}
+
+#[test]
+fn words_written_with_no_spaces_between_them_are_found_all_the_same() {
+    let hands = writing("東京都に住んでいます", many());
+    hands.clicks(hands.letter(0), 2);
+    let (from, to) = hands.selected();
+    assert!(
+        from == 0 && (2..=3).contains(&to),
+        "a word, not {from}..{to}"
+    );
+    hands.key(Key::Up, COMMAND).key(Key::Right, ALT);
+    assert_eq!(hands.selected().1, to);
+}
+
 /// An input method asks and types in the middle of a turn, from inside what
 /// the window was asked to do.
 #[test]
@@ -934,4 +971,66 @@ fn right_to_left_the_arrows_go_the_way_they_point() {
     hands.key(Key::End, NONE).key(Key::Enter, NONE).types("abc");
     let second = hands.painted(LOOK.caret)[0];
     assert!(second.x < field.x + 40.0 && second.y > field.y);
+}
+
+#[test]
+fn a_screen_reader_hears_each_line_and_letter_and_moves_the_caret() {
+    use crate::window::accesskit::*;
+    let hands = writing("", many());
+    hands.news(|made| {
+        made.give(
+            "Look at \u{fffc} e\u{301}\n\nthen go on and on until it wraps",
+            &[4],
+        )
+    });
+    hands.key(Key::Down, COMMAND);
+    let told = |hands: &Hands| {
+        let nodes = hands.turns.access().nodes;
+        let field = nodes
+            .iter()
+            .find(|it| it.1.role() == Role::MultilineTextInput);
+        let (id, field) = field.expect("a field").clone();
+        let lines = nodes.into_iter().filter(|it| it.1.role() == Role::TextRun);
+        (id, field, lines.collect::<Vec<_>>())
+    };
+    let (id, field, lines) = told(&hands);
+    let said: Vec<_> = lines.iter().filter_map(|it| it.1.value()).collect();
+    assert_eq!(said[..2], ["Look at file 4 e\u{301}\n", "\n"]);
+    assert_eq!(said[2..].concat(), "then go on and on until it wraps");
+    assert!(said.len() > 3, "{said:?}");
+    assert_eq!(field.value(), Some(&*said.concat()));
+    let first = &lines[0].1;
+    assert_eq!(
+        first.character_lengths(),
+        [1, 1, 1, 1, 1, 1, 1, 1, 6, 1, 3, 1]
+    );
+    assert_eq!(first.word_starts(), [0, 5, 8, 10]);
+    assert_eq!(first.character_positions().map(<[f32]>::len), Some(12));
+    let caret = field.text_selection().expect("a caret").focus;
+    let last = lines.last().expect("a line");
+    assert_eq!(caret.node, last.0);
+    assert_eq!(caret.character_index, last.1.character_lengths().len());
+
+    let ask = |action, data| {
+        let (target_tree, target_node) = (TreeId::ROOT, id);
+        let request = ActionRequest {
+            action,
+            target_tree,
+            target_node,
+            data: Some(data),
+        };
+        hands.turns.input(Input::Access(request), Time::ZERO);
+    };
+    let at = |character_index| TextPosition {
+        node: lines[0].0,
+        character_index,
+    };
+    let to = TextSelection {
+        anchor: at(8),
+        focus: at(9),
+    };
+    ask(Action::SetTextSelection, ActionData::SetTextSelection(to));
+    assert_eq!(hands.selected(), (8, 9), "the chip");
+    ask(Action::ReplaceSelectedText, ActionData::Value("it".into()));
+    assert!(hands.has().starts_with("Look at it e"));
 }

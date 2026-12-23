@@ -30,7 +30,8 @@ fn kind<A>(is: &Is<A>) -> &'static str {
         Is::Mark(..) => "icon",
         Is::Picture(_) => "picture",
         Is::Page(_) => "page",
-        Is::Scroll => "scroll",
+        Is::List(_) => "list",
+        Is::Bar(_) => "scroll bar",
         Is::Slot(_) => "slot",
     }
 }
@@ -74,7 +75,11 @@ impl<A: Clone + 'static> Ui<A> {
     /// there is none.
     pub fn named(&mut self, name: &str) -> Result<Seen<A>, String> {
         let geometry = self.level(std::time::Duration::ZERO);
-        let controls = geometry.places.iter().filter(|it| it.node.is_control());
+        if let Some(link) = self.link_named(name) {
+            return Ok(link);
+        }
+        let controls = geometry.live_places();
+        let controls = controls.filter(|it| it.node.is_control() || it.node.takes_keys());
         let controls: Vec<_> = controls.collect();
         let same = |place: &&&Place<A>| place.node.name() == name;
         let starts = |place: &&&Place<A>| place.node.name().starts_with(name);
@@ -90,6 +95,23 @@ impl<A: Clone + 'static> Ui<A> {
             return Err(format!("{name:?} is covered or cut off at its middle"));
         }
         Ok(self.seen(place))
+    }
+
+    /// A link in some words by what those words are.
+    fn link_named(&self, name: &str) -> Option<Seen<A>> {
+        self.geometry.places.iter().find_map(|place| {
+            let mut links = place.links().into_iter();
+            let (link, at) = links.find(|(link, _)| place.node.link_said(*link) == name)?;
+            let offer = place.node.says.links.get(link)?.press.clone();
+            Some(Seen {
+                id: place.node.id.within(("link", link)),
+                kind: "link",
+                name: name.to_owned(),
+                at: *at.first()?,
+                offer: Some(offer),
+                from: place.node.says.from,
+            })
+        })
     }
 
     /// The screen in words, a line for each thing with a name.
@@ -116,8 +138,13 @@ impl<A: Clone + 'static> Ui<A> {
                 r.height,
                 indent = depth * 2
             );
+            match place.node.says.on {
+                Some(true) => out.push_str(" on"),
+                Some(false) => out.push_str(" not on"),
+                None => {}
+            }
             if let Some(why) = place.node.why_not() {
-                let _ = write!(out, " off: {why}");
+                let _ = write!(out, " cannot: {why}");
             }
             let (over, focused) = self.state_of(place.node.id);
             if place.node.is_control() && over {
@@ -136,7 +163,7 @@ impl<A: Clone + 'static> Ui<A> {
         let geometry = self.level(std::time::Duration::ZERO);
         let mut doubts = Vec::new();
         let mut ids: HashMap<Id, &Place<A>> = HashMap::new();
-        for place in &geometry.places {
+        for place in geometry.live_places() {
             let node = &place.node;
             let from = node.says.from;
             if let Some(other) = ids.insert(node.id, place) {

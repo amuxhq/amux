@@ -4,6 +4,8 @@
 mod boxes;
 mod grid;
 mod rows;
+#[cfg(test)]
+mod tests;
 
 use app_core::kit::{ChatId, KeysTarget};
 use app_core::terminals::{

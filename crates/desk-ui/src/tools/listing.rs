@@ -7,6 +7,7 @@ use gui::el::{
     Align, El, Item, Offer, column, layers, mark, maybe, nothing, rich, row, space, words,
 };
 use gui::text::{Span, Type, span};
+use gui::window::{Key, Modifiers};
 use ui_format::FoundRun;
 
 use super::counts;
@@ -57,6 +58,8 @@ pub(super) struct Row {
     pub dot: bool,
     /// And so done with.
     pub read: bool,
+    /// Git ignores it.
+    pub quiet: bool,
     /// Deleted.
     pub gone: bool,
     /// Where the reader is.
@@ -66,6 +69,8 @@ pub(super) struct Row {
     /// What a button at its end does, under the pointer.
     pub end: Option<(&'static str, Do)>,
     pub press: Option<Do>,
+    /// The same with the key for shortcuts held.
+    pub aside: Option<Do>,
     pub menu: Vec<Item<Do>>,
     /// What it is, aloud and under the pointer.
     pub said: String,
@@ -116,10 +121,14 @@ impl Row {
                     middle(spinner(name)).size(12.0, 12.0).stiff()
                 });
                 let deep = self.depth > 0 && !self.busy;
-                return row([busy, set(&self.name, SMALL, TERTIARY, false)])
+                let note = row([busy, set(&self.name, SMALL, TERTIARY, false)])
                     .gap(8.0)
                     .height(28.0)
                     .pads([0.0, START, 0.0, start + if deep { 20.0 } else { 0.0 }]);
+                return match &self.press {
+                    Some(does) => note.hover_ink(TEXT).press(Offer::Ready(does.clone())),
+                    None => note,
+                };
             }
             Shape::Row | Shape::Definition => self.named(),
             Shape::Found => self.found(),
@@ -159,6 +168,22 @@ impl Row {
             .hover_group();
         if self.press.is_some() {
             pill = pill.press(does);
+        }
+        if let Some(aside) = &self.aside {
+            pill = pill.press_aside(aside.clone());
+        }
+        if let Some(twist) = &self.twist
+            && let Some(does) = twist.does.clone().or_else(|| self.press.clone())
+        {
+            let (open, plain) = (twist.open, Modifiers::default());
+            pill = pill.keys(move |press| {
+                let turns = match press.key {
+                    Key::Left => open,
+                    Key::Right => !open,
+                    _ => false,
+                };
+                (turns && press.modifiers == plain).then(|| does.clone())
+            });
         }
         if !self.menu.is_empty() {
             pill = pill.second_menu(self.menu.clone());
@@ -201,7 +226,7 @@ impl Row {
         };
         let twist = twist.width(if definition { 18.0 } else { 17.0 }).stiff();
         let ink = match () {
-            () if self.read || self.gone && !self.lit => TERTIARY,
+            () if self.read || self.quiet || self.gone && !self.lit => TERTIARY,
             () if definition && !self.strong => SECONDARY,
             () => TEXT,
         };

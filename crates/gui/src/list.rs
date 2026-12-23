@@ -75,6 +75,14 @@ pub struct Go {
     pub to: To,
 }
 
+impl Go {
+    /// Once for as long as the cause is the same.
+    pub fn once(cause: impl Hash, to: To) -> Self {
+        let number = Id::ROOT.within(cause).0;
+        Self { number, to }
+    }
+}
+
 /// Where the reader is.
 pub struct Reading<'a, T> {
     /// They are at the end and are kept there as rows arrive.

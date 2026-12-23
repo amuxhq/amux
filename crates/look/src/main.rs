@@ -18,7 +18,7 @@ use app_desk::DeskCore;
 use app_test::TestApp;
 use app_world::World;
 use clap::Parser;
-use desk_ui::pictures::{Pictures, read};
+use desk_ui::drawn::Drawn;
 use desk_ui::{Do, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
@@ -78,14 +78,20 @@ struct Desk<'a> {
     w: &'a mut World,
     app: &'a mut TestApp<DeskCore>,
     widths: Widths,
-    pictures: Pictures,
+    drawn: Drawn,
 }
 
 impl Desk<'_> {
-    fn read_pictures(&mut self) {
-        for key in self.pictures.unread(self.app.screen()) {
-            if let Some(bytes) = self.app.beside(|core| core.blob(&key.0)) {
-                self.pictures.put(key, read(&bytes), self.app.screen());
+    /// Makes all there is to make for the screen, at once.
+    fn draw_all(&mut self) {
+        loop {
+            let screen = self.app.screen().clone();
+            let work = self.app.beside(|core| self.drawn.work(&screen, core));
+            if work.is_empty() {
+                break;
+            }
+            for work in work {
+                self.drawn.take(work.run(), &screen);
             }
         }
     }
@@ -107,7 +113,7 @@ impl App for Desk<'_> {
         };
         self.app.press_stale(action);
         self.w.settle();
-        self.read_pictures();
+        self.draw_all();
         let effects = self.app.effects();
         effects.iter().map(|effect| format!("{effect:?}")).collect()
     }
@@ -116,7 +122,7 @@ impl App for Desk<'_> {
         // The day is told as somebody in one place reads it, wherever this runs.
         let now = Timestamp::from_millisecond(self.app.now()).expect("a story has a time");
         let now = now.to_zoned(TimeZone::UTC);
-        desk_ui::screen(self.app.screen(), around, self.widths, &now, &self.pictures)
+        desk_ui::screen(self.app.screen(), around, self.widths, &now, &self.drawn)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -273,9 +279,9 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         w,
         app,
         widths: Widths::default(),
-        pictures: Pictures::default(),
+        drawn: Drawn::default(),
     };
-    desk.read_pictures();
+    desk.draw_all();
     let mut shown = Shown {
         turns: Turns::new(desk, desk_ui::theme::theme()),
         around,

@@ -70,16 +70,18 @@ pub fn search(
             .help("Clear")
             .press(clear),
     };
-    row([
-        mark(icons::SEARCH, 14.0, TERTIARY),
-        typed_in(field, at, wanted),
-        end.stiff(),
-    ])
-    .gap(8.0)
-    .height(30.0)
-    .pad_xy(9.0, 0.0)
-    .fill(WELL)
-    .round(CONTROL)
+    search_box(typed_in(field, at, wanted), end.stiff())
+}
+
+/// The frame of a search, with what stands at its end.
+#[track_caller]
+pub fn search_box(field: El<Do>, end: El<Do>) -> El<Do> {
+    row([mark(icons::SEARCH, 14.0, TERTIARY), field, end])
+        .gap(8.0)
+        .height(30.0)
+        .pad_xy(9.0, 0.0)
+        .fill(WELL)
+        .round(CONTROL)
 }
 
 /// A field in a frame of its own, as in a sheet.

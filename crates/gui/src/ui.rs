@@ -785,7 +785,10 @@ impl<A: Clone + 'static> Ui<A> {
             _ => {}
         }
         for (which, (kid, place)) in node.kids.iter().zip(kids.iter()).enumerate() {
-            if kid.is_gone() {
+            // What was left out by hand would still show what does not fit
+            // in it, and be stopped at by Tab.
+            let left_out = matches!(node.is, Is::Hand(_)) && *place == Rect::default();
+            if kid.is_gone() || left_out {
                 continue;
             }
             if let Some([top, bottom]) = self.sight

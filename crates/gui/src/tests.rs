@@ -1108,3 +1108,21 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     assert_eq!(last(800, 1000), 50.0);
     assert_eq!(last(800, 1100), 100.0);
 }
+
+#[test]
+fn what_is_left_out_by_hand_is_neither_seen_nor_stopped_at() {
+    fn view(_: &Made) -> El<Do> {
+        let kids = [
+            row([button("Count", Do::Count), say("/").stiff()]),
+            button("Wide", Do::Wide),
+        ];
+        by_hand(kids, |room| {
+            room.put(1, rect(0.0, 0.0, 100.0, 30.0));
+            30.0
+        })
+    }
+    let turns = shown(view);
+    assert!(turns.look(|_, ui| ui.named("Count").is_err() && ui.named("/").is_err()));
+    key(&turns, Key::Tab);
+    assert_eq!(focus(&turns).as_deref(), Some("Wide"));
+}

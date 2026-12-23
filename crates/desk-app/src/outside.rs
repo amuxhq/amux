@@ -17,6 +17,7 @@ use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, In
 use app_core::reports::Area;
 use app_desk::DeskIntent;
 use app_driver::Poster;
+use desk_ui::drawn::{Made, Work};
 use desk_ui::{Do, Widths};
 use gui::window::{Ask, Clip, MenuItem, Window};
 use tokio::runtime::Handle;
@@ -32,8 +33,8 @@ pub enum Job {
     Core(Effect),
     /// A press does it, and it is not the core's.
     Do(Do),
-    /// A picture came, and is to be read for the screens.
-    ReadPicture(ByteKey, Arc<[u8]>),
+    /// Something is to be made for the screens to draw.
+    Draw(Work),
 }
 
 /// How the app is to end, once what is under way is over.
@@ -43,7 +44,6 @@ pub enum Leaving {
     Restart { quietly: bool },
 }
 
-type Picture = (ByteKey, desk_ui::pictures::Read);
 /// What the columns' widths are kept in.
 const WIDTHS: &str = "desk/columns";
 
@@ -60,8 +60,8 @@ pub struct Outside {
     /// The columns' widths, while they are still to be written.
     widths: Arc<Mutex<Option<Widths>>>,
     pub leaving: Cell<Option<Leaving>>,
-    /// The pictures read, until the screens have them.
-    pub pictures: (Sender<Picture>, Receiver<Picture>),
+    /// What was made for the screens, until they have it.
+    pub drawn: (Sender<Made>, Receiver<Made>),
     unseen: Option<Rc<Unseen>>,
 }
 
@@ -111,7 +111,7 @@ impl Outside {
             copies: RefCell::default(),
             widths: Arc::default(),
             leaving: Cell::default(),
-            pictures: channel(),
+            drawn: channel(),
             unseen,
         }
     }
@@ -124,10 +124,10 @@ impl Outside {
         match job {
             Job::Core(effect) => self.effect(effect, window, core),
             Job::Do(what) => self.does(what, window),
-            Job::ReadPicture(key, bytes) => {
-                let done = self.pictures.0.clone();
+            Job::Draw(work) => {
+                let done = self.drawn.0.clone();
                 self.runtime.spawn_blocking(move || {
-                    let _ = done.send((key, desk_ui::pictures::read(&bytes)));
+                    let _ = done.send(work.run());
                     system::wake();
                 });
             }

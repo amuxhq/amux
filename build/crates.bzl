@@ -1145,7 +1145,11 @@ CRATES = {
         "deps": [
             "//third-party/rust:if-addrs"
         ],
-        "when": {},
+        "when": {
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
         "optional": {},
         "dev": []
     },

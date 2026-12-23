@@ -3513,6 +3513,7 @@ name = "page-proxy"
 version = "0.1.0"
 dependencies = [
  "if-addrs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

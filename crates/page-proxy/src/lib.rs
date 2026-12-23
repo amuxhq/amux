@@ -179,7 +179,7 @@ impl Drop for Front {
             .expect("nobody panics with it")
             .take();
         for socket in open.iter().flatten().filter_map(Weak::upgrade) {
-            let _ = socket.shutdown(Shutdown::Both);
+            end(&socket);
         }
         // So the listener looks.
         let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
@@ -335,8 +335,23 @@ fn copy(mut from: &TcpStream, mut to: &TcpStream) {
     if std::io::copy(&mut from, &mut to).is_ok() {
         let _ = to.shutdown(Shutdown::Write);
     } else {
-        let _ = from.shutdown(Shutdown::Both);
-        let _ = to.shutdown(Shutdown::Both);
+        end(from);
+        end(to);
+    }
+}
+
+/// Ends a socket, for a thread that waits on it too.
+fn end(socket: &TcpStream) {
+    let _ = socket.shutdown(Shutdown::Both);
+    // There, who waits already is not told.
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket as _;
+
+        use windows_sys::Win32::System::IO::CancelIoEx;
+
+        // SAFETY: cancels what waits on a socket that is open here.
+        unsafe { CancelIoEx(socket.as_raw_socket() as _, std::ptr::null()) };
     }
 }
 
@@ -403,9 +418,10 @@ mod tests {
         let own = if_addrs::get_if_addrs().unwrap();
         let own = own.iter().map(|it| it.ip()).filter(IpAddr::is_ipv4);
         let front = Front::new(rules(false, false), || {}).unwrap();
-        // The last is how a name comes out here that is not one of ours: the
-        // system reads it as 127.0.0.1.
-        for host in ["localhost", "127.0.0.1", "::1", "0.0.0.0", "2130706433"]
+        // The last is a name that comes out here and is not one of ours: what
+        // Windows calls this machine, or a number others read as 127.0.0.1.
+        let name = std::env::var("COMPUTERNAME").unwrap_or("2130706433".into());
+        for host in ["localhost", "127.0.0.1", "::1", "0.0.0.0", &name]
             .map(String::from)
             .into_iter()
             .chain(own.map(|it| it.to_string()))

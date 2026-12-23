@@ -109,8 +109,8 @@ pub enum Answer {
 
 /// A browser: a process with its folder and its proxy, for the pages that
 /// share what their sites remember. A page that may reach this device and
-/// one that may not never share one, nor anything remembered. It is here
-/// until the process has ended, which is some time after its last page closed.
+/// one that may not never share one, nor anything remembered. It is here until
+/// the process has ended, which is some time after its last page closed.
 struct Browser {
     remembered: Option<[u8; 16]>,
     this_device: bool,
@@ -375,21 +375,25 @@ pub fn answer(request: u64, with: Answer) {
 /// Removes what sites were remembered under one name. `done` hears whether
 /// it went: what an open page still uses does not.
 pub fn forget(remembered: [u8; 16], done: impl Fn(bool) + 'static) {
-    let (left, all_gone) = (Cell::new(2), Cell::new(true));
-    let told = Rc::new(move |gone| {
+    let both = [true, false].map(|it| (browser_of(remembered, it), folder(Some(remembered), it)));
+    let is_used = |it: &Rc<Browser>| !it.pages().is_empty();
+    if both.iter().any(|(it, _)| it.as_ref().is_some_and(is_used)) {
+        return done(false);
+    }
+    let (left, went) = (Cell::new(both.len()), Cell::new(true));
+    let told = Rc::new(move |this_went: bool| {
         left.set(left.get() - 1);
-        all_gone.set(all_gone.get() && gone);
+        went.set(went.get() && this_went);
         if left.get() == 0 {
-            done(all_gone.get());
+            done(went.get());
         }
     });
-    for this_device in [true, false] {
+    for (leaving, folder) in both {
         let told = told.clone();
-        let told: Told = Box::new(move |gone| told(gone));
-        match browser_of(remembered, this_device) {
-            Some(used) if !used.pages().is_empty() => told(false),
+        let told: Told = Box::new(move |went| told(went));
+        match leaving {
             Some(leaving) => leaving.forgotten.borrow_mut().push(told),
-            None => remove(folder(Some(remembered), this_device), vec![told]),
+            None => remove(folder, vec![told]),
         }
     }
 }

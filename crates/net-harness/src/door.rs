@@ -952,6 +952,7 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
                         "host_id": Uuid::from_slice(&agent.host_id).unwrap_or_default(),
                         "lifecycle": agent.lifecycle,
                         "filing": agent.filing,
+                        "unseenTurn": agent.unseen_turn,
                         "phase": agent.phase() as i32,
                         "folder": agent.folder,
                         "branch": agent.git().and_then(|git| git.branch.clone()),

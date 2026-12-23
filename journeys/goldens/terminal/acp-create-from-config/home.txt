@@ -4,7 +4,7 @@
   + New Agent
 
   ▾ Idle 1 ─────────────────────────────────────────────────────────────────────────────────────────────────
-    ✓ helper  Helper · /tmp/journey/aj-xxxxxxxx/net/desk/work
+      helper  Helper · /tmp/journey/aj-xxxxxxxx/net/desk/work
       Hello from Helper.
 
 

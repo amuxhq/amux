@@ -54,7 +54,7 @@ impl Heights {
         let mut place = row + 1;
         while more != 0 && place <= self.sums.len() {
             self.sums[place - 1] += more;
-            place += place & place.wrapping_neg();
+            place += place.isolate_lowest_one();
         }
     }
 

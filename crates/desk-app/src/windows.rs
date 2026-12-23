@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use desk_ui::ICON_FILE;
 #[cfg(feature = "unseen")]
 pub use gui_windows::unseen::{self, wear};
-pub use gui_windows::{App, Opening, Window, now, quit, wake};
+pub use gui_windows::{App, Opening, Window, now, page, quit, wake};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
@@ -35,9 +35,11 @@ use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     AssocIsDangerous, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
-    FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH, ShellExecuteW,
+    FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SIGDN_FILESYSPATH, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, PCWSTR, Result, w};
@@ -138,13 +140,27 @@ pub fn fill_in(fonts: &mut gui::text::Fonts) {
     fonts.from_system(gui_windows::Installed);
 }
 
-fn launch(what: &HSTRING) {
-    // SAFETY: plain strings, and no window of ours to stand over.
-    unsafe { ShellExecuteW(None, w!("open"), what, None, None, SW_SHOWNORMAL) };
+fn launch(what: HSTRING) {
+    apart(move || {
+        let mut asked = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            // The thread ends right after, so nothing may be left to do on it.
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpFile: PCWSTR(what.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        // SAFETY: plain strings that outlast the call, and no window of ours
+        // to stand over.
+        if let Err(error) = unsafe { ShellExecuteExW(&mut asked) } {
+            eprintln!("could not open {what}: {error}");
+        }
+    });
 }
 
 pub fn open(address: &str) {
-    launch(&HSTRING::from(address));
+    launch(address.into());
 }
 
 /// Opens a file in the app for its kind. One that opening would run is shown
@@ -156,7 +172,7 @@ pub fn open_file(path: &Path) {
     if unsafe { AssocIsDangerous(&HSTRING::from(kind)) }.as_bool() {
         reveal(path);
     } else {
-        launch(&HSTRING::from(path));
+        launch(path.into());
     }
 }
 
@@ -228,6 +244,12 @@ pub fn ask_where(name: &str, answer: Box<dyn FnOnce(Option<PathBuf>) + Send>) {
             CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM)?;
         dialog.SetFileName(&name)?;
+        // With no kinds, the dialog shows an empty list of them.
+        let any = COMDLG_FILTERSPEC {
+            pszName: w!("All Files"),
+            pszSpec: w!("*.*"),
+        };
+        dialog.SetFileTypes(&[any])?;
         dialog.Show(Some(over))?;
         path_of(&dialog.GetResult()?)
     };
@@ -254,15 +276,22 @@ pub fn ask_which(what: Pick, answer: Box<dyn FnOnce(Vec<PathBuf>) + Send>) {
     over_window(move |over| answer(ask(over).unwrap_or_default()));
 }
 
-/// Runs a dialog over the window in front, on a thread of its own: it waits
-/// for the person, and the app goes on drawing.
+/// Runs a dialog over the window in front.
 fn over_window(ask: impl FnOnce(HWND) + Send + 'static) {
     // SAFETY: reads which of this thread's windows is in front.
     let over = unsafe { GetActiveWindow() }.0 as usize;
+    apart(move || ask(HWND(over as _)));
+}
+
+/// Asks something of the system on a thread of its own. While the system
+/// waits, for the person or for another program, it hands the thread's
+/// windows their messages; on the app's thread they would come in the middle
+/// of the turn that asked.
+fn apart(ask: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
         // SAFETY: before anything of this thread's uses COM. It ends with it.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        ask(HWND(over as _));
+        ask();
     });
 }
 

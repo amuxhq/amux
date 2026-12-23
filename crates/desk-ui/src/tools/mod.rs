@@ -5,6 +5,7 @@ mod files;
 mod folders;
 mod lines;
 mod listing;
+mod page;
 mod review;
 mod review_files;
 mod terminal;
@@ -21,14 +22,14 @@ use gui::el::{
 use gui::list::{Go, RowId, Spot, To};
 use gui::strip;
 use gui::text::{Type, span};
+use gui::window::Key;
 use gui::window::accesskit::Role;
-use gui::window::{Around, Key};
 
 use crate::controls::{Tone, icon_button_in, line_across, small_button, spinner};
 use crate::drawn::Drawn;
 use crate::theme::*;
 use crate::words::{offer, tools as say};
-use crate::{Do, icons, middle};
+use crate::{Do, FromApp, icons, middle};
 
 /// How wide a list of files is over what is read.
 const LIST_OVER: f32 = 284.0;
@@ -156,6 +157,7 @@ fn failed(standing: Standing) -> El<Do> {
 struct Of<'a> {
     desk: &'a DeskScreen,
     drawn: &'a Drawn,
+    pages: &'a Pages,
     tools: &'a ToolsView,
     id: &'a ChatId,
     chat: &'a ChatPane,
@@ -176,25 +178,27 @@ impl Of<'_> {
 }
 
 /// What the tab in front shows, as wide as the room it has.
-pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, around: &Around) -> El<Do> {
+pub fn panel(desk: &DeskScreen, app: &FromApp, width: f32) -> El<Do> {
     let front = open(desk).and_then(|tools| Some((tools, tools.tabs.iter().find(|it| it.front)?)));
     let Some((tools, tab)) = front else {
         return nothing();
     };
     let of = desk.chats.get(&tools.chat).map(|chat| Of {
         desk,
-        drawn,
+        drawn: app.drawn,
+        pages: app.pages,
         tools,
         id: &tools.chat,
         chat,
         width,
-        command: around.command,
-        dark: around.dark,
+        command: app.around.command,
+        dark: app.around.dark,
     });
     let shown = match (&tab.shows, of) {
         (Shows::Choosing, _) => choosing(tools, desk.chats.get(&tools.chat)),
         (Shows::Review, Some(of)) => review::review(&of),
         (Shows::Terminal(view), Some(of)) => terminal::terminal(&of, *view),
+        (Shows::Page(id), Some(of)) => page::page(&of, *id),
         (Shows::Files | Shows::File(_), Some(of)) => files::beside_chat(&of, &tab.shows),
         _ => nothing(),
     };
@@ -202,6 +206,7 @@ pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, around: &Around) -> E
 }
 
 pub use files::of_device;
+pub use page::{PageNow, Pages};
 pub use review::asks;
 pub use terminal::asks as terminal_asks;
 

@@ -231,11 +231,13 @@ fn dashes(code: u32, cell: Rect, light: f32) -> Vec<Rect> {
     let wide = if at % 2 == 1 { light * 2.0 } else { light };
     let (x, y) = middle(cell, wide);
     let step = if down { cell.height } else { cell.width } / count as f32;
+    let gap = (step * 0.3).round().max(1.0);
     let dashes = (0..count).map(|at| {
-        let from = (at as f32 + 0.15) * step;
+        let edge = |at: i32| (at as f32 * step).round();
+        let (from, long) = (edge(at), edge(at + 1) - edge(at) - gap);
         match down {
-            true => rect(x - wide / 2.0, cell.y + from, wide, step * 0.7),
-            false => rect(cell.x + from, y - wide / 2.0, step * 0.7, wide),
+            true => rect(x - wide / 2.0, cell.y + from, wide, long),
+            false => rect(cell.x + from, y - wide / 2.0, long, wide),
         }
     });
     dashes.collect()

@@ -16,7 +16,7 @@ use app_desk::Window as Which;
 use gui::geom::{Point, Rect, point};
 use gui::window::{
     Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers, Press,
-    Scroll, Scrolling,
+    Scroll, Scrolling, Under,
 };
 
 use crate::desk::{Desk, Start};
@@ -300,6 +300,9 @@ impl Player {
             clicks: 1,
             modifiers: Modifiers::default(),
         };
+        if let Under::Page(_) = self.pane().under(press.at) {
+            return self.window().press_page(at.x.into(), at.y.into());
+        }
         self.input(Input::Moved(press.at));
         self.input(Input::Down(press));
         self.input(Input::Up(press));

@@ -127,7 +127,7 @@ impl Window {
                 .expect("a program has a module");
             let [x, y, w, h] = [CW_USEDEFAULT, 0, CW_USEDEFAULT, 0];
             let style = match unseen {
-                true => STYLE_EX | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                true => STYLE_EX | WS_EX_NOACTIVATE,
                 false => STYLE_EX,
             };
             let made = CreateWindowExW(

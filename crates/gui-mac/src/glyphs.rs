@@ -24,6 +24,8 @@ use objc2_core_text::{
 };
 use objc2_foundation::NSData;
 
+use crate::installed;
+
 /// Core Text places a letter to a quarter of a pixel, so four pictures of
 /// each are all there are.
 pub const STEPS: f32 = 4.0;
@@ -59,10 +61,10 @@ pub struct Fonts {
     faces: HashMap<u64, Face>,
 }
 
-struct Face {
+pub(crate) struct Face {
     /// Whose it is, to let go of it with the font.
     font: Weak<Font>,
-    descriptor: CFRetained<CTFontDescriptor>,
+    pub(crate) descriptor: CFRetained<CTFontDescriptor>,
     lean: CGAffineTransform,
     sizes: HashMap<u32, CFRetained<CTFont>>,
 }
@@ -101,13 +103,15 @@ impl Fonts {
 }
 
 impl Face {
-    fn open(font: &Arc<Font>) -> Option<Self> {
+    pub(crate) fn open(font: &Arc<Font>) -> Option<Self> {
         let bytes = (*font.file).as_ref();
-        let data = shared(&font.file);
-        let data: &CFData = data.as_ref();
-        let found = unsafe { CTFontManagerCreateFontDescriptorsFromData(data) };
+        let found = installed::listed(bytes).unwrap_or_else(|| {
+            let data = shared(&font.file);
+            let data: &CFData = data.as_ref();
+            unsafe { CTFontManagerCreateFontDescriptorsFromData(data) }
+        });
         let found: &CFArray<CTFontDescriptor> = unsafe { found.cast_unchecked() };
-        let mut descriptor = found.get(place(bytes, font.face))?;
+        let mut descriptor = found.get(*places(bytes).get(font.face as usize)?)?;
         let axes = axes(&descriptor, &font.axes);
         if !axes.is_empty() {
             let (tags, values): (Vec<_>, Vec<_>) = axes
@@ -138,8 +142,7 @@ impl Face {
     }
 }
 
-/// A font's bytes as Core Text takes them, not copied: the one for emoji is
-/// 190 MB.
+/// A font's bytes as Core Text takes them, not copied.
 fn shared(file: &Arc<dyn AsRef<[u8]> + Send + Sync>) -> Retained<NSData> {
     let bytes = (**file).as_ref();
     let held = file.clone();
@@ -157,26 +160,47 @@ fn shared(file: &Arc<dyn AsRef<[u8]> + Send + Sync>) -> Retained<NSData> {
     }
 }
 
-/// Where Core Text lists the first of a face: it lists every named weight of
-/// a variable font as a face, and a file's faces one after another.
-fn place(file: &[u8], face: u32) -> usize {
-    let long = |at: usize| {
-        let bytes = file.get(at..at + 4)?.try_into().ok()?;
-        Some(u32::from_be_bytes(bytes) as usize)
+/// Where Core Text lists the first of each face: it lists every named weight
+/// of a variable font as a face, and a file's faces one after another.
+pub(crate) fn places(file: &[u8]) -> Vec<usize> {
+    let mut next = 0;
+    let first = |head| {
+        let first = next;
+        let varied = table(file, head, b"fvar");
+        let named = varied.and_then(|at| short(file, long(file, at + 8)? + 12));
+        next += named.unwrap_or(0).max(1);
+        first
     };
-    let short = |at: usize| Some(long(at)? >> 16);
-    if face == 0 || file.get(..4) != Some(b"ttcf") {
-        return 0;
+    heads(file).into_iter().map(first).collect()
+}
+
+/// Where each face has said where its table of this name is.
+pub(crate) fn tables(file: &[u8], name: &[u8; 4]) -> Vec<usize> {
+    let heads = heads(file).into_iter();
+    heads.filter_map(|head| table(file, head, name)).collect()
+}
+
+fn table(file: &[u8], head: usize, name: &[u8; 4]) -> Option<usize> {
+    let mut tables = (0..short(file, head + 4)?).map(|table| head + 12 + 16 * table);
+    tables.find(|at| file.get(*at..at + 4) == Some(name))
+}
+
+/// Where each face of a file begins.
+fn heads(file: &[u8]) -> Vec<usize> {
+    if file.get(..4) != Some(b"ttcf") {
+        return vec![0];
     }
-    let named = |face: usize| {
-        let head = long(12 + 4 * face)?;
-        let mut tables = (0..short(head + 4)?).map(|table| head + 12 + 16 * table);
-        let varied = tables.find(|at| file.get(*at..at + 4) == Some(b"fvar"))?;
-        short(long(varied + 8)? + 12)
-    };
-    (0..face as usize)
-        .map(|face| named(face).unwrap_or(0).max(1))
-        .sum()
+    let faces = 0..long(file, 8).unwrap_or(0);
+    faces.map_while(|face| long(file, 12 + 4 * face)).collect()
+}
+
+fn long(file: &[u8], at: usize) -> Option<usize> {
+    let bytes = file.get(at..at + 4)?.try_into().ok()?;
+    Some(u32::from_be_bytes(bytes) as usize)
+}
+
+fn short(file: &[u8], at: usize) -> Option<usize> {
+    Some(long(file, at)? >> 16)
 }
 
 /// Where a face stands on each of its axes: where it was asked to, or else in

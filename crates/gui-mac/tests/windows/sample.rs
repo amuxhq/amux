@@ -468,7 +468,8 @@ impl Typing for Field {
     fn compose(&self, range: Option<Range<usize>>, with: &str, selected: Range<usize>) {
         let put = self.put(range, with);
         self.stands(put.start + selected.start, put.start + selected.end);
-        self.composing.replace(Some(put));
+        // Taken back to nothing, which ends it.
+        self.composing.replace((!put.is_empty()).then_some(put));
     }
     fn recompose(&self, range: Range<usize>) {
         self.composing.replace(Some(range));

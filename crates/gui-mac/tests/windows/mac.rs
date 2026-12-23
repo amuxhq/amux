@@ -84,6 +84,10 @@ const CASES: &[(&str, fn())] = &[
     ),
     ("the clipboard carries words, files and pictures", clipboard),
     ("VoiceOver reads what is drawn and presses it", voice_over),
+    (
+        "VoiceOver reads what is written and writes in it",
+        written_aloud,
+    ),
     ("a page shows in its place, under what covers it", page),
     (
         "a page goes through its device's proxy and never to this Mac",
@@ -117,12 +121,8 @@ fn until(what: &str, so: impl Fn() -> bool) {
 
 /// Waits for the window server to show a colour at a place in points.
 fn shows(window: &Window, at: Point, color: Rgba) {
-    let scale = window.ns_window().backingScaleFactor() as f32;
-    let (x, y) = ((at.x * scale) as usize, (at.y * scale) as usize);
     until(&format!("{color:?} at {at:?}"), || {
-        window
-            .photograph()
-            .is_some_and(|it| near(it.at(x, y), color))
+        window.photograph().is_some_and(|it| near(it.at(at), color))
     });
 }
 
@@ -211,9 +211,10 @@ fn draws() {
         keep(&window, if dark { "dark" } else { "light" });
         // The words on the button are there too, in white.
         let picture = window.photograph().expect("a picture");
-        let white = (60..240).flat_map(|x| (150..200).map(move |y| (x, y)));
-        let white = white
-            .filter(|&(x, y)| near(picture.at(x, y), Rgba::WHITE))
+        let half = |it: std::ops::Range<u16>| it.map(|it| f32::from(it) / 2.0);
+        let places = half(60..240).flat_map(|x| half(150..200).map(move |y| point(x, y)));
+        let white = places
+            .filter(|at| near(picture.at(*at), Rgba::WHITE))
             .count();
         assert!((60..1500).contains(&white), "{white} white pixels");
     }
@@ -531,6 +532,41 @@ fn voice_over() {
     let found: Option<Retained<AnyObject>> =
         unsafe { msg_send![&*view, accessibilityHitTest: middle] };
     assert_eq!(found.map(|it| label(&it)).as_deref(), Some("Pressed 1"));
+}
+
+fn written_aloud() {
+    let (window, turns) = open_field();
+    let put = NSString::from_str("some words\nand 日本 more");
+    let nowhere = NSRange::new(NSNotFound as usize, 0);
+    let view = window.content_view();
+    let _: () = unsafe { msg_send![&*view, insertText: &*put, replacementRange: nowhere] };
+    let field: Option<Retained<AnyObject>> =
+        unsafe { msg_send![&*view, accessibilityFocusedUIElement] };
+    let field = field.expect("the field, which has the keyboard");
+    let value = || -> String {
+        let said: Option<Retained<NSString>> = unsafe { msg_send![&*field, accessibilityValue] };
+        said.map(|it| it.to_string()).unwrap_or_default()
+    };
+    let selected = || -> NSRange { unsafe { msg_send![&*field, accessibilitySelectedTextRange] } };
+    until("what was written is read", || value() == written(&turns));
+    assert_eq!(value(), "some words\nand 日本 more");
+    assert_eq!(selected(), NSRange::new(22, 0));
+    // Counted as AppKit counts, and by lines.
+    let part: Retained<NSString> =
+        unsafe { msg_send![&*field, accessibilityStringForRange: NSRange::new(15, 2)] };
+    assert_eq!(part.to_string(), "日本");
+    let line: isize = unsafe { msg_send![&*field, accessibilityInsertionPointLineNumber] };
+    assert_eq!(line, 1);
+
+    let word = NSRange::new(5, 5);
+    let _: () = unsafe { msg_send![&*field, setAccessibilitySelectedTextRange: word] };
+    until("the words are selected", || selected() == word);
+    let selection = turns.typing().expect("the field").selection();
+    assert_eq!((selection.from, selection.to), (5, 10));
+    let other = NSString::from_str("other things");
+    let _: () = unsafe { msg_send![&*field, setAccessibilityValue: &*other] };
+    until("they are others", || value() == "other things");
+    turns.look(|app, _| assert_eq!(app.text.words, "other things"));
 }
 
 /// A page in an app that is not in front takes its first press only as a

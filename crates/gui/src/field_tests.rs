@@ -998,6 +998,7 @@ fn a_screen_reader_hears_each_line_and_letter_and_moves_the_caret() {
     assert_eq!(said[..2], ["Look at file 4 e\u{301}\n", "\n"]);
     assert_eq!(said[2..].concat(), "then go on and on until it wraps");
     assert!(said.len() > 3, "{said:?}");
+    assert_eq!(field.value(), Some(&*said.concat()));
     let first = &lines[0].1;
     assert_eq!(
         first.character_lengths(),

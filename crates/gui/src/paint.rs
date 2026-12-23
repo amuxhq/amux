@@ -120,9 +120,14 @@ impl Paint {
     }
 
     /// Whether some of it is over this place. A line around the place, as a
-    /// card's edge drawn after what is in the card, is not.
+    /// card's edge drawn after what is in the card, is not, nor is the end of
+    /// a shadow, which nobody sees: the last line of a chat stands in that of
+    /// the box to write in.
     pub(crate) fn covers(&self, at: Rect) -> bool {
         let around = match &self.what {
+            What::Shape(it) if it.soft > 0.0 => {
+                it.at.rect.inset(-2.0 * it.soft).both(at).is_empty()
+            }
             What::Shape(it) if it.soft == 0.0 && it.fill.iter().all(|fill| fill.0[3] == 0) => {
                 let edge = it.at.radii.into_iter().fold(it.border, f32::max);
                 it.at.rect.inset(edge).both(at) == at

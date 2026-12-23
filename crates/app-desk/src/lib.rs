@@ -232,6 +232,12 @@ impl Shape for Desk {
                         | ReviewAct::CommentOn(_)
                         | ReviewAct::Edit(_),
                     ) => place.keys.by_arrows = false,
+                    // The button that did it goes with the comment.
+                    Act::Review(chat, ReviewAct::Save | ReviewAct::Cancel | ReviewAct::GoAhead)
+                        if place.keys.by_arrows =>
+                    {
+                        cx.give_keys(KeysTarget::Review(chat.clone()));
+                    }
                     _ => {}
                 }
                 // A search opened takes them in its own.

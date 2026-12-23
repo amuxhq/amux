@@ -1299,10 +1299,27 @@ fn a_review_read_with_the_arrows_has_the_keys_again_after_each_comment() {
     let field = on.field();
     on.app.type_into(&field, "say more");
     on.saves();
-    assert_eq!(on.app.keys(), Some(review));
+    assert_eq!(on.app.keys(), Some(review.clone()));
     on.does(step);
     let picked = on.page().picked.clone().expect("a line is picked");
     assert_eq!(picked.first, on.row("-two"), "on from the line before");
+
+    // Saved, and deleted, with a button among the lines come to by Tab, which
+    // goes with the comment.
+    on.press(&picked.comment);
+    on.app.type_into(&field, "and this");
+    let with_a_button = |on: &mut Reader, act: ReviewAct| {
+        on.app.keys_wait(true);
+        on.app.click_into(Some(review.clone()));
+        on.does(act);
+        on.app.click_into(None);
+        on.app.keys_wait(false);
+        assert_eq!(on.app.keys(), Some(review.clone()));
+    };
+    with_a_button(&mut on, ReviewAct::Save);
+    let id = on.comment_id("and this");
+    on.does(ReviewAct::Delete(id));
+    with_a_button(&mut on, ReviewAct::GoAhead);
 }
 
 #[test]

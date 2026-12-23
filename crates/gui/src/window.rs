@@ -198,6 +198,9 @@ pub enum Input {
     /// It let the keyboard go, as a phone's field does when its keyboard is
     /// dragged away.
     PageLostKeys(u64),
+    /// Back to the top, as a tap on an iPhone's status bar asks: of the
+    /// largest list there is.
+    ToTop,
     /// Something a screen reader was told to do.
     Access(accesskit::ActionRequest),
 }

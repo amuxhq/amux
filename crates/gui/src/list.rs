@@ -2221,7 +2221,9 @@ impl<A: 'static> Roll<A> {
             // away: its own move is still to come, and starts from there.
             None if self.is_held() => self.pull.fingers += past as f32,
             Some(Scrolling::Momentum) => {
-                self.pull.back = Some((now, 0.0, self.speed));
+                // The system's own coast is told frame by frame.
+                let past = if self.finger.is_some() { past } else { 0 };
+                self.pull = Pull::flung(now, past as f32, self.speed);
                 self.coast = None;
             }
             _ => {}
@@ -2404,6 +2406,17 @@ impl<A: 'static> Roll<A> {
         let since = now.saturating_sub(self.moved?);
         let fades = since.saturating_sub(BAR_STAYS).as_secs_f32() / BAR_FADES.as_secs_f32();
         Some((thumb, 1.0 - fades)).filter(|(_, by)| *by > 0.0)
+    }
+
+    /// Where the bar is drawn on a list that fingers move: thin, and between
+    /// what lies over the list's ends, which its padding keeps clear of.
+    pub fn finger_bar(&self, y: f32, long: f32) -> Option<[f32; 2]> {
+        self.finger?;
+        let of = |px: i32| px as f32 / self.view.scale;
+        let [above, below] = self.view.pad.map(|px| of(px) + 3.0);
+        let height = of(self.view.height);
+        let part = ((height - above - below) / height).max(0.0);
+        Some([above + y * part, long * part])
     }
 
     /// The pointer went down on its bar, `y` below the top of the view.
@@ -2855,6 +2868,20 @@ impl<A: Clone + 'static> Ui<A> {
         let runs = asides.filter(|aside| aside.borrow_mut().runs(self.now));
         // Every one of them has to go on.
         runs.count() > 0
+    }
+
+    pub(crate) fn go_to_top(&mut self) {
+        let geometry = self.geometry.clone();
+        let lists = geometry
+            .live_places()
+            .filter_map(|place| match &place.node.is {
+                Is::List(roll) => Some((place.at.width * place.at.height, roll)),
+                _ => None,
+            });
+        if let Some((_, roll)) = lists.max_by(|a, b| a.0.total_cmp(&b.0)) {
+            roll.borrow_mut().go_end(false, self.still(), self.now);
+            (self.stale, self.dirty) = (true, true);
+        }
     }
 
     pub(crate) fn is_scrolling(&self) -> bool {

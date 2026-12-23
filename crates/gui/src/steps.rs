@@ -267,13 +267,12 @@ pub trait Player {
         self.input(Input::Touch(Touch { at, when, how }));
     }
 
-    /// A finger that is down goes somewhere at one speed, told of twice a
-    /// frame, as a good screen does.
+    /// A finger that is down goes somewhere at one speed. It is told of once a
+    /// frame: who films lets no less than that pass.
     fn slide(&mut self, from: Point, to: Point, ms: u64) {
-        const OFTEN: u64 = FRAME_MS / 2;
-        let steps = (ms / OFTEN).max(1);
+        let steps = (ms / FRAME_MS).max(1);
         for step in 1..=steps {
-            self.passes(OFTEN);
+            self.passes(FRAME_MS);
             let at = from + (to - from) * (step as f32 / steps as f32);
             self.touch(Touching::Moved, at);
         }

@@ -468,16 +468,25 @@ fn an_end_gives_way_under_a_finger_and_comes_back() {
     hand.passes(600);
     assert!(hand.at("top").y < -100.0, "{}", hand.at("top").y);
 
-    // Flung at its start it goes past it, and is back.
+    // Flung at its start it goes past it, slower and slower with no stumble
+    // where it meets it, and is back.
     hand.passes(4000);
     hand.flick(point(50.0, 50.0), point(50.0, 290.0), 64);
-    let mut most = 0.0_f32;
-    for _ in 0..200 {
-        hand.passes(16);
-        most = most.max(hand.at("top").y);
-    }
-    assert!((20.0..200.0).contains(&most), "{most}");
-    assert_eq!(hand.at("top").y, 0.0);
+    let mut was = hand.at("top").y;
+    let steps: Vec<f32> = (0..200)
+        .map(|_| {
+            hand.passes(16);
+            let is = hand.at("top").y;
+            is - std::mem::replace(&mut was, is)
+        })
+        .collect();
+    // The first begins as far behind the finger as the last frame was.
+    let out = steps[1..].iter().take_while(|step| **step > 0.0);
+    let out: Vec<_> = out.collect();
+    let slows = out.windows(2).all(|two| *two[1] <= *two[0] + 1.0);
+    assert!(out.len() > 3 && slows, "{steps:?}");
+    assert!(steps.iter().any(|step| *step < 0.0));
+    assert_eq!(was, 0.0);
 }
 
 #[test]
@@ -874,4 +883,65 @@ fn a_script_has_fingers() {
     let mut hand = self::hand(prose);
     play(&mut hand, "hold 10,60 60,60; choose Quote");
     assert_eq!(hand.did(), ["quote"]);
+}
+
+#[test]
+fn a_list_shows_where_it_is_between_what_lies_over_its_ends_and_goes_to_its_top() {
+    let mut hand = hand(chat);
+    hand.keyboard(150.0);
+    let bar = |hand: &mut Hand| {
+        let frame = hand.passes(16);
+        let Layer::Paint(paints) = &frame.layers[0] else {
+            panic!("there is no page");
+        };
+        paints.iter().find_map(|paint| match &paint.what {
+            What::Shape(it) if it.at.rect.width == 3.0 => Some(it.at.rect),
+            _ => None,
+        })
+    };
+    assert_eq!(bar(&mut hand), None);
+    hand.down(50.0, 80.0);
+    hand.to(50.0, 91.0);
+    hand.to(50.0, 92.0);
+    let at = bar(&mut hand).expect("it scrolls");
+    assert!(at.y > 40.0 && at.bottom() <= 150.0, "{at:?}");
+    hand.passes(100);
+    hand.up(50.0, 92.0);
+    hand.turns.input(Input::ToTop, hand.now);
+    hand.passes(500);
+    assert_eq!(hand.at("row 0").y, 40.0);
+}
+
+#[test]
+fn letting_go_goes_on_at_the_pace_the_finger_had() {
+    let mut hand = hand(long);
+    let ms = Duration::from_millis;
+    let touch = |hand: &Hand, how, y: f32, when| {
+        let at = point(50.0, y);
+        let touch = Input::Touch(Touch { at, when, how });
+        hand.turns.input(touch, when + ms(5));
+    };
+    // As on a phone: 1000 points a second, felt every 8 ms, told 5 ms later,
+    // and drawn every 16 ms for 30 ms from then.
+    touch(&hand, Touching::Down, 290.0, ms(100));
+    let mut steps = Vec::new();
+    let mut was = 0.0;
+    for frame in 1..=20_u64 {
+        for half in [2 * frame - 1, 2 * frame] {
+            let when = ms(100 + 8 * half);
+            match half {
+                ..25 => touch(&hand, Touching::Moved, 290.0 - 8.0 * half as f32, when),
+                25 => touch(&hand, Touching::Up, 90.0, when),
+                _ => {}
+            }
+        }
+        hand.now = ms(100 + 16 * frame + 30);
+        hand.passes(0);
+        let is = hand.at("top").y;
+        steps.push(was - is);
+        was = is;
+    }
+    // Past the first, which begins it.
+    let even = steps[2..].iter().all(|step| (11.0..=17.0).contains(step));
+    assert!(even, "{steps:?}");
 }

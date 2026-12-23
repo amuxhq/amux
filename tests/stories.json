@@ -298,6 +298,12 @@
       "why": "Only the Mac draws its settled list as a story so far; the phone's settled page and the terminal's settled agents are not in their catalogues."
     },
     {
+      "name": "fleet.unsent",
+      "shows": "Messages begun to three agents and never sent: the two at rest carry the mark of an unsent message, and the one that failed still says that it failed.",
+      "clients": ["mac", "phone"],
+      "why": "The terminal marks such a row with a character of its own, which its list's tests cover."
+    },
+    {
       "name": "fleet.large-text",
       "shows": "The busy list at the largest accessibility text size.",
       "clients": ["phone"],

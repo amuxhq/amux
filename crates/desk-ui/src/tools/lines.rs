@@ -39,7 +39,7 @@ impl Set {
 
     /// About how tall a line is.
     pub fn tall(&self) -> f32 {
-        self.size * 1.58
+        (self.size * 1.58).round()
     }
 }
 

@@ -14,7 +14,9 @@ use gui::text::span;
 use super::file::body;
 use super::folders::{folders, tall};
 use super::{Of, bar, centre, counts, list_button};
-use crate::controls::{Controls, Tone, icon_button, line_across, small_button, spinner, waiting};
+use crate::controls::{
+    Controls, Tone, icon_button, line_across, refresh_button, small_button, spinner, waiting,
+};
 use crate::drawn::Drawn;
 use crate::theme::*;
 use crate::words::{files as say, offer};
@@ -154,7 +156,7 @@ fn top(look: &Look<'_>) -> El<Do> {
             true => Offer::Off("Refreshing".to_owned()),
             false => offer(&pane.refresh.press),
         };
-        icon_button(icons::REFRESH_CW, "Refresh", "", does)
+        refresh_button("Refresh", does)
     });
     let Some(file) = look.file else {
         let folder = look.pane.and_then(|pane| pane.folders.first());

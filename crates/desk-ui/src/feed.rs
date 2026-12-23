@@ -636,7 +636,8 @@ fn notice(item: &Item) -> El<Do> {
         }
         Item::NothingYet => {
             let said = "Nothing here yet. Write to the agent below to start.";
-            column([middle(words(span(said, ROW, TERTIARY)).aside())]).pads([39.0, 0.0, 1.0, 0.0])
+            let said = words(span(said, ROW, TERTIARY)).lines_stand(Align::Middle);
+            column([middle(said.aside())]).pads([39.0, 0.0, 1.0, 0.0])
         }
         Item::Row(_) | Item::Run(_) | Item::Landing(_) | Item::Activity => nothing(),
     }

@@ -85,6 +85,12 @@ object Stories {
             description = "The busy fleet's settled agents on a page of their own, with the way back.",
         ),
         phoneStory(
+            id = "fleet.unsent",
+            area = "Fleet",
+            title = "Unsent messages",
+            description = "Messages begun to three agents and never sent: the two at rest carry the mark, the one that failed says so.",
+        ),
+        phoneStory(
             id = "fleet.no-agents",
             area = "Fleet",
             title = "No agents yet",

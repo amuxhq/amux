@@ -173,6 +173,7 @@ pub enum ClientRequest {
     GetDraft {
         agent_id: Vec<u8>,
     },
+    ListDrafts,
     /// Take a folder off the recent ones this host offers, until an agent
     /// starts there again.
     RemoveFolder {
@@ -453,6 +454,8 @@ pub enum Response {
     /// One of this host's agents' rows, as a registry call left it.
     Agent(Box<wire::Agent>),
     Draft(wire::Draft),
+    /// The agents a draft is kept for.
+    Drafted(Vec<Vec<u8>>),
     /// What a trust change did, once it is on the drive.
     Trust(crate::trust::TrustChanged),
     /// What an ask to pair or an invitation did next.

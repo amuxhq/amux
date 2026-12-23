@@ -30,7 +30,9 @@ when the line says why. Pull down for search, by name, title, folder or device.
 An agent stands out when it has something for you: it needs you (a blue
 mark), or it finished and you haven't looked yet (a tick, or just a bright
 name if it left something running, such as a dev server). Open its chat, on
-any of your devices, and its row goes quiet everywhere.
+any of your devices, and its row goes quiet everywhere. An agent you began a
+message to and didn't send it shows a small scribble with a cursor after it,
+until you send or clear the message.
 
 Agents that are working are at the end of the list under **Working**, a line
 each, since there's nothing to do for them yet.

@@ -197,6 +197,7 @@ class ChatScreenTest {
         unseen = false,
         done = false,
         closeHeld = false,
+        draft = false,
         filing = Filing.OPEN,
         topLevel = false,
         native = false,

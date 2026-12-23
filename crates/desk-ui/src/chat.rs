@@ -13,7 +13,7 @@ use gui::window::ScrollBars;
 
 use crate::asks::asks;
 use crate::composer::composer;
-use crate::controls::icon_button;
+use crate::controls::cross_button;
 use crate::does::Do;
 use crate::feed::{feed, leads, preview_of};
 use crate::new_agent::new_agent;
@@ -30,8 +30,9 @@ const CARD_GAP: f32 = 24.0;
 const COLUMN_LEAST: f32 = 560.0;
 /// The room under what stands under the rows.
 pub const FOOT: f32 = 18.0;
-/// What is left of it where the window is too short for what is asked.
-const FOOT_LEAST: f32 = 4.0;
+/// What is left of it, and over it, where the window is too short for what is
+/// asked.
+const FOOT_LEAST: f32 = 6.0;
 
 /// Where a chat's column stands in this much room: how far in, how wide, and
 /// whether its card is beside it.
@@ -100,7 +101,7 @@ pub fn chat(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         let (x, width, card) = column_in(across, card);
         // Something asked at length has nearly all the height, and scrolls in
         // it, so that its answers are in sight.
-        let foot = room.height_at(3, width).min(height - FOOT_LEAST);
+        let foot = room.height_at(3, width).min(height - 2.0 * FOOT_LEAST);
         let under = (height - FOOT_LEAST - foot).min(FOOT);
         let rows = height - under - foot;
         room.put(0, rect(0.0, 0.0, room.width, rows));
@@ -174,7 +175,7 @@ fn notices(chat: &ChatPane, mac: bool) -> El<Do> {
         row([
             words(span(said, SMALL, FAILURE)),
             again.press(offer(&opening.again)),
-            icon_button(icons::X, "Dismiss", "", offer(&opening.put_away)).size(20.0, 20.0),
+            cross_button("Dismiss", offer(&opening.put_away)).size(20.0, 20.0),
         ])
         .gap(8.0)
         .side(Align::Start)

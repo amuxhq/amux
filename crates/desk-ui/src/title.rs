@@ -12,7 +12,7 @@ use gui::window::{Around, Shortcut};
 
 use crate::agent_row::badge;
 use crate::columns::Columns;
-use crate::controls::{Controls, SLIDE, Tone, icon_button, small_button};
+use crate::controls::{Controls, SLIDE, Tone, icon_button, icon_button_in, small_button};
 use crate::does::Do;
 use crate::screen::FromApp;
 use crate::theme::*;
@@ -102,7 +102,17 @@ pub fn title_row(
     .gap(6.0)
     .id(("title", &desk.frame.chat))
     .grow();
-    let toggle = button(icons::PANEL_RIGHT, tools_name, "⌥⌘I", &menu.tools);
+    // Dark while they are open, as the list button in them is.
+    let ink = if menu.tools_shown { TEXT } else { SECONDARY };
+    let keys = keys_said("⌥⌘I", mac);
+    let toggle = icon_button_in(
+        ink,
+        16.0,
+        icons::PANEL_RIGHT,
+        tools_name,
+        &keys,
+        offer(&menu.tools),
+    );
     row([about, over, toggle.stiff()])
         .gap(1.0)
         .pads([0.0, right + EDGE_PAD, 0.0, 0.0])

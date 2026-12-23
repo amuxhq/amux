@@ -18,7 +18,7 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{Controls, dismiss, icon_button, typed_in};
+use crate::controls::{Controls, cross_button, dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
@@ -254,7 +254,7 @@ fn comments(chip: &ReviewChip, review: Option<&ReviewShown>) -> El<Do> {
         .gap(5.0)
         .height(BUTTON)
         .pads([0.0, 4.0, 0.0, 8.0]),
-        icon_button(icons::X, "Discard Drafts…", "", away).size(20.0, 20.0),
+        cross_button("Discard Drafts…", away).size(20.0, 20.0),
         space(),
     ])
     .pads([8.0, 8.0, 0.0, 8.0])

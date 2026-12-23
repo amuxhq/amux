@@ -35,8 +35,8 @@ use super::review_files::files;
 use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
 use crate::controls::{
-    Controls, Tone, alert, button, harmless, icon_button, line_across, small_button, spinner,
-    typed_in, waiting,
+    Controls, Tone, alert, button, harmless, icon_button, line_across, refresh_button,
+    small_button, spinner, typed_in, waiting,
 };
 use crate::theme::*;
 use crate::words::notices::not_done;
@@ -150,7 +150,7 @@ fn top(
 ) -> El<Do> {
     let working = page.refresh == Offered::Disabled(Why::Working) && !page.opening;
     let busy = maybe(working.then_some("Refreshing"), spinner);
-    let refresh = icon_button(icons::REFRESH_CW, "Refresh", "", offer(&page.refresh));
+    let refresh = refresh_button("Refresh", offer(&page.refresh));
     let Some(header) = &page.header else {
         let said = match page.opening {
             true => "",
@@ -241,7 +241,7 @@ fn top(
         space(),
         busy,
         maybe(read, |read| {
-            words(span(read, SMALL, SECONDARY))
+            words(span(read, SMALL.even_digits(), SECONDARY))
                 .lines(1)
                 .stiff()
                 .pads([0.0, 4.0, 0.0, 0.0])
@@ -855,12 +855,12 @@ fn head_row(kids: impl IntoIterator<Item = El<Do>>, fill: Shade) -> El<Do> {
 
 /// Marks a file read, or no longer.
 fn tick(read: bool, does: Offer<Do>) -> El<Do> {
-    let ring = layers([]).size(18.0, 18.0).round(9.0).border(1.4, TERTIARY);
-    let icon = match read {
-        true => mark(icons::CIRCLE_CHECK, 18.0, DONE),
-        false => ring,
+    // In the text's ink: green is for lines that were added.
+    let ring = match read {
+        true => crate::middle(mark(icons::CHECK, 12.0, CONTENT)).fill(SECONDARY),
+        false => layers([]).border(1.4, TERTIARY),
     };
-    crate::middle(icon)
+    crate::middle(ring.size(18.0, 18.0).round(9.0))
         .size(22.0, 22.0)
         .stiff()
         .round(11.0)
@@ -893,7 +893,9 @@ fn named(head: &ReviewFileHead, scope: &[String], since: bool) -> El<Do> {
     let reads = !scope.is_empty();
     by_hand(
         [
-            words(span(folder, SMALL, TERTIARY)).cut_start(),
+            words(span(folder, SMALL, TERTIARY))
+                .cut_start()
+                .lines_stand(Align::End),
             words(name).lines(1),
             words(place).lines(1),
         ],

@@ -856,6 +856,13 @@ impl Composer {
         !self.message.is_blank() || self.holds()
     }
 
+    /// Whether something waits to be sent; not known before what was left
+    /// here is read.
+    pub fn drafted(&self) -> Option<bool> {
+        let written = !self.message.is_blank();
+        (written || self.draft.kept.is_some()).then_some(written)
+    }
+
     /// Whether words are still to be handed to the daemon, which has not
     /// refused them.
     pub fn unsaved(&self, chat: &ChatId, told: &Told) -> bool {

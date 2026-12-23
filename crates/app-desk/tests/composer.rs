@@ -4,7 +4,7 @@ use app_core::composer::{ComposerAct, Dictation, Notice, SendOrStop};
 use app_core::fleet::{AgentQuestion, FleetAct};
 use app_core::kit::{Effect, FileBytes, FileId, Hearing, HostNews, Input, Kind, Offer, Words};
 use app_core::message::{MessageAct, NotAttached, NotAttachedWhy, Picked};
-use app_core::{Act, Gone, RowKind, Why};
+use app_core::{Act, Gone, Page, RowKind, Why};
 use app_desk::DeskIntent;
 use app_world::{Step, World};
 use serde_json::json;
@@ -14,7 +14,7 @@ use wire::{
     SignInState, Snapshot,
 };
 
-use crate::support::{Desk, at_the_desk, far_away, while_it_works};
+use crate::support::{Desk, at_the_desk, far_away, row, while_it_works};
 
 /// A chat open with an agent that refuses a command it does not have, where
 /// the others pass it on.
@@ -256,6 +256,59 @@ fn a_draft_goes_with_its_agent() {
     desk.studio.delete(&desk.agent);
     desk.w.settle();
     assert_eq!(left(&desk), None);
+}
+
+/// Whether the list marks the agent as having something unsent.
+fn marked(desk: &mut Desk) -> bool {
+    desk.app.press_stale(DeskIntent::OpenPage(Page::Fleet));
+    desk.w.settle();
+    row(&desk.app, &desk.agent).row.card.draft
+}
+
+#[test]
+fn the_list_marks_an_unsent_message_unless_its_chat_is_open() {
+    let mut desk = at_the_desk();
+    assert!(!marked(&mut desk));
+    desk.type_words("check the timeout");
+    assert!(!marked(&mut desk), "it is read in the chat");
+    desk.leave();
+    assert!(marked(&mut desk));
+    // Long enough that the app has let the chat go.
+    desk.w.advance(6 * 60_000);
+    assert!(marked(&mut desk));
+
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert!(!marked(&mut desk));
+    desk.press_send();
+    desk.leave();
+    assert!(!marked(&mut desk));
+}
+
+#[test]
+fn the_list_marks_what_was_left_unsent_before_quitting() {
+    let mut desk = at_the_desk();
+    desk.type_words("check the timeout");
+    desk.leave();
+    let mut desk = desk.quit();
+    assert!(marked(&mut desk));
+}
+
+#[test]
+fn the_list_hears_of_another_apps_drafts_as_the_person_comes_back() {
+    let mut desk = at_the_desk();
+    let mut other = desk.another();
+    desk.leave();
+    // The app let the chat go, so only the daemon knows of its draft.
+    desk.w.advance(6 * 60_000);
+    let field = desk.field();
+    other.type_into(&field, "check the timeout");
+    desk.w.advance(1_000);
+    assert!(!marked(&mut desk));
+    desk.app.host(HostNews::Active(false));
+    desk.app.host(HostNews::Active(true));
+    desk.w.settle();
+    assert!(marked(&mut desk));
 }
 
 #[test]

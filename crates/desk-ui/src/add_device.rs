@@ -349,7 +349,7 @@ fn question(desk: &DeskScreen, it: &SshQuestionView, profile: &ByteKey) -> El<Do
         desk.pages.keys.as_ref(),
     );
     column([
-        words(span(it.text.clone(), SMALL_CODE, TEXT)).selects(),
+        words(span(it.text.clone(), CODE, TEXT)).selects(),
         row([
             field.width(260.0),
             button("Answer", Tone::Quiet, offer(&it.send)),

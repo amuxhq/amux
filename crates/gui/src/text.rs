@@ -334,6 +334,9 @@ pub struct Run {
     /// Where its first glyph stands on the baseline.
     pub at: Point,
     pub width: f32,
+    /// How far a line under or through it goes: not under the space the line
+    /// was broken at.
+    pub lined: f32,
     pub glyphs: Vec<Glyph>,
 }
 
@@ -596,7 +599,17 @@ impl Fonts {
         } else {
             Some(room)
         });
-        self.read(&short, &layout, true)
+        let mut lines = self.read(&short, &layout, true);
+        if short.cut == Cut::Start && short.align == Align::End {
+            // What follows it is read on from its end: the room that was too
+            // narrow for one more letter is before it.
+            let before = (room - layout.width()).max(0.0);
+            for run in &mut lines.runs {
+                run.at.x += before;
+            }
+            lines.size.width += before.floor();
+        }
+        lines
     }
 
     /// Breaks a paragraph after so many characters, and so many again.
@@ -717,6 +730,12 @@ impl Fonts {
         for (count, line) in layout.lines().enumerate() {
             let down = count as f32 * said.leading;
             let measured = line.metrics();
+            // Where the space a line was broken at begins.
+            let hangs = match layout.is_rtl() {
+                true => 0.0,
+                false => measured.hanging_advance,
+            };
+            let ends = measured.offset + measured.advance - hangs;
             lines.push(Line {
                 top: measured.block_min_coord + down,
                 bottom: measured.block_max_coord + down,
@@ -753,6 +772,7 @@ impl Fonts {
                     behind: like.behind,
                     at: point(run.offset(), run.baseline() + down),
                     width: run.advance(),
+                    lined: (ends - run.offset()).clamp(0.0, run.advance()),
                 });
             }
         }
@@ -953,6 +973,18 @@ mod tests {
     }
 
     #[test]
+    fn a_line_under_words_ends_with_the_last_of_each_line() {
+        let mut fonts = Fonts::new();
+        let mut shaped = fonts.shape(paragraph("struck out", None));
+        let lines = fonts.lines(&mut shaped, 60.0);
+        assert_eq!(lines.lines.len(), 2);
+        let mut alone = fonts.shape(paragraph("struck", None));
+        let alone = fonts.lines(&mut alone, 60.0).runs[0].width;
+        assert!((lines.runs[0].lined - alone).abs() < 0.1);
+        assert_eq!(lines.runs[1].lined, lines.runs[1].width);
+    }
+
+    #[test]
     fn what_is_over_its_lines_is_cut_where_it_was_asked_to_be() {
         let mut fonts = Fonts::new();
         let glyphs = |lines: &Lines| lines.runs.iter().map(|run| run.glyphs.len()).sum::<usize>();
@@ -967,6 +999,7 @@ mod tests {
         // The same path cut at either end differs in what is left.
         let mut from_start = paragraph("crates/gui/src/text.rs", Some(1));
         from_start.cut = Cut::Start;
+        from_start.align = Align::End;
         let mut shaped = fonts.shape(from_start);
         let start = fonts.lines(&mut shaped, 80.0);
         let mut shaped = fonts.shape(paragraph("crates/gui/src/text.rs", Some(1)));
@@ -975,6 +1008,8 @@ mod tests {
         let last = |lines: &Lines| lines.runs.last().unwrap().glyphs.last().unwrap().id;
         assert_eq!(first(&start), last(&end), "both have the ellipsis there");
         assert_ne!(last(&start), first(&end));
+        let run = start.runs.last().unwrap();
+        assert!((run.at.x + run.width - 80.0).abs() < 1.0, "it ends there");
         // An address keeps as much of its start as of its end.
         let mut address = paragraph("ada@example.com · Max", Some(1));
         address.cut = Cut::Middle;

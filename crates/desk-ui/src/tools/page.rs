@@ -19,7 +19,7 @@ use gui::text::span;
 use gui::window::Key;
 
 use super::{Of, menu_button};
-use crate::controls::{Controls, Tone, button, icon_button, line_across, typed_in};
+use crate::controls::{Controls, Tone, button, icon_button, line_across, refresh_button, typed_in};
 use crate::fields::line_field;
 use crate::theme::*;
 use crate::words::{offer, page as say};
@@ -144,7 +144,7 @@ fn bar(look: &Look<'_>) -> El<Do> {
             "",
             turn(forward, Do::Forward, say::NO_FORWARD),
         ),
-        icon_button(icons::REFRESH_CW, "Reload", "", reload),
+        refresh_button("Reload", reload),
         layers([address(look)]).grow().pad_xy(6.0, 0.0),
         menu_button(icons::ELLIPSIS, "More", vec![copy, again]),
     ])

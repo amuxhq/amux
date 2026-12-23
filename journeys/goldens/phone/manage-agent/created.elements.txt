@@ -7,7 +7,7 @@ chat.row.prose | Ready when you are. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
  | Ready when you are. |  | 16,236,370,21
 chat.field | <bar> | 
-chat.attach | <bar> | closed
+chat.attach | <bar> | 
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)

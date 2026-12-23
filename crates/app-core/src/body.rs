@@ -563,6 +563,7 @@ impl Body {
         self.settle_profiles(pages, cx);
         self.settle_seen_in_front(cx);
         self.settle_chats(cx);
+        self.settle_drafts();
         self.settle_devices(devices, cx);
         self.settle_seen(cx);
     }
@@ -764,6 +765,18 @@ impl Body {
         // An app that draws no pages keeps no web data of theirs.
         if self.pages {
             self.proxies.keep_data(cx);
+        }
+    }
+
+    /// Tells each list what the chats held have waiting to be sent, which it
+    /// remembers once they are let go.
+    fn settle_drafts(&mut self) {
+        for (id, chat) in &self.chats {
+            if let Some(drafted) = chat.composer.drafted()
+                && let Some(profile) = self.profiles.get_mut(&id.profile)
+            {
+                profile.fleet.drafted(&id.agent, drafted);
+            }
         }
     }
 

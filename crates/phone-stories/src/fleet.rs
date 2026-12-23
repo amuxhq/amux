@@ -17,6 +17,7 @@ pub fn write(screens: &Screens) {
     first_run(screens);
     no_agents(screens);
     busy_and_friends(screens);
+    unsent(screens);
     subagents(screens);
     signed_out(screens);
 }
@@ -306,6 +307,32 @@ fn busy_and_friends(screens: &Screens) {
     p.go(PhoneIntent::Open(PhonePage::Settled));
     assert_eq!(p.settled_names().len(), 3);
     p.write(screens, "fleet.settled");
+}
+
+/// Messages begun to three agents and never sent, back at the list. The one
+/// that failed says so rather than that something waits for it.
+fn unsent(screens: &Screens) {
+    let mut p = make_busy(true);
+    let begun = [
+        ("Ship 0.9.0", "Hold the App Store build until"),
+        ("Tidy the file explorer", "Now do the same for"),
+        ("Bump the toolchain", "Try it with"),
+    ];
+    for (title, words) in begun {
+        let mut rows = p.app.screen().agents.iter();
+        let row = rows.find(|row| row.row.card.name == title);
+        let agent = row.expect("it is listed").row.card.agent.clone();
+        let message = FieldId::Message(p.phone.chat(&agent));
+        let profile = p.profile();
+        p.go(Act::Fleet(profile, FleetAct::Open(agent)));
+        p.app.type_into(&message, words);
+        p.w.advance(2_000);
+        p.back();
+    }
+    let rows = p.app.screen().agents.iter();
+    let drafts = rows.filter(|row| row.row.card.draft).count();
+    assert_eq!(drafts, begun.len());
+    p.write(screens, "fleet.unsent");
 }
 
 fn subagents(screens: &Screens) {

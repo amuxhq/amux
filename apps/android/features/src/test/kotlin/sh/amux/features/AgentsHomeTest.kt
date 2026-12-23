@@ -104,6 +104,7 @@ class AgentsHomeTest {
             unseen = false,
             done = false,
             closeHeld = false,
+            draft = false,
             filing = filing,
             topLevel = true,
             native = false,

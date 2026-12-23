@@ -52,8 +52,10 @@ pub fn called(name: &str) -> &str {
     }
 }
 
+const UNSENT: &str = "Unsent message";
+
 /// How an agent stands, as the mark at the end of its row; none for one at
-/// rest with nothing new.
+/// rest with nothing new and nothing half written to it.
 pub struct Status {
     pub icon: Drawing,
     pub word: &'static str,
@@ -69,6 +71,7 @@ pub fn status(card: &FleetCard) -> Option<Status> {
         RowState::Exited(ExitCause::Failed(_)) => (icons::FAILED, "Failed", FAILURE),
         RowState::HostOffline | RowState::HostAway => (icons::OFFLINE, "Offline", TERTIARY),
         _ if card.done => (icons::DONE, "Done", TEXT),
+        _ if card.draft => (icons::DRAFT, UNSENT, TERTIARY),
         _ => return None,
     };
     Some(Status {
@@ -158,9 +161,11 @@ pub fn about(row: &FleetRow, now_ms: Ms) -> String {
         _ => format!("{since} ago"),
     };
     let words = line(row).map(|(words, _)| words);
+    let draft = status(card).filter(|status| status.word == UNSENT);
     let said = [
         Some(name(card).to_owned()),
         words,
+        draft.map(|status| status.word.to_owned()),
         Some(place),
         Some(stands),
     ];

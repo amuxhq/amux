@@ -59,6 +59,7 @@ pub const DEVICES_SOLID: Drawing = icon(&[Solid("M6 4.5H14.5A3 3 0 0 1 17.5 7.5V
 pub const DIFF: Drawing = icon(&[Stroke("M12 3v14"), Stroke("M5 10h14"), Stroke("M5 21h14")]);
 pub const DONE: Drawing = icon(&[Stroke("M5 12.75L10 17.5L19.25 7")]);
 pub const DOWNLOAD: Drawing = icon(&[Stroke("M12 15V3"), Stroke("M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"), Stroke("m7 10 5 5 5-5")]);
+pub const DRAFT: Drawing = icon(&[Stroke("M3 13.75C4 10.25 6.25 9.75 7.25 12C8.25 14.25 10.5 14 11.75 10.75"), Stroke("M15 4.5A3 3 0 0 1 18 7.5V16.5A3 3 0 0 1 15 19.5"), Stroke("M21 4.5A3 3 0 0 0 18 7.5M18 16.5A3 3 0 0 0 21 19.5")]);
 pub const ELLIPSIS: Drawing = icon(&[Stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), Stroke("M18.0 12.0A1.0 1.0 0 1 0 20.0 12.0A1.0 1.0 0 1 0 18.0 12.0Z"), Stroke("M4.0 12.0A1.0 1.0 0 1 0 6.0 12.0A1.0 1.0 0 1 0 4.0 12.0Z")]);
 pub const ELLIPSIS_VERTICAL: Drawing = icon(&[Stroke("M11.0 12.0A1.0 1.0 0 1 0 13.0 12.0A1.0 1.0 0 1 0 11.0 12.0Z"), Stroke("M11.0 5.0A1.0 1.0 0 1 0 13.0 5.0A1.0 1.0 0 1 0 11.0 5.0Z"), Stroke("M11.0 19.0A1.0 1.0 0 1 0 13.0 19.0A1.0 1.0 0 1 0 11.0 19.0Z")]);
 pub const EXTERNAL_LINK: Drawing = icon(&[Stroke("M15 3h6v6"), Stroke("M10 14 21 3"), Stroke("M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")]);

@@ -451,7 +451,10 @@ impl Ssh {
                     why: match failed.reason() {
                         AddFailure::TooOld => AddFailed::TooOld,
                         AddFailure::ThisDevice => AddFailed::ThisDevice,
-                        AddFailure::Unspecified => AddFailed::Said(failed.message.clone()),
+                        // Each app says it inside a sentence of its own.
+                        AddFailure::Unspecified => {
+                            AddFailed::Said(failed.message.trim_end_matches('.').to_owned())
+                        }
                     },
                 },
             }),

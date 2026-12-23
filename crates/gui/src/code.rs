@@ -309,7 +309,8 @@ impl CodeKept {
 
     fn measure(&mut self, fonts: &mut Fonts) {
         if self.row == 0.0 {
-            self.row = fonts.line_height(self.said.set) + self.said.leading;
+            // Whole, so that every line of a file is as far below the last.
+            self.row = (fonts.line_height(self.said.set) + self.said.leading).round();
             let letter = Paragraph::of(vec![span("0".repeat(20), self.said.set, self.said.ink)]);
             self.letter = fonts.shape(letter).natural / 20.0;
         }
@@ -578,7 +579,7 @@ impl<A> Kept<A> for CodeKept {
     fn height(&mut self, shop: &mut Shop, width: f32) -> f32 {
         self.count(&mut shop.fonts, width);
         let rows = self.rows_above(self.starts.len());
-        (rows as f32 * self.row - self.said.leading).ceil()
+        rows as f32 * self.row - self.said.leading
     }
 
     fn settle(&mut self, shop: &mut Shop, at: Rect, stands: &Stands) -> bool {

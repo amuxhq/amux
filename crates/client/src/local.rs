@@ -198,4 +198,15 @@ impl Drafts {
         };
         held(self.stub().get_draft(request).await?.into_inner().draft)
     }
+
+    /// The ids of the agents with a draft on this machine.
+    pub async fn list(&self) -> Result<Vec<Vec<u8>>, RpcError> {
+        let request = wire::ListDraftsRequest {};
+        Ok(self
+            .stub()
+            .list_drafts(request)
+            .await?
+            .into_inner()
+            .agent_ids)
+    }
 }

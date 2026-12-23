@@ -68,7 +68,12 @@ pub fn agent_row(it: &Listed) -> El<Do> {
         .flatten()
         .collect::<Vec<_>>()
         .join(", "),
-        Shape::Settled | Shape::Working => called,
+        Shape::Settled => match word {
+            Some(word) => format!("{called}, {word}"),
+            None => called,
+        },
+        // Its line shows no mark.
+        Shape::Working => called,
     };
     let row = listed(shown, it.lit)
         .hover_group()

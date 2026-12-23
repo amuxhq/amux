@@ -686,6 +686,13 @@ async fn the_local_services_are_not_served_on_a_link() {
                     .await
                     .err(),
             ),
+            (
+                "ListDrafts",
+                drafts
+                    .list_drafts(carried_or(wire::ListDraftsRequest {}, header))
+                    .await
+                    .err(),
+            ),
         ];
         for (call, refused) in calls {
             let refused = refused.unwrap_or_else(|| panic!("{call} answered on a link"));

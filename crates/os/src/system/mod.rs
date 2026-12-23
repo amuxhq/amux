@@ -98,6 +98,15 @@ pub fn version() -> Option<String> {
     imp::version().filter(|version| !version.is_empty())
 }
 
+/// Whether this is a program for x64 that Windows runs on an Arm processor,
+/// which has programs of its own.
+pub fn runs_x64_on_arm() -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    return imp::on_arm();
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    false
+}
+
 /// The name this computer goes by for a person: on macOS its Computer Name
 /// (System Settings, General, Sharing), which a Mac keeps apart from its
 /// network host name, and otherwise, or when macOS won't say, the host

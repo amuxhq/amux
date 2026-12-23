@@ -28,9 +28,9 @@ use crate::kept::{self, Files};
 use crate::pages::WebPages;
 use crate::picked::PickedFiles;
 use crate::reach::{Pick, Reach};
-use crate::system;
 use crate::system::page;
 use crate::view::Core;
+use crate::{film, system};
 
 pub enum Job {
     /// The core asks for it.
@@ -160,7 +160,7 @@ impl Outside {
             Job::Draw(work) => {
                 let done = self.drawn.0.clone();
                 self.runtime.spawn_blocking(move || {
-                    let _ = done.send(work.run());
+                    let _ = done.send(work.run(film::still));
                     system::wake();
                 });
             }

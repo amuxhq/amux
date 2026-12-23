@@ -244,10 +244,7 @@ fn said(line: &[InLine<'_>], message: &Message<'_>) -> El<Do> {
             }
             InLine::Picture(file) => {
                 spans.push(Span::hole(READING, size(0.0, 0.0)));
-                let wide = match (file.width, file.height) {
-                    (_, 0) => 114.0,
-                    (wide, tall) => (76.0 * wide as f32 / tall as f32).round(),
-                };
+                let wide = message.of.here.wide(file, 76.0);
                 let one = framed(message.of, file, wide.clamp(44.0, 150.0), 76.0, TAG);
                 kids.push(column([one]).pad_xy(2.0, 0.0));
             }

@@ -9,7 +9,7 @@ use gui::paint::Pixels;
 use gui::text::{Span, Type, span};
 use gui::window::Key;
 
-use crate::pictures::{Read, read};
+use crate::pictures::read;
 use crate::theme::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,10 +23,8 @@ pub enum Launch {
 pub const ICON_FILE: &[u8] = include_bytes!("../icon/128@2x.png");
 
 pub fn app_icon() -> Arc<Pixels> {
-    static ICON: LazyLock<Arc<Pixels>> = LazyLock::new(|| match read(ICON_FILE, 256) {
-        Read::Picture(pixels) => pixels,
-        _ => panic!("the app's own icon is a picture"),
-    });
+    static ICON: LazyLock<Arc<Pixels>> =
+        LazyLock::new(|| read(ICON_FILE, 256).expect("the app's own icon is a picture"));
     ICON.clone()
 }
 

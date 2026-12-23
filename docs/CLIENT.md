@@ -541,7 +541,10 @@ sent into it is part of its work, since an agent working with others takes dozen
 failed, whose provider exited or whose answer was cut off by a stop closes with words, which the feed hands over ready to draw as `closing` (the
 words, and whether the turn failed) on the row they draw under: the final message, or the line when the turn left
 none, opened or not. Which words, and where, is the feed's; a client draws `closing` under the row that carries it
-and words the line itself from its outcome and duration. The reader opens a turn by its id
+and words the line itself from its outcome and duration. Where that closing is why the agent ended,
+`ChatProblem`'s `AgentExit::Failed` comes without a detail, so that no client says it again around the feed: what
+stands over the message box says what can be done. An agent that failed between turns has no turn to say it in,
+and its detail comes there. The reader opens a turn by its id
 (`FoldState.turns`, `toggle_turn_id` on the phone's chat), and its work draws between the line and the answer,
 each run folded as in the running turn, steers at their place with their mark. The running turn's items draw as
 they arrive; a chat that opened on a turn already under way draws its earlier work as one row (below, under
@@ -669,6 +672,10 @@ would reach its model as words; for a skill's name `hint` carries the `$name` me
 a slash and a name is a command, so a path is words. Each `CommandView` says how it is typed: `sigil` is `/` for a
 command and `$` for a Codex skill, and `anywhere` marks a skill, which may be mentioned anywhere in a message
 rather than only at its start. Claude lists its skills among its commands, as Claude reports them. The phone's runtime runs the same rule through `Chat::command`, which answers a `CommandOutcome`.
+
+The commands a message matches are listed only while the caret is at its end with nothing selected. Each client's
+field says `ComposerAct::CaretAway` when that changes; away from the end the list goes, the arrows are the field's
+again and Return sends.
 
 ### Answering an ask
 

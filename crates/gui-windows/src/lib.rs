@@ -24,8 +24,9 @@ mod stage;
 mod typing;
 #[cfg(feature = "unseen")]
 pub mod unseen;
+pub mod video;
 mod window;
 
-pub use app::{now, quit, run, wake, wake_in};
+pub use app::{now, quit, quit_running, run, wake, wake_in};
 pub use installed::Installed;
 pub use window::Window;

@@ -7,7 +7,10 @@ such a net unless `--here` says this checkout's amux.
 
 For a made net, `--world FILE` takes another topology than
 crates/desk-app/world.json. Its first host is as one set up long ago; with
-`--new` the app opens on setting up. `--fast` is the app compiled as a release
+`--new` the app opens on setting up. `--first HOME`, unseen only, is as on a
+machine whose person has that folder for a home: with no amux in it yet, the
+app installs this checkout's, from a feed made for the run, and one an earlier
+run left there is installed but not running. `--fast` is the app compiled as a release
 is: for films, where a slow build draws too few frames to see what moves.
 """
 
@@ -104,6 +107,40 @@ def own() -> Iterator[tuple[str, str]]:
     yield config, ""
 
 
+@contextlib.contextmanager
+def first(home: Path) -> Iterator[None]:
+    """A person's home, and the feed amux is installed from there. An amux
+    that was started in it is stopped."""
+    with tempfile.TemporaryDirectory() as folder:
+        world = Path(folder) / "world.json"
+        world.write_text('{"hosts": [{"name": "feed", "supervised": true}]}')
+        with net(world, True) as (config, control):
+            release = {"version": "9.9.9", "channel": "stable", "rollout": None, "broken": False}
+            ask(control, {"Release": release})
+            feed = next(
+                line for line in Path(config).read_text().splitlines()
+                if line.startswith("releases_url")
+            )
+            own = home / ".config/amux/config.toml"
+            own.parent.mkdir(parents=True, exist_ok=True)
+            # Its root is named, so that no command given this config can reach
+            # the amux of whoever runs this. With no supervisor nothing starts
+            # it again, or as they log in.
+            root = json.dumps(str(home / "amux"))
+            own.write_text(
+                f"root = {root}\n{feed}\n"
+                "supervisor = false\nkeep_awake = false\ntelemetry = false\n"
+            )
+            try:
+                yield
+            finally:
+                amux = home / ".amux/bin" / ("amux.exe" if os.name == "nt" else "amux")
+                if amux.exists():
+                    stop = [str(amux), "--config", str(own), "server", "stop"]
+                    env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
+                    subprocess.run(stop, env=env, check=False)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="just desk", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -112,6 +149,7 @@ def main() -> int:
     on = parser.add_mutually_exclusive_group()
     on.add_argument("--net", action="store_true")
     on.add_argument("--here", action="store_true")
+    on.add_argument("--first", type=Path, metavar="HOME")
     parser.add_argument("--world", type=Path, default=WORLD)
     parser.add_argument("--new", action="store_true")
     parser.add_argument("--fast", action="store_true")
@@ -119,9 +157,20 @@ def main() -> int:
     if given.how == "unseen":
         app = built("//crates/desk-app:desk-unseen", *(FAST if given.fast else []))
     elif sys.platform == "darwin":
-        app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/AmuxDesk"
+        app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/Amux"
     else:
         app = built("//crates/desk-app:desk-app-bin")
+    if given.first:
+        if given.how != "unseen":
+            parser.error("--first is for the app nobody sees")
+        home = given.first.resolve()
+        if home == Path.home().resolve():
+            parser.error("--first writes a config, and that is your own home")
+        # Nobody nearby is to hear of it.
+        env = dict(os.environ, AMUX_TEST_DISCOVERY_MODE="disabled")
+        with first(home):
+            command = [str(app), "--home", str(home), *rest]
+            return subprocess.run(command, env=env, check=False).returncode
     made = given.net or (given.how == "unseen" and not given.here)
     with net(given.world, given.new) if made else own() as (config, control):
         env = dict(os.environ, AMUX_CONFIG=config)

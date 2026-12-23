@@ -1,7 +1,7 @@
 //! The words a chat says around its rows: how an agent ended, what stands
 //! in the way of sending, and the notices over its composer.
 
-use app_core::{AgentExit, FREE_PLAN_AWAY, Reach, RowKind};
+use app_core::{AgentExit, FREE_PLAN_AWAY, Reach};
 use ratatui::text::{Line, Span};
 use ui_state::{Composer, JobStop};
 
@@ -10,30 +10,15 @@ use super::feed;
 use crate::text::{self, push};
 use crate::theme::Theme;
 
-/// "finished", "stopped", or why it failed ("Claude exited: exit code 1"):
-/// how an exited agent ended. None for one the person settled, which they
-/// know; why one failed is said even so.
-pub(crate) fn exit_words(exit: &AgentExit) -> Option<String> {
+/// "finished", "stopped" or "ended": how an exited agent ended, as its
+/// chat's header has it. None for one the person settled, which they know.
+pub(crate) fn exit_words(exit: &AgentExit) -> Option<&'static str> {
     match exit {
-        AgentExit::Failed { detail } => Some(detail.clone()),
+        AgentExit::Failed { .. } => Some("ended"),
         AgentExit::Settled => None,
-        AgentExit::Finished => Some("finished".to_owned()),
-        AgentExit::Stopped => Some("stopped".to_owned()),
+        AgentExit::Finished => Some("finished"),
+        AgentExit::Stopped => Some("stopped"),
     }
-}
-
-/// Whether the feed already says `words`, how the agent ended: the newest
-/// turn closes with them, as a turn the provider exited under does
-/// ("Claude exited: exit code 1").
-pub(crate) fn ends_with_exit(rows: &[app_core::Row], words: &str) -> bool {
-    rows.iter()
-        .rev()
-        .find_map(|row| match (&row.closing, &row.kind) {
-            (Some(closing), _) => Some(closing.words == words),
-            (None, RowKind::TurnLine(_) | RowKind::Prompt { .. }) => Some(false),
-            _ => None,
-        })
-        .unwrap_or(false)
 }
 
 /// A provider subagent's composer: no field, since it takes no messages,

@@ -127,6 +127,7 @@ fn an_attachment_is_a_placeholder_until_its_bytes_arrive() {
             name: "shot.png".into(),
             mime: "image/png".into(),
             size: 2048,
+            ..Default::default()
         };
         let mut with_image = prompt(kind, 2, 11, "see \u{FFFC}", b"p1");
         with_image.attachments = vec![wire::Attachment {
@@ -222,6 +223,7 @@ fn leaving_or_evicting_blobs_clears_their_status_and_references_follow_held_rows
             name: "shot.png".into(),
             mime: "image/png".into(),
             size: 2048,
+            ..Default::default()
         };
         let mut with_image = prompt(kind, 2, 11, "see \u{FFFC}", b"p1");
         with_image.attachments = vec![wire::Attachment {

@@ -407,6 +407,7 @@ fn row_sets() -> Vec<RowSet> {
         name: "screen.png".into(),
         mime: "image/png".into(),
         size: 48_213,
+        ..Default::default()
     };
     let command = |state, exit_code, output: &[&str], more| {
         row(RowKind::Command {

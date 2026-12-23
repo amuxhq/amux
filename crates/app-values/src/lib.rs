@@ -1137,6 +1137,7 @@ mod tests {
             name: name.to_owned(),
             mime: "application/octet-stream".to_owned(),
             size: 3,
+            ..Default::default()
         }
     }
 

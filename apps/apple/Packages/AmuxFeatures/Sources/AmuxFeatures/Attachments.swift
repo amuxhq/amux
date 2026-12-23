@@ -108,7 +108,7 @@ public enum Thumbnail {
     static func failed(_ blob: BlobRef) -> Bool { unreadable.contains(blob.hash) }
 
     enum Shape: Equatable {
-        /// Its bytes are not here yet.
+        /// A video whose bytes are not here yet.
         case waiting
         /// Its size in pixels, as it stands upright.
         case sized(CGSize)
@@ -116,20 +116,20 @@ public enum Thumbnail {
         case unreadable
     }
 
-    /// The picture's shape, read from the start of its bytes without
-    /// decoding it, so it takes its own room before it is drawn.
+    /// The picture's shape, so it takes its own room before it is drawn: a
+    /// picture's comes with its reference, a video's is read from the start
+    /// of its bytes.
     @MainActor
     static func shape(_ blob: BlobRef, bytes: (BlobRef) -> Data?) -> Shape {
         if blob.size > sizeLimit { return .unreadable }
+        guard blob.isVideo else {
+            guard blob.width > 0, blob.height > 0 else { return .unreadable }
+            return .sized(CGSize(width: Int(blob.width), height: Int(blob.height)))
+        }
         if let shape = shapes[blob.hash] { return shape }
         guard let data = bytes(blob) else { return .waiting }
-        let shape: Shape
-        if blob.isVideo {
-            headers[blob.hash] = VideoHeader(data)
-            shape = headers[blob.hash].map { .sized($0.size) } ?? .unreadable
-        } else {
-            shape = Self.shape(of: data)
-        }
+        headers[blob.hash] = VideoHeader(data)
+        let shape: Shape = headers[blob.hash].map { .sized($0.size) } ?? .unreadable
         shapes[blob.hash] = shape
         return shape
     }
@@ -139,15 +139,4 @@ public enum Thumbnail {
     /// What a video's file said of it, once its shape was read.
     @MainActor
     static func header(_ blob: BlobRef) -> VideoHeader? { headers[blob.hash] }
-
-    private static func shape(of data: Data) -> Shape {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let found = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = found[kCGImagePropertyPixelWidth] as? CGFloat,
-              let height = found[kCGImagePropertyPixelHeight] as? CGFloat, width > 0, height > 0
-        else { return .unreadable }
-        // The four orientations past these lie on their side.
-        let turned = (found[kCGImagePropertyOrientation] as? UInt32 ?? 1) > 4
-        return .sized(turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height))
-    }
 }

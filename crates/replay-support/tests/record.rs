@@ -265,6 +265,7 @@ fn blob(hash: &[u8]) -> wire::BlobRef {
         name: marked(),
         mime: marked(),
         size: 3,
+        ..Default::default()
     }
 }
 

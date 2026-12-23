@@ -213,6 +213,7 @@ mod tests {
             name: name.into(),
             mime: mime.into(),
             size: 3,
+            ..Default::default()
         }
     }
 

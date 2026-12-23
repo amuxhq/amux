@@ -18,7 +18,7 @@ use app_core::{
 };
 use app_term::{ChatAt, Code, Go, Key, Keys, TermIntent, TermScreen};
 use ratatui::Frame as Paint;
-use ratatui::layout::Rect;
+use ratatui::layout::{Rect, Size};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
@@ -51,7 +51,7 @@ const MARGIN: usize = 2;
 /// Where the reader is in one chat, and what was laid out last.
 /// What a feed's blocks are laid out under: width, theme, leader, whether
 /// pictures keep a box, and the agent's device.
-type LaidEnv = (usize, Theme, char, bool, String);
+type LaidEnv = (usize, Theme, char, Option<Size>, String);
 
 #[derive(Debug, Default)]
 pub struct ChatFace {
@@ -336,7 +336,7 @@ struct Env<'a> {
     tail: &'a [Line<'static>],
     live: Option<&'a ui_state::Key>,
     live_time: Option<&'a str>,
-    thumbnails: bool,
+    thumbnails: Option<Size>,
     agents: &'a app_core::ChatAgents,
     host: &'a str,
 }
@@ -374,7 +374,7 @@ pub(super) fn draw(
 ) -> (Vec<Spot>, Vec<Out>) {
     let theme = face.theme();
     let leader = face.leader();
-    let thumbnails = face.thumbs.enabled();
+    let thumbnails = face.thumbs.cell();
     let chat = &at.chat;
     let Some(pane) = face.screen.chats.get(chat).cloned() else {
         let line = Line::from(Span::styled("  Opening…", theme.muted()));
@@ -828,7 +828,7 @@ pub(super) fn draw(
         let scroll = std::mem::take(&mut chat_face.scroll);
         // Some protocols draw nothing of a picture wider than its room, so
         // a narrow feed keeps the chip.
-        let thumbnails = thumbnails && feed_width >= super::thumbs::LEAST_FEED_WIDTH;
+        let thumbnails = thumbnails.filter(|_| feed_width >= super::thumbs::LEAST_FEED_WIDTH);
         let laid_env = (feed_width, theme, leader, thumbnails, host.clone());
         if chat_face.prev_env.as_ref() != Some(&laid_env) {
             chat_face.prev.clear();
@@ -905,7 +905,7 @@ pub(super) fn draw(
         };
         chat_face.held = laid.held();
         feed_lines = laid.lines.clone();
-        if thumbnails {
+        if thumbnails.is_some() {
             pictures = Some(laid.hits.clone());
         }
         text::drop_cut_padding(&mut feed_lines);

@@ -83,45 +83,68 @@ pub fn icon_button_in(
 
 #[track_caller]
 pub fn button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    hinted(name, "", tone, does)
-}
-
-/// The same, with the key that presses it.
-#[track_caller]
-pub fn hinted(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(name, key, tone, does, BODY)
+    pill(said(name, tone, BODY).lines(1), name, tone, does)
         .height(BUTTON)
         .pad_xy(12.0, 0.0)
+        .stiff()
+}
+
+/// An answer to an agent, with the key that gives it. All that it says it
+/// does can be read: it goes on below where it has not the width.
+#[track_caller]
+pub fn answer(name: &str, key: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
+    let key = maybe(Some(key).filter(|key| !key.is_empty()), |key| {
+        let ink = tone.ink().faded(0.6);
+        words(span(key.to_owned(), CAPTION, ink)).lines(1).stiff()
+    });
+    pill(
+        row([said(name, tone, BODY), key]).gap(6.0),
+        name,
+        tone,
+        does,
+    )
+    .least(0.0, BUTTON)
+    .pad_xy(12.0, 5.0)
 }
 
 /// The same beside words, or in a row of a list.
 #[track_caller]
 pub fn small_button(name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
-    pill(name, "", tone, does, SMALL)
+    pill(said(name, tone, SMALL).lines(1), name, tone, does)
         .height(24.0)
         .pad_xy(10.0, 0.0)
+        .stiff()
 }
 
-#[track_caller]
-fn pill(name: &str, key: &str, tone: Tone, does: Offer<Do>, set: Type) -> El<Do> {
-    let (fill, hover, ink) = match tone {
-        Tone::Quiet => (QUIET, QUIET_HOVER, TEXT),
-        Tone::Destructive => (QUIET, QUIET_HOVER, FAILURE),
-        Tone::Primary => (PRIMARY, PRIMARY.alpha(217, 217), ON_PRIMARY),
-        Tone::Accent => (ACCENT, ACCENT.alpha(217, 217), ON_COLOR),
-        Tone::Destroys => (FAILURE, FAILURE.alpha(217, 217), ON_COLOR),
-    };
+impl Tone {
+    fn ink(self) -> Shade {
+        match self {
+            Tone::Quiet => TEXT,
+            Tone::Destructive => FAILURE,
+            Tone::Primary => ON_PRIMARY,
+            Tone::Accent | Tone::Destroys => ON_COLOR,
+        }
+    }
+}
+
+fn said(name: &str, tone: Tone, set: Type) -> El<Do> {
     let weight = match tone {
         Tone::Quiet | Tone::Destructive => REGULAR,
         Tone::Primary | Tone::Accent | Tone::Destroys => MEDIUM,
     };
+    words(span(name.to_owned(), set.weight(weight), tone.ink()))
+}
+
+#[track_caller]
+fn pill(said: El<Do>, name: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
+    let (fill, hover) = match tone {
+        Tone::Quiet | Tone::Destructive => (QUIET, QUIET_HOVER),
+        Tone::Primary => (PRIMARY, PRIMARY.alpha(217, 217)),
+        Tone::Accent => (ACCENT, ACCENT.alpha(217, 217)),
+        Tone::Destroys => (FAILURE, FAILURE.alpha(217, 217)),
+    };
     let fade = if does.ready().is_some() { 1.0 } else { 0.45 };
-    let key = maybe(Some(key).filter(|key| !key.is_empty()), |key| {
-        words(span(key.to_owned(), CAPTION, ink.faded(0.6))).lines(1)
-    });
-    let said = words(span(name.to_owned(), set.weight(weight), ink)).lines(1);
-    middle(row([said, key]).gap(6.0))
-        .stiff()
+    middle(said)
         .fill(fill)
         .hover(hover)
         .round(CONTROL)

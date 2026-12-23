@@ -129,6 +129,11 @@ final class MacPlatform: DeskPlatform {
         }
     }
 
+    /// Waits until everything asked to be kept is.
+    func finish() {
+        keeping.sync {}
+    }
+
     // MARK: - Files
 
     private func read(_ source: UInt64, _ made: @escaping @Sendable (Data) throws -> Data) {

@@ -134,6 +134,8 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
     ])
     .gap(8.0)
     .cross(Align::Start)
+    .side(Align::Start)
+    .round(4.0)
     .fade(fade)
     .name(name)
     .help(why)

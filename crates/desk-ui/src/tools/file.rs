@@ -21,12 +21,12 @@ use gui::list::{Go, Reading, RowId, Spot, To, list_of};
 use gui::paint::Pixels;
 use gui::text::span;
 use gui::window::{Key, Modifiers};
-use ui_format::Markdown;
+use ui_format::ProseBlock;
 
 use super::files::{Look, problem_note};
 use super::lines::{Set, line, picked};
 use super::{centre, foot_bar};
-use crate::contents::{Code, Found, Line, Lines, Shown};
+use crate::contents::{Code, Found, Line, Lines, Prose, Shown};
 use crate::controls::{Tone, icon_button, line_across, small_button, typed_in, waiting};
 use crate::fields::{line_field, search_box};
 use crate::prose::{Leads, part};
@@ -135,7 +135,7 @@ fn code_lines(look: &Look<'_>, file: &FileView, key: &ByteKey, lines: &Arc<Lines
         move |rows: &[Line], at: usize| {
             let line = rows[at];
             let found = searched.iter().flat_map(|(found, gone_to)| {
-                let here = found.on(line, lines.text(line)).into_iter();
+                let here = found.on(line.number);
                 here.map(|(place, number)| (place, Some(number) == *gone_to))
             });
             Row {
@@ -248,7 +248,8 @@ fn at<T>(reading: &Reading<'_, T>, row: impl Fn(&T) -> u32) -> Option<FileAct> {
 // --- finding in it -------------------------------------------------------
 
 /// What was found, and which of it is gone to. What was found for the words
-/// before stays until the new ones are answered.
+/// before stays in sight until the new ones are answered, with none of it
+/// gone to.
 fn found(look: &Look<'_>, file: &FileView, key: &ByteKey) -> Option<(Arc<Found>, Option<usize>)> {
     let search = file.search.as_ref()?;
     if search.words.words.text.is_empty() {
@@ -256,14 +257,15 @@ fn found(look: &Look<'_>, file: &FileView, key: &ByteKey) -> Option<(Arc<Found>,
     }
     let found = look.drawn.files.found(key)?.clone();
     let at = found.at(search.at);
+    let at = at.filter(|_| found.answers(&search.words.words.text));
     Some((found, at))
 }
 
 fn goes(key: &ByteKey, found: Option<&(Arc<Found>, Option<usize>)>) -> Option<Go> {
     let (found, at) = found?;
-    let place = found.places.places.get((*at)?)?;
+    let place = found.places.get((*at)?)?;
     let to = To::Row {
-        row: RowId::of(place.line),
+        row: RowId::of(place.0),
         at: Spot::Near,
         glides: false,
     };
@@ -279,14 +281,19 @@ fn find(look: &Look<'_>, file: &FileView) -> El<Do> {
         _ => None,
     };
     let found = key.and_then(|key| found(look, file, key));
-    let hint = found
-        .as_ref()
-        .map(|(found, at)| say::matches(*at, found.places.count));
-    let step = |on| look.act(FilesAct::File(file.id, FileAct::Find(FileFind::Step(on))));
-    let steps = |on| match &found {
-        Some((_, Some(_))) => Offer::Ready(step(on)),
+    let searching = !search.words.words.text.is_empty();
+    let answered = found.filter(|(found, _)| found.answers(&search.words.words.text));
+    let hint = answered.as_ref();
+    let hint = hint.map(|(found, at)| say::matches(*at, found.count));
+    let steps = |on| match &answered {
+        Some((_, Some(_))) => {
+            let step = FileAct::Find(FileFind::Step(on));
+            Offer::Ready(look.act(FilesAct::File(file.id, step)))
+        }
+        None if searching => Offer::Off("Searching…".to_owned()),
         _ => Offer::Off("Nothing found".to_owned()),
     };
+    let step = |on| steps(on).ready().cloned();
     let (of, id) = (look.of.clone(), file.id);
     let typed = move |edit| {
         let find = FileAct::Find(FileFind::Typed(edit));
@@ -311,10 +318,10 @@ fn find(look: &Look<'_>, file: &FileView) -> El<Do> {
         BODY,
         typed,
     )
-    .on(Key::Down, Some(step(true)))
-    .on(Key::Up, Some(step(false)))
-    .on(Key::Enter, Some(step(true)))
-    .on_held(Key::Enter, shift, Some(step(false)))
+    .on(Key::Down, step(true))
+    .on(Key::Up, step(false))
+    .on(Key::Enter, step(true))
+    .on_held(Key::Enter, shift, step(false))
     .on(Key::Escape, offer(&search.close).ready().cloned())
     .placeholder(say::FIND)
     .el([])
@@ -373,14 +380,14 @@ fn foot(file: &FileView) -> El<Do> {
 /// A block of prose, by its place.
 #[derive(PartialEq)]
 struct Block {
-    prose: Markdown,
+    blocks: Arc<Vec<ProseBlock>>,
     /// How much larger than in a chat.
     scale: f32,
     leads: Rc<Leads>,
     at: usize,
 }
 
-fn reads(look: &Look<'_>, file: &FileView, prose: &Markdown) -> El<Do> {
+fn reads(look: &Look<'_>, file: &FileView, prose: &Prose) -> El<Do> {
     let chat: Option<&ChatId> = match look.of {
         FilesOf::Agent(chat) => Some(chat),
         FilesOf::Device { .. } => None,
@@ -393,17 +400,16 @@ fn reads(look: &Look<'_>, file: &FileView, prose: &Markdown) -> El<Do> {
             previews.device.clone()
         }),
     });
-    let blocks: Rc<Vec<u32>> = Rc::new((1..=prose.blocks.len() as u32).collect());
-    let prose = prose.clone();
+    let blocks = prose.blocks.clone();
     let scale = look.desk.frame.code_size as f32 / CODE_USUAL as f32;
     let value = move |rows: &[u32], at: usize| Block {
-        prose: prose.clone(),
+        blocks: blocks.clone(),
         scale,
         leads: leads.clone(),
         at: rows[at] as usize - 1,
     };
     let view = |block: &Block| {
-        let part = part(&block.prose.blocks, block.at, &block.leads);
+        let part = part(&block.blocks, block.at, &block.leads);
         column([column([part])
             .pad_xy(BESIDE, 0.0)
             .grow()
@@ -414,7 +420,7 @@ fn reads(look: &Look<'_>, file: &FileView, prose: &Markdown) -> El<Do> {
     let (of, id) = (look.of.clone(), file.id);
     let mut list = list_of(
         ("prose", look.of, file.id),
-        blocks,
+        prose.numbers.clone(),
         |at| RowId::of(at),
         value,
         view,

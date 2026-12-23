@@ -81,6 +81,9 @@ pub fn files(from: HDROP) -> Vec<PathBuf> {
     }
 }
 
+/// What is there to paste, in the first form there is: text, then files,
+/// then a picture. Whoever copied may only make a form once it is asked for,
+/// and we wait while they do.
 pub fn read(window: HWND) -> Clip {
     let Some(_open) = Open::new(window) else {
         return Clip::default();
@@ -91,9 +94,21 @@ pub fn read(window: HWND) -> Clip {
         let units: Vec<_> = units.take_while(|unit| *unit != 0).collect();
         String::from_utf16_lossy(&units).replace("\r\n", "\n")
     });
+    if text.as_ref().is_some_and(|text| !text.is_empty()) {
+        return Clip {
+            text,
+            ..Clip::default()
+        };
+    }
     // SAFETY: the clipboard is open.
     let files = unsafe { GetClipboardData(u32::from(CF_HDROP.0)) };
     let files = files.map(files_of).unwrap_or_default();
+    if !files.is_empty() {
+        return Clip {
+            files,
+            ..Clip::default()
+        };
+    }
     let picture = got(png()).or_else(|| {
         let [five, plain] = [CF_DIBV5, CF_DIB].map(|format| u32::from(format.0));
         // The system makes the newer form from the older, and may lose the
@@ -101,9 +116,8 @@ pub fn read(window: HWND) -> Clip {
         png_of(&got(plain).or_else(|| got(five))?)
     });
     Clip {
-        text,
-        files,
         picture,
+        ..Clip::default()
     }
 }
 

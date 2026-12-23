@@ -158,6 +158,18 @@ impl Words {
         }))
     }
 
+    /// With other words where a file was.
+    pub fn with(&self, file: FileId, instead: &Words) -> Self {
+        let mut units = Vec::new();
+        for unit in self.units() {
+            match unit == Unit::File(file) {
+                true => units.extend(instead.units()),
+                false => units.push(unit),
+            }
+        }
+        Self::of(units)
+    }
+
     /// Up to `at`, at the end for none.
     pub fn before(&self, at: Option<u32>) -> String {
         let mut left = at.map_or(usize::MAX, |at| at as usize);
@@ -182,6 +194,12 @@ pub struct Given {
 }
 
 impl Given {
+    /// Which of the core's fields it is, for a client that tells its own
+    /// apart by it: a form left and opened again has another.
+    pub fn field(&self) -> u64 {
+        self.rev >> 32
+    }
+
     /// The edit that made these words, as a client holds them, into `now`.
     pub fn edit(&self, now: &Words) -> Edit {
         let was = self.words.units();
@@ -341,8 +359,8 @@ impl Field {
         self.replace(words, at, 0);
     }
 
-    /// The same, in place of so many units from there on.
-    pub fn replace(&mut self, words: &Words, at: Option<u32>, over: u32) {
+    /// The same, in place of so many units from there on, which it answers.
+    pub fn replace(&mut self, words: &Words, at: Option<u32>, over: u32) -> Words {
         let count = |mut left: u32| {
             let before = self.staying().take_while(|unit| {
                 let here = left > 0;
@@ -353,7 +371,9 @@ impl Field {
         };
         let start = at.unwrap_or(u32::MAX);
         let range = count(start)..count(start.saturating_add(over));
+        let taken = Words::of(self.staying().skip(range.start).take(range.len()));
         self.change(range, words.units());
+        taken
     }
 
     fn staying(&self) -> impl Iterator<Item = Unit> {

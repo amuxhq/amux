@@ -331,6 +331,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_empty_message_says_what_sending_would_do_or_why_it_waits() {
+        let away = |away, host: Option<&str>| ComposerWait::HostAway {
+            host: host.map(str::to_owned),
+            away,
+        };
+        let hint = |wait: ComposerWait| message_hint(Some(&wait), "studio", true);
+        let kept = [
+            (ComposerWait::CatchingUp, "Catching up"),
+            (away(AwayReason::Offline, None), "studio is out of reach"),
+            (
+                away(AwayReason::DeviceRevoked, Some("attic")),
+                "attic unpaired this device",
+            ),
+            (
+                away(AwayReason::DeviceSignedOut, None),
+                "This device is signed out",
+            ),
+        ];
+        for (wait, why) in kept {
+            assert_eq!(hint(wait), format!("{why} · your draft is kept"));
+        }
+        assert_eq!(message_hint(None, "studio", false), "Reply");
+        assert_eq!(message_hint(None, "studio", true), "Queue a message");
+    }
+
+    #[test]
+    fn keys_are_said_as_each_system_has_them() {
+        let said = ["↩", "⌘.", "⌥⌘↩", "⇧⌘N"].map(|keys| keys_said(keys, false));
+        assert_eq!(said, ["Enter", "Ctrl+.", "Ctrl+Alt+Enter", "Ctrl+Shift+N"]);
+        assert_eq!(keys_said("⌘.", true), "⌘.");
+    }
+
+    #[test]
     fn a_time_of_today_is_a_clock_s_and_an_older_one_a_day_s() {
         let at = |date: jiff::civil::Date, hour| {
             let at = date.at(hour, 4, 0, 0).to_zoned(TimeZone::UTC);

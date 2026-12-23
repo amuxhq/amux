@@ -10,8 +10,8 @@ pub const UNKNOWN: &str = "The agent is asking something this version of amux ca
 pub const NOT_CONFIRMED: &str = "Your answer may not have arrived";
 pub const NOT_ACCEPTED: &str = "Your answer wasn’t accepted";
 
-pub fn headline(card: &AskCard) -> String {
-    let said = match &card.body {
+pub fn headline(body: &AskBody) -> String {
+    let said = match body {
         AskBody::Command { .. } => "Wants to run a command",
         AskBody::Edit { files, .. } if *files > 1 => return format!("Wants to edit {files} files"),
         AskBody::Edit {
@@ -86,7 +86,8 @@ pub fn answer(outcome: &ChoiceOutcome) -> String {
         ChoiceOutcome::Submit => "Submit",
         ChoiceOutcome::Decline => "Decline",
         ChoiceOutcome::OpenLink => "I’m done",
-        ChoiceOutcome::GrantForTurn | ChoiceOutcome::GrantForSession => "Grant",
+        ChoiceOutcome::GrantForTurn => "Grant for this turn",
+        ChoiceOutcome::GrantForSession => "Grant for this session",
     };
     said.to_owned()
 }
@@ -120,5 +121,103 @@ pub fn problem(problem: &FieldProblem) -> String {
         FieldProblem::TooLong { max_length } => format!("At most {}", letters(*max_length)),
         FieldProblem::TooFew { min_items } => format!("Pick at least {min_items}"),
         FieldProblem::TooMany { max_items } => format!("Pick at most {max_items}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::Scope;
+
+    use super::*;
+
+    #[test]
+    fn what_is_asked_is_said_in_a_line() {
+        let edit = |files, created| AskBody::Edit {
+            path: "src/lib.rs".to_owned(),
+            files,
+            added: 1,
+            removed: 0,
+            patch: Vec::new(),
+            line: None,
+            reason: String::new(),
+            created,
+        };
+        let tool = |server: &str| AskBody::Tool {
+            server: server.to_owned(),
+            tool: "forecast".to_owned(),
+            arguments: String::new(),
+        };
+        let link = AskBody::Link {
+            server: "linear".to_owned(),
+            message: String::new(),
+            url: String::new(),
+            local_page: false,
+        };
+        let said = [
+            (edit(1, Some(true)), "Wants to create a file"),
+            (edit(1, Some(false)), "Wants to edit a file"),
+            (edit(1, None), "Wants to write a file"),
+            (edit(3, None), "Wants to edit 3 files"),
+            (tool(""), "Wants to use forecast"),
+            (tool("weather"), "Wants to use weather · forecast"),
+            (link, "linear wants you to open a link"),
+            (AskBody::Unknown, "Can’t answer this here"),
+        ];
+        for (body, words) in said {
+            assert_eq!(headline(&body), words);
+        }
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_field_says_what_would_be_right() {
+        let said = [
+            (FieldProblem::Required, "Required"),
+            (FieldProblem::NotWholeNumber, "Enter a whole number"),
+            (FieldProblem::BelowMinimum { minimum: 1.0 }, "At least 1"),
+            (FieldProblem::AboveMaximum { maximum: 2.5 }, "At most 2.5"),
+            (
+                FieldProblem::TooShort { min_length: 1 },
+                "At least 1 character",
+            ),
+            (FieldProblem::TooMany { max_items: 2 }, "Pick at most 2"),
+        ];
+        for (wrong, words) in said {
+            assert_eq!(problem(&wrong), words);
+        }
+    }
+
+    #[test]
+    fn an_answer_says_what_it_allows_and_where() {
+        let always = |subjects: &[&str], folders: &[&str], mode: &str| ChoiceOutcome::AllowAlways {
+            subjects: subjects.iter().map(|it| (*it).to_owned()).collect(),
+            directories: folders.iter().map(|it| (*it).to_owned()).collect(),
+            mode: mode.to_owned(),
+            mode_name: String::new(),
+            scope: Scope::Project,
+        };
+        assert_ne!(
+            answer(&ChoiceOutcome::GrantForTurn),
+            answer(&ChoiceOutcome::GrantForSession),
+            "one lasts longer than the other"
+        );
+        let said = [
+            (
+                always(&["cargo test"], &[], ""),
+                "Always allow cargo test in this project",
+            ),
+            (
+                always(&[], &["/srv"], ""),
+                "Allow access to /srv in this project",
+            ),
+            (always(&[], &[], "auto"), "Switch to auto"),
+            (always(&[], &[], ""), "Always allow in this project"),
+            (
+                ChoiceOutcome::AllowNetwork { hosts: Vec::new() },
+                "Allow network access",
+            ),
+        ];
+        for (outcome, words) in said {
+            assert_eq!(answer(&outcome), words);
+        }
     }
 }

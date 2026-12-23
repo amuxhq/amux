@@ -465,6 +465,32 @@ fn what_is_typed_stays_while_it_is_and_the_address_comes_back_after() {
 }
 
 #[test]
+fn what_is_no_address_opens_nowhere_and_is_said_until_something_else_is_typed() {
+    let mut desk = far_away();
+    desk.on_a_page("/");
+    let page = desk.page().id;
+    let went = desk.page().go.clone();
+    let field = KeysTarget::Address(desk.chat.clone(), page);
+    desk.app.click_into(Some(field.clone()));
+    desk.app.effects();
+    desk.write_address("99999/pop");
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    assert_eq!(desk.page().mistyped.as_deref(), Some("99999/pop"));
+    assert_eq!(desk.page().typed.words.text, "99999/pop", "to be put right");
+    assert_eq!(desk.app.keys(), Some(field));
+    assert_eq!(desk.page().go, went);
+    assert_eq!(desk.opened(), Vec::<String>::new());
+
+    desk.write_address("9201/pop");
+    assert_eq!(desk.page().mistyped, None);
+    let visit = desk.page().visit.clone();
+    desk.app.press(&visit);
+    let name = desk.name();
+    assert_eq!(desk.going_to(), format!("http://{name}:9201/pop"));
+}
+
+#[test]
 fn the_address_reads_as_localhost_and_copy_gives_the_real_one() {
     let mut desk = far_away();
     let url = desk.on_a_page("/login?next=1");

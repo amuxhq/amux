@@ -148,7 +148,7 @@ pub enum Gone {
 }
 
 /// A text field on screen, by what is written in it.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, uniffi::Enum)]
 pub enum FieldId {
     /// The message to a chat's agent.
     Message(ChatId),

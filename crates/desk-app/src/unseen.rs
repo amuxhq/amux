@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 use app_desk::Window as Which;
 use gui::geom::{Point, Rect, point};
 use gui::window::{
-    Ask, Button, Clip, Content as _, Input, Key, KeyPress, MenuItem, Modifiers, Press, Scroll,
-    ScrollBars, Scrolling, Under,
+    Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers, Press,
+    Scroll, ScrollBars, Scrolling, Under,
 };
 
 use crate::desk::{Desk, Start};
@@ -51,6 +51,9 @@ points.
   away              they turn to another app
   answer PATH...    what the next dialog is told
   newer VERSION     a newer app is put in place of this one
+  drop X,Y PATH...  lets go of files there
+  clip PATH...      puts files in its clipboard, or \"picture PATH\", or words,
+                    where \"\\n\" starts a line
   copied, menus     says what was last copied, and what the menus hold";
 
 /// How long something is waited for.
@@ -243,6 +246,30 @@ impl Player {
                 self.unseen.answers.borrow_mut().push_back(paths);
             }
             "newer" => self.desk.newer(rest.to_owned()),
+            "drop" => {
+                let (at, files) = rest.split_once(' ').ok_or("drop X,Y PATH...")?;
+                let files = files.split_whitespace().map(PathBuf::from).collect();
+                let at = self.pixels(place(at)?);
+                self.input(Input::Files(FilesDrag::Over(at)));
+                self.input(Input::Files(FilesDrag::Dropped { at, files }));
+            }
+            "clip" => {
+                let clip = match rest.split_once(' ') {
+                    Some(("picture", path)) => Clip {
+                        picture: Some(std::fs::read(path).map_err(|error| error.to_string())?),
+                        ..Clip::default()
+                    },
+                    _ if rest.starts_with('/') => Clip {
+                        files: rest.split_whitespace().map(PathBuf::from).collect(),
+                        ..Clip::default()
+                    },
+                    _ => Clip {
+                        text: Some(rest.replace("\\n", "\n")),
+                        ..Clip::default()
+                    },
+                };
+                self.unseen.clip.replace(clip);
+            }
             "copied" => println!("{:?}", self.unseen.clip.borrow().text),
             "menus" => say(&self.pane().wants().menus, 0),
             _ => return Err(format!("no step is called {does:?}\n{USAGE}")),

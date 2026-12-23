@@ -108,11 +108,11 @@ struct KeptStart {
 }
 
 fn record_name(profile: &ProfileId) -> String {
-    format!("new-agent/{}", hex(profile))
+    format!("new-agent/drafts/{}", hex(profile))
 }
 
 fn file_name(profile: &ProfileId, hash: &[u8]) -> String {
-    format!("new-agent/{}/{}", hex(profile), hex(hash))
+    format!("new-agent/files/{}/{}", hex(profile), hex(hash))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -247,7 +247,7 @@ impl NewAgent {
             return;
         }
         let only_words = self.shown
-            && cx.facts().foreground
+            && !cx.facts().leaving()
             && record.page.is_some()
             && record.returned == kept.returned
             && record.starts == kept.starts;

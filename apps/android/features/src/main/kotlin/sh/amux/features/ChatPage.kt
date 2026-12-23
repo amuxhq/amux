@@ -73,6 +73,7 @@ import sh.amux.appcore.Older
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import sh.amux.wire.ByteKey
+import sh.amux.words.ChatNotices
 import sh.amux.words.ChatWords
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -222,7 +223,7 @@ private fun NotDone(notDone: NotDoneView, press: (Offer) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = notDoneWords(notDone),
+            text = ChatNotices.notDone(notDone),
             style = AmuxTheme.typography.caption,
             color = colors.removed,
             modifier = Modifier.weight(1f),

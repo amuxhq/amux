@@ -426,6 +426,8 @@ impl Shared {
             self.telling.set(false);
             // It may have made something else of it.
             self.changed();
+            // A panel of the system's types when no message is under way.
+            crate::app::settle_soon();
         }
     }
 }

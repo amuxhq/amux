@@ -203,7 +203,8 @@ pub enum FilesDrag {
     Dropped { at: Point, files: Vec<PathBuf> },
 }
 
-/// What is on the clipboard, in every form it is there in.
+/// What is on the clipboard. What is pasted may have only the first of these
+/// that is there.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Clip {
     pub text: Option<String>,

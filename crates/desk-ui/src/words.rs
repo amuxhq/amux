@@ -18,6 +18,7 @@ use crate::icons;
 pub mod devices;
 pub mod fleet;
 pub mod notices;
+pub mod usage;
 
 /// What a control does, or why it cannot be used now.
 pub fn offer<A: Clone + Into<DeskIntent>>(offered: &Offered<A, Why>) -> Offer<Do> {

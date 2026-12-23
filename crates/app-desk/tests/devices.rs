@@ -864,6 +864,7 @@ fn the_list_comes_back_with_its_ssh_machines_and_then_any_new_one() {
     two.w.reaches_over_ssh(two.laptop, attic, &[]);
     two.here.press_stale(DeskIntent::OpenPage(Page::Devices));
     assert_eq!(names(&two), ["studio"], "before the answer comes");
+    assert!(!page(&two.here).ssh_looking, "those it had stand meanwhile");
 
     two.w.settle();
     let mut now = names(&two);

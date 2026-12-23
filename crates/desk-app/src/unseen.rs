@@ -6,7 +6,7 @@
 //! or notice of its is opened for them, its clipboard is its own, and its
 //! dialogs are answered by the script.
 
-use std::io::BufRead as _;
+use std::io::{BufRead as _, Write as _};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::channel;
@@ -16,12 +16,13 @@ use app_desk::Window as Which;
 use gui::geom::{Point, Rect, point};
 use gui::window::{
     Ask, Button, Clip, Content as _, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers, Press,
-    Scroll, Scrolling, Under,
+    Scroll, ScrollBars, Scrolling, Under,
 };
 
 use crate::desk::{Desk, Start};
+use crate::film::Film;
 use crate::outside::Unseen;
-use crate::pane::Pane;
+use crate::pane::{Pane, Pretend};
 use crate::system;
 
 const USAGE: &str = "\
@@ -35,11 +36,17 @@ points.
   click X,Y         move X,Y          scroll X,Y BY
   drag X,Y X,Y      presses at the first and lets go at the second
   key KEYS          as in enter, cmd+n, shift+tab
-  type WORDS        into the field with the keyboard
+  type WORDS        a letter at a time, into the field with the keyboard, or
+                    as keys where no field has it
   wait MS           until WORDS, for them to be on screen, 10 s at most
   see               says in words what is on screen
   at X,Y            says what is there, and the line of source that made it
   picture [NAME]    size WxH          wear dark, or light
+  film NAME         from here, keeps every frame the window is given
+  cut               writes them, numbered, to a folder NAME, with frames.txt:
+                    what each changed; says which flashed
+  bars always, or overlay             motion less, or full
+  net JSON          asks this of the net, as docs/TESTNET.md writes it
   settings, main    the steps after this are for that window, now in front
   away              they turn to another app
   answer PATH...    what the next dialog is told
@@ -68,6 +75,7 @@ struct Player {
     which: Which,
     out: PathBuf,
     pictures: u32,
+    filming: String,
 }
 
 fn play() -> Result<(), String> {
@@ -103,6 +111,7 @@ fn play() -> Result<(), String> {
         which: Which::Main,
         out,
         pictures: 0,
+        filming: String::new(),
     };
     player.until("reaching amux", |it| it.desk.running.get().is_some())?;
     if let Some(big) = big {
@@ -115,7 +124,11 @@ fn play() -> Result<(), String> {
         let step = step.trim();
         if !step.is_empty() {
             println!("> {step}");
-            player.step(step)?;
+            if let Err(why) = player.step(step) {
+                // What was filmed so far is what shows why.
+                let _ = player.step("cut");
+                return Err(why);
+            }
         }
     }
     Ok(())
@@ -146,6 +159,9 @@ impl Player {
     fn step(&mut self, step: &str) -> Result<(), String> {
         let (does, rest) = step.split_once(' ').unwrap_or((step, ""));
         let rest = rest.trim();
+        if let Some(film) = &*self.pane().film.borrow() {
+            film.step(step);
+        }
         match does {
             "press" => self.press(self.named(rest)?.centre(), Button::Main),
             "second" => {
@@ -170,11 +186,18 @@ impl Player {
             }
             "key" => self.input(Input::Key(key(rest)?)),
             "type" => {
-                let field = self.pane().typing();
-                field
-                    .ok_or("no field has the keyboard")?
-                    .replace(None, rest);
-                system::wake();
+                for letter in rest.chars() {
+                    match self.pane().typing() {
+                        Some(field) => field.replace(None, &letter.to_string()),
+                        None => self.input(Input::Key(KeyPress {
+                            key: Key::Char(letter),
+                            modifiers: Modifiers::default(),
+                            repeat: false,
+                        })),
+                    }
+                    system::wake();
+                    turn(5);
+                }
             }
             "wait" => turn(rest.parse().map_err(|_| "wait MS")?),
             "until" => {
@@ -188,6 +211,29 @@ impl Player {
                 let (width, height) = pair(rest, 'x').ok_or("size WxH")?;
                 self.window().resize(width.into(), height.into());
             }
+            "film" => {
+                let (desk, which) = (self.desk.clone(), self.which);
+                let look = move || shown(&desk, which).0.look(|_, ui| ui.in_words());
+                self.filming = rest.to_owned();
+                let film = Film::new(Box::new(look));
+                self.pane().film.replace(Some(film));
+            }
+            "cut" => {
+                let film = self.pane().film.take().ok_or("nothing is being filmed")?;
+                println!("{}", film.cut(&self.out.join(&self.filming))?);
+            }
+            "bars" => self.pane().pretend(Pretend {
+                scroll_bars: Some(match rest {
+                    "always" => ScrollBars::Always,
+                    _ => ScrollBars::Overlay,
+                }),
+                ..self.pane().pretend.get()
+            }),
+            "motion" => self.pane().pretend(Pretend {
+                reduced_motion: Some(rest == "less"),
+                ..self.pane().pretend.get()
+            }),
+            "net" => println!("{}", ask_net(rest)?),
             "wear" => system::wear(rest == "dark"),
             "main" => self.turn_to(Which::Main),
             "settings" => self.turn_to(Which::Settings),
@@ -263,11 +309,7 @@ impl Player {
     }
 
     fn shown(&self) -> &crate::desk::Shown {
-        let running = self.desk.running.get().expect("it was waited for");
-        match self.which {
-            Which::Main => &running.main,
-            Which::Settings => &running.settings,
-        }
+        shown(&self.desk, self.which)
     }
 
     fn words(&self) -> String {
@@ -322,8 +364,8 @@ impl Player {
         };
         self.input(Input::Moved(self.pixels(from)));
         self.input(Input::Down(press(from)));
-        for part in 1..=4 {
-            let at = from + (to - from) * (part as f32 / 4.0);
+        for part in 1..=12 {
+            let at = from + (to - from) * (part as f32 / 12.0);
             self.input(Input::Moved(self.pixels(at)));
             turn(20);
         }
@@ -368,6 +410,36 @@ impl Player {
             turn(20);
         }
         Ok(())
+    }
+}
+
+fn shown(desk: &Desk, which: Which) -> &crate::desk::Shown {
+    let running = desk.running.get().expect("it was waited for");
+    match which {
+        Which::Main => &running.main,
+        Which::Settings => &running.settings,
+    }
+}
+
+/// Its answer is waited for on a thread of its own: the window goes on.
+fn ask_net(request: &str) -> Result<String, String> {
+    let door = std::env::var("AMUX_NET_CONTROL").map_err(|_| "it runs on no made net")?;
+    let request = format!("{request}\n");
+    let asking = std::thread::spawn(move || -> std::io::Result<String> {
+        let mut door = std::net::TcpStream::connect(door)?;
+        door.write_all(request.as_bytes())?;
+        let mut answer = String::new();
+        std::io::BufReader::new(door).read_line(&mut answer)?;
+        Ok(answer.trim().to_owned())
+    });
+    while !asking.is_finished() {
+        turn(10);
+    }
+    let answer = asking.join().map_err(|_| "asking failed")?;
+    let answer = answer.map_err(|error| error.to_string())?;
+    match answer.starts_with("{\"ok\"") {
+        true => Ok(answer),
+        false => Err(format!("the net refused: {answer}")),
     }
 }
 

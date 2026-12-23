@@ -127,6 +127,14 @@ pub(crate) fn look_round() {
     }
 }
 
+#[cfg(feature = "unseen")]
+pub(crate) fn refresh_unseen() {
+    let windows = RUNNING.with(|running| running.windows.borrow().clone());
+    for window in &windows {
+        window.view.refresh_unseen();
+    }
+}
+
 pub(crate) fn opened(window: &Window) {
     RUNNING.with(|running| running.windows.borrow_mut().push(window.clone()));
 }

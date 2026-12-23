@@ -530,7 +530,7 @@ fn black_out(picture: &Pixels, scale: f64, hidden: &[Area]) -> Result<Vec<u8>, S
     write_png(&pixels, width, height)
 }
 
-fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+pub fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, width, height);
     encoder.set_color(png::ColorType::Rgba);

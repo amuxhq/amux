@@ -622,6 +622,7 @@ impl Devices {
                 None => ready(DevicesAct::ShowCode),
             },
             ssh: self.ssh.offers(profile, &devices),
+            ssh_looking: self.ssh.looking(),
             ssh_typed,
             add_typed,
             choosing: self.ssh.choices(profile, signed_in_as(profile, told)),

@@ -75,6 +75,21 @@ in place of the steps they are read a line at a time, so whoever drives it can
 look before deciding. Running it with no steps lists them all. Pictures go to
 `target/desk`.
 
+What lasts a moment shows in a film. `film NAME` … `cut` writes every frame
+drawn between them to `target/desk/NAME`, numbered and with its time, but for
+those like the one before. `frames.txt` beside them says how much of each
+frame changed, how much was there for that frame only, and which words came,
+went and moved; the five that flashed most are printed. `--fast` builds the app
+as a release is compiled, which draws more of them.
+
+```sh
+just desk unseen --fast "press tide-tables; film send; type Hello; key enter; wait 3000; cut"
+```
+
+`bars always` and `motion less` stand in for the system's settings, `wear dark`
+for its look, and `net JSON` has the net do something meanwhile, such as lose a
+device.
+
 `crates/desk-app/world.json` is the net it runs on: a
 [testnet topology](TESTNET.md). `--world FILE` takes another, `--new` opens on
 setting up, and `--here` uses this checkout's amux.

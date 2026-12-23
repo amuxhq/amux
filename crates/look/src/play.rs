@@ -5,7 +5,7 @@ use std::path::Path;
 
 use gui::el::Id;
 use gui::geom::{Rect, point};
-use gui::window::{Input, Key, KeyPress, Modifiers, Scroll, Scrolling, Time};
+use gui::window::{Content, Input, Key, KeyPress, Modifiers, Scroll, Scrolling, Time};
 
 use crate::{Shown, place, size};
 
@@ -67,6 +67,13 @@ impl Playing<'_, '_> {
                 }));
             }
             "key" => self.shown.input(Input::Key(key(rest)?)),
+            "type" => {
+                let field = self.shown.turns.typing();
+                let field = field.ok_or("no field has the keyboard")?;
+                field.replace(None, rest);
+                // The field is heard as soon as the window looks.
+                self.shown.turns.wants();
+            }
             "wait" => {
                 let ms = rest.parse().map_err(|_| "wait takes milliseconds")?;
                 wait = Time::from_millis(ms);

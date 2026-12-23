@@ -20,3 +20,7 @@ path = "examples/try.rs"
 
 [lints]
 workspace = true
+
+# Named by what `implement` of `windows` writes.
+[package.metadata.cargo-shear]
+ignored = ["windows-core"]

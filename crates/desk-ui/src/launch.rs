@@ -20,7 +20,7 @@ pub enum Launch {
 
 pub fn app_icon() -> Arc<Pixels> {
     static ICON: LazyLock<Arc<Pixels>> =
-        LazyLock::new(|| match read(include_bytes!("../icon/128@2x.png")) {
+        LazyLock::new(|| match read(include_bytes!("../icon/128@2x.png"), 256) {
             Read::Picture(pixels) => pixels,
             _ => panic!("the app's own icon is a picture"),
         });
@@ -29,11 +29,7 @@ pub fn app_icon() -> Arc<Pixels> {
 
 /// `restart` starts a newer app that is here to take this one's place: where
 /// amux cannot be reached, that may be what helps.
-pub fn launch<A: Clone + 'static>(
-    state: &Launch,
-    again: A,
-    restart: Offer<A>,
-) -> El<A> {
+pub fn launch<A: Clone + 'static>(state: &Launch, again: A, restart: Offer<A>) -> El<A> {
     let says = match state {
         Launch::Installing => doing("Setting up amux…"),
         Launch::Attaching => doing("Connecting…"),

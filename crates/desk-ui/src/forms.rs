@@ -126,7 +126,9 @@ pub fn tick(name: &str, detail: &str, on: bool, does: Offer<Do>) -> El<Do> {
         detail => words(span(detail.to_owned(), SMALL, SECONDARY)),
     };
     row([
-        column([check_square(on)]).pads([1.0, 0.0, 0.0, 0.0]).stiff(),
+        column([check_square(on)])
+            .pads([1.0, 0.0, 0.0, 0.0])
+            .stiff(),
         column([words(span(name.to_owned(), BODY, TEXT)), detail]).gap(2.0),
     ])
     .gap(8.0)

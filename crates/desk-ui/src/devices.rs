@@ -8,11 +8,11 @@ use gui::el::{Align, El, Item, Offer, column, mark, maybe, nothing, row, scroll,
 use gui::text::span;
 use gui::window::accesskit::Role;
 
-use crate::drawing::{Scene, still_drawing};
 use crate::controls::{
     SLIDE, Tone, foot_row, icon_button, line_across, listed, small_button, waiting,
 };
 use crate::device_page::device_page;
+use crate::drawing::{Scene, still_drawing};
 use crate::forms::link;
 use crate::pairing::{asked_others, number, pairing_page, waits_for};
 use crate::theme::*;

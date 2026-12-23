@@ -224,7 +224,7 @@ impl Desk {
             system::wake();
         }
         running.report(self);
-        running.show_pictures();
+        running.show_drawn();
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
@@ -416,12 +416,9 @@ impl Running {
         system::wake();
     }
 
-    fn show_pictures(&self) {
-        while let Ok((key, read)) = self.outside.pictures.1.try_recv() {
-            let put = move |view: &mut View| {
-                view.picture(key, read);
-                Vec::new()
-            };
+    fn show_drawn(&self) {
+        while let Ok(made) = self.outside.drawn.1.try_recv() {
+            let put = move |view: &mut View| view.drawn(made);
             self.main.0.raise(put, system::now());
         }
     }

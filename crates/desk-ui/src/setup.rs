@@ -24,7 +24,7 @@ use wire::ByteKey;
 
 use crate::controls::{Tone, button, spinner, typed_in};
 use crate::does::{Do, Folders};
-use crate::drawing::{dashes, Scene, drawing};
+use crate::drawing::{Scene, dashes, drawing};
 use crate::fields::line_field;
 use crate::forms::{check_square, link, tick};
 use crate::marks::provider_mark;
@@ -258,7 +258,10 @@ fn welcome(desk: &DeskScreen, it: &SetupWelcome, profile: &ByteKey, mac: bool) -
     .gap(6.0)
     .cross(Align::Middle)
     .pads([7.0, 2.0, 7.0, 2.0]);
-    let agents = it.agents.iter().map(|agent| column([readiness(agent), line_under()]));
+    let agents = it
+        .agents
+        .iter()
+        .map(|agent| column([readiness(agent), line_under()]));
     let reports = tick(
         "Send a report automatically when something goes wrong",
         "",
@@ -287,7 +290,9 @@ fn welcome(desk: &DeskScreen, it: &SetupWelcome, profile: &ByteKey, mac: bool) -
         heading("Welcome to amux", sub),
         column([line_under(), name, line_under()].into_iter().chain(agents))
             .pads([24.0, 0.0, 0.0, 0.0]),
-        column([reports, counts]).gap(6.0).pads([20.0, 0.0, 0.0, 0.0]),
+        column([reports, counts])
+            .gap(6.0)
+            .pads([20.0, 0.0, 0.0, 0.0]),
     ])
 }
 
@@ -431,11 +436,7 @@ fn code_section(it: &SetupPairing, put_off: bool, mac: bool) -> El<Do> {
         "It gets amux. Scan again once it’s installed, or press Pair in the app.",
     );
     let toggle = offer(&it.show_way_round);
-    let help = link(
-        &format!("Phone can’t find {}?", here(mac)),
-        SMALL,
-        toggle,
-    );
+    let help = link(&format!("Phone can’t find {}?", here(mac)), SMALL, toggle);
     column([top, column([code]).pads([4.0, 0.0, 0.0, 0.0]), help]).gap(18.0)
 }
 
@@ -465,7 +466,11 @@ fn help_card(it: &SetupPairing, mac: bool) -> El<Do> {
         maybe(pro, |pro| words(span(pro, BODY, SECONDARY))),
         row([
             button("Pair Through My Account", Tone::Primary, through),
-            button("Show the Code Again", Tone::Quiet, offer(&it.show_way_round)),
+            button(
+                "Show the Code Again",
+                Tone::Quiet,
+                offer(&it.show_way_round),
+            ),
         ])
         .gap(8.0)
         .pads([4.0, 0.0, 0.0, 0.0]),
@@ -512,7 +517,13 @@ fn through_account(
     let code = maybe(it.code.as_ref(), |_| {
         code_row(it, 104.0, "That works on the same Tailscale network.")
     });
-    column([top, under_way("Waiting for your phone".to_owned()), code, note(relay)]).gap(18.0)
+    column([
+        top,
+        under_way("Waiting for your phone".to_owned()),
+        code,
+        note(relay),
+    ])
+    .gap(18.0)
 }
 
 /// A phone that asked from its app: the number both show, to answer here.
@@ -636,9 +647,11 @@ fn sign_in(
             let working = matches!(accept, Offered::Disabled(app_core::Why::Working));
             let after = match (working, failed) {
                 (true, _) => under_way("Signing in…".to_owned()),
-                (false, Some(failed)) => {
-                    words(span(notices::offer_failure(failed, device_name), SMALL, FAILURE))
-                }
+                (false, Some(failed)) => words(span(
+                    notices::offer_failure(failed, device_name),
+                    SMALL,
+                    FAILURE,
+                )),
                 (false, None) => nothing(),
             };
             column([
@@ -695,9 +708,13 @@ fn sign_in_here(it: &SetupSignIn, step: &SetupStepView, account: Option<&Account
 fn signing_in(signing: &SigningInView) -> El<Do> {
     let code = signing.code.as_ref().filter(|code| !code.code.is_empty());
     let code = maybe(code, |code| {
-        words(span(code.code.clone(), CODE.weight(SEMIBOLD).sized(17.0), TEXT))
-            .selects()
-            .side(Align::Middle)
+        words(span(
+            code.code.clone(),
+            CODE.weight(SEMIBOLD).sized(17.0),
+            TEXT,
+        ))
+        .selects()
+        .side(Align::Middle)
     });
     let card = column([
         words(span(

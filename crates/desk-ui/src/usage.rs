@@ -138,7 +138,11 @@ pub fn glance(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> Option<El<D
         if !rows.is_empty() {
             rows.push(line_across());
         }
-        let at = desk.frame.usage_at.iter().find(|at| at.account == account.key);
+        let at = desk
+            .frame
+            .usage_at
+            .iter()
+            .find(|at| at.account == account.key);
         let open = at.map_or(Offer::Hidden, |at| offer(&at.open));
         rows.push(glanced(account, now).press(open));
     }
@@ -175,9 +179,13 @@ fn glanced(account: &UsageAccount, now: &Now) -> El<Do> {
     let badge = provider_mark(&account.provider, 14.0, TEXT);
     let head = row([
         maybe(badge, |it| it),
-        words(span(account.provider_name.clone(), BODY.weight(MEDIUM), TEXT))
-            .lines(1)
-            .stiff(),
+        words(span(
+            account.provider_name.clone(),
+            BODY.weight(MEDIUM),
+            TEXT,
+        ))
+        .lines(1)
+        .stiff(),
         words(span(said::detail(account), SMALL, SECONDARY)).lines(1),
     ])
     .gap(8.0)
@@ -243,7 +251,12 @@ fn overview_row(line: &AccountLine, now: &Now) -> El<Do> {
     let account = &line.account;
     let detail = said::detail(account);
     let named = column([
-        words(span(account.provider_name.clone(), BODY.weight(MEDIUM), TEXT)).lines(1),
+        words(span(
+            account.provider_name.clone(),
+            BODY.weight(MEDIUM),
+            TEXT,
+        ))
+        .lines(1),
         words(span(detail.clone(), SMALL, SECONDARY)).lines(1),
     ])
     .gap(2.0);

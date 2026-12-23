@@ -9,13 +9,11 @@ use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Item, Offer, Opens, column, layers, mark, nothing, space};
 use gui::window::accesskit::Role;
-use crate::words::Now;
 
 use crate::menus::report_item;
 use crate::theme::*;
 use crate::tile::face;
-use crate::words::usage as usage_words;
-use crate::words::{keys_said, offer};
+use crate::words::{Now, keys_said, offer, usage as usage_words};
 use crate::{Do, icons, middle};
 
 const SIDE: f32 = 36.0;
@@ -88,8 +86,8 @@ fn usage(desk: &DeskScreen, mac: bool, tall: f32, now: &Now, used: [Drawing; 2])
         Some(_) => String::new(),
         None => format!("Usage ({})", keys_said("⌘3", mac)),
     };
-    let tile = tile(used, &named, help, Some(front), false, SECONDARY)
-        .press(offer(&frame.menu.usage));
+    let tile =
+        tile(used, &named, help, Some(front), false, SECONDARY).press(offer(&frame.menu.usage));
     match card {
         Some(card) => tile.glances(Opens::After(Align::End), RESTS, card),
         None => tile,

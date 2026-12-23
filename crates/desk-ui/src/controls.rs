@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use app_core::kit::{KeysTarget, KeysWanted};
 use gui::brush::Drawing;
+use gui::color::Shade;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, row, space, words};
 use gui::geom::rect;
 use gui::text::{Type, span};
@@ -56,8 +57,20 @@ fn help(name: &str, keys: &str, does: &Offer<Do>) -> String {
 /// `keys` are those that do the same, as the menu bar has them, or "".
 #[track_caller]
 pub fn icon_button(icon: Drawing, name: &str, keys: &str, does: Offer<Do>) -> El<Do> {
+    icon_button_in(SECONDARY, icon, name, keys, does)
+}
+
+/// The same in an ink of its own, as where what it opens is open.
+#[track_caller]
+pub fn icon_button_in(
+    ink: Shade,
+    icon: Drawing,
+    name: &str,
+    keys: &str,
+    does: Offer<Do>,
+) -> El<Do> {
     let fade = if does.ready().is_some() { 1.0 } else { 0.4 };
-    middle(mark(icon, 16.0, SECONDARY).fade(fade))
+    middle(mark(icon, 16.0, ink).fade(fade))
         .size(BUTTON, BUTTON)
         .stiff()
         .hover(HOVER)
@@ -171,12 +184,15 @@ pub fn segmented<'a>(
                 .height(24.0)
         });
         let ink = if picked { ON_COLOR } else { TEXT };
-        let shown = layers([part, middle(words(span(said.to_owned(), BODY, ink)).lines(1))])
-            .size(each, 24.0)
-            .round(6.0)
-            .name(said)
-            .role(Role::RadioButton)
-            .on(picked);
+        let shown = layers([
+            part,
+            middle(words(span(said.to_owned(), BODY, ink)).lines(1)),
+        ])
+        .size(each, 24.0)
+        .round(6.0)
+        .name(said)
+        .role(Role::RadioButton)
+        .on(picked);
         match picked {
             true => shown.fill(ACCENT).press(does),
             false => shown.hover(HOVER).held(PRESSED).press(does),

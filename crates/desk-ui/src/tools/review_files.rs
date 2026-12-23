@@ -9,12 +9,12 @@ use app_core::review::{
 };
 use app_core::{Act, FieldId, FileStatus};
 use app_desk::ToolsAct;
-use gui::el::{El, Id, Offer, column};
-use gui::list::{Go, RowId, Spot, To, list_of};
+use gui::el::{El, Offer, column};
+use gui::list::{RowId, list_of};
 use gui::window::Key;
 
-use super::Of;
 use super::listing::{Row, Shape, Twist, plain};
+use super::{Of, near};
 use crate::Do;
 use crate::fields::{emptied, line_field, search};
 use crate::theme::*;
@@ -134,21 +134,8 @@ fn listed(of: &Of<'_>, page: &ReviewPageView, map: &ReviewMap) -> El<Do> {
         move |rows, at| shown.row(&rows[at].1),
         Row::el,
     );
-    let list = list.about(26.0).pages().go(go);
+    let list = list.about(26.0).pages().steps().go(go);
     list.el().pad_xy(0.0, 6.0).name("Changed files")
-}
-
-/// Into sight, and once for each row that is asked for.
-fn near(row: RowId) -> Go {
-    let to = To::Row {
-        row,
-        at: Spot::Near,
-        glides: false,
-    };
-    Go {
-        number: Id(0).within(row).0,
-        to,
-    }
 }
 
 struct Listed {
@@ -274,7 +261,7 @@ fn found(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
         },
         Row::el,
     );
-    let list = list.about(26.0).pages().go(chosen.map(near));
+    let list = list.about(26.0).pages().steps().go(chosen.map(near));
     list.el().pad_xy(0.0, 6.0).name("Found in the changes")
 }
 

@@ -112,12 +112,7 @@ impl Kept<Do> for Dashed {
 
     fn paint(&mut self, _: &mut Shop, at: Rect, brush: &mut Brush) {
         const WIDE: f32 = 1.5;
-        let inside = rect(
-            WIDE / 2.0,
-            WIDE / 2.0,
-            at.width - WIDE,
-            at.height - WIDE,
-        );
+        let inside = rect(WIDE / 2.0, WIDE / 2.0, at.width - WIDE, at.height - WIDE);
         let line = Line {
             dash: Some([5.0, 4.0]),
             ..Line::wide(WIDE)
@@ -432,11 +427,13 @@ const SCRIPT: [(Entry, f32); 24] = {
 /// Each entry with when it lands, how far down the run that is, and how long
 /// it is the newest.
 fn run() -> impl Iterator<Item = (Entry, f32, f32, f32)> {
-    SCRIPT.into_iter().scan((0.0, 0.0), |(at, y), (entry, lasts)| {
-        let placed = (entry, *at, *y, lasts);
-        (*at, *y) = (*at + lasts, *y + entry.height());
-        Some(placed)
-    })
+    SCRIPT
+        .into_iter()
+        .scan((0.0, 0.0), |(at, y), (entry, lasts)| {
+            let placed = (entry, *at, *y, lasts);
+            (*at, *y) = (*at + lasts, *y + entry.height());
+            Some(placed)
+        })
 }
 
 fn period() -> f32 {
@@ -474,7 +471,12 @@ fn on_its_way(time: f32) -> Option<f32> {
 struct Curve([(f32, f32); 4]);
 
 /// From the computer to the phone beside it.
-const DIRECT: Curve = Curve([(234.0, 110.0), (256.0, 110.0), (274.0, 112.0), (296.0, 112.0)]);
+const DIRECT: Curve = Curve([
+    (234.0, 110.0),
+    (256.0, 110.0),
+    (274.0, 112.0),
+    (296.0, 112.0),
+]);
 /// From the computer up to the relay, and from there to the phone.
 const TO_RELAY: Curve = Curve([(234.0, 86.0), (256.0, 50.0), (268.0, 32.0), (290.0, 32.0)]);
 const FROM_RELAY: Curve = Curve([(322.0, 32.0), (350.0, 32.0), (370.0, 48.0), (386.0, 70.0)]);
@@ -844,9 +846,7 @@ fn glyph_drawn(pen: &mut Pen, glyph: Glyph, (x, y): (f32, f32), alpha: f32) {
             ),
             ('Z', &[]),
         ]),
-        Glyph::Search => {
-            pen.dot(to(-0.6, -0.6), 2.6) + &pen.line(to(1.4, 1.4), to(3.4, 3.4))
-        }
+        Glyph::Search => pen.dot(to(-0.6, -0.6), 2.6) + &pen.line(to(1.4, 1.4), to(3.4, 3.4)),
         Glyph::Edit => pen.path(&[
             ('M', &[to(-3.0, 3.0)]),
             (

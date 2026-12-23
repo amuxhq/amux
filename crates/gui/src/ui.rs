@@ -691,7 +691,7 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => false,
             });
             let stop = geometry.stops().first().copied().filter(|_| self.ringed);
-            self.focus(field.map(|place| place.node.id).or(stop), self.ringed);
+            self.bring(field.map(|place| place.node.id).or(stop), self.ringed);
         }
         let asks = geometry.live_places().filter_map(|place| {
             let asked = place.node.says.takes_keys?;
@@ -702,7 +702,7 @@ impl<A: Clone + 'static> Ui<A> {
             .filter(|(asked, _)| *asked > self.asked)
         {
             self.asked = asked;
-            self.focus(Some(id), false);
+            self.bring(Some(id), false);
             self.reveal(id);
         }
         let Some(focus) = self.focus.filter(|id| !geometry.is_live(*id)) else {
@@ -762,6 +762,14 @@ impl<A: Clone + 'static> Ui<A> {
         }
         (self.focus, self.ringed) = (on, ringed);
         self.dirty = true;
+    }
+
+    /// The same, not by a press on it.
+    fn bring(&mut self, on: Option<Id>, ringed: bool) {
+        self.focus(on, ringed);
+        if let Some((kept, _)) = on.and_then(|id| self.slots.get(&id)) {
+            kept.borrow_mut().brought();
+        }
     }
 
     /// What has the keyboard: the innermost [`El::keys_are`] around it, or
@@ -1166,7 +1174,18 @@ impl<A: Clone + 'static> Ui<A> {
                     }
                 }
             }
-            Input::Key(press) => self.key(press, &mut came),
+            Input::Key(mut press) => {
+                // The Mac's other way to say it.
+                let held = Modifiers {
+                    command: true,
+                    ..Modifiers::default()
+                };
+                let period = (press.key, press.modifiers) == (Key::Char('.'), held);
+                if self.around.command && period {
+                    (press.key, press.modifiers) = (Key::Escape, Modifiers::default());
+                }
+                self.key(press, &mut came);
+            }
             Input::Modifiers(modifiers) => {
                 self.modifiers = modifiers;
                 if let Some(focus) = self.focus {
@@ -1602,7 +1621,7 @@ impl<A: Clone + 'static> Ui<A> {
             true => stops.last(),
         };
         let next = self.tab_on(next, back).or(next).or(round.copied());
-        self.focus(next, true);
+        self.bring(next, true);
         if let Some(focus) = self.focus {
             self.reveal(focus);
         }

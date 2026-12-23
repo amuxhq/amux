@@ -728,6 +728,24 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     assert!(turns.look(|made, _| made.hidden));
     key(&turns, Key::Enter);
     assert_eq!(count(&turns), 11);
+    // As a Mac has it too.
+    let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
+    let around = Around {
+        command: true,
+        ..AROUND
+    };
+    turns.around(around, Time::ZERO);
+    press_at(&turns, place(&turns, "Open").centre());
+    let press = KeyPress {
+        key: Key::Char('.'),
+        modifiers: Modifiers {
+            command: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    };
+    turns.input(Input::Key(press), Time::ZERO);
+    assert!(turns.look(|made, _| made.hidden));
 }
 
 #[test]

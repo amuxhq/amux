@@ -1196,6 +1196,16 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
         (self.drag, self.lands) = (None, None);
     }
 
+    /// All of one line, for the first letter to take its place: a search is
+    /// begun again, a name given anew.
+    fn brought(&mut self) {
+        if self.shared.one_line {
+            let mut writing = self.shared.writing.borrow_mut();
+            let end = writing.words().len();
+            writing.select(0, end);
+        }
+    }
+
     fn takes_keys(&self) -> bool {
         true
     }

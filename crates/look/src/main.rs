@@ -20,7 +20,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::pictures::{Pictures, read};
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Launch, Widths};
+use desk_ui::{Do, FromApp, Launch, OpensIn, Widths};
 use gui::cpu::{Canvas, Cpu};
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -141,6 +141,10 @@ impl App for Desk<'_> {
                 halves: self.halves,
             },
             pictures: &self.pictures,
+            opens: &OpensIn {
+                editor: "Zed".into(),
+                mac: around.command,
+            },
             frozen: screen.pages.report.as_ref().map(|_| &self.frozen),
         };
         desk_ui::screen(screen, &app)

@@ -16,11 +16,12 @@ use crate::controls::{SLIDE, foot_row, line_across, listed as in_list, typed_in,
 use crate::fields::{line_field, search};
 use crate::offers::home_offers;
 use crate::theme::*;
+use crate::title::OpensIn;
 use crate::words::{keys_said, offer};
 use crate::{Do, icons};
 
-/// In room this tall. `mac` where shortcuts are made with Command.
-pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
+/// In room this tall.
+pub fn agents(desk: &DeskScreen, tall: f32, opens: &OpensIn, now_ms: i64) -> El<Do> {
     let side = &desk.frame.sidebar;
     let Some(list) = &desk.pages.fleet else {
         return waiting("Loading agents");
@@ -40,16 +41,18 @@ pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
     };
     let (listed, at_work) = (rows(shape), rows(Shape::Working));
     let middle = match (listed.is_empty(), at_work.is_empty()) {
-        (false, _) => several(desk, "agents", listed, shape, now_ms).pads([4.0, 8.0, 8.0, 8.0]),
-        (true, true) => nobody(list, side.settled),
-        (true, false) => space().grow_down(),
+        (false, _) => {
+            several(desk, "agents", listed, shape, opens, now_ms).pads([4.0, 8.0, 8.0, 8.0])
+        }
+        (true, false) if !side.settled => space().grow_down(),
+        (true, _) => nobody(list, side.settled),
     };
     let working = list.sections.iter();
     let working = working.clone().find(|it| it.kind == SectionKind::Working);
     let back = offer(&side.show_others);
     let whole = column([
-        top(desk, list, mac),
-        new_agent(desk, mac),
+        top(desk, list, opens.mac),
+        new_agent(desk, opens.mac),
         middle,
         home_offers(desk, tall),
         maybe(working, |it| {
@@ -60,7 +63,7 @@ pub fn agents(desk: &DeskScreen, tall: f32, mac: bool, now_ms: i64) -> El<Do> {
                     true => nothing(),
                     false => {
                         let tall = at_work_tall(at_work.len(), tall);
-                        several(desk, "at work", at_work, Shape::Working, now_ms)
+                        several(desk, "at work", at_work, Shape::Working, opens, now_ms)
                             .pads([0.0, 8.0, 4.0, 8.0])
                             .height(tall)
                     }
@@ -94,8 +97,10 @@ fn several(
     key: &str,
     rows: Vec<Shared<AgentRow>>,
     shape: Shape,
+    opens: &OpensIn,
     now_ms: i64,
 ) -> El<Do> {
+    let opens = opens.clone();
     let id = |row: &Shared<AgentRow>| RowId::of(&row.row.card.agent);
     let lit = desk.frame.sidebar.lit.clone();
     let open = rows
@@ -117,6 +122,7 @@ fn several(
             lit: Some(&row.row.card.agent) == lit.as_ref(),
             shape,
             about: about(row, now_ms),
+            opens: opens.clone(),
         }
     };
     let tall = if shape == Shape::Card { 74.0 } else { 30.0 };

@@ -80,12 +80,25 @@ pub struct Outside {
 
 /// An app nobody sees reaches nothing of the person's: it says what it would
 /// have opened, and is told what its dialogs answer.
-#[derive(Default)]
 pub struct Unseen {
+    /// The window they are in: both are drawn as the one in front. None while
+    /// they use another app.
+    pub front: Cell<Option<Which>>,
     pub answers: RefCell<VecDeque<Vec<PathBuf>>>,
     /// What its clipboard holds, and the menu it has open.
     pub clip: RefCell<Clip>,
     pub menu: RefCell<Vec<MenuItem>>,
+}
+
+impl Default for Unseen {
+    fn default() -> Self {
+        Self {
+            front: Cell::new(Some(Which::Main)),
+            answers: RefCell::default(),
+            clip: RefCell::default(),
+            menu: RefCell::default(),
+        }
+    }
 }
 
 impl Unseen {

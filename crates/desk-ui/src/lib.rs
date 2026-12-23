@@ -52,6 +52,7 @@ pub use launch::{Launch, launch};
 pub use menus::menus;
 pub use screen::{FromApp, least, news, screen, stands_for};
 pub use settings::settings;
+pub use title::OpensIn;
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

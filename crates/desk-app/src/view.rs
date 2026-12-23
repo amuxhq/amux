@@ -11,7 +11,7 @@ use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::pictures::{Pictures, Read};
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Widths};
+use desk_ui::{Do, FromApp, OpensIn, Widths};
 use gui::el::{El, Item};
 use gui::geom::{Size, size};
 use gui::turns::App;
@@ -75,12 +75,17 @@ pub struct View {
     outside: Rc<Outside>,
     which: Which,
     widths: Widths,
+    opens: OpensIn,
 }
 
 impl View {
     pub fn new(core: Rc<RefCell<Core>>, outside: Rc<Outside>, which: Which) -> Self {
         Self {
             widths: outside.widths(),
+            opens: OpensIn {
+                editor: system::editor(),
+                mac: cfg!(target_os = "macos"),
+            },
             core,
             outside,
             which,
@@ -155,6 +160,7 @@ impl App for View {
                         halves: system::halves(),
                     },
                     pictures: &core.pictures,
+                    opens: &self.opens,
                     frozen: frozen.as_ref(),
                 };
                 desk_ui::screen(&core.screen, &app)
@@ -180,7 +186,7 @@ impl App for View {
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
-        desk_ui::menus(&self.desk(), self.which, NAME, cfg!(target_os = "macos"))
+        desk_ui::menus(&self.desk(), self.which, NAME, &self.opens)
     }
 
     fn title(&self) -> String {

@@ -1,12 +1,14 @@
 //! The window's own row: getting about, and what is in front.
 
+use std::rc::Rc;
+
 use app_core::fleet::{AgentMenu, AgentView};
 use app_core::kit::{ChatId, Offer as Offered};
 use app_core::{FleetCard, Reach, Why};
 use app_desk::{DeskIntent, DeskScreen, Rail};
 use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
-use gui::window::Around;
+use gui::window::{Around, Shortcut};
 use wire::RouteKind;
 
 use crate::agent_row::badge;
@@ -21,7 +23,7 @@ use crate::{icons, open_chat};
 
 /// Its parts stand over the columns below them, and move with them. It keeps
 /// clear of the system's own window buttons, wherever they are.
-pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns) -> El<Do> {
+pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns, opens: &OpensIn) -> El<Do> {
     let menu = &desk.frame.menu;
     let mac = around.command;
     let button = |icon, name: &str, keys: &str, does: &Offered<DeskIntent, Why>| {
@@ -49,7 +51,7 @@ pub fn title_row(desk: &DeskScreen, around: &Around, columns: &Columns) -> El<Do
         .stiff();
     let page = |name: &str| words(span(name.to_owned(), ROW.weight(MEDIUM), TEXT)).lines(1);
     let front = match (desk.frame.rail, open_chat(desk)) {
-        (Rail::Agents, Some((id, chat))) => name(id, &chat.agent, columns.wide),
+        (Rail::Agents, Some((id, chat))) => name(id, &chat.agent, columns.wide, opens),
         (Rail::Agents, None) => page("New Agent"),
         (Rail::Devices, _) => page("Devices"),
         (Rail::Usage, _) => page("Usage"),
@@ -107,7 +109,7 @@ const EDGE_PAD: f32 = 4.0;
 
 /// `covered` while the chat is behind its tools, where only the name can say
 /// that the agent needs the person.
-fn name(chat: &ChatId, agent: &AgentView, covered: bool) -> El<Do> {
+fn name(chat: &ChatId, agent: &AgentView, covered: bool, opens: &OpensIn) -> El<Do> {
     let quiet = |said: &str, ink| words(span(said.to_owned(), ROW, ink)).lines(1);
     let slash = || quiet("/", QUATERNARY).stiff();
     let card = agent.card.as_ref();
@@ -157,7 +159,12 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool) -> El<Do> {
         .hover(HOVER)
         .held(PRESSED)
         .round(CONTROL)
-        .menu(agent.menu.as_ref().map(agent_menu).unwrap_or_default())
+        .menu(
+            agent
+                .menu
+                .as_ref()
+                .map_or_else(Vec::new, |menu| agent_menu(menu, opens, [None, None])),
+        )
         .name(agent.name.clone()),
         maybe(elsewhere, |card| {
             let tag = words(span(
@@ -173,41 +180,51 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool) -> El<Do> {
     ])
 }
 
+/// What a folder of this device's is opened in.
+#[derive(Clone, PartialEq)]
+pub struct OpensIn {
+    /// The person's editor, or where files are looked through if they have
+    /// none.
+    pub editor: Rc<str>,
+    pub mac: bool,
+}
+
 /// What can be done with an agent, the same from its row, the title and the
-/// menu bar.
-pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<Do>> {
-    let group = |items: &[(&str, &Offered<app_core::Act, Why>)]| -> Vec<_> {
-        let shown = items.iter().filter(|(_, does)| **does != Offered::Hidden);
-        shown
-            .map(|(name, does)| Item::Do {
-                name: (*name).to_owned(),
-                offer: offer(does),
-                ticked: false,
-                shortcut: None,
-            })
-            .collect()
+/// menu bar. `keys` are those of its first two, where they are to be had.
+pub fn agent_menu(menu: &AgentMenu, opens: &OpensIn, keys: [Option<Shortcut>; 2]) -> Vec<Item<Do>> {
+    let editor = format!("Open in {}", opens.editor);
+    let show = match opens.mac {
+        true => "Show in Finder",
+        false => "Show in Explorer",
     };
+    let [open_keys, show_keys] = keys;
     let groups = [
-        group(&[
-            ("Open Folder", &menu.open_folder),
-            ("Show Folder", &menu.reveal_folder),
-        ]),
-        group(&[
-            ("Unpin", &menu.unpin),
-            ("Pin", &menu.pin),
-            ("Unsettle", &menu.put_back),
-            ("Don’t Settle", &menu.cancel_settle),
-            ("Settle", &menu.settle),
-            ("Rename…", &menu.rename),
-        ]),
-        group(&[("Delete…", &menu.delete)]),
+        vec![
+            (&*editor, &menu.open_folder, open_keys),
+            (show, &menu.reveal_folder, show_keys),
+        ],
+        vec![
+            ("Unpin", &menu.unpin, None),
+            ("Pin", &menu.pin, None),
+            ("Unsettle", &menu.put_back, None),
+            ("Don’t Settle", &menu.cancel_settle, None),
+            ("Settle", &menu.settle, None),
+            ("Rename…", &menu.rename, None),
+        ],
+        vec![("Delete…", &menu.delete, None)],
     ];
     let mut items = Vec::new();
-    for group in groups.into_iter().filter(|group| !group.is_empty()) {
-        if !items.is_empty() {
+    for mut group in groups {
+        group.retain(|(_, does, _)| **does != Offered::Hidden);
+        if !items.is_empty() && !group.is_empty() {
             items.push(Item::Line);
         }
-        items.extend(group);
+        items.extend(group.into_iter().map(|(name, does, shortcut)| Item::Do {
+            name: name.to_owned(),
+            offer: offer(does),
+            ticked: false,
+            shortcut,
+        }));
     }
     items
 }

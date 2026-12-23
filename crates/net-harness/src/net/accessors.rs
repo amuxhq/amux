@@ -32,6 +32,12 @@ impl Net {
         Ok(())
     }
 
+    /// The net's own account service, which stands in for amux.sh: no host
+    /// of a net may reach the real one.
+    pub(super) fn account_service(&self) -> Option<String> {
+        self.relay.as_ref().map(|relay| relay.url().to_owned())
+    }
+
     /// The relay the topology declares.
     pub fn relay(&self) -> Result<&Relay, NetError> {
         self.relay.as_ref().ok_or(NetError::NoRelay)

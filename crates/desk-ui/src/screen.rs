@@ -14,7 +14,6 @@ use crate::controls::SLIDE;
 use crate::devices::{device_middle, devices};
 use crate::does::Do;
 use crate::drawn::Drawn;
-use crate::feed::began;
 use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
@@ -22,8 +21,9 @@ use crate::setup::setup;
 use crate::sidebar::agents;
 use crate::theme::*;
 use crate::title::{OpensIn, title_row};
+use crate::tools::Pages;
 use crate::usage::{accounts, usage_middle};
-use crate::words::Now;
+use crate::words::{Now, chat as says};
 
 /// What the app gives the screens beside what the core shows.
 #[derive(Clone, Copy)]
@@ -33,6 +33,8 @@ pub struct FromApp<'a> {
     pub now: &'a Now,
     /// What was made of files and pictures.
     pub drawn: &'a Drawn,
+    /// The web pages open in it, as they stand.
+    pub pages: &'a Pages,
     pub opens: &'a OpensIn,
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
@@ -94,7 +96,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 true => column([]).width(1.0),
                 false => column([]).width(1.0).fill(LINE),
             },
-            crate::tools::panel(desk, drawn, columns.tools - 1.0, around).stiff(),
+            crate::tools::panel(desk, app, columns.tools - 1.0).stiff(),
         ])
         .cross(Align::Stretch)
         .width(columns.tools)
@@ -185,8 +187,10 @@ pub fn stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
 
 fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
     let (_, chat) = open_chat(desk)?;
-    let live = chat.feed.live.as_ref().filter(|live| live.timed);
-    let turn = live.and_then(|_| Some(began(chat.feed.activity.as_ref()?)));
+    // On the row it is about, or on a line of its own.
+    let timed = chat.feed.live.as_ref().is_none_or(|live| live.timed);
+    let activity = chat.feed.activity.as_ref().filter(|_| timed);
+    let turn = activity.and_then(|it| says::activity_stands_for(it, now_ms));
     // A job is said to have run for so many seconds, and then minutes.
     let jobs = chat.card.iter().flat_map(|card| &card.jobs);
     let jobs = jobs.map(|job| job.started_at_ms);
@@ -200,7 +204,8 @@ fn chat_stands_for(desk: &DeskScreen, now_ms: i64) -> Option<Duration> {
             },
         )
     });
-    let clocks = turn.map(|since| (since, 1000)).into_iter().chain(jobs);
-    let next = clocks.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
-    next.min().map(|ms| Duration::from_millis(ms as u64))
+    let jobs = jobs.map(|(since, every)| every - (now_ms - since).rem_euclid(every));
+    jobs.chain(turn)
+        .min()
+        .map(|ms| Duration::from_millis(ms as u64))
 }

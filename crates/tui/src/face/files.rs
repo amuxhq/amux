@@ -31,6 +31,10 @@ use crate::theme::Theme;
 #[derive(Debug, Default)]
 pub(crate) struct FilesFace {
     contents: HashMap<ByteKey, Held>,
+    /// The file the last frame drew without its colours.
+    wanted: Option<ByteKey>,
+    /// A file is being coloured.
+    colouring: bool,
     tops: BTreeMap<(FilesOf, Tool), usize>,
     nav: BTreeMap<(FilesOf, Tool), Nav>,
     /// Files already scrolled to their initial `opens_at` line.
@@ -57,18 +61,9 @@ struct FileMatches {
 #[derive(Debug)]
 struct Held {
     content: Arc<FileContent>,
-    code: Code,
-}
-
-/// A file's lines, coloured away from the thread the person waits for: a
-/// large file takes far longer than a frame.
-#[derive(Debug)]
-enum Code {
-    /// Nothing drew it yet.
-    Unasked,
-    Wanted,
-    Making,
-    Here(Vec<Runs>),
+    /// Its lines, coloured away from the thread the person waits for: a
+    /// large file takes far longer than a frame.
+    runs: Option<Vec<Runs>>,
 }
 
 impl FilesFace {
@@ -102,29 +97,28 @@ impl FilesFace {
                     key.clone(),
                     Held {
                         content,
-                        code: Code::Unasked,
+                        runs: None,
                     },
                 );
             }
         }
     }
 
-    /// The files drawn whose lines are not coloured, each asked for once.
-    pub(crate) fn jobs(&mut self, theme: Theme) -> Vec<Job> {
-        let wanted = self.contents.iter_mut();
-        let wanted = wanted.filter(|(_, held)| matches!(held.code, Code::Wanted));
-        wanted
-            .map(|(key, held)| {
-                held.code = Code::Making;
-                Job::Code(key.clone(), held.content.clone(), theme)
-            })
-            .collect()
+    /// The file the last frame drew, to colour, once no other is being
+    /// coloured. Files opened one after another so take one thread between
+    /// them, and one closed before its turn is never coloured.
+    pub(crate) fn job(&mut self, theme: Theme) -> Option<Job> {
+        let key = self.wanted.take().filter(|_| !self.colouring)?;
+        let content = self.contents.get(&key)?.content.clone();
+        self.colouring = true;
+        Some(Job::Code(key, content, theme))
     }
 
     /// A file's lines are coloured, unless it closed meanwhile.
     pub(crate) fn made(&mut self, key: &ByteKey, runs: Vec<Runs>) {
+        self.colouring = false;
         if let Some(held) = self.contents.get_mut(key) {
-            held.code = Code::Here(runs);
+            held.runs = Some(runs);
         }
     }
 
@@ -541,10 +535,8 @@ fn file(
         doc.para("Reading…", 2, theme.faint());
         return None;
     };
-    let Code::Here(runs) = &held.code else {
-        if matches!(held.code, Code::Unasked) {
-            held.code = Code::Wanted;
-        }
+    let Some(runs) = &held.runs else {
+        face.files.wanted = Some(key.clone());
         doc.para("Reading…", 2, theme.faint());
         return None;
     };

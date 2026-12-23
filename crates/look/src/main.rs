@@ -20,7 +20,7 @@ use app_world::World;
 use clap::Parser;
 use desk_ui::drawn::Drawn;
 use desk_ui::words::Now;
-use desk_ui::{Do, FromApp, Launch, OpensIn, Widths};
+use desk_ui::{Do, FromApp, Launch, OpensIn, Pages, Widths};
 use gui::cpu::Cpu;
 use gui::el::{El, Offer};
 use gui::geom::{Point, Size, point};
@@ -162,6 +162,8 @@ impl App for Desk<'_> {
                 halves: self.halves,
             },
             drawn: &self.drawn,
+            // Nothing here draws a web page.
+            pages: &Pages::new(),
             opens: &OpensIn {
                 editor: "Zed".into(),
                 mac: around.command,
@@ -363,6 +365,11 @@ fn look(args: &Args, w: &mut World, app: &mut TestApp<DeskCore>) -> Result<(), S
         cpu: Cpu::default(),
         drawn: None,
     };
+    // The signs the app's own fonts lack, as the app has them.
+    #[cfg(target_os = "macos")]
+    shown
+        .turns
+        .look(|_, ui| ui.fonts().from_system(gui_mac::Installed));
     shown.resize(args.size);
     std::fs::create_dir_all(&args.out).map_err(|error| error.to_string())?;
     for name in &args.press {

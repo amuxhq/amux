@@ -93,7 +93,7 @@ pub enum Said {
     /// with the number.
     Asks {
         request: u64,
-        path: String,
+        address: String,
     },
 }
 
@@ -557,6 +557,14 @@ impl Page {
         let Some(view) = self.view.borrow().clone() else {
             return;
         };
+        // SAFETY: asks a view of our own.
+        let at = text(|to| unsafe { view.web.Source(to) });
+        let stood = self.standing.borrow().address.clone();
+        let to = match to {
+            // A view made anew after the browser died has been nowhere.
+            Go::Again if at == "about:blank" && !stood.is_empty() => Go::To(stood),
+            to => to,
+        };
         // SAFETY: calls on a view of our own.
         let went = unsafe {
             match &to {
@@ -717,10 +725,7 @@ impl Page {
                             deferral,
                         };
                         PAGES.with(|pages| pages.asked.borrow_mut().insert(request, asked));
-                        with(number, |page| {
-                            let path = path(&address);
-                            page.say(Said::Asks { request, path });
-                        })
+                        with(number, |page| page.say(Said::Asks { request, address }))
                     })),
                     &mut token,
                 )?;
@@ -875,22 +880,6 @@ fn is_shortcut(items: &[MenuItem], press: &KeyPress) -> bool {
         MenuItem::Under { items, .. } => is_shortcut(items, press),
         _ => false,
     })
-}
-
-/// The path of an address, as the letters it stands for.
-fn path(address: &str) -> String {
-    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
-    let path = rest.find('/').map_or("/", |at| &rest[at..]);
-    let path = path.split(['?', '#']).next().unwrap_or_default().as_bytes();
-    let mut out = Vec::with_capacity(path.len());
-    let mut at = 0;
-    while at < path.len() {
-        let code = path.get(at + 1..at + 3).filter(|_| path[at] == b'%');
-        let code = code.and_then(|it| u8::from_str_radix(std::str::from_utf8(it).ok()?, 16).ok());
-        out.push(code.unwrap_or(path[at]));
-        at += if code.is_some() { 3 } else { 1 };
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn said(why: COREWEBVIEW2_WEB_ERROR_STATUS) -> &'static str {

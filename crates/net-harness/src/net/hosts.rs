@@ -91,6 +91,7 @@ impl Net {
             bin: dir.join("bin"),
             bonjour: decl.bonjour,
             relay_ca: self.root.path().join(RELAY_CA),
+            account_service: self.account_service(),
         });
         self.lan.learn(&decl.name, host_id);
         self.hosts.insert(
@@ -316,6 +317,7 @@ impl Net {
             interfaces: Some(Vec::new()),
             liveness: Default::default(),
             sign_in_client: node::CLI_CLIENT_ID.to_owned(),
+            account_service: self.account_service(),
         };
         if let Some(relay) = &self.relay {
             edge.cloud = relay.cloud_options(&self.udp[name]);
@@ -405,7 +407,7 @@ impl Net {
                 node::Reporting::new(
                     Arc::new(move || automatic),
                     // The net's own account service stands in for amux.sh.
-                    self.relay.as_ref().map(|relay| relay.url().to_owned()),
+                    self.account_service(),
                 )
             },
         };

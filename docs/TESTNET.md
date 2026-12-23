@@ -698,6 +698,10 @@ as it is now. A process host's debug daemon trusts the relay's certificate throu
 the relay where the account service names it, but not through the net's gates: `block-udp` and `net` do not touch
 its way to the relay.
 
+A sign-in that names no account service goes to the net's own, where `ApproveSignIn` approves its code. On a net with no relay
+there is none, and the host refuses the sign-in saying so; it never goes to amux.sh. A process host is told through
+`AMUX_TEST_ACCOUNT_SERVICE`.
+
 **Evidence.** `capture NAME` copies, never moves, everything about the moment into `findings/NAME/`: a
 `finding.md` to fill in (from `qa/FINDING.md`), the topology as it stands, the session log, an `amux dump` of
 every running host with the note as its reason (`dumps/<host>/`), the phone app's own dump when it is open

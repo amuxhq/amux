@@ -175,6 +175,7 @@ impl App for Made {
             layers([]).height(self.above),
             if self.selects { rows.selects() } else { rows },
             layers([]).height(self.under),
+            layers([]).over_more(),
         ])
     }
 
@@ -462,18 +463,6 @@ fn a_move_that_is_not_the_readers_follows_only_by_landing_on_the_end() {
     assert!(!screen.told().at_end, "60 above the end");
     screen.change(|made| made.lines().truncate(40));
     assert_eq!(screen.row(39), 280, "the rows ran out under them");
-    assert!(screen.told().at_end);
-}
-
-#[test]
-fn a_press_that_opens_something_is_told_where_the_reader_is_though_all_still_fits() {
-    let mut lines = many(0..3, 20.0);
-    lines[1].folded = Some((false, 60.0));
-    let mut screen = shown(lines, chat);
-    let told = |screen: &Screen| screen.made(|made| made.told.len());
-    let before = told(&screen);
-    screen.press("fold 1");
-    assert!(told(&screen) > before);
     assert!(screen.told().at_end);
 }
 
@@ -813,6 +802,12 @@ fn folds(at: u32, open: bool, count: u32) -> Vec<Line> {
 
 #[test]
 fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
+    let way_back = |screen: &Screen| {
+        screen.ui(|ui| {
+            let places = &ui.level(Time::ZERO).places;
+            places.iter().any(|it| it.node.style.over_more)
+        })
+    };
     let mut screen = shown(folds(27, false, 30), chat);
     let stood = screen.top("fold 27");
     screen.press("fold 27");
@@ -832,6 +827,7 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     screen.press("fold 27");
     assert_eq!(screen.top("fold 27"), stood);
     assert!(screen.row(29) < 200);
+    assert!(!way_back(&screen), "nothing is below");
     screen.push(many(30..31, 40.0));
     assert_eq!(screen.top("fold 27"), stood, "which what comes next fills");
     screen.wheel(-50.0);
@@ -844,6 +840,8 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     assert_eq!(screen.top("fold 27"), stood + 50);
     screen.push(many(31..60, 40.0));
     assert!(screen.told().at_end || screen.top("fold 27") == stood + 50);
+    screen.wheel(100.0);
+    assert!(way_back(&screen));
 }
 
 #[test]

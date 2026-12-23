@@ -28,6 +28,9 @@ const WORDS: f32 = 28.0;
 /// Between a line and what is under it, which says more of it.
 const UNDER: f32 = 4.0;
 
+/// Words no longer than this are never cut on a line.
+const KEPT: usize = 32;
+
 /// One line of a row, whatever kind of step it is.
 struct Line {
     icon: Drawing,
@@ -238,17 +241,25 @@ fn drawn(line: Line) -> El<Do> {
     });
     let facts: Vec<_> = facts.collect();
     let has_facts = !facts.is_empty();
+    // A long command or path gives way to what is said of it. Only what is
+    // long itself is cut with it.
+    let keeps = |what: El<Do>, letters: usize| match letters <= KEPT {
+        true => what.stiff(),
+        false => what,
+    };
+    let of_facts = facts.iter().map(|fact| fact.words.chars().count()).sum();
     // The face sits low in its line: this puts the middle of its letters at
     // the icon's.
     let raised = |words: El<Do>| words.pads([0.0, 0.0, 2.0, 0.0]);
     let head = row([
         maybe(some(line.verb), |verb| {
-            raised(words(span(verb, ROW, ink)).lines(1))
+            let letters = verb.chars().count();
+            keeps(raised(words(span(verb, ROW, ink)).lines(1)), letters)
         }),
         raised(subject),
-        raised(change),
+        raised(change).stiff(),
         match has_facts {
-            true => raised(rich(facts).lines(1)),
+            true => keeps(raised(rich(facts).lines(1)), of_facts),
             false => nothing(),
         },
         match line.opens {
@@ -343,8 +354,8 @@ fn well(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 fn tail(lines: &[String], all: u32, trimmed: bool, failed: bool) -> El<Do> {
     let before = (all as usize).saturating_sub(lines.len());
     let before = (before > 0).then(|| {
-        let lines = said::plural(before, "earlier line", "earlier lines");
-        format!("… {lines}")
+        let lines = if before == 1 { "line" } else { "lines" };
+        format!("… {} earlier {lines}", said::usage::grouped(before as u64))
     });
     let trimmed = trimmed.then(|| "… earlier output trimmed".to_owned());
     let before: Vec<_> = trimmed.into_iter().chain(before).collect();
@@ -645,7 +656,8 @@ fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
             running,
             ..
         } => {
-            let how = if *running { "running" } else { "finished" };
+            // What is over is the start: how the work ends is its own row's to say.
+            let how = if *running { "running" } else { "started" };
             match first_line(description).trim() {
                 "" => Line::new(icons::PLAY, "In background")
                     .subject(first_line(command))

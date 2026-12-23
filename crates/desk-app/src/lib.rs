@@ -14,6 +14,7 @@ mod desk;
 mod film;
 mod kept;
 mod outside;
+mod pages;
 mod pane;
 mod picked;
 #[cfg(target_os = "macos")]

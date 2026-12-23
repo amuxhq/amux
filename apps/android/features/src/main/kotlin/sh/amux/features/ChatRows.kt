@@ -551,9 +551,9 @@ private fun ChatRowKindView(
             val said = ChatWords.described(kind.description)
             val metaText = when {
                 said == null && kind.running -> stringResource(R.string.chat_row_running)
-                said == null -> stringResource(R.string.chat_row_finished)
+                said == null -> stringResource(R.string.chat_row_started)
                 kind.running -> stringResource(R.string.chat_row_in_background_running)
-                else -> stringResource(R.string.chat_row_in_background_finished)
+                else -> stringResource(R.string.chat_row_in_background_started)
             }
             GridRow(
                 kindTag = "background",

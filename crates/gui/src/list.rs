@@ -1157,10 +1157,6 @@ impl<A: 'static> Roll<A> {
             let part = self.list.part(held.at);
             if beside || part.is_none_or(|part| !is(self.row_id(held.row), &*part)) {
                 (self.held, self.latched) = (Some(held), Latched::Now);
-                // What was pressed for may have taken the reader for gone
-                // from the end, and where they are then is news to it even
-                // if they never moved.
-                self.told = None;
                 return;
             }
         }
@@ -1241,6 +1237,11 @@ impl<A: 'static> Roll<A> {
         let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
         let below = below + i64::from(self.bottom + self.view.pad[1] - self.view.height);
         [above, below]
+    }
+
+    /// The room under the last row is not something to go down to.
+    pub fn has_more_below(&self) -> bool {
+        self.beyond()[1] > i64::from(self.view.pad[1])
     }
 
     /// Where a row starts, by what is known of those on the way.
@@ -2702,7 +2703,14 @@ impl<A: Clone + 'static> Ui<A> {
                 lists.next()?
             }
         };
-        let pages = matches!(press.key, Key::PageUp | Key::PageDown);
+        // A field leaves these where they do nothing in it. The letters and
+        // arrows it leaves are not for scrolling.
+        let command = press.modifiers.command;
+        let pages = match press.key {
+            Key::PageUp | Key::PageDown | Key::Home | Key::End => true,
+            Key::Up | Key::Down => command,
+            _ => false,
+        };
         if typing && !pages {
             return None;
         }

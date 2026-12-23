@@ -309,6 +309,14 @@ struct Merged {
     tokens_7d: u64,
 }
 
+/// Where a provider stands among those amux knows.
+fn rank(provider: &str) -> usize {
+    let mut known = wire::agents::PROVIDERS.iter();
+    known
+        .position(|known| known.id == provider)
+        .unwrap_or(usize::MAX)
+}
+
 /// Every account the fleet knows, as it stands at `now_ms`.
 pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageView {
     let mut merged: BTreeMap<(usize, String, Vec<u8>), Merged> = BTreeMap::new();
@@ -328,10 +336,7 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
             for said in &provider.accounts {
                 mark.add(&said.key);
                 mark.add(&said.tokens_7d.to_le_bytes());
-                let rank = wire::agents::PROVIDERS
-                    .iter()
-                    .position(|known| known.id == provider.provider)
-                    .unwrap_or(usize::MAX);
+                let rank = rank(&provider.provider);
                 // An account the provider never named is the one it works
                 // on only while it names no other.
                 let unnamed = said
@@ -414,8 +419,22 @@ pub fn usage_view(fleet: &FleetState, local_host: &[u8], now_ms: i64) -> UsageVi
             }
         })
         .collect();
-    // The map gave them by provider; within one, by email.
-    accounts.sort_by_key(|account| !account.signed_in);
+    // Within a provider by what is read of them. Their keys say nothing to a
+    // reader, and one that comes to be known better gets another.
+    accounts.sort_by_cached_key(|account| {
+        let on = match &account.on {
+            AccountOn::AnyDevice => (0, String::new()),
+            AccountOn::ThisDevice => (1, String::new()),
+            AccountOn::Device { name } => (2, name.to_lowercase()),
+        };
+        (
+            !account.signed_in,
+            rank(&account.provider),
+            account.provider.clone(),
+            on,
+            account.email.to_lowercase(),
+        )
+    });
     UsageView {
         nearest: nearest(&accounts),
         accounts,

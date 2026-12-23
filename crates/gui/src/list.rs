@@ -145,6 +145,8 @@ const RUNS: Range<f32> = 120.0..1200.0;
 /// No row is put further from the view than this: pixels past it are no longer
 /// whole ones once they are counted in points.
 const FAR: i64 = 1 << 20;
+/// Over how much an end of a scroll with more past it fades.
+const FADE: f32 = 28.0;
 /// The room at the right that is the scroll bar's.
 pub const BAR: f32 = 12.0;
 
@@ -2553,8 +2555,13 @@ impl<A: Clone + 'static> Ui<A> {
         let node = places[me].node.clone();
         let scale = self.around.scale;
         let [top, right, bottom, left] = node.style.pad;
-        let fades = roll.borrow().list.how().fades;
-        let room = if fades.is_some() { 0.0 } else { self.shop.bar };
+        let instead = roll.borrow().list.how().fades;
+        let fades = instead.or(node.style.fades.map(|into| (FADE, into)));
+        let room = if instead.is_some() {
+            0.0
+        } else {
+            self.shop.bar
+        };
         let base = whole(at.y * scale);
         let view = View {
             base,
@@ -2615,9 +2622,8 @@ impl<A: Clone + 'static> Ui<A> {
                     });
                 }
             }
-            return;
         }
-        if roll.borrow().thumb().is_some() {
+        if instead.is_none() && roll.borrow().thumb().is_some() {
             let at = rect(at.right() - BAR, at.y, BAR, at.height);
             let bar = Node::plain(node.id.within("bar"), Is::Bar(roll.clone()), node.says.from);
             places.push(Place {

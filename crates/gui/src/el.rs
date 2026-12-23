@@ -174,6 +174,7 @@ pub(crate) struct Style {
     pub unfelt: bool,
     pub leads_to_field: bool,
     pub leads_across: bool,
+    pub fades: Option<Shade>,
     /// How long its width, height and fade take to come to a new value.
     pub eases: Option<Time>,
     /// They take that long only as this becomes another.
@@ -222,6 +223,7 @@ impl Default for Style {
             unfelt: false,
             leads_to_field: false,
             leads_across: false,
+            fades: None,
             eases: None,
             cause: None,
             comes: None,
@@ -819,6 +821,13 @@ impl<A> El<A> {
     /// in it is written there.
     pub fn every_key(mut self, action: A) -> Self {
         self.says.every_key = Some(action);
+        self
+    }
+
+    /// Of a [`scroll`]: an end with more past it fades into this, which is
+    /// what is behind it.
+    pub fn fades(mut self, into: Shade) -> Self {
+        self.style.fades = Some(into);
         self
     }
 

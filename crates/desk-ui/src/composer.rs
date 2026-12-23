@@ -20,7 +20,7 @@ use crate::controls::{icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
-use crate::words::{chip_words, composer as says, message_hint, offer, plural};
+use crate::words::{chip_words, composer as says, keys_said, message_hint, offer, plural};
 use crate::{Do, Message, icons, message as sent, middle};
 
 pub fn composer(
@@ -29,6 +29,7 @@ pub fn composer(
     keys: Option<&KeysWanted>,
     pictures: &Pictures,
     picker: Option<&PickerView>,
+    mac: bool,
 ) -> El<Do> {
     let view = &chat.composer;
     let card = chat.agent.card.as_ref();
@@ -69,7 +70,7 @@ pub fn composer(
                 let runs = &card.runs_on;
                 runs_on(provider, &runs.controls, offer(&runs.settings), picker)
             });
-            let foot = [attach, space(), runs, send(&view.button)];
+            let foot = [attach, space(), runs, send(&view.button, mac)];
             frame(&to, over, typed_in(written.name("Message"), at, keys), foot)
         }
         None if view.mode == Mode::Ended => {
@@ -263,7 +264,7 @@ pub fn frame(
     let over = over.into_iter();
     // Two lines each with the room under them that a line after would have.
     let words = column([words])
-        .least(0.0, 66.0)
+        .least(0.0, 68.0)
         .pads([14.0, 16.0, 4.0, 16.0]);
     let foot = row(foot).gap(6.0).pads([0.0, 8.0, 8.0, 8.0]);
     layers([column(over.chain([words, foot])), dropped])
@@ -432,7 +433,7 @@ pub fn chips(
 }
 
 /// Sends, or stops the agent while it works and nothing is written.
-fn send(button: &SendOrStop) -> El<Do> {
+fn send(button: &SendOrStop, mac: bool) -> El<Do> {
     let (name, keys, does) = match button {
         SendOrStop::Send(does) => ("Send", "↩", does),
         SendOrStop::Queue(does) => ("Queue", "↩", does),
@@ -450,6 +451,6 @@ fn send(button: &SendOrStop) -> El<Do> {
         .fill(if ready { PRIMARY } else { UNREADY })
         .round(BUTTON / 2.0)
         .name(name)
-        .help(format!("{name} ({keys})"))
+        .help(format!("{name} ({})", keys_said(keys, mac)))
         .press(does)
 }

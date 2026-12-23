@@ -8,23 +8,27 @@ use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen};
 
 use crate::contents::{self, Contents};
+use crate::patch::{self, Patches};
 use crate::pictures::{self, Pictures};
 
 #[derive(Default)]
 pub struct Drawn {
     pub pictures: Pictures,
     pub files: Contents,
+    pub patches: Patches,
 }
 
 /// Something to be made, by whoever has the time.
 pub enum Work {
     Picture(ByteKey, Arc<[u8]>),
     File(contents::Work),
+    Patch(patch::Work),
 }
 
 pub enum Made {
     Picture(ByteKey, pictures::Read),
     File(contents::Made),
+    Patch(patch::Made),
 }
 
 impl Work {
@@ -35,6 +39,7 @@ impl Work {
                 Made::Picture(key, pictures::read(&bytes, pictures::LONGEST))
             }
             Work::File(work) => Made::File(work.run()),
+            Work::Patch(work) => Made::Patch(work.run()),
         }
     }
 }
@@ -47,13 +52,15 @@ impl Drawn {
             .into_iter()
             .map(|(key, bytes)| Work::Picture(key, bytes));
         let files = self.files.work(desk, |key| core.file(key)).into_iter();
-        pictures.chain(files.map(Work::File)).collect()
+        let patch = self.patches.work(desk).map(Work::Patch);
+        pictures.chain(files.map(Work::File)).chain(patch).collect()
     }
 
     pub fn take(&mut self, made: Made, desk: &DeskScreen) {
         match made {
             Made::Picture(key, read) => self.pictures.put(key, read, desk),
             Made::File(made) => self.files.take(made),
+            Made::Patch(made) => self.patches.take(made),
         }
     }
 }

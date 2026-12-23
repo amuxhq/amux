@@ -42,8 +42,11 @@ pub fn over(desk: &DeskScreen, app: &FromApp) -> Option<(Do, El<Do>)> {
             None => match told(desk) {
                 Some(told) => told,
                 None => {
-                    let chat = desk.chats.get(desk.frame.chat.as_ref()?)?;
-                    crate::tools::asks(chat.parts.review.as_ref()?)?
+                    let id = desk.frame.chat.as_ref()?;
+                    let chat = desk.chats.get(id)?;
+                    let review = chat.parts.review.as_ref();
+                    let review = review.and_then(crate::tools::asks);
+                    review.or_else(|| crate::tools::terminal_asks(desk, id, chat))?
                 }
             },
         },
@@ -122,12 +125,23 @@ fn renames(
         .on(Key::Enter, offer(rename).ready().cloned());
     let at = KeysTarget::Field(FieldId::AgentName(chat));
     let field = boxed(field, "Name", at, desk.pages.keys.as_ref());
+    let refused = refused(why.as_ref().map(fleet::not_renamed));
+    asks_name(&title, field, refused, [cancel, rename])
+}
+
+/// Asks for a new name.
+pub fn asks_name(
+    title: &str,
+    field: El<Do>,
+    refused: El<Do>,
+    [cancel, rename]: [&Offered; 2],
+) -> El<Do> {
     sheet(
-        &title,
+        title,
         column([
-            words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
+            words(span(title.to_owned(), READING.weight(SEMIBOLD), TEXT)),
             field,
-            refused(why.as_ref().map(fleet::not_renamed)),
+            refused,
             row([
                 space(),
                 button("Cancel", Tone::Quiet, offer(cancel)),

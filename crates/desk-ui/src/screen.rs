@@ -93,7 +93,7 @@ pub fn screen(desk: &DeskScreen, app: &FromApp) -> El<Do> {
                 true => column([]).width(1.0),
                 false => column([]).width(1.0).fill(LINE),
             },
-            crate::tools::panel(desk, drawn, columns.tools - 1.0, around.command).stiff(),
+            crate::tools::panel(desk, drawn, columns.tools - 1.0, around).stiff(),
         ])
         .cross(Align::Stretch)
         .width(columns.tools)

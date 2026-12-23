@@ -8,6 +8,7 @@ pub mod fleet;
 pub mod notices;
 pub mod review;
 pub mod settings;
+pub mod terminal;
 pub mod tools;
 pub mod usage;
 

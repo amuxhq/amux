@@ -15,7 +15,7 @@ use objc2_core_graphics::{
 };
 use objc2_core_text::{
     CTFont, CTFontDescriptor, CTFontManagerCreateFontDescriptorsFromData, CTFontOrientation,
-    CTFontSymbolicTraits, kCTFontVariationAttribute,
+    CTFontSymbolicTraits, kCTFontVariationAttribute, kCTFontVariationAxisDefaultValueKey, kCTFontVariationAxisIdentifierKey,
 };
 
 /// Core Text places a letter to a quarter of a pixel, so four pictures of
@@ -76,17 +76,12 @@ impl Face {
         let found = unsafe { CTFontManagerCreateFontDescriptorsFromData(&data) };
         let found: &CFArray<CTFontDescriptor> = unsafe { found.cast_unchecked() };
         let mut descriptor = found.get(font.face as usize).or_else(|| found.get(0))?;
-        if !font.axes.is_empty() {
-            let tags: Vec<_> = font
-                .axes
+        let axes = axes(&descriptor, &font.axes);
+        if !axes.is_empty() {
+            let (tags, values): (Vec<_>, Vec<_>) = axes
                 .iter()
-                .map(|(tag, _)| CFNumber::new_i64(u32::from_be_bytes(*tag).into()))
-                .collect();
-            let values: Vec<_> = font
-                .axes
-                .iter()
-                .map(|(_, value)| CFNumber::new_f64((*value).into()))
-                .collect();
+                .map(|(tag, value)| (CFNumber::new_i64(*tag), CFNumber::new_f64(*value)))
+                .unzip();
             let tags: Vec<&CFNumber> = tags.iter().map(|it| &**it).collect();
             let values: Vec<&CFNumber> = values.iter().map(|it| &**it).collect();
             let axes = CFDictionary::<CFNumber, CFNumber>::from_slices(&tags, &values);
@@ -109,6 +104,31 @@ impl Face {
             sizes: HashMap::new(),
         })
     }
+}
+
+/// Where a face stands on each of its axes: where it was asked to, or else in
+/// the font's own middle. Core Text begins a variable font at the first of
+/// its named weights, which is its thinnest.
+fn axes(of: &CTFontDescriptor, asked: &[([u8; 4], f32)]) -> Vec<(i64, f64)> {
+    let font = unsafe { CTFont::with_font_descriptor(of, 0.0, ptr::null()) };
+    let Some(axes) = (unsafe { font.variation_axes() }) else {
+        return Vec::new();
+    };
+    let axes: &CFArray<CFDictionary<CFString, CFType>> = unsafe { axes.cast_unchecked() };
+    let read = |axis: &CFDictionary<CFString, CFType>, key: &CFString| {
+        axis.get(key)?.downcast_ref::<CFNumber>()?.as_f64()
+    };
+    axes.iter()
+        .filter_map(|axis| {
+            let tag = read(&axis, unsafe { kCTFontVariationAxisIdentifierKey })? as i64;
+            let value = asked
+                .iter()
+                .find(|(asked, _)| i64::from(u32::from_be_bytes(*asked)) == tag)
+                .map(|(_, value)| f64::from(*value))
+                .or_else(|| read(&axis, unsafe { kCTFontVariationAxisDefaultValueKey }))?;
+            Some((tag, value))
+        })
+        .collect()
 }
 
 fn letter(font: &CTFont, glyph: u16, along: CGFloat) -> Option<Letter> {

@@ -402,8 +402,10 @@ define_class!(
             self.place_buttons();
         }
 
-        #[unsafe(method(windowDidEndLiveResize:))]
-        fn window_let_go(&self, _: &NSNotification) {
+        // Once for each event. The system lays its buttons out at moments
+        // that have no word of their own, the first showing among them.
+        #[unsafe(method(windowDidUpdate:))]
+        fn window_updated(&self, _: &NSNotification) {
             self.place_buttons();
         }
 
@@ -414,7 +416,6 @@ define_class!(
 
         #[unsafe(method(windowDidExitFullScreen:))]
         fn window_unfilled(&self, _: &NSNotification) {
-            self.place_buttons();
             self.stand();
         }
 
@@ -423,13 +424,11 @@ define_class!(
             if let Some(window) = self.window() {
                 app::in_front(&window);
             }
-            self.place_buttons();
             self.stand();
         }
 
         #[unsafe(method(windowDidResignKey:))]
         fn window_lost_keys(&self, _: &NSNotification) {
-            self.place_buttons();
             self.stand();
             // A key let go elsewhere is not heard here.
             self.hold(Modifiers::default());

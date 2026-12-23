@@ -28,6 +28,7 @@ mod message;
 mod offers;
 mod over;
 mod pairing;
+mod picker;
 mod pictures;
 pub mod prose;
 mod qr;

@@ -7,6 +7,7 @@ pub mod devices;
 pub mod files;
 pub mod fleet;
 pub mod notices;
+pub mod picker;
 pub mod review;
 pub mod settings;
 pub mod tools;

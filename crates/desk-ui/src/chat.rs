@@ -49,7 +49,13 @@ pub fn chat(desk: &DeskScreen, now: &Now, pictures: &Pictures) -> El<Do> {
     let card = false;
     let foot = column([
         notices(chat),
-        composer(id, chat, desk.pages.keys.as_ref(), pictures),
+        composer(
+            id,
+            chat,
+            desk.pages.keys.as_ref(),
+            pictures,
+            desk.frame.picker.as_ref(),
+        ),
     ])
     .gap(8.0);
     let fade = column([]).fade_down(CONTENT, CONTENT.alpha(0, 0)).unfelt();

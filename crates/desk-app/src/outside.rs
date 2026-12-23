@@ -9,11 +9,11 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use app_core::ByteKey;
 use app_core::kit::{CopySaid, CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
-use app_core::message::MessageAct;
 use app_core::reports::Area;
 use app_desk::DeskIntent;
 use app_driver::Poster;
@@ -49,7 +49,10 @@ pub struct Outside {
     runtime: Handle,
     kept: PathBuf,
     pub files: InOrder,
-    picked: Arc<Mutex<PickedFiles>>,
+    pub picked: RefCell<PickedFiles>,
+    /// What the person answered in a dialog, to be done as if they had
+    /// pressed it.
+    answers: (Sender<Do>, Receiver<Do>),
     copies: RefCell<Copies>,
     /// The columns' widths, while they are still to be written.
     widths: Arc<Mutex<Option<Widths>>>,
@@ -98,12 +101,17 @@ impl Outside {
             runtime,
             kept,
             files: InOrder::new(),
-            picked: Arc::default(),
+            picked: RefCell::default(),
+            answers: channel(),
             copies: RefCell::default(),
             widths: Arc::default(),
             leaving: Cell::default(),
             unseen,
         }
+    }
+
+    pub fn answered(&self) -> Option<Do> {
+        self.answers.1.try_recv().ok()
     }
 
     pub fn carry_out(&self, job: Job, window: &dyn Window, core: &Core) {
@@ -118,22 +126,19 @@ impl Outside {
             Do::Core(intent) => self.core.post(Input::Intent(intent)),
             Do::Open(url) => self.open(&url),
             Do::Copy(text) => copy(text, window),
-            Do::Attach { to, at, clip } => {
-                let files = lock(&self.picked).clip(clip);
-                if !files.is_empty() {
-                    let attach = to.write(MessageAct::Attach { files, at });
-                    self.core.post(Input::Intent(attach));
-                }
-            }
             Do::PickFiles { to, at } => {
-                let (core, picked) = (self.core.clone(), self.picked.clone());
-                self.pick(Pick::Files, move |paths| {
-                    let files = lock(&picked).files(&paths);
-                    let attach = to.write(MessageAct::Attach { files, at });
-                    core.post(Input::Intent(attach));
+                let answer = self.answers.0.clone();
+                self.pick(Pick::Files, move |files| {
+                    let clip = Clip {
+                        files,
+                        ..Clip::default()
+                    };
+                    let _ = answer.send(Do::Attach { to, at, clip });
+                    system::wake();
                 });
             }
-            Do::KeysAt(..) => {}
+            // The core is given these as they are done, and told of these.
+            Do::Attach { .. } | Do::KeysAt(..) => {}
             Do::Widths(widths) => self.keep_widths(widths),
             Do::PickFolders(to) => {
                 let core = self.core.clone();
@@ -290,7 +295,7 @@ impl Outside {
         source: u64,
         made: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send + 'static,
     ) {
-        let held = lock(&self.picked).take(source);
+        let held = self.picked.borrow_mut().take(source);
         let core = self.core.clone();
         self.runtime.spawn_blocking(move || {
             let read = held.map_or_else(|| Err("The file is gone.".to_owned()), Held::read);
@@ -358,12 +363,12 @@ pub fn own_folder(of: &str) -> PathBuf {
 }
 
 /// The last part of a name another device gave, so a file called by it stays
-/// in its folder.
+/// in its folder, without the signs no file on Windows can be called by.
 pub fn plain_name(name: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     match last {
         "" | "." | ".." => "file".to_owned(),
-        last => last.to_owned(),
+        last => last.replace([':', '*', '?', '"', '<', '>', '|'], "_"),
     }
 }
 
@@ -429,4 +434,37 @@ fn write_png(pixels: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
     let wrote = writer.and_then(|mut writer| writer.write_image_data(pixels));
     wrote.map_err(|error| error.to_string())?;
     Ok(png)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_another_device_named_stays_in_its_folder() {
+        for (name, stays) in [
+            ("notes.md", "notes.md"),
+            ("../../.zshrc", ".zshrc"),
+            (r"..\..\run.cmd", "run.cmd"),
+            ("C:run.cmd", "C_run.cmd"),
+            ("a/..", "file"),
+        ] {
+            assert_eq!(plain_name(name), stays);
+        }
+    }
+
+    #[test]
+    fn what_was_hidden_in_a_picture_is_gone_from_the_file() {
+        let white = write_png(&[255; 4 * 4 * 4], 4, 4).unwrap();
+        // It covers a part of a pixel at each side, and runs off the picture.
+        let hidden = Area {
+            x: 1.5,
+            y: 2.2,
+            width: 1.0,
+            height: 9.0,
+        };
+        let (pixels, ..) = read_png(&black_out(&white, &[hidden]).unwrap()).unwrap();
+        let black: Vec<usize> = (0..16).filter(|at| pixels[at * 4] == 0).collect();
+        assert_eq!(black, [9, 10, 13, 14]);
+    }
 }

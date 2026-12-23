@@ -192,6 +192,13 @@ impl Desk {
             return;
         };
         running.tell_facts(self);
+        while let Some(does) = running.outside.answered() {
+            let now = system::now();
+            running
+                .main
+                .0
+                .raise(move |view| App::step(view, does, now), now);
+        }
         if running.work() {
             system::wake();
         }

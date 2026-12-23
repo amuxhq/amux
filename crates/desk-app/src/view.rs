@@ -4,6 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use app_core::kit::Effect;
+use app_core::message::MessageAct;
 use app_desk::{DeskCore, DeskScreen, Rail, Window as Which};
 use app_driver::Owned;
 use desk_ui::{Do, Widths};
@@ -35,13 +37,13 @@ impl Core {
     }
 
     /// Says what the core wants done for it.
-    pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
+    pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Effect> {
         step(&mut self.owned);
         if let Some(screen) = self.owned.screen() {
             self.screen = Rc::new(screen);
             self.made += 1;
         }
-        self.owned.effects().into_iter().map(Job::Core).collect()
+        self.owned.effects()
     }
 
     /// The core, to read what is too large to be on its screen.
@@ -73,8 +75,12 @@ impl View {
     }
 
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Job> {
-        self.core.borrow_mut().step(step)
+        jobs(self.core.borrow_mut().step(step))
     }
+}
+
+fn jobs(effects: Vec<Effect>) -> Vec<Job> {
+    effects.into_iter().map(Job::Core).collect()
 }
 
 fn now_ms() -> i64 {
@@ -91,6 +97,13 @@ impl App for View {
         system::wake();
         match action {
             Do::Core(intent) => View::step(self, |core| core.send(intent)),
+            Do::Attach { to, at, clip } => {
+                let give = |files| {
+                    let attach = to.write(MessageAct::Attach { files, at });
+                    self.core.borrow_mut().step(|core| core.send(attach))
+                };
+                jobs(self.outside.picked.borrow_mut().attach(clip, give))
+            }
             Do::Widths(widths) => {
                 self.widths = widths;
                 vec![Job::Do(action)]
@@ -123,7 +136,7 @@ impl App for View {
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
-        desk_ui::menus(&self.desk(), NAME, cfg!(target_os = "macos"))
+        desk_ui::menus(&self.desk(), self.which, NAME, cfg!(target_os = "macos"))
     }
 
     fn title(&self) -> String {

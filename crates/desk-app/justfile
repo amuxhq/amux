@@ -13,6 +13,7 @@ python := "scripts/py"
 default:
     @just --list desk
 
+# With `--net` it is on a net of fake agents made for the run instead.
 # Open the app on this checkout's amux, starting that first.
 run *ARGS:
     {{python}} -B scripts/desk.py run "$@"

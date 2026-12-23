@@ -6,6 +6,11 @@ license.workspace = true
 description = "A window on Windows for the gui toolkit: Direct3D, input methods, screen readers, web pages"
 publish = false
 
+[features]
+# Windows past the edge of every display, drawn as the one in front, for tools
+# that take pictures (src/unseen.rs).
+unseen = []
+
 [target.'cfg(windows)'.dependencies]
 accesskit_windows = { workspace = true }
 gui = { workspace = true }
@@ -20,7 +25,3 @@ path = "examples/try.rs"
 
 [lints]
 workspace = true
-
-# Named by what `implement` of `windows` writes.
-[package.metadata.cargo-shear]
-ignored = ["windows-core"]

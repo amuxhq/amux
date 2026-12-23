@@ -98,8 +98,7 @@ pub fn read(window: HWND) -> Clip {
         let [five, plain] = [CF_DIBV5, CF_DIB].map(|format| u32::from(format.0));
         // The system makes the newer form from the older, and may lose the
         // picture's clearness on the way; a program that has it offers both.
-        let dib = got(plain).or_else(|| got(five))?;
-        converted(&bmp(&dib)?, &GUID_ContainerFormatPng).ok()
+        png_of(&got(plain).or_else(|| got(five))?)
     });
     Clip {
         text,
@@ -196,6 +195,11 @@ fn bmp(dib: &[u8]) -> Option<Vec<u8>> {
     file.extend(start.to_le_bytes());
     file.extend(dib);
     Some(file)
+}
+
+/// A picture as Windows holds it in memory, as a PNG file.
+pub fn png_of(dib: &[u8]) -> Option<Vec<u8>> {
+    converted(&bmp(dib)?, &GUID_ContainerFormatPng).ok()
 }
 
 /// A picture's file as another kind of picture file.

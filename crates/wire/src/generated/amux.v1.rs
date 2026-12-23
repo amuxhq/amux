@@ -1465,8 +1465,8 @@ impl ::prost::Name for AgentSender {
 /// a message (Sender.person).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Person {
-    /// The client the person is using: "terminal", "mac", "ios", "android"
-    /// or "browser", as the client names itself to its own node. A word this
+    /// The client the person is using: "terminal", "mac", "windows", "ios",
+    /// "android" or "browser", as the client names itself to its own node. A word this
     /// build does not know reads as another client.
     #[prost(string, tag = "1")]
     pub surface: ::prost::alloc::string::String,

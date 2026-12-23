@@ -248,12 +248,18 @@ impl NewAgent {
             .collect()
     }
 
+    /// What an agent started now would run on, once its device has said.
+    pub(super) fn settings(&self) -> Option<Shared<crate::SettingsView>> {
+        let device = self.page.device.id()?;
+        let agent = self.page.agent.as_ref()?.id.as_str();
+        self.offers.settings(device, agent, Some(&self.page.chosen))
+    }
+
     /// The next of the settings one key steps through, as in a chat.
     fn step(&self) -> Option<NewAgentAct> {
         let device = self.page.device.id()?;
         let agent = self.page.agent.as_ref()?.id.as_str();
-        let chosen = Some(&self.page.chosen);
-        let settings = self.offers.settings(device, agent, chosen)?;
+        let settings = self.settings()?;
         let plan_after = plan_after(self.offers.catalogue(device, agent)?);
         let pick = match crate::cycle_step(&settings, plan_after)? {
             SettingChange::Mode(mode) => NewAgentPick::Mode(Some(mode)),

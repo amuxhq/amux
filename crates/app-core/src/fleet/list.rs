@@ -167,6 +167,10 @@ impl Fleet {
                     continue;
                 };
                 row.card.close_held = self.later.contains_key(at);
+                // The person picked the device these are all on.
+                if matches!(self.only, Some(FleetOnly::Host { .. })) {
+                    row.card.place_and_device.clone_from(&row.card.place);
+                }
                 rows.push(Shared::new(AgentRow {
                     section: section.kind,
                     doing: self.doing.get(at).map(|doing| doing.what),

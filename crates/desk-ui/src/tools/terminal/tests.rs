@@ -478,7 +478,7 @@ fn clearing_copying_and_pasting_have_keys_on_both_systems() {
     let here = open(shell(), true);
     here.heard();
     here.press(Key::Char('k'), COMMAND);
-    assert_eq!(here.heard(), [clears.clone()]);
+    assert_eq!(here.heard(), std::slice::from_ref(&clears));
     let here = open(shell(), false);
     here.heard();
     let both = Modifiers {

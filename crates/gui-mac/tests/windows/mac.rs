@@ -642,7 +642,9 @@ fn page() {
     let (request, path) = asked().expect("asked");
     assert_eq!(path, "/a.html");
     let words = "<body style='background:#00c000;margin:0'><input>\
-        <script>document.addEventListener('mousedown', () => location.hash = 'pressed')</script>";
+        <script>document.addEventListener('mousedown', () => location.hash = 'pressed');
+        const seen = () => document.visibilityState == 'visible' && (location.hash = 'seen');
+        document.addEventListener('visibilitychange', seen); seen()</script>";
     page::answer(
         request,
         Answer::Found {
@@ -651,6 +653,14 @@ fn page() {
         },
     );
     until("it loads", || said.borrow().contains(&Said::Loaded));
+    // It tells what happens to it by changing its address.
+    let tells = |what: &str| {
+        said.borrow()
+            .iter()
+            .any(|it| matches!(it, Said::Stands(it) if it.address.ends_with(what)))
+    };
+    // WebKit promises to paint only a page it takes for seen.
+    until("it knows it is seen", || tells("#seen"));
     let green = Rgba::hex(0x00C000);
     shows(&window, point(40.0, 400.0), green);
     // What covers it hides it, and has the presses there.
@@ -664,12 +674,7 @@ fn page() {
     click(&window, point(CARD.x + 20.0, CARD.y + 60.0));
     assert!(matches!(sample.told.borrow()[0], Input::Down(_)));
     unseen::turn(Duration::from_millis(100));
-    // It tells of a press by changing its address.
-    let pressed = || {
-        said.borrow()
-            .iter()
-            .any(|it| matches!(it, Said::Stands(it) if it.address.ends_with("#pressed")))
-    };
+    let pressed = || tells("#pressed");
     assert!(!pressed(), "the page heard a press on what covers it");
     sample.told.take();
     press_in_page(&window, point(60.0, 380.0));

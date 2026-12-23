@@ -991,10 +991,13 @@ impl Page {
         if why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
             return self.say(Said::GaveUp);
         }
-        self.say(Said::Failed {
-            address: Some(address),
-            why: said(why).to_owned(),
-        });
+        let why = match refused_port(&address) {
+            // It says no more of these than that something went wrong.
+            Some(port) => format!("Browsers refuse port {port}. Serve the page on another."),
+            None => said(why).to_owned(),
+        };
+        let address = Some(address);
+        self.say(Said::Failed { address, why });
     }
 
     fn window(&self) -> Option<Rc<Inner>> {
@@ -1056,6 +1059,22 @@ fn is_shortcut(items: &[MenuItem], press: &KeyPress) -> bool {
         MenuItem::Under { items, .. } => is_shortcut(items, press),
         _ => false,
     })
+}
+
+/// The ports of other services, which no browser opens a page from
+/// (<https://fetch.spec.whatwg.org/#port-blocking>).
+const REFUSED: &[u16] = &[
+    0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101,
+    102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427,
+    465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990,
+    993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667,
+    6668, 6669, 6679, 6697, 10080,
+];
+
+fn refused_port(address: &str) -> Option<u16> {
+    let (_, rest) = address.split_once("://")?;
+    let (_, port) = rest.split('/').next()?.rsplit_once(':')?;
+    port.parse().ok().filter(|port| REFUSED.contains(port))
 }
 
 fn said(why: COREWEBVIEW2_WEB_ERROR_STATUS) -> &'static str {

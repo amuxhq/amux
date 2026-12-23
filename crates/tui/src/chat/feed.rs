@@ -19,6 +19,7 @@ use app_core::{
     GroupState, OpenedAgent, PlanVerdict, QuestionView, Resolution, Row, RowKind, Run, RunCounts,
     TurnClosing, TurnEnding, TurnLine,
 };
+use ratatui::layout::Size;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ui_format::{AttachmentView, FileLink, Markdown, ProsePart, Segment};
@@ -63,8 +64,9 @@ pub enum FeedHit {
         review: ui_format::SentReviewRef,
         text: String,
     },
-    /// One line of an image's thumbnail, `row` lines below its top.
-    Thumbnail { blob: BlobRef, row: u16 },
+    /// One line of an image's thumbnail, `row` lines below the top of the
+    /// `room` it takes.
+    Thumbnail { blob: BlobRef, room: Size, row: u16 },
     /// Open the chat of the agent a call started.
     Agent(AgentKey),
     /// Fold or unfold the group of subagents this call belongs to.
@@ -168,30 +170,47 @@ impl Drawn {
     }
 
     /// The lines a thumbnail is drawn over, at `column`.
-    fn thumbnail(&mut self, blob: &BlobRef, column: usize) {
-        for (line, hits) in thumbnail_lines(blob, column) {
+    fn thumbnail(&mut self, blob: &BlobRef, room: Size, column: usize) {
+        for (line, hits) in thumbnail_lines(blob, room, column) {
             self.lines.push(line);
             self.hits.push(hits);
         }
     }
 }
 
-/// How many rows and columns a picture's thumbnail takes in the feed.
-const THUMB_ROWS: u16 = 10;
-const THUMB_COLUMNS: u16 = 40;
+/// The most columns and rows a picture's thumbnail takes in the feed.
+pub const THUMBNAIL_MOST: Size = Size::new(40, 10);
 
-/// Whether this image leaves room for a thumbnail. One too big to fetch
-/// unasked stays a chip.
-fn takes_thumbnail(blob: &BlobRef, thumbnails: bool) -> bool {
-    thumbnails && blob.size <= ui_format::THUMBNAIL_SIZE_LIMIT
+/// The columns and rows this image's thumbnail takes, on a terminal whose
+/// cells are `cell` pixels: the image's own shape, no larger than it is. The
+/// room is known before the image is here, so nothing moves as it lands.
+/// None without a cell size, where the terminal draws no images, and for an
+/// image too big to fetch unasked or of no known size, which stay chips.
+fn thumbnail_room(blob: &BlobRef, cell: Option<Size>) -> Option<Size> {
+    let cell = cell?;
+    if blob.size > ui_format::THUMBNAIL_SIZE_LIMIT || blob.width == 0 || blob.height == 0 {
+        return None;
+    }
+    let (width, height) = (f64::from(blob.width), f64::from(blob.height));
+    let (across, down) = (f64::from(cell.width), f64::from(cell.height));
+    let most = THUMBNAIL_MOST;
+    let scale = (f64::from(most.width) * across / width)
+        .min(f64::from(most.height) * down / height)
+        .min(1.0);
+    let cells = |pixels: f64, cell: f64, most: u16| ((pixels / cell).ceil() as u16).clamp(1, most);
+    Some(Size::new(
+        cells(width * scale, across, most.width),
+        cells(height * scale, down, most.height),
+    ))
 }
 
-fn thumbnail_lines(blob: &BlobRef, column: usize) -> Vec<(Line<'static>, LineHits)> {
-    (0..THUMB_ROWS)
+fn thumbnail_lines(blob: &BlobRef, room: Size, column: usize) -> Vec<(Line<'static>, LineHits)> {
+    (0..room.height)
         .map(|row| {
-            let span = (column, column + usize::from(THUMB_COLUMNS));
+            let span = (column, column + usize::from(room.width));
             let hit = FeedHit::Thumbnail {
                 blob: blob.clone(),
+                room,
                 row,
             };
             (Line::default(), vec![(Some(span), hit)])
@@ -646,7 +665,7 @@ fn prompt_block(
     words: &[ProsePart],
     when: &str,
     toggle: Option<(&Key, bool)>,
-    thumbnails: bool,
+    thumbnails: Option<Size>,
     width: usize,
     theme: Theme,
 ) {
@@ -704,7 +723,7 @@ fn message_lines(
     words: &[ProsePart],
     room: usize,
     toggle: Option<(&Key, bool)>,
-    thumbnails: bool,
+    thumbnails: Option<Size>,
     theme: Theme,
 ) -> Vec<(Line<'static>, LineHits, RowShape)> {
     let room = room.max(1);
@@ -760,7 +779,7 @@ fn message_lines(
     };
     for segment in words {
         if let ProsePart::Attachment(AttachmentView::Image(blob)) = segment
-            && takes_thumbnail(blob, thumbnails)
+            && let Some(taken) = thumbnail_room(blob, thumbnails)
         {
             flush(&mut run, &mut out);
             let chip = rows::segments_of(std::slice::from_ref(segment));
@@ -770,7 +789,7 @@ fn message_lines(
                     .map(|(line, shape)| (line, chip_hits(shape.opening.clone()), shape)),
             );
             out.extend(
-                thumbnail_lines(blob, 0)
+                thumbnail_lines(blob, taken, 0)
                     .into_iter()
                     .map(|(line, hits)| (line, hits, RowShape::default())),
             );
@@ -913,7 +932,7 @@ pub fn pending_prompt(
     theme: Theme,
 ) -> Vec<Line<'static>> {
     let mut drawn = Drawn::default();
-    prompt_block(&mut drawn, words, when, None, false, width, theme);
+    prompt_block(&mut drawn, words, when, None, None, width, theme);
     drawn.lines
 }
 
@@ -1085,8 +1104,10 @@ fn attachment_line(
         Some((rows::INDENT, to)),
         FeedHit::Attachment(blob.clone()),
     )]);
-    if matches!(view, AttachmentView::Image(_)) && takes_thumbnail(blob, facts.thumbnails) {
-        drawn.thumbnail(blob, rows::INDENT);
+    if matches!(view, AttachmentView::Image(_))
+        && let Some(room) = thumbnail_room(blob, facts.thumbnails)
+    {
+        drawn.thumbnail(blob, room, rows::INDENT);
     }
 }
 
@@ -2000,8 +2021,10 @@ fn step(
         command_line(drawn, row, command, true, width, theme);
         (at, drawn.copy.remove(&at))
     });
-    if let Some(blob) = image.filter(|blob| takes_thumbnail(blob, facts.thumbnails)) {
-        drawn.thumbnail(blob, DETAIL);
+    if let Some(blob) = image
+        && let Some(room) = thumbnail_room(blob, facts.thumbnails)
+    {
+        drawn.thumbnail(blob, room, DETAIL);
     }
     // A refusal's note, what the person told the agent instead, under it.
     if let Some(note) = row
@@ -2217,4 +2240,27 @@ pub static TIMES_IN_UTC: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 
 fn times_in_utc() -> bool {
     TIMES_IN_UTC.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room(width: u32, height: u32) -> Option<Size> {
+        let blob = BlobRef {
+            width,
+            height,
+            ..Default::default()
+        };
+        thumbnail_room(&blob, Some(Size::new(10, 20)))
+    }
+
+    #[test]
+    fn a_thumbnail_takes_its_pictures_own_shape_within_the_most_it_may() {
+        assert_eq!(room(4000, 500), Some(Size::new(40, 3)), "wide");
+        assert_eq!(room(500, 4000), Some(Size::new(3, 10)), "tall");
+        assert_eq!(room(95, 41), Some(Size::new(10, 3)), "smaller than that");
+        assert_eq!(room(60_000, 1), Some(Size::new(40, 1)), "a sliver");
+        assert_eq!(room(0, 0), None, "of no known size");
+    }
 }

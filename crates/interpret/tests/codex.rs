@@ -347,6 +347,7 @@ fn an_attachment_element_in_a_reply_becomes_an_item_attachment() {
             name: "report.pdf".into(),
             mime: "application/pdf".into(),
             size: 7,
+            ..Default::default()
         })),
         ..Default::default()
     };

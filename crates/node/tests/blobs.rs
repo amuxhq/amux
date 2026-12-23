@@ -47,7 +47,7 @@ async fn put_blob_writes_the_agents_directory_and_get_blob_reads_it_back() {
     let daemon = install.start("boot-1", quiet_launch()).await;
     let runtime = runtime(&daemon, &install);
 
-    let photo = b"\x89PNG not really a picture".to_vec();
+    let photo = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x05\0\0\0\x03\x20 and no picture".to_vec();
     let blob = runtime
         .put_blob(put(&agent, "photo.png", &photo))
         .await
@@ -59,6 +59,7 @@ async fn put_blob_writes_the_agents_directory_and_get_blob_reads_it_back() {
         ("photo.png", "image/png", photo.len() as u64),
         "the reference carries what the caller said, and the size"
     );
+    assert_eq!((blob.width, blob.height), (1280, 800), "as it is shown");
     let blobs = agent.dir.join(agent_dir::BLOBS);
     assert_eq!(
         files_in(&blobs),

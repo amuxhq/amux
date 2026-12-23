@@ -3,6 +3,7 @@
 //! expands them. Wording lives here; the facts come from `app_core::Row`.
 
 use app_core::{CallPhase, ExploreVerb, NoticeReason, NoticeSeverity, PatchHead, Row, RowKind};
+use ratatui::layout::Size;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ui_format::{AttachmentView, LineKind, ProsePart, Segment};
@@ -25,8 +26,9 @@ pub struct RowFacts {
     pub patch: Option<PatchHead>,
     /// The leader key, for the keys a row names.
     pub leader: char,
-    /// This terminal draws images, so an image leaves room for one.
-    pub thumbnails: bool,
+    /// A cell's size in pixels, on a terminal that draws images: an image
+    /// leaves room for its thumbnail.
+    pub thumbnails: Option<Size>,
     /// The agent the row opens, as the fleet has it: how it stands is the
     /// agent's, never the call's, since a call can return while its
     /// subagent runs on. None when the row opens nothing or the fleet does
@@ -55,7 +57,7 @@ impl Default for RowFacts {
         RowFacts {
             patch: None,
             leader: 'a',
-            thumbnails: false,
+            thumbnails: None,
             opened: None,
             group: None,
             host: None,

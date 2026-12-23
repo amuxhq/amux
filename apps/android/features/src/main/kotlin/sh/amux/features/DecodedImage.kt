@@ -1,6 +1,6 @@
 package sh.amux.features
 
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.util.LruCache
@@ -148,12 +148,11 @@ internal object DecodedImages {
         if (bytes == null) return DecodedImage.Pending
         if (bytes.isEmpty()) return DecodedImage.Unreadable
         val bitmap = runCatching {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxPx, crop)
-            }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+            // Turned upright as it is decoded, as its reference's size says.
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(bytes)) { decoder, header, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(sampleSize(header.size.width, header.size.height, maxPx, crop))
+            }.asImageBitmap()
         }.getOrNull()
         return bitmap?.let { DecodedImage.Ready(it) } ?: frame(bytes, maxPx, crop) ?: DecodedImage.Unreadable
     }

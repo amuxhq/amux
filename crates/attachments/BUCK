@@ -1,4 +1,4 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps", "cargo_dev_deps")
 
 DEPS = cargo_deps()
 
@@ -9,5 +9,5 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
-    deps = DEPS,
+    deps = DEPS + cargo_dev_deps(),
 )

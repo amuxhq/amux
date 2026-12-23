@@ -343,16 +343,17 @@ impl GridKept {
         self.back_at = (to < newest).then_some(to);
         self.other = true;
         let asks = self.back_at.map(|first| (first, self.shown()));
-        if asks.is_some() && asks != self.reading {
+        if let Some((first, count)) = asks
+            && asks != self.reading
+        {
             self.reading = asks;
-            let (first, count) = asks.expect("just seen");
             let view = self.view();
             self.news.push(TerminalsAct::Read { view, first, count });
         }
     }
 
     /// What is typed goes to the screen, and the reader with it.
-    fn to_the_screen(&mut self) {
+    fn back_to_the_screen(&mut self) {
         (self.selection, self.back_at) = (None, None);
         self.still_since = self.stands.now;
         self.other = true;
@@ -486,14 +487,14 @@ impl GridKept {
             },
             _ => return,
         };
-        self.to_the_screen();
+        self.back_to_the_screen();
         let view = self.view();
         came.actions
             .push(self.does(TerminalsAct::Key { view, press }));
     }
 
     fn clear(&mut self, came: &mut Came<Do>) {
-        self.to_the_screen();
+        self.back_to_the_screen();
         came.actions.push(self.clears());
     }
 
@@ -733,7 +734,7 @@ impl GridKept {
                 format!("Copy the output of “{}”", mark.command),
                 self.copies_output(row),
             );
-            [Some(send).filter(|_| self.sends()), Some(copy)]
+            [self.sends().then_some(send), Some(copy)]
         });
         let mut all: Vec<_> = commands.flatten().collect();
         for link in lines().flat_map(|line| line.links.iter().rev()) {
@@ -1000,7 +1001,7 @@ impl Kept<Do> for GridKept {
             Input::Key(press) => self.key(press, &mut came),
             Input::Pasted(clip) => {
                 if let Some(text) = clip.text.clone().filter(|text| !text.is_empty()) {
-                    self.to_the_screen();
+                    self.back_to_the_screen();
                     let view = self.view();
                     let paste = TerminalsAct::Paste { view, text };
                     came.actions.push(self.does(paste));
@@ -1049,7 +1050,7 @@ impl Kept<Do> for GridKept {
     fn drain(&mut self) -> Vec<Do> {
         let text = self.typed.take();
         if !text.is_empty() {
-            self.to_the_screen();
+            self.back_to_the_screen();
             let press = TerminalKeyPress::Text { text };
             let view = self.view();
             self.news.push(TerminalsAct::Key { view, press });
@@ -1132,7 +1133,7 @@ impl Kept<Do> for GridKept {
         let actions: Vec<_> = actions
             .map(|(at, (name, _))| CustomAction {
                 id: at as i32,
-                description: name.into(),
+                description: name,
             })
             .collect();
         if !actions.is_empty() {

@@ -824,10 +824,19 @@ impl<A: Clone + 'static> Ui<A> {
             parent,
         });
         let clip = match node.style.clips {
-            true => clip.both(Round {
-                rect: at,
-                radii: node.style.radii,
-            }),
+            true => {
+                // Up to the inside of its border: a line across that went on
+                // under it would show through as a darker spot.
+                let scale = self.around.scale;
+                let border = node
+                    .style
+                    .border
+                    .map_or(0.0, |(wide, _)| (wide * scale).round().max(1.0) / scale);
+                clip.both(Round {
+                    rect: at.inset(border),
+                    radii: node.style.radii.map(|radius| (radius - border).max(0.0)),
+                })
+            }
             false => clip,
         };
         let kids = node.places(&mut self.shop, at.size());

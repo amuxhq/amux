@@ -275,6 +275,8 @@ impl Ask<'_> {
         offers: &QuestionOffers,
         leads: &Leads,
     ) -> El<Do> {
+        let picked = offers.options.iter().position(|it| it.picked);
+        let stop = picked.unwrap_or(0) as u32;
         let options = (0..).zip(question.options.iter().zip(&offers.options));
         let options = options.map(|(nth, (option, pick))| {
             let preview = offers.preview == Some(nth) && !option.preview.is_empty();
@@ -282,6 +284,7 @@ impl Ask<'_> {
             let sends = self.view.questions.as_ref().map(|all| offer(&all.send));
             let sends = sends.filter(|_| pick.picked && !question.multi_select);
             let arrows = arrows(self.id, self.view, Some(at));
+            let chosen = chosen.passed_by(!question.multi_select && nth != stop);
             let chosen = chosen.keys(move |press| match press.key {
                 // Picked already, it is the answer to send.
                 Key::Enter if !press.repeat && press.modifiers == Modifiers::default() => {

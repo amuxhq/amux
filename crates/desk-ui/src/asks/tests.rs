@@ -262,6 +262,52 @@ fn a_card_says_how_its_keys_are_had_while_a_message_is_being_written() {
     assert!(shown(false) && !shown(true));
 }
 
+#[test]
+fn tab_comes_to_the_option_that_is_chosen_and_passes_the_others() {
+    let mut asked = question(false, "");
+    let AskBody::Question(mut each) = asked.card.body.clone() else {
+        panic!("it is a question");
+    };
+    each[0].options = ["red", "green", "blue"]
+        .map(|label| OptionView {
+            label: label.to_owned(),
+            description: String::new(),
+            preview: String::new(),
+            recommended: false,
+            label_runs: Vec::new(),
+            description_runs: Vec::new(),
+        })
+        .to_vec();
+    asked.card = Shared::new(AskCard {
+        body: AskBody::Question(each),
+        ..(*asked.card).clone()
+    });
+    let offers = [false, true, false].map(|picked| PickOffer {
+        picked,
+        pick: does(),
+        look: Offered::Hidden,
+    });
+    asked.questions.as_mut().expect("it has them").each[0].options = offers.to_vec();
+    let turns = show(Asked(chat(1), asked), 600);
+    let mut had = Vec::new();
+    for _ in 0..8 {
+        let tab = KeyPress {
+            key: Key::Tab,
+            modifiers: Modifiers::default(),
+            repeat: false,
+        };
+        turns.input(Input::Key(tab), Time::ZERO);
+        turns.frame(Time::ZERO);
+        let words = words(&turns);
+        let radio = words
+            .lines()
+            .find(|line| line.contains("RadioButton") && line.ends_with("focused"));
+        had.extend(radio.map(|line| line.trim().to_owned()));
+    }
+    assert!(!had.is_empty(), "Tab never came to an option");
+    assert!(had.iter().all(|line| line.contains("green")), "{had:?}");
+}
+
 fn named(turns: &Turns<Asked>, name: &str) -> Rect {
     turns.look(|_, ui| ui.named(name)).expect(name).at
 }

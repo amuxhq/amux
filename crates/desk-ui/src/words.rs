@@ -7,11 +7,8 @@ pub mod files;
 pub mod fleet;
 pub mod new_agent;
 pub mod notices;
-pub mod page;
 pub mod picker;
-pub mod review;
 pub mod settings;
-pub mod terminal;
 pub mod tools;
 pub mod usage;
 
@@ -24,7 +21,9 @@ pub use ui_parts::said::{
     Now, bytes, capital, chip_icon, chip_words, count_of, device, duration, explored, facts,
     first_line, plural, state, verb, when, why_not,
 };
-pub use ui_parts::{around as chat, asking as asks, writing as composer};
+pub use ui_parts::{
+    around as chat, asking as asks, page, review, terminal, writing as composer,
+};
 
 use crate::does::Do;
 

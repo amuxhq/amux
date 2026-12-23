@@ -5,6 +5,9 @@
 //! input method has not finished. Rows are counted from the first of the
 //! history on, so a selection stays on its words as more is printed.
 
+mod boxes;
+mod rows;
+
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -30,14 +33,11 @@ use gui::window::{
     Ask, Button, Cursor, Edit, Input, Key, KeyPress, Modifiers, Press, Time, Typing,
 };
 
-use super::boxes::Curves;
-use super::rows::{Cells, Row, under};
-use crate::Do;
+use self::boxes::Curves;
+use self::rows::{Cells, Row, under};
+use crate::Does;
 use crate::ansi::{FAILED, INK, lifted};
-use crate::theme::*;
 
-/// The room beside the cells, where commands are marked.
-pub const GUTTER: f32 = 16.0;
 const MARK: Shade = Shade::hex(0xC6C6CC, 0x48484C);
 const WASH: Shade = Shade::hex(0x0071C2, 0x3B90DF).alpha(64, 82);
 const BLINK: Duration = Duration::from_millis(550);
@@ -53,6 +53,10 @@ pub struct Grid {
     pub lines: TerminalLines,
     /// Of its letters, in points.
     pub size: f32,
+    /// The room beside the cells, where commands are marked.
+    pub gutter: f32,
+    /// What the cells lie on.
+    pub ground: Shade,
     pub dark: bool,
 }
 
@@ -107,7 +111,7 @@ pub struct GridKept {
     other: bool,
 }
 
-impl Filling<Do> for Grid {
+impl<A: Does> Filling<A> for Grid {
     type Kept = GridKept;
 
     fn make(&self) -> GridKept {
@@ -191,7 +195,7 @@ impl GridKept {
         self.said.screen.view
     }
 
-    fn does(&self, act: TerminalsAct) -> Do {
+    fn does<A: Does>(&self, act: TerminalsAct) -> A {
         Act::Terminals(self.said.chat.clone(), act).into()
     }
 
@@ -286,7 +290,7 @@ impl GridKept {
     fn cell_at(&self, at: Point) -> TerminalPoint {
         let cells = self.cells();
         let down = ((at.y - self.at.y) / cells.tall).max(0.0) as u64;
-        let across = ((at.x - self.at.x - GUTTER) / cells.wide).max(0.0) as u32;
+        let across = ((at.x - self.at.x - self.said.gutter) / cells.wide).max(0.0) as u32;
         TerminalPoint {
             row: self.top() + down.min(self.shown() - 1),
             column: across.min(self.last_column()),
@@ -305,7 +309,7 @@ impl GridKept {
     fn place(&self, column: u32, down: u64) -> Rect {
         let cells = self.cells();
         rect(
-            self.at.x + GUTTER + column as f32 * cells.wide,
+            self.at.x + self.said.gutter + column as f32 * cells.wide,
             self.at.y + down as f32 * cells.tall,
             cells.wide,
             cells.tall,
@@ -330,7 +334,7 @@ impl GridKept {
 
     // Keys.
 
-    fn key(&mut self, press: &KeyPress, came: &mut Came<Do>) {
+    fn key<A: Does>(&mut self, press: &KeyPress, came: &mut Came<A>) {
         let mac = self.stands.command;
         let held = press.modifiers;
         let own = match mac {
@@ -356,7 +360,7 @@ impl GridKept {
         came.asks.extend(more.asks);
     }
 
-    fn send(&mut self, press: &KeyPress, came: &mut Came<Do>) {
+    fn send<A: Does>(&mut self, press: &KeyPress, came: &mut Came<A>) {
         let Modifiers {
             shift,
             control,
@@ -400,13 +404,13 @@ impl GridKept {
             .push(self.does(TerminalsAct::Key { view, press }));
     }
 
-    fn clear(&mut self, came: &mut Came<Do>) {
+    fn clear<A: Does>(&mut self, came: &mut Came<A>) {
         self.follows_again();
         came.actions.push(self.clears());
     }
 
     /// As a shell has it, by Control-L.
-    fn clears(&self) -> Do {
+    fn clears<A: Does>(&self) -> A {
         let press = TerminalKeyPress::Chord {
             character: "l".to_owned(),
             shift: false,
@@ -420,7 +424,7 @@ impl GridKept {
 
     // The pointer.
 
-    fn down(&mut self, press: &Press, now: Time, came: &mut Came<Do>) {
+    fn down<A: Does>(&mut self, press: &Press, now: Time, came: &mut Came<A>) {
         let at = self.cell_at(press.at);
         self.pointer = press.at;
         self.other = true;
@@ -490,7 +494,7 @@ impl GridKept {
         }
     }
 
-    fn up(&mut self, press: &Press, came: &mut Came<Do>) {
+    fn up<A: Does>(&mut self, press: &Press, came: &mut Came<A>) {
         let Some(drag) = self.drag.take() else {
             return;
         };
@@ -499,7 +503,7 @@ impl GridKept {
         }
         let at = self.cell_at(press.at);
         let marked = self.command(at.row).filter(|(row, _)| *row == at.row);
-        if press.at.x < self.at.x + GUTTER
+        if press.at.x < self.at.x + self.said.gutter
             && let Some((row, mark)) = marked
         {
             came.menu = Some((self.of_command(row, mark), press.at));
@@ -519,7 +523,7 @@ impl GridKept {
 
     /// The wheel goes to a program that takes the mouse, or has the whole
     /// screen; otherwise it goes back through the history.
-    fn wheel(&mut self, at: Point, by: f32, came: &mut Came<Do>) {
+    fn wheel<A: Does>(&mut self, at: Point, by: f32, came: &mut Came<A>) {
         self.wheel += by / self.cells().tall;
         let rows = self.wheel.trunc();
         self.wheel -= rows;
@@ -544,7 +548,7 @@ impl GridKept {
 
     // Menus.
 
-    fn item(&self, name: &str, act: TerminalsAct) -> Item<Do> {
+    fn item<A: Does>(&self, name: &str, act: TerminalsAct) -> Item<A> {
         plain(name, Offer::Ready(self.does(act)))
     }
 
@@ -552,14 +556,14 @@ impl GridKept {
         self.said.screen.send_screen.ready().is_some()
     }
 
-    fn sending(&self, name: &str, of: TerminalCaptureOf) -> Option<Item<Do>> {
+    fn sending<A: Does>(&self, name: &str, of: TerminalCaptureOf) -> Option<Item<A>> {
         let view = self.view();
         let send = TerminalsAct::Send { view, of };
         self.sends().then(|| self.item(name, send))
     }
 
-    fn of_command(&self, row: u64, mark: &TerminalMarkView) -> Vec<Item<Do>> {
-        let copy = Offer::Ready(Do::Copy(mark.command.clone()));
+    fn of_command<A: Does>(&self, row: u64, mark: &TerminalMarkView) -> Vec<Item<A>> {
+        let copy = Offer::Ready(A::copy(mark.command.clone()));
         let mut items = vec![
             plain("Copy Command", copy),
             self.item("Copy Output", self.copies_output(row)),
@@ -575,7 +579,7 @@ impl GridKept {
         }
     }
 
-    fn menu(&self, at: TerminalPoint) -> Vec<Item<Do>> {
+    fn menu<A: Does>(&self, at: TerminalPoint) -> Vec<Item<A>> {
         let mut menu = Vec::new();
         if let Some(link) = self.link(at) {
             let name = match link.kind {
@@ -612,7 +616,7 @@ impl GridKept {
     }
 
     /// The same, by the key for it: about what is at the cursor.
-    fn menu_by_keys(&mut self, came: &mut Came<Do>) {
+    fn menu_by_keys<A: Does>(&mut self, came: &mut Came<A>) {
         let (cursor, down) = match self.cursor_shown() {
             Some((cursor, down)) => (cursor.column, down),
             None => (0, 0),
@@ -723,7 +727,7 @@ impl GridKept {
         let row = self.place(0, down);
         let tall = (row.height * 0.6).round();
         let at = rect(
-            self.at.x + GUTTER / 2.0 - 2.0,
+            self.at.x + self.said.gutter / 2.0 - 2.0,
             row.y + (row.height - tall) / 2.0,
             3.0,
             tall,
@@ -742,7 +746,7 @@ impl GridKept {
                 width: lines.size.width,
                 ..at
             };
-            brush.fill(at, [0.0; 4], CONTENT);
+            brush.fill(at, [0.0; 4], cells.ground);
             let base = lines.lines.first().map_or(0.0, |line| line.baseline);
             brush.words(point(at.x, at.y + cells.base - base), lines, None);
             let line = rect(at.x, at.y + cells.base + 2.0, at.width, 1.0);
@@ -756,7 +760,7 @@ impl GridKept {
         let at = cells.columns(first, column..column + count, self.stands.scale);
         if !self.in_front() {
             // Quiet while the keys go elsewhere.
-            let edge = Some((1.0, INK.towards(CONTENT, 0.5)));
+            let edge = Some((1.0, INK.towards(cells.ground, 0.5)));
             brush.shape(at, [0.0; 4], [Shade::CLEAR; 2], edge);
             return;
         }
@@ -772,7 +776,7 @@ impl GridKept {
             TerminalCursorShape::Block => {
                 brush.fill(at, [0.0; 4], INK);
                 if let Some((.., of)) = on {
-                    let ink = lifted(CONTENT, INK);
+                    let ink = lifted(cells.ground, INK);
                     self.under = Row::alone(&of, ink, &cells, &mut shop.fonts);
                     let how = (&cells, self.stands.scale);
                     self.under.paint_words(first, how, &mut self.curves, brush);
@@ -782,7 +786,7 @@ impl GridKept {
     }
 }
 
-impl Kept<Do> for GridKept {
+impl<A: Does> Kept<A> for GridKept {
     fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
         (0.0, 0.0)
     }
@@ -801,11 +805,11 @@ impl Kept<Do> for GridKept {
         }
         let cells = *self
             .cells
-            .get_or_insert_with(|| Cells::of(&mut shop.fonts, self.said.size));
+            .get_or_insert_with(|| Cells::of(&mut shop.fonts, self.said.size, self.said.ground));
         if at.width > 1.0 && at.height > 1.0 {
             let fits = |room: f32, one: f32| ((room / one).floor() as u32).max(1);
-            let cols = fits(at.width - 2.0 * GUTTER, cells.wide);
-            let rows = fits(at.height - GUTTER, cells.tall);
+            let cols = fits(at.width - 2.0 * self.said.gutter, cells.wide);
+            let rows = fits(at.height - self.said.gutter, cells.tall);
             if self.told.replace((cols, rows)) != Some((cols, rows)) {
                 let view = self.view();
                 self.news.push(TerminalsAct::Sized { view, cols, rows });
@@ -885,7 +889,7 @@ impl Kept<Do> for GridKept {
         self.paint_cursor(shop, brush);
     }
 
-    fn input(&mut self, input: &Input, at: Rect, now: Time) -> Came<Do> {
+    fn input(&mut self, input: &Input, at: Rect, now: Time) -> Came<A> {
         let mut came = Came::default();
         self.at = at;
         if self.cells.is_none() {
@@ -922,7 +926,7 @@ impl Kept<Do> for GridKept {
         came
     }
 
-    fn edit(&mut self, edit: Edit) -> Came<Do> {
+    fn edit(&mut self, edit: Edit) -> Came<A> {
         let mut came = Came::default();
         let view = self.view();
         match edit {
@@ -950,7 +954,7 @@ impl Kept<Do> for GridKept {
         came
     }
 
-    fn drain(&mut self) -> Vec<Do> {
+    fn drain(&mut self) -> Vec<A> {
         let text = self.typed.take();
         if !text.is_empty() {
             self.follows_again();
@@ -1030,7 +1034,7 @@ impl Kept<Do> for GridKept {
     }
 
     fn lines_told(&self, _: Id, field: &mut Node) -> Vec<Told> {
-        field.set_value(self.said());
+        field.set_value(Kept::<A>::said(self));
         field.set_description("Control-Tab leaves the terminal");
         let action = |aside: (String, TerminalsAct)| CustomAction {
             id: action_id(&aside),
@@ -1086,7 +1090,7 @@ fn words(line: &TerminalLine) -> String {
     said
 }
 
-fn plain(name: &str, offer: Offer<Do>) -> Item<Do> {
+fn plain<A: Does>(name: &str, offer: Offer<A>) -> Item<A> {
     Item::Do {
         name: name.to_owned(),
         offer,

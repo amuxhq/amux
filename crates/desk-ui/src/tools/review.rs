@@ -1,7 +1,6 @@
 //! What an agent changed, read and commented on.
 
 use std::collections::HashSet;
-use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -28,9 +27,7 @@ use gui::geom::rect;
 use gui::list::{Go, Pick, Reading, RowId, Spot, To, list_of};
 use gui::text::span;
 use gui::window::{Key, KeyPress, Modifiers};
-use ui_format::LineKind;
 
-use super::lines::{AFTER, PICKED, Set, line as numbered, picked as picked_line};
 use super::review_files::files;
 use super::{Of, bar, centre, counts, foot_bar, list_button, menu_button, note};
 use crate::composer::core_edit;
@@ -38,6 +35,7 @@ use crate::controls::{
     Controls, Tone, alert, button, harmless, icon_button, line_across, refresh_button,
     small_button, spinner, typed_in, waiting,
 };
+use crate::lines::{Set, changed, wash};
 use crate::theme::*;
 use crate::words::notices::not_done;
 use crate::words::{offer, review as say};
@@ -47,10 +45,6 @@ use crate::{Do, icons};
 const ROOMY: f32 = 800.0;
 const LIST: f32 = 296.0;
 
-const ADDED_WASH: Shade = ADDED.alpha(20, 28);
-const REMOVED_WASH: Shade = REMOVED.alpha(18, 31);
-const ADDED_MARK: Shade = ADDED.alpha(51, 71);
-const REMOVED_MARK: Shade = REMOVED.alpha(46, 77);
 const FRESH: Shade = TEXT.alpha(20, 36);
 
 fn act(chat: &ChatId, act: ReviewAct) -> Do {
@@ -335,7 +329,7 @@ impl Look2 {
     fn of(of: &Of<'_>, rows: &ReviewRows, since: bool, fixed: bool) -> Self {
         Self {
             chat: of.id.clone(),
-            set: Set::of(of.desk.frame.code_size as f32, rows.last_line()),
+            set: Set::of(LOOK.numbers, of.desk.frame.code_size as f32, rows.last_line()),
             since,
             fixed,
         }
@@ -585,7 +579,7 @@ fn plus(shown: &Shown) -> El<Do> {
         .fill(ACCENT);
     // It is easier to hit than it is large.
     crate::middle(button)
-        .size(AFTER + 6.0, tall)
+        .size(shown.look.set.numbers.after + 6.0, tall)
         .pads([0.0, 0.0, 0.0, 6.0])
         .side(Align::End)
         .level(Align::Start)
@@ -597,54 +591,7 @@ fn plus(shown: &Shown) -> El<Do> {
 }
 
 fn code_line(line: &ReviewCodeLine, look: &Look2, picked: bool, begins: Option<El<Do>>) -> El<Do> {
-    let mut inks = Vec::new();
-    let mut marks: Vec<(Range<usize>, Shade)> = Vec::new();
-    let mut at = 0;
-    let marked = match line.kind {
-        LineKind::Removed => REMOVED_MARK,
-        LineKind::Added | LineKind::Context => ADDED_MARK,
-    };
-    for (words, kind, changed) in line.run_slices() {
-        let here = at..at + words.len();
-        at = here.end;
-        // One mark over all that changed together, whatever colours it has.
-        match marks.last_mut() {
-            Some((last, _)) if changed && last.end == here.start => last.end = here.end,
-            _ if changed => marks.push((here.clone(), marked)),
-            _ => {}
-        }
-        inks.push((here, crate::code::shade(&LOOK, kind)));
-    }
-    let number_ink = match line.kind {
-        _ if line.commented || picked => ACCENT,
-        LineKind::Added => ADDED,
-        LineKind::Removed => REMOVED,
-        LineKind::Context => TERTIARY,
-    };
-    let number = line.new_line.or(line.old_line);
-    let wash = match line.kind {
-        LineKind::Added => Some(ADDED_WASH),
-        LineKind::Removed => Some(REMOVED_WASH),
-        LineKind::Context => None,
-    };
-    let row = numbered(
-        look.set,
-        number.map(|number| (number, number_ink)),
-        begins,
-        &line.text,
-        Arc::new(inks),
-        Arc::new(marks),
-    )
-    .name(format!(
-        "{} {}",
-        say::side(line.kind),
-        line.new_line.or(line.old_line).unwrap_or_default()
-    ));
-    match (picked, wash) {
-        (true, _) => picked_line(row),
-        (false, Some(wash)) => row.fill(wash),
-        (false, None) => row,
-    }
+    changed(&LOOK, look.set, line, picked, begins)
 }
 
 /// Lines left out. The arrows read on from either side of them, under the
@@ -822,7 +769,7 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
                 )
             }),
         ],
-        if shown.picked { PICKED } else { CLEAR },
+        if shown.picked { wash(&LOOK) } else { CLEAR },
     );
     let state = say::state(
         head.status,

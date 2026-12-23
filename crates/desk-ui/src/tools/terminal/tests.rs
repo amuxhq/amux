@@ -23,9 +23,11 @@ use gui::window::{
 };
 use ui_state::AgentKey;
 
-use super::grid::{GUTTER, Grid};
+use ui_parts::grid::Grid;
+
+use super::GUTTER;
 use crate::Do;
-use crate::theme::theme;
+use crate::theme::{CONTENT, theme};
 
 const VIEW: u64 = 7;
 
@@ -154,6 +156,8 @@ impl App for Shell {
             screen: self.screen.clone(),
             lines: Shared::new(lines.collect()),
             size: 12.0,
+            gutter: GUTTER,
+            ground: CONTENT,
             dark: around.dark,
         };
         slot("terminal", grid).name("Terminal").takes_keys(Some(1))

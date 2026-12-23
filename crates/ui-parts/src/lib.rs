@@ -8,18 +8,24 @@ pub mod ansi;
 pub mod around;
 pub mod asking;
 pub mod code;
+pub mod contents;
 mod does;
 pub mod feed;
+pub mod grid;
 #[rustfmt::skip]
 pub mod icons;
+pub mod lines;
 pub mod look;
 pub mod marks;
 pub mod message;
+pub mod page;
 pub mod patch;
 pub mod pictures;
 pub mod prose;
+pub mod review;
 pub mod said;
 pub mod step;
+pub mod terminal;
 pub mod tile;
 pub mod writing;
 

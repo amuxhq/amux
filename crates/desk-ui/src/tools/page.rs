@@ -22,6 +22,7 @@ use super::{Of, menu_button};
 use crate::controls::{Controls, Tone, button, icon_button, line_across, refresh_button, typed_in};
 use crate::fields::line_field;
 use crate::theme::*;
+use crate::words::devices::here;
 use crate::words::{offer, page as say};
 use crate::{Do, icons, middle};
 
@@ -86,7 +87,7 @@ fn pane(look: &Look<'_>) -> El<Do> {
     let page = look.page;
     let shown = match &page.failure {
         Some(why) => {
-            let (title, detail) = say::problem(why, look.device(), look.mac);
+            let (title, detail) = say::problem(why, look.device(), here(look.mac));
             let again = match page.reload {
                 Offered::Hidden => nothing(),
                 _ => column([button("Try Again", Tone::Primary, offer(&page.reload))])
@@ -201,7 +202,7 @@ fn notice(look: &Look<'_>) -> El<Do> {
     let said = match (&page.mistyped, &page.notice) {
         (Some(typed), _) => words(span(say::mistyped(typed), SMALL, TEXT)),
         (None, Some(address)) => {
-            let said = say::called(address, look.device(), page.here, look.mac);
+            let said = say::called(address, look.device(), page.here, here(look.mac));
             let more = span(say::LEARN_MORE.to_owned(), SMALL, ACCENT).link(0);
             rich([span(format!("{said} "), SMALL, TEXT), more]).links([Link {
                 press: Offer::Ready(Do::Open(say::GUIDE.to_owned())),

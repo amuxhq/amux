@@ -6,6 +6,7 @@ use gui::color::Shade;
 use gui::el::{El, Shadow, nothing};
 use gui::text::Type;
 use gui::ui::Theme;
+use ui_parts::lines::Numbers;
 use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD};
 
 pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
@@ -59,6 +60,9 @@ pub struct Look {
     pub caption: Type,
     pub mono: Type,
     pub small_mono: Type,
+    /// How large code is set in a review, a file and a terminal: as two
+    /// fingers last left it, and until they do as large as the person reads.
+    pub code_size: f32,
     /// For what the desktop app draws alike.
     pub parts: ui_parts::Look,
 }
@@ -82,12 +86,18 @@ impl Look {
         };
         let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
         let (mono, small_mono) = (code(14.0), code(12.5));
+        let code_size = match system {
+            // Larger, too few letters fit across to read by.
+            System::Iphone => (13.0 * text).min(20.0),
+            System::Android => 13.0 * text,
+        };
         let parts = ui_parts::Look {
             text: INK,
             prose: INK,
             secondary: MUTED,
             tertiary: FAINT,
             link: Some(ACCENT),
+            accent: ACCENT,
             added: ADDED,
             removed: REMOVED,
             well: SUNKEN,
@@ -103,6 +113,7 @@ impl Look {
             caption,
             round: CONTROL,
             small_round: 6.0,
+            numbers: numbers(system),
             fence: Fence {
                 names: caption.weight(SEMIBOLD),
                 head: 35.0 * text,
@@ -141,6 +152,7 @@ impl Look {
             caption,
             mono,
             small_mono,
+            code_size,
             parts,
         }
     }
@@ -164,6 +176,29 @@ impl Look {
             soft: 6.0,
             down: 3.0,
         })
+    }
+}
+
+fn numbers(system: System) -> Numbers {
+    match system {
+        System::Iphone => Numbers {
+            smaller: 0.86,
+            leading: 0.26,
+            before: 4.0,
+            after: 11.0,
+            end: 12.0,
+            digits: 4,
+            least: [2.5, 11.0],
+        },
+        System::Android => Numbers {
+            smaller: 0.82,
+            leading: 0.23,
+            before: 8.0,
+            after: 12.0,
+            end: 12.0,
+            digits: 2,
+            least: [0.0, 0.0],
+        },
     }
 }
 

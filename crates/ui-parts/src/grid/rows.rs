@@ -13,7 +13,7 @@ use gui::text::{Fonts, Lines, Paragraph, Type, span};
 
 use super::boxes;
 use crate::ansi;
-use crate::theme::*;
+use crate::look::BOLD;
 
 /// How large a cell is, and where in it letters stand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,10 +25,12 @@ pub struct Cells {
     pub base: f32,
     /// How far letters go below it.
     below: f32,
+    /// What they lie on.
+    pub ground: Shade,
 }
 
 impl Cells {
-    pub fn of(fonts: &mut Fonts, size: f32) -> Self {
+    pub fn of(fonts: &mut Fonts, size: f32, ground: Shade) -> Self {
         let set = Type::code(size);
         let mut shaped = fonts.shape(Paragraph::of(vec![span("MMMMMMMMMM", set, ansi::INK)]));
         let natural = shaped.natural;
@@ -44,6 +46,7 @@ impl Cells {
             tall,
             base: ((tall - high) / 2.0 + above).round(),
             below: high - above,
+            ground,
         }
     }
 
@@ -105,7 +108,7 @@ impl Row {
     pub fn of(line: &TerminalLine, cells: &Cells, fonts: &mut Fonts) -> Self {
         let mut row = Self::default();
         for span in &line.spans {
-            let (ground, ink) = ansi::inks(span, CONTENT);
+            let (ground, ink) = ansi::inks(span, cells.ground);
             if let Some(ground) = ground {
                 let columns = span.column..span.column + span.cells;
                 row.grounds.push((columns, ground));
@@ -124,7 +127,7 @@ impl Row {
             self.put(&of.text, of.column, of.cells, (set, ink), cells, fonts);
             return;
         }
-        let paint = ansi::paint(of, CONTENT);
+        let paint = ansi::paint(of, cells.ground);
         let signs: Vec<char> = of.text.chars().collect();
         let mut at = 0;
         while at < signs.len() {
@@ -200,7 +203,7 @@ impl Row {
             // Through the middle of the small letters.
             across(cells.base - cells.set.size * 0.275, ink);
         }
-        let own = ansi::underline(of, ink, CONTENT);
+        let own = ansi::underline(of, ink, cells.ground);
         let under = cells.base + (cells.below * 0.4).max(2.0);
         match of.underline {
             TerminalUnderlineStyle::None => {}

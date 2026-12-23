@@ -22,8 +22,7 @@ use super::{Of, menu_button};
 use crate::controls::{Controls, Tone, button, icon_button, line_across, refresh_button, typed_in};
 use crate::fields::line_field;
 use crate::theme::*;
-use crate::words::devices::here;
-use crate::words::{offer, page as say};
+use crate::words::{here, offer, page as say};
 use crate::{Do, icons, middle};
 
 /// The web pages open in the app, by whose they are and their numbers there.

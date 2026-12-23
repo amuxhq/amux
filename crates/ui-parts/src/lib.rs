@@ -7,10 +7,14 @@
 pub mod ansi;
 pub mod around;
 pub mod asking;
+pub mod card;
 pub mod code;
 pub mod contents;
+pub mod devices;
 mod does;
 pub mod feed;
+pub mod files;
+pub mod fleet;
 pub mod grid;
 #[rustfmt::skip]
 pub mod icons;
@@ -18,6 +22,8 @@ pub mod lines;
 pub mod look;
 pub mod marks;
 pub mod message;
+pub mod new_agent;
+pub mod notices;
 pub mod page;
 pub mod patch;
 pub mod pictures;
@@ -27,6 +33,7 @@ pub mod said;
 pub mod step;
 pub mod terminal;
 pub mod tile;
+pub mod usage;
 pub mod writing;
 
 pub use does::Does;

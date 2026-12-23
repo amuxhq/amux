@@ -2380,6 +2380,9 @@ impl<A: Clone + 'static> Ui<A> {
         self.show_glance();
         self.point_at_crossed();
         let geometry = self.level(now);
+        if let Some(finger) = &mut self.finger {
+            finger.is_shown(now);
+        }
         if self.dirty || self.next().is_some_and(|at| at <= self.now) {
             self.dirty = false;
             self.painted = self.now;

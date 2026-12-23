@@ -13,8 +13,8 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, Modifiers, Press,
-    Scroll, ScrollBars, Scrolling, Time, Under, Window,
+    Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers,
+    Press, Scroll, ScrollBars, Scrolling, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -1042,4 +1042,40 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     assert_eq!(last(400, 0), 50.0);
     assert_eq!(last(800, 1000), 50.0);
     assert_eq!(last(800, 1100), 100.0);
+}
+
+#[test]
+fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
+    fn view(_: &Made) -> El<Do> {
+        let about = |name: &str| {
+            vec![Item::Do {
+                name: name.to_owned(),
+                offer: Offer::Ready(Do::Count),
+                ticked: false,
+                shortcut: None,
+            }]
+        };
+        let row = |name: &str, on| button(name, Do::Late).on(on).second_menu(about(name));
+        column([row("one", false), row("two", true)]).keys(|_| None)
+    }
+    #[derive(Default)]
+    struct Asked(RefCell<Vec<Ask>>);
+    impl Window for Asked {
+        fn ask(&self, ask: Ask) {
+            self.0.borrow_mut().push(ask);
+        }
+    }
+    let turns = shown(view);
+    let asked = Rc::new(Asked::default());
+    let window: Rc<dyn Window> = asked.clone();
+    turns.in_window(&window);
+    turns.frame(Time::ZERO);
+    key(&turns, Key::Tab);
+    key(&turns, Key::Menu);
+    let Some(Ask::Menu { items, at }) = asked.0.borrow_mut().pop() else {
+        panic!("a menu")
+    };
+    assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));
+    let [one, two] = ["one", "two"].map(|name| place(&turns, name));
+    assert!(at.y >= two.bottom() && two.y > one.y, "under it");
 }

@@ -99,6 +99,9 @@ pub struct Reading<'a, T> {
     went: Option<Id>,
     /// It moves no more, for now.
     pub rests: bool,
+    /// They have moved it themselves since it opened or was last told to go
+    /// somewhere.
+    pub by_reader: bool,
 }
 
 impl<T> Reading<'_, T> {
@@ -495,6 +498,7 @@ impl<A: 'static, T: PartialEq + 'static> Listed<A> for List<A, T> {
                 wants_before: told.before.is_some(),
                 went: told.went,
                 rests: told.rests,
+                by_reader: told.by_reader,
             })
         })
     }
@@ -593,12 +597,16 @@ pub(crate) struct Told {
     before: Option<RowId>,
     went: Option<Id>,
     rests: bool,
+    by_reader: bool,
 }
 
 impl Told {
     /// It is the same but for how far down the row the reader is.
     fn nearly(&self, other: &Self) -> bool {
-        let of = |it: &Self| (it.at_end, it.row.map(|it| it.1), it.before, it.went);
+        let of = |it: &Self| {
+            let row = it.row.map(|it| it.1);
+            (it.at_end, row, it.before, it.went, it.by_reader)
+        };
         of(self) == of(other)
     }
 
@@ -1900,6 +1908,7 @@ impl<A: 'static> Roll<A> {
             before: (wants && !self.tall.is_empty()).then(|| self.list.id(0)),
             went: self.went,
             rests,
+            by_reader: self.moved.is_some(),
         };
         let news = match &self.told {
             None => true,

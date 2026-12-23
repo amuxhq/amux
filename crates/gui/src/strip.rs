@@ -16,8 +16,8 @@ pub struct Strip {
     front: Option<usize>,
 }
 
-/// `front` is brought into sight when it becomes another, or no longer fits
-/// where it was.
+/// `front` is brought into sight when it becomes another, and stays in sight as
+/// widths change until it is scrolled away.
 #[track_caller]
 pub fn strip<A: 'static>(
     key: impl Hash,
@@ -39,7 +39,9 @@ pub struct Kids {
     /// How far they are scrolled, and could be.
     gone: f32,
     over: f32,
-    width: f32,
+    /// Whether the one in front was in sight when last placed, and nobody has
+    /// scrolled since.
+    seen: bool,
 }
 
 impl<A> Filling<A> for Strip {
@@ -54,7 +56,7 @@ impl<A> Filling<A> for Strip {
             shows: self.front,
             gone: 0.0,
             over: 0.0,
-            width: 0.0,
+            seen: false,
         }
     }
 
@@ -119,8 +121,7 @@ impl<A> Kept<A> for Kids {
             x += width + self.gap;
         }
         self.over = (x - self.gap - whole.width).max(0.0);
-        if self.width != whole.width {
-            self.width = whole.width;
+        if self.seen {
             self.shows = self.shows.or(self.front);
         }
         if let Some(at) = self.shows.take().and_then(|at| places.get(at)) {
@@ -130,6 +131,8 @@ impl<A> Kept<A> for Kids {
         for at in &mut places {
             at.x -= self.gone;
         }
+        let front = self.front.and_then(|at| places.get(at));
+        self.seen = front.is_some_and(|at| at.x > -0.5 && at.right() < whole.width + 0.5);
         places
     }
 
@@ -147,6 +150,7 @@ impl<A> Kept<A> for Kids {
                 false => scroll.by.y,
             };
             self.gone = (self.gone - by).clamp(0.0, self.over);
+            self.seen = false;
         }
         Came::default()
     }

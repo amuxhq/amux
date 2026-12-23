@@ -133,6 +133,7 @@ struct Seen {
     wants_before: bool,
     /// It has gone where it was first told to.
     went: bool,
+    by_reader: bool,
 }
 
 /// What a test asks of its list.
@@ -405,6 +406,7 @@ fn told(reading: Reading<'_, Rc<Line>>) -> Vec<Do> {
         seen: reading.seen.iter().map(|line| line.id).collect(),
         wants_before: reading.wants_before,
         went: reading.went_for(1_u64),
+        by_reader: reading.by_reader,
     })]
 }
 
@@ -951,7 +953,9 @@ fn a_glide_ends_where_it_was_going_whatever_the_rows_on_the_way_measure() {
     screen.pass(400);
     assert_eq!(screen.row(285), 58);
     assert_eq!(screen.turns.wants().frame, None, "and it rests");
-    assert!(screen.told().went);
+    assert!(screen.told().went && !screen.told().by_reader);
+    screen.wheel(1.0);
+    assert!(screen.told().by_reader);
     // Far off it is cut to.
     screen.go(to(20, Spot::Line(0.0), true));
     assert_eq!(screen.row(20), 0);

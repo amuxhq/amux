@@ -11,7 +11,7 @@ use crate::agent_row::AGES;
 use crate::chat::chat;
 use crate::columns::{Columns, GRAB, Widths};
 use crate::controls::SLIDE;
-use crate::devices::{device_middle, devices};
+use crate::devices::{Nearby, device_middle, devices};
 use crate::does::Do;
 use crate::drawn::Drawn;
 use crate::open_chat;
@@ -44,6 +44,7 @@ pub struct FromApp<'a> {
     /// What was on screen as they asked to report a problem, while they write
     /// of it.
     pub frozen: Option<&'a Arc<Pixels>>,
+    pub nearby: Nearby,
     /// The shortcuts are listed over it.
     pub shortcuts: bool,
 }
@@ -54,7 +55,7 @@ pub fn screen(desk: &DeskScreen, which: Window, app: &FromApp) -> El<Do> {
     if which == Window::Settings {
         return settings(desk, app);
     }
-    let whole = match setup(desk, app.around.command) {
+    let whole = match setup(desk, app.around.command, app.nearby) {
         Some(setting_up) => setting_up,
         None => workspace(desk, app),
     };
@@ -78,7 +79,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let tall = around.height as f32 / around.scale - TITLE_ROW - GAP;
     let list = match desk.frame.rail {
         Rail::Agents => agents(desk, tall, app.opens, now.ms()),
-        Rail::Devices => devices(desk, around.command, now),
+        Rail::Devices => devices(desk, around.command, app.nearby, now),
         Rail::Usage => accounts(desk),
     };
     let (sidebar, above) = match (columns.sidebar > 0.0, columns.stacked) {

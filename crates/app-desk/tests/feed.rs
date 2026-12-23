@@ -427,6 +427,32 @@ fn going_back_is_first_to_the_question_being_answered_then_one_by_one() {
 }
 
 #[test]
+fn a_message_gone_to_is_the_one_being_read_wherever_the_list_can_put_it() {
+    let mut desk = at_the_desk();
+    desk.talk(4);
+    // A short chat stays at its end, with the first question at the top.
+    let shows = FeedAct::Shows {
+        newest: true,
+        at: Some(Spot {
+            row: desk.row("question 1"),
+            below: 10,
+        }),
+    };
+    desk.feed(shows.clone());
+    for (asked, at) in [
+        (FeedAct::PreviousMessage, "question 3"),
+        (FeedAct::PreviousMessage, "question 2"),
+        (FeedAct::NextMessage, "question 3"),
+        (FeedAct::NextMessage, "question 4"),
+    ] {
+        desk.feed(asked);
+        assert_eq!(desk.landed_on().unwrap(), desk.row(at), "{at}");
+        desk.feed(shows.clone());
+        assert!(desk.pane().feed.following);
+    }
+}
+
+#[test]
 fn a_chat_with_nothing_said_has_no_message_to_go_to() {
     let desk = at_the_desk();
     assert_eq!(desk.pane().ruler.previous, Offer::Hidden);

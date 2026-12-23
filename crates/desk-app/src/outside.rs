@@ -17,7 +17,7 @@ use app_core::reports::{self, Area, FrameSize, Frozen};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
 use desk_ui::drawn::{Made, Work};
-use desk_ui::{Do, Folders, Message, OpensIn, Widths};
+use desk_ui::{Do, Folders, Message, Nearby, OpensIn, Widths};
 use gui::paint::{Data, Pixels};
 use gui::web::Visit;
 use gui::window::{Ask, Clip, Window};
@@ -106,6 +106,7 @@ pub struct Outside {
     /// What was made for the screens, until they have it.
     pub drawn: (Sender<Made>, Receiver<Made>),
     pub reach: Rc<dyn Reach>,
+    nearby: Arc<Mutex<Nearby>>,
 }
 
 impl Outside {
@@ -137,6 +138,7 @@ impl Outside {
             frozen: RefCell::default(),
             drawn: channel(),
             reach,
+            nearby: Arc::default(),
             core,
             runtime,
             kept,
@@ -187,6 +189,7 @@ impl Outside {
                     system::wake();
                 });
             }
+            Do::LetNearbyIn => self.look_for_nearby(true),
             // The window's own view does these, or they only tell of something.
             Do::Report | Do::Shortcuts | Do::KeysAt(_) | Do::OpenIn(..) => {}
             Do::Attach { to, over, clip } => self.sort(to, over, clip),
@@ -201,6 +204,25 @@ impl Outside {
                 });
             }
         }
+    }
+
+    pub fn nearby(&self) -> Nearby {
+        *lock(&self.nearby)
+    }
+
+    /// Learns whether the firewall keeps nearby devices out, once the person
+    /// was asked to let them in, if they are to be.
+    pub fn look_for_nearby(&self, ask: bool) {
+        let nearby = self.nearby.clone();
+        self.runtime.spawn_blocking(move || {
+            let found = match (system::keeps_nearby_out(ask), ask) {
+                (false, _) => Nearby::LetIn,
+                (true, false) => Nearby::KeptOut,
+                (true, true) => Nearby::Refused,
+            };
+            *lock(&nearby) = found;
+            system::wake();
+        });
     }
 
     /// Tells the files for a new agent from a folder, where it is to run.

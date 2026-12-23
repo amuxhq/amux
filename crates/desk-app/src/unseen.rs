@@ -734,8 +734,8 @@ impl Reach for Unseen {
         says(format_args!("quit"));
     }
 
-    fn restart(&self, _: bool) {
-        says(format_args!("start it again"));
+    fn open_again(&self, _: bool) {
+        says(format_args!("open it again"));
     }
 }
 

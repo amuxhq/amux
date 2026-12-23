@@ -63,7 +63,8 @@ pub trait Reach {
     /// looking for one.
     fn replaceable(&self) -> bool;
     fn quit(&self);
-    fn restart(&self, quietly: bool);
+    /// Opens the app again once this one, which is quitting, has gone.
+    fn open_again(&self, quietly: bool);
 }
 
 pub struct Real;
@@ -152,7 +153,7 @@ impl Reach for Real {
         system::quit();
     }
 
-    fn restart(&self, quietly: bool) {
-        system::restart(quietly);
+    fn open_again(&self, quietly: bool) {
+        system::open_again(quietly);
     }
 }

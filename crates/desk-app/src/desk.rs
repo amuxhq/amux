@@ -62,6 +62,8 @@ pub struct Desk {
     launch: Rc<Turns<Starting>>,
     asked: Rc<Cell<Option<Starts>>>,
     updates: Updates,
+    /// It quits to be opened again, quietly or not.
+    again: Cell<Option<bool>>,
     /// The version of the newer app there is to start again as.
     newer: RefCell<Option<String>>,
     attached: (Sender<Attached>, Receiver<Attached>),
@@ -99,6 +101,7 @@ impl Desk {
             launch,
             asked,
             updates: Updates::new(),
+            again: Cell::default(),
             newer: RefCell::default(),
             attached: channel(),
             running: OnceCell::new(),
@@ -209,7 +212,7 @@ impl Desk {
         }
         match self.asked.take() {
             Some(Starts::Again) => self.attach(),
-            Some(Starts::Newer) => self.start.reach.restart(false),
+            Some(Starts::Newer) => self.restart(false),
             None => {}
         }
         while let Ok(came) = self.attached.1.try_recv() {
@@ -248,10 +251,17 @@ impl Desk {
             Some(Leaving::Quit) => self.start.reach.quit(),
             Some(Leaving::Restart { quietly }) => {
                 running.outside.files.finish();
-                self.start.reach.restart(quietly);
+                self.restart(quietly);
             }
             None => {}
         }
+    }
+
+    /// Quits, and has the app opened again as the last thing of that: by then
+    /// a newer one is in place of this.
+    fn restart(&self, quietly: bool) {
+        self.again.set(Some(quietly));
+        self.start.reach.quit();
     }
 
     /// Shows and hides the windows as the core says they are.
@@ -331,6 +341,9 @@ impl Life for Desk {
     }
 
     fn reopened(&self) {
+        if let Some(version) = system::newer_in_place() {
+            self.newer(version);
+        }
         match self.running.get() {
             Some(running) => {
                 running.tell(|core| core.send(DeskIntent::Window(WindowAct::Show)));
@@ -366,6 +379,9 @@ impl Life for Desk {
             running.outside.files.finish();
         }
         self.updates.put_in_place();
+        if let Some(quietly) = self.again.take() {
+            self.start.reach.open_again(quietly);
+        }
     }
 
     fn woken(&self) {

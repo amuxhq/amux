@@ -32,6 +32,13 @@ release VERSION *ARGS:
 deploy VERSION *ARGS:
     shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo run --locked -q -p xtask -- release deploy {{VERSION}} "$@"
 
+# `just amux windows-app 0.90.0 FOLDER` builds the Windows app for x64 and Arm64
+# on the build host and packs it into FOLDER, to try it: releases don't have
+# it yet (docs/RELEASE.md, "The Windows app"), and nothing is uploaded.
+# Pack the Windows app alone.
+windows-app VERSION FOLDER:
+    {{bounded}} 3600 cargo run --locked -q -p xtask -- release build-windows-app {{VERSION}} --out {{FOLDER}}
+
 # `just amux release-key generate --file PATH` makes a key in a new file and
 # prints its public half: the release key, for the credential command, the
 # offline backup, or the nightly key, for CI (docs/RELEASE.md).

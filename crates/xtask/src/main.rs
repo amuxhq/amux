@@ -3,6 +3,7 @@ mod mac;
 mod platform_check;
 mod release;
 mod signing;
+mod windows_app;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     match std::env::args().nth(1).as_deref() {

@@ -39,9 +39,13 @@
 //! xtask release deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]
 //! xtask release build-nova VERSION --out DIR
 //! xtask release build-macos VERSION --out DIR
+//! xtask release build-windows-app VERSION --out DIR
 //! xtask release publish-nightly VERSION --commit SHA --from DIR [--from DIR...]
 //! xtask release pull-nightly --to FILE
 //! ```
+//!
+//! `build-windows-app` packs the Windows app, which releases don't have yet
+//! (`windows_app.rs`).
 //!
 //! `pull-nightly` is the build host's half: amux.sh serves what it writes
 //! (docs/RELEASE.md, "Nightly builds").
@@ -52,7 +56,7 @@ use std::process::Command;
 
 use release::{Manifest, Release};
 
-use crate::{credentials, mac, signing};
+use crate::{credentials, mac, signing, windows_app};
 
 /// The credential that holds the ML-DSA-87 seed (`crate::credentials`).
 const RELEASE_KEY: &str = "amux/release-key";
@@ -111,9 +115,12 @@ pub fn main(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         ["deploy", version, rest @ ..] => deploy(version, rest),
         ["build-nova", version, "--out", out] => build_nova(version, Path::new(out)),
         ["build-macos", version, "--out", out] => build_for_mac(version, Path::new(out)),
+        ["build-windows-app", version, "--out", out] => {
+            build_windows_app(version, Path::new(out))
+        }
         ["publish-nightly", version, rest @ ..] => publish_nightly(version, rest),
         ["pull-nightly", "--to", to] => pull_nightly(Path::new(to)),
-        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--from REV] [--rehearse] [--no-notarize]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>".into()),
+        _ => Err("usage: xtask release <key generate --file PATH|cut VERSION [--from REV] [--rehearse] [--no-notarize]|deploy VERSION [--channel stable|nightly] [--rollout N] [--key-file PATH]|build-nova VERSION --out DIR|build-macos VERSION --out DIR|build-windows-app VERSION --out DIR|publish-nightly VERSION --commit SHA --from DIR...|pull-nightly --to FILE>".into()),
     }
 }
 
@@ -312,6 +319,7 @@ pub fn unchanged(ours: &BTreeMap<String, String>, theirs: &BTreeMap<String, Stri
 fn unstamped_names() -> Vec<&'static str> {
     let mut names: Vec<&str> = BINARIES.to_vec();
     names.push(mac::PROGRAM);
+    names.extend(windows_app::released().iter().map(|it| it.unstamped));
     names
 }
 
@@ -329,11 +337,12 @@ fn write_checksums(out: &Path, files: &[String]) -> Result<String, Box<dyn std::
     Ok(lines)
 }
 
-/// The files a release's checksums cover: every program and the app's zip,
-/// and its disk image when it has one.
+/// The files a release's checksums cover: every program, the Mac app's zip and
+/// its disk image when it has one, and the Windows app.
 fn shipped(version: &str, dmg: bool) -> Vec<String> {
     let mut files: Vec<String> = BINARIES.iter().map(|name| (*name).to_owned()).collect();
     files.push(mac::zip_name(version));
+    files.extend(windows_app::released().iter().map(|it| it.program(version)));
     if dmg {
         files.push(mac::dmg_name(version));
     }
@@ -482,6 +491,10 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     unstamped.extend(build_linux(&build_root, &out, &version)?);
     println!("building Windows release (x86_64-pc-windows-msvc) via build host...");
     unstamped.extend(build_windows(&build_root, &out, &version)?);
+    if !windows_app::released().is_empty() {
+        println!("building the Windows app via build host...");
+        unstamped.extend(windows_app::pack(&build_root, &out, &version)?);
+    }
     println!("building macOS release (aarch64-apple-darwin) locally...");
     unstamped.extend(build_macos(&build_root, &out, &version, &identity)?);
     println!("building the Mac app locally...");
@@ -524,6 +537,7 @@ fn release_files(out: &Path, version: &str, dmg: bool) -> Vec<String> {
     let mut names = shipped(version, dmg);
     names.extend(SYMBOLS.iter().map(|name| (*name).to_owned()));
     names.push(mac::symbols_name(version));
+    names.extend(windows_app::released().iter().map(|it| it.symbols(version)));
     names.push("checksums.txt".to_owned());
     names.push(UNSTAMPED.to_owned());
     names
@@ -556,6 +570,17 @@ fn build_nova(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Error
     std::fs::create_dir_all(out)?;
     let mut unstamped = build_linux(&root, out, &version)?;
     unstamped.extend(build_windows(&root, out, &version)?);
+    if !windows_app::released().is_empty() {
+        unstamped.extend(windows_app::pack(&root, out, &version)?);
+    }
+    write_unstamped(out, &unstamped, "")
+}
+
+/// Packs the Windows app alone, to try it: nothing of it is released.
+fn build_windows_app(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let version = semver::Version::parse(version.strip_prefix('v').unwrap_or(version))?.to_string();
+    std::fs::create_dir_all(out)?;
+    let unstamped = windows_app::pack(&repository_root(), out, &version)?;
     write_unstamped(out, &unstamped, "")
 }
 
@@ -916,8 +941,9 @@ fn write_unstamped_map(
 }
 
 /// The manifest's entries for the release `tag` of `version`: each
-/// target's amux, the launcher beside Windows', and the Mac app's zip
-/// beside the Mac's (`aarch64-apple-darwin/amux-mac`), each naming its
+/// target's amux, the launcher beside Windows', the Mac app's zip beside
+/// the Mac's (`aarch64-apple-darwin/amux-mac`) and the Windows app, each
+/// naming its
 /// file on the release by the digest and size `file` answers for it.
 pub(crate) fn manifest_targets(
     repository: &str,
@@ -932,7 +958,12 @@ pub(crate) fn manifest_targets(
         .chain(BESIDE.iter().map(|(target, program, asset)| {
             (release::beside_key(target, program), (*asset).to_owned())
         }))
-        .chain([(release::beside_key(MAC_TARGET, mac::PROGRAM), zip)]);
+        .chain([(release::beside_key(MAC_TARGET, mac::PROGRAM), zip)])
+        .chain(
+            windows_app::released()
+                .iter()
+                .map(|it| (it.key(), it.program(version))),
+        );
     let mut targets = BTreeMap::new();
     for (key, asset) in entries {
         let (sha256, size) = file(&asset)?;
@@ -1013,11 +1044,33 @@ fn restamp_file(path: &Path, version: &str, pe: bool) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-fn restamp_pe_only(path: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+/// Writes `version` into a Windows program that says it nowhere but in its
+/// properties.
+pub(crate) fn stamp_pe(path: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = std::fs::read(path)?;
     exe_resource::restamp(&mut bytes, version)
         .map_err(|error| format!("restamping PE version in {}: {error}", path.display()))?;
     std::fs::write(path, &bytes)?;
+    says_version(path, version)
+}
+
+/// Refuses a Windows program whose properties don't say `version`.
+fn says_version(path: &Path, version: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read(path)?;
+    let embedded = exe_resource::embedded(&bytes)
+        .ok_or_else(|| format!("{} has no embedded PE version info", path.display()))?;
+    if embedded.string("ProductVersion") != Some(version)
+        || embedded.string("FileVersion") != Some(version)
+        || embedded.file_version != exe_resource::version_numbers(version)
+    {
+        return Err(format!(
+            "{} embedded version {:?} / {:?} does not match {version}",
+            path.display(),
+            embedded.string("ProductVersion"),
+            embedded.file_version
+        )
+        .into());
+    }
     Ok(())
 }
 
@@ -1030,9 +1083,9 @@ fn verify_sqlite_linkage(root: &Path, binary: &Path) -> Result<(), Box<dyn std::
 }
 
 /// The digest of a built file before its version was stamped into it.
-type Unstamped = (&'static str, String);
+pub(crate) type Unstamped = (&'static str, String);
 
-fn digest_of(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+pub(crate) fn digest_of(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
     Ok(release::sha256_of(&std::fs::read(path)?))
 }
 
@@ -1100,25 +1153,8 @@ fn build_windows(
     ];
 
     restamp_file(&amux_dst, version, true)?;
-    restamp_pe_only(&launch_dst, version)?;
-
-    for path in [&amux_dst, &launch_dst] {
-        let bytes = std::fs::read(path)?;
-        let embedded = exe_resource::embedded(&bytes)
-            .ok_or_else(|| format!("{} has no embedded PE version info", path.display()))?;
-        if embedded.string("ProductVersion") != Some(version)
-            || embedded.string("FileVersion") != Some(version)
-            || embedded.file_version != exe_resource::version_numbers(version)
-        {
-            return Err(format!(
-                "{} embedded version {:?} / {:?} does not match {version}",
-                path.display(),
-                embedded.string("ProductVersion"),
-                embedded.file_version
-            )
-            .into());
-        }
-    }
+    says_version(&amux_dst, version)?;
+    stamp_pe(&launch_dst, version)?;
     verify_sqlite_linkage(root, &amux_dst)?;
     Ok(unstamped)
 }
@@ -1245,7 +1281,7 @@ fn mach_o_uuid(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
     Ok(uuids.join(" "))
 }
 
-fn copy_writable(from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn copy_writable(from: &Path, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::fs::remove_file(to);
     let mut src = std::fs::File::open(from)?;
     let mut dst = std::fs::File::create(to)?;
@@ -1399,6 +1435,12 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
         let named = staging.join("Amux.dmg");
         std::fs::copy(staging.join(&dmg), &named)?;
         beside.push(named);
+        // The first is what a person downloads.
+        if let Some(app) = windows_app::released().first() {
+            let named = staging.join("Amux.exe");
+            std::fs::copy(staging.join(app.program(version)), &named)?;
+            beside.push(named);
+        }
     }
 
     let dir = root.join("target/release-manifests");

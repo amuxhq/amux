@@ -498,7 +498,7 @@ fn the_newest_is_gone_to_once_for_each_number_and_not_on_the_first_look() {
 fn rows_before_the_first_are_asked_for_by_a_reader_near_them_or_where_all_fits() {
     let mut screen = shown(many(0..200, 20.0), chat);
     assert!(!screen.told().wants_before, "a follower only passes them");
-    screen.wheel(3200.0);
+    screen.wheel(100_000.0);
     assert!(screen.told().wants_before);
     let asked =
         |screen: &Screen| screen.made(|made| made.told.iter().filter(|it| it.wants_before).count());
@@ -525,6 +525,26 @@ fn only_rows_near_the_reader_are_ever_described() {
     screen.key(Key::Home);
     assert_eq!(screen.row(0), 0);
     assert!(screen.ui(|ui| ui.ran) < before + 80);
+}
+
+#[test]
+fn a_long_way_describes_only_the_rows_it_comes_to() {
+    let lines = (0..50_000).map(|id| line(id, 10.0 + (id % 7) as f32 * 10.0));
+    let mut screen = shown(lines.collect(), plain);
+    let ran = |screen: &Screen| screen.ui(|ui| ui.ran);
+    let before = ran(&screen);
+    screen.wheel(-1_000_000.0);
+    let came = ran(&screen) - before;
+    assert!(came < 300, "{came} rows");
+    let first = screen.names()[0].clone();
+    screen.wheel(-300.0);
+    screen.wheel(300.0);
+    assert_eq!(screen.names()[0], first);
+    screen.wheel(-1e8);
+    assert_eq!(screen.row(49_999), 300 - (10 + (49_999 % 7) * 10));
+    screen.wheel(1e8);
+    assert_eq!(screen.row(0), 0);
+    assert!(ran(&screen) - before < 1_500, "{}", ran(&screen) - before);
 }
 
 #[test]
@@ -857,6 +877,18 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     assert!(screen.told().at_end || screen.top("fold 27") == stood + 50);
     screen.wheel(100.0);
     assert!(way_back(&screen));
+}
+
+#[test]
+fn what_all_fits_once_it_is_closed_stands_from_the_top() {
+    let mut screen = shown(folds(3, true, 5), chat);
+    screen.wheel(520.0);
+    assert!(screen.row(1) < 0);
+    screen.press("fold 3");
+    assert_eq!(screen.row(0), 0);
+    screen.press("fold 3");
+    screen.press("fold 3");
+    assert_eq!(screen.row(0), 0);
 }
 
 #[test]
@@ -1392,6 +1424,7 @@ fn what_is_kept_in_a_row_is_its_own_and_is_there_when_it_is_come_back_to() {
             row([slot("pad", Pad), view(line)])
         })
         .pages()
+        .about(20.0)
     }
     let mut screen = shown(Vec::new(), pads);
     let at = |screen: &Screen, said: &str| {

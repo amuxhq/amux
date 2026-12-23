@@ -1402,6 +1402,28 @@ impl<A: 'static> Roll<A> {
         self.lay(ui, held.at, y);
     }
 
+    /// The row at the top of a view that is so far down the rows, and where
+    /// it starts, by what is known of those on the way.
+    fn at_top(&self, down: i64) -> (usize, i32) {
+        let at = self.tall.row_at(down);
+        (at, (self.tall.above(at) - down).clamp(-FAR, FAR) as i32)
+    }
+
+    /// What to lay the rows out from. A reader who went further than rows
+    /// were measured is held by the one they came to, so that those passed
+    /// on the way, which nobody saw, are not described and laid out.
+    fn come_to(&self, held: Held) -> Held {
+        let known = self.view.px(AHEAD);
+        if (-known..self.view.height + known).contains(&held.y) {
+            return held;
+        }
+        let (at, y) = self.at_top(self.tall.above(held.at) - i64::from(held.y));
+        match at == held.at {
+            true => held,
+            false => Held::row(self.list.id(at), at, y),
+        }
+    }
+
     fn shift(&mut self, by: i32) {
         self.top += by;
         self.bottom += by;
@@ -1411,7 +1433,8 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Leaves no more room under the last row than there may be, nor any
-    /// above the first. Says how far that moved everything.
+    /// above the first. Where all of them fit they stand from the top,
+    /// whatever was pressed. Says how far that moved everything.
     fn keep_within(&mut self, ui: &mut Ui<A>) -> i32
     where
         A: Clone,
@@ -1423,6 +1446,10 @@ impl<A: 'static> Roll<A> {
                 Latched::No => room.min(self.blank).max(0),
                 Latched::Now | Latched::Long => room.max(0),
             };
+            let [above, below] = self.view.pad;
+            let over = i64::from(self.view.height - above - below);
+            let over = over - self.tall.above(self.tall.len());
+            let left = if over >= 0 { left.min(over as i32) } else { left };
             self.blank = left;
             if room > left {
                 self.shift(room - left);
@@ -1476,7 +1503,10 @@ impl<A: 'static> Roll<A> {
         let still = self.latched != Latched::No;
         let keeps = self.following && !still && !self.is_moving(now) && self.glide.is_none();
         let mut anew = pushed.is_some() || self.glide.is_some();
-        let held = self.held.clone();
+        let held = self.held.clone().map(|held| match pushed {
+            Some(_) => self.come_to(held),
+            None => held,
+        });
         match (self.aim.take(), held) {
             (Some(aim), _) => {
                 anew = true;
@@ -1559,13 +1589,8 @@ impl<A: 'static> Roll<A> {
             Aim::End => return self.lay_end(ui),
             Aim::Row(at, y) => self.lay(ui, at.min(self.tall.len() - 1), y),
             Aim::Down(far) => {
-                let mut y = i64::from(self.view.pad[0]) - far;
-                let mut at = 0;
-                while at + 1 < self.tall.len() && y + i64::from(self.tall.at(at)) <= 0 {
-                    y += i64::from(self.tall.at(at));
-                    at += 1;
-                }
-                self.lay(ui, at, y as i32);
+                let (at, y) = self.at_top(far - i64::from(self.view.pad[0]));
+                self.lay(ui, at, y);
             }
         }
         self.blank = 0;

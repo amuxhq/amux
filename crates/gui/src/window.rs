@@ -459,6 +459,9 @@ pub struct Wants {
     /// The menu beside words a finger has selected, for as long as it is to
     /// be there: not while they are being selected, or scrolled.
     pub over_words: Option<MenuOf>,
+    /// Moves each time a finger is to feel a tick, as when it takes a word by
+    /// resting on it.
+    pub ticks: u32,
     pub title: String,
     /// The least size the content works at.
     pub least: Size,

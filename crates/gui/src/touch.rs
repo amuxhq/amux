@@ -6,6 +6,7 @@
 //! only as it moves or stays. So nothing is done as it comes down, and what is
 //! under it lights up only once it has stayed a moment.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -14,6 +15,7 @@ use crate::el::{Came, Id, Is, Link, Node};
 use crate::geom::{Point, Rect, Round, point, rect};
 use crate::list::Dragged;
 use crate::pick::follow;
+use crate::sideways::Sideways;
 use crate::ui::{Geometry, Ui};
 use crate::window::{
     Button, Fingers, Input, MenuOf, Modifiers, Press, Scroll, Scrolling, Time, Touch, Touching,
@@ -29,6 +31,8 @@ pub(crate) struct Ways {
     leaves: f32,
     /// The least side of what a finger is to hit.
     least: f32,
+    /// How long one rests on words to select one.
+    rests: Duration,
 }
 
 impl Fingers {
@@ -44,6 +48,8 @@ impl Fingers {
                 lights: Duration::from_millis(150),
                 leaves: 70.0,
                 least: 44.0,
+                // UILongPressGestureRecognizer.minimumPressDuration.
+                rests: Duration::from_millis(500),
             },
             // ViewConfiguration's TOUCH_SLOP and TAP_TIMEOUT; a view keeps a
             // press within the slop of its edge. 48 dp is from the
@@ -53,10 +59,44 @@ impl Fingers {
                 lights: Duration::from_millis(100),
                 leaves: 8.0,
                 least: 48.0,
+                // DEFAULT_LONG_PRESS_TIMEOUT.
+                rests: Duration::from_millis(400),
             },
         }
     }
+
+    /// What is drawn at an end of selected words for a finger to take, as
+    /// boxes with their corners: a pin with its head away from the words, or a
+    /// drop that hangs from its tip.
+    pub(crate) fn handle(self, caret: Rect, last: bool) -> Vec<(Rect, [f32; 4])> {
+        let x = caret.x;
+        match self {
+            Self::Apple => {
+                const HEAD: f32 = 11.0;
+                let y = match last {
+                    true => caret.bottom() - 1.0,
+                    false => caret.y - HEAD + 1.0,
+                };
+                let head = rect(x - HEAD / 2.0, y, HEAD, HEAD);
+                let pin = rect(x - 1.0, caret.y, 2.0, caret.height);
+                vec![(pin, [0.0; 4]), (head, [HEAD / 2.0; 4])]
+            }
+            Self::Android => {
+                const ROUND: f32 = 10.5;
+                let left = if last { x } else { x - 2.0 * ROUND };
+                let drop = rect(left, caret.bottom(), 2.0 * ROUND, 2.0 * ROUND);
+                let tip = usize::from(!last);
+                let mut radii = [ROUND; 4];
+                radii[tip] = 0.0;
+                vec![(drop, radii)]
+            }
+        }
+    }
 }
+
+/// How near an end of a list a finger that selects makes it run: a finger
+/// cannot go past the edge of a screen, as a pointer goes past a window's.
+const EDGE: f32 = 40.0;
 
 /// How long something a quick tap pressed is lit: it would otherwise never
 /// have been. Android's PRESSED_STATE_DURATION is 64 ms, which is no more
@@ -69,7 +109,22 @@ pub(crate) struct Finger<A> {
     track: Track,
     /// How fast what it caught went as it came down, along the way that goes.
     caught: f32,
+    /// When it has rested long enough on words to take one.
+    rests: Option<Time>,
     does: Does<A>,
+}
+
+impl<A> Finger<A> {
+    pub fn picks_at(&self) -> Option<Point> {
+        match self.does {
+            Does::Picks(grip) => Some(self.at - grip),
+            _ => None,
+        }
+    }
+
+    pub fn rests(&self) -> Option<Time> {
+        self.rests.filter(|_| matches!(self.does, Does::Waits(_)))
+    }
 }
 
 /// Something kept that goes on scrolling after a finger let it go. What it is
@@ -93,8 +148,8 @@ enum Does<A> {
     Scrolls { what: Id, down: bool },
     /// It pulls along something that [`drags`](crate::el::El::drags).
     Pulls(Rc<Node<A>>, Point),
-    /// What it was for is over.
-    Nothing,
+    /// It selects words, up to where it is but for this.
+    Picks(Point),
 }
 
 /// What a finger came down on.
@@ -176,6 +231,15 @@ impl<A: 'static> Geometry<A> {
     }
 }
 
+/// What of an element goes sideways.
+fn aside_of<A>(node: &Node<A>) -> Option<Rc<RefCell<Sideways>>> {
+    match &node.is {
+        Is::Sideways(aside) => Some(aside.clone()),
+        Is::Slot(kept) => kept.borrow().goes_aside().map(|aside| aside.0),
+        _ => None,
+    }
+}
+
 /// At least so large, about the same middle.
 fn grown(at: Rect, least: f32) -> Rect {
     let (width, height) = (at.width.max(least), at.height.max(least));
@@ -226,7 +290,19 @@ impl<A: Clone + 'static> Ui<A> {
                 at,
                 track,
                 caught,
+                rests: None,
                 does,
+            });
+            return;
+        }
+        if let Some(grip) = self.take_handle(at) {
+            self.finger = Some(Finger {
+                from: at,
+                at,
+                track,
+                caught: 0.0,
+                rests: None,
+                does: Does::Picks(grip),
             });
             return;
         }
@@ -248,13 +324,73 @@ impl<A: Clone + 'static> Ui<A> {
                 until: None,
             });
         }
+        let pressed = match &on {
+            On::Link(_) => true,
+            On::This(node) => node.is_control(),
+            On::Nothing => false,
+        };
+        let waits = !pressed && self.has_words(at);
         self.finger = Some(Finger {
             from: at,
             at,
             track,
             caught: 0.0,
+            rests: waits.then_some(when + ways.rests),
             does: Does::Waits(on),
         });
+    }
+
+    /// A finger that has stayed on words takes the one under it.
+    pub(crate) fn rest_finger(&mut self) {
+        let Some(finger) = &self.finger else { return };
+        if finger.rests().is_none_or(|due| self.now < due) {
+            return;
+        }
+        let at = finger.at;
+        let taken = self.pick_word(at);
+        if let Some(finger) = &mut self.finger {
+            finger.rests = None;
+            if taken {
+                finger.does = Does::Picks(Point::default());
+                self.ticks += 1;
+                self.let_be();
+            }
+        }
+    }
+
+    /// Takes an end of what is selected, where the finger is on its handle.
+    /// Says how far from the end the finger is.
+    fn take_handle(&mut self, at: Point) -> Option<Point> {
+        let ends = self.pick_ends()?;
+        let phone = self.around.phone.fingers;
+        let least = self.ways().least;
+        let far = |(which, caret): &(usize, Rect)| {
+            let drawn = phone.handle(*caret, *which == 1).into_iter();
+            let whole = drawn.map(|it| it.0).reduce(Rect::around)?;
+            let shows = !caret.inset(-1.0).both(ends.shows).is_empty();
+            let near = shows && grown(whole, least).holds(at);
+            near.then(|| whole.distance(at))
+        };
+        let carets = ends.carets.into_iter().enumerate();
+        let near = carets.filter_map(|it| Some((far(&it)?, it)));
+        let (_, (which, caret)) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        self.pick_up(which == 1);
+        Some(at - caret.centre())
+    }
+
+    /// Whether something is under way that moves what is on screen.
+    pub(crate) fn finger_moves(&self) -> bool {
+        let scrolls = |it: &Finger<A>| matches!(it.does, Does::Scrolls { .. });
+        self.finger.as_ref().is_some_and(scrolls) || self.is_scrolling()
+    }
+
+    /// The part of a list in which a finger that selects does not make it run.
+    pub(crate) fn reached(&self, list: Rect) -> Rect {
+        let [top, _, bottom, _] = self.around.clear();
+        let window = self.around.height as f32 / self.around.scale;
+        let from = list.y.max(top) + EDGE;
+        let to = list.bottom().min(window - bottom) - EDGE;
+        rect(list.x, from, list.width, (to - from).max(0.0))
     }
 
     /// Stops what goes by itself under a finger. It is the finger's from then
@@ -266,7 +402,7 @@ impl<A: Clone + 'static> Ui<A> {
             let node = &geometry.places[it].node;
             let (goes, down) = match &node.is {
                 Is::List(roll) => (roll.borrow().is_coasting(now), true),
-                Is::Sideways(aside) => (aside.borrow().is_coasting(), false),
+                _ if let Some(aside) = aside_of(node) => (aside.borrow().is_coasting(), false),
                 Is::Slot(_) => {
                     let coast = self.coast.as_ref().filter(|it| it.what == node.id);
                     (coast.is_some(), coast.is_some_and(|it| it.down))
@@ -283,9 +419,14 @@ impl<A: Clone + 'static> Ui<A> {
         let coast = self.coast.take().filter(|it| it.what == id);
         let geometry = self.geometry.clone();
         (self.stale, self.dirty) = (true, true);
-        match geometry.find(id).map(|place| &place.node.is) {
-            Some(Is::List(roll)) => roll.borrow_mut().take(fingers, self.now),
-            Some(Is::Sideways(aside)) => aside.borrow_mut().take(fingers),
+        let Some(node) = geometry.find(id).map(|place| &place.node) else {
+            return 0.0;
+        };
+        if let Some(aside) = aside_of(node) {
+            return aside.borrow_mut().take(fingers);
+        }
+        match &node.is {
+            Is::List(roll) => roll.borrow_mut().take(fingers, self.now),
             _ => coast.map_or(0.0, |it| it.coast.speed(self.now)),
         }
     }
@@ -344,7 +485,8 @@ impl<A: Clone + 'static> Ui<A> {
                 let does = node.says.drags.as_ref();
                 came.actions.extend(does.map(|does| does(at - *grip)));
             }
-            Does::Waits(_) | Does::Nothing => {}
+            Does::Picks(_) => self.pick_on(),
+            Does::Waits(_) => {}
         }
         self.finger = Some(finger);
     }
@@ -408,12 +550,14 @@ impl<A: Clone + 'static> Ui<A> {
                 let speed = speed + carries(ways, finger.caught, speed);
                 self.lets_go(what, finger.at, down, speed, when, came);
             }
-            Does::Pulls(..) | Does::Nothing => {}
+            Does::Pulls(..) => {}
+            Does::Picks(_) => self.pick_done(),
         }
     }
 
     fn finger_gone(&mut self, came: &mut Came<A>) {
         self.let_be();
+        self.pick_done();
         if let Some(finger) = self.finger.take()
             && let Does::Scrolls { what, down } = finger.does
         {
@@ -430,7 +574,7 @@ impl<A: Clone + 'static> Ui<A> {
     fn finger_scrolls(&mut self, id: Id, at: Point, by: Point, came: &mut Came<A>) {
         let geometry = self.geometry.clone();
         let place = geometry.find(id);
-        if let Some(Is::Sideways(aside)) = place.map(|place| &place.node.is) {
+        if let Some(aside) = place.and_then(|place| aside_of(&place.node)) {
             aside.borrow_mut().drag(by.x);
             (self.stale, self.dirty) = (true, true);
         } else {
@@ -454,10 +598,14 @@ impl<A: Clone + 'static> Ui<A> {
         came: &mut Came<A>,
     ) {
         let geometry = self.geometry.clone();
-        let place = geometry.find(what);
-        match place.map(|place| &place.node.is) {
+        let node = geometry.find(what).map(|place| &place.node);
+        if let Some(aside) = node.and_then(|node| aside_of(node)) {
+            aside.borrow_mut().let_go(speed, when);
+            (self.stale, self.dirty) = (true, true);
+            return;
+        }
+        match node.map(|node| &node.is) {
             Some(Is::List(roll)) => roll.borrow_mut().let_go_at(speed, when, self.now),
-            Some(Is::Sideways(aside)) => aside.borrow_mut().let_go(speed, when),
             _ => {
                 self.tell_scroll(what, at, Point::default(), Scrolling::Lifted, came);
                 let coast = Coast::new(when, speed, self.around.phone.fingers, 1.0);
@@ -558,11 +706,7 @@ impl<A: Clone + 'static> Ui<A> {
             return [true; 2];
         }
         let place = geometry.scrolled(at, point(1.0, 0.0));
-        let room = place.and_then(|place| match &place.node.is {
-            Is::Sideways(aside) => Some(aside.borrow().room()),
-            Is::Slot(kept) => Some(kept.borrow_mut().reads()?.room_aside()),
-            _ => None,
-        });
+        let room = place.and_then(|place| Some(aside_of(&place.node)?.borrow().room()));
         room.unwrap_or_default().map(|room| room > 0.5)
     }
 }

@@ -107,6 +107,16 @@ impl Rect {
         at.x >= self.x && at.y >= self.y && at.x < self.right() && at.y < self.bottom()
     }
 
+    /// The least that has both in it.
+    pub fn around(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let (right, bottom) = (
+            self.right().max(other.right()),
+            self.bottom().max(other.bottom()),
+        );
+        rect(x, y, right - x, bottom - y)
+    }
+
     /// How far a place is from it: nothing for one in it.
     pub fn distance(&self, at: Point) -> f32 {
         let past = |here: f32, from: f32, to: f32| (from - here).max(here - to).max(0.0);

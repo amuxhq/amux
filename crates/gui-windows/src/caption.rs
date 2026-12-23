@@ -27,7 +27,7 @@ pub enum Button {
     Close,
 }
 
-const ALL: [Button; 3] = [Button::Minimize, Button::Maximize, Button::Close];
+pub const ALL: [Button; 3] = [Button::Minimize, Button::Maximize, Button::Close];
 
 /// How they stand.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -77,7 +77,7 @@ pub fn width(scale: f32) -> f32 {
     3.0 * (WIDE * scale).round()
 }
 
-fn place(button: Button, wide: f32, tall: f32, scale: f32) -> Rect {
+pub fn place(button: Button, wide: f32, tall: f32, scale: f32) -> Rect {
     let each = (WIDE * scale).round();
     let from_right = match button {
         Button::Minimize => 3.0,
@@ -100,6 +100,15 @@ impl Button {
             Self::Minimize => HTMINBUTTON,
             Self::Maximize => HTMAXBUTTON,
             Self::Close => HTCLOSE,
+        }
+    }
+
+    /// Its number among the parts of a title bar.
+    pub fn in_title_bar(self) -> usize {
+        match self {
+            Self::Minimize => 2,
+            Self::Maximize => 3,
+            Self::Close => 5,
         }
     }
 

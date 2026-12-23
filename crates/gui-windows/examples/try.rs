@@ -22,7 +22,7 @@ mod sample {
     use gui::ui::Theme;
     use gui::window::{Clip, Key, Modifiers, Selection, Shortcut, Time, Window as Asked};
     use gui_windows::page::{self, Answer, Go, NewPage, Said};
-    use gui_windows::{App, Opening, Window, now, quit};
+    use gui_windows::{App, Opening, SystemFonts, Window, now, quit};
 
     const GROUND: Shade = Shade::hex(0xF0F0F1, 0x1B1B1D);
     const PANEL: Shade = Shade::hex(0xFCFCFC, 0x101010);
@@ -63,6 +63,7 @@ mod sample {
         given: Given,
         said: Vec<String>,
         files: Vec<PathBuf>,
+        ready: bool,
         breathes: bool,
         card: bool,
         page: bool,
@@ -93,7 +94,7 @@ mod sample {
             shortcut: Some(Shortcut {
                 key: Key::Char(key),
                 modifiers: Modifiers {
-                    command: true,
+                    control: true,
                     ..Modifiers::default()
                 },
             }),
@@ -140,6 +141,9 @@ mod sample {
         }
 
         fn screen(&self) -> El<Do> {
+            if !self.ready {
+                return nothing();
+            }
             let title = row([
                 say("A window drawn by us", INK),
                 say(self.at.clone(), QUIET),
@@ -320,6 +324,7 @@ mod sample {
                 given: Given::default(),
                 said: Vec::new(),
                 files: Vec::new(),
+                ready: false,
                 breathes: false,
                 card: false,
                 page: false,
@@ -338,6 +343,16 @@ mod sample {
                 },
             };
             let turns = Rc::new(Turns::new(screen, theme));
+            if let Ok(fonts) = SystemFonts::new() {
+                turns.look(|_, ui| ui.fonts().from_system(fonts));
+            }
+            turns.raise(
+                |screen: &mut Screen| {
+                    screen.ready = true;
+                    Vec::new()
+                },
+                now(),
+            );
             let how = Opening {
                 name: "main",
                 size: size(960.0, 620.0),

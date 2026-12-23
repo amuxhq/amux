@@ -10,6 +10,7 @@ mod app;
 mod caption;
 mod clip;
 mod drop;
+mod fonts;
 mod front;
 mod glyphs;
 mod gpu;
@@ -26,4 +27,5 @@ mod typing;
 mod window;
 
 pub use app::{App, now, quit, run, wake};
+pub use fonts::SystemFonts;
 pub use window::{Opening, Window};

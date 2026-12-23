@@ -18,7 +18,7 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
 };
-use windows::Win32::UI::Controls::{MARGINS, WM_MOUSELEAVE};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
 };
@@ -266,15 +266,6 @@ impl Inner {
             let size = size_of::<BOOL>() as u32;
             let at = (&raw const dark).cast();
             let _ = DwmSetWindowAttribute(self.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, at, size);
-            if self.title_row.is_some() {
-                // The frame is told to reach into the content by a pixel, or
-                // a window with no title bar would have no shadow.
-                let margins = MARGINS {
-                    cyTopHeight: 1,
-                    ..Default::default()
-                };
-                let _ = DwmExtendFrameIntoClientArea(self.hwnd, &margins);
-            }
             let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
             let _ = SetWindowPos(self.hwnd, None, 0, 0, 0, 0, same | SWP_FRAMECHANGED);
         }
@@ -640,7 +631,9 @@ impl Inner {
 
     /// The content takes the place of the title bar. The other three edges
     /// stay the system's: they are the clear strips beside the window that
-    /// resize it.
+    /// resize it, and with them the window keeps its shadow. Without the
+    /// system's frame reaching into the content, that is: where it does, the
+    /// layouts over the maximize button do not come.
     fn inside_of(&self, at: &mut RECT) {
         let top = at.top;
         let whole = *at;
@@ -667,6 +660,27 @@ impl Inner {
             at.bottom -= i32::from(hidden_taskbar(ABE_BOTTOM, screen));
             at.left += i32::from(hidden_taskbar(ABE_LEFT, screen));
             at.right -= i32::from(hidden_taskbar(ABE_RIGHT, screen));
+        }
+    }
+
+    /// Where the title and its buttons are, which the system asks to put its
+    /// layouts beside the button for them.
+    fn title_bar(&self, about: &mut TITLEBARINFOEX) {
+        let [wide, _] = self.size().map(|side| side as f32);
+        let (tall, scale) = (self.title_tall(), self.scale());
+        let mut corner = POINT::default();
+        // SAFETY: asks about our own window.
+        let _ = unsafe { ClientToScreen(self.hwnd, &mut corner) };
+        let on_screen = |at: gui::geom::Rect| RECT {
+            left: corner.x + at.x as i32,
+            top: corner.y + at.y as i32,
+            right: corner.x + at.right() as i32,
+            bottom: corner.y + at.bottom() as i32,
+        };
+        about.rcTitleBar = on_screen(gui::geom::rect(0.0, 0.0, wide, tall));
+        for button in caption::ALL {
+            about.rgrect[button.in_title_bar()] =
+                on_screen(caption::place(button, wide, tall, scale));
         }
     }
 
@@ -1174,8 +1188,26 @@ impl Inner {
             WM_NCMOUSEMOVE => {
                 self.watch_leaving(true);
                 self.moved(message, w, self.client(unpacked(l)));
-                app::settle();
-                return None;
+                // The system offers its layouts from here over the middle
+                // button. It would name the others in a look from twenty
+                // years ago.
+                use caption::Button::{Close, Minimize};
+                let button = caption::Button::of_hit(w.0 as u32);
+                if !matches!(button, Some(Minimize | Close)) {
+                    app::settle();
+                    return None;
+                }
+            }
+            WM_NCRBUTTONUP if framed && w.0 as u32 == HTCAPTION => {
+                menu::window(self.hwnd, unpacked(l));
+            }
+            WM_GETTITLEBARINFOEX if framed => {
+                // SAFETY: the message as it came, with the room it came with.
+                unsafe {
+                    DefWindowProcW(self.hwnd, message, w, l);
+                    self.title_bar(&mut *(l.0 as *mut TITLEBARINFOEX));
+                }
+                return Some(LRESULT(1));
             }
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => {
                 let frame = message == WM_NCMOUSELEAVE;

@@ -1,7 +1,7 @@
 //! The system's own menus.
 
 use gui::window::{Key, MenuItem, Shortcut};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result};
 
@@ -69,6 +69,32 @@ pub fn choose(window: HWND, items: &[MenuItem], at: POINT) -> Option<u32> {
     // SAFETY: our own window and menu.
     let chosen = unsafe { TrackPopupMenuEx(menu.0, how.0, at.x, at.y, window, None) };
     (chosen.0 as u32).checked_sub(1)
+}
+
+/// Shows the window's own menu, as a second press on its title does, and does
+/// what was chosen.
+pub fn window(window: HWND, at: POINT) {
+    // SAFETY: our own window and its menu.
+    unsafe {
+        let menu = GetSystemMenu(window, false);
+        let (large, small) = (IsZoomed(window).as_bool(), IsIconic(window).as_bool());
+        for (item, on) in [
+            (SC_RESTORE, large || small),
+            (SC_MOVE, !large && !small),
+            (SC_SIZE, !large && !small),
+            (SC_MINIMIZE, !small),
+            (SC_MAXIMIZE, !large),
+        ] {
+            let how = if on { MF_ENABLED } else { MF_GRAYED };
+            let _ = EnableMenuItem(menu, item, MF_BYCOMMAND | how);
+        }
+        let _ = SetMenuDefaultItem(menu, SC_CLOSE, 0);
+        let chosen = TrackPopupMenuEx(menu, TPM_RETURNCMD.0, at.x, at.y, window, None);
+        if chosen.0 != 0 {
+            let command = WPARAM(chosen.0 as usize);
+            let _ = PostMessageW(Some(window), WM_SYSCOMMAND, command, LPARAM(0));
+        }
+    }
 }
 
 /// A shortcut as Windows writes one.

@@ -1,6 +1,7 @@
 //! Where a message to the agent is written, and what stands over it: why
 //! something was not sent, how to sign in, and the messages still waiting.
 
+use app_core::card::AskedOfAgent;
 use app_core::composer::{CommandOffer, SendOrStop};
 use app_core::kit::{self, ChatId, FileId, KeysTarget, KeysWanted, Offer as Offered};
 use app_core::message::{self, MessageAct};
@@ -17,11 +18,12 @@ use gui::window::{Clip, Key};
 use ui_format::draft_inks;
 use ui_state::Composer as Mode;
 
-use crate::controls::{icon_button, typed_in};
+use crate::controls::{dismiss, icon_button, typed_in};
 use crate::picker::runs_on;
 use crate::pictures::{Here, Pictures, pictured};
 use crate::theme::*;
-use crate::words::{chip_words, composer as says, keys_said, message_hint, offer, plural};
+use crate::words::card::not_done;
+use crate::words::{chip_words, composer as says, count_of, keys_said, message_hint, offer};
 use crate::{Do, Message, icons, message as sent, middle};
 
 pub fn composer(
@@ -36,14 +38,22 @@ pub fn composer(
     let card = chat.agent.card.as_ref();
     let device = card.map_or("", |card| &card.host);
     let agent = card.map_or("", |card| &card.provider_name);
-    let notice = maybe(view.notice.as_ref(), |notice| {
-        said(says::notice(notice, agent), offer(&view.put_away_notice))
-    });
+    let setting = (chat.card.as_ref())
+        .and_then(|card| card.not_done.as_ref())
+        .filter(|it| it.asked != AskedOfAgent::Stop);
+    let notice = match (&view.notice, setting) {
+        (Some(notice), _) => said(says::notice(notice, agent), offer(&view.put_away_notice)),
+        (None, Some(it)) => said(not_done(it), offer(&it.put_away)),
+        (None, None) => nothing(),
+    };
     let writes = match &view.field {
         Some(draft) => {
             let to = Message::Chat(id.clone());
             let working = !matches!(view.button, SendOrStop::Send(_));
-            let hint = message_hint(view.wait.as_ref(), device, working);
+            let hint = match chat.gone {
+                Some(_) => String::new(),
+                None => message_hint(view.wait.as_ref(), device, working),
+            };
             let here = pictures.among(view.chips.iter().filter_map(|it| pictured(&it.view)));
             let mut written = message_field(("draft", id), &to, draft).placeholder(hint);
             for (key, does) in [(Key::Up, &view.keys.up), (Key::Down, &view.keys.down)] {
@@ -57,7 +67,7 @@ pub fn composer(
             // leave them. Shift Tab leaves.
             let written = written.on(Key::Tab, offer(&view.keys.tab).ready().cloned());
             let written = written.on(Key::Enter, offer(&view.keys.enter).ready().cloned());
-            let written = written.el(chips(&to, draft, &view.chips, &here));
+            let written = written.el(chips(&to, &view.chips, &here));
             let at = KeysTarget::Field(to.field());
             let over = [
                 commands(&view.commands),
@@ -99,19 +109,6 @@ pub fn said(why: String, away: Offer<Do>) -> El<Do> {
     .gap(8.0)
     // The cross itself ends where the composer does.
     .pads([0.0, -4.5, 0.0, 0.0])
-}
-
-/// The cross that puts something said away.
-pub fn dismiss(away: Offer<Do>) -> El<Do> {
-    middle(mark(icons::X, 11.0, SECONDARY))
-        .size(20.0, 20.0)
-        .stiff()
-        .hover(HOVER)
-        .held(PRESSED)
-        .round(4.0)
-        .name("Dismiss")
-        .help("Dismiss")
-        .press(away)
 }
 
 /// Words with code between backticks.
@@ -241,7 +238,7 @@ fn commands(offered: &[CommandOffer]) -> El<Do> {
 
 /// The review's comments, which go with the next message.
 fn comments(chip: &ReviewChip, review: Option<&ReviewShown>) -> El<Do> {
-    let count = plural(chip.comments as usize, "comment", "comments");
+    let count = count_of(chip.comments, "comment");
     let away = review.map_or(Offer::Hidden, |review| offer(&review.discard));
     row([
         row([
@@ -340,13 +337,18 @@ pub fn message_field(
                 };
                 return Some(Do::Core(taken.write(attach)));
             }
-            let words = clip.files.is_empty() && (clip.picture.is_none() || clip.text.is_some());
-            (!words).then(|| Do::Attach {
+            attaches(clip).then(|| Do::Attach {
                 to: taken.clone(),
                 over: Some(over),
                 clip: clip.clone(),
             })
         })
+}
+
+/// Files, or a picture with nothing to read. Of what is there as words too,
+/// such as cells of a sheet, the words are meant.
+fn attaches(clip: &Clip) -> bool {
+    !clip.files.is_empty() || (clip.picture.is_some() && clip.text.is_none())
 }
 
 /// Words too many to stand in the message, which go with it as a file.
@@ -404,35 +406,9 @@ fn markdown(words: &str) -> Vec<Styled> {
 }
 
 /// The files among the words, each with a cross that takes it out.
-pub fn chips(
-    to: &Message,
-    draft: &kit::Given,
-    chips: &[message::Chip],
-    here: &Here,
-) -> Vec<Chip<Do>> {
-    let mark = |file: FileId| {
-        let nth = draft.words.files.iter().position(|it| *it == file)?;
-        let letters = draft.words.text.chars();
-        let mut before = letters.scan(0, |at, letter| {
-            let here = *at;
-            *at += letter.len_utf16() as u32;
-            Some((here, letter))
-        });
-        let (at, _) = before
-            .by_ref()
-            .filter(|(_, it)| *it == '\u{FFFC}')
-            .nth(nth)?;
-        Some(at)
-    };
+pub fn chips(to: &Message, chips: &[message::Chip], here: &Here) -> Vec<Chip<Do>> {
     let one = |chip: &message::Chip| {
-        let away = mark(chip.file).map_or(Offer::Hidden, |at| {
-            Offer::Ready(Do::Core(to.write(MessageAct::Typed(kit::Edit {
-                rev: draft.rev,
-                start: at,
-                end: at + 1,
-                words: kit::Words::default(),
-            }))))
-        });
+        let away = Offer::Ready(Do::Core(to.write(MessageAct::TakeOut(chip.file))));
         Chip {
             id: chip.file.0.into(),
             name: chip_words(&chip.view).0,
@@ -471,4 +447,30 @@ pub fn round(name: &str, help: String, icon: impl Fn(Shade) -> El<Do>, does: Off
         .name(name)
         .help(help)
         .press(does)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paste_is_words_where_it_has_any_and_a_file_where_it_is_one_or_long() {
+        let clip = |files: &[&str], picture: bool, text: Option<&str>| Clip {
+            files: files.iter().map(Into::into).collect(),
+            picture: picture.then(|| vec![0]),
+            text: text.map(str::to_owned),
+        };
+        assert!(attaches(&clip(&[], true, None)), "a screenshot");
+        assert!(attaches(&clip(&["a.txt"], false, Some("a.txt"))), "a file");
+        assert!(!attaches(&clip(&[], true, Some("cells"))));
+        assert!(!attaches(&clip(&[], false, Some("words"))));
+        let long = "a line\n".repeat(8);
+        assert_eq!(
+            long_paste(&clip(&[], false, Some(&long))),
+            Some(long.clone())
+        );
+        assert_eq!(long_paste(&clip(&[], false, Some("a line"))), None);
+        // A file's own name, or what is in it, is not pasted with it.
+        assert_eq!(long_paste(&clip(&["a.txt"], false, Some(&long))), None);
+    }
 }

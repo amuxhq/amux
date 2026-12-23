@@ -289,12 +289,20 @@ struct Downloaded {
     launcher: bool,
 }
 
-/// Downloads the channel's build for this target to `staged`, believing
+/// The targets whose builds run here, the best first. Windows on Arm runs
+/// x64's emulated, and a channel may have no build of its own for it.
+const RUN_HERE: &[&str] = if cfg!(all(windows, target_arch = "aarch64")) {
+    &[release::TARGET, "x86_64-pc-windows-msvc"]
+} else {
+    &[release::TARGET]
+};
+
+/// Downloads the channel's build for this computer to `staged`, believing
 /// nothing in the manifest until its signature verifies against a key this
 /// build trusts, and the build only once its size and hash are the
 /// manifest's. The launcher Windows' login item runs comes too, to
 /// `staged_launcher` and checked the same way, when the manifest names one
-/// from the same release beside the target's build
+/// from the same release beside that build
 /// ([`release::launcher`]): without it the login item would start
 /// `amux.exe` itself, in a window and with no restart. No other target's
 /// manifest names one, and one that predates the launcher names none
@@ -308,14 +316,15 @@ async fn download(
     let url = config.manifest_url();
     let client = fetch::client(&url)?;
     let manifest = manifest(&client, &url, config.channel_name()).await?;
-    let build = manifest
-        .targets
-        .get(release::TARGET)
+    let targets = &manifest.targets;
+    let (target, build) = RUN_HERE
+        .iter()
+        .find_map(|target| Some((*target, targets.get(*target)?)))
         .ok_or_else(|| Error::NoBuild {
             channel: config.channel_name().to_owned(),
             target: release::TARGET.to_owned(),
         })?;
-    let launcher = release::launcher(&manifest, release::TARGET);
+    let launcher = release::launcher(&manifest, target);
     // One download to the person, of both programs' signed sizes.
     let total = build.size + launcher.map_or(0, |launcher| launcher.size);
     fetch::artifact(&client, build, staged, |received| {

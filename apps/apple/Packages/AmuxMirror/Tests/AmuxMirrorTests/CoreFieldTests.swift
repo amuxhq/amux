@@ -178,6 +178,19 @@ final class CoreFieldTests: XCTestCase {
         XCTAssertEqual(heard.count, 1)
     }
 
+    /// Swift has these two equal, and the core counts one letter in the first
+    /// and two in the second.
+    func testAnAccentWrittenAnotherWayIsAnEdit() throws {
+        var held = GivenView(rev: 1, words: Words(text: "caf\u{E9}", files: []))
+        let now = Words(text: "cafe\u{301}", files: [])
+        let heard = try XCTUnwrap(held.typed(now))
+        XCTAssertEqual([heard.start, heard.end], [3, 4])
+        XCTAssertEqual(Array(heard.words.text.unicodeScalars), ["e", "\u{301}"])
+        XCTAssertNil(held.typed(now))
+        let next = held.typed(Words(text: "cafe\u{301}s", files: []))
+        XCTAssertEqual(next, edit("s", at: 5..<5))
+    }
+
     #if canImport(AppKit)
     func testWhatTheCorePutInIsUndoneByItself() {
         let undo = UndoManager()

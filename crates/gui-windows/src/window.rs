@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gui::geom::{Point, Size, point};
 use gui::window::{
-    Around, Ask, Bounce, Button, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
+    Around, Ask, Bounce, Button, Clip, Content, Cursor, Input, Key, KeyPress, Keyboard, MenuItem,
     Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -64,7 +64,10 @@ pub struct Inner {
     name: &'static str,
     title_row: Option<f32>,
     /// Nobody sees it, and it is drawn as the window in front all the same.
-    unseen: bool,
+    pub unseen: bool,
+    /// What was copied in it while nobody sees it, which is no business of
+    /// the clipboard of whoever is at the device.
+    clip: RefCell<Clip>,
     pub content: Rc<dyn Content>,
     scene: RefCell<Scene>,
     symbols: Option<Symbols>,
@@ -83,6 +86,8 @@ pub struct Inner {
     locked: Cell<bool>,
     /// What is on screen is not what it should be, whatever the content says.
     stale: Cell<bool>,
+    /// When it last could not be drawn, if the last try failed.
+    failed: Cell<Option<Time>>,
     /// The frame that is on screen.
     shown: RefCell<Option<Rc<gui::paint::Frame>>>,
     buttons: Cell<Buttons>,
@@ -157,6 +162,7 @@ impl Window {
             name: opening.name,
             title_row: opening.title_row,
             unseen,
+            clip: RefCell::default(),
             scene: RefCell::new(scene),
             symbols: opening.title_row.and_then(|_| Symbols::new()),
             access: Access::new(hwnd),
@@ -169,6 +175,7 @@ impl Window {
             front: Cell::default(),
             locked: Cell::default(),
             stale: Cell::new(true),
+            failed: Cell::default(),
             shown: RefCell::default(),
             buttons: Cell::default(),
             drawn_buttons: Cell::default(),
@@ -475,9 +482,13 @@ impl Inner {
 
     pub fn carry_out(&self, ask: Ask) {
         match ask {
+            Ask::Copy(clip) if self.unseen => *self.clip.borrow_mut() = clip,
             Ask::Copy(clip) => clip::write(self.hwnd, &clip),
             Ask::Paste => {
-                let clip = clip::read(self.hwnd);
+                let clip = match self.unseen {
+                    true => self.clip.borrow().clone(),
+                    false => clip::read(self.hwnd),
+                };
                 self.content.input(Input::Pasted(clip), app::now());
             }
             Ask::Menu { items, at } => self.menu(&items, at),
@@ -553,10 +564,19 @@ impl Inner {
         }
     }
 
+    /// A page is here from now on. The keyboard may have been waiting to go
+    /// to it.
+    pub fn page_came(&self, page: u64) {
+        if self.front.get() && self.keyboard.get() == Keyboard::Page(page) {
+            page::take_keys(page, self.back.get());
+        }
+    }
+
     /// When it is to be drawn next, if it can be seen.
     pub fn due(&self, now: Time) -> Option<Time> {
         // Covered, it looks now and then whether it still is, if there is
         // anything to draw. Nothing tells a window that it came to light.
+        // Nor does anything say when drawing that failed will do again.
         const LOOKS: Time = Time::from_millis(250);
         let frame = self.content.wants().frame;
         let moving = self.pad.borrow().as_ref().is_some_and(Pad::moving);
@@ -571,15 +591,17 @@ impl Inner {
         if gone || self.locked.get() {
             return None;
         }
-        Some(match !self.unseen && self.covered() {
-            true => due.max(now + LOOKS),
-            false => due,
-        })
+        if !self.unseen && self.covered() {
+            return Some(due.max(now + LOOKS));
+        }
+        Some(self.failed.get().map_or(due, |at| due.max(at + LOOKS)))
     }
 
     fn is_stale(&self) -> bool {
         let front = self.around.get().is_some_and(|around| around.active);
-        self.stale.get() || self.drawn_buttons.get() != Some((self.buttons.get(), front))
+        !self.scene.borrow().stands()
+            || self.stale.get()
+            || self.drawn_buttons.get() != Some((self.buttons.get(), front))
     }
 
     /// On another desktop, or behind a window that hides all of it.
@@ -663,8 +685,12 @@ impl Inner {
             .scene
             .borrow_mut()
             .show(&frame, buttons.unwrap_or_default(), page::visual);
+        self.failed.set((!shown).then(app::now));
+        if !shown {
+            return;
+        }
         page::placed(self, &frame);
-        self.stale.set(!shown);
+        self.stale.set(false);
         self.drawn_buttons.set(Some((stand, around.active)));
         if !same {
             *self.shown.borrow_mut() = Some(frame);

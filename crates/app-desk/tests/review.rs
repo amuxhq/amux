@@ -2,6 +2,7 @@
 
 use std::ops::{Deref, DerefMut};
 
+use app_core::files::LineRange;
 use app_core::kit::{ChatId, Effect, HostNews, KeysTarget, Kind};
 use app_core::review::{
     Doing, ReviewAct, ReviewMapFile, ReviewPageView, ReviewPlace, ReviewQuestion, ReviewShown,
@@ -1140,6 +1141,10 @@ fn lines_picked_together_take_one_comment_and_only_within_one_file() {
     on.does(ReviewAct::Extend(new));
     on.does(ReviewAct::Extend(two));
     let picked = on.page().picked.clone().expect("lines are picked");
+    let rows = &on.rows()[picked.at as usize..][..picked.rows as usize];
+    let ends = [&rows[0].key, &rows[rows.len() - 1].key];
+    assert_eq!(ends, [&picked.first, &picked.last]);
+    assert_eq!(picked.lines, Some(LineRange { first: 1, last: 2 }));
     on.press(&picked.comment);
     assert_eq!((on.writing().first, on.writing().last), (Some(1), Some(2)));
     let field = on.field();

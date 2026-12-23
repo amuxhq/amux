@@ -129,6 +129,7 @@ fn several(
     let tall = if shape == Shape::Card { 74.0 } else { 30.0 };
     list_of(key, std::rc::Rc::new(rows), id, value, agent_row)
         .about(tall)
+        .from_start()
         .go(go)
         .el()
 }

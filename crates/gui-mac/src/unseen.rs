@@ -4,6 +4,11 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use block2::RcBlock;
+use dispatch2::{
+    _dispatch_source_type_timer, DispatchObject as _, DispatchQueue, DispatchSource, DispatchTime,
+    dispatch_source_timer_flags_t,
+};
 use gui::window::Content;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
@@ -20,6 +25,8 @@ use objc2_foundation::{
 use crate::app::{self, App};
 use crate::window::{Opening, Panel, Window};
 
+const BEAT: Duration = Duration::from_millis(4);
+
 /// Starts the process as an app with nothing in the Dock, without running it:
 /// [`turn`] does that a little at a time.
 pub fn start(app: Rc<dyn App>) {
@@ -33,6 +40,43 @@ pub fn start(app: Rc<dyn App>) {
         ns_string!("Drawing windows nobody sees"),
     );
     std::mem::forget(awake);
+    beat();
+}
+
+/// Refreshes the windows, as a display would, by events of our own that
+/// [`turn`] meets. macOS holds back every timer of a process started in the
+/// background, by a tenth of a second and more, but for those that are strict.
+fn beat() {
+    let timer = unsafe {
+        DispatchSource::new(
+            &raw const _dispatch_source_type_timer as *mut _,
+            0,
+            dispatch_source_timer_flags_t::DISPATCH_TIMER_STRICT.0 as _,
+            Some(DispatchQueue::main()),
+        )
+    };
+    timer.set_timer(DispatchTime::NOW, BEAT.as_nanos() as u64, 0);
+    let post = RcBlock::new(|| {
+        let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+            NSEventType::ApplicationDefined,
+            NSPoint::ZERO,
+            NSEventModifierFlags::empty(),
+            0.0,
+            0,
+            None,
+            0,
+            0,
+            0,
+        );
+        let mtm = MainThreadMarker::new().expect("on the main queue");
+        if let Some(event) = event {
+            NSApplication::sharedApplication(mtm).postEvent_atStart(&event, false);
+        }
+    });
+    unsafe { timer.set_event_handler_with_block(RcBlock::as_ptr(&post)) };
+    timer.activate();
+    // For as long as the process runs.
+    std::mem::forget(timer);
 }
 
 /// Whether it is a window nobody sees.
@@ -52,8 +96,12 @@ pub fn turn(time: Duration) {
             unsafe { NSDefaultRunLoopMode },
             true,
         );
-        if let Some(event) = event {
-            application.sendEvent(&event);
+        match event {
+            Some(event) if event.r#type() == NSEventType::ApplicationDefined => {
+                app::refresh_unseen();
+            }
+            Some(event) => application.sendEvent(&event),
+            None => {}
         }
     }
 }

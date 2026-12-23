@@ -34,6 +34,10 @@ pub trait Profiles {
     /// page shows.
     fn device_name(&self) -> String;
 
+    /// The account service of a sign-in that names none. `None` where there
+    /// is none to go to.
+    fn account_service(&self) -> Option<String>;
+
     /// An id nothing else has.
     fn new_id(&self) -> Uuid;
 
@@ -119,15 +123,18 @@ pub async fn start<A: AccountService, P: Profiles>(
     request: wire::SignInRequest,
 ) -> Result<impl Stream<Item = Result<SignInResponse, wire::Error>>, wire::Error> {
     let named = request.profile_id.as_deref().map(profile_id).transpose()?;
-    let device_name = {
+    let (device_name, usual) = {
         let profiles = profiles().map_err(|refusal| refusal.to_wire())?;
         if let Some(id) = named {
             profiles.shown(id).map_err(|refusal| refusal.to_wire())?;
         }
-        profiles.device_name()
+        (profiles.device_name(), profiles.account_service())
     };
     let cloud_url = match request.cloud_url.trim() {
-        "" => settings::DEFAULT_CLOUD_URL.to_owned(),
+        "" => usual.ok_or_else(|| {
+            let why = "this test network has no account service";
+            wire_error(ErrorCode::Unavailable, why)
+        })?,
         url => url.trim_end_matches('/').to_owned(),
     };
     let (code, waiting) = accounts
@@ -290,6 +297,10 @@ pub async fn redeem(
 impl Profiles for Arc<Installation> {
     fn device_name(&self) -> String {
         wire::HostName::lossy(&self.host_name()).into_string()
+    }
+
+    fn account_service(&self) -> Option<String> {
+        Installation::account_service(self)
     }
 
     fn new_id(&self) -> Uuid {

@@ -322,6 +322,32 @@ fn an_account_signed_out_of_is_listed_last_and_never_the_nearest() {
 }
 
 #[test]
+fn accounts_are_listed_by_email_then_this_device_then_the_others() {
+    let of = |on: &[u8], who: ProviderAccount| account("codex", on, who, vec![], 0);
+    let on = |id: &[u8], accounts| host(id, true, vec![offers("codex", accounts)]);
+    // Whatever their keys: some of these would come out another way by them.
+    for plan in ["", "Plus", "Pro", "Team", "Max"] {
+        let unnamed = || ProviderAccount {
+            plan: plan.into(),
+            ..Default::default()
+        };
+        let hosts = vec![
+            on(b"zoo", vec![of(b"zoo", unnamed())]),
+            on(BOX, vec![of(BOX, unnamed()), of(BOX, person("b@b.c"))]),
+            on(MAC, vec![of(MAC, unnamed()), of(MAC, person("a@b.c"))]),
+        ];
+        let usage = usage_view(&fleet(hosts), MAC, NOW);
+        let read = usage.accounts.iter().map(|account| match &account.on {
+            AccountOn::AnyDevice => account.email.clone(),
+            AccountOn::ThisDevice => "this".into(),
+            AccountOn::Device { name } => name.clone(),
+        });
+        let read: Vec<String> = read.collect();
+        assert_eq!(read, ["a@b.c", "b@b.c", "this", "box", "zoo"], "{plan}");
+    }
+}
+
+#[test]
 fn a_window_is_paced_by_what_it_used_since_it_started() {
     let only = |window: LimitWindow| {
         let of = account("claude", MAC, person("a@b.c"), vec![window], 1);

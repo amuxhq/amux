@@ -58,6 +58,13 @@ public final class Desk {
     /// any thread.
     public nonisolated func kept(_ name: String, _ bytes: Data?) { app.kept(name: name, bytes: bytes) }
 
+    /// The app is ending: what was written is handed over first, for as long
+    /// as a person would wait.
+    public func quit() {
+        arrivals.answered(app.quit())
+        app.stop()
+    }
+
     /// Lets every call go and ends the thread.
     public func stop() { app.stop() }
 

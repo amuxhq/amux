@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use futures_util::Stream;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::mpsc;
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
@@ -130,7 +130,7 @@ pub(crate) async fn open_target(open: &TunnelOpen) -> Result<TcpStream, wire::Er
     let shown = shown(&open.host, port);
     let mut refused = None;
     for address in addresses {
-        match tokio::time::timeout(CONNECT_PATIENCE, TcpStream::connect(address)).await {
+        match tokio::time::timeout(CONNECT_PATIENCE, connect(address)).await {
             Ok(Ok(stream)) => {
                 let _ = stream.set_nodelay(true);
                 return Ok(stream);
@@ -157,6 +157,15 @@ pub(crate) async fn open_target(open: &TunnelOpen) -> Result<TcpStream, wire::Er
         ErrorCode::FailedPrecondition,
         format!("nothing is listening on {shown}{why}"),
     ))
+}
+
+async fn connect(address: SocketAddr) -> std::io::Result<TcpStream> {
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4(),
+        SocketAddr::V6(_) => TcpSocket::new_v6(),
+    }?;
+    link_layer::platform::refuse_at_once(&socket)?;
+    socket.connect(address).await
 }
 
 /// The address `host` and `port` as a developer writes them.

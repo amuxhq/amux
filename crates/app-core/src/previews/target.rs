@@ -220,31 +220,78 @@ pub enum TypedAddress {
     Elsewhere { url: String },
 }
 
-/// Reads what a person typed into a preview's address field: a port alone
-/// (`5173`), or an address with or without its scheme. The names that mean
-/// the device open in the preview, re-pointed as a chat link is; anything
-/// else opens in the system's browser. None when nothing was typed.
+/// Reads what a person typed into a preview's address field: a port, with a
+/// path or none (`5173`, `:5173/admin`), or an address with or without its
+/// scheme. The names that mean the device open in the preview, re-pointed as
+/// a chat link is; any other address opens in the system's browser. None for
+/// what is neither, however a browser would guess at it: one reads `9201/pop`
+/// as the machine 0.0.35.241, and half a name as a machine nearby.
 pub fn typed_address(typed: &str, name: &str) -> Option<TypedAddress> {
     let typed = typed.trim();
-    if typed.is_empty() {
-        return None;
-    }
-    if typed.chars().all(|c| c.is_ascii_digit()) {
-        return Some(TypedAddress::Preview {
-            url: format!("http://{name}:{typed}/"),
+    if let Some((port, rest)) = typed_port(typed) {
+        let rest = if rest.is_empty() { "/" } else { rest };
+        return is_port(port).then(|| TypedAddress::Preview {
+            url: format!("http://{name}:{port}{rest}"),
         });
     }
     // Only a scheme at the front is one: an address can carry another in
     // its query (`localhost:3000/?next=http://example.com`).
-    let url = if parts(typed).is_some() {
-        typed.to_owned()
-    } else {
-        format!("http://{typed}")
+    let schemed = parts(typed).is_some();
+    let url = match schemed {
+        true => typed.to_owned(),
+        false => format!("http://{typed}"),
     };
-    Some(match preview_link(&url, name) {
-        Some(url) => TypedAddress::Preview { url },
-        None => TypedAddress::Elsewhere { url },
-    })
+    let at = parts(&url).filter(names_a_place)?;
+    if let Some(url) = preview_link(&url, name) {
+        return Some(TypedAddress::Preview { url });
+    }
+    let web = matches!(at.scheme.to_ascii_lowercase().as_str(), "http" | "https");
+    let whole = schemed || at.userinfo.is_empty() && at.host.trim_end_matches('.').contains('.');
+    (web && whole).then_some(TypedAddress::Elsewhere { url })
+}
+
+/// The port at the front of what was typed, and what follows it, where it is
+/// a number on its own or with a path.
+pub(super) fn typed_port(typed: &str) -> Option<(&str, &str)> {
+    let typed = typed.strip_prefix(':').unwrap_or(typed);
+    let digits = typed.find(|c: char| !c.is_ascii_digit());
+    let (port, rest) = typed.split_at(digits.unwrap_or(typed.len()));
+    let alone = rest.is_empty() || rest.starts_with(['/', '?', '#']);
+    (!port.is_empty() && alone).then_some((port, rest))
+}
+
+fn is_port(port: &str) -> bool {
+    port.parse::<u16>().is_ok_and(|port| port > 0)
+}
+
+/// Whether an address has a host that is a name or a whole IP address, and a
+/// port that is one if it has any.
+fn names_a_place(at: &Parts<'_>) -> bool {
+    let port = at.rest.strip_prefix(':').map(|rest| {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        &rest[..end]
+    });
+    if port.is_some_and(|port| !is_port(port)) {
+        return false;
+    }
+    if let Some(ip) = at.host.strip_prefix('[') {
+        let ip = ip.strip_suffix(']').unwrap_or_default();
+        return ip.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    let host = at.host.strip_suffix('.').unwrap_or(at.host);
+    let in_a_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    let mut labels = host.split('.');
+    if !labels.all(|label| !label.is_empty() && label.chars().all(in_a_name)) {
+        return false;
+    }
+    // A name that ends in a number is read as an IP address, though it be
+    // part of one.
+    let last = host.rsplit('.').next().unwrap_or_default();
+    let number = last.chars().all(|c| c.is_ascii_digit())
+        || last
+            .get(..2)
+            .is_some_and(|it| it.eq_ignore_ascii_case("0x"));
+    !number || host.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 /// A preview's address as its address bar shows it: the workspace's name
@@ -374,6 +421,60 @@ mod tests {
             })
         );
         assert_eq!(typed_address("  ", name), None);
+        for (typed, rest) in [
+            ("9201/pop", ":9201/pop"),
+            (":9201/pop", ":9201/pop"),
+            (":9201", ":9201/"),
+            ("9201?x=1", ":9201?x=1"),
+            ("9201#top", ":9201#top"),
+            ("localhost:9201/pop", ":9201/pop"),
+            ("[::1]:3000", ":3000"),
+        ] {
+            let url = format!("http://{name}{rest}");
+            assert_eq!(typed_address(typed, name), preview(&url), "{typed}");
+        }
+        for typed in ["192.168.1.4:8080/x", "http://buildbox/", "https://a.b"] {
+            let elsewhere = typed_address(typed, name);
+            assert!(
+                matches!(elsewhere, Some(TypedAddress::Elsewhere { .. })),
+                "{typed}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_is_neither_a_port_nor_an_address_opens_nowhere() {
+        for typed in [
+            "0",
+            "99999",
+            "99999/pop",
+            "5173a",
+            "localhost:",
+            "localhost:99999",
+            "localhost:51x",
+            "http://localhost:99999/",
+            // Each of these is a machine out in the world to a browser, or
+            // this device's own loopback.
+            "http://9201/pop",
+            "1.2.3",
+            "127.1:3000",
+            "0x7f.1",
+            "10.0.0.256",
+            "localhos",
+            "locahost:3000",
+            "/admin",
+            "//localhost:3000",
+            "example..com",
+            "me@example.com",
+            "two words",
+            "[::1",
+            "http://",
+            "file:///etc/passwd",
+            "ftp://example.com",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(typed_address(typed, "site-7c2e.localhost"), None, "{typed}");
+        }
     }
 
     #[test]

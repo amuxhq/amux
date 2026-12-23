@@ -142,6 +142,10 @@ impl Installation {
         self.edge.lock().unwrap().host_name.clone()
     }
 
+    pub(crate) fn account_service(&self) -> Option<String> {
+        self.edge.lock().unwrap().account_service.clone()
+    }
+
     /// The experiments this daemon runs and their settings: those it
     /// started with.
     pub(crate) fn running_experiments(&self) -> &settings::experiments::InEffect {

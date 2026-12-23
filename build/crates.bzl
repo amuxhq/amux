@@ -947,7 +947,11 @@ CRATES = {
             "//third-party/rust:jiff",
             "//third-party/rust:png"
         ],
-        "when": {},
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//crates/gui-mac:gui-mac"
+            ]
+        },
         "optional": {},
         "dev": []
     },

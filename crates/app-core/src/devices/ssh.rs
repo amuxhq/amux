@@ -324,6 +324,11 @@ impl Ssh {
         news
     }
 
+    /// No list of them has come yet.
+    pub fn looking(&self) -> bool {
+        self.listed.is_none()
+    }
+
     /// The machines to offer beside the devices on the list: one that can
     /// be asked to pair is offered as that, and amux cannot be put on
     /// Windows from here.

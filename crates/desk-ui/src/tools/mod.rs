@@ -7,6 +7,7 @@ mod lines;
 mod listing;
 mod review;
 mod review_files;
+mod terminal;
 
 use app_core::ChatPane;
 use app_core::kit::ChatId;
@@ -20,8 +21,8 @@ use gui::el::{
 use gui::list::{Go, RowId, Spot, To};
 use gui::strip;
 use gui::text::{Type, span};
-use gui::window::Key;
 use gui::window::accesskit::Role;
+use gui::window::{Around, Key};
 
 use crate::controls::{Tone, icon_button_in, line_across, small_button, spinner};
 use crate::drawn::Drawn;
@@ -161,6 +162,7 @@ struct Of<'a> {
     width: f32,
     /// Shortcuts are held with ⌘ here, not Ctrl.
     command: bool,
+    dark: bool,
 }
 
 impl Of<'_> {
@@ -174,7 +176,7 @@ impl Of<'_> {
 }
 
 /// What the tab in front shows, as wide as the room it has.
-pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, command: bool) -> El<Do> {
+pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, around: &Around) -> El<Do> {
     let front = open(desk).and_then(|tools| Some((tools, tools.tabs.iter().find(|it| it.front)?)));
     let Some((tools, tab)) = front else {
         return nothing();
@@ -186,11 +188,13 @@ pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, command: bool) -> El<
         id: &tools.chat,
         chat,
         width,
-        command,
+        command: around.command,
+        dark: around.dark,
     });
     let shown = match (&tab.shows, of) {
         (Shows::Choosing, _) => choosing(tools, desk.chats.get(&tools.chat)),
         (Shows::Review, Some(of)) => review::review(&of),
+        (Shows::Terminal(view), Some(of)) => terminal::terminal(&of, *view),
         (Shows::Files | Shows::File(_), Some(of)) => files::beside_chat(&of, &tab.shows),
         _ => nothing(),
     };
@@ -199,6 +203,7 @@ pub fn panel(desk: &DeskScreen, drawn: &Drawn, width: f32, command: bool) -> El<
 
 pub use files::of_device;
 pub use review::asks;
+pub use terminal::asks as terminal_asks;
 
 /// The row at the head of a tool.
 fn bar(kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {

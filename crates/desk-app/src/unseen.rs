@@ -336,6 +336,7 @@ fn key(text: &str) -> Result<KeyPress, String> {
             "escape" => Key::Escape,
             "backspace" => Key::Backspace,
             "delete" => Key::Delete,
+            "insert" => Key::Insert,
             "left" => Key::Left,
             "right" => Key::Right,
             "up" => Key::Up,

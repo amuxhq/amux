@@ -8,6 +8,7 @@ use app_core::files::{FilesAct, FilesOf, FindAct, Finder, Listing};
 use app_core::fleet::Walk as Arrow;
 use app_core::kit::{ChatId, Have, Keyboard, KeysTarget, Offer, ProfileId, Told};
 use app_core::review::ReviewAct;
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, Body, ByteKey, FieldId, Page, Why};
 
 use crate::history::Way;
@@ -260,6 +261,13 @@ impl Place {
                 unless_not(terminals || starts, Why::NoTerminals),
                 ToolsAct::Terminal,
             ),
+            new_terminal: match chat {
+                Some(chat) => {
+                    let new = Act::Terminals(chat.clone(), TerminalsAct::New);
+                    unless(unless_not(starts, Why::NoTerminals), DeskIntent::Act(new))
+                }
+                None => Offer::Disabled(off.clone().unwrap_or(Why::NothingInFront)),
+            },
             next_change: change(ReviewAct::NextChange),
             previous_change: change(ReviewAct::PreviousChange),
             next_file: change(ReviewAct::NextFile),

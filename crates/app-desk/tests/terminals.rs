@@ -730,6 +730,50 @@ fn a_rename_that_did_not_happen_is_said() {
 }
 
 #[test]
+fn the_menus_start_another_terminal_beside_the_one_in_front() {
+    let mut desk = at_the_desk();
+    let first = desk.open_terminal();
+    let new = desk.app.screen().frame.menu.new_terminal.clone();
+    desk.app
+        .press_stale(new.ready().expect("the device runs them").clone());
+    let second = desk.sized();
+    assert_ne!(first, second);
+    assert_eq!(desk.views(), [first, second]);
+    desk.w.advance(300);
+    assert_eq!(desk.studio.terminals().len(), 2);
+}
+
+#[test]
+fn a_new_name_is_written_over_the_old_one_and_can_be_let_go() {
+    let mut desk = at_the_desk();
+    let view = desk.open_terminal();
+    desk.w.advance(300);
+    let old = desk.terminals().shells[0].name.clone();
+    let field = FieldId::TerminalName(desk.chat.clone());
+    let naming = |desk: &Desk| desk.terminals().naming.clone();
+    desk.terminal(TerminalsAct::AskName { view });
+    let ask = naming(&desk).expect("it asks for a name");
+    assert_eq!((ask.view, &ask.name.words.text), (view, &old));
+    desk.app.write_over(&field, "logs");
+    desk.press_offer(&naming(&desk).unwrap().cancel);
+    assert_eq!(naming(&desk), None);
+    desk.terminal(TerminalsAct::AskName { view });
+    assert_eq!(naming(&desk).unwrap().name.words.text, old, "from anew");
+    desk.app.write_over(&field, " server ");
+    desk.press_offer(&naming(&desk).unwrap().rename);
+    desk.w.advance(300);
+    assert_eq!(naming(&desk), None);
+    assert_eq!(desk.terminals().shells[0].name, "server");
+    // A question about a terminal that went goes with it.
+    desk.terminal(TerminalsAct::AskName { view });
+    desk.terminal(TerminalsAct::End { view });
+    desk.w.advance(300);
+    assert!(desk.views().is_empty());
+    let chat = desk.pane().terminals.as_ref();
+    assert!(chat.is_none_or(|it| it.naming.is_none()));
+}
+
+#[test]
 fn a_name_shows_on_every_device_and_an_empty_one_gives_back_the_derived_one() {
     let mut desk = at_the_desk();
     let view = desk.open_terminal();

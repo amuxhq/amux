@@ -11,6 +11,7 @@ pub mod notices;
 pub mod picker;
 pub mod review;
 pub mod settings;
+pub mod terminal;
 pub mod tools;
 pub mod usage;
 

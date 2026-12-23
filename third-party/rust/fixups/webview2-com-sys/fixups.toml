@@ -1,0 +1,3 @@
+# Its build script copies Microsoft's WebView2 loader, which the crate
+# carries for each processor, to where the linker is told to look.
+buildscript.run = true

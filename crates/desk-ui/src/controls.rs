@@ -148,24 +148,26 @@ pub fn field_frame(field: El<Do>) -> El<Do> {
         .round(CONTROL)
 }
 
-/// What [opens](El::opens) beside what was pressed.
+/// What [opens](El::opens) beside what was pressed. `name` says what for, to
+/// somebody who cannot see where it stands.
 #[track_caller]
-pub fn popover(what: El<Do>) -> El<Do> {
-    over(what).round(CARD_CORNER)
+pub fn popover(name: &str, what: El<Do>) -> El<Do> {
+    over(name, what).round(CARD_CORNER)
 }
 
 /// What [opens](El::opens) in the middle of the window.
 #[track_caller]
-pub fn sheet(what: El<Do>) -> El<Do> {
-    over(what).round(PANEL)
+pub fn sheet(name: &str, what: El<Do>) -> El<Do> {
+    over(name, what).round(PANEL)
 }
 
-fn over(what: El<Do>) -> El<Do> {
+fn over(name: &str, what: El<Do>) -> El<Do> {
     layers([what])
         .fill(CARD)
         .border(1.0, LINE)
         .clip()
         .shadow(FLOATING)
         .role(Role::Dialog)
+        .name(name)
         .comes_and_goes(COMES)
 }

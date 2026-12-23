@@ -15,6 +15,8 @@ pub const SEARCH: &str = "Search the changes";
 pub const NOTHING_FOUND: &str = "Nothing in this change matches.";
 pub const ONLY_CHANGES: &str = "Show only the changes";
 pub const WHOLE_FILE: &str = "Open the whole file";
+pub const COMMENT_ON_LINE: &str = "Comment on this line";
+pub const COMMENT_ON_PICKED: &str = "Comment on what is selected";
 pub const MORE_BELOW: &str = "Show more below";
 pub const MORE_ABOVE: &str = "Show more above";
 pub const COMMENT_ON_FILE: &str = "Comment on the file";
@@ -221,7 +223,7 @@ pub fn comment(comment: &ReviewCommentRow) -> String {
     }];
     match comment.at {
         ReviewCommentAt::File => parts.push("On the file".to_owned()),
-        ReviewCommentAt::Outdated => parts.push("Outdated".to_owned()),
+        ReviewCommentAt::Outdated => parts.push("The lines changed since".to_owned()),
         ReviewCommentAt::Lines { start, end } if !comment.snippet.is_empty() => {
             parts.push(lines(start, end));
         }

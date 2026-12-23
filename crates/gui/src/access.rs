@@ -51,7 +51,7 @@ impl<A> Geometry<A> {
             let (parent, within) = place.parent.map_or((None, false), |up| near[up]);
             let control = place.node.is_control();
             let role = place.role().filter(|_| !within || control);
-            let role = role.filter(|_| self.lives(at));
+            let role = role.filter(|_| self.lives(at) && !place.node.says.for_pointer);
             if let Some(role) = role {
                 told.push((at, role, parent));
             }

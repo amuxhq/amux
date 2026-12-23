@@ -671,6 +671,12 @@ impl Page {
                 }
                 now.back = flag(|to| view.web.CanGoBack(to));
                 now.forward = flag(|to| view.web.CanGoForward(to));
+                now.title = text(|to| view.web.DocumentTitle(to));
+                // One without a title is given its address for one.
+                let address = now.address.split_once("://").map_or("", |(_, it)| it);
+                if address.starts_with(&now.title) || now.address == now.title {
+                    now.title.clear();
+                }
             }
             change(&mut now);
             now
@@ -750,6 +756,12 @@ impl Page {
             )?;
             view.web.add_SourceChanged(
                 &SourceChangedEventHandler::create(Box::new(move |_, _| {
+                    with(number, |page| page.stands(|_| {}))
+                })),
+                &mut token,
+            )?;
+            view.web.add_DocumentTitleChanged(
+                &DocumentTitleChangedEventHandler::create(Box::new(move |_, _| {
                     with(number, |page| page.stands(|_| {}))
                 })),
                 &mut token,

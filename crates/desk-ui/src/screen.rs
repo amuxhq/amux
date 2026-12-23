@@ -181,7 +181,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     .clip();
     layers([
         column([
-            title_row(desk, around, &columns, app.opens),
+            title_row(desk, app, around, &columns, app.opens),
             row([rail(desk, around.command, tall, now), workspace])
                 .cross(Align::Stretch)
                 .grow_down()

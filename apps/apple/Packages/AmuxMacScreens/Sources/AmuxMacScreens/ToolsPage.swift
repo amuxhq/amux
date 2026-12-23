@@ -68,7 +68,7 @@ public final class ToolsPageView: MacView {
         reviewRow.isHidden = !tools.review.shown
         if tools.review.shown {
             reviewRow.configure(
-                symbol: .review, title: "Review", detail: "The agent’s changes",
+                symbol: .review, title: "Review", detail: "Changes in the agent’s folder",
                 open: openAction(tools.review), terminals: [], desk: desk
             )
         }
@@ -81,7 +81,7 @@ public final class ToolsPageView: MacView {
             )
         }
 
-        let terminalOffer = terminals?.open ?? .hidden
+        let terminalOffer = terminals?.new ?? .hidden
         let untabbed = terminals?.shells.filter { $0.tab == nil } ?? []
         terminalRow.configure(
             symbol: .terminal, title: "Terminal", detail: Self.terminalDetail(terminalOffer),

@@ -1,12 +1,15 @@
 //! What is done to pages, and what becomes of them.
 
+use std::collections::BTreeMap;
+
+use wire::FileHead;
 use wire::read_file_response::Part;
 
 use super::proxies::host_and_port;
 use super::target::typed_port;
 use super::{
-    NotLoaded, Of, Page, PageGo, PageProblem, PageRead, PageTo, PreviewTarget, Previews,
-    PreviewsAct, PreviewsNews, Proxies, literal_loopback,
+    FileAsRead, NotLoaded, Of, Page, PageGo, PageProblem, PageRead, PageTo, PreviewTarget,
+    Previews, PreviewsAct, PreviewsNews, Proxies, literal_loopback,
 };
 use crate::kit::{ChatId, Cx, Effect, Field, KeysTarget, Ms, PageFile, Told, Words};
 use crate::{TypedAddress, preview_link, typed_address};
@@ -213,7 +216,15 @@ impl Previews {
     }
 
     pub fn settle(&mut self, chat: &ChatId, proxies: &Proxies, cx: &mut Cx<'_>) {
+        let fleet = cx.told().fleet_so_far(&chat.profile);
+        let agent = fleet.and_then(|fleet| fleet.agent(&chat.agent));
+        let works = agent.is_some_and(|agent| agent.phase() == wire::Phase::Working);
+        let stopped = std::mem::replace(&mut self.worked, works) && !works;
         for page in &mut self.pages {
+            if stopped {
+                page.look(chat, cx);
+            }
+            page.looked(cx);
             let writes = KeysTarget::Address(chat.clone(), page.id);
             if cx.keys().at() != Some(&writes) {
                 page.level();
@@ -240,7 +251,8 @@ impl Previews {
                 page.load(PageTo::Again);
                 page.reloaded = true;
             }
-            page.reads.retain_mut(|read| read.settle(cx));
+            let made_of = &mut page.made_of;
+            page.reads.retain_mut(|read| read.settle(made_of, cx));
         }
     }
 }
@@ -263,6 +275,39 @@ impl Page {
             reloaded: false,
             stopped: None,
             reads: Vec::new(),
+            made_of: BTreeMap::new(),
+            looks: Vec::new(),
+        }
+    }
+
+    /// Asks how the files it is made of are now that the agent has worked. A
+    /// preview's server says itself what changed, where it cares to.
+    fn look(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
+        let files = self.made_of.keys().cloned();
+        let ask = files.map(|path| {
+            let device = cx.host(&chat.profile, &chat.agent.host);
+            let stream = device.listen(wire::ReadFileRequest { path: path.clone() });
+            (path, stream)
+        });
+        self.looks = ask.collect();
+    }
+
+    /// Loads it again if one of its files was written since. Only how a file
+    /// is comes first, and the rest of it is not waited for.
+    fn looked(&mut self, cx: &mut Cx<'_>) {
+        let mut another = false;
+        let made_of = &self.made_of;
+        self.looks.retain_mut(|(path, stream)| {
+            let Some(part) = cx.next(stream) else {
+                return cx.ended(stream).is_none();
+            };
+            if let Some(Part::Head(head)) = &part.part {
+                another |= made_of.get(path) != Some(&FileAsRead::of(head));
+            }
+            false
+        });
+        if another {
+            self.load(PageTo::Again);
         }
     }
 
@@ -285,6 +330,8 @@ impl Page {
     }
 
     fn load(&mut self, to: PageTo) {
+        self.made_of.clear();
+        self.looks.clear();
         if to != PageTo::Again {
             self.asked = Some(to.clone());
         }
@@ -391,13 +438,26 @@ impl Page {
     }
 }
 
+impl FileAsRead {
+    fn of(head: &FileHead) -> Self {
+        Self {
+            size: head.size,
+            modified_ms: head.modified_ms,
+        }
+    }
+}
+
 impl PageRead {
     /// Takes what came of the file, and answers the page once all of it
     /// has. Says whether it is still coming.
-    fn settle(&mut self, cx: &mut Cx<'_>) -> bool {
+    fn settle(&mut self, made_of: &mut BTreeMap<String, FileAsRead>, cx: &mut Cx<'_>) -> bool {
         while let Some(part) = cx.next(&mut self.stream) {
-            if let Some(Part::Bytes(bytes)) = part.part {
-                self.bytes.extend(bytes);
+            match part.part {
+                Some(Part::Head(head)) => {
+                    made_of.insert(self.path.clone(), FileAsRead::of(&head));
+                }
+                Some(Part::Bytes(bytes)) => self.bytes.extend(bytes),
+                None => {}
             }
         }
         let answer = match cx.ended(&self.stream) {

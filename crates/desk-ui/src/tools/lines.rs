@@ -26,7 +26,7 @@ impl Set {
     pub fn of(size: f32, last: u32) -> Self {
         let digits = last.max(1000).ilog10() + 1;
         // Letters of the code face are three fifths as wide as it is large.
-        let numbers = digits as f32 * 0.6 * SMALLER * size + 14.0 + 8.0;
+        let numbers = digits as f32 * 0.6 * SMALLER * size + AFTER + 8.0;
         Self {
             size,
             gutter: numbers.max(size * 2.6 + 16.0).ceil(),
@@ -43,22 +43,30 @@ impl Set {
     }
 }
 
-/// Its number is not part of what is selected of it.
+/// How much of the gutter is between a number and the code.
+pub(super) const AFTER: f32 = 14.0;
+
+/// Its number is not part of what is selected of it, nor what stands after
+/// the number.
 pub(super) fn line(
     set: Set,
     number: Option<(u32, Shade)>,
+    after: Option<El<Do>>,
     text: &str,
     inks: Inks,
     marks: Inks,
 ) -> El<Do> {
     let leading = set.size * LEADING;
-    let number = maybe(number, |(number, ink)| {
-        let face = Type::code(set.number());
-        words(span(number.to_string(), face, ink)).lines(1)
-    });
     // On the line its code stands on: both have the same face, and stand on
     // it as far below their tops as they are large.
     let lower = leading / 2.0 + (1.0 - SMALLER) * set.size * 1.02;
+    let number = maybe(number, |(number, ink)| {
+        let face = Type::code(set.number());
+        words(span(number.to_string(), face, ink))
+            .lines(1)
+            .side(Align::End)
+            .pads([lower, AFTER, 0.0, 0.0])
+    });
     let code = code(text, Type::code(set.size), PROSE)
         .inked(inks)
         .marked(marks)
@@ -68,11 +76,10 @@ pub(super) fn line(
         .grow()
         .pads([leading / 2.0, 16.0, leading / 2.0, 0.0]);
     row([
-        layers([number.side(Align::End)])
+        layers([number, maybe(after, |it| it)])
             .width(set.gutter)
             .stiff()
             .level(Align::Stretch)
-            .pads([lower, 14.0, 0.0, 0.0])
             .aside(),
         code,
     ])

@@ -436,7 +436,7 @@ fn code_section(it: &SetupPairing, put_off: bool, mac: bool) -> El<Do> {
         SMALL,
         toggle,
     );
-    column([top, column([code]).pads([2.0, 0.0, 0.0, 0.0]), help]).gap(18.0)
+    column([top, column([code]).pads([4.0, 0.0, 0.0, 0.0]), help]).gap(18.0)
 }
 
 /// What usually keeps a phone from finding this computer.

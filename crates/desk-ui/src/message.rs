@@ -48,9 +48,12 @@ pub fn bubble(message: &Message<'_>, lit: u64) -> El<Do> {
         .cross(Align::Start)
         .pad_xy(14.0, 10.0)
         .fill(WELL)
-        .flashes(LIT, lit)
         .round(PANEL)
         .joined("\n\n");
+    let held = match lit {
+        0 => held,
+        lit => held.flashes(LIT, (&message.of.chat, lit)),
+    };
     let held = by_hand_wide(
         [held],
         |room| (room.least(0), room.natural(0)),

@@ -236,6 +236,26 @@ fn a_new_terminal_leaves_the_others_as_they_were() {
 }
 
 #[test]
+fn a_tab_is_called_what_its_terminal_is_and_two_alike_are_numbered() {
+    let mut desk = at_the_desk();
+    desk.open_terminal();
+    desk.new_terminal();
+    let names = |desk: &Desk| -> Vec<String> {
+        let tools = desk.app.screen().frame.tools.as_ref();
+        let tabs = tools.expect("a chat is on screen").tabs.iter();
+        tabs.map(|tab| tab.name.clone()).collect()
+    };
+    let [one, two] = &names(&desk)[..] else {
+        panic!("two tabs: {:?}", names(&desk));
+    };
+    assert!(!one.is_empty());
+    assert_eq!(*two, format!("{one} 2"));
+    desk.studio.terminals()[1].runs("top");
+    desk.w.advance(300);
+    assert_eq!(names(&desk)[1], "top", "after the command in it");
+}
+
+#[test]
 fn each_shell_listed_says_which_tab_has_it() {
     let mut desk = at_the_desk();
     let first = desk.open_terminal();

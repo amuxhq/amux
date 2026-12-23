@@ -5,6 +5,8 @@ pub mod chat;
 pub mod devices;
 pub mod fleet;
 pub mod notices;
+pub mod review;
+pub mod tools;
 
 use app_core::devices::AskView;
 use app_core::kit::Offer as Offered;

@@ -155,7 +155,7 @@ impl<A> Geometry<A> {
     }
 
     /// The nearest thing around a place whose words are selected together.
-    fn scope(&self, from: usize) -> Option<Id> {
+    pub(crate) fn scope(&self, from: usize) -> Option<Id> {
         let mut up = self.within(from).map(|at| &self.places[at].node);
         let found = up.find(|node| node.says.selects.is_some() || node.says.aside);
         found.filter(|node| !node.says.aside).map(|node| node.id)

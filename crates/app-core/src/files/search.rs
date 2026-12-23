@@ -5,13 +5,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ui_format::{MOST_NAMES, Names};
+use ui_format::{FileLink, MOST_NAMES, Names};
 use wire::TextMatch;
 
 use super::look::Look;
-use super::{FilesOf, FindAct, Finder, Listing, problem};
+use super::{FilesAct, FilesOf, FindAct, Finder, Listing, problem};
 use crate::kit::{Asked, Cx, Field, Given, Listening, Memo, Ms, Shared};
-use crate::{FilesFound, FilesProblem, Tool, child};
+use crate::{FilesFound, FilesProblem, FolderRow, FolderRowOf, Tool, child};
 
 /// How long the words stand still before a device looks for them.
 const TYPING_MS: Ms = 250;
@@ -48,6 +48,9 @@ struct Find {
     problem: Option<FilesProblem>,
     /// The files all of whose lines are shown.
     whole: BTreeSet<String>,
+    /// Which of what is listed is chosen, counted through its
+    /// [`Stop`]s.
+    chosen: Option<usize>,
     /// When the device is to look for the words.
     due: Option<Ms>,
     looking: Option<Looking>,
@@ -71,6 +74,14 @@ struct NamesOf {
     stale: bool,
     asked: Option<Asked<wire::ListRepositoryFilesResponse>>,
     problem: Option<FilesProblem>,
+}
+
+/// What the arrows in a search come to, and what opening it does.
+enum Stop {
+    File(FileLink),
+    Folder(String),
+    /// A folder of the tree, which opens where it is.
+    Toggle(String),
 }
 
 impl Find {
@@ -178,12 +189,67 @@ impl Find {
 }
 
 impl Search {
-    pub fn act(&mut self, at: Finder, act: FindAct, now: Ms) {
+    /// What is listed under a search, in order: with nothing typed over the
+    /// tree, that is the tree.
+    fn stops(&self, at: &Finder, look: &Look) -> Vec<Stop> {
+        let Some(find) = self.finds.get(at) else {
+            return Vec::new();
+        };
+        let from = from(at, look).unwrap_or_default();
+        if find.typed().is_empty() && *at != Finder::Over {
+            let rows = match at {
+                Finder::In(Listing::Folder(asked)) => look.folders.page(asked, from).rows,
+                _ => look.folders.tree(from).rows,
+            };
+            let stop = |row: FolderRow| match row.of {
+                FolderRowOf::Folder { .. } => Some(Stop::Toggle(row.path)),
+                FolderRowOf::File { .. } | FolderRowOf::Other => {
+                    Some(Stop::File(FileLink::whole(&row.path)))
+                }
+                _ => None,
+            };
+            return rows.into_iter().filter_map(stop).collect();
+        }
+        let found = self.found(find, look, from, look.top_of(from));
+        let files = found.files.iter().chain(&found.lately);
+        let files = files.map(|file| match file.folder {
+            true => Stop::Folder(file.path.clone()),
+            false => Stop::File(FileLink::whole(&file.path)),
+        });
+        let lines = found.text.iter().flat_map(|file| {
+            file.lines.iter().map(|line| {
+                Stop::File(FileLink {
+                    line: Some(line.line),
+                    ..FileLink::whole(&file.path)
+                })
+            })
+        });
+        files.chain(lines).collect()
+    }
+
+    /// What opening the one chosen does. With none chosen it is the first
+    /// found; the tree has to be stepped into.
+    pub fn go(&self, at: &Finder, aside: bool, look: &Look) -> Option<FilesAct> {
+        let find = self.finds.get(at)?;
+        let listed = find.typed().is_empty() && *at != Finder::Over;
+        let chosen = find.chosen.or((!listed).then_some(0))?;
+        Some(match self.stops(at, look).into_iter().nth(chosen)? {
+            Stop::File(link) => FilesAct::Open { link, aside },
+            Stop::Folder(path) => FilesAct::Folder(path),
+            Stop::Toggle(path) => FilesAct::Toggle(path),
+        })
+    }
+
+    pub fn act(&mut self, at: Finder, act: FindAct, look: &Look, now: Ms) {
         if act == FindAct::Close {
             return self.close(&at);
         }
+        let count = match act {
+            FindAct::Choose(_) => self.stops(&at, look).len(),
+            _ => 0,
+        };
         let find = match act {
-            FindAct::Open => self.finds.entry(at).or_default(),
+            FindAct::Open => self.finds.entry(at.clone()).or_default(),
             _ => match self.finds.get_mut(&at) {
                 Some(find) => find,
                 None => return,
@@ -202,6 +268,7 @@ impl Search {
                 find.words.edit(edit);
                 if find.typed() != was {
                     find.looking = None;
+                    find.chosen = None;
                     find.narrow();
                     find.due = Some(now + TYPING_MS);
                 }
@@ -209,7 +276,18 @@ impl Search {
             FindAct::Whole(path) => {
                 find.whole.insert(path);
             }
-            FindAct::Close => {}
+            FindAct::Choose(on) => {
+                // The first found is as good as chosen over the chat.
+                let first = (at == Finder::Over).then_some(0);
+                find.chosen = match (find.chosen.or(first), on) {
+                    _ if count == 0 => None,
+                    (None, true) => Some(0),
+                    (None, false) => Some(count - 1),
+                    (Some(at), true) => Some((at + 1).min(count - 1)),
+                    (Some(at), false) => Some(at.saturating_sub(1)),
+                };
+            }
+            FindAct::Go { .. } | FindAct::Close => {}
         }
     }
 
@@ -309,6 +387,7 @@ impl Search {
                 words: find.words.given(),
                 all: top.is_some(),
                 found: find.found.get(key, found),
+                chosen: find.chosen,
             }
         });
         finds.collect()
@@ -381,6 +460,7 @@ pub(super) struct Found {
     /// All of a repository is searched, and not only the rows listed.
     pub all: bool,
     pub found: Shared<FilesFound>,
+    pub chosen: Option<usize>,
 }
 
 fn on_screen(at: &Finder, tools: &BTreeSet<Tool>) -> bool {

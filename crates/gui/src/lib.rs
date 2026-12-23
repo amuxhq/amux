@@ -35,6 +35,7 @@ mod pick_tests;
 pub mod seen;
 mod sideways;
 pub mod spot;
+pub mod strip;
 #[cfg(test)]
 mod tests;
 pub mod text;

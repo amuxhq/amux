@@ -300,8 +300,8 @@ impl Life for Desk {
         };
         let settings = Opening {
             name: "settings",
-            size: size(540.0, 720.0),
-            title_row: None,
+            size: size(540.0, 720.0 + system::SETTINGS_ROW.unwrap_or(0.0)),
+            title_row: system::SETTINGS_ROW,
         };
         let windows = [
             reach.window(main, &self.main),

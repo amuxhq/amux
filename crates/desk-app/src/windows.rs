@@ -54,6 +54,10 @@ const ID: &str = "sh.amux.desk.dev";
 /// Closing its window quits the app, as Windows' do.
 pub const STAYS: bool = false;
 
+/// The settings draw their own title row, as the main window does: the
+/// system's title bar takes on the desktop's colours.
+pub const SETTINGS_ROW: Option<f32> = Some(desk_ui::theme::TITLE_ROW);
+
 /// Names the process a new one takes over from.
 const AFTER: &str = "AMUX_DESK_AFTER";
 

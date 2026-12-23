@@ -27,6 +27,7 @@ const AROUND: Around = Around {
     more_contrast: false,
     reduced_motion: false,
     scroll_bars: ScrollBars::Overlay,
+    bounce: Bounce::Long,
     active: true,
     command: false,
 };
@@ -728,7 +729,7 @@ fn words_are_copied_from_every_row_between_two_however_far_apart() {
     screen.go(to(280, Spot::Line(0.0), false));
     assert!(screen.try_top("100/0").is_none());
     let press = Press {
-        at: point(390.0, screen.top("280/0") as f32 + 8.0),
+        at: point(380.0, screen.top("280/0") as f32 + 8.0),
         button: Button::Main,
         clicks: 1,
         modifiers: Modifiers {
@@ -993,9 +994,20 @@ fn past_an_end_the_list_follows_fingers_with_resistance_and_springs_back() {
     assert_eq!(screen.row(0), 0);
     assert_eq!(screen.turns.wants().frame, None);
 
-    // A coast into the end bounces once, and what is left of it does nothing.
-    screen.now += 1000 * MS;
-    screen.scroll(-30.0, Scrolling::Momentum);
+    // Fingers that come back while it springs take it where it is.
+    screen.scroll(100.0, Scrolling::Fingers);
+    screen.scroll(0.0, Scrolling::Lifted);
+    screen.pass(80);
+    let caught = screen.row(0);
+    screen.scroll(1.0, Scrolling::Fingers);
+    assert!((caught..caught + 3).contains(&screen.row(0)));
+    screen.scroll(0.0, Scrolling::Lifted);
+    screen.pass(1500);
+
+    // A coast into the end bounces once, and what is left of it does nothing,
+    // for as long as it goes on.
+    screen.scroll(-30.0, Scrolling::Fingers);
+    screen.scroll(0.0, Scrolling::Lifted);
     screen.now += 8 * MS;
     screen.scroll(60.0, Scrolling::Momentum);
     screen.pass(40);
@@ -1005,9 +1017,28 @@ fn past_an_end_the_list_follows_fingers_with_resistance_and_springs_back() {
     assert_eq!(screen.row(0), out);
     screen.pass(1500);
     assert_eq!(screen.row(0), 0);
+    screen.scroll(60.0, Scrolling::Momentum);
+    screen.pass(40);
+    assert_eq!(screen.row(0), 0);
 
     screen.wheel(500.0);
     assert_eq!(screen.row(0), 0, "a wheel stops at the edge");
+
+    // Where a bounce is short neither the longest pull nor the fastest coast
+    // shows more than a tenth of the view.
+    let around = Around {
+        bounce: Bounce::Short,
+        ..AROUND
+    };
+    let mut screen = shown_in(around, many(0..50, 20.0), plain);
+    screen.scroll(5000.0, Scrolling::Fingers);
+    assert!((20..=30).contains(&screen.row(0)));
+    screen.scroll(-5100.0, Scrolling::Fingers);
+    screen.scroll(0.0, Scrolling::Lifted);
+    screen.now += 8 * MS;
+    screen.scroll(5000.0, Scrolling::Momentum);
+    screen.pass(45);
+    assert!((20..=30).contains(&screen.row(0)));
 }
 
 #[test]
@@ -1079,6 +1110,15 @@ fn a_bar_that_floats_shows_while_it_scrolls_and_leaves_the_rows_their_width() {
     screen.pass(2000);
     assert_eq!(screen.bar(), None);
     assert_eq!(screen.turns.wants().frame, None);
+
+    screen.pointer(150.0, 394.0, |at| Input::Moved(at.at));
+    screen.pass(2000);
+    assert!(
+        screen.bar().is_some(),
+        "for as long as the pointer is there"
+    );
+    screen.pointer(150.0, 200.0, |at| Input::Moved(at.at));
+    assert_eq!(screen.bar(), None);
 }
 
 // Heads that stay.

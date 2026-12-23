@@ -2,13 +2,14 @@
 //! kept as a report that says where it was and nothing it was working on.
 //!
 //! The Mac and iPhone apps hand over what MetricKit tells them of their own
-//! last crash. `amux` writes its panics itself ([`Panicked`]), one file each
+//! last crash. Windows tells an app nothing of its own, so the app there
+//! writes down what it can as it stops, and hands that over. `amux` writes its panics itself ([`Panicked`]), one file each
 //! under the installation's `crashes/`, and the next daemon to start takes
 //! them up. Either becomes `reports/crash-<unix ms>-<id>/` with two files:
 //!
 //! ```text
 //! report.json     the header every report has: its build and its check,
-//!                 `mac.crash`, `ios.crash` or `amux.crash`
+//!                 `mac.crash`, `ios.crash`, `windows.crash` or `amux.crash`
 //! crash.json      the crash (`Crash`)
 //! ```
 //!
@@ -47,6 +48,7 @@ const LARGEST_DIAGNOSTIC: usize = 4 << 20;
 pub enum Program {
     Mac,
     Ios,
+    Windows,
     Amux,
 }
 
@@ -56,6 +58,7 @@ impl Program {
         match self {
             Self::Mac => "mac.crash",
             Self::Ios => "ios.crash",
+            Self::Windows => "windows.crash",
             Self::Amux => "amux.crash",
         }
     }
@@ -160,14 +163,34 @@ impl From<Panicked> for Crash {
 }
 
 impl Crash {
+    /// What an app told of its last crash.
+    fn told(program: Program, diagnostic: &[u8]) -> Result<Self, String> {
+        if diagnostic.len() > LARGEST_DIAGNOSTIC {
+            return Err("the diagnostic is too large".to_owned());
+        }
+        match program {
+            Program::Windows => Self::from_windows(diagnostic),
+            _ => Self::from_metrickit(program, diagnostic),
+        }
+    }
+
+    /// The Windows app writes one as it is kept here, but for which program
+    /// it was.
+    fn from_windows(diagnostic: &[u8]) -> Result<Self, String> {
+        let not = |error: serde_json::Error| format!("the diagnostic is no crash: {error}");
+        let mut told: serde_json::Map<String, Value> =
+            serde_json::from_slice(diagnostic).map_err(not)?;
+        told.insert("program".to_owned(), json!(Program::Windows));
+        let mut crash: Self = serde_json::from_value(told.into()).map_err(not)?;
+        crash.frames.truncate(MOST_FRAMES);
+        Ok(crash)
+    }
+
     /// Reads one of MetricKit's crash diagnostics, as its
     /// `jsonRepresentation` writes it. Only what this names is taken, so
     /// nothing else a system version adds is ever sent: not the process id,
     /// the memory around the fault, or any message.
     pub fn from_metrickit(program: Program, diagnostic: &[u8]) -> Result<Self, String> {
-        if diagnostic.len() > LARGEST_DIAGNOSTIC {
-            return Err("the diagnostic is too large".to_owned());
-        }
         let diagnostic: Value = serde_json::from_slice(diagnostic)
             .map_err(|error| format!("the diagnostic is not JSON: {error}"))?;
         let about = &diagnostic["diagnosticMetaData"];
@@ -251,20 +274,20 @@ fn termination(text: &str) -> Option<String> {
 }
 
 impl Program {
-    /// The app of a caller's, where it is one the system tells of its
-    /// crashes.
+    /// The app of a caller's, where it is one that is told of its crashes.
     pub fn of(surface: analytics::Client) -> Result<Self, ReportError> {
         match surface {
             analytics::Client::Mac => Ok(Self::Mac),
             analytics::Client::Ios => Ok(Self::Ios),
+            analytics::Client::Windows => Ok(Self::Windows),
             _ => Err(ReportError::Invalid(
-                "only the Mac and iPhone apps report a crash".to_owned(),
+                "only the Mac, iPhone and Windows apps report a crash".to_owned(),
             )),
         }
     }
 }
 
-/// Takes what the system told an app of its own crash and keeps it as a
+/// Takes what an app was told of its own crash and keeps it as a
 /// report. The app asks its person, and [`send`] sends it on a yes, unless
 /// it goes by itself or has nowhere to go.
 pub fn report(
@@ -272,7 +295,7 @@ pub fn report(
     program: Program,
     diagnostic: &[u8],
 ) -> Result<(Crash, ReportCrashResponse), ReportError> {
-    let crash = Crash::from_metrickit(program, diagnostic).map_err(ReportError::Invalid)?;
+    let crash = Crash::told(program, diagnostic).map_err(ReportError::Invalid)?;
     let dir = keep(host, &crash, host.now_ms())?;
     let answer = ReportCrashResponse {
         report_path: dir.to_string_lossy().into_owned(),
@@ -430,6 +453,27 @@ mod tests {
         assert!(crash.frames.len() > 3, "{:?}", crash.frames);
         assert!(crash.frames.iter().any(|frame| frame.image == "Probe"));
         assert!(crash.frames.iter().all(|frame| frame.uuid.is_some()));
+    }
+
+    /// As the Windows app writes one (crates/desk-app/src/windows.rs).
+    #[test]
+    fn what_the_windows_app_wrote_as_it_stopped_becomes_a_crash() {
+        let told = json!({
+            "version": "0.10.14",
+            "os": "10.0.26300.1",
+            "arch": "aarch64",
+            "reason": { "exception_code": 0xC000_0005_u32 },
+            "frames": [
+                { "image": "d3d11.dll", "offset": 4096 },
+                { "image": "desk-app.exe", "offset": 8192 },
+            ],
+        });
+        let told = serde_json::to_vec(&told).unwrap();
+        let crash = Crash::told(Program::Windows, &told).unwrap();
+        assert_eq!(crash.program.check(), "windows.crash");
+        assert_eq!(crash.reason.exception_code, Some(0xC000_0005));
+        assert_eq!(crash.frames[1].image, "desk-app.exe");
+        assert!(Crash::told(Program::Windows, b"[]").is_err());
     }
 
     /// Whatever a system version adds, and whatever its sentences quote,

@@ -25,7 +25,7 @@ use crate::pick::{Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::text::Paragraph;
 use crate::window::{
-    Around, Ask, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
+    Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
     MenuItem, Modifiers, ScrollBars, Shortcut, Time, Under,
 };
 
@@ -286,6 +286,7 @@ impl<A: Clone + 'static> Ui<A> {
                 more_contrast: false,
                 reduced_motion: false,
                 scroll_bars: ScrollBars::Overlay,
+                bounce: Bounce::Long,
                 active: true,
                 command: false,
             },
@@ -1553,9 +1554,16 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         }
         if press.key == Key::Menu {
-            let at = self.focus.and_then(|id| geometry.at(id));
-            let mut around = at.into_iter().flat_map(|at| geometry.within(at));
-            let place = around.find(|&at| !geometry.places[at].node.says.second.is_empty());
+            let has = |at: usize| !geometry.places[at].node.says.second.is_empty();
+            let focus = self.focus.and_then(|id| geometry.at(id));
+            let around = focus.and_then(|focus| geometry.within(focus).find(|&at| has(at)));
+            // A list has the keyboard whole, and it is about the row chosen.
+            let chosen = |at: &usize| {
+                has(*at)
+                    && geometry.places[*at].node.says.on == Some(true)
+                    && geometry.within(*at).any(|it| Some(it) == focus)
+            };
+            let place = around.or_else(|| (0..geometry.places.len()).find(chosen));
             if let Some(place) = place.map(|at| &geometry.places[at]) {
                 let corner = point(place.at.x, place.at.bottom());
                 self.open(&place.node.says.second, corner * self.around.scale, came);

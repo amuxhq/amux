@@ -18,12 +18,14 @@ pub enum Launch {
     Failed(String),
 }
 
+/// The app's icon, as a PNG file.
+pub const ICON_FILE: &[u8] = include_bytes!("../icon/128@2x.png");
+
 pub fn app_icon() -> Arc<Pixels> {
-    static ICON: LazyLock<Arc<Pixels>> =
-        LazyLock::new(|| match read(include_bytes!("../icon/128@2x.png"), 256) {
-            Read::Picture(pixels) => pixels,
-            _ => panic!("the app's own icon is a picture"),
-        });
+    static ICON: LazyLock<Arc<Pixels>> = LazyLock::new(|| match read(ICON_FILE, 256) {
+        Read::Picture(pixels) => pixels,
+        _ => panic!("the app's own icon is a picture"),
+    });
     ICON.clone()
 }
 

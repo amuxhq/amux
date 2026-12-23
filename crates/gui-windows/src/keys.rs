@@ -58,10 +58,10 @@ pub fn key(code: u16) -> Option<Key> {
     })
 }
 
-/// Has the system work out what a key typed, and takes that out of the queue
-/// at once, so it is known while the key is handled. A dead key types
-/// nothing yet; the system keeps it for the next one.
-pub fn typed(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> String {
+/// Has the system work out what a key typed, in UTF-16, and takes that out of
+/// the queue at once, so it is known while the key is handled. A dead key
+/// types nothing yet; the system keeps it for the next one.
+pub fn typed(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> Vec<u16> {
     let mut units = Vec::new();
     // SAFETY: a message as it came, and our own queue.
     unsafe {
@@ -89,8 +89,31 @@ pub fn typed(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> String {
     // character. Both together are AltGr, which types.
     let held = modifiers();
     if held.control != held.alt || held.command {
-        return String::new();
+        units.clear();
     }
-    let typed = String::from_utf16_lossy(&units);
-    typed.chars().filter(|it| !it.is_control()).collect()
+    units
+}
+
+/// What these units come to after the half of a letter that came before them,
+/// and the half that is left over. Another program types an emoji as two key
+/// presses, one for each half.
+pub fn words(half: Option<u16>, units: &[u16]) -> (String, Option<u16>) {
+    let mut units: Vec<u16> = half.into_iter().chain(units.iter().copied()).collect();
+    let left = units.pop_if(|last| (0xD800..0xDC00).contains(last));
+    let letters = char::decode_utf16(units).filter_map(Result::ok);
+    (letters.filter(|it| !it.is_control()).collect(), left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_emoji_typed_in_halves_is_one_letter() {
+        let [first, second] = [0xD83D, 0xDE00];
+        assert_eq!(words(None, &[first]), (String::new(), Some(first)));
+        assert_eq!(words(Some(first), &[second]), ("😀".to_owned(), None));
+        // Its other half never came.
+        assert_eq!(words(Some(first), &[0x61]), ("a".to_owned(), None));
+    }
 }

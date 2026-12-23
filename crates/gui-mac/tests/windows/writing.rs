@@ -11,7 +11,7 @@ use gui::geom::Rect;
 use gui::text::{Type, span};
 use gui::turns::{App, Turns};
 use gui::ui::Theme;
-use gui::window::{Content, Edit, Key, Modifiers, Selection, Shortcut, Time, Window};
+use gui::window::{Around, Content, Edit, Key, Modifiers, Selection, Shortcut, Time, Window};
 use gui_mac::Installed;
 
 const INK: Shade = Shade::hex(0x18181B, 0xF5F5F5);
@@ -60,7 +60,7 @@ impl App for Writing {
         Vec::new()
     }
 
-    fn screen(&self, _: &gui::window::Around, _: Time) -> El<Typed> {
+    fn screen(&self, _: &Around, _: Time) -> El<Typed> {
         let given = Given {
             rev: 0,
             text: self.text.clone(),

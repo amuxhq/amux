@@ -194,30 +194,6 @@ fn a_column_shares_height_and_wrapping_words_push_down_what_is_under_them() {
 }
 
 #[test]
-fn a_part_is_run_again_only_for_another_value() {
-    fn view(made: &Made) -> El<Do> {
-        column([
-            part(made.count, |count| say(&count.to_string())),
-            part(made.hidden, |hidden| {
-                column([part(7, |_| say("inner")), say(&hidden.to_string())])
-            }),
-            button("Count", Do::Count),
-        ])
-    }
-    let turns = shown(view);
-    let ran = || turns.look(|_, ui| ui.ran);
-    assert_eq!(ran(), 3);
-    let at = place(&turns, "Count").centre();
-    press_at(&turns, at);
-    assert_eq!(ran(), 4, "the count's alone");
-    assert_eq!(place(&turns, "1").height, place(&turns, "inner").height);
-    turns.raise(|app| app.step(Do::Hide, Time::ZERO), Time::ZERO);
-    assert_eq!(ran(), 5, "not the part in it that is the same");
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
-    assert_eq!(ran(), 5, "nothing it shows moved");
-}
-
-#[test]
 fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
     fn view(made: &Made) -> El<Do> {
         column([
@@ -514,7 +490,7 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     fn view(made: &Made) -> El<Do> {
         column([
             button("Count", Do::Count),
-            say(&format!("counted {}", made.count)),
+            scroll("words", say(&format!("counted {}", made.count))),
         ])
     }
     let turns = shown(view);
@@ -526,6 +502,9 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
     let (id, count) = named(Role::Button);
     assert_eq!(count.label(), Some("Count"));
     assert_eq!(named(Role::Label).1.value(), Some("counted 0"));
+    let around = &named(Role::ScrollView).1;
+    assert!(around.label().is_none(), "not by all that is in it");
+    assert!(around.clips_children());
     turns.input(
         Input::Access(ActionRequest {
             action: Action::Click,

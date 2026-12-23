@@ -375,7 +375,8 @@ fn welcome_gives_the_name_the_keyboard_once() {
     };
     // The person puts them elsewhere, and typing there brings nothing back.
     s.desk.click_into(Some(KeysTarget::Other));
-    s.desk.press_stale(Act::Setup(profile, SetupAct::Reports(true)));
+    s.desk
+        .press_stale(Act::Setup(profile, SetupAct::Reports(true)));
     s.w.settle();
     assert_eq!(s.desk.keys(), Some(KeysTarget::Other));
 }
@@ -506,6 +507,22 @@ fn the_pairing_step_shows_a_code_without_a_press_that_stops_working_once_left() 
     p.phone_does(DevicesAct::PairByLink(link));
     let stage = &devices(&p.phone).pairing.as_ref().unwrap().stage;
     assert!(matches!(stage, PairingStage::Ended { .. }), "{stage:?}");
+}
+
+#[test]
+fn a_code_already_given_up_never_takes_the_place_of_the_newer_one() {
+    let mut p = with_phone(None, None);
+    let held = p.s.w.hold_reply(&p.s.desk, Kind::Invite, p.s.laptop);
+    p.s.walk_to(SetupStep::PairPhone);
+    assert_eq!(pairing(&p.s.desk).code, None);
+    // Signing in takes the code down, and putting it off asks for another.
+    let through = pairing(&p.s.desk).through_account.clone();
+    p.s.press(&through);
+    p.s.later();
+    let code = pairing(&p.s.desk).code.clone().expect("a new code");
+    p.s.w.release(held);
+    p.s.w.settle();
+    assert_eq!(pairing(&p.s.desk).code, Some(code));
 }
 
 #[test]
@@ -710,6 +727,32 @@ fn a_signed_out_phone_paired_on_a_signed_in_computer_is_asked_about_once() {
         Some(SignInOfferView::Received { .. })
     ));
     assert_eq!(at(&p.s.desk), Some(SetupStep::Repositories));
+}
+
+#[test]
+fn a_phone_that_goes_quiet_once_paired_is_offered_the_account_after_a_moment() {
+    let mut p = with_phone(Some(ADA), None);
+    p.s.walk_to(SetupStep::PairPhone);
+    let link = pairing(&p.s.desk).code.clone().expect("a code is up");
+    p.phone_does(DevicesAct::PairByLink(link));
+    let stage = &devices(&p.phone).pairing.as_ref().unwrap().stage;
+    let PairingStage::Compare { yes, .. } = stage else {
+        panic!("the phone is pairing: {stage:?}");
+    };
+    let yes = yes.clone();
+    p.phone.press(&yes);
+    // The computer hears of the pairing and nothing more.
+    p.s.w.step();
+    p.s.w.cut(p.s.laptop, p.pixel);
+    assert_eq!(at(&p.s.desk), Some(SetupStep::PairPhone));
+    p.s.w.advance(3_000);
+    p.s.next();
+    assert_eq!(at(&p.s.desk), Some(SetupStep::SignIn));
+    let offer = signing_in(&p.s.desk).offer.clone();
+    assert!(
+        matches!(&offer, Some(SignInOfferView::MayMake { device_name, .. }) if device_name == "pixel"),
+        "{offer:?}"
+    );
 }
 
 #[test]

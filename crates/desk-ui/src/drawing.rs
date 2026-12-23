@@ -71,14 +71,22 @@ struct Showing {
 }
 
 /// A border of dashes, around whatever it is laid over.
-pub fn dashes(shade: Shade, radius: f32) -> El<Do> {
-    slot("dashes", Dashes { shade, radius }).grow_down()
+pub fn dashes(shade: Shade, radius: f32, wide: f32, dash: [f32; 2]) -> El<Do> {
+    let dashes = Dashes {
+        shade,
+        radius,
+        wide,
+        dash,
+    };
+    slot("dashes", dashes).grow_down()
 }
 
 #[derive(Clone, Copy)]
 struct Dashes {
     shade: Shade,
     radius: f32,
+    wide: f32,
+    dash: [f32; 2],
 }
 
 pub struct Dashed {
@@ -111,11 +119,11 @@ impl Kept<Do> for Dashed {
     }
 
     fn paint(&mut self, _: &mut Shop, at: Rect, brush: &mut Brush) {
-        const WIDE: f32 = 1.5;
-        let inside = rect(WIDE / 2.0, WIDE / 2.0, at.width - WIDE, at.height - WIDE);
+        let wide = self.of.wide;
+        let inside = rect(wide / 2.0, wide / 2.0, at.width - wide, at.height - wide);
         let line = Line {
-            dash: Some([5.0, 4.0]),
-            ..Line::wide(WIDE)
+            dash: Some(self.of.dash),
+            ..Line::wide(wide)
         };
         let mut sketch = Sketch::default();
         sketch.stroke(rounded(inside, self.of.radius), self.of.shade, line);

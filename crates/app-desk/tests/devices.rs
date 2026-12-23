@@ -364,9 +364,14 @@ fn both_devices_show_one_number_and_nothing_pairs_until_both_say_it_matches() {
     // The number stays up for the other person to compare.
     assert_eq!(stage(&two.here), &PairingStage::Waiting { number });
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Ready));
+    assert!(row(&two.here, "studio").new);
     two.studio_says(true);
     assert_eq!(stage(&two.here), &PairingStage::Paired);
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
+    assert!(
+        !row(&two.here, "studio").new,
+        "the person paired it just now"
+    );
     assert_eq!(listed(&two.there, "laptop"), Some(DevicePlace::Paired));
 }
 

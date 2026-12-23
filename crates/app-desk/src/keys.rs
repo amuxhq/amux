@@ -152,7 +152,11 @@ impl Place {
         // given the keys: they stay wherever the person puts them after.
         let front = self.front.as_ref().filter(|_| self.setting_up(body));
         let naming = front
-            .filter(|front| body.profiles.get(*front).is_some_and(|at| at.setup.naming()))
+            .filter(|front| {
+                body.profiles
+                    .get(*front)
+                    .is_some_and(|at| at.setup.naming())
+            })
             .map(|front| ByteKey(front.clone()));
         if naming != self.keys.naming {
             if let Some(profile) = naming.clone() {

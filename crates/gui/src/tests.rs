@@ -640,6 +640,34 @@ fn the_painter_draws_boxes_borders_clips_and_words_where_they_are() {
     assert!(dark > 15, "{dark} dark pixels");
 }
 
+#[test]
+fn a_line_across_a_card_stops_at_its_border() {
+    fn view(_: &Made) -> El<Do> {
+        let faint = INK.alpha(40, 40);
+        let across = || column([]).height(1.0).fill(faint);
+        let card = column([space().height(20.0), across(), space().height(20.0)])
+            .size(100.0, 41.0)
+            .fill(Shade::hex(0xFFFFFF, 0xFFFFFF))
+            .border(1.0, faint)
+            .round(8.0)
+            .clip();
+        column([card])
+    }
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let turns = shown(view);
+        turns.around(Around { scale, ..AROUND }, Time::ZERO);
+        let canvas = Cpu::default().draw(&turns.frame(Time::ZERO));
+        let at = |x: u32, y: u32| canvas.pixels[((y * canvas.width + x) * 4) as usize];
+        let last = (100.0 * scale).round() as u32 - 1;
+        let (line, clear) = ((20.0 * scale).round() as u32, (30.0 * scale) as u32);
+        assert!(at(last / 2, line) < 255, "there is a line");
+        for x in [0, last] {
+            assert!(at(x, clear) < 255, "there is a border");
+            assert_eq!(at(x, line), at(x, clear), "at {scale}");
+        }
+    }
+}
+
 fn focus(turns: &Turns<Made>) -> Option<String> {
     turns.look(|_, ui| {
         let focus = ui.focused()?;
@@ -796,6 +824,24 @@ fn escape_dismisses_what_is_open_and_only_its_keys_do_anything() {
     assert!(turns.look(|made, _| made.hidden));
     key(&turns, Key::Enter);
     assert_eq!(count(&turns), 11);
+    // As a Mac has it too.
+    let turns = shown(|made| opening(Opens::Beside(MIDDLE), made));
+    let around = Around {
+        command: true,
+        ..AROUND
+    };
+    turns.around(around, Time::ZERO);
+    press_at(&turns, place(&turns, "Open").centre());
+    let press = KeyPress {
+        key: Key::Char('.'),
+        modifiers: Modifiers {
+            command: true,
+            ..Modifiers::default()
+        },
+        repeat: false,
+    };
+    turns.input(Input::Key(press), Time::ZERO);
+    assert!(turns.look(|made, _| made.hidden));
 }
 
 #[test]

@@ -388,8 +388,7 @@ impl Inner {
                         bottom: (size.height * scale).round() as i32,
                         ..Default::default()
                     };
-                    let _ =
-                        AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
+                    let _ = AdjustWindowRectExForDpi(&mut at, STYLE, false, STYLE_EX, self.dpi());
                     let (wide, tall) = (at.right - at.left, at.bottom - at.top);
                     let x = (now.left + now.right - wide) / 2;
                     let y = (now.top + now.bottom - tall) / 2;

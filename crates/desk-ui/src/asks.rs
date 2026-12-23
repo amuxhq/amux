@@ -55,6 +55,9 @@ struct Ask<'a> {
     mac: bool,
 }
 
+/// While the keyboard is on the message under it.
+const BY_TAB: &str = "Tab to answer";
+
 /// `stop` ends the turn, for an ask that has no answer here. `writes` is
 /// whether the person has words in a message, whose keys the ask's are then
 /// not.
@@ -192,7 +195,7 @@ impl Ask<'_> {
                 said("Sending…".to_owned(), SECONDARY).stiff(),
             ])
             .gap(6.0),
-            false => maybe(tab.then_some(says::BY_TAB), |by| {
+            false => maybe(tab.then_some(BY_TAB), |by| {
                 said(by.to_owned(), TERTIARY).stiff()
             }),
         };

@@ -288,7 +288,6 @@ impl ChatPocket {
         self.p.w.settle();
     }
 
-    #[allow(dead_code)]
     pub fn pick_of(&mut self, source: u64, name: &str, mime: &str, size: u64) {
         let file = Picked {
             source,
@@ -304,7 +303,6 @@ impl ChatPocket {
         }));
     }
 
-    #[allow(dead_code)]
     pub fn file_is(&mut self, source: u64, bytes: &[u8]) {
         let read = Ok(FileBytes::of(bytes.to_vec()));
         self.p.app.step(Input::FileRead { source, read });

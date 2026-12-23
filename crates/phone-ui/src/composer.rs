@@ -5,8 +5,7 @@
 use app_core::composer::{CommandOffer, ComposerView, Dictation, SendOrStop};
 use app_core::kit::{ChatId, Offer as Offered};
 use app_core::review::ReviewAct;
-use app_core::{Act, ChatPane, ControlsSummary, Lands, ReviewChip, Why};
-use app_phone::PhoneScreen;
+use app_core::{Act, ChatPane, ControlsSummary, FieldId, Lands, ReviewChip, Why};
 use gui::el::{
     Align, El, Item, Offer, by_hand_wide, column, hosted, layers, mark, maybe, nothing, rich, row,
     space, words,
@@ -15,36 +14,18 @@ use gui::geom::rect;
 use gui::text::span;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
-use ui_parts::said::{Now, count_of, offer, when};
+use ui_parts::said::{count_of, offer};
 use ui_parts::{icons, middle, writing};
 use ui_state::Composer as Mode;
 
+use crate::FromApp;
 use crate::controls::{Tone, button, icon_button, panel, round};
 use crate::does::Do;
+use crate::fields::number;
 use crate::look::*;
-use crate::{FromApp, HERE};
 
-/// The number of the field a chat's message is written in, which the system
-/// draws and says the height of.
-pub const FIELD: u64 = 1;
-/// The most lines of it that show.
+/// The most lines of the message that show.
 const LINES: f32 = 8.0;
-
-/// What the field says while nothing is written in it.
-pub fn placeholder(screen: &PhoneScreen, id: &ChatId, now: &Now) -> String {
-    let Some(chat) = screen.chats.get(id) else {
-        return String::new();
-    };
-    let view = &chat.composer;
-    if let (None, Mode::Send, Some(limit)) = (&view.wait, &view.mode, &view.limit) {
-        let at = limit
-            .resets_at_ms
-            .map(|at| format!(" · resets {}", when(at, now)));
-        return format!("Usage limit reached{}", at.unwrap_or_default());
-    }
-    let working = !matches!(view.button, SendOrStop::Send(_));
-    writing::message_hint(view.wait.as_ref(), device(chat), working, HERE)
-}
 
 /// What the agent's device is called.
 pub fn device(chat: &ChatPane) -> &str {
@@ -241,7 +222,7 @@ fn subagent(look: &Look, chat: &ChatPane) -> El<Do> {
 fn written(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
     let line = look.grown(22.0);
-    let field = hosted(FIELD)
+    let field = hosted(number(&FieldId::Message(id.clone())))
         .least(0.0, look.grown(30.0))
         .most_height(line * LINES)
         .name("Message");
@@ -317,7 +298,7 @@ fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
         ticked: false,
         shortcut: None,
     };
-    let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), WELL).menu(vec![
+    let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
         picks("Photo", Do::PickPhotos(id.clone())),
         picks("File", Do::PickFiles(id.clone())),
     ]);
@@ -396,7 +377,7 @@ fn runs_on(
     .least(0.0, 34.0)
     .pad_xy(12.0, 0.0)
     .round(17.0)
-    .fill(WELL)
+    .fill(SUNKEN)
     .held(HELD)
     .press(does)
 }
@@ -411,7 +392,7 @@ fn dictate(look: &Look, view: &ComposerView) -> El<Do> {
         true => ("Stop Dictation", mark(icons::STOP, 17.0, ACCENT)),
         false => ("Dictate", mark(icons::MIC, 21.0, INK)),
     };
-    round(look, name, icon, WELL).press(does)
+    round(look, name, icon, SUNKEN).press(does)
 }
 
 /// Sends, or stops the agent while it works and nothing is written.
@@ -424,7 +405,7 @@ fn send(look: &Look, button: &SendOrStop) -> El<Do> {
     let does: Offer<Do> = offer(does);
     let (fill, ink) = match does {
         Offer::Ready(_) => (INK, GROUND),
-        _ => (WELL.alpha(140, 140), FAINT.alpha(140, 140)),
+        _ => (SUNKEN.alpha(140, 140), FAINT.alpha(140, 140)),
     };
     let icon = match button {
         SendOrStop::Stop(_) => layers([]).size(10.0, 10.0).round(3.0).fill(ink),

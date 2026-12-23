@@ -3853,6 +3853,7 @@ dependencies = [
  "app-phone",
  "app-test",
  "app-world",
+ "serde_json",
  "ui-format",
  "uniffi",
  "wire",

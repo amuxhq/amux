@@ -2,9 +2,9 @@
 //! around and over them: its bars, its keyboard, and the field one writes in.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use app_core::FieldId;
 use app_core::kit::ChatId;
 use app_phone::{PhoneCore, PhonePage};
 use app_test::TestApp;
@@ -12,14 +12,14 @@ use app_world::World;
 use gui::color::Shade;
 use gui::el::{Align, El, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::{Rect, rect, size};
-use gui::paint::{Frame, Layer};
+use gui::paint::{Frame, Layer, PagePlace};
 use gui::text::span;
 use gui::turns::{App, Turns};
-use gui::ui::Theme;
+use gui::ui::{Theme, Ui};
 use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use phone_ui::{Do, Drawn, FIELD, FromApp, Look, Now, System};
+use phone_ui::{Do, Drawn, FromApp, Look, Now, System, Written};
 use ui_parts::{icons, middle};
 
 use crate::play::{Shown, Shows};
@@ -38,9 +38,10 @@ pub struct Handset<'a> {
     look: Rc<Look>,
     halves: bool,
     drawn: Drawn,
-    /// The field's words, and what they were last measured to be.
-    field: RefCell<Turns<Field>>,
-    tall: Cell<f32>,
+    /// The fields drawn so far, by the numbers of their places.
+    fields: RefCell<HashMap<u64, Turns<Field>>>,
+    /// How tall the page was told each is.
+    told: RefCell<HashMap<u64, f32>>,
 }
 
 /// How a phone is around a page, in points: its size, its status bar, the
@@ -110,8 +111,6 @@ pub fn show<'a>(
         System::Iphone => Look::iphone(args.text),
         System::Android => Look::android(args.text),
     });
-    let field = Turns::new(Field::default(), clear());
-    field.look(|_, ui| signs::from_system(ui));
     let mut handset = Handset {
         w,
         app,
@@ -119,8 +118,8 @@ pub fn show<'a>(
         look,
         halves: args.halves,
         drawn: Drawn::default(),
-        field: RefCell::new(field),
-        tall: Cell::new(0.0),
+        fields: RefCell::default(),
+        told: RefCell::default(),
     };
     handset.draw_all();
     let mut shown = Shown::new(Turns::new(handset, phone_ui::theme()), around);
@@ -143,19 +142,8 @@ impl Handset<'_> {
         }
     }
 
-    /// What the field shows: the words there, or what it says without any.
-    fn written(&self) -> (String, bool) {
-        let screen = self.app.screen();
-        let chat = &screen.chats[&self.chat];
-        let given = chat.composer.field.as_ref();
-        let written = given.map(|given| given.words.text.replace('\u{FFFC}', "▢"));
-        match written.filter(|words| !words.is_empty()) {
-            Some(words) => (words, true),
-            None => (
-                phone_ui::placeholder(screen, &self.chat, &self.now()),
-                false,
-            ),
-        }
+    fn fields(&self) -> Vec<Written> {
+        phone_ui::written(self.app.screen(), &self.chat, &self.now())
     }
 }
 
@@ -254,51 +242,36 @@ impl Shows for Handset<'_> {
         self.w.advance(ms);
     }
 
-    /// The system draws the field, where the page left it room, and says how
-    /// tall it is there.
+    /// The system draws the fields, where the page left them room, and says
+    /// how tall each is there.
     fn frame(turns: &Turns<Self>, now: Time) -> Rc<Frame> {
-        let mut frame = turns.frame(now);
-        let mut over = None;
-        // Once to tell how tall it is, and once to draw it there.
+        // Once to tell how tall they are, and once to draw them there.
         for _ in 0..2 {
-            let place = frame.layers.iter().find_map(|layer| match layer {
-                Layer::Page(place) if place.page == FIELD => Some(place.at),
-                _ => None,
-            });
-            let Some(at) = place else {
-                return frame;
-            };
-            let (tall, drawn) = turns.look(|app, ui| app.field_at(at, ui.how_it_stands(), now));
-            over = Some(drawn);
-            if turns.look(|app, _| app.tall.replace(tall)) == tall {
+            let frame = turns.frame(now);
+            let tall = turns.look(|app, ui| app.measure(&frame, ui, now));
+            if tall.is_empty() {
                 break;
             }
-            let told = Input::PageTall {
-                page: FIELD,
-                height: tall,
-            };
-            turns.input(told, now);
-            frame = turns.frame(now);
-        }
-        let Some(over) = over else {
-            return frame;
-        };
-        let mut frame = (*frame).clone();
-        for layer in &mut frame.layers {
-            if matches!(layer, Layer::Page(place) if place.page == FIELD) {
-                let paint = over.layers.iter().filter_map(|layer| match layer {
-                    Layer::Paint(paint) => Some(paint.clone()),
-                    Layer::Page(_) => None,
-                });
-                *layer = Layer::Paint(paint.flatten().collect());
+            for (page, height) in tall {
+                turns.input(Input::PageTall { page, height }, now);
             }
         }
+        let mut frame = (*turns.frame(now)).clone();
+        turns.look(|app, ui| {
+            for layer in &mut frame.layers {
+                if let Layer::Page(place) = layer {
+                    *layer = app.field_at(place, ui.how_it_stands(), now);
+                }
+            }
+        });
         Rc::new(frame)
     }
 
     fn writes(&mut self, words: &str) -> bool {
-        let field = FieldId::Message(self.chat.clone());
-        self.app.type_into(&field, words);
+        let Some(field) = self.fields().into_iter().next() else {
+            return false;
+        };
+        self.app.type_into(&field.field, words);
         self.w.settle();
         self.draw_all();
         true
@@ -306,17 +279,47 @@ impl Shows for Handset<'_> {
 }
 
 impl Handset<'_> {
-    /// The field drawn at this place, and how tall it is there, in pixels.
-    fn field_at(&self, at: Rect, around: Around, now: Time) -> (f32, Rc<Frame>) {
-        let (said, written) = self.written();
-        let turns = self.field.borrow();
+    /// The fields that are not as tall as the page has them, and how tall
+    /// they are, in pixels.
+    fn measure(&self, frame: &Frame, ui: &Ui<Do>, now: Time) -> Vec<(u64, f32)> {
+        let mut changed = Vec::new();
+        for layer in &frame.layers {
+            let Layer::Page(place) = layer else { continue };
+            self.field_at(place, ui.how_it_stands(), now);
+            let fields = self.fields.borrow();
+            let tall = fields[&place.page].look(|field, _| field.tall.get());
+            if self.told.borrow_mut().insert(place.page, tall) != Some(tall) {
+                changed.push((place.page, tall));
+            }
+        }
+        changed
+    }
+
+    /// The field that has this place, drawn there.
+    fn field_at(&self, place: &PagePlace, around: Around, now: Time) -> Layer {
+        let mut fields = self.fields.borrow_mut();
+        let turns = fields.entry(place.page).or_insert_with(|| {
+            let turns = Turns::new(Field::default(), clear());
+            turns.look(|_, ui| signs::from_system(ui));
+            turns
+        });
         turns.around(around, now);
+        let all = self.fields();
+        let first = all.first().is_some_and(|it| it.number == place.page);
+        let shown = all.into_iter().find(|it| it.number == place.page);
+        let shown = shown.expect("a page says of every field what is in it");
         let look = self.look.clone();
-        let keys = around.phone.keyboard > 0.0;
+        let keys = first && around.phone.keyboard > 0.0;
+        let at = place.at;
         turns.raise(
             move |field| {
-                field.said = said;
-                field.written = written;
+                let words = shown.given.words.text.replace('\u{FFFC}', "▢");
+                field.written = !words.is_empty();
+                field.said = match (field.written, shown.secret) {
+                    (true, true) => "•".repeat(words.chars().count()),
+                    (true, false) => words,
+                    (false, _) => shown.hint,
+                };
                 field.keys = keys;
                 field.at = at;
                 field.look = Some(look);
@@ -325,7 +328,15 @@ impl Handset<'_> {
             now,
         );
         let frame = turns.frame(now);
-        (turns.look(|field, _| field.tall.get()), frame)
+        let paint = frame.layers.iter().filter_map(|layer| match layer {
+            Layer::Paint(paint) => Some(paint.clone()),
+            Layer::Page(_) => None,
+        });
+        let mut paint: Vec<_> = paint.flatten().collect();
+        for one in &mut paint {
+            one.clip = place.clip;
+        }
+        Layer::Paint(paint)
     }
 }
 

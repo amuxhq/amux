@@ -334,7 +334,7 @@ fn a_card_says_how_its_keys_are_had_while_a_message_is_being_written() {
             takes_keys,
             ..view(command("ls"))
         };
-        words(&show(Asked(chat(1), view), 600)).contains(says::BY_TAB)
+        words(&show(Asked(chat(1), view), 600)).contains(BY_TAB)
     };
     assert!(shown(false) && !shown(true));
 }

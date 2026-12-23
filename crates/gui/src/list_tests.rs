@@ -1953,4 +1953,10 @@ fn a_second_press_is_not_for_the_row_that_came_under_the_pointer() {
     goes(&screen, 1);
     screen.press("fold 3");
     assert_eq!(open(&screen), [3], "another is pressed at once");
+    press(&screen);
+    let was = open(&screen);
+    screen.pointer(60.0, 50.0, |press| Input::Moved(press.at));
+    screen.pointer(5.0, 50.0, |press| Input::Moved(press.at));
+    press(&screen);
+    assert_ne!(open(&screen), was, "they came back to it");
 }

@@ -1328,16 +1328,34 @@ impl Screen {
     }
 }
 
+#[test]
+fn nothing_moves_the_reader_but_the_reader() {
+    scripts(0..15, 1.0);
+}
+
+#[test]
+fn nothing_moves_the_reader_at_one_and_a_quarter() {
+    scripts(15..30, 1.25);
+}
+
+#[test]
+fn nothing_moves_the_reader_at_one_and_a_half() {
+    scripts(30..45, 1.5);
+}
+
+#[test]
+fn nothing_moves_the_reader_at_twice_the_size() {
+    scripts(45..60, 2.0);
+}
+
 /// Long scripts of arrivals, folds, widths and scrolling. After every step
 /// that is not the reader's the line they are on is where it was, and what is
 /// on screen is measured, whole and new.
-#[test]
-fn nothing_moves_the_reader_but_the_reader() {
-    for seed in 0..60 {
+fn scripts(seeds: Range<u64>, scale: f32) {
+    for seed in seeds {
         let mut dice = Dice(seed * 7919 + 1);
         let mut id = 40 + dice.roll(100);
         let lines = (0..id).map(|id| dice.line(id)).collect();
-        let scale = [1.0, 1.25, 1.5, 2.0][dice.roll(4) as usize];
         let around = Around {
             scale,
             width: (400.0 * scale) as u32,

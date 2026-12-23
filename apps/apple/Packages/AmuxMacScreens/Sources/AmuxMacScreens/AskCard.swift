@@ -28,6 +28,10 @@ public final class AskCardView: MacView {
     private let headerTitle = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1)
     private let headerPosition = MacLabel("", size: .meta, weight: .medium, color: Palette.nsTextTertiary, lines: 1)
 
+    /// In the head, where there is always room: an answer is there in a moment,
+    /// and a line of its own would make the card jump for that long.
+    private let headerSending = MacHStackView(spacing: 6, alignment: .centerY)
+
     private let contentStack = MacVStackView(spacing: 16, alignment: .width)
     private let switchCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let stateContainer = MacVStackView(spacing: 6, alignment: .width)
@@ -83,7 +87,7 @@ public final class AskCardView: MacView {
         let headerRow = MacHStackView(
             spacing: 8,
             alignment: .centerY,
-            arrangedSubviews: [headerIcon, headerTitle, headerSpacer, headerPosition]
+            arrangedSubviews: [headerIcon, headerTitle, headerSpacer, headerSending, headerPosition]
         )
 
         switchCheckbox.translatesAutoresizingMaskIntoConstraints = false
@@ -653,20 +657,20 @@ public final class AskCardView: MacView {
 
     private func renderState() {
         clearStack(stateContainer)
-        switch card.state {
-        case .sending:
+        clearStack(headerSending)
+        headerSending.isHidden = card.state != .sending
+        if card.state == .sending {
             let spinner = NSProgressIndicator()
             spinner.translatesAutoresizingMaskIntoConstraints = false
             spinner.style = .spinning
             spinner.controlSize = .mini
             spinner.isIndeterminate = true
             spinner.startAnimation(nil)
-            let label = MacLabel("Sending…", size: .meta, color: Palette.nsTextSecondary, lines: 1)
-            let spacer = NSView()
-            spacer.translatesAutoresizingMaskIntoConstraints = false
-            spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            stateContainer.addArrangedSubview(
-                MacHStackView(spacing: 6, alignment: .centerY, arrangedSubviews: [spinner, label, spacer]))
+            headerSending.addArrangedSubview(spinner)
+            headerSending.addArrangedSubview(
+                MacLabel("Sending…", size: .meta, weight: .medium, color: Palette.nsTextSecondary, lines: 1))
+        }
+        switch card.state {
         case .rejected(let refusal):
             stateContainer.addArrangedSubview(
                 MacLabel(
@@ -686,7 +690,7 @@ public final class AskCardView: MacView {
                 items.append(makeOfferPill("Send Again", offer: asks.resend, style: .prominent, small: true))
             }
             stateContainer.addArrangedSubview(MacHStackView(spacing: 8, alignment: .centerY, arrangedSubviews: items))
-        case .open, .dismissed:
+        case .open, .dismissed, .sending:
             break
         }
         stateContainer.isHidden = stateContainer.arrangedSubviews.isEmpty

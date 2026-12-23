@@ -160,13 +160,24 @@ impl Ask<'_> {
             _ => (icons::SHIELD, YOU),
         };
         let said = |said: String, ink| words(span(said, SMALL.weight(MEDIUM), ink)).lines(1);
+        // Said where there is always room: an answer is there in a moment,
+        // and a line of its own would make the card jump for that long.
+        let sending = card.state == CardState::Sending;
+        let aside = match sending {
+            true => row([
+                spinner("Sending"),
+                said("Sending…".to_owned(), SECONDARY).stiff(),
+            ])
+            .gap(6.0),
+            false => maybe(tab.then_some(says::BY_TAB), |by| {
+                said(by.to_owned(), TERTIARY).stiff()
+            }),
+        };
         row([
             mark(icon, 14.0, ink).stiff(),
             said(says::headline(&card.body), SECONDARY),
             space(),
-            maybe(tab.then_some(says::BY_TAB), |by| {
-                said(by.to_owned(), TERTIARY).stiff()
-            }),
+            aside.stiff(),
             maybe(says::position(card), |at| said(at, TERTIARY).stiff()),
         ])
         .gap(8.0)
@@ -414,16 +425,11 @@ impl Ask<'_> {
         column(parts).gap(4.0)
     }
 
-    /// How the answer that was given fares.
+    /// What became of the answer that was given.
     fn state(&self) -> El<Do> {
         let said = |said: String, ink| words(span(said, SMALL, ink));
         match &self.view.card.state {
-            CardState::Open | CardState::Dismissed => nothing(),
-            CardState::Sending => row([
-                spinner("Sending"),
-                said("Sending…".to_owned(), SECONDARY).lines(1),
-            ])
-            .gap(6.0),
+            CardState::Open | CardState::Dismissed | CardState::Sending => nothing(),
             CardState::Rejected(refusal) => {
                 let why = refusal.detail.clone();
                 said(

@@ -202,6 +202,7 @@ impl Desk {
         if running.work() {
             system::wake();
         }
+        running.show_pictures();
         running.level_settings();
         running.tell_keys(self);
         self.follow_windows(running);
@@ -356,6 +357,16 @@ impl Running {
         let says = more.clone();
         self.tell(move |core| says.set(core.work(PART)));
         more.get()
+    }
+
+    fn show_pictures(&self) {
+        while let Ok((key, read)) = self.outside.pictures.1.try_recv() {
+            let put = move |view: &mut View| {
+                view.picture(key, read);
+                Vec::new()
+            };
+            self.main.0.raise(put, system::now());
+        }
     }
 
     /// The settings show the same core, and are behind once anything else

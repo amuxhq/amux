@@ -107,7 +107,7 @@ fn asked(ask: &AskView) -> Vec<El<Do>> {
 }
 
 fn centred(said: String, set: Type) -> El<Do> {
-    words(span(said, set, TEXT)).centred()
+    words(span(said, set, TEXT)).lines_stand(Align::Middle)
 }
 
 fn compare(name: &str) -> El<Do> {

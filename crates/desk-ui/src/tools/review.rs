@@ -3,7 +3,6 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use app_core::files::FilesAct;
 use app_core::kit::{ChatId, KeysTarget, KeysWanted, Offer as Offered};
@@ -47,9 +46,6 @@ use crate::{Do, icons};
 const ROOMY: f32 = 800.0;
 const LIST: f32 = 296.0;
 const LIST_OVER: f32 = 284.0;
-
-/// How long what is new is shown to the eye.
-const GLOWS: Duration = Duration::from_millis(1100);
 
 const ADDED_WASH: Shade = ADDED.alpha(20, 28);
 const REMOVED_WASH: Shade = REMOVED.alpha(18, 31);
@@ -477,7 +473,7 @@ fn code_rows(of: &Of<'_>, page: &ReviewPageView) -> El<Do> {
     .about(look.size * 1.58)
     .pages()
     .go(jump)
-    .tells(move |reading| act(&told, reads(&reading)))
+    .tells(move |reading| vec![act(&told, reads(&reading))])
     .picks(move |pick| Some(act(&chosen, picks(&pick)?)))
     .keys(move |press| keys(press, &keyed, comment.as_ref()));
     if let Some(jump) = jump {
@@ -549,7 +545,7 @@ fn shown_row(shown: &Shown) -> El<Do> {
             (picked, None) => code_line(line, look, picked),
             (picked, Some(n)) => {
                 let cause = ("fresh", &look.chat, n);
-                code_line(line, look, picked).glows(cause, FRESH, GLOWS)
+                code_line(line, look, picked).flashes(FRESH, cause)
             }
         },
         ReviewRowOf::Break(hidden) => gap(hidden, look),

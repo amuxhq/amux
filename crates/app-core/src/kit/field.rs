@@ -338,16 +338,22 @@ impl Field {
 
     /// Puts words in at a place, at the end for none.
     pub fn insert(&mut self, words: &Words, at: Option<u32>) {
-        let mut left = at.unwrap_or(u32::MAX);
-        let at = self
-            .staying()
-            .take_while(|unit| {
+        self.replace(words, at, 0);
+    }
+
+    /// The same, in place of so many units from there on.
+    pub fn replace(&mut self, words: &Words, at: Option<u32>, over: u32) {
+        let count = |mut left: u32| {
+            let before = self.staying().take_while(|unit| {
                 let here = left > 0;
                 left = left.saturating_sub(unit.len());
                 here
-            })
-            .count();
-        self.change(at..at, words.units());
+            });
+            before.count()
+        };
+        let start = at.unwrap_or(u32::MAX);
+        let range = count(start)..count(start.saturating_add(over));
+        self.change(range, words.units());
     }
 
     fn staying(&self) -> impl Iterator<Item = Unit> {

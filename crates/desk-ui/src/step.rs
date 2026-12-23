@@ -1,240 +1,934 @@
-//! A step an agent took, as a row of its chat.
+//! What an agent did, as rows of its chat: a line for each step with its
+//! icon, and under it what it said or printed.
 
 use std::time::Duration;
 
 use app_core::feed::FeedAct;
-use app_core::kit::{ChatId, Shared};
-use app_core::{Act, CallPhase, ExploreVerb, Placement, Row, RowKind};
+use app_core::{
+    AgentStanding, AskRow, CallPhase, ChildAction, DecisionView, ExploreVerb, FileChangeView,
+    FileRow, NoticeSeverity, Placement, PlanVerdict, Resolution, RowKind,
+};
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, column, mark, maybe, nothing, rich, row, words};
+use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, rich, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
+use ui_format::{FileLink, ProsePart};
+use wire::{EnvelopeKind, SendState};
 
 use crate::does::Do;
+use crate::feed::Shown;
+use crate::prose::prose;
 use crate::theme::*;
-use crate::{icons, words as said};
+use crate::words::{chat as says, facts, first_line, state, verb};
+use crate::{icons, pictures, words as said};
 
-#[derive(Clone, PartialEq)]
-pub struct Step {
-    pub chat: ChatId,
-    pub row: Shared<Row>,
-    /// Its detail is open.
-    pub open: bool,
-    /// The agent is at it: how long it has been, where that is its own time.
-    pub live: Option<Option<String>>,
-    /// The next row is a step of the same run.
-    pub goes_on: bool,
-}
+/// Where a line's words start, after its icon.
+const WORDS: f32 = 28.0;
+/// Between a line and what is under it, which says more of it.
+const UNDER: f32 = 4.0;
 
-/// What a step's line says, whatever kind of step it is.
+/// One line of a row, whatever kind of step it is.
 struct Line {
     icon: Drawing,
+    tint: Shade,
     verb: String,
     subject: String,
+    /// The subject is words, not something typed.
+    plain: bool,
     /// The subject is a path, whose end says which it is.
     path: bool,
-    facts: String,
-    /// The command under the words that describe it.
-    under: Option<String>,
+    file: Option<FileLink>,
+    /// Lines added and removed.
+    change: Option<(u32, u32)>,
+    facts: Vec<(String, Shade)>,
+    /// Smaller, under the words: a command, or a few lines more.
+    command: Option<String>,
+    note: Option<String>,
+    /// What the person said as they refused it.
+    refused: Option<String>,
     failed: bool,
-    /// What it printed last, and how many lines came before.
-    tail: Vec<String>,
-    before: u32,
+    /// At work, which its icon gives way to.
+    works: bool,
+    /// The agent is at it, and for how long.
+    clock: Option<String>,
+    does: Offer<Do>,
+    opens: Opens,
+    more: Vec<El<Do>>,
 }
 
-impl Default for Line {
-    fn default() -> Self {
+/// What a press on a line opens.
+#[derive(Clone, Copy, PartialEq)]
+enum Opens {
+    Nothing,
+    /// More of it, below; it is open now, or not.
+    More(bool),
+    /// A chat.
+    Chat,
+}
+
+impl Line {
+    fn new(icon: Drawing, verb: impl Into<String>) -> Self {
         Self {
-            icon: icons::WRENCH,
-            verb: String::new(),
+            icon,
+            tint: SECONDARY,
+            verb: verb.into(),
             subject: String::new(),
+            plain: false,
             path: false,
-            facts: String::new(),
-            under: None,
+            file: None,
+            change: None,
+            facts: Vec::new(),
+            command: None,
+            note: None,
+            refused: None,
             failed: false,
-            tail: Vec::new(),
-            before: 0,
+            works: false,
+            clock: None,
+            does: Offer::Hidden,
+            opens: Opens::Nothing,
+            more: Vec::new(),
         }
+    }
+
+    fn subject(self, subject: impl Into<String>) -> Self {
+        let subject = subject.into();
+        Self { subject, ..self }
+    }
+
+    fn facts(self, facts: impl Into<String>) -> Self {
+        self.fact(facts, TERTIARY)
+    }
+
+    fn fact(mut self, fact: impl Into<String>, ink: Shade) -> Self {
+        let fact = fact.into();
+        if !fact.is_empty() {
+            self.facts.push((fact, ink));
+        }
+        self
+    }
+
+    fn failed(self, failed: bool) -> Self {
+        let tint = if failed { FAILURE } else { self.tint };
+        Self {
+            failed,
+            tint,
+            ..self
+        }
+    }
+
+    fn tinted(self, tint: Shade) -> Self {
+        Self { tint, ..self }
+    }
+
+    /// A press shows more of it: `more` where that is open, and `less`
+    /// where it is not.
+    fn opens(self, shown: &Shown, any: bool, more: impl FnOnce() -> El<Do>) -> Self {
+        if !any {
+            return self;
+        }
+        let mut line = self;
+        line.does = Offer::Ready(shown.act(FeedAct::Detail(shown.row.id.clone())));
+        line.opens = Opens::More(shown.open);
+        if shown.open {
+            line.more.push(more());
+        }
+        line
     }
 }
 
-/// Nothing for a row that is no step.
-pub fn step_row(step: &Step) -> El<Do> {
-    // A folded run draws one line for all of its steps.
-    let folded = matches!(step.row.placement, Placement::Folded { kept: false, .. });
-    let Some(line) = line(&step.row).filter(|_| !folded) else {
-        return nothing();
+/// The rows a step draws, and nothing for a row that is none.
+pub fn step(shown: &Shown) -> El<Do> {
+    let mut lines = Vec::new();
+    // Lines before the last of a row belong to what goes on under them.
+    let mut below = None;
+    let row = &shown.row;
+    let run_line = |lines: &mut Vec<Line>, clauses: &[app_core::RunClause], open| {
+        let mut line = Line::new(icons::LAYERS, says::run(clauses));
+        line.opens = Opens::More(open);
+        line.does = Offer::Ready(shown.act(FeedAct::Run(row.id.clone())));
+        lines.push(line);
     };
-    // While the agent is at it, a clock stands for how it goes.
-    let facts = match &step.live {
-        Some(Some(clock)) => clock.clone(),
-        _ => line.facts,
+    let own = match (&row.group, &row.placement) {
+        (Some(group), _) if group.first == row.id => {
+            lines.push(group_line(shown, group.open));
+            group.open
+        }
+        (_, Placement::Own | Placement::Kept) => true,
+        (_, Placement::Under { clauses, open, .. }) => {
+            run_line(&mut lines, clauses, *open);
+            true
+        }
+        (_, Placement::Folded { clauses, kept, .. }) => {
+            run_line(&mut lines, clauses, false);
+            *kept
+        }
     };
+    if own {
+        below = own_lines(shown, &mut lines);
+    }
+    // The mark goes where the next step will come.
+    if let (Some(None), Some(last)) = (&shown.live, lines.last_mut()) {
+        last.works = true;
+    }
+    let last = lines.len().saturating_sub(1);
+    let lines = lines.into_iter().enumerate().map(|(at, line)| {
+        let goes_on = at < last || shown.goes_on;
+        drawn(shown, line).pads([0.0, 0.0, if goes_on { 8.0 } else { 14.0 }, 0.0])
+    });
+    column(lines.chain([maybe(below, |below| below)]))
+}
+
+fn drawn(shown: &Shown, line: Line) -> El<Do> {
     let ink = if line.failed { FAILURE } else { SECONDARY };
-    let opens = !line.tail.is_empty();
-    let chevron = match step.open {
-        true => icons::CHEVRON_DOWN,
-        false => icons::CHEVRON_RIGHT,
+    let icon = match line.works || line.clock.is_some() {
+        true => working(),
+        false => mark(line.icon, 14.0, line.tint),
     };
-    let subject = words(span(line.subject.clone(), CODE, SECONDARY)).lines(1);
+    let subject = maybe(some(line.subject), |subject| {
+        let set = if line.plain { ROW } else { CODE };
+        let ink = if line.clock.is_some() {
+            TEXT
+        } else {
+            SECONDARY
+        };
+        let one = span(subject, set, ink);
+        let subject = match &line.file {
+            Some(_) => words(one.dotted(TERTIARY)),
+            None => words(one),
+        };
+        let subject = match line.path {
+            true => subject.cut_start(),
+            false => subject.lines(1),
+        };
+        match line.file {
+            Some(link) => subject
+                .role(Role::Link)
+                .help(link.path.clone())
+                .press(Offer::Ready(shown.leads().file(&link))),
+            None => subject,
+        }
+    });
+    let digits = ROW.even_digits();
+    let change = maybe(line.change, |(added, removed)| {
+        let added = span(format!("+{added}"), digits, ADDED);
+        let removed = (removed > 0).then(|| span(format!(" −{removed}"), digits, REMOVED));
+        rich([added].into_iter().chain(removed)).lines(1).stiff()
+    });
+    let facts = match line.clock {
+        Some(clock) => vec![(clock, TERTIARY)],
+        None => line.facts,
+    };
+    let facts = facts.into_iter().enumerate().flat_map(|(at, (fact, ink))| {
+        let apart = (at > 0).then(|| span(" · ", ROW, TERTIARY));
+        apart.into_iter().chain([span(fact, digits, ink)])
+    });
+    let facts: Vec<_> = facts.collect();
+    let has_facts = !facts.is_empty();
+    // The face sits low in its line: this puts the middle of its letters at
+    // the icon's.
+    let raised = |words: El<Do>| words.pads([0.0, 0.0, 2.0, 0.0]);
     let head = row([
-        words(span(line.verb, ROW, ink)).lines(1),
-        match (line.subject.is_empty(), line.path) {
-            (true, _) => nothing(),
-            (false, true) => subject.cut_start(),
-            (false, false) => subject,
-        },
-        maybe(Some(facts).filter(|facts| !facts.is_empty()), |facts| {
-            words(span(facts, ROW.even_digits(), TERTIARY))
-                .lines(1)
-                .stiff()
+        maybe(some(line.verb), |verb| {
+            raised(words(span(verb, ROW, ink)).lines(1))
         }),
-        match opens {
-            true => mark(chevron, 12.0, TERTIARY).hover_ink(SECONDARY),
+        raised(subject),
+        raised(change),
+        match has_facts {
+            true => raised(rich(facts).lines(1)),
             false => nothing(),
+        },
+        match line.opens {
+            Opens::Nothing => nothing(),
+            Opens::More(true) => chevron(icons::CHEVRON_DOWN),
+            Opens::More(false) | Opens::Chat => chevron(icons::CHEVRON_RIGHT),
         },
     ])
     .gap(7.0)
+    .grow();
+    let head = row([
+        layers([icon.side(Align::Middle).level(Align::Middle)]).size(18.0, 20.0),
+        head,
+    ])
+    // The words of a line stand a little in from what is under it.
+    .gap(WORDS + 2.0 - 18.0)
     .height(20.0);
-    let head = match opens {
-        true => head.press(Offer::Ready(Do::from(Act::Feed(
-            step.chat.clone(),
-            FeedAct::Detail(step.row.id.clone()),
-        )))),
-        false => head,
+    let head = match line.does {
+        Offer::Hidden => head,
+        does => head.press(does),
     };
-    row([
-        // In the middle of the first line.
-        match step.live {
-            Some(_) => row([dot(ink)]).pad_xy(4.0, 0.0),
-            None => row([mark(line.icon, 14.0, ink)]),
-        }
-        .height(20.0),
-        column([
-            row([head]),
-            maybe(line.under, |command| {
-                words(span(command, SMALL_CODE, TERTIARY)).lines(1)
-            }),
-            match step.open {
-                true => tail(&line.tail, line.before),
-                false => nothing(),
-            },
-        ])
-        .gap(4.0)
-        .grow(),
+    let head = match line.opens {
+        Opens::Chat => head.help("Open chat"),
+        Opens::More(open) => head.on(open).role(Role::DisclosureTriangle),
+        Opens::Nothing => head,
+    };
+    let under = |what: El<Do>| what.pads([UNDER, 0.0, 0.0, WORDS]);
+    let command = maybe(line.command, |command| {
+        let command = words(span(command, SMALL_CODE, TERTIARY)).lines(1);
+        under(row([command])).pads([UNDER, 0.0, 0.0, WORDS + 2.0])
+    });
+    let note = maybe(line.note, |note| {
+        under(column([words(span(note, SMALL, SECONDARY)).lines(3)]))
+    });
+    let refused = maybe(line.refused, |refused| {
+        let refused = span(format!("“{refused}”"), SMALL.italic(), SECONDARY);
+        under(column([words(refused).lines(2)]))
+    });
+    let more = line.more.into_iter().map(|more| under(column([more])));
+    column([head, command, note, refused].into_iter().chain(more))
+}
+
+fn some(words: String) -> Option<String> {
+    Some(words).filter(|words| !words.is_empty())
+}
+
+fn chevron(icon: Drawing) -> El<Do> {
+    mark(icon, 12.0, TERTIARY).hover_ink(SECONDARY)
+}
+
+/// The agent is at work here. It fades and does not move.
+pub fn working() -> El<Do> {
+    let round = column([]).size(6.0, 6.0).round(3.0).fill(SECONDARY);
+    round.breathes(Duration::from_millis(850))
+}
+
+/// Words of prose under a line, all of them or the first few.
+fn aloud(text: &str, most: Option<usize>) -> El<Do> {
+    let words = words(span(text.to_owned(), ROW, SECONDARY));
+    match most {
+        Some(most) => words.lines(most),
+        None => words,
+    }
+}
+
+/// What it printed or answered, as it came.
+fn printed(text: &str, most: Option<usize>, ink: Shade) -> El<Do> {
+    let words = words(span(text.to_owned(), SMALL_CODE, ink));
+    let words = match most {
+        Some(most) => words.lines(most),
+        None => words,
+    };
+    well([words])
+}
+
+fn well(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    column(what)
+        .pad_xy(12.0, 9.0)
+        .fill(INSET)
+        .border(1.0, LINE)
+        .round(CONTROL)
+}
+
+/// A command's last lines, and how much came before.
+fn tail(lines: &[String], all: u32, trimmed: bool, failed: bool) -> El<Do> {
+    let before = (all as usize).saturating_sub(lines.len());
+    let before = (before > 0).then(|| {
+        let lines = said::plural(before, "earlier line", "earlier lines");
+        format!("… {lines}")
+    });
+    let trimmed = trimmed.then(|| "… earlier output trimmed".to_owned());
+    let before: Vec<_> = trimmed.into_iter().chain(before).collect();
+    let ink = if failed { FAILURE } else { SECONDARY };
+    well([
+        maybe(some(before.join("\n")), |before| {
+            words(span(before, CAPTION, TERTIARY)).pads([0.0, 0.0, 4.0, 0.0])
+        }),
+        words(span(lines.join("\n"), SMALL_CODE, ink)),
     ])
-    .gap(12.0)
-    .cross(Align::Start)
-    .pads([1.0, 0.0, if step.goes_on { 8.0 } else { 14.0 }, 2.0])
 }
 
-/// The agent is at work here.
-fn dot(ink: Shade) -> El<Do> {
-    let round = column([]).size(6.0, 6.0).round(3.0).fill(ink);
-    round.breathes(Duration::from_millis(1600))
+fn standing_ink(standing: AgentStanding) -> Shade {
+    match standing {
+        AgentStanding::NeedsYou => YOU,
+        AgentStanding::Failed => FAILURE,
+        _ => TERTIARY,
+    }
 }
 
-fn tail(lines: &[String], before: u32) -> El<Do> {
-    let before = (before > 0).then(|| format!("{before} earlier lines"));
-    column([
-        maybe(before, |before| words(span(before, SMALL, TERTIARY))),
-        rich([span(lines.join("\n"), SMALL_CODE, SECONDARY)]).leading(2.0),
-    ])
-    .gap(4.0)
-    .pad_xy(12.0, 9.0)
-    .fill(INSET)
-    .border(1.0, LINE)
-    .round(CONTROL)
+/// The agents a turn started, in one line.
+fn group_line(shown: &Shown, open: bool) -> Line {
+    let group = shown.row.group.as_ref();
+    let state = shown.group.as_ref();
+    let count = state.map_or(group.map_or(0, |it| it.agents.len()), |it| {
+        it.agents as usize
+    });
+    let standing = state.map(|state| state.summary.standing);
+    let words = said::plural(count, "subagent", "subagents");
+    let icon = match standing {
+        Some(AgentStanding::NeedsYou) => icons::NEEDS_YOU,
+        _ => icons::AGENT,
+    };
+    let mut line = Line::new(icon, words).failed(standing == Some(AgentStanding::Failed));
+    if standing == Some(AgentStanding::NeedsYou) {
+        line.tint = YOU;
+    }
+    line.works = standing == Some(AgentStanding::Running);
+    for part in state.iter().flat_map(|state| &state.summary.parts) {
+        line = line.fact(says::standing_count(part), standing_ink(part.standing));
+    }
+    line.does = Offer::Ready(shown.act(FeedAct::Group(shown.row.id.clone())));
+    line.opens = Opens::More(open);
+    line
 }
 
-fn line(row: &Row) -> Option<Line> {
+/// The lines a step has of its own, and what stands under them.
+fn own_lines(shown: &Shown, lines: &mut Vec<Line>) -> Option<El<Do>> {
+    let row = &shown.row;
     let decision = row.decision.as_ref();
-    match &row.kind {
+    let refused = decision
+        .filter(|decision| decision.outcome == DecisionView::Denied)
+        .and_then(|decision| decision.note.as_deref())
+        .map(|note| first_line(note).to_owned())
+        .and_then(some);
+    let clock = shown.live.clone().flatten();
+    // A call's line, in the colours of how it goes.
+    let called = |phase: CallPhase, icon, verb: String| {
+        let icon = match phase {
+            CallPhase::Asking => icons::NEEDS_YOU,
+            CallPhase::Denied | CallPhase::Cancelled => icons::BAN,
+            _ => icon,
+        };
+        let asks = row.attention && phase == CallPhase::Asking;
+        let line = Line::new(icon, verb).tinted(if asks { ACCENT } else { SECONDARY });
+        Line {
+            refused: refused.clone(),
+            ..line.failed(phase == CallPhase::Failed)
+        }
+    };
+    let meta = |known: Vec<String>, phase| says::meta(known, decision, phase);
+    let stands = |phase| state(phase, decision.is_some()).to_owned();
+    let mut below = None;
+    let line = match &row.kind {
+        RowKind::Thinking {
+            text,
+            open,
+            duration_ms,
+        } => Line::new(icons::BRAIN, says::thinking(*open, *duration_ms)).opens(
+            shown,
+            !text.is_empty(),
+            || aloud(text, None),
+        ),
+        RowKind::ToolCall {
+            server,
+            tool,
+            fact,
+            state,
+            result,
+        } => {
+            let did = verb(*state, decision, ["Wants to use", "Using", "Used"]);
+            let failed = if *state == CallPhase::Failed {
+                "failed"
+            } else {
+                ""
+            };
+            called(*state, icons::WRENCH, did.to_owned())
+                .subject(facts([server.clone(), tool.clone()]))
+                .facts(meta(vec![fact.clone(), failed.to_owned()], Some(*state)))
+                .opens(shown, !result.is_empty(), || {
+                    printed(result, None, SECONDARY)
+                })
+        }
+        RowKind::Child {
+            action,
+            name,
+            host,
+            kind,
+            state,
+            result,
+        } => {
+            let stops = *action == ChildAction::Stop;
+            let did = match (stops, state) {
+                (false, CallPhase::Failed) => "Couldn’t start",
+                (true, CallPhase::Failed) => "Couldn’t stop",
+                (false, _) => verb(*state, decision, ["Wants to start", "Starting", "Started"]),
+                (true, _) => verb(*state, decision, ["Wants to stop", "Stopping", "Stopped"]),
+            };
+            let who = match (name.as_str(), action) {
+                ("", ChildAction::StartTopLevel) => "an agent",
+                ("", _) => "a subagent",
+                (name, _) => name,
+            };
+            let who = match host.as_str() {
+                "" => who.to_owned(),
+                host => format!("{who} on {}", said::device(host)),
+            };
+            let icon = if stops && shown.opened.is_none() {
+                icons::USER_MINUS
+            } else {
+                icons::USER_PLUS
+            };
+            let line = called(*state, icon, did.to_owned()).subject(who);
+            let meta = meta(vec![kind.clone()], Some(*state));
+            match &shown.opened {
+                Some(opened) => {
+                    let ink = standing_ink(opened.standing);
+                    let words = facts([meta, says::standing(opened.standing).to_owned()]);
+                    to_chat(shown, opened.standing, line.fact(words, ink))
+                }
+                None => line.facts(meta).opens(shown, !result.is_empty(), || {
+                    printed(result, None, SECONDARY)
+                }),
+            }
+        }
+        RowKind::FileChange { files, state } => {
+            let meta = meta(vec![stands(*state)], None);
+            if files.is_empty() {
+                called(*state, icons::FILE_PEN, "Editing".to_owned()).facts(meta)
+            } else {
+                for (at, file) in files.iter().enumerate() {
+                    let (icon, did, change) = changed(file);
+                    let mut line = called(*state, icon, did).subject(file.path.clone());
+                    line.path = true;
+                    line.change = change;
+                    let landed = *state == CallPhase::Succeeded;
+                    line.file = file.link().filter(|_| landed);
+                    if at == 0 {
+                        line = line.facts(meta.clone());
+                        line.clock = clock.clone();
+                    } else {
+                        line.refused = None;
+                    }
+                    lines.push(line);
+                }
+                return None;
+            }
+        }
         RowKind::Command {
             command,
             description,
             state,
             exit_code,
+            output_trimmed,
             output_tail,
             output_lines,
             duration_ms,
-            ..
         } => {
-            let described = said::first_line(description).trim();
+            let failed = *state == CallPhase::Failed;
             let ended = match exit_code {
                 Some(0) => String::new(),
                 Some(code) => format!("exit {code}"),
-                None if *state == CallPhase::Failed => "failed".to_owned(),
+                None if failed => "failed".to_owned(),
                 None => String::new(),
             };
             let took = duration_ms.map(said::duration).unwrap_or_default();
-            let common = Line {
-                icon: icons::TERMINAL,
-                failed: *state == CallPhase::Failed,
-                before: output_lines.saturating_sub(output_tail.len() as u32),
-                tail: output_tail.clone(),
-                ..Line::default()
+            let line = match first_line(description).trim() {
+                "" => {
+                    let did = verb(*state, decision, ["Wants to run", "Running", "Ran"]);
+                    called(*state, icons::TERMINAL, did.to_owned())
+                        .subject(first_line(command))
+                        .facts(meta(vec![ended, took], Some(*state)))
+                }
+                described => {
+                    let stands = if failed {
+                        String::new()
+                    } else {
+                        stands(*state)
+                    };
+                    let line = called(*state, icons::TERMINAL, described.to_owned());
+                    Line {
+                        command: Some(format!("$ {}", first_line(command))),
+                        ..line.facts(meta(vec![ended, took, stands], None))
+                    }
+                }
             };
-            let command = said::first_line(command);
-            Some(if described.is_empty() {
-                let run = ["Wants to run", "Running", "Ran"];
-                Line {
-                    verb: said::verb(*state, decision, run).to_owned(),
-                    subject: command.to_owned(),
-                    facts: said::facts([ended, took]),
-                    ..common
-                }
-            } else {
-                let stands = match state {
-                    CallPhase::Failed => "",
-                    state => said::state(*state, decision.is_some()),
-                };
-                Line {
-                    verb: described.to_owned(),
-                    facts: said::facts([ended, took, stands.to_owned()]),
-                    under: Some(format!("$ {command}")),
-                    ..common
-                }
+            line.opens(shown, !output_tail.is_empty(), || {
+                tail(output_tail, *output_lines, *output_trimmed, failed)
             })
         }
         RowKind::Explore {
             verb,
             subject,
             state,
-            ..
-        } => Some(Line {
-            icon: match verb {
+            result,
+        } => {
+            let icon = match verb {
                 ExploreVerb::Read => icons::FILE_TEXT,
                 ExploreVerb::Search => icons::SEARCH,
                 ExploreVerb::List => icons::FOLDER,
                 ExploreVerb::Fetch | ExploreVerb::WebSearch => icons::GLOBE,
-            },
-            verb: said::explored(*verb).to_owned(),
-            subject: subject.clone(),
-            path: true,
-            facts: said::state(*state, decision.is_some()).to_owned(),
-            failed: *state == CallPhase::Failed,
-            ..Line::default()
-        }),
-        RowKind::ToolCall {
-            server,
-            tool,
-            fact,
-            state,
-            ..
-        } => {
-            let failed = *state == CallPhase::Failed;
-            let ended = if failed { "failed" } else { "" };
-            let used = ["Wants to use", "Using", "Used"];
-            Some(Line {
-                icon: icons::WRENCH,
-                verb: said::verb(*state, decision, used).to_owned(),
-                subject: said::facts([server.clone(), tool.clone()]),
-                facts: said::facts([fact.clone(), ended.to_owned()]),
-                failed,
-                ..Line::default()
+            };
+            let mut line = called(*state, icon, said::explored(*verb).to_owned())
+                .subject(subject.clone())
+                .facts(meta(vec![stands(*state)], None));
+            line.path = true;
+            line.file = row.reads.clone();
+            line.opens(shown, !result.is_empty(), || {
+                printed(result, None, SECONDARY)
             })
         }
-        _ => None,
+        RowKind::Subagent {
+            description,
+            continued,
+            state,
+            answer,
+            duration_ms,
+            ..
+        } => {
+            let standing = AgentStanding::of(shown.opened.as_ref(), *state);
+            let did = if *continued { "Continued" } else { "Subagent" };
+            let live = standing.is_live();
+            let asked = first_line(description).to_owned();
+            let line = Line::new(icons::AGENT, did).failed(standing == AgentStanding::Failed);
+            let answered = !live && !answer.is_empty();
+            let mut line = if row.opens.is_some() {
+                let named = shown.opened.as_ref().map(|it| it.name.clone());
+                let subject = some(asked).or(named).unwrap_or_default();
+                let words = says::standing(standing);
+                let line = line.subject(subject).fact(words, standing_ink(standing));
+                let mut line = to_chat(shown, standing, line);
+                line.works = live;
+                line
+            } else {
+                let took = duration_ms.filter(|_| !live).map(said::duration);
+                let facts = facts(
+                    [says::standing(standing).to_owned()]
+                        .into_iter()
+                        .chain(took),
+                );
+                let mut line = line.subject(asked).facts(facts);
+                line.does = Offer::Ready(shown.act(FeedAct::Detail(row.id.clone())));
+                line.opens = Opens::More(shown.open);
+                line
+            };
+            line.plain = true;
+            if answered {
+                let all = shown.open && row.opens.is_none();
+                line.more.push(aloud(answer, (!all).then_some(2)));
+            }
+            line
+        }
+        RowKind::Task {
+            description,
+            state,
+            result,
+            exit_code,
+        } => {
+            let failed = *state == CallPhase::Failed;
+            let exit = exit_code.filter(|_| failed);
+            let exit = exit.map(|code| format!("exit {code}")).unwrap_or_default();
+            let mut line = called(
+                *state,
+                icons::COG,
+                says::background_task(*state, description),
+            );
+            line.refused = None;
+            line.facts(exit).opens(shown, !result.is_empty(), || {
+                printed(result, None, SECONDARY)
+            })
+        }
+        RowKind::Background {
+            command,
+            description,
+            running,
+            ..
+        } => {
+            let how = if *running { "running" } else { "finished" };
+            match first_line(description).trim() {
+                "" => Line::new(icons::PLAY, "In background")
+                    .subject(first_line(command))
+                    .facts(how),
+                described => Line {
+                    command: Some(format!("$ {}", first_line(command))),
+                    ..Line::new(icons::PLAY, described).facts(format!("in background · {how}"))
+                },
+            }
+        }
+        RowKind::Image {
+            image,
+            path,
+            generated,
+        } => {
+            let did = if *generated {
+                "Generated image"
+            } else {
+                "Image"
+            };
+            let named = image.as_ref().map(|image| image.name.clone());
+            let size = image.as_ref().map(|image| said::bytes(image.size));
+            if let Some(image) = image {
+                let one = pictures::whole(&shown.of, image, 420.0, 320.0);
+                below = Some(row_of(one).pads([6.0, 0.0, 10.0, WORDS]));
+            }
+            Line::new(icons::IMAGE, did)
+                .subject(some(path.clone()).or(named).unwrap_or_default())
+                .facts(size.unwrap_or_default())
+        }
+        RowKind::SlashOutput {
+            command,
+            args,
+            output,
+        } => {
+            let line = Line::new(icons::SLASH, command.clone()).subject(args.clone());
+            first_lines(shown, line, output, 6, |text, most| {
+                printed(text, most, SECONDARY)
+            })
+        }
+        RowKind::Ask(ask) => {
+            below = asked(shown, ask, lines);
+            return below;
+        }
+        RowKind::Error {
+            error_kind,
+            message,
+            attempts,
+            gave_up,
+        } => {
+            let named = !error_kind.is_empty();
+            let what = if named {
+                error_kind
+            } else {
+                first_line(message)
+            };
+            let tries = match attempts {
+                0 | 1 => String::new(),
+                tries if *gave_up => format!("gave up after {tries} tries"),
+                tries => format!("{tries} tries"),
+            };
+            let line = Line::new(icons::TRIANGLE_ALERT, what)
+                .failed(true)
+                .facts(tries);
+            let more = if named { message } else { "" };
+            first_lines(shown, line, more, 3, |text, most| {
+                printed(text, most, SECONDARY)
+            })
+        }
+        RowKind::ModelSwitch { to, reason } => Line {
+            note: some(reason.clone()),
+            ..Line::new(icons::ARROW_LEFT_RIGHT, "Switched to").subject(to.clone())
+        },
+        RowKind::AgentMessage {
+            from,
+            kind,
+            text,
+            to,
+            sent,
+            rejection,
+        } => {
+            let how = match (kind, sent) {
+                (EnvelopeKind::Finished, _) => "finished".to_owned(),
+                (EnvelopeKind::Failed, _) => "failed".to_owned(),
+                (_, SendState::Sending) => "sending".to_owned(),
+                (_, SendState::Rejected) => format!("not delivered · {rejection}"),
+                _ => String::new(),
+            };
+            let (icon, did, who) = match to.as_str() {
+                "" => (icons::CORNER_DOWN_LEFT, "From", from),
+                _ => (icons::CORNER_UP_RIGHT, "To", to),
+            };
+            let line = Line::new(icon, did)
+                .failed(*sent == SendState::Rejected)
+                .subject(who.clone())
+                .facts(how);
+            let text = says_all(text);
+            first_lines(shown, line, text.trim(), 1, |text, most| match most {
+                Some(_) => aloud(first_line(text), Some(1)),
+                None => aloud(text, None),
+            })
+        }
+        RowKind::AutoReview {
+            status,
+            status_word,
+            risk,
+            rationale,
+            ..
+        } => {
+            let risk = some(risk.clone()).map(|risk| format!("{risk} risk"));
+            Line::new(icons::SHIELD_CHECK, says::auto_review(*status, status_word))
+                .facts(risk.unwrap_or_default())
+                .opens(shown, !rationale.is_empty(), || aloud(rationale, None))
+        }
+        RowKind::Notice {
+            reason,
+            severity,
+            title,
+            text,
+        } => {
+            let (first, rest) = says::notice(*reason, title, text);
+            let icon = match severity {
+                NoticeSeverity::Error => icons::TRIANGLE_ALERT,
+                NoticeSeverity::Warning => icons::CIRCLE_ALERT,
+                NoticeSeverity::Info => icons::INFO,
+            };
+            let line = Line::new(icon, first).failed(*severity == NoticeSeverity::Error);
+            first_lines(shown, line, &rest, 3, aloud)
+        }
+        RowKind::Unrecognized { what, summary } => Line {
+            note: some(first_line(summary).to_owned()),
+            ..Line::new(icons::FILE_QUESTION, "Can’t show").subject(what.clone())
+        },
+        RowKind::Prompt { .. }
+        | RowKind::Prose { .. }
+        | RowKind::TurnLine(_)
+        | RowKind::EarlierWork { .. }
+        | RowKind::Compaction { .. }
+        | RowKind::Boundary { .. }
+        | RowKind::Hidden => return None,
+    };
+    lines.push(Line { clock, ..line });
+    below
+}
+
+fn row_of(what: El<Do>) -> El<Do> {
+    row([what]).cross(Align::Start)
+}
+
+/// A line with the first lines of more, all of it once it is opened.
+fn first_lines(
+    shown: &Shown,
+    line: Line,
+    more: &str,
+    few: usize,
+    view: impl Fn(&str, Option<usize>) -> El<Do>,
+) -> Line {
+    if more.is_empty() {
+        return line;
     }
+    let mut line = line.opens(shown, true, || view(more, None));
+    if !shown.open {
+        line.more.push(view(more, Some(few)));
+    }
+    line
+}
+
+/// A line that leads to the chat of the agent it started.
+fn to_chat(shown: &Shown, standing: AgentStanding, line: Line) -> Line {
+    let mut line = line;
+    if standing == AgentStanding::NeedsYou {
+        (line.icon, line.tint) = (icons::NEEDS_YOU, YOU);
+    }
+    if shown.go != Offer::Hidden {
+        line.does = shown.go.clone();
+        line.opens = Opens::Chat;
+    }
+    line
+}
+
+fn changed(file: &FileRow) -> (Drawing, String, Option<(u32, u32)>) {
+    let both = Some((file.added, file.removed));
+    match &file.change {
+        FileChangeView::Edited => (icons::FILE_PEN, String::new(), both),
+        FileChangeView::Created { lines } => {
+            (icons::FILE_PLUS, "Created".to_owned(), Some((*lines, 0)))
+        }
+        FileChangeView::Deleted => (icons::FILE_X, "Deleted".to_owned(), None),
+        FileChangeView::Moved { to } => (icons::FILE_SYMLINK, format!("Moved to {to}"), None),
+        FileChangeView::Writing { lines } => {
+            (icons::FILE_PLUS, "Writing".to_owned(), Some((*lines, 0)))
+        }
+    }
+}
+
+/// A message's words, with the names of what was sent among them.
+fn says_all(parts: &[ProsePart]) -> String {
+    let parts = parts.iter().map(|part| match part {
+        ProsePart::Text(text) => text.source.clone(),
+        ProsePart::Attachment(view) => said::chip_words(view).0,
+    });
+    parts.collect()
+}
+
+/// What the agent asked the person that is the work itself, and how it came
+/// out.
+fn asked(shown: &Shown, ask: &AskRow, lines: &mut Vec<Line>) -> Option<El<Do>> {
+    let line = |icon, verb: &str, resolution: Resolution| {
+        let open = resolution == Resolution::Open;
+        Line::new(icon, verb).tinted(if open { ACCENT } else { SECONDARY })
+    };
+    match ask {
+        AskRow::Plan {
+            title,
+            body,
+            verdict,
+            note,
+            writing,
+            ..
+        } => {
+            let did = match verdict {
+                PlanVerdict::Open => "Plan proposed",
+                PlanVerdict::Approved | PlanVerdict::ApprovedSwitching => "Plan approved",
+                PlanVerdict::SentBack => "Plan sent back",
+                PlanVerdict::Dismissed => "Plan dismissed",
+            };
+            let open = *verdict == PlanVerdict::Open;
+            lines.push(Line {
+                note: note.clone(),
+                clock: shown.live.clone().flatten(),
+                ..Line::new(icons::LIST_CHECKS, did)
+                    .tinted(if open { ACCENT } else { SECONDARY })
+                    .subject(title.clone().unwrap_or_default())
+                    .facts(if *writing { "writing" } else { "" })
+            });
+            let body = column([prose(&body.blocks, &shown.leads())])
+                .pad(12.0)
+                .fill(WELL)
+                .round(CARD_CORNER);
+            return Some(column([body]).pads([8.0, 0.0, 12.0, WORDS]));
+        }
+        AskRow::Questions {
+            questions,
+            answers,
+            reply,
+            resolution,
+            ..
+        } => {
+            for (at, question) in questions.iter().enumerate() {
+                let answer = answers.get(at).map(says::answer).unwrap_or_default();
+                let icon = match resolution {
+                    Resolution::Open => icons::NEEDS_YOU,
+                    _ => icons::CIRCLE_HELP,
+                };
+                let named = match question.header.as_str() {
+                    "" => "Asked",
+                    header => header,
+                };
+                lines.push(Line {
+                    plain: true,
+                    ..line(icon, named, *resolution)
+                        .subject(question.question.clone())
+                        .facts(says::resolution(*resolution, answer))
+                });
+            }
+            if let Some(reply) = reply {
+                lines.push(Line {
+                    note: Some(reply.clone()),
+                    ..Line::new(icons::MESSAGE_SQUARE_TEXT, "You replied")
+                });
+            }
+        }
+        AskRow::Form {
+            server,
+            message,
+            fields,
+            resolution,
+        } => {
+            let sent = said::plural(fields.len(), "field", "fields");
+            lines.push(Line {
+                plain: true,
+                ..line(icons::LIST_CHECKS, server, *resolution)
+                    .subject(message.clone())
+                    .facts(says::resolution(*resolution, format!("Sent {sent}")))
+            });
+        }
+        AskRow::Link {
+            server,
+            message,
+            url,
+            resolution,
+        } => lines.push(Line {
+            plain: true,
+            note: Some(url.clone()),
+            ..line(icons::LINK, server, *resolution)
+                .subject(message.clone())
+                .facts(says::resolution(*resolution, "Opened".to_owned()))
+        }),
+        AskRow::Grant {
+            reason, resolution, ..
+        } => lines.push(Line {
+            plain: true,
+            ..line(icons::LOCK_OPEN, "Asked for access", *resolution)
+                .subject(reason.clone())
+                .facts(says::resolution(*resolution, "Granted".to_owned()))
+        }),
+    }
+    None
 }

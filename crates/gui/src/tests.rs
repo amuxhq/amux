@@ -864,6 +864,123 @@ fn a_strip_too_long_scrolls_and_shows_the_one_in_front_or_with_the_keyboard() {
     assert_eq!(x("tab 1"), 0.0);
 }
 
+/// The colours of the boxes drawn, and how many things there are.
+fn drawn(turns: &Turns<Made>, now: Time) -> Vec<What> {
+    let frame = turns.frame(now);
+    let painted = frame.layers.iter().flat_map(|layer| match layer {
+        Layer::Paint(painted) => &painted[..],
+        Layer::Page(_) => &[],
+    });
+    painted.map(|it| it.what.clone()).collect()
+}
+
+#[test]
+fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
+    const LONG: Time = Duration::from_millis(1500);
+    fn view(_: &Made) -> El<Do> {
+        let icon = layers([
+            layers([]).size(10.0, 10.0).fill(RED).until_press(LONG),
+            layers([]).size(10.0, 10.0).fill(BLUE).after_press(LONG),
+        ]);
+        icon.name("Copy").press(Offer::Ready(Do::Count))
+    }
+    let turns = shown(view);
+    let shows = |now| match &drawn(&turns, now)[..] {
+        [What::Shape(shape)] => shape.fill,
+        other => panic!("one box, not {other:?}"),
+    };
+    let at = Time::ZERO;
+    let red = shows(at);
+    press_at(&turns, place(&turns, "Copy").centre());
+    assert_ne!(shows(at), red, "it says that it did");
+    let next = turns.look(|_, ui| ui.next());
+    assert_eq!(next, Some(LONG), "and looks again then");
+    assert_eq!(shows(LONG), red);
+}
+
+#[test]
+fn what_scrolls_into_sight_says_so_once() {
+    fn view(_: &Made) -> El<Do> {
+        let what = layers([]).height(50.0).appears(Do::Count);
+        scroll("list", column([layers([]).height(1000.0), what]))
+    }
+    let turns = shown(view);
+    let count = || turns.look(|made, _| made.count);
+    assert_eq!(count(), 0);
+    let scroll = |y| Scroll {
+        at: point(50.0, 50.0),
+        by: point(0.0, y),
+        how: Scrolling::Wheel,
+    };
+    turns.input(Input::Moved(point(50.0, 50.0)), Time::ZERO);
+    for by in [-5000.0, 5000.0, -5000.0] {
+        turns.input(Input::Scroll(scroll(by)), Time::ZERO);
+    }
+    assert_eq!(count(), 1);
+}
+
+#[test]
+fn the_wheel_goes_to_what_a_list_that_all_shows_lies_over_but_not_through_a_fill() {
+    fn view(made: &Made) -> El<Do> {
+        let tall = column([button("Mark", Do::Count), layers([]).height(1000.0)]);
+        let short = scroll("short", layers([]).height(20.0)).height(60.0);
+        let over = match made.wide {
+            false => short,
+            true => short.fill(INK),
+        };
+        layers([scroll("tall", tall), over])
+    }
+    let turns = shown(view);
+    let scroll = |y| {
+        let scroll = Scroll {
+            at: point(50.0, 50.0),
+            by: point(0.0, y),
+            how: Scrolling::Wheel,
+        };
+        turns.input(Input::Scroll(scroll), Time::ZERO);
+        turns.frame(Time::from_secs(1));
+        turns.input(
+            Input::Scroll(Scroll {
+                by: point(0.0, 0.0),
+                ..scroll
+            }),
+            Time::from_secs(1),
+        );
+    };
+    let top = || place(&turns, "Mark").y;
+    let first = top();
+    scroll(-30.0);
+    assert!(top() < first);
+    let there = top();
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), Time::ZERO);
+    scroll(-30.0);
+    assert_eq!(top(), there);
+}
+
+#[test]
+fn coming_onto_something_and_leaving_it_are_done_once_each_and_it_is_left_as_it_goes() {
+    fn view(made: &Made) -> El<Do> {
+        let kid = |x| layers([]).size(x, 40.0).pointed(Do::Count);
+        let what = column([row([kid(40.0), kid(60.0)]).left(Do::Late)]);
+        match made.count {
+            13.. => nothing(),
+            _ => what,
+        }
+    }
+    let turns = shown(view);
+    let made = || turns.look(|made, _| made.count);
+    let to = |x| turns.input(Input::Moved(point(x, 10.0)), Time::ZERO);
+    to(10.0);
+    to(20.0);
+    assert_eq!(made(), 1);
+    to(50.0);
+    assert_eq!(made(), 2, "still over what holds both");
+    to(190.0);
+    assert_eq!(made(), 12);
+    to(10.0);
+    assert_eq!(made(), 23, "it went from under the pointer");
+}
+
 #[test]
 fn an_edge_follows_the_pointer_at_once_and_slides_when_a_press_sends_it() {
     fn view(made: &Made) -> El<Do> {
@@ -933,11 +1050,11 @@ fn what_takes_keys_as_a_whole_has_them_from_a_press_beside_its_buttons() {
 }
 
 #[test]
-fn a_glow_goes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later() {
+fn a_flash_comes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later() {
     fn view(made: &Made) -> El<Do> {
         let lit = |name: &str| {
             let it = column([]).size(20.0, 20.0).name(name);
-            it.glows(made.wide, BLUE, after(100))
+            it.flashes(BLUE, made.wide)
         };
         let late = match made.count {
             0 => nothing(),
@@ -952,14 +1069,14 @@ fn a_glow_goes_once_for_each_cause_and_not_again_for_what_comes_into_sight_later
         [10, 30].map(|y| canvas.pixels[((y * canvas.width + 10) * 4) as usize])
     };
     assert_eq!(red(0), [0, 255]);
-    let [halfway, _] = red(50);
+    let [halfway, _] = red(600);
     assert!((1..255).contains(&halfway), "{halfway}");
-    assert_eq!(red(100), [255, 255]);
+    assert_eq!(red(1000), [255, 255]);
     assert_eq!(turns.wants().frame, None);
-    turns.raise(|app| app.step(Do::Count, Time::ZERO), after(200));
-    assert_eq!(red(200), [255, 255], "the same cause, seen late");
-    turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(300));
-    assert_eq!(red(300), [0, 0]);
+    turns.raise(|app| app.step(Do::Count, Time::ZERO), after(1100));
+    assert_eq!(red(1100), [255, 255], "the same cause, seen late");
+    turns.raise(|app| app.step(Do::Wide, Time::ZERO), after(1200));
+    assert_eq!(red(1200), [0, 0]);
 }
 
 #[test]

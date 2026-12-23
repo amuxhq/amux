@@ -20,7 +20,7 @@ use crate::geom::{Point, Rect, point, rect};
 use crate::layout::Shop;
 use crate::pick::{By, Reads};
 use crate::sideways::Sideways;
-use crate::text::{Cut, Fonts, Lines, Paragraph, Shaped, Type, span};
+use crate::text::{Fonts, Lines, Paragraph, Shaped, Type, span};
 use crate::window::{Input, Time};
 
 /// Stretches of the text in a colour of their own, in bytes, in order.
@@ -299,13 +299,7 @@ impl CodeKept {
     fn measure(&mut self, fonts: &mut Fonts) {
         if self.row == 0.0 {
             self.row = fonts.line_height(self.said.set) + self.said.leading;
-            let letter = Paragraph {
-                spans: vec![span("0".repeat(20), self.said.set, self.said.ink)],
-                lines: None,
-                cut: Cut::End,
-                leading: 0.0,
-                centred: false,
-            };
+            let letter = Paragraph::of(vec![span("0".repeat(20), self.said.set, self.said.ink)]);
             self.letter = fonts.shape(letter).natural / 20.0;
         }
     }
@@ -451,11 +445,8 @@ impl CodeKept {
             spans.push(span("", self.said.set, self.said.ink));
         }
         let mut shaped = fonts.shape(Paragraph {
-            spans,
-            lines: None,
-            cut: Cut::End,
             leading: self.said.leading,
-            centred: false,
+            ..Paragraph::of(spans)
         });
         let lines = if self.said.wraps {
             shaped.hang(self.hang(words));
@@ -521,6 +512,7 @@ impl Reads for CodeKept {
     }
 
     fn around(&self, at: usize, by: By) -> Range<usize> {
+        let at = self.said.text.floor_char_boundary(at);
         let line = self.line(self.line_of(at));
         let (start, end) = (line.start, (line.end + 1).min(self.said.text.len()));
         let words = &self.said.text[start..end];
@@ -605,13 +597,9 @@ impl<A> Kept<A> for CodeKept {
             for line in first..=last {
                 let number = (from + line).to_string();
                 let wide = number.len() as f32 * self.letter;
-                let mut shaped = shop.fonts.shape(Paragraph {
-                    spans: vec![span(number, self.said.set, ink)],
-                    lines: None,
-                    cut: Cut::End,
-                    leading: 0.0,
-                    centred: false,
-                });
+                let mut shaped =
+                    shop.fonts
+                        .shape(Paragraph::of(vec![span(number, self.said.set, ink)]));
                 let lines = shop.fonts.lines(&mut shaped, wide + 1.0);
                 let x = at.x + gutter - 2.0 * self.letter - wide;
                 brush.words(point(x, at.y + self.top(line)), &lines, None);

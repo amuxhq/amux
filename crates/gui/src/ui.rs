@@ -44,9 +44,8 @@ pub struct Theme<A> {
     pub help: fn(&str) -> El<A>,
 }
 
-/// How long the pointer rests on something before its help shows: on the Mac,
-/// and elsewhere, where people look for it as soon as Windows shows it.
-const RESTS: [Duration; 2] = [Duration::from_millis(1500), Duration::from_millis(500)];
+/// How long the pointer rests on something before its help shows.
+const RESTS: Duration = Duration::from_millis(1500);
 /// The same where another has only just gone: the person is looking round.
 const LOOKS_ON: Duration = Duration::from_millis(500);
 /// How long a press does nothing on what a list has moved under a pointer that
@@ -2017,12 +2016,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// The pointer moved: help is due once it has rested on what it is over.
     fn moved(&mut self) {
         let looks_on = self.helped.is_some_and(|gone| self.now < gone + LOOKS_ON);
-        let [mac, elsewhere] = RESTS;
-        let rests = match looks_on {
-            true => LOOKS_ON,
-            false if self.around.command => mac,
-            false => elsewhere,
-        };
+        let rests = if looks_on { LOOKS_ON } else { RESTS };
         if let Some((_, due @ None)) = &mut self.resting
             && self.help.is_none()
         {

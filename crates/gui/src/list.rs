@@ -655,6 +655,8 @@ pub(crate) struct View {
     pub height: i32,
     /// Above the first row and below the last.
     pub pad: [i32; 2],
+    /// Over how much of either end what goes on past it fades.
+    pub fades: i32,
     /// The width of a row, in points.
     pub width: f32,
     pub scale: f32,
@@ -669,6 +671,7 @@ impl Default for View {
             base: 0,
             height: 0,
             pad: [0; 2],
+            fades: 0,
             width: 0.0,
             scale: 0.0,
             bends: Bends::Mac,
@@ -2380,11 +2383,15 @@ impl<A: 'static> Roll<A> {
         if self.stuck.is_some_and(|(stuck, ..)| stuck == at) {
             return;
         }
-        let line = self.readable();
         let (from, to) = (y + within.start, y + within.end);
+        // Clear of the faded ends too, as far as there is room for that.
+        let (line, end) = (self.readable(), self.view.height);
+        let spare = (end - line - (to - from)).max(0);
+        let fades = self.view.fades.min(spare / 2);
+        let (line, end) = (line + fades, end - fades);
         let by = match () {
             () if from < line => line - from,
-            () if to > self.view.height => (self.view.height - to).max(line - from),
+            () if to > end => (end - to).max(line - from),
             () => return,
         };
         self.taken_over(now);
@@ -2771,6 +2778,7 @@ impl<A: Clone + 'static> Ui<A> {
             base,
             height: whole(at.bottom() * scale) - base,
             pad: [whole(top * scale), whole(bottom * scale)],
+            fades: whole(fades.map_or(0.0, |(over, _)| over) * scale),
             width: at.width - left - right - room,
             scale,
             bends: self.around.bounce.into(),

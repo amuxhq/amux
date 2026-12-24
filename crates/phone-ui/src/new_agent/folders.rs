@@ -73,7 +73,7 @@ pub fn folders(view: &NewAgentView, choosing: &FoldersView, app: &FromApp) -> El
         button(look, &name, Tone::First, offer(&take.take))
     });
     let field = FieldId::NewAgentFolder(view.profile.clone());
-    let search = search_field(look, &field, Offer::Hidden, Offer::Hidden);
+    let search = search_field(look, &field, false, Offer::Hidden, Offer::Hidden);
     let foot =
         column([take, search])
             .gap(10.0)

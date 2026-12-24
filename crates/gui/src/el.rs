@@ -342,6 +342,8 @@ pub struct El<A> {
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
     pub press_aside: Option<A>,
+    /// Instead, soon after a press.
+    pub press_again: Option<A>,
     /// A finger that rests on it does it again and again.
     pub repeats: bool,
     /// Pressing it moves the keyboard: to the page of this number, or away.
@@ -393,6 +395,7 @@ impl<A> Says<A> {
         Self {
             press: None,
             press_aside: None,
+            press_again: None,
             repeats: false,
             hands_keys: None,
             menu: Vec::new(),
@@ -929,6 +932,13 @@ impl<A> El<A> {
     /// the first field in it.
     pub fn leads_to_field(mut self) -> Self {
         self.style.leads_to_field = true;
+        self
+    }
+
+    /// What the second press of two in a row does; the first does what one
+    /// press does, at once.
+    pub fn press_again(mut self, action: A) -> Self {
+        self.says.press_again = Some(action);
         self
     }
 

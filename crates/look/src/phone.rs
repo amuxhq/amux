@@ -18,7 +18,7 @@ use gui::ui::{Theme, Ui};
 use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use phone_ui::{Do, Drawn, FromApp, Look, Now, System, Written};
+use phone_ui::{Do, Drawn, FromApp, Look, Now, System, WebNow, Written};
 use ui_parts::{icons, middle};
 
 use crate::play::{Shown, Shows};
@@ -167,6 +167,8 @@ impl Handset<'_> {
             drawn: &self.drawn,
             searching: false,
             unfolded: &self.unfolded,
+            attached: false,
+            web: WebNow::default(),
         };
         then(self.app.screen(), &app)
     }
@@ -353,7 +355,10 @@ impl Handset<'_> {
             let Layer::Page(place) = layer else { continue };
             self.field_at(place, ui.how_it_stands(), now);
             let fields = self.fields.borrow();
-            let tall = fields[&place.page].look(|field, _| field.tall.get());
+            let Some(field) = fields.get(&place.page) else {
+                continue;
+            };
+            let tall = field.look(|field, _| field.tall.get());
             if self.told.borrow_mut().insert(place.page, tall) != Some(tall) {
                 changed.push((place.page, tall));
             }
@@ -363,6 +368,13 @@ impl Handset<'_> {
 
     /// The field that has this place, drawn there.
     fn field_at(&self, place: &PagePlace, around: Around, now: Time) -> Layer {
+        let all = self.fields();
+        let first = all.first().is_some_and(|it| it.number == place.page);
+        let shown = all.into_iter().find(|it| it.number == place.page);
+        let Some(shown) = shown else {
+            // A web page, or what types into a terminal.
+            return Layer::Paint(Vec::new());
+        };
         let mut fields = self.fields.borrow_mut();
         let turns = fields.entry(place.page).or_insert_with(|| {
             let turns = Turns::new(Field::default(), clear());
@@ -370,10 +382,6 @@ impl Handset<'_> {
             turns
         });
         turns.around(around, now);
-        let all = self.fields();
-        let first = all.first().is_some_and(|it| it.number == place.page);
-        let shown = all.into_iter().find(|it| it.number == place.page);
-        let shown = shown.expect("a page says of every field what is in it");
         let look = self.look.clone();
         let keys = first && around.phone.keyboard > 0.0;
         let at = place.at;

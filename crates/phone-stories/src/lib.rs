@@ -3,6 +3,7 @@
 //! written to files for a native side to draw and test with, or handed over
 //! as each is made, with everything behind it there to go on with.
 
+mod beside;
 mod chat;
 mod composing;
 mod devices;
@@ -27,7 +28,7 @@ use app_world::World;
 use pocket::{Scene, Screens};
 
 /// Each module by its name.
-const PARTS: [(&str, &[Scene]); 10] = [
+const PARTS: [(&str, &[Scene]); 11] = [
     ("fleet", fleet::SCENES),
     ("devices", devices::SCENES),
     ("usage", usage::SCENES),
@@ -36,6 +37,7 @@ const PARTS: [(&str, &[Scene]); 10] = [
     ("composing", composing::SCENES),
     ("turns", turns::SCENES),
     ("files", files::SCENES),
+    ("beside", beside::SCENES),
     ("review", review::SCENES),
     ("settings", settings::SCENES),
 ];

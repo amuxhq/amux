@@ -22,6 +22,11 @@ pub enum Do {
     Clear(FieldId),
     /// Unfolds what a page has folded under this name, or folds it again.
     Fold(String),
+    /// The web page on show goes back to the page it was on before, or
+    /// forward again.
+    Web {
+        forward: bool,
+    },
     /// The person is done looking for an agent. The app no longer says that
     /// they are, and does this where the list is still narrowed.
     EndSearch(Option<Box<Do>>),

@@ -310,16 +310,25 @@ fn picker<'a>(
 }
 
 /// Where words to search for are written, with the way out before them where
-/// the search is one the person opened, and what clears them.
-pub fn search_field(look: &Look, field: &FieldId, out: Offer<Do>, clears: Offer<Do>) -> El<Do> {
+/// the search is one the person opened, and what clears them. One just
+/// `opened` takes the keyboard.
+pub fn search_field(
+    look: &Look,
+    field: &FieldId,
+    opened: bool,
+    out: Offer<Do>,
+    clears: Offer<Do>,
+) -> El<Do> {
+    let number = number(field);
     let lead = match out {
         Offer::Hidden => middle(mark(icons::SEARCH, look.grown(18.0), MUTED)).size(40.0, 44.0),
         out => icon_button(look, icons::ARROW_LEFT, "Close Search", [44.0, 44.0], out),
     };
     row([
         lead.stiff(),
-        hosted(number(field))
+        hosted(number)
             .least(0.0, look.grown(22.0))
+            .takes_keys(opened.then_some(number))
             .name("Search")
             .grow(),
         icon_button(look, icons::X, "Clear Search", [44.0, 44.0], clears),

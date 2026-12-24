@@ -96,14 +96,9 @@ impl Desk {
 
     /// Writes this over all that is in the page's address field.
     fn write_address(&mut self, words: &str) {
-        let (page, given) = (self.page().id, &self.page().typed);
-        let edit = Edit {
-            rev: given.rev,
-            start: 0,
-            end: given.words.text.encode_utf16().count() as u32,
-            words: Words::plain(words.to_owned()),
-        };
-        self.web(PreviewsAct::Type { page, edit });
+        let field = FieldId::Address(self.chat.clone(), self.page().id);
+        self.app.write_over(&field, words);
+        self.w.settle();
     }
 
     /// What the person did to the page in front, or its web view did.

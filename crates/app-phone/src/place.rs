@@ -451,7 +451,9 @@ impl Place {
         }
         // Straight over the list it joined.
         self.agents.clear();
-        self.push(Tab::Agents, PhonePage::Chat(chat));
+        self.push(Tab::Agents, PhonePage::Chat(chat.clone()));
+        // The person writes to it here, so its message box takes the keys.
+        self.take_keys(chat);
     }
 
     /// What was written comes back where the person was waiting for it.

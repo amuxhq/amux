@@ -135,11 +135,20 @@ pub fn line_in(look: &Look, inset: f32, lead: El<Do>, what: El<Do>, trail: El<Do
 
 /// A title, with a quieter line or two under it.
 pub fn said(look: &Look, title: &str, set: Type, ink: Shade, under: Option<&str>) -> El<Do> {
+    titled(title, set, ink, under, look.detail)
+}
+
+/// [`said`], what is under the title set as a note on it.
+pub fn noted(look: &Look, title: &str, set: Type, ink: Shade, under: Option<&str>) -> El<Do> {
+    titled(title, set, ink, under, look.caption)
+}
+
+fn titled(title: &str, set: Type, ink: Shade, under: Option<&str>, less: Type) -> El<Do> {
     let under = under.filter(|under| !under.is_empty());
     column([
         words(span(title.to_owned(), set, ink)),
         under.map_or_else(nothing, |under| {
-            words(span(under.to_owned(), look.detail, MUTED))
+            words(span(under.to_owned(), less, MUTED))
         }),
     ])
     .gap(2.0)
@@ -164,8 +173,14 @@ pub fn field(look: &Look, name: &str, value: &str, opens: bool) -> El<Do> {
 /// A row with a switch at its end, which `under` says more of.
 #[track_caller]
 pub fn switched(look: &Look, name: &str, under: Option<&str>, on: bool, does: Offer<Do>) -> El<Do> {
-    let what = said(look, name, look.body, INK, under);
-    line(look, nothing(), what, switch(look, name, on, does))
+    let what = noted(look, name, look.body, INK, under);
+    let switch = switch(look, name, on, does);
+    // Beside words read this large the switch leaves them a narrow column.
+    if look.stacks() {
+        let what = column([what, row([switch, space()])]).gap(8.0);
+        return line(look, nothing(), what, nothing());
+    }
+    line(look, nothing(), what, switch)
 }
 
 /// One row of which one of several is picked, the whole of it pressed. `ink`

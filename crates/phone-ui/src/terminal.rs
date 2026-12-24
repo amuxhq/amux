@@ -55,7 +55,7 @@ pub fn terminal(screen: &PhoneScreen, id: &ChatId, view: u64, app: &FromApp) -> 
         };
         let grid = slot(("terminal", id, view), grid).name("Terminal");
         grid.fade(match state {
-            Some(TerminalState::Lost) => 0.45,
+            Some(TerminalState::Lost | TerminalState::Ended { .. }) => 0.45,
             _ => 1.0,
         })
     });

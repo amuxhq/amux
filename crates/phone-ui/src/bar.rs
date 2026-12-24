@@ -328,7 +328,6 @@ fn one_device(row: &DeviceRow, on: &On) -> Bar {
 }
 
 fn on_stack(screen: &PhoneScreen, page: &PhonePage) -> Bar {
-    let pages = &screen.pages;
     match page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             screen.chats.get(id).map_or_else(Bar::default, chat)
@@ -342,8 +341,8 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage) -> Bar {
         PhonePage::Settled => titled("Settled"),
         PhonePage::Usage => titled("Usage"),
         PhonePage::UsageAccount => {
-            let open = pages.usage.as_ref().and_then(|usage| usage.open.as_ref());
-            titled(open.map_or("Usage", |open| &*open.account.provider_name))
+            // The page itself is headed with whose it is.
+            titled("Usage")
         }
         PhonePage::Settings => titled("Settings"),
         PhonePage::Pro => Bar::default(),
@@ -435,7 +434,15 @@ fn review(id: &ChatId, shown: &ReviewShown) -> Bar {
     let map = Act::Review(id.clone(), ReviewAct::Map(true));
     let map = button("list", "Changes", Offer::Ready(map.into()));
     Bar {
-        under: Some(facts([of_review::against(header), of_review::read(header)])),
+        under: Some(facts([
+            of_review::against(header),
+            // With nothing changed there is nothing to have read.
+            if header.files > 0 {
+                of_review::read(header)
+            } else {
+                String::new()
+            },
+        ])),
         end: map.into_iter().chain(more(choices)).collect(),
         ..titled("Review")
     }
@@ -555,11 +562,14 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
             start: shut("Cancel").into_iter().collect(),
             ..titled("Report a Problem")
         },
+        InSheet::RunsOn(..) => Bar {
+            end: shut("Close").into_iter().collect(),
+            ..titled("Agent settings")
+        },
         InSheet::Offer(_)
         | InSheet::Ask(_)
         | InSheet::Unpair(_)
         | InSheet::Leaving(_)
-        | InSheet::Redeem(_)
-        | InSheet::RunsOn(..) => Bar::default(),
+        | InSheet::Redeem(_) => Bar::default(),
     }
 }

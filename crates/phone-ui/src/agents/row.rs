@@ -224,6 +224,7 @@ pub fn note(
     ink: Shade,
     [title, detail]: [String; 2],
     (action, does): (&str, Offer<Do>),
+    away: El<Do>,
 ) -> El<Do> {
     let ready = matches!(does, Offer::Ready(_));
     let tall = look.grown(30.0);
@@ -249,9 +250,10 @@ pub fn note(
         true => row([
             icon,
             column([said, act]).gap(8.0).cross(Align::Start).grow(),
+            away,
         ])
         .cross(Align::Start),
-        false => row([icon, said.grow(), act.stiff()]).cross(Align::Middle),
+        false => row([icon, said.grow(), act.stiff(), away]).cross(Align::Middle),
     };
     let card = (card.gap(12.0).pad_xy(12.0, 8.0))
         .least(0.0, 60.0)

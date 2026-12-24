@@ -983,6 +983,32 @@ impl<A: Clone + 'static> Ui<A> {
         Some(self.menu_of(&place.node.says.second, place.clip.both(of)))
     }
 
+    /// What a finger comes down on to drag it, in pixels: the ends of selected
+    /// words, and what it draws on.
+    pub(crate) fn grips(&mut self) -> Vec<Rect> {
+        let phone = self.around.phone.fingers;
+        let ends = self.pick_ends();
+        let handles = ends.iter().flat_map(|ends| {
+            let carets = ends.carets.iter().zip([false, true]);
+            let whole = carets.filter_map(|(caret, last)| {
+                let drawn = phone.handle(*caret, last).into_iter();
+                drawn.map(|it| it.0).reduce(Rect::around)
+            });
+            whole.filter(|it| !it.both(ends.shows).is_empty())
+        });
+        let geometry = &self.geometry;
+        let drawn_on = (0..geometry.places.len()).filter(|&it| {
+            let place = &geometry.places[it];
+            takes_drags(&place.node) && geometry.lives(it)
+        });
+        let drawn_on = drawn_on.map(|it| {
+            let place = &geometry.places[it];
+            place.at.both(place.clip.rect)
+        });
+        let all = handles.chain(drawn_on).filter(|it| !it.is_empty());
+        all.map(|it| it * self.around.scale).collect()
+    }
+
     /// Whether what is here goes to its left and to its right under a finger.
     pub(crate) fn goes_sideways(&self, at: Point) -> [bool; 2] {
         let geometry = &self.geometry;

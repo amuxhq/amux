@@ -463,7 +463,8 @@ native! {
 
     /// When the next frame is wanted, or -1; which of the app's views has the
     /// keyboard, if `has`; how many ticks were to be felt so far; whether
-    /// there is a menu beside selected words, and more above the page's top.
+    /// there is a menu beside selected words, more above the page's top, and
+    /// anything in `grips`.
     fn wants = Java_sh_amux_drawn_Native_wants(env, view, into: JLongArray<'a>) {
         let wants = view.content.wants();
         let frame = wants.frame.map_or(-1, |it| it.as_nanos() as jlong);
@@ -473,8 +474,20 @@ native! {
         };
         let over = jlong::from(wants.over_words.is_some());
         let scrolled = wants.scrolled.into();
-        let all = [frame, has, keys, wants.ticks.into(), over, scrolled];
-        env.set_long_array_region(&into, 0, &all).expect("six");
+        let grips = jlong::from(!wants.grips.is_empty());
+        let all = [frame, has, keys, wants.ticks.into(), over, scrolled, grips];
+        env.set_long_array_region(&into, 0, &all).expect("seven");
+    }
+
+    /// Where a finger at the edge of the screen is the page's: the sides of
+    /// each such place, one place after another.
+    fn grips = Java_sh_amux_drawn_Native_grips(env, view) -> JIntArray<'a> {
+        let grips = view.content.wants().grips;
+        let sides = grips.iter().flat_map(|it| [it.x, it.y, it.right(), it.bottom()]);
+        let sides: Vec<_> = sides.map(|it| it.round() as jint).collect();
+        let into = env.new_int_array(sides.len() as jint).expect("room");
+        env.set_int_array_region(&into, 0, &sides).expect("as long");
+        into
     }
 
     /// How tall all of it would be at the width it has.

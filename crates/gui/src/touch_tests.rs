@@ -990,6 +990,23 @@ fn a_double_tap_takes_a_word_and_two_taps_do_not() {
 }
 
 #[test]
+fn the_ends_of_what_is_selected_are_the_pages_until_it_leaves() {
+    let mut hand = hand(prose);
+    let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+    assert_eq!(hand.turns.wants().grips, []);
+    hand.rests(10.0, y);
+    hand.up(10.0, y);
+    let (_, of) = hand.menu().unwrap();
+    let [first, last] = hand.turns.wants().grips[..] else {
+        panic!("one for each end");
+    };
+    assert!(first.x <= of.x && last.right() >= of.right());
+    hand.turns.leave(hand.now);
+    assert_eq!((hand.picked(), hand.menu()), (None, None));
+    assert_eq!(hand.turns.wants().grips, []);
+}
+
+#[test]
 fn a_finger_that_selects_makes_the_list_run_near_its_end_and_over_the_keyboard() {
     let mut hand = hand(prose);
     hand.keyboard(100.0);

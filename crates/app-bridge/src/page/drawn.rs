@@ -286,6 +286,7 @@ impl Page {
         self.on_screen.set(on);
         if !on {
             self.turns.leave(system::now());
+            self.view.look();
         } else if self.behind.take() {
             self.news();
         }

@@ -973,8 +973,10 @@ impl<A: Clone + 'static> Ui<A> {
             || slots.any(|(kept, _)| kept.borrow().has_news())
     }
 
-    /// Has every list say where it is, as one that goes does.
+    /// Has every list say where it is, as one that goes does, and is done with
+    /// what a finger selected.
     pub(crate) fn leave(&mut self) {
+        self.unpick();
         for roll in self.lists.values() {
             self.parting.extend(roll.borrow_mut().leave());
         }

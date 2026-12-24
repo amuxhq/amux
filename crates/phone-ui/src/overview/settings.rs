@@ -98,11 +98,7 @@ fn list(app: &FromApp, title: &str, all: Vec<Choice>) -> El<Do> {
     let older = older.into_iter().filter(|_| open);
     let rows = newest.into_iter().map(|it| one(look, it));
     let rows = rows.chain(fold).chain(older.map(|it| one(look, it)));
-    column([
-        section(look, title, None),
-        group(look, AFTER_LEAD, rows),
-    ])
-    .gap(8.0)
+    column([section(look, title, None), group(look, AFTER_LEAD, rows)]).gap(8.0)
 }
 
 fn one(look: &Look, it: Choice) -> El<Do> {

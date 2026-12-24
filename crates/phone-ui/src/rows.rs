@@ -5,9 +5,7 @@
 
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{
-    Align, El, Offer, column, layers, mark, nothing, row, scroll, space, swiped, words,
-};
+use gui::el::{Align, El, Offer, column, layers, mark, nothing, row, scroll, space, swiped, words};
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 use ui_parts::look::{MEDIUM, SEMIBOLD};
@@ -32,10 +30,9 @@ pub const BETWEEN_PARTS: f32 = 16.0;
 #[track_caller]
 pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let [top, right, bottom, left] = app.around.clear();
-    let parts =
-        column(parts)
-            .gap(BETWEEN_PARTS)
-            .pads([top + 8.0, right, bottom + 24.0, left]);
+    let parts = column(parts)
+        .gap(BETWEEN_PARTS)
+        .pads([top + 8.0, right, bottom + 24.0, left]);
     scroll(key, parts).fades(GROUND)
 }
 
@@ -106,9 +103,7 @@ fn titled(title: &str, set: Type, ink: Shade, under: Option<&str>, less: Type) -
     let under = under.filter(|under| !under.is_empty());
     column([
         words(span(title.to_owned(), set, ink)),
-        under.map_or_else(nothing, |under| {
-            words(span(under.to_owned(), less, MUTED))
-        }),
+        under.map_or_else(nothing, |under| words(span(under.to_owned(), less, MUTED))),
     ])
     .gap(2.0)
 }

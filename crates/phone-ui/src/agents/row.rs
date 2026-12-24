@@ -50,15 +50,14 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
     .least(0.0, 22.0);
     let called = span(name(card).to_owned(), look.name, ink);
     let called = words(called).lines(if large { 2 } else { 1 });
-    let provider = match card.native {
-        // Its parent's row names it.
-        true => nothing(),
-        false => {
-            provider_mark(&card.provider, look.grown(13.0).min(20.0), INK).unwrap_or_else(|| {
-                words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1)
-            })
-        }
-    };
+    let provider =
+        match card.native {
+            // Its parent's row names it.
+            true => nothing(),
+            false => provider_mark(&card.provider, look.grown(13.0).min(20.0), INK).unwrap_or_else(
+                || words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1),
+            ),
+        };
     let said = maybe(line(fleet), |(said, caution)| {
         let ink = if caution { ACCENT } else { MUTED };
         own_words(look, &fleet.second_line, &said, ink).lines(if needs || large { 2 } else { 1 })

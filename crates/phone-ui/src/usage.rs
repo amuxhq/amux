@@ -28,11 +28,7 @@ pub fn usage(view: &UsagePage, app: &FromApp) -> El<Do> {
     let look = app.look;
     let accounts = (!view.accounts.is_empty()).then(|| {
         let rows = view.accounts.iter().map(|line| summary(line, app));
-        column([
-            section(look, "Limits", None),
-            group(look, 0.0, rows),
-        ])
-        .gap(8.0)
+        column([section(look, "Limits", None), group(look, 0.0, rows)]).gap(8.0)
     });
     let mut parts = vec![
         heading(look, "Usage", None),

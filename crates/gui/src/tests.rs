@@ -764,6 +764,52 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
 }
 
 #[test]
+fn a_screen_reader_is_offered_what_a_hold_or_a_selection_would_find() {
+    use crate::window::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
+    fn view(made: &Made) -> El<Do> {
+        let does = |name: &str, does| Item::new(name, Offer::Ready(does));
+        let reply = move |words: &str| vec![does(words, Do::Late), Item::Line];
+        let under = Item::Under("More".to_owned(), vec![does("Again", Do::Count)]);
+        let off = Item::new("Never", Offer::Off("Not now".to_owned()));
+        column([
+            button("fold", Do::Count).folds(made.count == 0),
+            button("row", Do::Count).second_menu(vec![off, does("Once", Do::Count), under]),
+            column([say("Two"), say("lines")]).selects_with(reply),
+        ])
+    }
+    let turns = shown(view);
+    let told = |is: Role| {
+        let nodes = turns.access().nodes.into_iter();
+        nodes
+            .filter(move |it| it.1.role() == is)
+            .collect::<Vec<_>>()
+    };
+    let fold = || told(Role::DisclosureTriangle).remove(0).1;
+    assert_eq!((fold().is_expanded(), fold().toggled()), (Some(true), None));
+    let offered = |is, at: usize| {
+        let (_, node) = told(is).remove(at);
+        let actions = node.custom_actions().iter();
+        actions.map(|it| it.description.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(offered(Role::Button, 0), ["Once", "Again"]);
+    assert_eq!(offered(Role::Label, 0), ["Two\nlines"], "of all of it");
+    assert_eq!(offered(Role::Label, 1), ["Two\nlines"]);
+    let does = |target_node, number| {
+        let request = ActionRequest {
+            action: Action::CustomAction,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: Some(ActionData::CustomAction(number)),
+        };
+        turns.input(Input::Access(request), Time::ZERO);
+        turns.look(|made, _| made.count)
+    };
+    assert_eq!(does(told(Role::Button)[0].0, 1), 1);
+    assert_eq!(fold().is_expanded(), Some(false));
+    assert_eq!(does(told(Role::Label)[1].0, 0), 11);
+}
+
+#[test]
 fn what_is_for_the_pointer_is_pressed_by_it_and_by_nothing_else() {
     use crate::window::accesskit::Role;
     fn view(_: &Made) -> El<Do> {

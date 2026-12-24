@@ -171,7 +171,7 @@ fn drawn(line: Line<Do>) -> El<Do> {
     };
     let head = match line.opens {
         Opens::Chat => head.help("Open chat"),
-        Opens::More(open) => head.on(open).role(Role::DisclosureTriangle),
+        Opens::More(open) => head.folds(open),
         Opens::Nothing => head,
     };
     let head = match pressed {

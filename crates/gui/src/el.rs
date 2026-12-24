@@ -1008,6 +1008,11 @@ impl<A> El<A> {
         self
     }
 
+    /// Pressing it opens and closes what is under it, and that is open or not.
+    pub fn folds(self, open: bool) -> Self {
+        self.on(open).role(Role::DisclosureTriangle)
+    }
+
     pub fn role(mut self, role: Role) -> Self {
         self.says.role = Some(role);
         self

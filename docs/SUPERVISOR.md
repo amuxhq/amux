@@ -139,7 +139,7 @@ module per platform):
 
 | Platform | Item | Registered with | How it restarts, and how it spares agents |
 | --- | --- | --- | --- |
-| macOS | `~/Library/LaunchAgents/sh.amux.supervise.plist`, a LaunchAgent labelled `sh.amux.supervise` | Nothing: launchd loads every LaunchAgent at login | `RunAtLoad`, `KeepAlive` with `SuccessfulExit` false; `AbandonProcessGroup` true |
+| macOS | `~/Library/LaunchAgents/sh.amux.supervise.plist`, a LaunchAgent labelled `sh.amux.supervise` | Nothing: launchd loads every LaunchAgent at login | `RunAtLoad`, `KeepAlive` with `SuccessfulExit` false; `AbandonProcessGroup` true; `ProcessType` `Interactive`, without which macOS holds amux to a reduced priority and a busy machine is slow to answer its devices (agents' providers [give way](AGENT_PROCESS.md) instead) |
 | Linux | `$XDG_CONFIG_HOME/systemd/user/amux.service` (`~/.config/systemd/user/amux.service` by default), a systemd user unit | `systemctl --user daemon-reload`, then `systemctl --user enable amux.service`; off is `disable` | `Restart=on-failure`, `WantedBy=default.target`; `KillMode=process` |
 | Windows | A string value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`: `amux` for the default root, `amux-<8 hex>` (the first four bytes of the SHA-256 of the root's path, lowercased) for any other | Nothing: Windows starts every `Run` value at logon; off deletes the value | `amux-launch.exe`, which has no console, starts `amux supervise` and restarts it with backoff unless it stopped on purpose. Windows starts it in explorer's job, which neither kills on close nor refuses breakaway |
 

@@ -387,3 +387,15 @@ fn asking_a_child_to_stop_sends_sigterm() {
     // Reaped already, so this only fails.
     let _ = child.wait();
 }
+
+/// A program told to give way runs at the lower priority, and so does what
+/// it starts.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_that_gives_way_passes_that_on_to_what_it_starts() {
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell.args(["-c", "/bin/sh -c 'ps -o nice= -p $$; :'; :"]);
+    crate::process::give_way(&mut shell);
+    let output = shell.output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "10");
+}

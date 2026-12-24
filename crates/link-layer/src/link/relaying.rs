@@ -37,7 +37,7 @@ pub struct Relaying {
     epoch: Instant,
     /// Where a dump the core asks for goes; unset only in tests that never
     /// read one.
-    reports: OnceLock<Reports>,
+    reports: OnceLock<Arc<Reports>>,
 }
 
 /// Where the dumps the relay core asks for go, as whoever runs it reports
@@ -99,7 +99,7 @@ impl Relaying {
 
     /// Sends the dumps the core asks for to `reports`.
     pub fn report_to(&self, reports: Reports) {
-        let _ = self.reports.set(reports);
+        let _ = self.reports.set(Arc::new(reports));
     }
 
     /// Forwards the packets hosts send `socket` to forward, between the
@@ -247,6 +247,11 @@ impl Relaying {
     /// every input stepped since and the state now. The relay core sees
     /// ids, prefaces and tiers, never a token (tokens are checked before a
     /// link is admitted), so the file holds no secret.
+    ///
+    /// The file is written on a thread of its own. The core is stepped
+    /// under the lock every link registers under, and as the link socket
+    /// receives, and a busy drive can hold a write for many seconds: no
+    /// device could connect meanwhile.
     fn report(&self, reason: &DumpReason) {
         let now_ms = self.now_ms();
         let check = reason.check().map_or("", |check| check.id);
@@ -258,7 +263,7 @@ impl Relaying {
             (admitted, history.window.clone())
         };
         let reason = admitted.reason;
-        let Some(reports) = self.reports.get() else {
+        let Some(reports) = self.reports.get().cloned() else {
             tracing::error!(%reason, "the relay core asked for a dump, with nowhere to write it");
             return;
         };
@@ -266,18 +271,26 @@ impl Relaying {
             .analytics
             .check_failed(analytics::CheckCore::Relay, check, admitted.held_back);
         let relay = lock(&self.core).clone();
-        let text = window.render("relay", reports.build, &reason, &relay);
-        match (reports.write)(&text) {
-            Ok(file) => tracing::error!(
-                %reason,
-                file = %file.display(),
-                "the relay core asked for a dump"
-            ),
-            Err(error) => tracing::error!(
-                %reason,
-                %error,
-                "the relay core asked for a dump, which could not be written"
-            ),
+        let write = move || {
+            let text = window.render("relay", reports.build, &reason, &relay);
+            match (reports.write)(&text) {
+                Ok(file) => tracing::error!(
+                    %reason,
+                    file = %file.display(),
+                    "the relay core asked for a dump"
+                ),
+                Err(error) => tracing::error!(
+                    %reason,
+                    %error,
+                    "the relay core asked for a dump, which could not be written"
+                ),
+            }
+        };
+        if let Err(error) = std::thread::Builder::new()
+            .name("relay-report".to_owned())
+            .spawn(write)
+        {
+            tracing::error!(%error, "the relay core asked for a dump, with no thread to write it");
         }
     }
 
@@ -1400,12 +1413,8 @@ mod tests {
     #[test]
     fn a_dump_the_relay_core_asks_for_is_a_file_of_its_state_and_inputs() {
         let reports = tempfile::tempdir().unwrap();
-        let own = HostId::new_v4();
-        let relaying = Relaying::new(own);
-        *lock(&relaying.core) = Relay::with_budget(
-            core_ring::HostId(own.into_bytes()),
-            core_ring::StepBudget { micros: 0 },
-        );
+        let relaying = always_over_budget();
+        let (wrote, written) = std::sync::mpsc::channel();
         let dir = reports.path().to_owned();
         relaying.report_to(Reports {
             analytics: analytics::Analytics::off(),
@@ -1413,25 +1422,20 @@ mod tests {
             write: Box::new(move |text| {
                 let file = dir.join("relay.json");
                 std::fs::write(&file, text)?;
+                wrote.send(file.clone()).unwrap();
                 Ok(file)
             }),
         });
-        let written = || {
-            std::fs::read_dir(reports.path())
-                .unwrap()
-                .map(|entry| entry.unwrap().path())
-                .collect::<Vec<_>>()
-        };
         let mut now_ms = 0;
         // Any step takes longer than nothing, given a clock fine enough.
-        while written().is_empty() {
+        let file = loop {
             now_ms += 1;
             relaying.step([Input::Tick { now_ms }]);
-        }
-        let [file] = &written()[..] else {
-            panic!("one file: {:?}", written());
+            if let Ok(file) = written.try_recv() {
+                break file;
+            }
         };
-        let text = std::fs::read_to_string(file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
         println!("{}\n{text}", file.display());
         let written: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written["core"], "relay");
@@ -1445,10 +1449,14 @@ mod tests {
         let now: Relay = serde_json::from_value(written["now"].clone()).unwrap();
         // Steps quicker than the clock's microsecond pass the budget, so
         // the window may have moved on from the first tick: it holds an
-        // unbroken run of ticks ending with the one that asked.
+        // unbroken run of ticks ending with the one that asked, which the
+        // steps taken while the file was written came after.
         let inputs: Vec<Input> = serde_json::from_value(written["inputs"].clone()).unwrap();
-        let first = now_ms - inputs.len() as u64 + 1;
-        let ticks: Vec<Input> = (first..=now_ms)
+        let Some(Input::Tick { now_ms: asked }) = inputs.last().cloned() else {
+            panic!("the last input is a tick: {inputs:?}");
+        };
+        let first = asked - inputs.len() as u64 + 1;
+        let ticks: Vec<Input> = (first..=asked)
             .map(|now_ms| Input::Tick { now_ms })
             .collect();
         assert_eq!(inputs, ticks);
@@ -1457,6 +1465,48 @@ mod tests {
             replayed.step(input, &mut Vec::new());
         }
         assert_eq!(replayed, now, "the start and the inputs make the state now");
+    }
+
+    /// A drive that takes its time over a dump holds up no link: the core
+    /// steps on while the file is being written.
+    #[test]
+    fn a_dump_being_written_does_not_hold_up_the_steps_after_it() {
+        let relaying = always_over_budget();
+        let (began, writing) = std::sync::mpsc::channel();
+        let (stepped, stepped_on) = std::sync::mpsc::channel::<()>();
+        let (ended, done) = std::sync::mpsc::channel();
+        let stepped_on = Mutex::new(stepped_on);
+        relaying.report_to(Reports {
+            analytics: analytics::Analytics::off(),
+            build: "a build",
+            write: Box::new(move |_| {
+                began.send(()).unwrap();
+                let released = lock(&stepped_on).recv_timeout(Duration::from_secs(10));
+                ended.send(released.is_ok()).unwrap();
+                Ok(PathBuf::new())
+            }),
+        });
+        let mut now_ms = 0;
+        while writing.try_recv().is_err() {
+            now_ms += 1;
+            relaying.step([Input::Tick { now_ms }]);
+        }
+        relaying.step([Input::Tick { now_ms: now_ms + 1 }]);
+        // Fails when the write has already given up waiting for the step.
+        let _ = stepped.send(());
+        assert!(done.recv().unwrap(), "the step waited for the write");
+    }
+
+    /// A relay core that asks for a dump at its first step measured over a
+    /// budget of nothing.
+    fn always_over_budget() -> Arc<Relaying> {
+        let own = HostId::new_v4();
+        let relaying = Relaying::new(own);
+        *lock(&relaying.core) = Relay::with_budget(
+            core_ring::HostId(own.into_bytes()),
+            core_ring::StepBudget { micros: 0 },
+        );
+        relaying
     }
 
     #[test]

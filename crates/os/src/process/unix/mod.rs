@@ -67,6 +67,19 @@ pub(super) fn own_session(cmd: &mut std::process::Command) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn give_way(cmd: &mut std::process::Command) {
+    // SAFETY: setpriority is a bare system call and touches no parent
+    // state. A failure leaves the child at its starter's priority, which is
+    // no reason not to start it.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+            Ok(())
+        });
+    }
+}
+
 /// A child leading a process group of its own, pinned so the group is
 /// reached while it is unreaped.
 #[cfg(feature = "async")]

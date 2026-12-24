@@ -115,6 +115,8 @@ impl LoginItem<'_> {
 	</dict>
 	<key>AbandonProcessGroup</key>
 	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>{log}</string>
 	<key>StandardErrorPath</key>
@@ -454,6 +456,7 @@ mod tests {
         ));
         assert!(launch_agent.contains("<key>AbandonProcessGroup</key>\n\t<true/>"));
         assert!(launch_agent.contains("<key>SuccessfulExit</key>\n\t\t<false/>"));
+        assert!(launch_agent.contains("<key>ProcessType</key>\n\t<string>Interactive</string>"));
 
         let unit = item.systemd_unit();
         assert!(unit.contains(

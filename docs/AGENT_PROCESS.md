@@ -183,7 +183,10 @@ the census is every process descended from it. Claude's and Codex's tool
 shells each lead a session of their own, so a kill of the provider's
 process group misses them, and by the time the provider has exited its
 orphans belong to init: the count before the ask, taken while the provider
-runs, is what finds them on Unix. Each process is remembered with its
+runs, is what finds them on Unix. On macOS the provider is also started at a
+nice value of 10 (`os::process::give_way`), which all it runs inherits, so
+an agent's build does not hold up the daemon answering a phone. Each
+process is remembered with its
 start time and killed only if that same process is still running. Two
 paths skip `exit`: the provider exiting by itself (the interpreter records
 it as the final boundary, with its exit code or, on Unix, the signal that

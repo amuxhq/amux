@@ -272,6 +272,17 @@ pub fn own_session<C: Spawnable>(cmd: &mut C) {
     imp::own_session(cmd.std_command());
 }
 
+/// Readies `cmd` to give way to other programs when the processor is
+/// contended, and everything it starts with it. macOS: a nice value of 10,
+/// which puts it about where launchd holds a job that states no
+/// `ProcessType`. Elsewhere: nothing.
+pub fn give_way<C: Spawnable>(cmd: &mut C) {
+    #[cfg(target_os = "macos")]
+    imp::give_way(cmd.std_command());
+    #[cfg(not(target_os = "macos"))]
+    let _ = cmd;
+}
+
 /// A child at the head of a process tree that ends whole: what the child
 /// starts, and what that starts, however it has been parented since. For a
 /// short command that must leave nothing running once it is given up on,

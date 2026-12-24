@@ -208,7 +208,8 @@ relay and the supervisor write a JSON file beside it: the reason, the core's sta
 every input stepped since (at least the last 256) and the state now. The supervisor writes
 `<data_dir>/reports/supervisor-<unix ms>-<id>.json`; a relay writes `relay-<unix ms>-<id>.json` into `reports/` under its
 `state_dir` (see [running the relay](CLOUD.md#running-the-relay)), and a daemon's own relay core into the
-installation's `reports/`. `just repro` replays either ([reproducing a report](#reproducing-a-report)). Each process
+installation's `reports/`, on a thread of its own, since no device could connect while that core waited for it.
+`just repro` replays either ([reproducing a report](#reproducing-a-report)). Each process
 reports one per kind of reason (one per broken invariant, one for steps over budget) every ten minutes, and the
 daemon writes one agent-asked report per broken invariant in the same interval, however many agents ask; the next
 one of that kind says how many were held back since. The daemon's own steps over budget are the exception: one

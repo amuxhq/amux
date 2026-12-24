@@ -163,6 +163,9 @@ fn start_member(
     spawn: impl FnOnce(tokio::process::Command) -> io::Result<tokio::process::Child>,
 ) -> Result<Member, ProviderError> {
     family.prepare(&mut command);
+    // What the provider runs, builds above all, must not hold up amux
+    // answering a device, nor the apps of whoever is at the machine.
+    os::process::give_way(&mut command);
     let mut child = spawn(command).map_err(|source| ProviderError::Spawn {
         command: spec.provider_command.clone(),
         source,

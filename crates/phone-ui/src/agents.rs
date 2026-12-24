@@ -2,6 +2,7 @@
 
 mod row;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use app_core::accounts::Standing;
@@ -23,7 +24,7 @@ use ui_parts::said::{device, offer};
 use ui_parts::{icons, middle, notices};
 
 use crate::FromApp;
-use crate::controls::{Tone, button, search_field};
+use crate::controls::{Tone, button, cross, search_field};
 use crate::does::Do;
 use crate::fields::Written;
 use crate::look::*;
@@ -74,7 +75,7 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let search = maybe(searches(view, app).then_some(()), |()| {
         search(look, view, app.searching)
     });
-    let entries = entries(screen, view, look.system);
+    let entries = entries(screen, view, look.system, app.unfolded);
     let clear = [8.0, right, bottom + UNDER, left];
     // What is found has a place of its own to be scrolled to, so that the
     // list is where it was once the search is over.
@@ -145,12 +146,21 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
     .el()
 }
 
-fn entries(screen: &PhoneScreen, view: &AgentListView, system: System) -> Vec<Entry> {
+fn entries(
+    screen: &PhoneScreen,
+    view: &AgentListView,
+    system: System,
+    put_away: &BTreeSet<String>,
+) -> Vec<Entry> {
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
     let write = || from_frame(&screen.frame.offers.new_agent);
     let mut all = Vec::new();
     if !narrowed {
-        all.extend(notes(screen));
+        let shown = notes(screen).filter(|note| match note {
+            Entry::Note(of, ..) => !put_away.contains(&puts_away(of)),
+            _ => true,
+        });
+        all.extend(shown);
         let not_made = screen.frame.not_made.as_ref();
         all.extend(not_made.map(|it| {
             let open = if it.on_page { write() } else { Offer::Hidden };
@@ -233,6 +243,11 @@ fn notes(screen: &PhoneScreen) -> impl Iterator<Item = Entry> {
     expired.or(away).into_iter().chain(tells)
 }
 
+/// The name under which a card stays put away.
+fn puts_away(of: &str) -> String {
+    format!("card {of}")
+}
+
 fn described(look: &Look, entry: &Entry) -> El<Do> {
     match entry {
         Entry::Note(of, said, action, does) => {
@@ -241,7 +256,9 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
             } else {
                 icons::USER_X
             };
-            note(look, icon, MUTED, said.clone(), (action, does.clone()))
+            let away = Offer::Ready(Do::Fold(puts_away(of)));
+            let away = cross(look, "Dismiss", away);
+            note(look, icon, MUTED, said.clone(), (action, does.clone()), away)
         }
         Entry::NotMade(it, open) => {
             let begins = it.begins.trim_end_matches(['.', '…']);
@@ -253,6 +270,7 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
                 REMOVED,
                 said,
                 ("Open", open.clone()),
+                nothing(),
             )
         }
         Entry::Waiting(begins, open) => waiting(look, begins, open.clone()),

@@ -23,6 +23,7 @@ use crate::controls::{Tone, button, icon_button, panel, round};
 use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
+use crate::rows::link;
 
 /// The most lines of the message that show.
 const LINES: f32 = 8.0;
@@ -244,6 +245,7 @@ fn written(look: &Look, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f
         maybe(heard(&view.dictation), |said| {
             words(span(said, look.caption, MUTED))
         }),
+        maybe(allows(look, &view.dictation), |allows| allows),
         maybe(view.comments.as_ref(), |chip| {
             comments(look, id, chat, chip)
         }),
@@ -278,6 +280,16 @@ fn heard(dictation: &Dictation) -> Option<&'static str> {
         }
         Dictation::Unavailable => Some("Dictation isn’t available right now. You can keep typing."),
     }
+}
+
+/// The way to where an iPhone's person allows what dictation was refused.
+fn allows(look: &Look, dictation: &Dictation) -> Option<El<Do>> {
+    let refused = *dictation == Dictation::Denied && look.system == System::Iphone;
+    refused.then(|| {
+        // The system's name for this app's own page of its Settings.
+        let opens = Offer::Ready(Do::Open("app-settings:".to_owned()));
+        row([link("Open Settings", look.caption).press(opens), space()])
+    })
 }
 
 /// The review's comments, which go with the next message.

@@ -97,7 +97,13 @@ private interface Writes {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, inSheet: Boolean = false) {
+internal fun DrawnPlace(
+    drawn: Drawn,
+    with: DrawnWith,
+    modifier: Modifier = Modifier,
+    inSheet: Boolean = false,
+    reviewMap: () -> Unit = {},
+) {
     val view = drawn.view
     val focus = LocalFocusManager.current
     val browser = LocalUriHandler.current
@@ -154,6 +160,8 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
             override fun finishesWriting() = writes.values.forEach { it.handsOver() }
 
             override fun reports() = with.report()
+
+            override fun showsReviewMap() = reviewMap()
 
             override fun leavesField() = focus.clearFocus()
         }

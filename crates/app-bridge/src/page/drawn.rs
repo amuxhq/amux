@@ -320,6 +320,7 @@ impl DrawnBar {
             changed: bar.changed.map(BarChanged::from),
             large: bar.large,
             opens: bar.opens.map(act),
+            leaves: bar.leaves.map(act),
             start: bar.start.into_iter().map(button).collect(),
             end: bar.end.into_iter().map(button).collect(),
         }

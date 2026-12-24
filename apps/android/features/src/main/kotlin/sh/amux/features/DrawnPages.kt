@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import sh.amux.appcore.FieldId
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePlace
+import sh.amux.bridge.DrawnBar
 import sh.amux.bridge.DrawnField
 import sh.amux.bridge.DrawnPage
 import sh.amux.bridge.PageHost
@@ -69,8 +70,8 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
     var fields by mutableStateOf(emptyList<DrawnField>())
         private set
 
-    /** The person looks for something on it. */
-    var searching by mutableStateOf(false)
+    /** What the bar over it has. */
+    var bar by mutableStateOf<DrawnBar?>(null)
         private set
 
     /** What is on it goes under the bar over it. */
@@ -96,6 +97,8 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
 
         fun reports()
 
+        fun showsReviewMap()
+
         fun leavesField()
     }
 
@@ -108,11 +111,6 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
         return true
     }
 
-    fun search(on: Boolean) {
-        searching = on
-        page.searches(on)
-    }
-
     override fun does(intent: PhoneIntent) = send(intent)
 
     override fun opens(url: String) = around?.opens(url) ?: Unit
@@ -121,9 +119,11 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
 
     override fun clears(field: FieldId) = around?.clears(field) ?: Unit
 
-    override fun searchEnded() {
-        searching = false
+    override fun bar(bar: DrawnBar) {
+        this.bar = bar
     }
+
+    override fun showsReviewMap() = around?.showsReviewMap() ?: Unit
 
     override fun writesIn(fields: List<DrawnField>) {
         this.fields = fields

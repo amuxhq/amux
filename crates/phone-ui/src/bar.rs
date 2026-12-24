@@ -29,6 +29,8 @@ pub struct Bar {
     pub large: bool,
     /// What a press on the title does.
     pub opens: Option<Do>,
+    /// What the way back leaves before the place itself.
+    pub leaves: Option<Do>,
     /// Before the title, where there is no way back.
     pub start: Vec<Button>,
     pub end: Vec<Button>,
@@ -159,6 +161,8 @@ fn agents(screen: &PhoneScreen, on: &On) -> Bar {
         0 => "Nothing needs you".to_owned(),
         count => plural(count as usize, "needs you", "need you"),
     });
+    // The core knows of a search once something is looked for.
+    let leaves = (on.searching && !narrowed).then_some(Do::EndSearch(None));
     let search = match any && !on.searching && !narrowed {
         true => Offer::Ready(Do::Search),
         false => Offer::Hidden,
@@ -172,6 +176,7 @@ fn agents(screen: &PhoneScreen, on: &On) -> Bar {
     Bar {
         under,
         large: true,
+        leaves,
         start: start.into_iter().collect(),
         end,
         ..titled("Agents")

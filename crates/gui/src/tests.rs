@@ -1034,6 +1034,24 @@ fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_i
     );
 }
 
+#[test]
+fn what_was_closed_and_is_opened_again_takes_the_keyboard_again() {
+    fn view(made: &Made) -> El<Do> {
+        let open = made.count % 2 == 1;
+        column([
+            button("Count", Do::Count),
+            maybe(open.then_some(3), |cause| {
+                slot("pad", Pad).takes_keys(Some(cause))
+            }),
+        ])
+    }
+    let turns = shown(view);
+    for has in [Some("pressed 0"), None, Some("pressed 0")] {
+        turns.raise(|app| app.step(Do::Count), Time::ZERO);
+        assert_eq!(focus(&turns).as_deref(), has);
+    }
+}
+
 /// Two pads, one of which may be asked for, and what it was told of the
 /// keyboard.
 #[derive(Default)]

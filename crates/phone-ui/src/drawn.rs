@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use app_core::ByteKey;
 use app_phone::{PhoneCore, PhoneScreen};
-use ui_parts::contents::{self, Contents};
 use gui::paint::Pixels;
+use ui_parts::contents::{self, Contents};
 use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
 pub use ui_parts::pictures::Film;

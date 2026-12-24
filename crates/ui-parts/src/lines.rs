@@ -176,9 +176,10 @@ pub fn changed<A: 'static>(
         Arc::new(marks),
     )
     .name(format!(
-        "{} {}",
+        "{} {}{}",
         side(line_.kind),
-        number.unwrap_or_default()
+        number.unwrap_or_default(),
+        if is_picked { ", selected" } else { "" }
     ));
     match (is_picked, wash) {
         (true, _) => picked(look, row),

@@ -1676,6 +1676,18 @@ impl Engine {
             self.item(turn, "item/completed", &item).await;
             return;
         }
+        if tool.name.as_deref() == Some("view_image") {
+            let named = tool.input.as_ref().and_then(|input| input["path"].as_str());
+            let item = json!({
+                "id": self.item_id("exec-"),
+                "path": std::path::Path::new(&self.cwd).join(named.unwrap_or("shot.png")),
+                "type": "imageView",
+            });
+            self.item(turn, "item/started", &item).await;
+            self.run_tool(tool).await;
+            self.item(turn, "item/completed", &item).await;
+            return;
+        }
         let id = self.item_id("exec-");
         let command = tool
             .input

@@ -66,6 +66,8 @@ impl Sample {
                     ..Modifiers::default()
                 },
             }),
+            more: None,
+            warns: false,
             edit,
         };
         let menus = vec![

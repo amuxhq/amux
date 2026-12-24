@@ -152,6 +152,8 @@ fn spoken(it: &AgentRow) -> String {
     said.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
+const DELETE: &str = "Delete Agent";
+
 /// What can be done to an agent, for the menu of its row and of its chat.
 pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<Do>> {
     let all = [
@@ -161,16 +163,11 @@ pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<Do>> {
         ("Settle", &menu.settle),
         ("Cancel Settle", &menu.cancel_settle),
         ("Un-settle", &menu.put_back),
-        ("Delete", &menu.delete),
+        (DELETE, &menu.delete),
     ];
     let all = all.into_iter().map(|(name, does)| (name, offer(does)));
     let there = all.filter(|(_, does)| *does != Offer::Hidden);
-    let items = there.map(|(name, offer)| Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut: None,
-    });
+    let items = there.map(|(name, offer)| Item::new(name, offer).warns(name == DELETE));
     items.collect()
 }
 

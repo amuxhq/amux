@@ -417,6 +417,10 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The same, and how far past its edge the pointer is.
     fn pulled(&self) -> Option<(Id, f32)> {
+        // One that only rests on a word near an end is to have that word.
+        if self.finger_rests() {
+            return None;
+        }
         let (id, at) = self.scroller()?;
         let at = match (&self.finger, self.geometry.find(id)) {
             // Short of its ends, and of what lies over them.

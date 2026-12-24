@@ -66,12 +66,7 @@ fn read(what: El<Do>, parts: &[ProsePart], of: &ChatId, takes_words: bool) -> El
             .into_iter()
             .flatten();
         let reply = reply.filter(|item| !matches!(item, Item::Line));
-        let copy = Item::Do {
-            name: "Copy Message".to_owned(),
-            offer: Offer::Ready(Do::Copy(source.clone())),
-            ticked: false,
-            shortcut: None,
-        };
+        let copy = Item::new("Copy Message", Offer::Ready(Do::Copy(source.clone())));
         reply.chain([copy, Item::Line]).collect()
     })
 }

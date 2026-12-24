@@ -1629,10 +1629,12 @@ fn a_screen_reader_scrolls_a_screen_at_a_time_to_either_end() {
         times
     };
     assert!(!list(&screen).1.supports_action(Action::ScrollUp));
+    assert!(!screen.turns.wants().scrolled);
     let down = turned(&mut screen, Action::ScrollDown);
     assert!(down > 2);
     let (_, node) = list(&screen);
     assert_eq!(node.scroll_y(), node.scroll_y_max());
+    assert!(screen.turns.wants().scrolled);
     assert_eq!(turned(&mut screen, Action::ScrollUp), down);
     assert_eq!(list(&screen).1.scroll_y(), Some(0.0));
 }

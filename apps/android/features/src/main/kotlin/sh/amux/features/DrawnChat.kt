@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,10 +35,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlin.math.roundToInt
 import sh.amux.appcore.Act
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.FieldId
@@ -69,6 +64,10 @@ internal fun DrawnChat(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     platform: ComposerPlatform,
+    /** Begins a report of a problem, of the screen as it is. */
+    report: () -> Unit,
+    /** Rows go under the bar over the page, or none do. */
+    scrolled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val id = chat.id
@@ -116,6 +115,8 @@ internal fun DrawnChat(
 
                 override fun finishesWriting() = field.handOver()
 
+                override fun reports() = report()
+
                 override fun leavesField() = focus.clearFocus()
             },
         )
@@ -136,6 +137,7 @@ internal fun DrawnChat(
                     made.keyboard = { keyboard.getBottom(density) }
                     made.foot = { foot.getBottom(density) }
                     made.openMenu = { menu = it }
+                    made.scrolled = scrolled
                     val hosted = HashMap<ULong, FieldId>()
                     // Before the page is drawn with a place for it.
                     val host = { now: List<DrawnField> ->
@@ -191,7 +193,7 @@ internal fun DrawnChat(
             },
         )
         menu?.let { open ->
-            PageMenu(open, chosen = { view?.chosen(it) }) {
+            DrawnMenu(open, chosen = { view?.chosen(it) }) {
                 menu = null
                 view?.menuClosed()
             }
@@ -254,36 +256,5 @@ private fun PlainField(
     ) { written ->
         if (field.value.text.isEmpty()) Text(text = drawn.hint, style = style, color = colors.inkFaint)
         written()
-    }
-}
-
-/** The menu a page asked for, beside what it is of. */
-@Composable
-private fun PageMenu(menu: PageMenu, chosen: (Int) -> Unit, close: () -> Unit) {
-    val of = menu.of
-    Box(
-        Modifier
-            .offset { IntOffset(of.left.roundToInt(), of.top.roundToInt()) }
-            .layout { measurable, _ ->
-                val size = Constraints.fixed(of.width().roundToInt(), of.height().roundToInt())
-                val placed = measurable.measure(size)
-                layout(placed.width, placed.height) { placed.place(0, 0) }
-            },
-    ) {
-        DropdownMenu(expanded = true, onDismissRequest = close) {
-            for (entry in menu.entries) {
-                if (entry is PageMenu.Item) {
-                    DropdownMenuItem(
-                        text = { Text(entry.name) },
-                        enabled = entry.off == null,
-                        // What was chosen is told first.
-                        onClick = {
-                            chosen(entry.number)
-                            close()
-                        },
-                    )
-                }
-            }
-        }
     }
 }

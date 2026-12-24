@@ -420,11 +420,8 @@ impl Ask<'_> {
         let mut parts = match &view.entry {
             FormEntry::Toggle { on, turn } => vec![tick(&named, "", *on, offer(turn))],
             FormEntry::OneOf { options, none } => {
-                let item = |name: &str, ticked, does: &Offered| Item::Do {
-                    name: name.to_owned(),
-                    offer: offer(does),
-                    ticked,
-                    shortcut: None,
+                let item = |name: &str, ticked, does: &Offered| {
+                    Item::new(name, offer(does)).ticked(ticked)
                 };
                 let all = || names.iter().zip(options);
                 let picked = all().find(|(_, option)| option.picked);
@@ -578,12 +575,11 @@ impl Ask<'_> {
 
     /// The expected answer, with the others behind the arrow at its end.
     fn with_others(&self, main: El<Do>) -> El<Do> {
-        let items = self.view.others.iter().map(|it| Item::Do {
-            name: self.named(&it.outcome),
-            offer: offer(&it.press),
-            ticked: false,
-            shortcut: None,
-        });
+        let items = self
+            .view
+            .others
+            .iter()
+            .map(|it| Item::new(self.named(&it.outcome), offer(&it.press)));
         let any = self.view.others.iter().any(|it| it.press.ready().is_some());
         row([
             main.rounds([CONTROL, 0.0, 0.0, CONTROL]),

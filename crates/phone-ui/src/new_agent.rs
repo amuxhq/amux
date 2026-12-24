@@ -353,11 +353,7 @@ fn name(look: &Look, view: &NewAgentView) -> El<Do> {
     let field = hosted(number(&field))
         .least(0.0, look.grown(22.0))
         .name("Name");
-    // On Android the part's own heading says what it is.
-    let label = (look.system == System::Iphone).then_some("Name");
-    let label = maybe(label, |label| {
-        words(span(label, look.body, INK)).lines(1).stiff()
-    });
+    let label = words(span("Name", look.body, INK)).lines(1).stiff();
     let what = row([label, field.grow()]).gap(14.0);
     line(look, nothing(), what, nothing()).leads_to_field()
 }

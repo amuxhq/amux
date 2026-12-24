@@ -38,6 +38,7 @@ pub struct Code {
     wraps: bool,
     numbers: Option<(usize, Shade)>,
     fades: Option<Shade>,
+    after: f32,
 }
 
 /// Lines that keep to one line each, and scroll sideways where they are too
@@ -53,6 +54,7 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
         wraps: false,
         numbers: None,
         fades: None,
+        after: 0.0,
     }
 }
 
@@ -89,6 +91,12 @@ impl Code {
     /// Lines that go on past its end fade into this, which is behind them.
     pub fn fades(mut self, into: Shade) -> Self {
         self.fades = Some(into);
+        self
+    }
+
+    /// Room after its longest line, which is seen once it is scrolled there.
+    pub fn after(mut self, room: f32) -> Self {
+        self.after = room;
         self
     }
 
@@ -239,7 +247,10 @@ impl<A: 'static> Filling<A> for Code {
     fn update(&self, kept: &mut CodeKept) {
         let was = std::mem::replace(&mut kept.said, self.clone());
         let same = Arc::ptr_eq(&was.text, &self.text) || was.text == self.text;
-        let set_so = |code: &Code| (code.set, code.leading, code.wraps, code.numbers.is_some());
+        let set_so = |code: &Code| {
+            let numbered = code.numbers.is_some();
+            (code.set, code.leading, code.wraps, numbered, code.after)
+        };
         if set_so(&was) != set_so(self) {
             *kept = Filling::<A>::make(self);
             return;
@@ -393,7 +404,7 @@ impl CodeKept {
             };
             longest = longest.max(wide);
         }
-        *self.longest.insert(longest.ceil())
+        *self.longest.insert(longest.ceil() + self.said.after)
     }
 
     fn set_line(&mut self, fonts: &mut Fonts, line: usize) -> &Set {

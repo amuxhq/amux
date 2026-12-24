@@ -832,6 +832,17 @@ fn the_room_around_it_changing_leaves_the_line_and_follows_the_end() {
 }
 
 #[test]
+fn what_comes_in_under_a_list_that_lifts_takes_the_line_read_with_it() {
+    let mut screen = shown(many(0..60, 20.0), |list| chat(list).lifts());
+    screen.wheel(400.0);
+    let stood = screen.row(40);
+    screen.change(|made| made.under = 80.0);
+    assert_eq!(screen.row(40), stood - 80);
+    screen.change(|made| made.under = 0.0);
+    assert_eq!(screen.row(40), stood);
+}
+
+#[test]
 fn what_comes_in_over_a_list_that_may_be_covered_moves_nothing_at_its_start_either() {
     let mut screen = shown(many(0..60, 20.0), |list| list.covered());
     screen.change(|made| made.above = 37.0);

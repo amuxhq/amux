@@ -1,9 +1,13 @@
 //! A chat's page: its rows down the whole of it, behind the system's bars,
 //! and over their end what the agent asks or the message being written.
 
+use std::time::Duration;
+
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
-use app_core::{Act, AgentExit, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait};
+use app_core::{
+    Act, AgentExit, Attention, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait,
+};
 use app_phone::PhoneScreen;
 use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::rect;
@@ -53,7 +57,14 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         maybe(writes.then_some(()), |()| composer(id, chat, app)),
     ])
     .gap(8.0);
-    let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND).unfelt();
+    let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND);
+    let fade = column([
+        fade.height(16.0).unfelt(),
+        column([]).fill(GROUND).grow_down(),
+    ]);
+    // Android's rows end over what floats at their end, and an iPhone's go
+    // on behind it.
+    let ends_over = look.system == System::Android;
     let kids = [
         feed(id, chat, app, clear).id("feed"),
         column([maybe(blank(chat), |said| notice(look, said))]).unfelt(),
@@ -62,8 +73,13 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         foot,
         column([maybe(parent, |parent| {
             let said = format!("From {}", parent.card.name);
+            let card = &parent.card;
+            let waits = [card.attention, card.family_attention].contains(&Attention::NeedsYou);
             row([
-                column([]).size(8.0, 8.0).round(4.0).fill(ACCENT).stiff(),
+                match waits {
+                    true => column([]).size(8.0, 8.0).round(4.0).fill(ACCENT).stiff(),
+                    false => mark(icons::ARROW_UP_LEFT, look.grown(13.0), FAINT).stiff(),
+                },
                 words(span(said, look.caption.weight(MEDIUM), INK)).lines(1),
             ])
             .gap(6.0)
@@ -91,11 +107,15 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
             1,
             rect(left + MARGIN, head, wide - 2.0 * MARGIN, rows - head),
         );
-        room.put(2, rect(0.0, rows - 16.0, across, 16.0));
         let one = room.natural(3);
         let tall = room.height_at(3, one);
         let middle = (left + (wide - one) / 2.0).round();
         room.put(3, rect(middle, rows - FOOT - tall, one, tall));
+        let over = match ends_over && tall > 0.0 {
+            true => tall + 2.0 * FOOT,
+            false => 0.0,
+        };
+        room.put(2, rect(0.0, rows - over - 16.0, across, over + 16.0));
         room.put(4, rect(left + FLOATS_IN, rows, floats, foot));
         let named = room.natural(5).min(floats);
         room.put(5, rect(left + FLOATS_IN, top, named, line));
@@ -105,6 +125,16 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         height
     })
     .grow()
+}
+
+/// How long a chat's page stands as it is though nothing happens: what the
+/// agent is at says for how many seconds.
+pub fn stands_for(screen: &PhoneScreen, id: &ChatId, now_ms: i64) -> Option<Duration> {
+    let view = &screen.chats.get(id)?.feed;
+    let timed = view.live.as_ref().is_none_or(|live| live.timed);
+    let activity = view.activity.as_ref().filter(|_| timed)?;
+    let more = around::activity_stands_for(activity, now_ms)?;
+    Some(Duration::from_millis(more.unsigned_abs()))
 }
 
 /// Why there is nothing of the chat to read yet.

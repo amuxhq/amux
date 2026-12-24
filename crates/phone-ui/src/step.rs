@@ -11,7 +11,7 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::feed::Run;
 use ui_parts::pictures::whole;
-use ui_parts::prose::prose;
+use ui_parts::prose::{file_menu, prose};
 use ui_parts::said::plural;
 use ui_parts::step::{self, Below, Ink, Line, More, Opens};
 use ui_parts::{icons, middle};
@@ -128,8 +128,9 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         match line.file {
             Some((path, opens)) => subject
                 .role(Role::Link)
-                .help(path)
+                .help(path.clone())
                 .round(4.0)
+                .second_menu(file_menu(&path, opens.clone()))
                 .press(Offer::Ready(opens)),
             None => subject,
         }

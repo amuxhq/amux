@@ -170,6 +170,7 @@ pub static LOOK: Look = Look {
         under_head: 2.0,
         starts: 14.0,
         edge: 12.0,
+        cut: 12.0,
         copy: 12.0,
         copies: [28.0, 22.0],
         says: true,

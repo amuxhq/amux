@@ -13,7 +13,8 @@
 //! of a page is a function too, of [`Look`] and the piece of the value it draws
 //! and nothing more, so that whoever reads it sees all it can depend on. A new
 //! page has a file of its own, or a folder where it has several parts, and one
-//! arm in [`on_show`], which puts it in `just look` and in the check over every
+//! arm in [`page`] and in [`draws`] (and in [`stands_for`], if it has a clock),
+//! which puts it in `just look` and in the check over every
 //! story (`stories.rs`).
 //!
 //! **The page fills the screen and keeps clear of the system.** Its rows go
@@ -90,8 +91,10 @@ mod stories;
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::time::Duration;
 
 pub use agents::agent_menu;
+use app_core::kit::ChatId;
 use app_phone::{PhonePage, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
@@ -111,53 +114,92 @@ pub struct FromApp<'a> {
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,
-    /// What the person has unfolded on the page on show, by its name there
-    /// ([`Do::Fold`]). It is forgotten with the page.
+    /// What the person has unfolded in this place, by its name there
+    /// ([`Do::Fold`]). It is forgotten with the place.
     pub unfolded: &'a BTreeSet<String>,
 }
 
-/// The page the phone shows now, and its fields; nothing where that page is
-/// not drawn here.
-pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
-    let Some(page) = screen.frame.stack.last() else {
-        return match screen.frame.tab {
-            Tab::Agents => Some((agents::agents(screen, app), agents::written(screen, app))),
-            Tab::Devices => None,
+/// Something drawn here in a view of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// What a tab shows with no page over it.
+    Foot(Tab),
+    Page(PhonePage),
+    /// The inside of a sheet over the tabs. Its `around` is the sheet's.
+    Sheet(SheetKind),
+    /// The inside of the sheet a chat's agent has its settings in.
+    AgentSettings(ChatId),
+}
+
+impl Place {
+    /// What the phone shows now, under any sheet.
+    pub fn on_show(screen: &PhoneScreen) -> Self {
+        let top = screen.frame.stack.last();
+        top.map_or(Self::Foot(screen.frame.tab), |top| {
+            Self::Page(top.page.clone())
+        })
+    }
+
+    /// The sheet over that, if there is one.
+    pub fn over(screen: &PhoneScreen) -> Option<Self> {
+        if let Some(sheet) = &screen.frame.sheet {
+            return Some(Self::Sheet(sheet.kind.clone()));
+        }
+        let top = &screen.frame.stack.last()?.page;
+        let (PhonePage::Chat(id) | PhonePage::Message(id)) = top else {
+            return None;
         };
-    };
-    match &page.page {
-        PhonePage::Chat(id) | PhonePage::Message(id) => {
+        let picks = screen.chats.get(id)?.card.as_ref()?.picking.is_some();
+        picks.then(|| Self::AgentSettings(id.clone()))
+    }
+}
+
+/// What is drawn in a place, and its fields; nothing where it is not drawn
+/// here. Two pages are on screen while a finger takes the upper one away.
+pub fn page(screen: &PhoneScreen, place: &Place, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let plain = |page| Some((page, Vec::new()));
+    match place {
+        Place::Foot(Tab::Agents) => {
+            Some((agents::agents(screen, app), agents::written(screen, app)))
+        }
+        Place::Page(PhonePage::Chat(id) | PhonePage::Message(id)) => {
             let page = overview::over(chat(screen, id, app), screen, id, app);
             Some((page, written(screen, id, app.now)))
         }
-        PhonePage::NewAgent => Some((
-            new_agent::new_agent(screen, app),
-            new_agent::written(screen),
-        )),
-        PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
+        Place::Page(PhonePage::Settled) => plain(agents::settled(screen, app)),
+        Place::Page(PhonePage::NewAgent) | Place::Sheet(SheetKind::NewAgent) => {
+            let page = new_agent::new_agent(screen, app);
+            Some((page, new_agent::written(screen)))
+        }
+        Place::AgentSettings(id) => plain(overview::settings(screen, id, app)),
         _ => None,
     }
 }
 
-/// What stands in the sheet over that page, and its fields, where there is
-/// one drawn here. Its `around` is the sheet's.
-pub fn on_sheet(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
-    if let Some(sheet) = &screen.frame.sheet {
-        return match sheet.kind {
-            SheetKind::NewAgent => Some((
-                new_agent::new_agent(screen, app),
-                new_agent::written(screen),
-            )),
-            SheetKind::Settings | SheetKind::Accounts => None,
-        };
+/// Whether [`page`] draws this place: the app has one of its own where not.
+pub fn draws(place: &Place) -> bool {
+    match place {
+        Place::Foot(tab) => *tab == Tab::Agents,
+        Place::Page(page) => matches!(
+            page,
+            PhonePage::Chat(_) | PhonePage::Message(_) | PhonePage::Settled | PhonePage::NewAgent
+        ),
+        Place::Sheet(kind) => *kind == SheetKind::NewAgent,
+        Place::AgentSettings(_) => true,
     }
-    let page = screen.frame.stack.last()?;
-    let (PhonePage::Chat(id) | PhonePage::Message(id)) = &page.page else {
-        return None;
-    };
-    let chat = screen.chats.get(id)?;
-    let card = chat.card.as_ref().filter(|it| it.picking.is_some())?;
-    Some((overview::settings(chat, card, app), Vec::new()))
+}
+
+/// How long a place stands as it is though nothing happens: a clock on it says
+/// something else then. Nothing where it has none.
+pub fn stands_for(screen: &PhoneScreen, place: &Place, now_ms: i64) -> Option<Duration> {
+    match place {
+        Place::Page(PhonePage::Chat(id) | PhonePage::Message(id)) => {
+            let chat = chat::stands_for(screen, id, now_ms);
+            let card = overview::stands_for(screen, id, now_ms);
+            chat.into_iter().chain(card).min()
+        }
+        _ => None,
+    }
 }
 
 /// What the device the person holds is called.

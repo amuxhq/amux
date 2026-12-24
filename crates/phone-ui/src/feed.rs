@@ -4,9 +4,9 @@
 use std::rc::Rc;
 
 use app_core::feed::FeedAct;
-use app_core::kit::ChatId;
-use app_core::{ChatPane, RowKind, TurnEnding, compaction_kind};
-use gui::el::{Align, El, Offer, by_hand_wide, column, mark, maybe, rich, row, words};
+use app_core::kit::{ChatId, Older};
+use app_core::{Act, ChatPane, RowKind, TurnEnding, compaction_kind};
+use gui::el::{Align, El, Item, Offer, by_hand_wide, column, mark, maybe, rich, row, words};
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
@@ -17,6 +17,7 @@ use ui_parts::prose::{aside, prose};
 use ui_parts::{around, icons, said};
 
 use crate::FromApp;
+use crate::controls::{Tone, button};
 use crate::does::Do;
 use crate::look::*;
 use crate::step::{WORDS, cell, run_line, step, working};
@@ -40,22 +41,46 @@ pub fn feed(id: &ChatId, chat: &ChatPane, app: &FromApp, clear: [f32; 4]) -> El<
         lands: clear[0] + LANDS,
         run_line: crate::step::run_line_height(look),
     };
-    let list = ui_parts::feed::feed(feed, look.clone(), |look: &Rc<Look>, what| {
-        entry(look, what)
+    let takes_words = chat.composer.field.is_some() && chat.gone.is_none();
+    let with = (look.clone(), id.clone(), takes_words);
+    let list = ui_parts::feed::feed(feed, with, |(look, id, takes_words), what| {
+        entry(look, id, *takes_words, what)
     });
-    let list = list.el().pads(clear);
-    match chat.composer.field.is_some() && chat.gone.is_none() {
-        true => {
-            let id = id.clone();
-            list.selects_with(move |words| replies(&id, words))
-        }
-        false => list.selects(),
-    }
+    list.lifts().el().pads(clear).selects()
 }
 
-fn entry(look: &Look, what: &What<Do>) -> El<Do> {
+/// A message's words, selected apart from those of the rows around it: the
+/// menu over them has all of the message to copy, and a reply where the chat
+/// takes one.
+fn read(what: El<Do>, parts: &[ProsePart], of: &ChatId, takes_words: bool) -> El<Do> {
+    let source = parts.iter().filter_map(|part| match part {
+        ProsePart::Text(text) => Some(text.source.trim()),
+        ProsePart::Attachment(_) => None,
+    });
+    let source: Vec<_> = source.filter(|text| !text.is_empty()).collect();
+    if source.is_empty() {
+        return what;
+    }
+    let (source, of) = (source.join("\n\n"), of.clone());
+    what.selects_with(move |words| {
+        let reply = takes_words
+            .then(|| replies(&of, words))
+            .into_iter()
+            .flatten();
+        let reply = reply.filter(|item| !matches!(item, Item::Line));
+        let copy = Item::Do {
+            name: "Copy Message".to_owned(),
+            offer: Offer::Ready(Do::Copy(source.clone())),
+            ticked: false,
+            shortcut: None,
+        };
+        reply.chain([copy, Item::Line]).collect()
+    })
+}
+
+fn entry(look: &Look, id: &ChatId, takes_words: bool, what: &What<Do>) -> El<Do> {
     match what {
-        What::Row(shown) => row_of(look, shown),
+        What::Row(shown) => row_of(look, takes_words, shown),
         What::Run(run) => run_line(look, run),
         What::Landing(landing) => {
             let message = Message {
@@ -69,7 +94,14 @@ fn entry(look: &Look, what: &What<Do>) -> El<Do> {
             bubble(look, &message, caption, 0)
         }
         What::Activity(at_work) => maybe(at_work.as_ref(), |it| working_line(look, it)),
-        What::Older(older, device) => maybe(around::older(*older, device), |it| notice(look, it)),
+        What::Older(older, device) => maybe(around::older(*older, device), |it| {
+            let again = matches!(older, Older::Failed | Older::Unreachable).then(|| {
+                let again = Act::Feed(id.clone(), FeedAct::Older);
+                let again = Offer::Ready(again.into());
+                row([button(look, "Try Again", Tone::Beside, again)]).side(Align::Middle)
+            });
+            column([notice(look, it), maybe(again, |again| again)])
+        }),
         What::Loading(device) => notice(look, format!("Loading this chat from {device}…")),
         What::NothingYet => {
             let said = "Nothing here yet. Write to the agent below to start.";
@@ -84,7 +116,7 @@ pub fn notice(look: &Look, said: String) -> El<Do> {
     column([said.aside().side(Align::Middle)]).pad_xy(0.0, 18.0)
 }
 
-fn row_of(look: &Look, shown: &Shown) -> El<Do> {
+fn row_of(look: &Look, takes_words: bool, shown: &Shown) -> El<Do> {
     let what = match &shown.row.kind {
         RowKind::Prompt { text, steered } => {
             let detail = FeedAct::Detail(shown.row.id.clone());
@@ -96,7 +128,8 @@ fn row_of(look: &Look, shown: &Shown) -> El<Do> {
                 leads: &shown.leads(),
             };
             let caption = steered.then(|| "steered".to_owned());
-            bubble(look, &message, caption, shown.lit)
+            let bubble = bubble(look, &message, caption, shown.lit);
+            read(bubble, text, &shown.of.chat, takes_words)
         }
         RowKind::Prose {
             text, working_note, ..
@@ -107,7 +140,8 @@ fn row_of(look: &Look, shown: &Shown) -> El<Do> {
                 ProsePart::Text(text) => set(&look.parts, &text.blocks, &leads),
                 ProsePart::Attachment(view) => attached_to(&look.parts, &shown.of, view),
             });
-            column(parts).gap(8.0).pads([0.0, 0.0, 12.0, 0.0])
+            let said = column(parts).gap(8.0).pads([0.0, 0.0, 12.0, 0.0]);
+            read(said, text, &shown.of.chat, takes_words)
         }
         RowKind::TurnLine(line) => {
             let fold = Fold {

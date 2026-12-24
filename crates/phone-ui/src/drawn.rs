@@ -10,8 +10,8 @@ use gui::paint::Pixels;
 use ui_parts::contents::{self, Contents};
 use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
-pub use ui_parts::pictures::{Film, Still, read as read_picture};
 use ui_parts::pictures::{self, Pictures};
+pub use ui_parts::pictures::{Film, Still, read as read_picture};
 
 #[derive(Default)]
 pub struct Drawn {

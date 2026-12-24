@@ -536,6 +536,10 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
             ..titled("Settings")
         },
         InSheet::Accounts(_) => titled("Accounts"),
+        InSheet::Map(..) => Bar {
+            end: shut("Close").into_iter().collect(),
+            ..titled("Files")
+        },
         InSheet::Pairing(_) => Bar {
             start: shut("Cancel").into_iter().collect(),
             ..titled("Pair a Device")

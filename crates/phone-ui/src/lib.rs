@@ -118,9 +118,9 @@ use app_core::files::FilesOf;
 use app_core::fleet::NoAgents;
 use app_core::kit::ChatId;
 use app_core::reports::{OpenReport, ReportView};
-use app_core::review::ReviewPageView;
+use app_core::review::{ReviewAct, ReviewPageView};
 use app_core::usage::RedeemQuestion;
-use app_core::{ChatPane, Tool};
+use app_core::{Act, ChatPane, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
@@ -460,6 +460,9 @@ fn shuts(screen: &PhoneScreen, what: &InSheet) -> Offer<Do> {
             sheet.map_or(Offer::Hidden, |sheet| agents::from_frame(&sheet.put_away))
         }
         InSheet::RunsOn(_, card) => offer(&card.stop_picking),
+        InSheet::Map(id, _) => {
+            Offer::Ready(Act::Review((*id).clone(), ReviewAct::Map(false)).into())
+        }
     }
 }
 

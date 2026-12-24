@@ -22,8 +22,8 @@ use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{JNIEnv, JavaVM};
 
 use crate::installed::path_of;
-use crate::still;
 use crate::pack::{Packed, pack};
+use crate::still;
 
 /// The time now, on the clock every content is told the time by. A touch and
 /// a frame are told by the same one.

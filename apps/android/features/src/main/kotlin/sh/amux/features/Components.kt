@@ -2,7 +2,6 @@ package sh.amux.features
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.onSizeChanged
 import sh.amux.design.AmuxIcon
@@ -701,23 +700,18 @@ fun AmuxSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = { mayGo || it != SheetValue.Hidden },
     )
-    // One wanted again while it was on its way down comes back up: Material
-    // would leave it where it had got to, without its shade.
-    var wentDown by remember { mutableStateOf(false) }
-    LaunchedEffect(open) {
-        if (open) {
-            if (wentDown) sheetState.expand()
-            return@LaunchedEffect
-        }
-        wentDown = true
-        sheetState.hide()
-        onGone()
-    }
-    // Material opens a sheet to the height it had when it started, so one
-    // that grew on the way up would end with its foot below the screen.
+    // Material opens a sheet to the height it had when it started, so one that
+    // grew on the way up would end with its foot below the screen. It is also
+    // left wherever it had got to by a height that changes twice in a row, as
+    // under a rising keyboard, and by one wanted again on its way down.
     var height by remember { mutableIntStateOf(0) }
-    LaunchedEffect(height) {
-        if (sheetState.targetValue == SheetValue.Expanded) sheetState.expand()
+    LaunchedEffect(open, height) {
+        if (!open) {
+            sheetState.hide()
+            onGone()
+        } else if (height > 0) {
+            sheetState.expand()
+        }
     }
     ModalBottomSheet(
         // Material still reports Back as a dismissal when the sheet refuses

@@ -364,8 +364,11 @@ private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, wi
             }
             .semantics { contentDescription = drawn.hint },
     ) { written ->
-        if (field.value.text.isEmpty()) Text(text = drawn.hint, style = style, color = colors.inkFaint)
-        written()
+        // The page may give it more height than its one line has.
+        Box(contentAlignment = if (drawn.isOneLine()) Alignment.CenterStart else Alignment.TopStart) {
+            if (field.value.text.isEmpty()) Text(text = drawn.hint, style = style, color = colors.inkFaint)
+            written()
+        }
     }
 }
 

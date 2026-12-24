@@ -169,10 +169,17 @@ fn terms(look: &Look) -> El<Do> {
         maybe(terms, |(said, to)| goes(said, to)),
         goes("Privacy Policy", PRIVACY),
     ];
-    column([words(span(said, look.detail, FAINT)), row(links).gap(14.0)]).gap(4.0)
+    // A link keeps some room around it for a finger; its words stand on the
+    // page's edge.
+    let links = row(links).gap(14.0).pad_xy(-4.0, 0.0);
+    column([words(span(said, look.detail, FAINT)), links]).gap(4.0)
 }
 
 fn subscribed(look: &Look) -> El<Do> {
+    let store = match look.system {
+        System::Iphone => "the App Store",
+        System::Android => "Google Play",
+    };
     column([
         words(span(
             "Pro is on for this account",
@@ -180,8 +187,9 @@ fn subscribed(look: &Look) -> El<Do> {
             INK,
         )),
         words(span(
-            "A subscription bought in the App Store or on amux.sh carries over across your \
-             devices.",
+            format!(
+                "A subscription bought in {store} or on amux.sh carries over across your devices."
+            ),
             look.detail,
             MUTED,
         )),

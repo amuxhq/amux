@@ -2,6 +2,10 @@ package sh.amux.features
 
 import android.webkit.MimeTypeMap
 import android.widget.VideoView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import sh.amux.design.AmuxIcon
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.Orientation
@@ -25,8 +29,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -121,8 +125,18 @@ internal fun AttachmentPreviewDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // Over all of the screen: the system would else keep its window from
+        // under the bars, and dim what shows there.
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            with(WindowCompat.getInsetsController(window, view)) {
+                isAppearanceLightStatusBars = !colors.dark
+                isAppearanceLightNavigationBars = !colors.dark
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -142,7 +156,7 @@ internal fun AttachmentPreviewDialog(
                     },
                 )
                 .background(colors.ground)
-                .navigationBarsPadding()
+                .safeDrawingPadding()
                 .testTag(ChatScreenTags.PREVIEW_DIALOG),
         ) {
             Row(

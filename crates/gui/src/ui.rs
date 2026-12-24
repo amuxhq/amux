@@ -211,8 +211,10 @@ pub struct Ui<A> {
     glance: Glance,
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
-    /// The cause something last took the keyboard for.
-    asked: Option<Id>,
+    /// The cause something last took the keyboard for, and the list it was in
+    /// a row of: that may be out of sight, and is not asking anew as it comes
+    /// back.
+    asked: Option<(Id, Option<Id>)>,
     /// It took the keyboard since this was last read, or had it already.
     pub(crate) given: bool,
     /// Since when things have been lit up, by what for.
@@ -841,15 +843,21 @@ impl<A: Clone + 'static> Ui<A> {
             let place = field.or(first).map(|place| place.node.id);
             self.bring(place.or(stop), self.ringed);
         }
+        if let Some((cause, list)) = self.asked
+            && !list.is_some_and(|list| geometry.find(list).is_some())
+            && !(geometry.places.iter()).any(|it| it.node.says.takes_keys == Some(cause))
+        {
+            self.asked = None;
+        }
         let mut asks = geometry.live_places().filter_map(|place| {
             let cause = place.node.says.takes_keys?;
             Some((cause, place.node.id))
         });
         if let Some((cause, id)) = asks
             .next_back()
-            .filter(|(cause, _)| self.asked != Some(*cause))
+            .filter(|(cause, _)| self.asked.is_none_or(|(asked, _)| asked != *cause))
         {
-            (self.asked, self.given) = (Some(cause), true);
+            (self.asked, self.given) = (Some((cause, self.rows_around(id))), true);
             // A field shows its caret. Whoever goes about by Tab would not
             // see that anything else has the keyboard now.
             let writes = match &geometry.places[geometry.by_id[&id]].node.is {

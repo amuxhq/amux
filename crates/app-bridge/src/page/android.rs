@@ -12,6 +12,8 @@ use super::PageHost;
 use super::drawn::Page;
 use crate::PhoneApp;
 
+pub const LEAVES_FIELD_ON_SEND: bool = false;
+
 /// What a page's view is made of.
 pub struct Shown(Rc<View>);
 

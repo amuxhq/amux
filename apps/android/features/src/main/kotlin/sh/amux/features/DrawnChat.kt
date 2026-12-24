@@ -114,13 +114,16 @@ internal fun DrawnChat(
     var view by remember { mutableStateOf<PageView?>(null) }
     val within = rememberCompositionContext()
     val dark = AmuxTheme.colors.dark
-    val text = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val text = density.fontScale
     val keyboard = WindowInsets.ime
     val foot = WindowInsets.navigationBars
     Box(modifier) {
         AndroidView(
             factory = { context ->
                 PageView(context, page.view().toLong(), page).also { made ->
+                    made.keyboard = { keyboard.getBottom(density) }
+                    made.foot = { foot.getBottom(density) }
                     made.openMenu = { menu = it }
                     val hosted = HashMap<ULong, FieldId>()
                     // Before the page is drawn with a place for it.
@@ -167,10 +170,11 @@ internal fun DrawnChat(
                 it.text = text
             },
             onRelease = { page.destroy() },
-            // Read as the page is laid out, the keyboard's height is this frame's.
+            // Read here so that the window is drawn as they move. The view asks
+            // for them itself: this comes after its frame is made.
             modifier = Modifier.layout { measurable, constraints ->
-                view?.keyboard = keyboard.getBottom(this)
-                view?.foot = foot.getBottom(this)
+                keyboard.getBottom(this)
+                foot.getBottom(this)
                 val placed = measurable.measure(constraints)
                 layout(placed.width, placed.height) { placed.place(0, 0) }
             },

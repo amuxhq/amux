@@ -18,6 +18,8 @@ use super::PageHost;
 use super::drawn::Page;
 use crate::PhoneApp;
 
+pub const LEAVES_FIELD_ON_SEND: bool = true;
+
 /// A page's view.
 pub struct Shown {
     view: Retained<View>,

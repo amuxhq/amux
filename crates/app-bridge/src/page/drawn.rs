@@ -259,10 +259,12 @@ fn uses_words(intent: &PhoneIntent) -> bool {
     matches!(intent, PhoneIntent::Act(Act::Composer(..)))
 }
 
-/// A message went, or something else than the chat is to be looked at.
+/// Something else than the chat is to be looked at, or a message went, where
+/// the phone's own way is to put the keyboard away then.
 fn leaves_field(intent: &PhoneIntent) -> bool {
-    matches!(
-        intent,
-        PhoneIntent::Act(Act::Composer(_, ComposerAct::Send) | Act::Review(_, ReviewAct::Open(_)))
-    )
+    match intent {
+        PhoneIntent::Act(Act::Composer(_, ComposerAct::Send)) => system::LEAVES_FIELD_ON_SEND,
+        PhoneIntent::Act(Act::Review(_, ReviewAct::Open(_))) => true,
+        _ => false,
+    }
 }

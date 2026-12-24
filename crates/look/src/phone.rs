@@ -9,7 +9,7 @@ use app_phone::{PhoneCore, PhonePage, PhonePlace, PhoneScreen};
 use app_test::TestApp;
 use app_world::World;
 use gui::color::Shade;
-use gui::el::{Align, El, by_hand, column, layers, mark, maybe, nothing, row, words};
+use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::{Rect, rect, size};
 use gui::paint::{Frame, Layer, PagePlace};
 use gui::text::span;
@@ -103,14 +103,10 @@ pub fn show<'a>(
             fingers,
         },
     };
-    let look = Rc::new(match system {
-        System::Iphone => Look::iphone(args.text),
-        System::Android => Look::android(args.text),
-    });
     let mut handset = Handset {
         w,
         app,
-        look,
+        look: look(system, args.text),
         halves: args.halves,
         drawn: Drawn::default(),
         unfolded: BTreeSet::new(),
@@ -127,6 +123,13 @@ pub fn show<'a>(
     let [width, height] = case.size;
     gui::steps::Player::resize(&mut shown, args.size.unwrap_or(size(width, height)));
     Ok(shown)
+}
+
+fn look(system: System, text: f32) -> Rc<Look> {
+    Rc::new(match system {
+        System::Iphone => Look::iphone(text),
+        System::Android => Look::android(text),
+    })
 }
 
 impl Handset<'_> {
@@ -241,6 +244,11 @@ impl Handset<'_> {
         let [top, ..] = around.clear();
         let name = span(self.title(), self.look.body.sized(17.0).weight(600), INK);
         let name = words(name).lines(1);
+        let back = |what: El<Do>| {
+            let back = self.app.screen().frame.back.ready().cloned();
+            let back = back.map_or(Offer::Hidden, |back| Offer::Ready(Do::Core(back)));
+            what.name("Back").press(back)
+        };
         match self.look.system {
             System::Iphone => {
                 let round = |icon| {
@@ -251,7 +259,7 @@ impl Handset<'_> {
                         .border(0.5, QUIET.alpha(120, 120))
                 };
                 let bar = row([
-                    round(icons::CHEVRON_LEFT),
+                    back(round(icons::CHEVRON_LEFT)),
                     middle(name).grow(),
                     round(icons::ELLIPSIS),
                 ]);
@@ -264,7 +272,7 @@ impl Handset<'_> {
             }
             System::Android => {
                 let bar = row([
-                    mark(icons::ARROW_LEFT, 22.0, INK),
+                    back(middle(mark(icons::ARROW_LEFT, 22.0, INK))),
                     name.grow(),
                     mark(icons::ELLIPSIS_VERTICAL, 22.0, INK),
                 ]);
@@ -306,6 +314,11 @@ fn keyboard(around: &Around) -> El<Do> {
 impl Shows for Handset<'_> {
     fn passes(&mut self, ms: i64) {
         self.w.advance(ms);
+    }
+
+    fn reads_at(&mut self, text: f32) {
+        self.look = look(self.look.system, text);
+        self.around.phone.text = text;
     }
 
     /// The system draws the fields, where the page left them room, and says

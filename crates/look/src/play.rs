@@ -32,10 +32,18 @@ impl Window for Says {
     }
 }
 
+pub fn usage() -> String {
+    let own = "  text SIZE         a phone's person reads this large from now on, as --text has it";
+    format!("{}\n{own}", steps::USAGE)
+}
+
 /// An app of ours with its story's world behind it.
 pub trait Shows: App<Action: Debug> + Sized {
     /// Time goes on in that world too.
     fn passes(&mut self, ms: i64);
+
+    /// Its person reads at another size from now on.
+    fn reads_at(&mut self, _: f32) {}
 
     /// Its screen as somebody sees it now, what the system draws over it and
     /// all.
@@ -123,13 +131,27 @@ impl<A: Shows> Shown<A> {
         if let Some(filming) = &mut self.filming {
             filming.film.step(step);
         }
-        let read = Step::read(step)?;
-        self.does(read.ok_or_else(|| format!("no step is called {step:?}\n{}", steps::USAGE))?)?;
+        match (steps::parts(step), Step::read(step)?) {
+            (("text", size), _) => self.reads_at(size.parse().map_err(|_| "text SIZE")?),
+            (_, Some(step)) => self.does(step)?,
+            _ => return Err(format!("no step is called {step:?}\n{}", usage())),
+        }
         self.frame();
         while self.turns.look(|_, ui| ui.moving()) {
             self.frame();
         }
         Ok(())
+    }
+
+    fn reads_at(&mut self, text: f32) {
+        self.around.phone.text = text;
+        let reads = move |app: &mut A| {
+            app.reads_at(text);
+            Vec::new()
+        };
+        self.turns.raise(reads, self.now);
+        self.turns.around(self.around, self.now);
+        self.done();
     }
 
     /// Lets a frame's time pass, and films it.

@@ -15,7 +15,7 @@ env:
 jobs:
   captures:
     name: iOS captures
-    runs-on: ${{ vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27' }}
+    runs-on: xcode-27
     # The capture suites drive the app on the golden device through served
     # networks. Leave room for the uploads.
     timeout-minutes: 270

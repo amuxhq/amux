@@ -17,6 +17,22 @@ TARGETS = {
 # Cargo's profiles.
 MODES = ["dev", "models", "release", "phone-dev", "full-debug"]
 
+def on_linux_for_apple(there, here):
+    """`there` for what compiles on a Linux worker though it is Apple's:
+    everything for a phone, and what ships for the Mac; `here` for what a Mac
+    compiles. With no Linux worker in reach a phone's compiles on the Mac."""
+    reached = read_root_config("amux", "linux", "true") == "true"
+    return {
+        "prelude//os:iphoneos": there if reached else here,
+        "prelude//os:macos": select({
+            "DEFAULT": here,
+            "root//build/constraints:shipping": select({
+                "DEFAULT": here,
+                "root//build/constraints:release": there,
+            }),
+        }),
+    }
+
 # For a rule with no toolchain to say it: a Linux target's actions run on
 # a Linux worker. Buck2 sends an action to the first execution platform it
 # fits, which on a Mac is the Mac's, so without this the same Linux target
@@ -30,7 +46,7 @@ EXEC_LIKE_TARGET = select({
     "prelude//os:android": ["prelude//os:linux"],
     # So does Windows (nix/windows.nix): only its tests run on Windows.
     "prelude//os:windows": ["prelude//os:linux"],
-})
+} | on_linux_for_apple(["prelude//os:linux"], []))
 
 # For the binaries a test starts (build/rust.bzl's amux_binaries): built
 # for the machine the test runs on, which for a Windows test is Windows

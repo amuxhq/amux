@@ -1,5 +1,5 @@
 # Builds (or restores from actions/cache) the lightweight `forge` binary for
-# CI runners that do not receive it from `nova` (Blacksmith macOS runners).
+# CI runners that do not receive it from `nova` (the macOS runners).
 # Only the ~12 MB compiled binary is cached, keyed on `forge`'s own crate
 # sources and `Cargo.lock`.
 name: Set up forge

@@ -1000,13 +1000,11 @@ pub(crate) fn buck2_json(
     root: &Path,
     platform: &str,
     targets: &[&str],
-    extra: &[&str],
 ) -> Result<BTreeMap<String, PathBuf>, Box<dyn std::error::Error>> {
     let mut cmd = Command::new("scripts/buck2");
     cmd.arg("build")
         .args(targets)
         .args(["--target-platforms", platform])
-        .args(extra)
         .arg("--show-full-json-output")
         .current_dir(root)
         .stderr(std::process::Stdio::inherit());
@@ -1101,7 +1099,6 @@ fn build_linux(
             "//crates/amux:linux-release[binary]",
             "//crates/amux:linux-release[debug]",
         ],
-        &[],
     )?;
     let bin_src = find_output(&outputs, ":linux-release[binary]")?;
     let dbg_src = find_output(&outputs, ":linux-release[debug]")?;
@@ -1136,7 +1133,6 @@ fn build_windows(
             "//crates/launch:amux-launch",
             "//crates/launch:amux-launch[pdb]",
         ],
-        &[],
     )?;
     let amux_dst = out.join("amux-windows-x86_64.exe");
     let amux_pdb = out.join("amux-windows-x86_64.pdb");
@@ -1165,26 +1161,21 @@ fn build_macos(
     version: &str,
     identity: &str,
 ) -> Result<Vec<Unstamped>, Box<dyn std::error::Error>> {
-    // Link locally in buck-out so rustc's packed `.dSYM` bundle stays beside
-    // the binary, while `--prefer-local` still reads cached deps from
-    // the build cache (shared with the Mac app) without uploading the
-    // link.
+    let (program, dsym) = (
+        "//crates/amux:amux-macos-release",
+        "//crates/amux:amux-macos-release[dsym]",
+    );
     let outputs = buck2_json(
         root,
         "root//build/platforms:macos-shipping-release",
-        &["//crates/amux:amux-macos-release"],
-        &["--prefer-local"],
+        &[program, dsym],
     )?;
-    let built = find_output(&outputs, ":amux-macos-release")?;
-    let dsym_src = PathBuf::from(format!("{}.dSYM", built.display()));
-    if !dsym_src.is_dir() {
-        return Err(format!("expected packed dSYM at {}", dsym_src.display()).into());
-    }
+    let built = find_output(&outputs, program)?;
+    let dsym_src = find_output(&outputs, dsym)?;
 
     let bin_dst = out.join("amux-macos-arm64");
     copy_writable(built, &bin_dst)?;
     verify_sqlite_linkage(root, &bin_dst)?;
-    run(root, "strip", &[&bin_dst.to_string_lossy()])?;
     let unstamped = vec![("amux-macos-arm64", digest_of(&bin_dst)?)];
     restamp_file(&bin_dst, version, false)?;
     os::fs::make_executable(&bin_dst)?;
@@ -1211,7 +1202,7 @@ fn build_macos(
     pack_symbols(
         root,
         built,
-        &dsym_src,
+        dsym_src,
         &out.join("amux-macos-arm64.dSYM.zip"),
     )?;
     Ok(unstamped)

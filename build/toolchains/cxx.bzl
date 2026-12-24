@@ -137,7 +137,7 @@ def _cxx_toolchain_from_cxx_tools_info(ctx: AnalysisContext, cxx_tools_info: Cxx
         shared_library_name_format = "{}.so"
         shared_library_versioned_name_format = "{}.so.{}"
 
-        if os == Os("macos"):
+        if os == Os("macos") or ctx.attrs.always_pic:
             pic_behavior = PicBehavior("always_enabled")
         else:
             pic_behavior = PicBehavior("supported")
@@ -165,7 +165,9 @@ def _cxx_toolchain_from_cxx_tools_info(ctx: AnalysisContext, cxx_tools_info: Cxx
         CxxToolchainInfo(
             internal_tools = ctx.attrs.internal_tools[CxxInternalTools],
             linker_info = LinkerInfo(
-                linker = tool(cxx_tools_info.linker, getattr(ctx.attrs, "nix_linker", None) or "bin/c++"),
+                linker = RunInfo(args = cmd_args(nix_tool(nix, "bin/python3"), ctx.attrs.linker_script))
+                if getattr(ctx.attrs, "linker_script", None)
+                else tool(cxx_tools_info.linker, getattr(ctx.attrs, "nix_linker", None) or "bin/c++"),
                 linker_flags = additional_linker_flags + ctx.attrs.link_flags,
                 post_linker_flags = ctx.attrs.post_link_flags,
                 archiver = tool(cxx_tools_info.archiver, "bin/ar"),
@@ -266,6 +268,9 @@ amux_cxx_toolchain = rule(
         # The archiver's kind where the target's isn't the host's: LLVM's
         # lib.exe for Windows ("windows_clang").
         "archiver_type": attrs.option(attrs.string(), default = None),
+        # Whether the target's code is always position independent, for one
+        # the prelude takes for Linux: every library would compile both ways.
+        "always_pic": attrs.bool(default = False),
         "c_flags": attrs.list(attrs.arg(), default = []),
         "compiler": attrs.option(attrs.string(), default = None),
         "compiler_type": attrs.option(attrs.string(), default = None),  # One of the supported C++ compiler types.
@@ -282,6 +287,9 @@ amux_cxx_toolchain = rule(
         # The Linux toolchain, for Linux targets; otherwise the tools named
         # by the attributes above.
         "nix": attrs.option(attrs.exec_dep(providers = [NixToolchainInfo]), default = None),
+        # Stands in for the linker within the Linux toolchain: a script its
+        # Python runs.
+        "linker_script": attrs.option(attrs.source(), default = None),
         # The linker within the Linux toolchain, by its path there.
         "nix_linker": attrs.option(attrs.string(), default = None),
         # Where the toolchain's tools are under `nix`, where they aren't at

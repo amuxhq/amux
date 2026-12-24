@@ -11,7 +11,7 @@
     forge.py run [--cores N] [--background] [--cas-gib N] [--upstream URL] [--binary PATH]
         Run `forge proxy` in the foreground, for debugging.
     forge.py ci-macos DIR [--binary PATH] [--cores N] [--cas-gib N]
-        Run `forge ci` in the foreground on a Blacksmith / macOS CI runner
+        Run `forge ci` in the foreground on a macOS CI runner
         backed by Hetzner Object Storage (`FORGE_S3_*`).
     forge.py ci-windows DIR [--binary PATH] [--cores N] [--cas-gib N]
         Run `forge ci` in the foreground on a Windows CI runner backed by

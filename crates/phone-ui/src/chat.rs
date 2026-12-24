@@ -53,6 +53,12 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
     // a message starts that again.
     let asked = chat.asks.as_ref().map(|asks| &asks.card.state);
     let writes = asked.is_none_or(|state| *state == CardState::Dismissed);
+    // Large words leave so little of what is asked that Android gives it all
+    // there is.
+    let glimpse = match look.system {
+        System::Android if look.stacks() => FOOT,
+        _ => GLIMPSE,
+    };
     // The most there is for all of the foot.
     let tall = app.around.height as f32 / app.around.scale;
     let most = tall - bottom - FOOT - head - glimpse;
@@ -112,12 +118,6 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         column([maybe(chat.card.as_ref(), |card| edge(look, card))]),
         over,
     ];
-    // Large words leave so little of what is asked that Android gives it all
-    // there is.
-    let glimpse = match look.system {
-        System::Android if look.stacks() => FOOT,
-        _ => GLIMPSE,
-    };
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
             return 0.0;

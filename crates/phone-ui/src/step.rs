@@ -198,9 +198,8 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         does => head.round(CONTROL).press(does),
     };
     let head = match line.opens {
-        Opens::Chat => head.name("Open chat"),
         Opens::More(open) => head.on(open).role(Role::DisclosureTriangle),
-        Opens::Nothing => head,
+        Opens::Chat | Opens::Nothing => head,
     };
     let under = |what: El<Do>| column([what]).pads([3.0, 0.0, 0.0, WORDS]);
     let command = maybe(line.command, |command| {

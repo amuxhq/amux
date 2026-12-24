@@ -1,10 +1,7 @@
 //! The New Agent page: starting a Claude agent, with a picture and a file,
 //! browsing folders, and large text.
 
-use app_core::kit::{FileBytes, Input};
-use app_core::message::{MessageAct, Picked};
-use app_core::new_agent::NewAgentAct;
-use app_core::{Act, FieldId};
+use app_core::FieldId;
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::World;
 

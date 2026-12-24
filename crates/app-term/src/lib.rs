@@ -79,6 +79,7 @@ impl Default for TermConfig {
 pub fn manner(folder: Option<String>) -> Manner {
     Manner {
         needs_words: true,
+        first_message: true,
         last_at_work: false,
         folder,
     }

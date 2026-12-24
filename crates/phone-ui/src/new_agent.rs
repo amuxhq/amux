@@ -1,6 +1,6 @@
-//! The page an agent is started from: its first message, where it is to run
-//! and as what, and its name; and the chooser of its folder, which takes the
-//! page's place while it is open.
+//! The page an agent is started from: where it is to run and as what, and its
+//! name; and the chooser of its folder, which takes the page's place while it
+//! is open. It is written to in its chat.
 
 mod folders;
 
@@ -17,7 +17,7 @@ use gui::text::span;
 use ui_parts::fleet::{self, Stands};
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{device, offer};
-use ui_parts::{icons, middle, new_agent as says, notices, writing};
+use ui_parts::{new_agent as says, notices, writing};
 
 use crate::controls::{Tone, button, cross};
 use crate::does::Do;
@@ -28,8 +28,6 @@ use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
 const CHOOSE: &str = "Choose";
-/// How many lines of the message there is room for, however few are written.
-const LINES: f32 = 3.0;
 
 pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let Some(view) = &screen.pages.new_agent else {
@@ -48,36 +46,25 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let stands = stands.iter().map(|said| note(look, said, MUTED));
     let asking = asking(view).map(|said| note(look, &said, MUTED));
     let stands = column(asking.into_iter().chain(stands).collect::<Vec<_>>());
-    let written = part("First message", vec![message(look, view)], nothing());
-    let workspace = workspace(look, view);
     let stands = stands.gap(6.0).pad_xy(MARGIN, 0.0);
-    let (mut place, mut agent) = (place(look, view), runs_on(look, view));
-    // Each app has its own order, which its people know.
-    let parts = match look.system {
-        System::Android => {
-            agent.push(workspace);
-            column([
-                written,
-                part("Where", place, nothing()),
-                part("Agent", agent, stands),
-                part("Name", vec![name(look, view)], nothing()),
-            ])
-        }
-        System::Iphone => {
-            place.push(workspace);
-            column([
-                part("Where", place, nothing()),
-                part("Agent", agent, stands),
-                written,
-                group(look, PLAIN, [name(look, view)]),
-            ])
-        }
-    };
+    let mut place = place(look, view);
+    place.push(workspace(look, view));
+    let parts = column([
+        part("Where", place, nothing()),
+        part("Agent", runs_on(look, view), stands),
+        group(look, PLAIN, [name(look, view)]),
+    ]);
     let parts = parts
         .gap(between_parts(look))
         .pads([top + 8.0, right, 24.0, left]);
     let start = button(look, &start(on), Tone::First, offer(&view.start));
-    let foot = column([once(look, view, on), start]).gap(10.0).pads([
+    // Words kept from before, or from a start that failed.
+    let held = (!view.blank).then(|| {
+        let said = "What you wrote is kept for the new agent’s message box.";
+        note(look, said, MUTED)
+    });
+    let held = held.unwrap_or_else(nothing);
+    let foot = column([once(look, view, on), held, start]).gap(10.0).pads([
         10.0,
         right + MARGIN,
         bottom + 10.0,
@@ -100,18 +87,11 @@ pub fn written(screen: &PhoneScreen) -> Vec<Written> {
                 "Search, or type a path",
             )]
         }
-        None => vec![
-            Written::new(
-                FieldId::NewAgent(profile()),
-                view.field.clone(),
-                says::PROMPT,
-            ),
-            Written::new(
-                FieldId::NewAgentName(profile()),
-                view.name.clone(),
-                "Optional",
-            ),
-        ],
+        None => vec![Written::new(
+            FieldId::NewAgentName(profile()),
+            view.name.clone(),
+            "Optional",
+        )],
     }
 }
 
@@ -173,47 +153,6 @@ fn once(look: &Look, view: &NewAgentView, on: Option<&str>) -> El<Do> {
     ])
     .gap(8.0)
     .cross(Align::Start)
-}
-
-fn message(look: &Look, view: &NewAgentView) -> El<Do> {
-    let field = FieldId::NewAgent(view.profile.clone());
-    let written = hosted(number(&field))
-        .least(0.0, look.grown(22.0) * LINES)
-        .name("First message");
-    let attach = match look.system {
-        System::Iphone => icons::PAPERCLIP,
-        System::Android => icons::PLUS,
-    };
-    let picks = |name: &str, does: Do| item(name.to_owned(), false, Offer::Ready(does));
-    let attach = middle(mark(attach, look.grown(21.0), INK))
-        .size(44.0, 44.0)
-        .round(CONTROL)
-        .held(HELD)
-        .name("Attach")
-        .menu(vec![
-            picks("Photo", Do::PickPhotos(field.clone())),
-            picks("File", Do::PickFiles(field)),
-        ]);
-    let attaching = view.chips.iter().any(|chip| chip.attaching);
-    let attaching = maybe(attaching.then_some("Attaching…"), |said| {
-        words(span(said, look.caption, FAINT)).lines(1)
-    });
-    let what = match look.system {
-        System::Iphone => {
-            let written = column([written, attaching]).gap(4.0);
-            row([written.pads([6.0, 0.0, 6.0, 0.0]).grow(), attach])
-                .cross(Align::End)
-                .gap(6.0)
-                .pads([8.0, 6.0, 8.0, 16.0])
-        }
-        System::Android => column([
-            column([written]).pads([14.0, 16.0, 0.0, 16.0]),
-            row([attach, attaching])
-                .gap(6.0)
-                .pads([0.0, 16.0, 2.0, 4.0]),
-        ]),
-    };
-    what.leads_to_field()
 }
 
 fn place(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {

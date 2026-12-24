@@ -167,7 +167,7 @@ pub fn one(look: &Look, line: &ProfileLine) -> El<Do> {
         },
     };
     let ink = if signed_out { MUTED } else { INK };
-    let what = said(look, name, look.body, ink, Some(&under));
+    let what = noted(look, name, look.body, ink, Some(&under));
     let need = line.seen.as_ref().map_or(0, |seen| seen.need_you);
     let trail = if line.signing_in {
         row([

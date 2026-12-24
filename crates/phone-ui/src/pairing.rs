@@ -178,7 +178,7 @@ fn same(name: &str) -> String {
 /// The number, large, and read out digit by digit.
 fn digits(look: &Look, number: Option<&str>) -> Option<El<Do>> {
     let number = number?;
-    let set = look.title.sized(44.0 * look.text);
+    let set = look.title.sized(44.0);
     let one = words(span(number.to_owned(), set, INK))
         .lines_stand(gui::el::Align::Middle)
         .name(format!("Number, {}", said::spoken(number)));

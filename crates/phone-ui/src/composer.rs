@@ -25,6 +25,7 @@ use crate::controls::{Tone, button, icon_button, panel, round};
 use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
+use crate::rows::link;
 
 /// How long the plus takes to become a cross, and back.
 const TURNS: Duration = Duration::from_millis(200);
@@ -250,6 +251,7 @@ fn written(app: &FromApp, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most:
         maybe(heard(&view.dictation), |said| {
             words(span(said, look.caption, MUTED))
         }),
+        maybe(allows(look, &view.dictation), |allows| allows),
         maybe(view.comments.as_ref(), |chip| {
             comments(look, id, chat, chip)
         }),
@@ -286,14 +288,14 @@ fn attach(app: &FromApp, id: &ChatId) -> El<Do> {
     let (look, field) = (app.look, || FieldId::Message(id.clone()));
     if look.system == System::Android {
         let picks = |name: &str, does: Do| Item::new(name, Offer::Ready(does));
-        return round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
+        return round(look, "Attach", mark(icons::PLUS, 18.0, INK), SUNKEN).menu(vec![
             picks("Photo", Do::PickPhotos(field())),
             picks("File", Do::PickFiles(field())),
         ]);
     }
     let one = |icon, shows: bool| {
         let shows = if shows { 1.0 } else { 0.0 };
-        mark(icon, 21.0, INK).fade(shows).eases(TURNS)
+        mark(icon, 18.0, INK).fade(shows).eases(TURNS)
     };
     let icon = layers([
         one(icons::PLUS, !app.attaching),
@@ -312,6 +314,16 @@ fn heard(dictation: &Dictation) -> Option<&'static str> {
         }
         Dictation::Unavailable => Some("Dictation isn’t available right now. You can keep typing."),
     }
+}
+
+/// The way to where an iPhone's person allows what dictation was refused.
+fn allows(look: &Look, dictation: &Dictation) -> Option<El<Do>> {
+    let refused = *dictation == Dictation::Denied && look.system == System::Iphone;
+    refused.then(|| {
+        // The system's name for this app's own page of its Settings.
+        let opens = Offer::Ready(Do::Open("app-settings:".to_owned()));
+        row([link("Open Settings", look.caption).press(opens), space()])
+    })
 }
 
 /// The review's comments, which go with the next message.
@@ -443,7 +455,7 @@ fn dictate(look: &Look, view: &ComposerView) -> El<Do> {
     let hears = matches!(view.dictation, Dictation::Starting | Dictation::Listening);
     let (name, icon) = match hears {
         true => ("Stop Dictation", mark(icons::STOP, 17.0, ACCENT)),
-        false => ("Dictate", mark(icons::MIC, 21.0, INK)),
+        false => ("Dictate", mark(icons::MIC, 18.0, INK)),
     };
     round(look, name, icon, SUNKEN).press(does)
 }

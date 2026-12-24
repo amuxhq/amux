@@ -314,10 +314,11 @@ fn named(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
         _ => name,
     };
     let about = say::about(head, shown.style.since);
-    let (under, ink) = match &shown.scope {
-        Some(scope) => (scope.clone(), INK),
-        None if !about.is_empty() => (about, MUTED),
-        None => (folder.to_owned(), MUTED),
+    // Where the reader is, and a folder, are told apart by how they end.
+    let (under, ink, ends) = match &shown.scope {
+        Some(scope) => (scope.clone(), INK, true),
+        None if !about.is_empty() => (about, MUTED, false),
+        None => (folder.to_owned(), MUTED, true),
     };
     column([
         words(name).lines(1),
@@ -328,7 +329,8 @@ fn named(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
             },
             match under.is_empty() {
                 true => nothing(),
-                false => words(span(under, look.caption, ink)).cut_start(),
+                false if ends => words(span(under, look.caption, ink)).cut_start(),
+                false => words(span(under, look.caption, ink)).lines(1),
             },
         ])
         .gap(4.0),

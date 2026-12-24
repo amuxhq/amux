@@ -137,7 +137,7 @@ def _cxx_toolchain_from_cxx_tools_info(ctx: AnalysisContext, cxx_tools_info: Cxx
         shared_library_name_format = "{}.so"
         shared_library_versioned_name_format = "{}.so.{}"
 
-        if os == Os("macos"):
+        if os == Os("macos") or ctx.attrs.always_pic:
             pic_behavior = PicBehavior("always_enabled")
         else:
             pic_behavior = PicBehavior("supported")
@@ -266,6 +266,9 @@ amux_cxx_toolchain = rule(
         # The archiver's kind where the target's isn't the host's: LLVM's
         # lib.exe for Windows ("windows_clang").
         "archiver_type": attrs.option(attrs.string(), default = None),
+        # Whether the target's code is always position independent, for one
+        # the prelude takes for Linux: every library would compile both ways.
+        "always_pic": attrs.bool(default = False),
         "c_flags": attrs.list(attrs.arg(), default = []),
         "compiler": attrs.option(attrs.string(), default = None),
         "compiler_type": attrs.option(attrs.string(), default = None),  # One of the supported C++ compiler types.

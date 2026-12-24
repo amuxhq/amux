@@ -239,7 +239,8 @@ def _inspect_elf(binary: Path) -> LinkageReport:
     )
 
 
-def inspect(binary: Path) -> LinkageReport:
+def inspect(binary: Path, symbols_in: Path | None = None) -> LinkageReport:
+    """`symbols_in` is what holds a stripped Mach-O executable's symbols."""
     binary = binary.resolve()
     with binary.open("rb") as executable:
         magic = executable.read(4)
@@ -258,7 +259,7 @@ def inspect(binary: Path) -> LinkageReport:
     if "libsqlite3" in dependencies.lower():
         raise RuntimeError(f"{binary} dynamically links libsqlite3:\n{dependencies}")
 
-    symbol_command = ("nm", "-g", str(binary))
+    symbol_command = ("nm", "-g", str(symbols_in or binary))
     symbols = command_output(symbol_command)
     symbol_lines = tuple(
         line for line in symbols.splitlines()
@@ -281,9 +282,9 @@ def inspect(binary: Path) -> LinkageReport:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit(f"usage: {sys.argv[0]} EXECUTABLE")
-    print(inspect(Path(sys.argv[1])).render(), end="", flush=True)
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit(f"usage: {sys.argv[0]} EXECUTABLE [SYMBOLS]")
+    print(inspect(*map(Path, sys.argv[1:])).render(), end="", flush=True)
 
 
 if __name__ == "__main__":

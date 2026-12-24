@@ -1072,12 +1072,17 @@ fn says_version(path: &Path, version: &str) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-fn verify_sqlite_linkage(root: &Path, binary: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    run(
-        root,
-        "scripts/py",
-        &["-B", "scripts/sqlite_linkage.py", &binary.to_string_lossy()],
-    )
+/// `symbols` is the file with `binary`'s symbols, where it has none itself.
+fn verify_sqlite_linkage(
+    root: &Path,
+    binary: &Path,
+    symbols: Option<&Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let files = [Some(binary), symbols].into_iter().flatten();
+    let files: Vec<_> = files.map(|file| file.to_string_lossy()).collect();
+    let mut args = vec!["-B", "scripts/sqlite_linkage.py"];
+    args.extend(files.iter().map(|file| &**file));
+    run(root, "scripts/py", &args)
 }
 
 /// The digest of a built file before its version was stamped into it.
@@ -1114,8 +1119,8 @@ fn build_linux(
 
     // Check both the stripped binary (DT_NEEDED has no libsqlite3) and the
     // split debug file (.symtab defines sqlite3_open_v2).
-    verify_sqlite_linkage(root, &bin_dst)?;
-    verify_sqlite_linkage(root, &dbg_dst)?;
+    verify_sqlite_linkage(root, &bin_dst, None)?;
+    verify_sqlite_linkage(root, &dbg_dst, None)?;
     Ok(unstamped)
 }
 
@@ -1151,7 +1156,7 @@ fn build_windows(
     restamp_file(&amux_dst, version, true)?;
     says_version(&amux_dst, version)?;
     stamp_pe(&launch_dst, version)?;
-    verify_sqlite_linkage(root, &amux_dst)?;
+    verify_sqlite_linkage(root, &amux_dst, None)?;
     Ok(unstamped)
 }
 
@@ -1175,7 +1180,8 @@ fn build_macos(
 
     let bin_dst = out.join("amux-macos-arm64");
     copy_writable(built, &bin_dst)?;
-    verify_sqlite_linkage(root, &bin_dst)?;
+    let symbols = dsym_src.join("Contents/Resources/DWARF/amux-macos-release");
+    verify_sqlite_linkage(root, &bin_dst, Some(&symbols))?;
     let unstamped = vec![("amux-macos-arm64", digest_of(&bin_dst)?)];
     restamp_file(&bin_dst, version, false)?;
     os::fs::make_executable(&bin_dst)?;

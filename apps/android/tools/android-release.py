@@ -538,15 +538,20 @@ def build_bundle(version: str, build: int, facts: dict) -> tuple[Path, Path]:
     if not unsigned.is_file():
         raise Refusal(f"Buck2 succeeded but wrote no bundle at {unsigned}")
     mapping = built(BUNDLE_TARGET + "[proguard_text_output]", version, build) / "mapping.txt"
+    return signed(unsigned, facts), mapping
+
+
+def signed(unsigned: Path, facts: dict) -> Path:
+    """`unsigned` signed with the upload key, into target/android/release."""
     destination = REPO_ROOT / RELEASE_DIRECTORY
     destination.mkdir(parents=True, exist_ok=True)
-    signed = destination / "signed.aab"
-    signed.unlink(missing_ok=True)
+    out = destination / "signed.aab"
+    out.unlink(missing_ok=True)
     env = os.environ.copy()
     env["AMUX_ANDROID_STORE_PASSWORD"] = facts["store_password"]
     env["AMUX_ANDROID_KEY_PASSWORD"] = facts["key_password"]
-    subprocess.run(sign_command(facts["jarsigner"], unsigned, signed, facts), env=env, check=True, timeout=600)
-    return signed, mapping
+    subprocess.run(sign_command(facts["jarsigner"], unsigned, out, facts), env=env, check=True, timeout=600)
+    return out
 
 
 def verify_signature(aab: Path, jarsigner: str) -> None:

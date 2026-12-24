@@ -37,8 +37,9 @@ The Linux gate runs `just premerge` — every shared Rust core suite (`app-core`
 4. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova`, beside the Mac's job.
 5. **`nightly-macos`** runs on GitHub's own macOS runner (`xcode-27`). It takes `nova`'s results from S3 through `forge ci`, with `FORGE_LINUX=1` since they are there though it has no Linux worker, and links the Mac app and `amux` *before* importing the Developer ID certificate from the `nightly` environment. Then it signs them and runs a `codesign --verify` + `--help` smoke check.
 6. **`publish-nightly`** (`environment: nightly`) runs `xtask release publish-nightly`, which compares `unstamped.txt` against the latest release and skips publishing if no shipped binary changed; otherwise it tags `nightly-v<version>`, creates a prerelease, and signs `nightly.json`.
+7. **`nightly-iphone`** and **`nightly-android`** with **`upload-android`** give the phone apps to TestFlight's and Google Play's internal testers ([Phone nightlies](RELEASE.md#phone-nightlies)). They hold up nothing else in the run.
 
-`-f rehearse=true` runs all of it on any branch, builds the iPhone app unsigned too, and signs and publishes nothing.
+`-f rehearse=true` runs all of it on any branch, signs and publishes nothing.
 
 See [Release](RELEASE.md#nightly-builds) for manifest signing and distribution.
 

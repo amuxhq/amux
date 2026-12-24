@@ -98,12 +98,12 @@ private interface Writes {
  * A page drawn by the core's own toolkit. The fields on it are this app's,
  * standing where the page has room for them, and so are the menus it opens.
  * One that is not [live] takes in nothing new, and stays as it was.
- * One that [hugs] is as tall as what is in it. In a sheet it does, and a finger
- * that pulls down at its top moves the sheet.
+ * One that [hugs] is as tall as what is in it. A finger that pulls down at its
+ * top moves what is around it where that [gives], as a sheet does.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, inSheet: Boolean = false, hugs: Boolean = inSheet, live: Boolean = true) {
+internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, hugs: Boolean = false, gives: Boolean = false, live: Boolean = true) {
     val view = drawn.view
     val focus = LocalFocusManager.current
     val browser = LocalUriHandler.current
@@ -123,6 +123,23 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
 
     val scrolls = remember { NestedScrollDispatcher() }
     val scope = rememberCoroutineScope()
+    val over = remember(scrolls, scope) {
+        object : PageView.Pulled {
+            override fun by(down: Float) {
+                val by = Offset(0f, down)
+                val taken = scrolls.dispatchPreScroll(by, NestedScrollSource.UserInput)
+                scrolls.dispatchPostScroll(taken, by - taken, NestedScrollSource.UserInput)
+            }
+
+            override fun ends(down: Float) {
+                scope.launch {
+                    val by = Velocity(0f, down)
+                    val taken = scrolls.dispatchPreFling(by)
+                    scrolls.dispatchPostFling(taken, by - taken)
+                }
+            }
+        }
+    }
 
     DisposableEffect(drawn, within) {
         val hosted = HashMap<ULong, FieldId>()
@@ -177,7 +194,7 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
             drawn.menu = null
             for (number in hosted.keys) view.unhost(number.toLong())
             // Another place may have it by now.
-            if (view.sheet != null) view.sheet = null
+            if (view.over != null) view.over = null
         }
     }
     DisposableEffect(drawn, live) {
@@ -191,26 +208,10 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
             factory = {
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.hugs = hugs
-                if (inSheet) {
-                    view.sheet = object : PageView.Pulled {
-                        override fun by(down: Float) {
-                            val by = Offset(0f, down)
-                            val taken = scrolls.dispatchPreScroll(by, NestedScrollSource.UserInput)
-                            scrolls.dispatchPostScroll(taken, by - taken, NestedScrollSource.UserInput)
-                        }
-
-                        override fun ends(down: Float) {
-                            scope.launch {
-                                val by = Velocity(0f, down)
-                                val taken = scrolls.dispatchPreFling(by)
-                                scrolls.dispatchPostFling(taken, by - taken)
-                            }
-                        }
-                    }
-                }
                 view
             },
             update = {
+                it.over = if (gives) over else null
                 it.keyboard = { keyboard.getBottom(density) }
                 it.foot = { foot.getBottom(density) }
                 it.dark = dark

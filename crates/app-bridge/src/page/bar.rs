@@ -15,12 +15,22 @@ pub struct DrawnBar {
     pub large: bool,
     /// The system's own search field is in it, for the list of agents.
     pub searches: bool,
+    /// What the page does when it is pulled down from its beginning.
+    pub pulls: Option<BarPull>,
     /// What a press on the title does.
     pub opens: Option<Arc<BarAct>>,
     /// What the way back leaves before the place itself.
     pub leaves: Option<Arc<BarAct>>,
     pub start: Vec<BarButton>,
     pub end: Vec<BarButton>,
+}
+
+/// What is on the page is read again.
+#[derive(Clone, uniffi::Record)]
+pub struct BarPull {
+    pub act: Arc<BarAct>,
+    /// It is being read, whoever asked for it.
+    pub going: bool,
 }
 
 #[derive(Clone, uniffi::Record)]

@@ -13,14 +13,21 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -33,6 +40,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import sh.amux.appcore.CardView
 import sh.amux.appcore.ChatId
 import sh.amux.appcore.ReviewQuestion
@@ -41,6 +50,7 @@ import sh.amux.appphone.PhoneOfferView
 import sh.amux.appphone.PhonePage
 import sh.amux.appphone.PhonePlace
 import sh.amux.appphone.Tab
+import sh.amux.bridge.BarPull
 import sh.amux.core.mirror.ChatMirror
 import sh.amux.design.AmuxChrome
 import sh.amux.design.AmuxGround
@@ -79,7 +89,9 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
                 }
                 bar?.let { PlaceBar(it, drawn.scrolled, goBack) }
             }
-            DrawnPlace(drawn, with, Modifier.weight(1f), live = live)
+            ReadAgain(bar?.pulls, Modifier.weight(1f)) {
+                DrawnPlace(drawn, with, Modifier.fillMaxSize(), gives = bar?.pulls != null, live = live)
+            }
         }
         if (overview != null && card != null) Overview(drawn, card, overview, reveal, with, live, top = barTall)
         // It is said under the title how the agents are once there are any.
@@ -88,6 +100,35 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
         }
     }
     if (live) Questions(place, with, chat)
+}
+
+/**
+ * A page that is read again when it is pulled down from its beginning, where
+ * it [pulls]. Only a pull shows it, and not a refresh asked for in another way.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReadAgain(pulls: BarPull?, modifier: Modifier, page: @Composable () -> Unit) {
+    val now by rememberUpdatedState(pulls)
+    val state = rememberPullToRefreshState()
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(asked) {
+        if (!asked) return@LaunchedEffect
+        // The page says a moment later that it is being read, or never where
+        // that took no time.
+        delay(600)
+        snapshotFlow { now?.going }.first { it != true }
+        asked = false
+    }
+    Box(
+        modifier.pullToRefresh(asked, state, enabled = pulls != null) {
+            asked = true
+            now?.act?.act()
+        },
+    ) {
+        page()
+        PullToRefreshDefaults.Indicator(state, asked, Modifier.align(Alignment.TopCenter))
+    }
 }
 
 private fun PhonePage?.chat(): ChatId? = when (this) {

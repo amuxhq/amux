@@ -64,8 +64,8 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     /** It is as tall as what is in it, where there is room for that, rather than as the room it has. */
     var hugs = false
 
-    /** What a finger moves that pulls down where there is nothing more above: the sheet the page is in. */
-    var sheet: Pulled? = null
+    /** What a finger moves that pulls down where there is nothing more above: the sheet the page is in, say. */
+    var over: Pulled? = null
 
     interface Pulled {
         /** The finger moved this far down, or up where it is below zero. */
@@ -435,13 +435,13 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         return true
     }
 
-    /** Where a finger that moves the sheet last was on the screen, and how fast it goes. */
+    /** Where a finger that moves what is over the page last was on the screen, and how fast it goes. */
     private var pulled: Float? = null
     private val speed = VelocityTracker.obtain()
 
-    /** Whether the finger moves the sheet the page is in, rather than anything on the page. */
+    /** Whether the finger moves what is over the page, rather than anything on it. */
     private fun pulls(event: MotionEvent, at: Int): Boolean {
-        val sheet = sheet ?: return false
+        val over = over ?: return false
         val y = event.getRawY(at)
         val last = pulled
         if (last == null) {
@@ -452,7 +452,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             speed.clear()
             follow()
         } else {
-            sheet.by(y - last)
+            over.by(y - last)
         }
         pulled = y
         // Where it is on the screen: the page goes with it.
@@ -468,7 +468,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         if (pulled != null) {
             pulled = null
             speed.computeCurrentVelocity(1000)
-            sheet?.ends(speed.yVelocity)
+            over?.ends(speed.yVelocity)
             return
         }
         touch(event, at, how)

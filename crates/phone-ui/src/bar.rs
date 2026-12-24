@@ -39,6 +39,8 @@ pub struct Bar {
     /// The system's own search field is in it, for the list of agents. It is
     /// out of sight until the page is pulled, or something is looked for.
     pub searches: bool,
+    /// What the page does when it is pulled down from its beginning.
+    pub pulls: Option<Pull>,
     /// What a press on the title does.
     pub opens: Option<Do>,
     /// What the way back leaves before the place itself.
@@ -46,6 +48,14 @@ pub struct Bar {
     /// Before the title, where there is no way back.
     pub start: Vec<Button>,
     pub end: Vec<Button>,
+}
+
+/// What is on the page is read again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pull {
+    pub does: Do,
+    /// It is being read, whoever asked for it.
+    pub going: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +138,11 @@ fn more(choices: impl IntoIterator<Item = Choice>) -> Option<Button> {
         name: "More".to_owned(),
         does: Does::Menu(vec![there]),
     })
+}
+
+fn pull(offer: &Offer<Do>, going: bool) -> Option<Pull> {
+    let does = offer.ready()?.clone();
+    Some(Pull { does, going })
 }
 
 fn titled(title: impl Into<String>) -> Bar {
@@ -562,6 +577,9 @@ fn review(id: &ChatId, shown: &ReviewShown) -> Bar {
         choice("trash", "Discard Drafts", offer(&shown.discard)).warns(),
         choice("rotate-ccw", "Start Over", offer(&page.start_over)).warns(),
     ];
+    // It cannot be asked for once more while it goes.
+    let going = matches!(page.refresh, app_core::Offer::Disabled(_));
+    let does = Act::Review(id.clone(), ReviewAct::Refresh).into();
     let map = Act::Review(id.clone(), ReviewAct::Map(true));
     let map = button("list", "Changes", Offer::Ready(map.into()));
     Bar {
@@ -575,6 +593,7 @@ fn review(id: &ChatId, shown: &ReviewShown) -> Bar {
             },
         ])),
         end: map.into_iter().chain(more(choices)).collect(),
+        pulls: Some(Pull { does, going }),
         ..titled("Review")
     }
 }
@@ -591,7 +610,12 @@ fn files(screen: &PhoneScreen, of: &FilesOf, tool: &Tool) -> Bar {
             let at = Listing::Folder(path.clone());
             let folder = pane.and_then(|pane| pane.folders.iter().find(|it| it.at == at));
             let refresh = pane.map(|pane| offer(&pane.refresh.press));
-            of_folder(folder, refresh.unwrap_or(Offer::Hidden), on)
+            let refresh = refresh.unwrap_or(Offer::Hidden);
+            let going = pane.is_some_and(|pane| pane.refresh.going);
+            Bar {
+                pulls: pull(&refresh, going),
+                ..of_folder(folder, refresh, on)
+            }
         }
         _ => Bar::default(),
     }
@@ -615,6 +639,7 @@ fn file(file: &FileView, on: String) -> Bar {
         under: Some(on),
         changed: file.changed.as_ref().map(|it| [it.added, it.removed]),
         end: first.into_iter().chain(more(choices)).collect(),
+        pulls: pull(&offer(&file.again), file.reading),
         ..titled(file.name.clone())
     }
 }

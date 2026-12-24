@@ -66,7 +66,7 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
                     onGone = gone,
                 ) {
                     drawn.bar?.takeIf { it.title.isNotEmpty() }?.let { Head(it, drawn.scrolled) }
-                    DrawnPlace(drawn, with, inSheet = true)
+                    DrawnPlace(drawn, with, hugs = true, gives = true)
                 }
             }
         }

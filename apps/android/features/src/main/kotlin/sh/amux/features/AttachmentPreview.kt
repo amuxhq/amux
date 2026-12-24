@@ -160,7 +160,7 @@ internal fun AttachmentPreviewDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Space.m, vertical = Space.s),
+                    .padding(start = Space.l, top = Space.s, end = Space.xs, bottom = Space.s),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {

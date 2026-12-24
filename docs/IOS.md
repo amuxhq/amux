@@ -543,13 +543,11 @@ mode unless one is picked. The request names the agent by its id
 (`NewAgent.provider`), and the host starts the one kind that provider runs,
 so the phone starts what amux on that host would.
 
-A first message can be written on the page, with photos and files among its
-words as in a chat's composer. The files are held on the phone until the
-agent exists, and the message goes with the agent as it starts, its files
-stored first, so closing the sheet while it starts loses nothing and
-nothing the person sends can come before it. If a file fails to store, or
-the agent refuses the message, it waits in the chat's draft, files and all,
-and the chat's notice says why.
+The page has no message field: the chat opens as soon as the agent is started,
+with the keyboard up for its first message. What is written there before the
+host has answered is kept and sent in order once it has. Words a refused start
+or an earlier version left behind wait in the new agent's message box, and the
+page says so.
 
 Words and controls never follow an agent's kind. A chat names its program
 from the host's name for it, its sign-in notice says

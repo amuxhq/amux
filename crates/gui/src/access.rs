@@ -1,7 +1,7 @@
 //! The screen for a screen reader: every control and every run of words by
 //! name, from the same finished places that are drawn and pressed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use accesskit::{
     Action, CustomAction, HasPopup, Node as Told, NodeId, Rect as Bounds, Role, Toggled, TreeId,
@@ -55,8 +55,20 @@ impl<A> Place<A> {
 
 /// What a phone's screen reader is told differently: a control is as large as
 /// a finger finds it, and on an iPhone a choice among several is selected
-/// rather than switched on.
+/// rather than switched on. A phone's reader offers the actions an element
+/// has, its menu's among them, so the button that opens the menu would only
+/// be one more stop.
 pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
+    let menus = told.nodes.iter().map(|(id, _)| menu_of(Id(id.0)));
+    let menus: HashSet<_> = menus.map(|id| NodeId(id.0)).collect();
+    told.nodes.retain(|(id, _)| !menus.contains(id));
+    for (_, node) in &mut told.nodes {
+        if node.children().iter().any(|kid| menus.contains(kid)) {
+            let kids = node.children().iter().copied();
+            let kids: Vec<_> = kids.filter(|kid| !menus.contains(kid)).collect();
+            node.set_children(kids);
+        }
+    }
     let least = f64::from(fingers.ways().least * scale);
     for (_, node) in &mut told.nodes {
         if fingers == Fingers::Apple

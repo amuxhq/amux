@@ -1868,3 +1868,22 @@ fn a_tap_shows_the_card_of_what_does_nothing_else_and_another_puts_it_away() {
     hand.passes(0);
     assert!(shown(&hand).is_empty());
 }
+
+#[test]
+fn a_phones_reader_has_a_rows_menu_in_the_row() {
+    fn rows(_: &Around, _: &Made) -> El<&'static str> {
+        let pin = Item::new("Pin", Offer::Ready("pin"));
+        column([button("one", 50.0).second_menu(vec![pin])])
+    }
+    let hand = hand(rows);
+    let mut told = hand.turns.access();
+    for_fingers(&mut told, Fingers::Android, 1.0);
+    let [kid] = told.nodes[0].1.children() else {
+        panic!("one stop, not {:?}", told.nodes[0].1.children());
+    };
+    let row = told.nodes.iter().find(|(id, _)| id == kid);
+    let row = &row.expect("it is told of").1;
+    assert_eq!(row.label(), Some("one"));
+    let does = row.custom_actions().iter();
+    assert!(does.map(|it| &*it.description).eq(["Pin"]));
+}

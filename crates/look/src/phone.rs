@@ -284,19 +284,29 @@ impl Handset<'_> {
     }
 }
 
-/// A sheet at the foot of the screen, as tall as what is in it.
+/// How tall a sheet's own head is.
+const HEAD: f32 = 24.0;
+
+/// A sheet at the foot of the screen, as tall as what is in it, or as it can
+/// be where that has no height of its own.
 fn sheet(what: El<Do>, around: &Around) -> El<Do> {
     let [top, ..] = around.clear();
     let ground = Shade::hex(0xFFFFFF, 0x1C1C1E);
     let handle = column([]).size(36.0, 5.0).round(2.5).fill(QUIET);
-    let head = middle(handle).height(24.0);
+    let head = middle(handle).height(HEAD);
     let tall = around.height as f32 / around.scale - top;
-    let sheet = column([head, what])
+    let sheet = column([head, what.grow_down()])
         .fill(ground)
         .rounds([26.0, 26.0, 0.0, 0.0]);
-    let sheet = sheet.clip().most_height(tall).level(Align::End);
     let dim = column([]).fill(Shade::hex(0, 0).alpha(64, 115));
-    layers([dim, sheet])
+    by_hand([dim, sheet.clip()], move |room| {
+        let height = room.height.unwrap_or(tall);
+        let own = room.height_at(1, room.width);
+        let sheet = if own > HEAD { own.min(tall) } else { tall };
+        room.put(0, rect(0.0, 0.0, room.width, height));
+        room.put(1, rect(0.0, height - sheet, room.width, sheet));
+        height
+    })
 }
 
 fn keyboard(around: &Around) -> El<Do> {

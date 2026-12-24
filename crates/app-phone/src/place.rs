@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app_core::accounts::Holder;
 use app_core::card::CardAct;
-use app_core::files::{FilesNews, FilesOf};
+use app_core::files::{FileAct, FileFind, FilesAct, FilesNews, FilesOf};
 use app_core::fleet::Change;
 use app_core::kit::{
     Broken, ChatId, Depth, Have, HostFacts, Interest, Offer, ProfileId, SessionWant, Told,
@@ -12,6 +12,7 @@ use app_core::kit::{
 use app_core::new_agent::NotMade;
 use app_core::previews::PreviewsAct;
 use app_core::reports::ReportView;
+use app_core::review::ReviewAct;
 use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, FieldId, Gone, Page, Tool, Wanted};
 
@@ -645,6 +646,30 @@ impl Place {
         Some((chat, body.chats.get(chat)?.card.over_chat()?))
     }
 
+    /// What stands over the page of a review or a file and is put away before
+    /// the page is left. Lines picked and a search have a way out of their
+    /// own on them, which a phone with a back of its own takes too.
+    fn over_tool(&self, body: &Body) -> Option<Act> {
+        let system_back = self.config.system_back;
+        let of_chat = |chat: &ChatId| FilesOf::Agent(chat.clone());
+        let (of, id) = match &self.top()?.page {
+            PhonePage::Tool(chat, Tool::Review) => {
+                let review = &body.chats.get(chat)?.review;
+                let act = match review.map_over() {
+                    true => ReviewAct::Map(false),
+                    false if system_back && review.picks() => ReviewAct::Unselect,
+                    false => return None,
+                };
+                return Some(Act::Review(chat.clone(), act));
+            }
+            PhonePage::Tool(chat, Tool::File(id)) => (of_chat(chat), *id),
+            PhonePage::DeviceFiles(of, Tool::File(id)) => (of.clone(), *id),
+            _ => return None,
+        };
+        let close = FilesAct::File(id, FileAct::Find(FileFind::Close));
+        (system_back && body.searches_file(&of, id)).then_some(Act::Files(of, close))
+    }
+
     /// The chat whose card is still pulled in under a page opened over it.
     /// Going back from that page returns to the chat, not to the card.
     pub(crate) fn card_left(&self, body: &Body) -> Option<ChatId> {
@@ -724,6 +749,9 @@ impl Place {
         }
         if let Some((chat, put_away)) = self.card_over(body) {
             return Offer::Ready(PhoneIntent::Act(Act::Card(chat.clone(), put_away)));
+        }
+        if let Some(put_away) = self.over_tool(body) {
+            return Offer::Ready(PhoneIntent::Act(put_away));
         }
         if let Some(top) = self.top() {
             return Offer::Ready(PhoneIntent::Leave(top.id));

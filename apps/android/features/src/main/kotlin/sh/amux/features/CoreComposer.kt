@@ -228,6 +228,21 @@ private fun Waiting(composer: ComposerView, host: String, press: (Offer) -> Unit
     }
 }
 
+/** What the field says while nothing is written in it. */
+internal fun messageHint(chat: ChatMirror): String {
+    val composer = chat.composer.value
+    val card = chat.agent.value.card
+    return ChatWords.placeholder(
+        composer = composer.mode,
+        host = card?.host.orEmpty(),
+        reach = card?.hostReach ?: Reach.Online(RouteKind.DIRECT),
+        working = composer.button !is SendOrStop.Send,
+        // The clock is read only while a limit is reached, the one time the
+        // placeholder counts down.
+        limit = composer.limit?.let { ChatWords.limitReached(it, now = Instant.now()) },
+    )
+}
+
 /** The card the message is written in: its files, its words, and the controls under them. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -261,16 +276,7 @@ private fun Writing(
         field.handOver()
         offer(it)
     }
-    val working = composer.button !is SendOrStop.Send
-    val placeholder = ChatWords.placeholder(
-        composer = composer.mode,
-        host = card?.host.orEmpty(),
-        reach = card?.hostReach ?: Reach.Online(RouteKind.DIRECT),
-        working = working,
-        // The clock is read only while a limit is reached, the one time the
-        // placeholder counts down.
-        limit = composer.limit?.let { ChatWords.limitReached(it, now = Instant.now()) },
-    )
+    val placeholder = messageHint(chat)
     val runsOn = chat.card.value?.runsOn
     val controls = runsOn?.controls?.let(ChatWords::chip)
     // At the largest text sizes the model's words get a row of their own:

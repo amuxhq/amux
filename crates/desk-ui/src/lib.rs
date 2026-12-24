@@ -9,7 +9,6 @@ mod card;
 mod chat;
 mod columns;
 pub mod composer;
-mod contents;
 pub mod controls;
 mod device_page;
 mod devices;
@@ -62,7 +61,7 @@ pub use screen::{FromApp, least, news, screen, stands_for};
 pub use title::{Editor, OpensIn};
 pub use tools::{PageNow, Pages};
 pub use ui_parts::icons;
-use ui_parts::{ansi, code, marks, middle, patch, pictures, prose};
+use ui_parts::{contents, lines, marks, middle, patch, pictures, prose};
 
 /// The chat in the middle of the window.
 fn open_chat(desk: &DeskScreen) -> Option<(&ChatId, &ChatPane)> {

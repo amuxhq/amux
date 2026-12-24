@@ -464,6 +464,12 @@
       "why": "The terminal pairs in a window over home, in its own example there."
     },
     {
+      "name": "pair.name-taken",
+      "shows": "Paired with a device whose name another one already has: the suggestion to rename one.",
+      "clients": ["mac"],
+      "why": "The phones and the terminal say it in a line of the page they pair on."
+    },
+    {
       "name": "pair.nobody",
       "shows": "The number came and went with nobody at the other device.",
       "clients": ["phone", "terminal", "mac"]
@@ -681,6 +687,12 @@
       "name": "chat.subagent",
       "shows": "A subagent's own chat: the task its parent gave it, its steps and answer, and in the composer's place what runs it, that it takes no messages, and its Stop.",
       "clients": ["phone", "terminal", "mac"]
+    },
+    {
+      "name": "chat.subagent-stopping",
+      "shows": "A subagent's own chat just after its Stop was pressed.",
+      "clients": ["mac"],
+      "why": "Only the Stop differs from chat.subagent."
     },
     {
       "name": "chat.plan",

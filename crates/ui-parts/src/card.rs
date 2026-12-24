@@ -2,7 +2,6 @@
 
 use app_core::card::{Section, Urgent};
 use app_core::{ChildStanding, ServerView};
-pub use ui_parts::writing::not_done;
 
 pub const OPENS_PARENT: &str = "Open the agent that started it";
 pub const DETACHED: &str = "This folder is at a commit, not on a branch";

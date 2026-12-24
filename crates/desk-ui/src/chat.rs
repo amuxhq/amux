@@ -20,8 +20,7 @@ use crate::feed::feed;
 use crate::new_agent::new_agent;
 use crate::ruler::{PITCH, ruler};
 use crate::theme::*;
-use crate::words::devices::here;
-use crate::words::{chat as says, offer};
+use crate::words::{chat as says, here, offer};
 use crate::{FromApp, icons, middle, open_chat};
 
 /// The card beside a chat, where there is room for it.

@@ -6,7 +6,7 @@ use app_core::{
     ResetView, UsageAccount, UsedView,
 };
 
-use crate::words::{Now, count_of, device};
+use crate::said::{Now, count_of, device};
 
 /// "5-hour", "Weekly", "Opus weekly".
 pub fn window(limit: &LimitView) -> String {

@@ -2,8 +2,7 @@
 
 use app_core::previews::PageProblem;
 
-use super::capital;
-use super::devices::here;
+use crate::said::capital;
 
 pub const ADDRESS: &str = "Port or address";
 pub const NO_BACK: &str = "No page before this one";
@@ -24,16 +23,15 @@ pub fn blank(device: &str) -> (String, String) {
     )
 }
 
-/// The page called an address that is the device this window is on. That is
-/// where the agent is too when it `reaches`.
-pub fn called(address: &str, device: &str, reaches: bool, mac: bool) -> String {
-    let this = here(mac);
+/// The page called an address that is the device the person is at, which is
+/// called `here`. That is where the agent is too when it `reaches`.
+pub fn called(address: &str, device: &str, reaches: bool, here: &str) -> String {
     match reaches {
         true => {
-            format!("This page is calling {address} directly, which reaches {this}, not {device}.")
+            format!("This page is calling {address} directly, which reaches {here}, not {device}.")
         }
         false => format!(
-            "This page is calling {address} directly, which means {this}, not {device}, \
+            "This page is calling {address} directly, which means {here}, not {device}, \
              so amux blocked it."
         ),
     }
@@ -54,7 +52,7 @@ pub fn reloaded(device: &str) -> String {
 }
 
 /// Why there is no page, and what is to be done about it.
-pub fn problem(why: &PageProblem, device: &str, mac: bool) -> (String, String) {
+pub fn problem(why: &PageProblem, device: &str, here: &str) -> (String, String) {
     match why {
         PageProblem::NothingListening { port } => (
             format!("Nothing is running on port {port}"),
@@ -85,7 +83,7 @@ pub fn problem(why: &PageProblem, device: &str, mac: bool) -> (String, String) {
             "It crashed or ran out of memory twice in a row. Reload to try it again.".to_owned(),
         ),
         PageProblem::NoProxy { said } => {
-            (format!("Pages can’t open on {}", here(mac)), capital(said))
+            (format!("Pages can’t open on {here}"), capital(said))
         }
     }
 }

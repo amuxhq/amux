@@ -8,6 +8,8 @@ mod core;
 #[cfg(unix)]
 mod installed;
 #[cfg(unix)]
+mod page;
+#[cfg(unix)]
 mod unix;
 
 pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};
@@ -22,6 +24,8 @@ use app_values::{
     Lifecycle, UpdateCheck,
 };
 pub use client::Surface;
+#[cfg(unix)]
+pub use page::{DrawnPage, PageHost};
 
 /// What a stopped runtime answers.
 const STOPPED: &str = "the runtime has stopped";

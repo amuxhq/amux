@@ -17,7 +17,7 @@ use crate::does::Do;
 use crate::screen::FromApp;
 use crate::theme::*;
 use crate::tile::tile;
-use crate::words::fleet::{called, status};
+use crate::words::fleet::{Stands, called, stands};
 use crate::words::{self, keys_said, offer};
 use crate::{icons, open_chat};
 
@@ -159,8 +159,8 @@ fn name(chat: &ChatId, agent: &AgentView, covered: bool, room: f32, opens: &Open
     let placed = card.filter(|_| room >= 160.0);
     let slashes = placed.map_or(0.0, |_| 50.0) + agent.parent.as_ref().map_or(0.0, |_| 35.0);
     let most = room - slashes - device.map_or(0.0, |_| DEVICE_MOST);
-    let waits = card.filter(|_| covered).and_then(status);
-    let waits = waits.filter(|status| status.needs_you);
+    let waits = card.filter(|_| covered).and_then(stands);
+    let waits = waits.filter(|stands| *stands == Stands::NeedsYou);
     let place = |card: &FleetCard| {
         row([
             // As low as an icon beside words, to the eye in their middle.

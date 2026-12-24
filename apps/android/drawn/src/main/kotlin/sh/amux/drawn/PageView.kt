@@ -1,0 +1,497 @@
+package sh.amux.drawn
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.view.ActionMode
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
+import android.view.Menu
+import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
+import android.provider.Settings
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * A page drawn by the core's own toolkit. [page] is the number the core gave
+ * for it, good for as long as [holds] is there.
+ *
+ * A frame is asked for when the page wants one, for the moment it will be
+ * seen, as the window is about to be drawn: all that moves the page that turn
+ * (fingers, the keyboard, a view of the app's that grew) has then happened,
+ * and what is in it moves with it. Nothing is drawn otherwise.
+ */
+class PageView(context: Context, private val page: Long, private val holds: Any) : ViewGroup(context) {
+    /** Opens a menu for the page: [chosen] and then [menuClosed] say what came of it. */
+    var openMenu: (PageMenu) -> Unit = {}
+
+    var dark = false
+        set(value) = changed(field != value) { field = value }
+
+    /** How large the person reads: 1 is the system's usual size. */
+    var text = 1f
+        set(value) = changed(field != value) { field = value }
+
+    /** How far the bar at the screen's foot reaches over the page. */
+    var foot = 0
+        set(value) = changed(field != value) { field = value }
+
+    /** How far the keyboard does now. It is told for every frame while it moves. */
+    var keyboard = 0
+        set(value) = changed(field != value) { field = value }
+
+    private val painter = Painter(page)
+    private val views = HashMap<Long, Hosted>()
+    private val breathing = ArrayList<Breathing>()
+
+    /** Something of the page is to be looked at again before the window is next drawn. */
+    private var due = false
+    private var stale = true
+
+    /** When the frame being made will be seen. */
+    private var seen = 0L
+    private val wants = LongArray(5)
+    private val sizes = FloatArray(9)
+
+    init {
+        setWillNotDraw(false)
+        Native.attach(page, this)
+    }
+
+    private inline fun changed(other: Boolean, set: () -> Unit) {
+        if (!other) return
+        set()
+        stale = true
+        refresh()
+    }
+
+    // The app's own views.
+
+    private class Hosted(val view: View, val giveKeys: (Boolean) -> Unit) {
+        var tall = -1
+        val shows = Rect()
+    }
+
+    /**
+     * Has a view of the app's stand where the page has a place of this number,
+     * for as long as it has one. [giveKeys] gives it the keyboard, or takes it.
+     */
+    fun host(number: Long, view: View, giveKeys: (Boolean) -> Unit) {
+        view.visibility = INVISIBLE
+        views[number] = Hosted(view, giveKeys)
+        addView(view)
+        stale = true
+        refresh()
+    }
+
+    fun unhost(number: Long) {
+        removeView(views.remove(number)?.view ?: return)
+    }
+
+    /** A hosted view took the keyboard, or let it go. */
+    fun hasKeys(number: Long, has: Boolean) {
+        Native.hasKeys(page, number, has)
+        follow()
+    }
+
+    fun chosen(number: Int) {
+        Native.chosen(page, number)
+        follow()
+    }
+
+    fun menuClosed() {
+        Native.menuClosed(page)
+        follow()
+    }
+
+    // Turns.
+
+    private val choreographer = Choreographer.getInstance()
+    private val vsync = Choreographer.VsyncCallback { frame ->
+        seen = frame.preferredFrameTimeline.expectedPresentationTimeNanos
+        // One asked for as the last was being made: the view was still to be
+        // drawn then, and the system takes no second asking.
+        if (due) invalidate()
+    }
+    private val later = Runnable(::refresh)
+    private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+        if (due) {
+            due = false
+            show()
+        }
+        true
+    }
+
+    /** Has the page looked at as the window is next drawn. */
+    private fun refresh() {
+        if (due || !isAttachedToWindow) return
+        due = true
+        choreographer.postVsyncCallback(vsync)
+        invalidate()
+    }
+
+    /** Takes in what the page wants now. Called from Rust too, as it has news. */
+    fun follow() {
+        val (_, had, before, ticks) = wants
+        Native.wants(page, wants)
+        val (frame, has, view, ticked) = wants
+        if (had != has || before != view) {
+            if (had != 0L) views[before]?.giveKeys?.invoke(false)
+            if (has != 0L) views[view]?.giveKeys?.invoke(true)
+        }
+        if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        overWords(wants[4] != 0L)
+        removeCallbacks(later)
+        if (stale) return refresh()
+        if (frame < 0) return
+        val wait = (frame - System.nanoTime()) / 1_000_000
+        // Within a frame or so the next one is the one.
+        if (wait < SOON) refresh() else postDelayed(later, wait - SOON / 2)
+    }
+
+    /** Makes the frame that is about to be drawn. */
+    private fun show() {
+        // Behind a callback that has not come yet it is this moment's.
+        val now = maxOf(seen, System.nanoTime())
+        stand(now)
+        if (stale || wants[0] in 0..now) {
+            stale = false
+            var steps = Native.frame(page, now)
+            if (steps != null) {
+                take(steps)
+                // A view that grew moves what is around it.
+                if (measured()) {
+                    follow()
+                    steps = Native.frame(page, now)
+                    if (steps != null) take(steps)
+                }
+                Native.accessShown(page, this)
+            } else if (measured()) {
+                Native.frame(page, now)?.let(::take)
+            }
+            place()
+        }
+        follow()
+    }
+
+    private fun take(steps: IntArray) {
+        painter.take(steps, Native.places(page))
+        breathe()
+    }
+
+    /** Tells the page how it stands, if that changed. */
+    private fun stand(now: Long) {
+        if (width == 0 || height == 0) return
+        val resolver = context.contentResolver
+        sizes[0] = width.toFloat()
+        sizes[1] = height.toFloat()
+        sizes[2] = resources.displayMetrics.density
+        sizes[5] = foot.toFloat()
+        sizes[7] = keyboard.toFloat()
+        sizes[8] = text
+        val still = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val contrast = accessibility.isHighContrastTextEnabled()
+        if (Native.stand(page, now, sizes, dark, contrast, still, !DateFormat.is24HourFormat(context))) stale = true
+    }
+
+    private val accessibility = context.getSystemService(AccessibilityManager::class.java)
+
+    // Not in the SDK.
+    private fun AccessibilityManager.isHighContrastTextEnabled() =
+        Settings.Secure.getInt(context.contentResolver, "high_text_contrast_enabled", 0) == 1
+
+    /** Asks each of the app's views how tall it wants to be at the width it has. Whether one changed. */
+    private fun measured(): Boolean {
+        var changed = false
+        for (place in painter.hosted) {
+            val hosted = views[place.number] ?: continue
+            hosted.view.measure(exactly(place.at.width()), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            val tall = hosted.view.measuredHeight
+            if (tall == hosted.tall) continue
+            hosted.tall = tall
+            Native.tall(page, place.number, tall.toFloat())
+            changed = true
+        }
+        return changed
+    }
+
+    private fun place() {
+        for (place in painter.hosted) {
+            val hosted = views[place.number] ?: continue
+            val (view, at) = hosted.view to place.at
+            view.measure(exactly(at.width()), exactly(at.height()))
+            view.layout(at.left.roundToInt(), at.top.roundToInt(), at.right.roundToInt(), at.bottom.roundToInt())
+            place.clip.round(hosted.shows)
+            view.visibility = VISIBLE
+        }
+        for ((number, hosted) in views) {
+            if (painter.hosted.none { it.number == number }) hosted.view.visibility = INVISIBLE
+        }
+    }
+
+    private fun exactly(size: Float) = MeasureSpec.makeMeasureSpec(size.roundToInt(), MeasureSpec.EXACTLY)
+
+    override fun onMeasure(width: Int, height: Int) =
+        setMeasuredDimension(MeasureSpec.getSize(width), MeasureSpec.getSize(height))
+
+    /** Its size changed, or one of the app's views wants to be of another. */
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        stale = true
+        refresh()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(beforeDraw)
+        stale = true
+        refresh()
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(beforeDraw)
+        choreographer.removeVsyncCallback(vsync)
+        removeCallbacks(later)
+        removeCallbacks(breath)
+        due = false
+        super.onDetachedFromWindow()
+    }
+
+    // Drawing.
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (painter.ground == 0) return
+        painter.draw(
+            canvas,
+            view = { place ->
+                views[place.number]?.let {
+                    canvas.clipRect(it.shows)
+                    drawChild(canvas, it.view, drawingTime)
+                }
+            },
+            breath = { drawChild(canvas, breathing[it], drawingTime) },
+        )
+    }
+
+    // What breathes is a view of its own, that the system only draws fainter
+    // or stronger: neither the page nor what is behind it is drawn again.
+
+    private inner class Breathing : View(context) {
+        var breath: Painter.Breath? = null
+
+        override fun onDraw(canvas: Canvas) {
+            breath?.let { painter.draw(canvas, it) }
+        }
+    }
+
+    private fun breathe() {
+        val breaths = painter.breaths
+        while (breathing.size > breaths.size) removeView(breathing.removeLast())
+        while (breathing.size < breaths.size) breathing += Breathing().also(::addView)
+        for ((view, breath) in breathing.zip(breaths)) {
+            view.breath = breath
+            view.layout(
+                breath.at.left.roundToInt(), breath.at.top.roundToInt(),
+                breath.at.right.roundToInt(), breath.at.bottom.roundToInt(),
+            )
+            view.invalidate()
+        }
+        removeCallbacks(breath)
+        if (breathing.isNotEmpty()) breath.run()
+    }
+
+    /** A dozen steps a second are enough for the eye, and an agent may be at work for hours. */
+    private val breath = object : Runnable {
+        override fun run() {
+            for (view in breathing) {
+                val over = view.breath?.over ?: continue
+                val part = (System.nanoTime() / 1_000_000 % over).toFloat() / over
+                view.alpha = FAINTEST + (1 - FAINTEST) * abs(sin(part * PI.toFloat()))
+            }
+            if (isShown && windowVisibility == VISIBLE) postDelayed(this, 66)
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        removeCallbacks(breath)
+        if (visibility == VISIBLE && breathing.isNotEmpty()) post(breath)
+    }
+
+    // Fingers.
+
+    /** The finger that is the page's, of those on the screen. */
+    private var finger = MotionEvent.INVALID_POINTER_ID
+    private var cameDown = 0f to 0f
+    private var held: PageMenu? = null
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val hold = Runnable {
+        val menu = held ?: return@Runnable
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        finger = MotionEvent.INVALID_POINTER_ID
+        Native.touch(page, cameDown.first, cameDown.second, System.nanoTime(), TAKEN)
+        follow()
+        openMenu(menu)
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+        event.actionMasked == MotionEvent.ACTION_DOWN && !Native.isView(page, event.x, event.y)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                finger = event.getPointerId(0)
+                cameDown = event.x to event.y
+                touch(event, 0, DOWN)
+                held = Native.held(page, event.x, event.y)
+                if (held != null) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val at = event.findPointerIndex(finger)
+                if (at < 0) return true
+                // The screen feels a finger more often than it shows a frame,
+                // and each time counts towards how fast it goes.
+                for (past in 0 until event.historySize) {
+                    val x = event.getHistoricalX(at, past)
+                    val y = event.getHistoricalY(at, past)
+                    Native.touch(page, x, y, event.getHistoricalEventTimeNanos(past), MOVED)
+                }
+                touch(event, at, MOVED)
+                if (hypot(event.getX(at) - cameDown.first, event.getY(at) - cameDown.second) > slop) letGoOfHold()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val at = event.actionIndex
+                if (event.getPointerId(at) == finger) ends(event, at, UP)
+            }
+            MotionEvent.ACTION_CANCEL -> event.findPointerIndex(finger).let { if (it >= 0) ends(event, it, TAKEN) }
+        }
+        follow()
+        return true
+    }
+
+    private fun ends(event: MotionEvent, at: Int, how: Int) {
+        letGoOfHold()
+        finger = MotionEvent.INVALID_POINTER_ID
+        touch(event, at, how)
+    }
+
+    private fun letGoOfHold() {
+        removeCallbacks(hold)
+        held = null
+    }
+
+    private fun touch(event: MotionEvent, at: Int, how: Int) =
+        Native.touch(page, event.getX(at), event.getY(at), event.eventTimeNanos, how)
+
+    // Selected words.
+
+    private var overWords: ActionMode? = null
+    private val wordsAt = Rect()
+
+    private fun overWords(there: Boolean) {
+        val menu = if (there) Native.overWords(page) else null
+        if (menu == null) {
+            overWords?.finish()
+            overWords = null
+            return
+        }
+        words.menu = menu
+        when (val mode = overWords) {
+            null -> overWords = startActionMode(words, ActionMode.TYPE_FLOATING)
+            else -> if (words.moved()) mode.invalidateContentRect()
+        }
+    }
+
+    private val words = object : ActionMode.Callback2() {
+        var menu: PageMenu? = null
+
+        /** Whether the words are elsewhere than the system was last told. */
+        fun moved(): Boolean {
+            val was = Rect(wordsAt)
+            menu?.of?.round(wordsAt)
+            return was != wordsAt
+        }
+
+        override fun onCreateActionMode(mode: ActionMode, into: Menu): Boolean {
+            for (item in menu?.entries.orEmpty()) {
+                if (item is PageMenu.Item) into.add(Menu.NONE, item.number, Menu.NONE, item.name).isEnabled = item.off == null
+            }
+            return into.size() > 0
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode, into: Menu) = false
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            chosen(item.itemId)
+            return true
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) {
+            if (overWords === mode) overWords = null
+        }
+
+        override fun onGetContentRect(mode: ActionMode, view: View, into: Rect) {
+            menu?.of?.round(into)
+        }
+    }
+
+    // What Rust asks for.
+
+    fun copy(text: String) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+    }
+
+    fun opens(menu: PageMenu) = openMenu(menu)
+
+    // TalkBack.
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        Native.accessHover(page, this, event.actionMasked, event.x, event.y) || super.dispatchHoverEvent(event)
+
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodes
+
+    private val nodes = object : AccessibilityNodeProvider() {
+        override fun createAccessibilityNodeInfo(id: Int): AccessibilityNodeInfo? {
+            val info = Native.accessNode(page, this@PageView, id)
+            // The app's own views speak for themselves, after the page.
+            if (id == HOST_VIEW_ID) {
+                for (place in painter.hosted) views[place.number]?.let { info?.addChild(it.view) }
+            }
+            return info
+        }
+
+        override fun findFocus(of: Int) = Native.accessFocus(page, this@PageView, of)
+
+        override fun performAction(id: Int, action: Int, with: Bundle?): Boolean =
+            Native.accessDoes(page, this@PageView, id, action, with).also { follow() }
+    }
+
+    private companion object {
+        /** In milliseconds. */
+        const val SOON = 20
+        const val FAINTEST = 0.35f
+
+        const val DOWN = 0
+        const val MOVED = 1
+        const val UP = 2
+        const val TAKEN = 3
+    }
+}
+
+private fun android.graphics.RectF.round(into: Rect) =
+    into.set(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt())

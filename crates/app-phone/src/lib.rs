@@ -15,7 +15,7 @@ mod screen;
 
 use app_core::accounts::{AccountsAct, Holder};
 use app_core::asks::Questions;
-use app_core::card::Overview;
+use app_core::card::{CardAct, Overview};
 use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Keyboard, Kit, ProfileId, Told};
@@ -319,12 +319,17 @@ impl Shape for Phone {
         for close in closed {
             body.act(close, cx);
         }
+        let card = place.card_left(body);
+        let covered = card.is_some();
+        if let Some(chat) = card {
+            body.act(Act::Card(chat, CardAct::Close), cx);
+        }
         let account = place.account_left(body);
         let left = account.is_some();
         if let Some(close) = account {
             body.act(close, cx);
         }
-        place.settle(body, cx.told()) || left || asked.is_some() || closing
+        place.settle(body, cx.told()) || left || asked.is_some() || closing || covered
     }
 
     fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {

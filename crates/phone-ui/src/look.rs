@@ -6,6 +6,7 @@ use gui::color::Shade;
 use gui::el::{El, Shadow, nothing};
 use gui::text::Type;
 use gui::ui::Theme;
+use ui_parts::lines::Numbers;
 use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD};
 
 pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
@@ -34,6 +35,8 @@ pub const MARGIN: f32 = 16.0;
 /// Between a page's edge and what floats over it.
 pub const FLOATS_IN: f32 = 12.0;
 pub const CONTROL: f32 = 12.0;
+/// Rows that stand together on a card.
+pub const CARD: f32 = 16.0;
 pub const BUBBLE: f32 = 15.0;
 /// What floats over the page.
 pub const PANEL: f32 = 26.0;
@@ -57,8 +60,16 @@ pub struct Look {
     /// A step, a row, a sentence under a title.
     pub detail: Type,
     pub caption: Type,
+    /// What a page, or a sheet, is headed with where the system's bar does
+    /// not say it.
+    pub title: Type,
+    /// What a row is called, of more than one line.
+    pub name: Type,
     pub mono: Type,
     pub small_mono: Type,
+    /// How large code is set in a review, a file and a terminal: as two
+    /// fingers last left it, and until they do as large as the person reads.
+    pub code_size: f32,
     /// For what the desktop app draws alike.
     pub parts: ui_parts::Look,
 }
@@ -82,12 +93,19 @@ impl Look {
         };
         let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
         let (mono, small_mono) = (code(14.0), code(12.5));
+        let code_size = match system {
+            // Larger, too few letters fit across to read by.
+            System::Iphone => (13.0 * text).min(20.0),
+            System::Android => 13.0 * text,
+        };
+        let title = words(26.0).weight(SEMIBOLD);
         let parts = ui_parts::Look {
             text: INK,
             prose: INK,
             secondary: MUTED,
             tertiary: FAINT,
             link: Some(ACCENT),
+            accent: ACCENT,
             added: ADDED,
             removed: REMOVED,
             well: SUNKEN,
@@ -103,6 +121,7 @@ impl Look {
             caption,
             round: CONTROL,
             small_round: 6.0,
+            numbers: numbers(system),
             fence: Fence {
                 names: caption.weight(SEMIBOLD),
                 head: 35.0 * text,
@@ -140,8 +159,11 @@ impl Look {
             body,
             detail,
             caption,
+            title,
+            name: words(17.0).weight(SEMIBOLD),
             mono,
             small_mono,
+            code_size,
             parts,
         }
     }
@@ -168,11 +190,34 @@ impl Look {
     }
 }
 
+fn numbers(system: System) -> Numbers {
+    match system {
+        System::Iphone => Numbers {
+            smaller: 0.86,
+            leading: 0.3,
+            before: 4.0,
+            after: 11.0,
+            end: 12.0,
+            digits: 4,
+            least: [2.5, 11.0],
+        },
+        System::Android => Numbers {
+            smaller: 0.82,
+            leading: 0.25,
+            before: 8.0,
+            after: 12.0,
+            end: 12.0,
+            digits: 2,
+            least: [0.0, 0.0],
+        },
+    }
+}
+
 pub fn theme<A>() -> Theme<A> {
     Theme {
         ground: GROUND,
         ring: ACCENT,
-        dim: Shade::hex(0x000000, 0x000000).alpha(51, 115),
+        dim: Shade::hex(0x000000, 0x000000).alpha(64, 115),
         scroll_bar: INK.alpha(64, 72),
         wash: ACCENT.alpha(64, 96),
         idle_wash: ACCENT.alpha(64, 96),

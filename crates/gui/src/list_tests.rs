@@ -1602,6 +1602,42 @@ fn a_screen_reader_and_tab_go_on_past_the_edge() {
 }
 
 #[test]
+fn a_screen_reader_scrolls_a_screen_at_a_time_to_either_end() {
+    use crate::window::accesskit::{Action, ActionRequest, Role, TreeId};
+    let mut screen = shown(many(0..12, 100.0), plain);
+    let list = |screen: &Screen| {
+        let told = screen.turns.access();
+        let mut nodes = told.nodes.into_iter();
+        let is_list = |role: Role| role == Role::List;
+        let found = nodes.find(|(_, node)| is_list(node.role()));
+        found.expect("it is told of")
+    };
+    let mut turned = |screen: &mut Screen, action| {
+        let mut times = 0;
+        while list(screen).1.supports_action(action) {
+            let request = ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: list(screen).0,
+                data: None,
+            };
+            screen.turns.input(Input::Access(request), screen.now);
+            screen.pass(1000);
+            times += 1;
+            assert!(times < 20, "it gets to an end");
+        }
+        times
+    };
+    assert!(!list(&screen).1.supports_action(Action::ScrollUp));
+    let down = turned(&mut screen, Action::ScrollDown);
+    assert!(down > 2);
+    let (_, node) = list(&screen);
+    assert_eq!(node.scroll_y(), node.scroll_y_max());
+    assert_eq!(turned(&mut screen, Action::ScrollUp), down);
+    assert_eq!(list(&screen).1.scroll_y(), Some(0.0));
+}
+
+#[test]
 fn rows_between_two_are_put_in_place_for_as_long_as_they_are_asked_for() {
     let mut screen = shown(folds(0, false, 400), plain);
     let list = screen.ui(|ui| {

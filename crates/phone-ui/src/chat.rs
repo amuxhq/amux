@@ -23,6 +23,7 @@ use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
 use crate::feed::{feed, notice};
 use crate::look::*;
+use crate::overview::edge;
 use crate::{FromApp, HERE};
 
 /// Between what stands over the end of the rows and what is under it.
@@ -90,6 +91,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
             .held(HELD)
             .press(offer(&parent.go))
         })]),
+        column([maybe(chat.card.as_ref(), |card| edge(look, card))]),
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
@@ -117,6 +119,9 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         room.put(4, rect(left + FLOATS_IN, rows, floats, foot));
         let named = room.natural(5).min(floats);
         room.put(5, rect(left + FLOATS_IN, top, named, line));
+        let edge = room.natural(6);
+        let tall = room.height_at(6, edge);
+        room.put(6, rect(across - edge, rows - FOOT - tall, edge, tall));
         height
     })
     .grow()

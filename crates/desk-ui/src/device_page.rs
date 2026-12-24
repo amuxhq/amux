@@ -11,19 +11,19 @@ use crate::Do;
 use crate::controls::{Tone, button, buttons};
 use crate::forms::{command, copies, group, heading, line, link, page};
 use crate::theme::*;
-use crate::words::{Now, device, devices as said, offer};
+use crate::words::{Now, device, devices as said, here, offer};
 
 pub fn device_page(row_of: &DeviceRow, mac: bool, now: &Now) -> El<Do> {
     let name = device(&row_of.name);
     let unpaired = matches!(row_of.place, DevicePlace::Ready | DevicePlace::Ignored);
     let quiet = |words_of: String| words(span(words_of, BODY, SECONDARY));
-    let meaning = said::meaning(row_of, mac).filter(|_| !unpaired);
+    let meaning = said::meaning(row_of, here(mac)).filter(|_| !unpaired);
     let last_error = row_of.last_error.as_ref();
     let head = column([
         heading(name),
         row([
             mark(said::icon(row_of.platform), 14.0, SECONDARY),
-            quiet(said::summary(row_of, mac, now)).selects(),
+            quiet(said::summary(row_of, here(mac), now)).selects(),
         ])
         .gap(8.0),
         maybe(meaning, quiet),

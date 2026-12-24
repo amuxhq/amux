@@ -2,6 +2,7 @@
 //! prose taken apart, words found. It is made away from the thread the
 //! person waits for, and kept here for as long as it is on screen.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use app_core::ByteKey;
@@ -50,7 +51,10 @@ impl Work {
 impl Drawn {
     /// What this screen needs that nobody is making yet.
     pub fn work(&mut self, desk: &DeskScreen, core: &DeskCore) -> Vec<Work> {
-        let pictures = self.pictures.unread(desk, |hash| core.blob(hash));
+        for key in pictures::shown(desk) {
+            self.pictures.wants(key);
+        }
+        let pictures = self.pictures.unread(|hash| core.blob(hash));
         let pictures = pictures
             .into_iter()
             .map(|(key, bytes)| Work::Picture(key, bytes));
@@ -77,7 +81,10 @@ impl Drawn {
 
     pub fn take(&mut self, made: Made, desk: &DeskScreen) {
         match made {
-            Made::Picture(key, read) => self.pictures.put(key, read, desk),
+            Made::Picture(key, read) => {
+                let shown: HashSet<_> = pictures::shown(desk).collect();
+                self.pictures.put(key, read, |key| shown.contains(key));
+            }
             Made::File(made) => self.files.take(made),
             Made::Patch(made) => self.patches.take(made),
         }

@@ -20,7 +20,8 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::{
-    Do, Drawn, FromApp, Look, Now, WebNow, Written, has, hosts, on_top, page, sheet_now, theme,
+    Do, Drawn, FromApp, Kept, Look, Now, WebNow, Written, has, hosts, on_top, page, sheet_now,
+    theme,
 };
 
 /// What a page can have folded, by its names there.
@@ -109,6 +110,7 @@ fn every_page_can_be_shown_and_pressed() {
                         look: &look,
                         now: &now,
                         drawn: &drawn,
+                        kept: &Kept::default(),
                         searching: false,
                         unfolded: &unfolded,
                         attached: false,

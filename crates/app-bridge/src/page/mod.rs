@@ -13,6 +13,8 @@ mod drawn;
 mod ios;
 #[cfg(any(target_os = "ios", target_os = "android", test))]
 mod newest;
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+mod workers;
 
 use std::sync::Arc;
 

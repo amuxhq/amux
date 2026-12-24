@@ -228,6 +228,8 @@ mod phone {
     use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    use app_phone::PhoneScreen;
     use app_phone::{
         PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart, PhonePlace,
     };
@@ -321,6 +323,11 @@ mod phone {
         #[cfg(any(target_os = "ios", target_os = "android"))]
         pub(crate) fn drawing<T>(&self, read: impl FnOnce(&PhoneCore) -> T) -> T {
             self.runner.with(read)
+        }
+
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        pub(crate) fn shown(&self) -> Option<Arc<PhoneScreen>> {
+            self.runner.shown()
         }
     }
 

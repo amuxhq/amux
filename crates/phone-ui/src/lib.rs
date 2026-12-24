@@ -121,7 +121,7 @@ use app_core::{ChatPane, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
-pub use drawn::{Drawn, Film, Made, Still, Work, read_picture};
+pub use drawn::{Drawn, Film, Kept, Made, Still, Work, read_picture};
 pub use fields::{Hosts, Written, number, written};
 use gui::el::{El, Offer, layers};
 use gui::window::Around;
@@ -136,6 +136,7 @@ pub struct FromApp<'a> {
     pub look: &'a Rc<Look>,
     pub now: &'a Now,
     pub drawn: &'a Drawn,
+    pub kept: &'a Kept,
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,

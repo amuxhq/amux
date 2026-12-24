@@ -18,7 +18,7 @@ use gui::ui::{Theme, Ui};
 use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use phone_ui::{Do, Drawn, FromApp, Look, Now, System, WebNow, Written};
+use phone_ui::{Do, Drawn, FromApp, Kept, Look, Now, System, WebNow, Written};
 use ui_parts::{icons, middle};
 
 use crate::play::{Shown, Shows};
@@ -36,6 +36,7 @@ pub struct Handset<'a> {
     look: Rc<Look>,
     halves: bool,
     drawn: Drawn,
+    kept: Kept,
     unfolded: BTreeSet<String>,
     around: Around,
     /// The fields drawn so far, by the numbers of their places.
@@ -113,6 +114,7 @@ pub fn show<'a>(
         look,
         halves: args.halves,
         drawn: Drawn::default(),
+        kept: Kept::default(),
         unfolded: BTreeSet::new(),
         around,
         fields: RefCell::default(),
@@ -166,6 +168,7 @@ impl Handset<'_> {
             look: &self.look,
             now: &self.now(),
             drawn: &self.drawn,
+            kept: &self.kept,
             searching: false,
             unfolded: &self.unfolded,
             attached: false,

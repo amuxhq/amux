@@ -1,6 +1,7 @@
 //! Pictures sent in chats: the room each takes, which is known before it is
 //! here, and the picture once it is.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Cursor;
 use std::rc::Rc;
@@ -27,7 +28,7 @@ use crate::said::{chip_words, facts};
 /// The longest side a picture is kept at: the largest one is drawn, where
 /// two pixels make a point.
 pub const LONGEST: u32 = 840;
-/// How many bytes of pictures are kept for chats that are not open.
+/// How many bytes of pictures are kept beside those being drawn.
 const KEPT: usize = 96 << 20;
 
 /// A picture as far as this device could read it.
@@ -67,55 +68,64 @@ pub struct Pictures {
     /// In the order they were read.
     order: VecDeque<ByteKey>,
     held: usize,
+    /// To be read once they are here.
+    wanted: HashSet<ByteKey>,
     reading: HashSet<ByteKey>,
 }
 
-/// What was read, as it was when it was asked for.
+/// What was read, as it is whenever it is looked in.
 #[derive(Clone, Default)]
-pub struct All(Rc<HashMap<ByteKey, Read>>);
+pub struct All(Rc<RefCell<HashMap<ByteKey, Read>>>);
 
 impl Pictures {
-    /// What is here and has still to be read, each said once, with its bytes
-    /// as the core has them by their hash.
-    pub fn unread<F>(
-        &mut self,
-        screen: &Screen<F>,
-        bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
-    ) -> Vec<(ByteKey, Arc<[u8]>)> {
-        self.fresh(shown(screen), bytes)
+    /// Has one read once it is here, if it was not.
+    pub fn wants(&mut self, key: ByteKey) {
+        if !self.read.0.borrow().contains_key(&key) && !self.reading.contains(&key) {
+            self.wanted.insert(key);
+        }
     }
 
-    fn fresh(
+    /// Those wanted that are here, each said once, with its bytes as the core
+    /// has them by their hash.
+    pub fn unread(
         &mut self,
-        keys: impl Iterator<Item = ByteKey>,
         bytes: impl Fn(&[u8]) -> Option<Arc<[u8]>>,
     ) -> Vec<(ByteKey, Arc<[u8]>)> {
-        let mut new = Vec::new();
-        for key in keys {
-            if self.read.0.contains_key(&key) || self.reading.contains(&key) {
-                continue;
-            }
-            if let Some(bytes) = bytes(&key.0) {
-                self.reading.insert(key.clone());
-                new.push((key, bytes));
+        let here = self.wanted.iter();
+        let here = here.filter_map(|key| Some((key.clone(), bytes(&key.0)?)));
+        let here: Vec<_> = here.collect();
+        for (key, _) in &here {
+            self.wanted.remove(key);
+            self.reading.insert(key.clone());
+        }
+        here
+    }
+
+    /// Those read longest ago make room for it, but for what a row is drawn
+    /// with and what `stays`.
+    pub fn put(&mut self, key: ByteKey, read: Read, stays: impl Fn(&ByteKey) -> bool) {
+        self.reading.remove(&key);
+        let kept = &mut *self.read.0.borrow_mut();
+        self.held += size(&read);
+        let goes = |old: &ByteKey| !stays(old) && kept.get(old).is_none_or(|it| !is_drawn(it));
+        let mut over = self.held.saturating_sub(KEPT);
+        let mut left = VecDeque::new();
+        let mut gone = Vec::new();
+        for old in self.order.drain(..) {
+            match over > 0 && goes(&old) {
+                true => {
+                    over = over.saturating_sub(kept.get(&old).map_or(0, size));
+                    gone.push(old);
+                }
+                false => left.push_back(old),
             }
         }
-        new
-    }
-
-    pub fn put<F>(&mut self, key: ByteKey, read: Read, screen: &Screen<F>) {
-        self.reading.remove(&key);
-        self.held += size(&read);
-        let kept = Rc::make_mut(&mut self.read.0);
-        kept.insert(key.clone(), read);
-        self.order.push_back(key);
-        let shown: HashSet<_> = shown(screen).collect();
-        while self.held > KEPT
-            && let Some(at) = self.order.iter().position(|key| !shown.contains(key))
-            && let Some(old) = self.order.remove(at)
-        {
+        for old in gone {
             self.held -= kept.remove(&old).as_ref().map_or(0, size);
         }
+        left.push_back(key.clone());
+        self.order = left;
+        kept.insert(key, read);
     }
 
     pub fn all(&self) -> All {
@@ -128,7 +138,7 @@ impl All {
     pub fn among<'a>(&self, files: impl IntoIterator<Item = &'a BlobRef>) -> Here {
         let read = files.into_iter().filter_map(|file| {
             let key = ByteKey(file.hash.clone());
-            let read = self.0.get(&key)?.clone();
+            let read = self.0.borrow().get(&key)?.clone();
             Some((key, read))
         });
         Here(read.collect())
@@ -136,7 +146,7 @@ impl All {
 }
 
 /// The pictures chats have here, and those in messages being written.
-fn shown<F>(screen: &Screen<F>) -> impl Iterator<Item = ByteKey> {
+pub fn shown<F>(screen: &Screen<F>) -> impl Iterator<Item = ByteKey> {
     let sent = screen.chats.values().flat_map(|chat| &chat.bytes);
     let sent = sent.filter(|it| it.status == BlobStatus::Ready);
     let written = screen.chats.values().flat_map(|chat| &chat.composer.chips);
@@ -163,6 +173,14 @@ fn size(read: &Read) -> usize {
             pixels.width as usize * pixels.height as usize * 4
         }
         Read::Not => 0,
+    }
+}
+
+/// Something beside the store has it, as a row does while it is laid out.
+fn is_drawn(read: &Read) -> bool {
+    match read {
+        Read::Picture(pixels) | Read::Video(Still { pixels, .. }) => Arc::strong_count(pixels) > 1,
+        Read::Not => false,
     }
 }
 
@@ -385,14 +403,58 @@ mod tests {
 
     use super::*;
 
+    fn key(it: u8) -> ByteKey {
+        ByteKey(vec![it])
+    }
+
     #[test]
-    fn a_picture_shown_twice_is_read_once() {
+    fn a_picture_wanted_twice_is_read_once_and_not_before_it_is_here() {
         let mut pictures = Pictures::default();
-        let key = |it: u8| ByteKey(vec![it]);
-        let keys = [key(1), key(2), key(1)];
-        let new = pictures.fresh(keys.into_iter(), |hash| Some(hash.into()));
-        let new: Vec<_> = new.into_iter().map(|(key, _)| key).collect();
-        assert_eq!(new, [key(1), key(2)]);
+        for it in [1, 2, 1] {
+            pictures.wants(key(it));
+        }
+        let only = |it: u8| move |hash: &[u8]| (hash == [it]).then(|| Arc::from(hash));
+        let mut read = |it| {
+            let new = pictures.unread(only(it)).into_iter();
+            new.map(|(key, _)| key).collect::<Vec<_>>()
+        };
+        assert_eq!(read(1), [key(1)]);
+        assert!(read(1).is_empty());
+        assert_eq!(read(2), [key(2)]);
+    }
+
+    #[test]
+    fn pictures_stay_within_their_room_but_for_those_drawn() {
+        // Five of these fill it.
+        let side = 2243;
+        assert_eq!(KEPT / (side * side * 4), 5);
+        let mut pictures = Pictures::default();
+        let file = |it: u8| BlobRef {
+            hash: vec![it],
+            ..BlobRef::default()
+        };
+        let all = pictures.all();
+        let here = |it| all.among([&file(it)]).get(&file(it)).is_some();
+        let put = |pictures: &mut Pictures, it| {
+            let colours = Data::Colour(vec![0; side * side * 4]);
+            let pixels = Pixels::new(side as u32, side as u32, colours);
+            pictures.put(key(it), Read::Picture(pixels), |_| false);
+        };
+        put(&mut pictures, 0);
+        let drawn = all.among([&file(0)]);
+        for it in 1..12 {
+            put(&mut pictures, it);
+        }
+        let left: Vec<_> = (0..12).filter(|it| here(*it)).collect();
+        assert_eq!(left, [0, 8, 9, 10, 11]);
+        assert!(pictures.held <= KEPT);
+
+        // Once nothing draws it, it goes too, and can be asked for again.
+        drop(drawn);
+        put(&mut pictures, 12);
+        assert!(!here(0));
+        pictures.wants(key(0));
+        assert_eq!(pictures.unread(|hash| Some(hash.into())).len(), 1);
     }
 
     #[test]

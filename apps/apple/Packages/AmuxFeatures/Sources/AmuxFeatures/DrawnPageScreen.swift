@@ -31,6 +31,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     private weak var attachCards: AttachCards?
     private lazy var picker = AttachmentPicker(phone.picked)
     private lazy var questions = DrawnPageQuestions(phone: phone)
+    private var hosted: PageHosted?
     /// A chat's overview, which comes in over its page.
     private var slide: OverviewSlide?
     private var overviewCard: DrawnOverviewCard?
@@ -52,6 +53,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         guard let drawn = phone.drawnPage(place, screen) else { return nil }
         screen.drawn = drawn
         screen.fields.page = drawn
+        screen.hosted = PageHosted(drawn, phone: phone)
         return screen
     }
 
@@ -150,6 +152,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public override func updateProperties() {
         super.updateProperties()
         showFrozen()
+        hosted?.follow(chat.flatMap(mirror.chat)?.parts.previews)
         showSearch()
         slide?.update()
         ask()
@@ -261,6 +264,9 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public func beginReport() { phone.beginReport() }
     public func leaveField() { view.endEditing(true) }
 
+    public func turnWeb(forward: Bool) { hosted?.turn(forward: forward) }
+    public func paste() { hosted?.paste() }
+
     public func pick(photos: Bool, for field: FieldId) {
         let at = fields.caret(in: field)
         leaveField()
@@ -306,6 +312,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         default: break
         }
         guard let parts = chat.flatMap(mirror.chat)?.parts else { return nil }
+        if case .page(.tool(let id, .terminal)) = place { return terminalQuestion(id, parts.terminals) }
         // A chat asks only of the comments in its own message.
         if let asked = parts.review?.question, !talks || parts.review?.page == nil {
             return .init(asked)
@@ -315,6 +322,33 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
             title: String(localized: "Stop \(parts.agent.name)?"), message: ChatWords.stopSubagentLeaves,
             over: .actionSheet, yes: (String(localized: "Stop"), asked.stop),
             no: (String(localized: "Cancel"), asked.keep))
+    }
+}
+
+extension DrawnPageScreen {
+    /// What a terminal asks before it is done.
+    private func terminalQuestion(_ chat: ChatId, _ terminals: TerminalsView?) -> DrawnPageQuestions.Question? {
+        let cancel = String(localized: "Cancel")
+        if let asked = terminals?.screen?.paste {
+            return .init(
+                title: String(localized: "Paste Several Lines?"),
+                message: String(localized: "Each line runs as a command as soon as it is pasted."), over: .alert,
+                yes: (String(localized: "Paste"), asked.paste), no: (cancel, asked.keep), warns: false)
+        }
+        if let asked = terminals?.screen?.ending {
+            return .init(
+                title: String(localized: "End Terminal?"), message: TerminalWords.endQuestion(running: asked.command),
+                over: .alert, yes: (String(localized: "End"), asked.end), no: (cancel, asked.keep))
+        }
+        guard let asked = terminals?.naming else { return nil }
+        var held = asked.name
+        return .init(
+            title: String(localized: "Rename Terminal"), message: "", over: .alert,
+            yes: (String(localized: "Rename"), asked.rename), no: (cancel, asked.cancel), warns: false,
+            writes: (asked.name.words.text, { [phone] now in
+                guard let edit = held.typed(Words(text: now, files: [])) else { return }
+                phone.act(.terminals(chat, .name(edit)))
+            }))
     }
 }
 
@@ -328,16 +362,24 @@ final class DrawnPageQuestions {
         /// What it warns of, if there is anything to say yes to.
         let yes: (name: String, does: AmuxAppCore.Offer)?
         let no: (name: String, does: AmuxAppCore.Offer)
+        /// Whether saying yes loses something.
+        let warns: Bool
+        /// What is written in answer: what stands there at first, and where
+        /// what the person makes of it goes.
+        let writes: (first: String, typed: (String) -> Void)?
 
         init(
             title: String, message: String, over: UIAlertController.Style,
-            yes: (String, AmuxAppCore.Offer)?, no: (String, AmuxAppCore.Offer)
+            yes: (String, AmuxAppCore.Offer)?, no: (String, AmuxAppCore.Offer), warns: Bool = true,
+            writes: (String, (String) -> Void)? = nil
         ) {
             self.title = title
             self.message = message
             self.over = over
             self.yes = yes
             self.no = no
+            self.warns = warns
+            self.writes = writes
         }
 
         init(_ asked: ReviewQuestion) {
@@ -365,7 +407,7 @@ final class DrawnPageQuestions {
     init(phone: PhoneDoing) { self.phone = phone }
 
     func ask(_ question: Question?, over screen: UIViewController) {
-        if let alert, alert.title == question?.title, alert.message == question?.message { return }
+        if let alert, alert.title == question?.title, alert.message ?? "" == question?.message { return }
         let animated = !AmuxEnvironment.current.motionDisabled
         if let old = alert {
             alert = nil
@@ -374,13 +416,20 @@ final class DrawnPageQuestions {
         }
         guard let question, screen.viewIfLoaded?.window != nil, screen.presentedViewController == nil else { return }
         let asks = UIAlertController(
-            title: question.title, message: question.message, preferredStyle: question.over)
+            title: question.title, message: question.message.isEmpty ? nil : question.message, preferredStyle: question.over)
         let answer = { [weak self, phone] (does: AmuxAppCore.Offer) in
             self?.alert = nil
             phone.press(does)
         }
+        if let (first, typed) = question.writes {
+            asks.addTextField { field in
+                field.text = first
+                field.clearButtonMode = .whileEditing
+                field.addAction(UIAction { [weak field] _ in typed(field?.text ?? "") }, for: .editingChanged)
+            }
+        }
         if let (name, does) = question.yes {
-            asks.addAction(UIAlertAction(title: name, style: .destructive) { _ in answer(does) })
+            asks.addAction(UIAlertAction(title: name, style: question.warns ? .destructive : .default) { _ in answer(does) })
         }
         let (name, does) = question.no
         asks.addAction(UIAlertAction(title: name, style: .cancel) { _ in answer(does) })

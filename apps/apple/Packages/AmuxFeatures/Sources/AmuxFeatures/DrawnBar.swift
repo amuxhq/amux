@@ -6,6 +6,8 @@ import UIKit
 public struct DrawnBar {
     public let title: String
     public let under: String?
+    /// What is under the title is a path: where it is too long, its start goes.
+    public let path: Bool
     /// Lines added and removed, before what is `under` the title.
     public let changed: DrawnChange?
     /// The title stands large at the top of the page until it is scrolled.
@@ -20,12 +22,13 @@ public struct DrawnBar {
     public let end: [DrawnBarButton]
 
     public init(
-        title: String, under: String?, changed: DrawnChange?, large: Bool, searches: Bool,
+        title: String, under: String?, path: Bool, changed: DrawnChange?, large: Bool, searches: Bool,
         pulls: DrawnBarPull?, opens: (() -> Void)?,
         start: [DrawnBarButton], end: [DrawnBarButton]
     ) {
         self.title = title
         self.under = under
+        self.path = path
         self.changed = changed
         self.large = large
         self.searches = searches
@@ -171,6 +174,11 @@ final class DrawnBarItem {
         }
         words.append(NSAttributedString(
             string: bar.under ?? "", attributes: [.font: small, .foregroundColor: design.inkMuted.uiColor]))
+        if bar.path {
+            let cut = NSMutableParagraphStyle()
+            cut.lineBreakMode = .byTruncatingHead
+            words.addAttribute(.paragraphStyle, value: cut, range: NSRange(location: 0, length: words.length))
+        }
         title.update(title: bar.title, subtitle: bar.under ?? "", attributedSubtitle: words)
         title.accessibilityTraits = [.header]
         if item.titleView !== title { item.titleView = title }

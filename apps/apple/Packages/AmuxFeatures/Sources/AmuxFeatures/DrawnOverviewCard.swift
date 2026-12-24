@@ -70,6 +70,8 @@ final class DrawnOverviewCard: AmuxView, OverviewCard, DrawnPageHost {
     func finishWriting() { screen?.finishWriting() }
     func beginReport() { screen?.beginReport() }
     func leaveField() { screen?.leaveField() }
+    func turnWeb(forward: Bool) {}
+    func paste() {}
 }
 
 /// What the overview stands on: raised from the chat, with an edge and a

@@ -1,5 +1,6 @@
 import AmuxAppCore
 import AmuxBridge
+import AmuxFeatures
 import AmuxCore
 import AmuxMirror
 import AmuxPhone

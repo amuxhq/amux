@@ -40,10 +40,10 @@ public enum TerminalWords {
     }
 
     /// Asked before ending a terminal whose command would stop with it.
-    public static func endQuestion(_ item: TerminalItem) -> String {
-        item.command.isEmpty
+    public static func endQuestion(running command: String) -> String {
+        command.isEmpty
             ? String(localized: "The command running in it stops.")
-            : String(localized: "\(item.command) is running, and stops with it.")
+            : String(localized: "\(command) is running, and stops with it.")
     }
 
     /// The shell in it ended.

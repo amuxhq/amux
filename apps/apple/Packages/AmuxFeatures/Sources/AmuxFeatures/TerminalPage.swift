@@ -525,7 +525,7 @@ public final class TerminalPageController: AmuxViewController {
     private func presentEndAlert(_ item: TerminalItem) {
         let alert = UIAlertController(
             title: String(localized: "End Terminal?"),
-            message: TerminalWords.endQuestion(item),
+            message: TerminalWords.endQuestion(running: item.command),
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))

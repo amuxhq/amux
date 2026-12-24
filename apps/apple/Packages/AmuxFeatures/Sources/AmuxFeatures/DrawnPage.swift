@@ -35,6 +35,11 @@ public struct DrawnPage {
     public let barTried: (CGFloat?) -> Void
     /// The bar over it has these heights, or only the one it has.
     public let underBar: (FoldingBar?) -> Void
+    /// What of the app's stands on it beside its fields.
+    public let hosts: () -> PageHosts?
+    public let webStands: (PageWebStands) -> Void
+    /// Whether a keyboard of keys is connected.
+    public let attached: (Bool) -> Void
     /// How tall that view wants to be at the width it has.
     public let fieldTall: (UInt64, CGFloat) -> Void
     /// That view took the keyboard, or let it go.
@@ -51,6 +56,9 @@ public struct DrawnPage {
         attachClosed: @escaping () -> Void,
         barTried: @escaping (CGFloat?) -> Void,
         underBar: @escaping (FoldingBar?) -> Void,
+        hosts: @escaping () -> PageHosts?,
+        webStands: @escaping (PageWebStands) -> Void,
+        attached: @escaping (Bool) -> Void,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
@@ -64,6 +72,9 @@ public struct DrawnPage {
         self.attachClosed = attachClosed
         self.barTried = barTried
         self.underBar = underBar
+        self.hosts = hosts
+        self.webStands = webStands
+        self.attached = attached
         self.fieldTall = fieldTall
         self.fieldHasKeyboard = fieldHasKeyboard
     }
@@ -145,6 +156,10 @@ public protocol DrawnPageHost: AnyObject {
     func finishWriting()
     func beginReport()
     func leaveField()
+    /// Has the web view go to the page it was on before, or forward again.
+    func turnWeb(forward: Bool)
+    /// Types what is on the clipboard into the terminal.
+    func paste()
 }
 
 /// A native view one writes in, which its page gives a width and asks a

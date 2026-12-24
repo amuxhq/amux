@@ -63,9 +63,13 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         MainActor.assumeIsolated { screen?.leaveField() }
     }
 
-    func turnsWeb(forward: Bool) {}
+    func turnsWeb(forward: Bool) {
+        MainActor.assumeIsolated { screen?.turnWeb(forward: forward) }
+    }
 
-    func pastes() {}
+    func pastes() {
+        MainActor.assumeIsolated { screen?.paste() }
+    }
 
     func hears(news: HostNews) {
         MainActor.assumeIsolated { phone?.host(news) }
@@ -102,6 +106,17 @@ extension Phone {
                     AmuxBridge.FoldingBar(foot: Double($0.foot), title: Double($0.title), above: Double($0.above))
                 })
             },
+            hosts: {
+                switch page.hosts() {
+                case .keys(let number, let chat, let view)?: .keys(number: number, chat: chat, view: view)
+                case .web(let number, let chat, let id)?: .web(number: number, chat: chat, page: id)
+                case nil: nil
+                }
+            },
+            webStands: {
+                page.webStands(now: .init(back: $0.back, forward: $0.forward, loading: $0.loading.map(Float.init)))
+            },
+            attached: { page.attached(on: $0) },
             fieldTall: { page.fieldTall(number: $0, height: Double($1)) },
             fieldHasKeyboard: { page.fieldHasKeyboard(number: $0, has: $1) })
     }
@@ -115,7 +130,7 @@ extension Phone {
 private extension AmuxFeatures.DrawnBar {
     init(_ bar: AmuxBridge.DrawnBar) {
         self.init(
-            title: bar.title, under: bar.under, changed: bar.changed.map(DrawnChange.init), large: bar.large,
+            title: bar.title, under: bar.under, path: bar.path, changed: bar.changed.map(DrawnChange.init), large: bar.large,
             searches: bar.searches,
             pulls: bar.pulls.map { pull in .init(act: { pull.act.act() }, going: pull.going) },
             opens: bar.opens.map { act in { act.act() } },

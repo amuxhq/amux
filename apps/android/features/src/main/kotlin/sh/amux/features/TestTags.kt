@@ -7,6 +7,9 @@ import sh.amux.wire.ByteKey
  * UI tests, and the debug driving door.
  */
 object TestTags {
+    // A sheet whose inside the core's toolkit draws
+    const val DRAWN_SHEET: String = "drawn.sheet"
+
     // Shell & bottom navigation
     const val SHELL: String = "shell"
     const val TAB_AGENTS: String = "tab.agents"

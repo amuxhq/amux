@@ -7,7 +7,6 @@ use app_core::{Act, ChatPane, RowKind, TurnEnding, compaction_kind};
 use gui::el::{Align, El, Item, Offer, by_hand_wide, column, mark, maybe, rich, row, words};
 use gui::geom::rect;
 use gui::text::span;
-use gui::window::accesskit::Role;
 use ui_format::ProsePart;
 use ui_parts::feed::{AtWork, Feed, What, replies};
 use ui_parts::message::{Message, attached_to, message};

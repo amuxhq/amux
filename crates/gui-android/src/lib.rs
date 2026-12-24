@@ -13,8 +13,10 @@
 mod installed;
 mod main_thread;
 mod pack;
+mod still;
 mod view;
 
 pub use installed::Installed;
 pub use main_thread::{OnMain, on_main};
+pub use still::still;
 pub use view::{View, halves, now};

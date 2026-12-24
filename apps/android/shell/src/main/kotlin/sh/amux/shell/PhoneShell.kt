@@ -16,7 +16,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +71,11 @@ import sh.amux.features.goneNotice
 import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
 import sh.amux.features.ComposerPlatform
-import sh.amux.bridge.DrawnPage
-import sh.amux.bridge.PageHost
+import sh.amux.bridge.DrawnSheet
+import sh.amux.features.DrawnPages
+import sh.amux.features.DrawnScreen
+import sh.amux.features.DrawnSheets
+import sh.amux.features.DrawnWith
 import sh.amux.features.DevicesPage
 import sh.amux.features.NewAgentPage
 import sh.amux.features.SettingsAction
@@ -111,14 +118,21 @@ fun PhoneShell(
     composer: ComposerPlatform = ComposerPlatform(),
     /** A picture the platform holds, by the source the core knows it as. */
     picture: (ULong) -> ByteArray? = { null },
-    /** A page drawn by the core's own toolkit; none where the pages are this app's. */
-    drawn: ((PhonePlace, PageHost) -> DrawnPage?)? = null,
+    /** The pages drawn by the core's own toolkit; none where they are all this app's. */
+    drawn: DrawnPages? = null,
+    /** The sheet there is to be with one of those in it. */
+    sheet: DrawnSheet? = null,
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
     val go = remember(send) { { offer: PhoneOfferView -> offer.intent?.let(send) ?: Unit } }
     val press = remember(send) { { offer: Offer -> offer.act?.let { send(PhoneIntent.Act(it)) } ?: Unit } }
     val act = remember(send) { { act: Act -> send(PhoneIntent.Act(act)) } }
+    val with = remember(mirror, send) {
+        DrawnWith(mirror, send, blob, composer) { onLocal(SettingsAction.ReportProblem) }
+    }
+    // Whether the toolkit draws what is on top now.
+    var drawnOnTop by remember { mutableStateOf(false) }
     SideEffect { webs.act = act }
     // A page's web view goes once the core no longer lists the page.
     SideEffect {
@@ -152,8 +166,10 @@ fun PhoneShell(
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding),
             ) {
-                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer, drawn)
-                frame.notMade.value?.let { notMade ->
+                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer, drawn, with) { drawnOnTop = it }
+                // The list the toolkit draws has a row for it.
+                val listed = drawnOnTop && frame.stack.value.isEmpty() && frame.tab.value == PhoneTab.AGENTS
+                frame.notMade.value?.takeUnless { listed }?.let { notMade ->
                     val open = frame.offers.value.newAgent
                     NotMadeBanner(
                         notMade = notMade,
@@ -165,7 +181,8 @@ fun PhoneShell(
         }
     }
 
-    frame.sheet.value?.let { sheet ->
+    if (drawn != null) DrawnSheets(drawn, sheet, with, picture)
+    frame.sheet.value?.takeIf { drawn == null }?.let { sheet ->
         AmuxSheet(onDismissRequest = { go(sheet.putAway) }) {
             when (sheet.kind) {
                 SheetKind.NEW_AGENT -> pages.newAgent.value?.let { page ->
@@ -185,7 +202,7 @@ fun PhoneShell(
         }
     }
 
-    pages.accounts.value?.question?.let { LeavingQuestionDialog(it, press, act) }
+    pages.accounts.value?.question?.takeIf { drawn == null }?.let { LeavingQuestionDialog(it, press, act) }
 
     pages.agents.value?.let { agents ->
         agents.question?.let { question ->
@@ -200,7 +217,7 @@ fun PhoneShell(
     // The core holds the account offer back while the person is busy with
     // something else, and says when it may come up.
     val account = pages.account.value
-    account?.offer?.takeIf { frame.offer.value }?.let { offer -> CoreSignInOfferSheet(offer, press) }
+    account?.offer?.takeIf { frame.offer.value && drawn == null }?.let { offer -> CoreSignInOfferSheet(offer, press) }
 
     val gone = frame.gone.value?.let { gone -> goneNotice(gone.name, gone.why) { go(gone.putAway) } }
     val signInEnd = account?.end
@@ -233,7 +250,9 @@ fun PhoneShell(
 
     // A report is written over everything else, on the screen it froze.
     val clipboard = LocalClipboardManager.current
-    pages.report.value?.let { report ->
+    // The toolkit's pages draw it themselves, and the offer of it.
+    val reported = drawn != null && (drawnOnTop || sheet != null)
+    pages.report.value?.takeUnless { reported }?.let { report ->
         CoreReport(report, picture, press, act, copy = { clipboard.setText(AnnotatedString(it)) })
     }
 }
@@ -256,7 +275,10 @@ private fun PhonePages(
     onLocal: (SettingsAction) -> Unit,
     webs: PageWebs,
     composer: ComposerPlatform,
-    drawn: ((PhonePlace, PageHost) -> DrawnPage?)?,
+    drawn: DrawnPages?,
+    with: DrawnWith,
+    /** Whether the toolkit draws what is on top. */
+    onTop: (Boolean) -> Unit,
 ) {
     val frame = mirror.frame
     val goBack = { go(frame.back.value) }
@@ -267,8 +289,19 @@ private fun PhonePages(
     val kept = remember { mutableMapOf<PhoneTab, Set<ULong>>() }
     SideEffect {
         val now = stack.mapTo(mutableSetOf()) { it.id }
-        kept[tab]?.minus(now)?.forEach { holder.removeState(it.toString()) }
+        kept[tab]?.minus(now)?.forEach {
+            holder.removeState(it.toString())
+            drawn?.forget(it.toString())
+        }
         kept[tab] = now
+    }
+    if (drawn != null) {
+        val place = top?.let { PhonePlace.Page(it.page) } ?: PhonePlace.Tab(tab)
+        val name = top?.id?.toString() ?: "foot-$tab"
+        val account = mirror.shared.pages.account.value?.account?.takeIf { it.standing != Standing.NO_ACCOUNT }
+        val shown = key(name) { DrawnScreen(drawn, name, place, with, account?.let(::accountUi)) }
+        SideEffect { onTop(shown) }
+        if (shown) return
     }
     holder.SaveableStateProvider(top?.id?.toString() ?: "foot-$tab") {
         when (val page = top?.page) {
@@ -278,12 +311,8 @@ private fun PhonePages(
             }
             // The chat over one of its files or its review is drawn as the
             // chat is; the core puts the keys in its field.
-            is PhonePage.Chat -> ChatOnTop(mirror, page, page.v1, send, go, press, act, blob, composer, drawn) {
-                onLocal(SettingsAction.ReportProblem)
-            }
-            is PhonePage.Message -> ChatOnTop(mirror, page, page.v1, send, go, press, act, blob, composer, drawn) {
-                onLocal(SettingsAction.ReportProblem)
-            }
+            is PhonePage.Chat -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer)
+            is PhonePage.Message -> ChatOnTop(mirror, page.v1, send, go, press, act, blob, composer)
             is PhonePage.Tool -> when (page.v2) {
                 Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
@@ -325,7 +354,6 @@ private fun PhonePages(
 @Composable
 private fun ChatOnTop(
     mirror: PhoneMirror,
-    page: PhonePage,
     id: ChatId,
     send: (PhoneIntent) -> Unit,
     go: (PhoneOfferView) -> Unit,
@@ -333,8 +361,6 @@ private fun ChatOnTop(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     composer: ComposerPlatform,
-    drawn: ((PhonePlace, PageHost) -> DrawnPage?)?,
-    report: () -> Unit,
 ) {
     val chat = mirror.shared.chats[id] ?: return
     val back = mirror.frame.back.value
@@ -346,9 +372,6 @@ private fun ChatOnTop(
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
         platform = composer,
-        drawn = drawn?.let { make -> { host -> make(PhonePlace.Page(page), host) } },
-        send = send,
-        report = report,
     )
 }
 

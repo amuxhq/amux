@@ -17,7 +17,7 @@ use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
 use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, WebNow, Written};
 
-use super::{DrawnField, PageHost, system};
+use super::{DrawnField, DrawnSheet, PageHost, system};
 use crate::PhoneApp;
 
 /// What a page is drawn from. It lives beside the page's turns, since a
@@ -91,6 +91,19 @@ impl From {
     }
 }
 
+pub fn sheet(screen: &PhoneScreen) -> Option<DrawnSheet> {
+    let sheet = phone_ui::sheet_now(screen)?;
+    let shuts = match sheet.shuts.ready() {
+        Some(Do::Core(intent)) => Some(intent.clone()),
+        _ => None,
+    };
+    Some(DrawnSheet {
+        id: sheet.id,
+        shuts,
+        whole: sheet.whole,
+    })
+}
+
 /// A page and the view it shows in.
 pub struct Page {
     /// Tells it from others in what comes back to the main thread for it.
@@ -99,6 +112,9 @@ pub struct Page {
     pub view: system::Shown,
     from: Rc<From>,
     app: std::sync::Weak<PhoneApp>,
+    on_screen: Cell<bool>,
+    /// There was a newer screen while it was not.
+    behind: Cell<bool>,
     /// The view's end of what the page asks of it.
     _window: Rc<dyn Window>,
 }
@@ -164,6 +180,8 @@ impl Page {
             view,
             from,
             app: Arc::downgrade(app),
+            on_screen: Cell::new(true),
+            behind: Cell::default(),
             _window,
         });
         PAGES.with_borrow_mut(|pages| pages.push(Rc::downgrade(&page)));
@@ -178,7 +196,31 @@ impl Page {
         }
     }
 
+    pub fn on_screen(&self, on: bool) {
+        self.on_screen.set(on);
+        if on && self.behind.take() {
+            self.news();
+        }
+    }
+
+    pub fn froze(&self, picture: Vec<u8>) {
+        let number = self.number;
+        system::elsewhere(move || {
+            let read = phone_ui::read_picture(&picture, 2000);
+            system::on_main(move || {
+                if let Some(page) = numbered(number) {
+                    page.from.drawn.borrow_mut().freeze(read);
+                    page.news();
+                }
+            });
+        });
+    }
+
     fn news(&self) {
+        if !self.on_screen.get() {
+            self.behind.set(true);
+            return;
+        }
         self.from.tell_fields();
         self.turns.raise(|_| Vec::new(), system::now());
         self.make();
@@ -195,15 +237,19 @@ impl Page {
         for work in work {
             let number = self.number;
             system::elsewhere(move || {
-                let made = work.run(|_, _, _| None);
+                let made = work.run(system::still);
                 system::on_main(move || take(number, made));
             });
         }
     }
 }
 
+fn numbered(number: u64) -> Option<Rc<Page>> {
+    pages().into_iter().find(|page| page.number == number)
+}
+
 fn take(number: u64, made: Made) {
-    if let Some(page) = pages().into_iter().find(|it| it.number == number) {
+    if let Some(page) = numbered(number) {
         let screen = page.from.screen.borrow().clone();
         page.from.drawn.borrow_mut().take(made, &screen);
         page.news();

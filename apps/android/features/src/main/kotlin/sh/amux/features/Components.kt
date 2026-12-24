@@ -104,6 +104,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -687,13 +688,23 @@ fun AmuxSheet(
     // False for a sheet that asks a question only its buttons answer: a
     // swipe, a tap outside or Back would otherwise answer it by accident.
     dismissible: Boolean = true,
+    ground: Color = AmuxTheme.colors.raised,
+    // False sends it down, and then says that it is gone.
+    open: Boolean = true,
+    onGone: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = AmuxTheme.colors
+    val mayGo by rememberUpdatedState(dismissible)
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { dismissible || it != SheetValue.Hidden },
+        confirmValueChange = { mayGo || it != SheetValue.Hidden },
     )
+    LaunchedEffect(open) {
+        if (open) return@LaunchedEffect
+        sheetState.hide()
+        onGone()
+    }
     // Material opens a sheet to the height it had when it started, so one
     // that grew on the way up would end with its foot below the screen.
     var height by remember { mutableIntStateOf(0) }
@@ -710,7 +721,7 @@ fun AmuxSheet(
             shouldDismissOnClickOutside = dismissible,
         ),
         modifier = modifier,
-        containerColor = colors.raised,
+        containerColor = ground,
         contentColor = colors.ink,
         contentWindowInsets = contentWindowInsets,
         dragHandle = null,

@@ -33,6 +33,7 @@ internal object Native {
     @JvmStatic external fun tall(page: Long, view: Long, height: Float)
     @JvmStatic external fun hasKeys(page: Long, view: Long, has: Boolean)
     @JvmStatic external fun wants(page: Long, into: LongArray)
+    @JvmStatic external fun whole(page: Long): Float
     @JvmStatic external fun overWords(page: Long): PageMenu?
     @JvmStatic external fun held(page: Long, x: Float, y: Float): PageMenu?
     @JvmStatic external fun isView(page: Long, x: Float, y: Float): Boolean

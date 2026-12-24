@@ -40,6 +40,31 @@ pub struct DrawnField {
     pub number_wanted: bool,
 }
 
+/// A sheet the app is to put up, with [`PhonePlace::Sheet`] in it.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DrawnSheet {
+    /// Another's is another sheet, which comes up as this one goes.
+    pub id: u64,
+    /// What pulling it down does, or going back; none where only what is on
+    /// it answers it.
+    pub shuts: Option<PhoneIntent>,
+    /// It takes the whole screen.
+    pub whole: bool,
+}
+
+impl DrawnSheet {
+    /// The one there is to be over everything on the screen, if there is one.
+    pub(crate) fn now(screen: &PhoneScreen) -> Option<Self> {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        return drawn::sheet(screen);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            let _ = screen;
+            None
+        }
+    }
+}
+
 /// What a page has the app around it do. Called on the main thread.
 #[uniffi::export(with_foreign)]
 pub trait PageHost: Send + Sync {
@@ -119,6 +144,24 @@ impl DrawnPage {
         self.held.get_on_main(move |it| it.page.searches(on));
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let _ = on;
+    }
+
+    /// Whether it is on screen. One that is not takes in nothing new until it
+    /// is again; the app keeps it so that it is as it was left.
+    pub fn on_screen(&self, on: bool) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |it| it.page.on_screen(on));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = on;
+    }
+
+    /// The screen as it froze for the report the page is of, as a picture's
+    /// file.
+    pub fn froze(&self, picture: Vec<u8>) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |it| it.page.froze(picture));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = picture;
     }
 
     /// Has a `UIView` the person writes in stand where the page has room for

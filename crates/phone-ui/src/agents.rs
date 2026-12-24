@@ -76,7 +76,7 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
     let search = maybe(searches(view, app).then_some(()), |()| search(look, view));
-    let entries = entries(screen, view);
+    let entries = entries(screen, view, look.system);
     let clear = [8.0, right, bottom + UNDER, left];
     let kids = [
         shown(look, "agents", entries).pads(clear),
@@ -143,7 +143,7 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
     .el()
 }
 
-fn entries(screen: &PhoneScreen, view: &AgentListView) -> Vec<Entry> {
+fn entries(screen: &PhoneScreen, view: &AgentListView, system: System) -> Vec<Entry> {
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
     let write = || from_frame(&screen.frame.offers.new_agent);
     let mut all = Vec::new();
@@ -173,7 +173,14 @@ fn entries(screen: &PhoneScreen, view: &AgentListView) -> Vec<Entry> {
         match section.kind {
             SectionKind::Closed if !narrowed => {}
             SectionKind::Working => {
-                all.push(Entry::Working(section.count, offer(&section.fold)));
+                // Android's is not folded; nor is what a search finds.
+                let folds = system == System::Iphone || section.folded;
+                let fold = if folds {
+                    offer(&section.fold)
+                } else {
+                    Offer::Hidden
+                };
+                all.push(Entry::Working(section.count, fold));
                 all.extend(rows.map(Entry::AtWork));
             }
             kind => {
@@ -184,13 +191,17 @@ fn entries(screen: &PhoneScreen, view: &AgentListView) -> Vec<Entry> {
             }
         }
     }
-    // No line where nothing follows, or another part does.
-    let ends = |next: Option<&Entry>| !matches!(next, Some(Entry::Agent(..)));
-    for at in 0..all.len() {
-        let last = ends(all.get(at + 1));
-        if let Entry::Agent(_, ruled) = &mut all[at] {
-            *ruled = !last;
-        }
+    // No line where nothing follows, or another part does; on Android, nor
+    // where the next is of another section.
+    let mut under: Option<Shared<AgentRow>> = None;
+    for entry in all.iter_mut().rev() {
+        let Entry::Agent(row, ruled) = entry else {
+            under = None;
+            continue;
+        };
+        *ruled = (under.as_ref())
+            .is_some_and(|next| system == System::Iphone || next.section == row.section);
+        under = Some(row.clone());
     }
     all
 }

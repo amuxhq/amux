@@ -714,6 +714,11 @@ impl Place {
         if self.offer_up() {
             return Offer::Disabled(());
         }
+        let choosing = body.accounts.current().filter(|_| self.on_new_agent());
+        let choosing = choosing.and_then(|id| body.profiles.get(id)?.new_agent.back(id, told));
+        if let Some(act) = choosing {
+            return Offer::Ready(PhoneIntent::Act(act));
+        }
         if let Some(sheet) = &self.sheet {
             return Offer::Ready(PhoneIntent::Leave(sheet.id));
         }

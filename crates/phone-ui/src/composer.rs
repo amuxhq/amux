@@ -298,9 +298,10 @@ fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
         ticked: false,
         shortcut: None,
     };
+    let field = || FieldId::Message(id.clone());
     let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
-        picks("Photo", Do::PickPhotos(id.clone())),
-        picks("File", Do::PickFiles(id.clone())),
+        picks("Photo", Do::PickPhotos(field())),
+        picks("File", Do::PickFiles(field())),
     ]);
     let runs = maybe(chat.card.as_ref(), |card| {
         let agent = chat.agent.card.as_ref();

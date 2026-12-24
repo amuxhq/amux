@@ -35,7 +35,7 @@
 //! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
 //! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
-//! never asks which phone it is on. What a finger rests on has `.held(HELD)`.
+//! asks which phone it is on only for the order its parts stand in. What a finger rests on has `.held(HELD)`.
 //! Nothing is there for a pointer: no hover, no help.
 //!
 //! **Pressing** takes the core's own offer: `offer(&view.send)`, which is
@@ -82,6 +82,7 @@ mod drawn;
 mod feed;
 mod fields;
 pub mod look;
+mod new_agent;
 mod overview;
 pub mod rows;
 mod step;
@@ -93,7 +94,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub use agents::agent_menu;
-use app_phone::{PhonePage, PhoneScreen, Tab};
+use app_phone::{PhonePage, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
@@ -129,6 +130,10 @@ pub fn page(
             let page = overview::over(chat(screen, id, app), screen, id, app);
             Some((page, written(screen, id, app.now)))
         }
+        PhonePage::NewAgent => Some((
+            new_agent::new_agent(screen, app),
+            new_agent::written(screen),
+        )),
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         _ => None,
     }
@@ -171,6 +176,15 @@ pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Writt
 /// What stands in the sheet over that page, and its fields, where there is
 /// one drawn here. Its `around` is the sheet's.
 pub fn on_sheet(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    if let Some(sheet) = &screen.frame.sheet {
+        return match sheet.kind {
+            SheetKind::NewAgent => Some((
+                new_agent::new_agent(screen, app),
+                new_agent::written(screen),
+            )),
+            SheetKind::Settings | SheetKind::Accounts => None,
+        };
+    }
     let page = screen.frame.stack.last()?;
     let (PhonePage::Chat(id) | PhonePage::Message(id)) = &page.page else {
         return None;

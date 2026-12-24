@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use app_phone::{PhonePage, PhoneScreen};
+use app_phone::PhoneScreen;
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use dispatch2::MainThreadBound as OnMain;
 use gui_ios::{Scroll, View};
@@ -14,7 +14,7 @@ use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
 use objc2_ui_kit::UIView;
 use phone_ui::Look;
 
-use super::PageHost;
+use super::{DrawnPlace, PageHost};
 use super::drawn::Page;
 use crate::PhoneApp;
 
@@ -40,18 +40,18 @@ pub struct Held {
 
 impl Held {
     pub fn new(
-        page: PhonePage,
+        place: DrawnPlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
-        let page = Page::new(page, screen, app, host, |turns| {
+        let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
             (Shown { view, scroll }, window)
-        });
+        })?;
         Some(OnMain::new(Self { page }, mtm))
     }
 

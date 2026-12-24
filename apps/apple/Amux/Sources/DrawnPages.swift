@@ -24,9 +24,13 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         }
     }
 
-    func picks(photos: Bool) {
+    func picks(photos: Bool, field: FieldId) {
         MainActor.assumeIsolated { screen?.pick(photos: photos) }
     }
+
+    func clears(field: FieldId) {}
+
+    func searchEnded() {}
 
     func writesIn(fields: [DrawnField]) {
         MainActor.assumeIsolated {
@@ -50,7 +54,7 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
 extension Phone {
     /// A page drawn by the core's own toolkit, where it draws that one.
     func drawnPage(_ page: PhonePage, _ screen: any DrawnPageHost) -> AmuxFeatures.DrawnPage? {
-        guard let page = app.page(page: page, host: DrawnPageAround(self, screen)),
+        guard let page = app.page(place: .page(page), host: DrawnPageAround(self, screen)),
               let pointer = UnsafeRawPointer(bitPattern: UInt(page.view()))
         else { return nil }
         // The closures hold the page, and it holds its view.

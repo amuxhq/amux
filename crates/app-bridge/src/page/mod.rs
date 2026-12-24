@@ -18,11 +18,22 @@ use std::sync::Arc;
 use android as system;
 use app_core::FieldId;
 use app_core::kit::Given;
-use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
+use app_phone::{PhoneIntent, PhonePage, PhoneScreen, Tab};
 #[cfg(target_os = "ios")]
 use ios as system;
 
 use crate::PhoneApp;
+
+/// Where on the phone a page stands.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum DrawnPlace {
+    /// At the foot of a tab's stack.
+    Tab(Tab),
+    /// On the stack: the very page the core has there.
+    Page(PhonePage),
+    /// In the sheet over all of it.
+    Sheet,
+}
 
 /// A field on a page, which the app draws where the page has room for it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -48,8 +59,14 @@ pub trait PageHost: Send + Sync {
     /// Shows a page of the web in the person's browser.
     fn opens(&self, url: String);
     /// Asks the person which photos, or else which files, go with what they
-    /// write.
-    fn picks(&self, photos: bool);
+    /// write in this field.
+    fn picks(&self, photos: bool, field: FieldId);
+    /// Empties a field as the person would by hand: what they had written
+    /// goes from it, and it says so to the core.
+    fn clears(&self, field: FieldId);
+    /// The person is done with the search they asked for
+    /// ([`DrawnPage::searches`]).
+    fn search_ended(&self);
     /// These are the fields the page has from now on.
     fn writes_in(&self, fields: Vec<DrawnField>);
     /// What is half written in the field is taken as it is: something is
@@ -76,16 +93,16 @@ pub(crate) fn moved(screen: &Arc<PhoneScreen>) {
 
 impl DrawnPage {
     pub(crate) fn new(
-        page: PhonePage,
+        place: DrawnPlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<Self> {
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        return system::Held::new(page, screen, app, host).map(|held| Self { held });
+        return system::Held::new(place, screen, app, host).map(|held| Self { held });
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
-            let _ = (page, screen, app, host);
+            let _ = (place, screen, app, host);
             None
         }
     }
@@ -102,6 +119,15 @@ impl DrawnPage {
         return self.held.get_on_main(|it| it.pointer());
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         0
+    }
+
+    /// The person asked for the page's search in the app's own bar, or ended
+    /// it there.
+    pub fn searches(&self, on: bool) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |it| it.page.searches(on));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = on;
     }
 
     /// Has a `UIView` the person writes in stand where the page has room for

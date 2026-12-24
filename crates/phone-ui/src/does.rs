@@ -1,3 +1,7 @@
+use app_core::feed::FeedAct;
+use app_core::files::{FileAct, FilesAct};
+use app_core::review::ReviewAct;
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId};
 use app_phone::PhoneIntent;
 use ui_parts::Does;
@@ -32,6 +36,35 @@ pub enum Do {
     EndSearch(Option<Box<Do>>),
 }
 
+impl Do {
+    /// Whether what is half written is to be taken as it is first: the person
+    /// pressed something, and what that does may go by the words in a field.
+    /// A page says some things with nothing pressed, as while an answer runs
+    /// on, and a word being put together is left alone by those.
+    pub fn finishes_words(&self) -> bool {
+        let Do::Core(PhoneIntent::Act(act)) = self else {
+            return matches!(self, Do::Core(_));
+        };
+        !matches!(
+            act,
+            Act::Feed(
+                _,
+                FeedAct::Reading { .. }
+                    | FeedAct::Shows { .. }
+                    | FeedAct::Older
+                    | FeedAct::Fetch(_)
+            ) | Act::Review(_, ReviewAct::Reading { .. } | ReviewAct::Passing(_))
+                | Act::Files(_, FilesAct::File(_, FileAct::At(_)))
+                | Act::Terminals(
+                    _,
+                    TerminalsAct::Sized { .. }
+                        | TerminalsAct::Appearance { .. }
+                        | TerminalsAct::Focus { .. }
+                )
+        )
+    }
+}
+
 impl From<PhoneIntent> for Do {
     fn from(intent: PhoneIntent) -> Self {
         Do::Core(intent)
@@ -51,5 +84,27 @@ impl Does for Do {
 
     fn copy(words: String) -> Self {
         Do::Copy(words)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use app_core::AgentKey;
+    use app_core::kit::ChatId;
+
+    use super::*;
+
+    #[test]
+    fn saving_a_comment_takes_its_last_word_and_reading_on_leaves_it_be() {
+        let chat = ChatId {
+            profile: vec![1],
+            agent: AgentKey {
+                host: vec![2],
+                agent: vec![3],
+            },
+        };
+        let review = |act| Do::from(Act::Review(chat.clone(), act)).finishes_words();
+        assert!(review(ReviewAct::Save));
+        assert!(!review(ReviewAct::Passing("a row".to_owned())));
     }
 }

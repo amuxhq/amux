@@ -55,6 +55,9 @@ fn faults(around: Around, page: El<Do>, fields: &[Written], own: Option<u64>) ->
     let holes = holes.filter(|hole| Some(*hole) != own);
     let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));
     faults.extend(holes.map(|_| "a field nobody said of what is in it".to_owned()));
+    // It would end a word the person is in the middle of.
+    let said = ui.drain().into_iter().filter(Do::finishes_words);
+    faults.extend(said.map(|does| format!("{does:?} with nothing pressed")));
     faults
 }
 

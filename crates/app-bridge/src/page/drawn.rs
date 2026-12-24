@@ -307,11 +307,11 @@ impl App for Shows {
 
     fn carry_out(&mut self, does: Do, window: &dyn Window) {
         let host = &self.0.host;
+        if does.finishes_words() {
+            host.finishes_writing();
+        }
         match does {
             Do::Core(intent) => {
-                if uses_words(&intent) {
-                    host.finishes_writing();
-                }
                 let leaves = leaves_field(&intent);
                 host.does(intent);
                 if leaves {
@@ -339,10 +339,6 @@ impl App for Shows {
             Do::Web { .. } => {}
         }
     }
-}
-
-fn uses_words(intent: &PhoneIntent) -> bool {
-    matches!(intent, PhoneIntent::Act(Act::Composer(..)))
 }
 
 /// Something else than the chat is to be looked at, or a message went, where

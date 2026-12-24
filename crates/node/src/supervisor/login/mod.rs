@@ -115,6 +115,8 @@ impl LoginItem<'_> {
 	</dict>
 	<key>AbandonProcessGroup</key>
 	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>{log}</string>
 	<key>StandardErrorPath</key>
@@ -128,7 +130,9 @@ impl LoginItem<'_> {
     }
 
     /// `~/.config/systemd/user/amux.service`: restarted on failure only,
-    /// and stopping it stops the supervisor alone.
+    /// and stopping it stops the supervisor alone. Something an agent runs
+    /// being killed for memory leaves the rest running (`OOMPolicy`), where
+    /// systemd would otherwise stop amux and every agent with it.
     pub fn systemd_unit(&self) -> String {
         let exec = self
             .arguments()
@@ -145,6 +149,7 @@ ExecStart={exec}
 Environment={path}
 Restart=on-failure
 KillMode=process
+OOMPolicy=continue
 StandardOutput=append:{log}
 StandardError=append:{log}
 
@@ -155,6 +160,17 @@ WantedBy=default.target
             log = self.log.display(),
         )
     }
+}
+
+/// Whether what a login started here ends as its person logs out: on Linux
+/// systemd stops their services, amux and its agents among them, unless
+/// they were told to linger. False where nobody can be told to.
+pub fn ends_at_logout() -> bool {
+    cfg!(target_os = "linux")
+        && ["USER", "LOGNAME"]
+            .into_iter()
+            .find_map(std::env::var_os)
+            .is_some_and(|user| !Path::new("/var/lib/systemd/linger").join(user).exists())
 }
 
 /// This installation's login item: where it lives and what it runs.
@@ -454,6 +470,7 @@ mod tests {
         ));
         assert!(launch_agent.contains("<key>AbandonProcessGroup</key>\n\t<true/>"));
         assert!(launch_agent.contains("<key>SuccessfulExit</key>\n\t\t<false/>"));
+        assert!(launch_agent.contains("<key>ProcessType</key>\n\t<string>Interactive</string>"));
 
         let unit = item.systemd_unit();
         assert!(unit.contains(
@@ -461,6 +478,7 @@ mod tests {
              Support/amux/config & more.toml\" supervise\n"
         ));
         assert!(unit.contains("\nKillMode=process\n"));
+        assert!(unit.contains("\nOOMPolicy=continue\n"));
         assert!(unit.contains("\nRestart=on-failure\n"));
         assert!(!unit.contains("Restart=always"));
     }

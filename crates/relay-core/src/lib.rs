@@ -452,10 +452,10 @@ impl Relay {
     }
 
     /// One input in, outputs appended. Ends by checking the cheap
-    /// invariants; a violation appends [`Output::Dump`], as does a step
-    /// over its budget.
+    /// invariants; a violation appends [`Output::Dump`], as does a slow
+    /// step.
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
-        let started = core_ring::StepStart::now();
+        let started = core_ring::StepStart::now(self.budget);
         self.touched = Touched::default();
         match input {
             Input::LinkUp {
@@ -486,8 +486,7 @@ impl Relay {
         }
         let checked = self.check_step_invariants();
         out.extend(
-            core_ring::finish_step(started, self.budget, 0, None, checked)
-                .map(|reason| Output::Dump { reason }),
+            core_ring::finish_step(started, None, checked).map(|reason| Output::Dump { reason }),
         );
     }
 

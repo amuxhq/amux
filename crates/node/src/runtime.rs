@@ -138,19 +138,16 @@ pub struct Launch {
     /// the folders there. The daemon does; off by default, so a runtime that
     /// runs no provider (the phone's) and a test never start one unasked.
     pub ask_providers_at_start: bool,
-    /// How long one step of the profile's core may take before it is
-    /// reported with a dump.
+    /// How long one step of the profile's core may work before it is
+    /// reported.
     pub step_budget: daemon_core::StepBudget,
-    /// How long one step of an agent's core may take before it asks for a
-    /// dump, in microseconds; 0 leaves the agent its own budget.
+    /// How long one step of an agent's core may work before it is
+    /// reported, in microseconds; 0 leaves the agent its own budget.
     pub agent_step_budget_micros: u64,
     /// How long after a dump the profile's core asked for another of the
     /// same kind is held back, and counted in the next; and how often a
     /// check that broke is counted in usage, a step over budget included.
     pub dump_interval_ms: u64,
-    /// The same for a dump of a step over its budget, by the kind of input
-    /// the step took.
-    pub over_budget_dump_interval_ms: u64,
     /// Where the profile's core is stepped by its caller; none gives it a
     /// thread of its own.
     pub cores: Option<crate::Cores>,
@@ -206,7 +203,6 @@ impl Default for Launch {
             step_budget: daemon_core::StepBudget::DAEMON,
             agent_step_budget_micros: 0,
             dump_interval_ms: core_ring::DumpLimit::INTERVAL_MS,
-            over_budget_dump_interval_ms: core_ring::DumpLimit::OVER_BUDGET_DAILY_MS,
             cores: None,
             experiments: settings::experiments::Enabled::none(),
             wt_home: None,
@@ -848,7 +844,7 @@ impl ProfileRuntime {
                     store,
                     dir.clone(),
                     options,
-                    (launch.dump_interval_ms, launch.over_budget_dump_interval_ms),
+                    launch.dump_interval_ms,
                     launch.cores.clone(),
                 );
                 core = Some(thread);

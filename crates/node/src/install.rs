@@ -89,26 +89,62 @@ pub enum LockError {
 /// relay and the supervisor write when their cores break.
 pub const REPORTS_KEPT: usize = 20;
 
-/// Removes all but the newest [`REPORTS_KEPT`] reports in `dir`, by when
-/// each was last written. A dotted name, a bundle still being assembled,
-/// is left alone.
+/// How much of the drive those reports may take together: a dump of a busy
+/// installation holds the core's inputs and can be a gigabyte.
+const REPORTS_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Removes all but the newest [`REPORTS_KEPT`] reports in `dir` that fit in
+/// [`REPORTS_BYTES`], by when each was last written; the newest stays
+/// whatever its size. A dotted name, a bundle still being assembled, is
+/// left alone.
 pub fn prune_reports(dir: &Path) -> io::Result<()> {
+    prune_reports_to(dir, REPORTS_BYTES)
+}
+
+fn prune_reports_to(dir: &Path, bytes: u64) -> io::Result<()> {
     let mut reports = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        let meta = entry.metadata()?;
-        reports.push((meta.modified()?, entry.file_name()));
+        reports.push((entry.metadata()?.modified()?, entry.file_name()));
     }
     reports.sort();
-    let excess = reports.len().saturating_sub(REPORTS_KEPT);
-    for (_, name) in reports.into_iter().take(excess) {
+    let mut held = 0;
+    let mut kept = 0;
+    for (_, name) in reports.into_iter().rev() {
+        let report = dir.join(name);
+        if kept < REPORTS_KEPT {
+            held += size_of(&report);
+            if kept == 0 || held <= bytes {
+                kept += 1;
+                continue;
+            }
+            // Those older than one that didn't fit go too.
+            kept = REPORTS_KEPT;
+        }
         // One a person has open is pruned at a later report.
-        remove_or_leave(&dir.join(name), Duration::ZERO, "an old report");
+        remove_or_leave(&report, Duration::ZERO, "an old report");
     }
     Ok(())
+}
+
+/// The bytes of the file at `path`, or of everything in the folder there.
+/// What can't be read counts for nothing.
+fn size_of(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if !meta.is_dir() {
+        return meta.len();
+    }
+    fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| size_of(&entry.path()))
+        .sum()
 }
 
 /// Removes what dumps a crash interrupted left: bundles being assembled
@@ -192,8 +228,12 @@ pub(crate) fn prepare_root(data_dir: &Path) {
             tracing::warn!(root = %data_dir.display(), %error, "the root's volume could not be checked");
         }
     }
-    if let Err(error) = private_dir(&data_dir.join(REPORTS)) {
+    let reports = data_dir.join(REPORTS);
+    if let Err(error) = private_dir(&reports) {
         tracing::warn!(%error, "the reports folder could not be made");
+    }
+    if let Err(error) = os::fs::leave_out_of_backups(&reports) {
+        tracing::warn!(%error, "the reports folder stays in this machine's backups");
     }
 }
 
@@ -229,6 +269,28 @@ mod tests {
         for gone in ["dump-00", "dump-01", "dump-02"] {
             assert!(!left.contains(&gone.to_owned()), "{left:?}");
         }
+    }
+
+    /// Reports past the room they share go oldest first, but the newest
+    /// stays however large.
+    #[test]
+    fn reports_share_a_room_the_newest_may_overfill() {
+        let left_of = |sizes: &[usize]| {
+            let dir = tempfile::tempdir().unwrap();
+            for (n, size) in sizes.iter().enumerate() {
+                let bundle = dir.path().join(format!("dump-{n}"));
+                fs::create_dir_all(bundle.join("core")).unwrap();
+                fs::write(bundle.join("core").join("0"), vec![0; *size]).unwrap();
+                let at = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000 + n as u64);
+                os::fs::set_modified(&bundle, at).unwrap();
+            }
+            prune_reports_to(dir.path(), 100).unwrap();
+            (0..sizes.len())
+                .filter(|n| dir.path().join(format!("dump-{n}")).exists())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(left_of(&[10, 60, 60, 40]), [2, 3]);
+        assert_eq!(left_of(&[10, 500]), [1]);
     }
 
     /// A write whose replace fails takes its temporary file with it: what

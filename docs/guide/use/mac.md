@@ -100,6 +100,9 @@ have, and Finder. amux remembers the one you pick and uses it everywhere,
 including for files you open from a chat. The same menu copies the branch's
 name or the folder's path.
 
+With none of those editors on this Mac, a file opens in the app you use for files
+like it, or in the one you edit text in where that app would run the file.
+
 ## Tools
 
 ⌥⌘I shows and hides the tools beside the chat. Pick **Review**, **Files**,

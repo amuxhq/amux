@@ -16,7 +16,9 @@ pub use gui_mac::unseen;
 pub use gui_mac::{Window, now, page, quit, video, wake, wake_in};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{AllocAnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};
+use objc2::{
+    AllocAnyThread as _, DefinedClass as _, MainThreadMarker, class, define_class, msg_send,
+};
 use objc2_app_kit::{
     NSApplication, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel,
     NSSharingServicePicker, NSWorkspace, NSWorkspaceOpenConfiguration,
@@ -247,15 +249,30 @@ pub fn editors() -> Rc<[Editor]> {
     here.collect()
 }
 
-/// Opens a file or folder in the app with this id. A file is never opened in
-/// one that would run it: where files are looked through, it goes to the app
-/// that edits plain text.
+/// The app the person opens files like this one in, if it edits text: a
+/// script's own app may be a terminal, which would run it. The app they edit
+/// plain text in, where it does not.
+fn text_editor(path: &Path) -> Option<Retained<NSURL>> {
+    let workspace = NSWorkspace::sharedWorkspace();
+    let plain = ns_string!("public.plain-text");
+    let plain: Option<Retained<NSObject>> =
+        unsafe { msg_send![class!(UTType), typeWithIdentifier: plain] };
+    let plain = plain?;
+    let editors: Retained<NSArray<NSURL>> =
+        unsafe { msg_send![&workspace, URLsForApplicationsToOpenContentType: &*plain] };
+    let own = workspace.URLForApplicationToOpenURL(&url(path));
+    own.filter(|own| editors.containsObject(own))
+        .or_else(|| unsafe { msg_send![&workspace, URLForApplicationToOpenContentType: &*plain] })
+}
+
+/// Opens a file or folder in the app with this id. Where that is the Finder
+/// no editor is known, and a file goes to the person's own app for it.
 pub fn edit(path: &Path, id: &str) {
     let workspace = NSWorkspace::sharedWorkspace();
-    let editor = app_called(match id {
-        FINDER if !path.is_dir() => "com.apple.TextEdit",
-        id => id,
-    });
+    let editor = match id {
+        FINDER if !path.is_dir() => text_editor(path),
+        id => app_called(id),
+    };
     match editor {
         Some(editor) => {
             workspace.openURLs_withApplicationAtURL_configuration_completionHandler(
@@ -583,5 +600,15 @@ mod tests {
         };
         assert!(colours[0] > 200 && colours[1] < 60, "{:?}", &colours[..4]);
         assert_eq!(crate::film::still(b"no video", "mp4", 840), None);
+    }
+
+    #[test]
+    fn a_script_opens_in_an_app_that_edits_it_and_none_that_runs_it() {
+        let script = std::env::temp_dir().join(format!("{}.command", std::process::id()));
+        std::fs::write(&script, "true").expect("it is written");
+        let editor = text_editor(&script).and_then(|app| app.to_file_path());
+        std::fs::remove_file(&script).expect("it is removed");
+        let editor = editor.expect("every Mac has one");
+        assert_ne!(editor.file_name(), Some("Terminal.app".as_ref()));
     }
 }

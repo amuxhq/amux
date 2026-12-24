@@ -61,15 +61,10 @@ pub fn over_foot(
 /// Something on a ground of its own at the foot, one bar tall.
 pub fn floats(look: &Look, what: El<Do>) -> El<Do> {
     let tall = tall(look);
-    let bar = what
-        .height(tall)
+    what.height(tall)
         .fill(RAISED)
         .border(look.hair, LINE)
-        .round(tall / 2.0);
-    match look.floating() {
-        Some(shadow) => bar.shadow(shadow),
-        None => bar,
-    }
+        .round(tall / 2.0)
 }
 
 /// What a bar is about: how much there is of what, which the iPhone has an

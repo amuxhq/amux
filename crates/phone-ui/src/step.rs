@@ -96,7 +96,7 @@ pub fn cell(look: &Look, icon: El<Do>) -> El<Do> {
 /// The agent is at work here. It fades and does not move.
 pub fn working() -> El<Do> {
     let round = column([]).size(6.0, 6.0).round(3.0).fill(MUTED);
-    round.breathes(Duration::from_millis(850))
+    round.breathes(Duration::from_millis(1700))
 }
 
 fn drawn(look: &Look, line: Line<Do>) -> El<Do> {

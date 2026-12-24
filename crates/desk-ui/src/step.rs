@@ -1,8 +1,6 @@
 //! What an agent did, as rows of its chat: a line for each step with its
 //! icon, and under it what it said or printed.
 
-use std::time::Duration;
-
 use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, rich, row, words};
@@ -224,7 +222,7 @@ fn chevron(icon: Drawing) -> El<Do> {
 /// The agent is at work here. It fades and does not move.
 pub fn working() -> El<Do> {
     let round = column([]).size(6.0, 6.0).round(3.0).fill(SECONDARY);
-    round.breathes(Duration::from_millis(850))
+    round.breathes(BREATH)
 }
 
 /// Words of prose under a line, all of them or the first few.

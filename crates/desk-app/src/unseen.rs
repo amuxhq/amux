@@ -402,7 +402,7 @@ impl Player {
                         picture: Some(std::fs::read(path).map_err(|error| error.to_string())?),
                         ..Clip::default()
                     },
-                    _ if rest.starts_with('/') => Clip {
+                    _ if Path::new(rest).is_absolute() => Clip {
                         files: rest.split_whitespace().map(PathBuf::from).collect(),
                         ..Clip::default()
                     },

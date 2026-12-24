@@ -785,7 +785,7 @@ impl bytestream::byte_stream_server::ByteStream for ReService {
                     }
                 }
             }
-            cas.touch(&digest.hash);
+            cas.touch(&digest);
         });
 
         let stream = futures_util::stream::unfold(rx, |mut rx| async {

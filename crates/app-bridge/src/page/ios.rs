@@ -3,8 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use app_core::kit::ChatId;
-use app_phone::PhoneScreen;
+use app_phone::{PhonePage, PhoneScreen};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use dispatch2::MainThreadBound as OnMain;
 use gui_ios::{Scroll, View};
@@ -16,7 +15,7 @@ use objc2_ui_kit::UIView;
 use phone_ui::Look;
 
 use super::PageHost;
-use super::chat::Page;
+use super::drawn::Page;
 use crate::PhoneApp;
 
 /// A page's view.
@@ -39,13 +38,13 @@ pub struct Held {
 
 impl Held {
     pub fn new(
-        chat: ChatId,
+        page: PhonePage,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
-        let page = Page::new(chat, screen, app, host, |turns| {
+        let page = Page::new(page, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
@@ -58,19 +57,23 @@ impl Held {
         Retained::as_ptr(&self.page.view.scroll) as u64
     }
 
-    pub fn has_field(&self, view: u64) {
+    pub fn has_field(&self, number: u64, view: u64) {
         // SAFETY: the app hands over a view it holds meanwhile.
         if let Some(view) = unsafe { Retained::retain(view as *mut UIView) } {
-            self.page.view.view.host(self.page.field, view);
+            self.page.view.view.host(number, view);
         }
     }
 
-    pub fn field_tall(&self, height: f64) {
-        self.page.view.view.tall(self.page.field, height);
+    pub fn field_gone(&self, number: u64) {
+        self.page.view.view.unhost(number);
     }
 
-    pub fn field_has_keyboard(&self, has: bool) {
-        self.page.view.view.has_keys(self.page.field, has);
+    pub fn field_tall(&self, number: u64, height: f64) {
+        self.page.view.view.tall(number, height);
+    }
+
+    pub fn field_has_keyboard(&self, number: u64, has: bool) {
+        self.page.view.view.has_keys(number, has);
     }
 }
 

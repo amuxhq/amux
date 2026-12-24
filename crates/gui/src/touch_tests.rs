@@ -857,6 +857,23 @@ fn handles_are_over_the_words_and_under_what_is_over_the_list() {
 }
 
 #[test]
+fn something_among_words_that_has_a_menu_opens_it_and_the_words_around_it_do_not() {
+    let screen = |_: &Around, _: &Made| {
+        let file = say("a file").second_menu(vec![Item::Line]);
+        let words = column([say("words around it"), file]);
+        let all = column([words.selects()]).second_menu(vec![Item::Line]);
+        scroll("all", all)
+    };
+    let hand = hand(screen);
+    let menu = |what: &str| {
+        let at = hand.at(what).centre();
+        hand.turns.look(|_, ui| ui.menu_held(at)).is_some()
+    };
+    assert!(menu("a file"));
+    assert!(!menu("words around it"));
+}
+
+#[test]
 fn a_button_among_words_is_pressed_however_long_it_is_held() {
     let screen = |_: &Around, _: &Made| {
         let button = layers([say("press me")])

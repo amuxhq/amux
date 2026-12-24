@@ -318,7 +318,9 @@ fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
         ])
         .gap(10.0)
     };
-    match look.stacks() {
+    // The model has a line to itself well before other things stack: it is
+    // the one that would be cut.
+    match look.text >= 1.3 {
         true => column([row([runs, space()]), buttons(nothing())]).gap(10.0),
         false => buttons(runs),
     }

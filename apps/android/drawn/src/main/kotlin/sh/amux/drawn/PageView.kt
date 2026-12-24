@@ -40,9 +40,6 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     /** Opens a menu for the page: [chosen] and then [menuClosed] say what came of it. */
     var openMenu: (PageMenu) -> Unit = {}
 
-    /** Gives one of the app's views the keyboard, or takes it. */
-    var giveKeys: (view: Long, has: Boolean) -> Unit = { _, _ -> }
-
     var dark = false
         set(value) = changed(field != value) { field = value }
 
@@ -85,17 +82,25 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     // The app's own views.
 
-    private class Hosted(val view: View) {
+    private class Hosted(val view: View, val giveKeys: (Boolean) -> Unit) {
         var tall = -1
         val shows = Rect()
     }
 
-    /** Has a view of the app's stand where the page has a place of this number. */
-    fun host(number: Long, view: View) {
-        views[number] = Hosted(view)
+    /**
+     * Has a view of the app's stand where the page has a place of this number,
+     * for as long as it has one. [giveKeys] gives it the keyboard, or takes it.
+     */
+    fun host(number: Long, view: View, giveKeys: (Boolean) -> Unit) {
+        view.visibility = INVISIBLE
+        views[number] = Hosted(view, giveKeys)
         addView(view)
         stale = true
         refresh()
+    }
+
+    fun unhost(number: Long) {
+        removeView(views.remove(number)?.view ?: return)
     }
 
     /** A hosted view took the keyboard, or let it go. */
@@ -146,8 +151,8 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         Native.wants(page, wants)
         val (frame, has, view, ticked) = wants
         if (had != has || before != view) {
-            if (had != 0L) giveKeys(before, false)
-            if (has != 0L) giveKeys(view, true)
+            if (had != 0L) views[before]?.giveKeys?.invoke(false)
+            if (has != 0L) views[view]?.giveKeys?.invoke(true)
         }
         if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         overWords(wants[4] != 0L)
@@ -232,6 +237,10 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             view.measure(exactly(at.width()), exactly(at.height()))
             view.layout(at.left.roundToInt(), at.top.roundToInt(), at.right.roundToInt(), at.bottom.roundToInt())
             place.clip.round(hosted.shows)
+            view.visibility = VISIBLE
+        }
+        for ((number, hosted) in views) {
+            if (painter.hosted.none { it.number == number }) hosted.view.visibility = INVISIBLE
         }
     }
 
@@ -391,6 +400,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     // Selected words.
 
     private var overWords: ActionMode? = null
+    private val wordsAt = Rect()
 
     private fun overWords(there: Boolean) {
         val menu = if (there) Native.overWords(page) else null
@@ -402,12 +412,19 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         words.menu = menu
         when (val mode = overWords) {
             null -> overWords = startActionMode(words, ActionMode.TYPE_FLOATING)
-            else -> mode.invalidateContentRect()
+            else -> if (words.moved()) mode.invalidateContentRect()
         }
     }
 
     private val words = object : ActionMode.Callback2() {
         var menu: PageMenu? = null
+
+        /** Whether the words are elsewhere than the system was last told. */
+        fun moved(): Boolean {
+            val was = Rect(wordsAt)
+            menu?.of?.round(wordsAt)
+            return was != wordsAt
+        }
 
         override fun onCreateActionMode(mode: ActionMode, into: Menu): Boolean {
             for (item in menu?.entries.orEmpty()) {

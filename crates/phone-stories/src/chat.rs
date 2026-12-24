@@ -369,6 +369,7 @@ fn asks_and_plan(screens: &Screens) {
     cp.p.w.settle();
     let asks = pane(&cp).asks.as_ref().expect("it asks");
     assert!(asks.questions.is_some());
+    cp.write(screens, "ask.question");
     cp.write(screens, "ask.question-large-text");
 
     // chat.plan: a proposed plan read whole and waiting for approval

@@ -28,6 +28,8 @@ private final class DrawnPageHost: PageHost, @unchecked Sendable {
         MainActor.assumeIsolated { screen?.pick(photos: photos) }
     }
 
+    func writesIn(fields: [DrawnField]) {}
+
     func finishesWriting() {
         MainActor.assumeIsolated { screen?.finishWriting() }
     }

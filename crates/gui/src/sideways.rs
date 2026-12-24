@@ -58,6 +58,12 @@ impl Sideways {
         self.gone != was
     }
 
+    /// Goes on by most of what shows, or back.
+    pub fn turn_page(&mut self, back: bool) {
+        let by = self.wide * 0.9;
+        self.go(if back { -by } else { by });
+    }
+
     /// The same, and how much of it was past an end.
     fn goes(&mut self, by: f32) -> f32 {
         let to = self.gone + by;

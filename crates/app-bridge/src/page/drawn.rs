@@ -1,5 +1,5 @@
-//! A chat's page: the core's screen drawn by [`phone_ui`], and what a press
-//! on it does. The same on every phone; what is the system's own is asked of
+//! A page: what [`phone_ui`] makes of the core's screen, and what a press on
+//! it does. The same on every phone; what is the system's own is asked of
 //! `system`.
 
 use std::cell::{Cell, RefCell};
@@ -7,36 +7,68 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use app_core::composer::ComposerAct;
-use app_core::kit::ChatId;
 use app_core::review::ReviewAct;
-use app_core::{Act, FieldId};
-use app_phone::{PhoneIntent, PhoneScreen};
-use gui::el::El;
+use app_core::Act;
+use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
+use gui::el::{El, nothing};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
-use phone_ui::{Do, Drawn, FromApp, Look, Made, Now};
+use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, Written};
 
-use super::{PageHost, system};
+use super::{DrawnField, PageHost, system};
 use crate::PhoneApp;
 
 /// What a page is drawn from. It lives beside the page's turns, since a
 /// newer screen can come in the middle of one: a press goes to the core
 /// and the core answers at once.
 struct From {
+    page: PhonePage,
     screen: RefCell<Arc<PhoneScreen>>,
     drawn: RefCell<Drawn>,
+    /// How it stands on the phone, once it is in a window.
+    around: Cell<Option<Around>>,
+    look: RefCell<Rc<Look>>,
+    halves: Cell<bool>,
+}
+
+impl From {
+    fn now(&self) -> Now {
+        Now {
+            at: Zoned::now(),
+            halves: self.halves.get(),
+        }
+    }
+
+    fn page(&self) -> Option<(El<Do>, Vec<Written>)> {
+        let app = FromApp {
+            around: &self.around.get()?,
+            look: &self.look.borrow(),
+            now: &self.now(),
+            drawn: &self.drawn.borrow(),
+        };
+        phone_ui::page(&self.screen.borrow(), &self.page, &app)
+    }
+
+    fn stands_in(&self, around: &Around) {
+        self.around.set(Some(*around));
+        self.halves.set(system::halves());
+        if self.look.borrow().text != around.phone.text {
+            self.look.replace(Rc::new(system::look(around.phone.text)));
+        }
+    }
 }
 
 /// A page and the view it shows in.
 pub struct Page {
     /// Tells it from others in what comes back to the main thread for it.
     number: u64,
-    /// The number of the place the message is written in.
-    pub field: u64,
-    turns: Rc<Turns<Chat>>,
+    turns: Rc<Turns<Shows>>,
     pub view: system::Shown,
     from: Rc<From>,
+    host: Arc<dyn PageHost>,
+    /// The fields the app was last told of.
+    fields: RefCell<Vec<DrawnField>>,
     app: std::sync::Weak<PhoneApp>,
     /// The view's end of what the page asks of it.
     _window: Rc<dyn Window>,
@@ -57,6 +89,12 @@ fn pages() -> Vec<Rc<Page>> {
 
 pub fn moved(screen: &Arc<PhoneScreen>) {
     for page in pages() {
+        // The core drops a page before the phone has slid it away: until then
+        // it shows what it last did.
+        let mut stack = screen.frame.stack.iter();
+        if !stack.any(|it| it.page == page.from.page) {
+            continue;
+        }
         let was = page.from.screen.replace(screen.clone());
         if !Arc::ptr_eq(&was, screen) {
             page.news();
@@ -67,46 +105,64 @@ pub fn moved(screen: &Arc<PhoneScreen>) {
 impl Page {
     /// `shows` puts it in a view, and says where what it asks goes.
     pub fn new(
-        chat: ChatId,
+        page: PhonePage,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
-        shows: impl FnOnce(Rc<Turns<Chat>>) -> (system::Shown, Rc<dyn Window>),
+        shows: impl FnOnce(Rc<Turns<Shows>>) -> (system::Shown, Rc<dyn Window>),
     ) -> Rc<Self> {
         let from = Rc::new(From {
+            page,
             screen: RefCell::new(screen),
             drawn: RefCell::default(),
+            around: Cell::default(),
+            look: RefCell::new(Rc::new(system::look(1.0))),
+            halves: Cell::new(system::halves()),
         });
-        let field = phone_ui::number(&FieldId::Message(chat.clone()));
-        let page = Chat {
-            chat,
-            host,
+        let page = Shows {
+            host: host.clone(),
             from: from.clone(),
-            look: Rc::new(system::look(1.0)),
-            halves: system::halves(),
         };
         let turns = Rc::new(Turns::new(page, phone_ui::theme()));
-        turns.look(|_, ui| ui.fonts().from_system(system::Installed));
+        turns.look(|_, ui| {
+            ui.fonts().from_system(system::Installed);
+            from.stands_in(&ui.how_it_stands());
+        });
         let (view, _window) = shows(turns.clone());
         turns.in_window(&_window);
         let page = Rc::new(Self {
             number: MADE.replace(MADE.get() + 1),
-            field,
             turns,
             view,
             from,
+            host,
+            fields: RefCell::default(),
             app: Arc::downgrade(app),
             _window,
         });
         PAGES.with_borrow_mut(|pages| pages.push(Rc::downgrade(&page)));
+        page.tell_fields();
         page.make();
         page
     }
 
     fn news(&self) {
+        self.tell_fields();
         self.turns.raise(|_| Vec::new(), system::now());
         self.make();
         self.view.look();
+    }
+
+    /// Before the page is drawn, so that a field is there as its place is.
+    fn tell_fields(&self) {
+        let Some((_, fields)) = self.from.page() else {
+            return;
+        };
+        let fields: Vec<_> = fields.into_iter().map(DrawnField::from).collect();
+        if *self.fields.borrow() != fields {
+            self.fields.replace(fields.clone());
+            self.host.writes_in(fields);
+        }
     }
 
     /// Has what takes a while made elsewhere: pictures read, code coloured.
@@ -134,16 +190,26 @@ fn take(number: u64, made: Made) {
     }
 }
 
-/// One chat, as the core last had it.
-pub struct Chat {
-    chat: ChatId,
-    host: Arc<dyn PageHost>,
-    from: Rc<From>,
-    look: Rc<Look>,
-    halves: bool,
+impl std::convert::From<phone_ui::Written> for DrawnField {
+    fn from(written: phone_ui::Written) -> Self {
+        Self {
+            number: written.number,
+            field: written.field,
+            given: written.given,
+            hint: written.hint,
+            secret: written.secret,
+            number_wanted: written.number_wanted,
+        }
+    }
 }
 
-impl App for Chat {
+/// One page, as the core last had it.
+pub struct Shows {
+    host: Arc<dyn PageHost>,
+    from: Rc<From>,
+}
+
+impl App for Shows {
     type Action = Do;
     type Effect = Do;
 
@@ -152,26 +218,17 @@ impl App for Chat {
     }
 
     fn stands_in(&mut self, around: &Around) -> Vec<Do> {
-        if self.look.text != around.phone.text {
-            self.look = Rc::new(system::look(around.phone.text));
-        }
-        self.halves = system::halves();
+        self.from.stands_in(around);
         Vec::new()
     }
 
-    fn screen(&self, around: &Around) -> El<Do> {
-        let app = FromApp {
-            around,
-            look: &self.look,
-            now: &self.now(),
-            drawn: &self.from.drawn.borrow(),
-        };
-        phone_ui::chat(&self.from.screen.borrow(), &self.chat, &app)
+    fn screen(&self, _: &Around) -> El<Do> {
+        self.from.page().map_or_else(nothing, |(page, _)| page)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let screen = self.from.screen.borrow();
-        let more = phone_ui::stands_for(&screen, &self.chat, self.now().ms())?;
+        let (from, clock) = (&self.from, self.from.now());
+        let more = phone_ui::stands_for(&from.screen.borrow(), &from.page, clock.ms())?;
         Some(now + more)
     }
 
@@ -194,15 +251,6 @@ impl App for Chat {
             })),
             Do::PickPhotos(_) => self.host.picks(true),
             Do::PickFiles(_) => self.host.picks(false),
-        }
-    }
-}
-
-impl Chat {
-    fn now(&self) -> Now {
-        Now {
-            at: Zoned::now(),
-            halves: self.halves,
         }
     }
 }

@@ -13,7 +13,8 @@
 //! of a page is a function too, of [`Look`] and the piece of the value it draws
 //! and nothing more, so that whoever reads it sees all it can depend on. A new
 //! page has a file of its own, or a folder where it has several parts, and one
-//! arm in [`on_show`], which puts it in `just look` and in the check over every
+//! arm in [`page`] and in [`draws`] (and in [`stands_for`], if it has a clock),
+//! which puts it in `just look` and in the check over every
 //! story (`stories.rs`).
 //!
 //! **The page fills the screen and keeps clear of the system.** Its rows go
@@ -84,9 +85,10 @@ mod step;
 mod stories;
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use app_phone::{PhonePage, PhoneScreen};
-pub use chat::{chat, stands_for};
+pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
 pub use fields::{Written, number, written};
@@ -103,16 +105,38 @@ pub struct FromApp<'a> {
     pub drawn: &'a Drawn,
 }
 
-/// The page the phone shows now, and its fields; nothing where that page is
-/// not drawn here.
-pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
-    let page = screen.frame.stack.last().map(|page| &page.page);
-    match page? {
+/// A page of the stack and its fields; nothing where it is not drawn here.
+/// Two are on screen while a finger takes the upper one away.
+pub fn page(
+    screen: &PhoneScreen,
+    page: &PhonePage,
+    app: &FromApp,
+) -> Option<(El<Do>, Vec<Written>)> {
+    match page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             Some((chat(screen, id, app), written(screen, id, app.now)))
         }
         _ => None,
     }
+}
+
+/// Whether [`page`] draws this page: the app has one of its own where not.
+pub fn draws(page: &PhonePage) -> bool {
+    matches!(page, PhonePage::Chat(_) | PhonePage::Message(_))
+}
+
+/// How long a page stands as it is though nothing happens: a clock on it says
+/// something else then. Nothing where it has none.
+pub fn stands_for(screen: &PhoneScreen, page: &PhonePage, now_ms: i64) -> Option<Duration> {
+    match page {
+        PhonePage::Chat(id) | PhonePage::Message(id) => chat::stands_for(screen, id, now_ms),
+        _ => None,
+    }
+}
+
+/// The page the phone shows now.
+pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    page(screen, &screen.frame.stack.last()?.page, app)
 }
 
 /// What the device the person holds is called.

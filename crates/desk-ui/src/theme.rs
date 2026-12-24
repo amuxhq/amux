@@ -182,6 +182,7 @@ pub static LOOK: Look = Look {
         leading: 5.0,
         around: 10.0,
         under_head: 2.0,
+        ruled: false,
         starts: 14.0,
         edge: 12.0,
         cut: 12.0,

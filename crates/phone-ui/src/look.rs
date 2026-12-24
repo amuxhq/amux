@@ -138,7 +138,11 @@ impl Look {
                 head: 35.0 * text,
                 leading: 4.0,
                 around: 10.0,
-                under_head: 0.0,
+                under_head: match system {
+                    System::Iphone => 0.0,
+                    System::Android => 10.0,
+                },
+                ruled: system == System::Android,
                 starts: 12.0,
                 edge: 6.0,
                 cut: 0.0,

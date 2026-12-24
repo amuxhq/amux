@@ -85,6 +85,8 @@ pub struct Fence {
     /// Over and under the code; over it where it has its language above it.
     pub around: f32,
     pub under_head: f32,
+    /// A line parts the name of its language from the code.
+    pub ruled: bool,
     /// How far in its language starts, and what copies it ends.
     pub starts: f32,
     pub edge: f32,
@@ -155,6 +157,7 @@ pub mod tests {
                 leading: 5.0,
                 around: 10.0,
                 under_head: 2.0,
+                ruled: false,
                 starts: 14.0,
                 edge: 12.0,
                 cut: 12.0,

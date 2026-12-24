@@ -426,6 +426,9 @@ fn fenced<A: Does>(look: &Look, language: &str, text: &str) -> El<A> {
             .gap(8.0)
             .height(fence.head)
             .pads([0.0, fence.edge, 0.0, fence.starts]),
+            maybe(fence.ruled.then_some(look.hair), |hair| {
+                column([]).height(hair).fill(look.line)
+            }),
             lines.after(12.0 - fence.cut).el("code").pads([
                 fence.under_head,
                 fence.cut,

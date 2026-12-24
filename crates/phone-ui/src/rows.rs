@@ -39,7 +39,7 @@ pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -
     let [top, right, bottom, left] = app.around.clear();
     let parts =
         column(parts)
-            .gap(between_parts(&app.look))
+            .gap(between_parts(app.look))
             .pads([top + 8.0, right, bottom + 24.0, left]);
     scroll(key, parts).fades(GROUND)
 }

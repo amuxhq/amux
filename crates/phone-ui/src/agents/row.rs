@@ -239,7 +239,8 @@ pub fn note(
         true => row([
             icon,
             column([said, act]).gap(8.0).cross(Align::Start).grow(),
-        ]),
+        ])
+        .cross(Align::Start),
         false => row([icon, said.grow(), act.stiff()]).cross(Align::Middle),
     };
     let card = (card.gap(12.0).pad_xy(12.0, 8.0))

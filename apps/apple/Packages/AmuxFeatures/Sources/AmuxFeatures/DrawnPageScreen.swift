@@ -174,13 +174,6 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
         }
     }
 
-    public func showReviewMap() {
-        guard let id = chat, let chat = mirror.chat(id) else { return }
-        let map = ReviewMapSheetController(
-            chat: chat, id: id, phone: phone, reading: chat.parts.review?.page?.here?.path, design: design)
-        present(UINavigationController(rootViewController: map), animated: !AmuxEnvironment.current.motionDisabled)
-    }
-
     private func field(_ field: DrawnPageField) -> any PageField {
         switch field.field {
         case .message(let id):

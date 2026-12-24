@@ -15,7 +15,7 @@ use crate::start::Start;
 use crate::tools::Tools;
 
 /// The part of the window the rail has in front.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rail {
     /// The list of agents beside a chat or the New Agent page.
     #[default]
@@ -25,7 +25,7 @@ pub enum Rail {
 }
 
 /// One of the app's windows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Window {
     #[default]
     Main,

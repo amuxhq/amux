@@ -1,7 +1,7 @@
 import AmuxValues
 import Foundation
 
-/// What both Apple apps say around a device's files.
+/// What the app says around a device's files.
 public enum FilesWords {
     public static let files = String(localized: "Files")
     public static let search = String(localized: "Search files and text")
@@ -18,7 +18,6 @@ public enum FilesWords {
     public static let copy = String(localized: "Copy")
     public static let showInReview = String(localized: "Show in Review")
     public static let showSource = String(localized: "Show source")
-    public static let showReading = String(localized: "Show formatted")
 
     /// What a search field over a look says: names and text are found in a
     /// repository, and elsewhere the rows listed are narrowed.

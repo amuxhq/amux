@@ -1,8 +1,8 @@
 import AmuxValues
 import Foundation
 
-/// What deleting an agent says goes with it, in the words every Apple
-/// client's confirmation uses, and whether confirming agrees to lose
+/// What deleting an agent says goes with it, in the words the
+/// confirmation uses, and whether confirming agrees to lose
 /// uncommitted changes.
 ///
 /// Only the agent's host knows whether its workspace goes with it, and what
@@ -11,11 +11,6 @@ import Foundation
 /// confirming before then keeps a worktree with changes on disk, because
 /// nothing it drew named them.
 public enum DeleteWords {
-    /// Whether a confirmation drawing `warning` is waiting on an answer.
-    public static func awaitsAnswer(_ warning: DeleteWarning?) -> Bool {
-        if case .checking? = warning { true } else { false }
-    }
-
     /// What a confirmation draws once its question is answered. Only one
     /// still checking takes the answer; an answer that is a failure reads as
     /// a host that could not be asked.

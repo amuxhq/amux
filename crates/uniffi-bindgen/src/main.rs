@@ -67,8 +67,7 @@ fn run_swift(args: &[String]) -> Result<()> {
             ..SwiftBindingsOptions::default()
         })?;
         // The generated files make three Swift modules, each above the one
-        // before: AmuxAppCore (wire, ui-state, ui-format, app-core, app-desk,
-        // app-phone), AmuxValues (legacy app-values records plus typealias
+        // before: AmuxAppCore (wire, ui-state, ui-format, app-core, app-phone), AmuxValues (legacy app-values records plus typealias
         // re-exports of non-colliding AmuxAppCore types), and AmuxBridge.
         // AmuxBridge imports AmuxAppCore whole and imports only the specific
         // AmuxValues declarations it uses, so AmuxValues's typealias re-exports
@@ -93,7 +92,6 @@ fn run_swift(args: &[String]) -> Result<()> {
             "AmuxUiFormatFFI.h",
             "AmuxAppValuesFFI.h",
             "AmuxAppCoreFFI.h",
-            "AmuxAppDeskFFI.h",
             "AmuxAppPhoneFFI.h",
             "AmuxBridgeFFI.h",
         ] {
@@ -316,9 +314,9 @@ fn run_kotlin(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Fixes two Kotlin name-shadowing edge cases in UniFFI 0.33 generated sealed
-/// classes where a nested variant shares a name with `kotlin.collections.List`
-/// (`ProseBlock.List`) or its enclosing sealed class (`Installed.Installed`).
+/// Fixes a Kotlin name-shadowing edge case in UniFFI 0.33: the generated
+/// sealed class `ProseBlock` has a nested variant that shares its name with
+/// `kotlin.collections.List`.
 fn patch_kotlin_shadowing(out_dir: &Utf8PathBuf) -> Result<()> {
     let ui_format = out_dir.join("sh/amux/uiformat/amux_ui_format.kt");
     if ui_format.exists() {
@@ -334,23 +332,6 @@ fn patch_kotlin_shadowing(out_dir: &Utf8PathBuf) -> Result<()> {
             out.push_str(&patched_block);
             out.push_str(&src[end..]);
             fs::write(&ui_format, out)?;
-        }
-    }
-    let app_values = out_dir.join("sh/amux/appvalues/amux_values.kt");
-    if app_values.exists() {
-        let src = fs::read_to_string(&app_values)?;
-        if let Some(start) = src.find("sealed class Installed {")
-            && let Some(rel_end) = src[start..]
-                .find("\n/**\n * @suppress\n */\npublic object FfiConverterTypeInstalled")
-        {
-            let end = start + rel_end;
-            let patched_block =
-                src[start..end].replace(": Installed()", ": sh.amux.appvalues.Installed()");
-            let mut out = String::with_capacity(src.len() + 128);
-            out.push_str(&src[..start]);
-            out.push_str(&patched_block);
-            out.push_str(&src[end..]);
-            fs::write(&app_values, out)?;
         }
     }
     Ok(())

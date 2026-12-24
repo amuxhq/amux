@@ -1,147 +1,38 @@
-//! Where every screen is made and written: one person at one device with
-//! one agent, and the files the screens are written to.
+//! Where every screen is made: one person at one device with one agent, and
+//! whoever looks at the screens.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use app_core::composer::ComposerAct;
-use app_core::files::FileShows;
-use app_core::kit::{ChatId, FileBytes, Handed, Input};
+use app_core::kit::{ChatId, FileBytes, Input};
 use app_core::message::{MessageAct, Picked};
 use app_core::{Act, FieldId};
-use app_desk::{DeskChanges, DeskCore, DeskIntent, DeskScreen, UniFfiTag};
+use app_desk::{DeskCore, DeskIntent};
 use app_test::TestApp;
 use app_world::{Machine, Step, World};
-use ui_format::AttachmentView;
-use ui_state::{AgentKey, BlobStatus};
-use uniffi::Lower;
-use wire::ByteKey;
-
-pub type See = Arc<dyn Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync>;
+use ui_state::AgentKey;
 
 /// Makes some of the screens, one going on from another, and nobody else's.
 pub type Scene = fn(&Screens);
 
-/// Where the screens go as they are made.
+type See = dyn Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync;
+
+/// Somebody who looks at each screen as it is made, while the app is still
+/// there.
 #[derive(Clone)]
-pub enum Screens {
-    To(PathBuf),
-    /// To somebody who looks at each while the app is still there.
-    Each(See),
-}
+pub struct Screens(Arc<See>);
 
 impl Screens {
-    pub fn to(to: PathBuf) -> Self {
-        std::fs::create_dir_all(&to).expect("the folder is made");
-        Self::To(to)
+    pub fn to(
+        see: impl Fn(&str, &mut World, &mut TestApp<DeskCore>) + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(see))
     }
 
-    /// What `app` shows, whole, under `name`; and beside it, under
-    /// `name.held`, what the screen names but does not carry: the files it
-    /// shows and the pictures it has the bytes of.
-    pub fn write(&self, name: &str, w: &mut World, app: &mut TestApp<DeskCore>) {
-        match self {
-            Self::To(to) => {
-                let whole = [handed(None, app.screen())];
-                std::fs::write(to.join(name), bytes(&whole)).expect("the screen is written");
-                std::fs::write(to.join(format!("{name}.held")), held(app))
-                    .expect("what it holds is written");
-            }
-            Self::Each(see) => see(name, w, app),
-        }
+    /// Shows what `app` shows, under `name`.
+    pub fn show(&self, name: &str, w: &mut World, app: &mut TestApp<DeskCore>) {
+        (self.0)(name, w, app);
     }
-}
-
-pub fn handed(was: Option<&DeskScreen>, now: &DeskScreen) -> DeskChanges {
-    DeskChanges::new(now.since(was), Vec::new())
-}
-
-pub fn bytes(changes: &[DeskChanges]) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for one in changes {
-        <DeskChanges as Lower<UniFfiTag>>::write(one.clone(), &mut bytes);
-    }
-    bytes
-}
-
-/// The files a screen shows and the pictures it has, as
-/// `AmuxDeskScreens` reads them: a count of files, then each file's key,
-/// text, bytes, colours, prose and scopes; a count of pictures, then each
-/// one's key and bytes. A key, text or bytes is its length, four bytes
-/// big-endian, and then itself.
-fn held(app: &TestApp<DeskCore>) -> Vec<u8> {
-    let screen = app.screen();
-    let mut contents: Vec<ByteKey> = Vec::new();
-    for files in screen.files.values() {
-        for file in &files.parts.open {
-            let key = match &file.shows {
-                FileShows::Lines(key) | FileShows::Prose(key) => key.clone(),
-                FileShows::Picture { content, .. } => content.clone(),
-                _ => continue,
-            };
-            if !contents.contains(&key) {
-                contents.push(key);
-            }
-        }
-    }
-    let mut pictures: Vec<Vec<u8>> = Vec::new();
-    let page = screen.pages.new_agent.iter().flat_map(|page| &page.chips);
-    let composers = screen
-        .chats
-        .values()
-        .flat_map(|chat| &chat.parts.composer.chips);
-    let chips = page.chain(composers).filter_map(|chip| match &chip.view {
-        AttachmentView::Image(blob) | AttachmentView::File(blob) | AttachmentView::Video(blob) => {
-            Some(blob.hash.clone())
-        }
-        _ => None,
-    });
-    let chats = screen.chats.values().flat_map(|chat| &chat.parts.bytes);
-    let asked = chats
-        .filter(|bytes| bytes.status == BlobStatus::Ready)
-        .map(|bytes| bytes.key.0.clone());
-    for hash in asked.chain(chips) {
-        if !pictures.contains(&hash) {
-            pictures.push(hash);
-        }
-    }
-
-    let mut out = Vec::new();
-    let found: Vec<_> = contents
-        .into_iter()
-        .filter_map(|key| app.beside(|core| core.file(&key)).map(|file| (key, file)))
-        .collect();
-    out.extend((found.len() as u32).to_be_bytes());
-    for (key, file) in found {
-        counted(&mut out, &key.0);
-        counted(&mut out, file.text().as_bytes());
-        counted(&mut out, file.bytes());
-        <ui_format::HighlightedCode as Lower<UniFfiTag>>::write(file.code(), &mut out);
-        <ui_format::Markdown as Lower<UniFfiTag>>::write(file.prose(), &mut out);
-        let scopes = file.scopes();
-        out.extend((scopes.len() as u32).to_be_bytes());
-        for scope in scopes {
-            <ui_format::CodeScope as Lower<UniFfiTag>>::write(scope, &mut out);
-        }
-    }
-    let found: Vec<_> = pictures
-        .into_iter()
-        .filter_map(|hash| {
-            app.beside(|core| core.blob(&hash))
-                .map(|bytes| (hash, bytes))
-        })
-        .collect();
-    out.extend((found.len() as u32).to_be_bytes());
-    for (hash, bytes) in found {
-        counted(&mut out, &hash);
-        counted(&mut out, &bytes);
-    }
-    out
-}
-
-fn counted(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.extend((bytes.len() as u32).to_be_bytes());
-    out.extend(bytes);
 }
 
 /// One person at one device with one agent.
@@ -254,8 +145,8 @@ impl Desk {
         self.w.settle();
     }
 
-    pub fn write(&mut self, screens: &Screens, name: &str) {
-        screens.write(name, &mut self.w, &mut self.app);
+    pub fn show(&mut self, screens: &Screens, name: &str) {
+        screens.show(name, &mut self.w, &mut self.app);
     }
 }
 

@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 
 /// An sRGB colour, each channel 0 to 1: what the terminal's theme works in,
-/// so its arithmetic is the same on every Apple platform.
+/// so its arithmetic needs no UIKit.
 public struct TerminalColour: Equatable, Hashable, Sendable, CustomStringConvertible {
     public var red: Double
     public var green: Double

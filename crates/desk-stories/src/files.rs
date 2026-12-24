@@ -20,7 +20,7 @@ const LINK: &str = "crates/relay/src/link.rs";
 pub const SCENES: &[Scene] = &[write];
 
 fn write(screens: &Screens) {
-    let write = |name: &str, desk: &mut Desk| desk.write(screens, name);
+    let write = |name: &str, desk: &mut Desk| desk.show(screens, name);
 
     // The folders before the device has answered for them.
     let mut desk = relay();
@@ -445,8 +445,8 @@ const REPOSITORY: &[(&str, &str)] = &[
     ),
     ("justfile", "premerge:\n    scripts/premerge\n"),
     (
-        "apps/apple/Mac/Sources/AmuxMacApp.swift",
-        "import SwiftUI\n\n@main\nstruct AmuxMacApp: App {\n    var body: some Scene {\n        \
+        "apps/apple/Amux/Sources/AmuxApp.swift",
+        "import SwiftUI\n\n@main\nstruct AmuxApp: App {\n    var body: some Scene {\n        \
          WindowGroup { Desk() }\n    }\n}\n",
     ),
     (

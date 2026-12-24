@@ -50,7 +50,7 @@ private final class ReviewStickyHead: UIView, UIContextMenuInteractionDelegate {
 
     override func draw(_ rect: CGRect) {
         guard let face, let painter = painter(), let context = UIGraphicsGetCurrentContext() else { return }
-        painter.draw(face, in: bounds, picked: picked, hovered: nil, context)
+        painter.draw(face, in: bounds, picked: picked, context)
     }
 
     func contextMenuInteraction(
@@ -114,7 +114,7 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
     private var page: ReviewPageView?
     private var phone: PhoneDoing?
     private var env: ReviewHostEnvironment
-    private(set) var index = ReviewSectionIndex(bottomPadding: 96, dropsSharedIndent: true)
+    private(set) var index = ReviewSectionIndex(bottomPadding: 96)
     private let lineCache = ReviewLineCache()
     private var painter: ReviewPainter?
     private var digits = 4
@@ -609,13 +609,12 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         let header = page?.header
         return ReviewHeadFace(
             head, scope: scope, since: header?.view == .all && (header?.rounds ?? 0) > 0, width: max(bounds.width, 1),
-            height: painter.headHeight, faces: painter.faces, compact: true)
+            height: painter.headHeight, faces: painter.faces)
     }
 
     private func face(_ gap: ReviewBreak, _ painter: ReviewPainter) -> ReviewBreakFace {
         ReviewBreakFace(
-            gap, width: max(bounds.width, 1), height: painter.breakHeight, faces: painter.faces, metrics: painter.metrics,
-            compact: true)
+            gap, width: max(bounds.width, 1), height: painter.breakHeight, faces: painter.faces, metrics: painter.metrics)
     }
 
     private func placeHead() {
@@ -752,9 +751,9 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
                 painter.draw(
                     line, key: row.key, revision: section.revision, dropping: section.dropping(local), in: frame,
                     picked: picked, fresh: 0, context)
-            case .break(let gap): painter.draw(gap, face: face(gap, painter), in: frame, hovered: nil, context)
+            case .break(let gap): painter.draw(gap, face: face(gap, painter), in: frame, context)
             case .file(let head):
-                painter.draw(face(head, scope: [], painter), in: frame, picked: picked, hovered: nil, context)
+                painter.draw(face(head, scope: [], painter), in: frame, picked: picked, context)
             case .noLines(_, let why): painter.note(ChatWords.reviewNoLines(why), in: frame, inset: 16, context)
             case .loading: painter.note(FilesWords.loading, in: frame, inset: 16, context)
             case .comment: break
@@ -850,8 +849,6 @@ final class ReviewFeedView: UIScrollView, UIScrollViewDelegate, UIGestureRecogni
         switch part {
         case .onlyChanges:
             send(.onlyChanges(file.path))
-        case .comment:
-            comment(on: file)
         case .wholeFile:
             guard let id else { return }
             let line = index.lineLeft(atY: top + painter.headHeight, in: file.path)
@@ -1203,9 +1200,8 @@ final class PaintedRowsView: UIView {
                 painter.draw(line, key: row.key, revision: 1, dropping: dropping, in: frame, picked: false, context)
             case .break(let gap):
                 let face = ReviewBreakFace(
-                    gap, width: frame.width, height: frame.height, faces: painter.faces, metrics: painter.metrics,
-                    compact: true)
-                painter.draw(gap, face: face, in: frame, hovered: nil, context)
+                    gap, width: frame.width, height: frame.height, faces: painter.faces, metrics: painter.metrics)
+                painter.draw(gap, face: face, in: frame, context)
             case .noLines(_, let why): painter.note(ChatWords.reviewNoLines(why), in: frame, inset: 16, context)
             case .file, .comment, .loading: break
             }

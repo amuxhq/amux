@@ -53,7 +53,7 @@ fn write(screens: &Screens) {
         account.expect("there is a profile").account.email,
         "ada@example.com"
     );
-    window.write(screens, "settings.machine");
+    window.show(screens, "settings.machine");
 
     let mut window = settings(None, false);
     let account = window.app.screen().pages.account.as_ref();
@@ -64,7 +64,7 @@ fn write(screens: &Screens) {
             .email
             .is_empty()
     );
-    window.write(screens, "settings.machine-signed-out");
+    window.show(screens, "settings.machine-signed-out");
 
     let mut window = settings(Some("ada@example.com"), true);
     let now = lines(&window);
@@ -73,7 +73,7 @@ fn write(screens: &Screens) {
         assert!(needed.on);
         assert_eq!(needed.flip, Offer::Disabled(Why::NightlyNeedsIt));
     }
-    window.write(screens, "settings.nightly");
+    window.show(screens, "settings.nightly");
 }
 
 fn report(screens: &Screens) {
@@ -96,7 +96,7 @@ fn report(screens: &Screens) {
         git_sha: String::new(),
     };
     window.go(Act::Reports(ReportsAct::Begin(frozen)));
-    window.write(screens, "report.ready");
+    window.show(screens, "report.ready");
 
     let note = "The list jumped as I scrolled it.";
     window.app.write_over(&FieldId::ReportNote, note);
@@ -108,5 +108,5 @@ fn report(screens: &Screens) {
         panic!("the report is open");
     };
     assert!(matches!(open.standing, ReportStanding::Sent { .. }));
-    window.write(screens, "report.sent");
+    window.show(screens, "report.sent");
 }

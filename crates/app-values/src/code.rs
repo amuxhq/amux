@@ -1,6 +1,6 @@
 //! Code coloured for an app to draw. These stand with the values rather
 //! than the runtime's calls because colouring needs no runtime: an app's
-//! screens drawn from values alone, such as the Mac's storybook, colour
+//! screens drawn from values alone, such as a storybook, colour
 //! their code as the app does.
 
 use ui_format::{HighlightedCode, PatchHunk};

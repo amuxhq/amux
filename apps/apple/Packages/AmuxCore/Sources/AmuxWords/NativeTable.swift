@@ -1,15 +1,8 @@
 import AmuxValues
 import Foundation
 
-#if canImport(UIKit)
 import UIKit
 public typealias NativeView = UIView
-#elseif canImport(AppKit)
-import AppKit
-public typealias NativeView = NSView
-#endif
-
-#if canImport(UIKit) || canImport(AppKit)
 
 /// How a table's columns share the room it has (docs/PROSE.md): a table
 /// whose words all fit on one line is as wide as they are; otherwise each
@@ -91,7 +84,7 @@ public enum TableLayout {
     }
 }
 
-/// The selectable words of one table cell, as each app draws them.
+/// The selectable words of one table cell, as the app draws them.
 @MainActor
 public protocol NativeTableCell: NativeView {
     /// The words it shows.
@@ -100,8 +93,7 @@ public protocol NativeTableCell: NativeView {
     func measureHeight(forWidth width: CGFloat) -> CGFloat
 }
 
-/// A markdown table's cells and rules, placed the same on the Mac and the
-/// iPhone (docs/PROSE.md): its header over a firm rule and its rows parted by
+/// A markdown table's cells and rules (docs/PROSE.md): its header over a firm rule and its rows parted by
 /// faint ones. The view it is drawn in holds one and gives it the width.
 ///
 /// Every row keeps its own cells, height and rule. A reply's table gains rows
@@ -287,4 +279,3 @@ public final class NativeTable {
     }
 }
 
-#endif

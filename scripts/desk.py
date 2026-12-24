@@ -165,7 +165,7 @@ def main() -> int:
     if given.how == "unseen":
         app = built("//crates/desk-app:desk-unseen", *(FAST if given.fast else []))
     elif sys.platform == "darwin":
-        app = built("//apps/apple:AmuxDesk") / "Contents/MacOS/Amux"
+        app = built("//crates/desk-app:mac-app") / "Contents/MacOS/Amux"
     else:
         app = built("//crates/desk-app:desk-app-bin")
     if given.first:

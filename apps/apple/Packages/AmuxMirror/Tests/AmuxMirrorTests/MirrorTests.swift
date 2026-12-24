@@ -1,5 +1,4 @@
 import AmuxAppCore
-import AmuxDeskScreens
 import AmuxPhoneScreens
 import Observation
 import XCTest
@@ -9,24 +8,10 @@ import XCTest
 /// The copy of the screen against the core that made it.
 @MainActor
 final class MirrorTests: XCTestCase {
-    /// Whatever moved, in whatever order, the copy ends as the screen the
-    /// core ends with.
-    func testACopyBroughtLevelStepByStepIsTheWholeScreen() {
-        let (changes, end) = DeskScreens.visit()
-        XCTAssertGreaterThan(changes.count, 40)
-        let copy = DeskMirror(changes[0])
-        for change in changes.dropFirst() {
-            XCTAssertNil(change.opened)
-            copy.apply(change)
-        }
-        XCTAssertGreaterThan(copy.chat?.rows.count ?? 0, 20)
-        assertLevel(copy, with: DeskMirror(end))
-    }
-
     /// A key typed draws the composer again and leaves the feed alone.
     func testOnlyWhatReadAPartThatMovedIsDrawnAgain() throws {
-        let copy = DeskScreens.window("composer-written")
-        let chat = try XCTUnwrap(copy.chat)
+        let copy = PhoneScreens.phone("chat.conversation")
+        let chat = try XCTUnwrap(copy.shared.chats.values.first)
         let drawn = Drawn()
         withObservationTracking { _ = chat.parts.feed } onChange: { drawn.feed = true }
         withObservationTracking { _ = chat.rows } onChange: { drawn.rows = true }
@@ -64,11 +49,6 @@ final class MirrorTests: XCTestCase {
         assertSharedLevel(copy.shared, with: whole.shared)
     }
 
-    private func assertLevel(_ copy: DeskMirror, with whole: DeskMirror) {
-        XCTAssertEqual(copy.frame.whole, whole.frame.whole)
-        assertSharedLevel(copy.shared, with: whole.shared)
-    }
-
     private func assertSharedLevel(_ copy: SharedMirror, with whole: SharedMirror) {
         XCTAssertEqual(copy.pages.whole, whole.pages.whole)
         XCTAssertEqual(copy.agents, whole.agents)
@@ -101,7 +81,7 @@ final class MirrorTests: XCTestCase {
             keys: nil,
             offer: false
         )
-        let pages = DeskScreens.window("composer-written").shared.pages.whole
+        let pages = PhoneScreens.phone("chat.conversation").shared.pages.whole
         let first = PhoneChanges(
             opened: PhoneOpened(frame: initialFrame, pages: pages),
             frame: [],

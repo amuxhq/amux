@@ -3,7 +3,7 @@
 //! The daemon does the pairing and shows nothing itself. A person who has
 //! quit the app would never hear that a device is asking, so the daemon has
 //! macOS open the app in the background with no window, and the app posts a
-//! notification and quits again once nobody is waiting (docs/MAC.md).
+//! notification and quits again once nobody is waiting (docs/DESKTOP_UI.md).
 //!
 //! An app already running hears of the ask over its own stream. Opening it
 //! again would put back a window the person closed, so it is left alone.
@@ -25,7 +25,7 @@ use wire::installation_service_server::InstallationService as _;
 const APP: &str = "sh.amux.desktop";
 
 /// Tells the app it was opened for a device asking to pair, so it shows no
-/// window (`MacApp.openedForAsk`).
+/// window (`opened_for_ask` in crates/desk-app).
 const FOR_ASK: &str = "AMUX_OPENED_FOR_ASK=1";
 
 /// Opens the Mac app each time a device asks one of the daemon's profiles

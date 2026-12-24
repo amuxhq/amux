@@ -2,7 +2,7 @@
 import CoreGraphics
 import XCTest
 
-/// The rules every Apple chat list decides following by.
+/// The rules the chat list decides following by.
 final class FeedFollowingTests: XCTestCase {
     func testAMoveTheListMadeItselfSaysNothingWhereverItLands() {
         for above: CGFloat in [0, 10, 300] {
@@ -72,7 +72,7 @@ final class FeedFollowingTests: XCTestCase {
     }
 }
 
-/// The stacking and place-holding arithmetic every Apple chat list places
+/// The stacking and place-holding arithmetic the chat list places
 /// its rows by.
 final class FeedStackTests: XCTestCase {
     private func stack(_ items: [String]) -> FeedStack<String> {

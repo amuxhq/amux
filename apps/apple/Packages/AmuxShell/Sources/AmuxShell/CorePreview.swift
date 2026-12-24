@@ -763,8 +763,7 @@ final class CorePageController: AmuxViewController, UITextFieldDelegate {
         // Notice banner
         noticeDismiss = shown.dismiss
         if let called = shown.notice {
-            let prefix = previewNotice(
-                address: called, device: device, thisDevice: "iPhone", loopback: .thisDevice)
+            let prefix = previewNotice(address: called, device: device)
             let learnMore = String(localized: "Learn more")
             let full = NSMutableAttributedString(
                 string: "\(prefix) ",

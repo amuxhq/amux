@@ -85,14 +85,13 @@ paths to the `.md` files, so they work both here and on the site.
 - [Terminal client](TERMINAL.md) — screens, keys, the leader and the CLI verbs.
 - [iPhone app](IOS.md) — packages, the chat and fleet, driving the app, snapshots and journeys.
 - [Android app](ANDROID.md) — modules, the UniFFI bridge, platform integrations, storybook, audits and journeys.
-- [The desktop app in Rust](DESKTOP_UI.md) — the app amux draws itself, for the Mac and Windows: how it is put
-  together, seeing and testing it, and why it is built this way.
-- [Mac app](MAC.md) — a client of the daemon: installing and attaching, sign-in, building and running.
+- [The desktop app](DESKTOP_UI.md) — the app amux draws itself, for the Mac and Windows: how it is put
+  together, installing and updating, seeing and testing it, and why it is built this way.
 - [Prose](PROSE.md) — how every client sets an agent's markdown: one set of proportions, and the gallery each draws.
 - [Icons](ICONS.md) — the apps' one icon set: amux's own drawn icons, the Lucide ones borrowed, the style and the check.
 - [Browser extension](BROWSER.md) — commenting on web pages for an agent: the overlay and its hosts, the native
   messaging bridge and its registration, the page review attachment, and WebAssembly as a convenience.
-- [Embedding](EMBEDDED.md) — app-values, app-embedded, app-driver, app-bridge, `DeskApp` / `PhoneApp`, UniFFI Swift and Kotlin bindings and the seams.
+- [Embedding](EMBEDDED.md) — app-values, app-embedded, app-driver, app-bridge, `PhoneApp`, UniFFI Swift and Kotlin bindings and the seams.
 - [iPhone copy](IOS_COPY.md) — the rules the app's words follow and the lint that holds them.
 - [Cloud](CLOUD.md) — what the app and daemon ask of amux.sh.
 

@@ -193,7 +193,6 @@ CRATES = {
         "version": "0.2.0",
         "deps": [
             "//crates/app-core:app-core",
-            "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-embedded:app-embedded",
             "//crates/app-phone:app-phone",
@@ -214,21 +213,12 @@ CRATES = {
             "//third-party/rust:uniffi"
         ],
         "when": {
-            "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
-                "//crates/installer:installer"
-            ],
             "cfg(unix)": [
                 "//third-party/rust:libc"
             ]
         },
         "optional": {},
-        "dev": [
-            "//crates/app-world:app-world",
-            "//crates/net-harness:net-harness",
-            "//crates/os:os",
-            "//crates/provider-fakes:provider-fakes",
-            "//crates/ui-state:ui-state"
-        ]
+        "dev": []
     },
     "app-core": {
         "version": "0.1.0",
@@ -257,8 +247,7 @@ CRATES = {
     "app-desk": {
         "version": "0.1.0",
         "deps": [
-            "//crates/app-core:app-core",
-            "//third-party/rust:uniffi"
+            "//crates/app-core:app-core"
         ],
         "when": {},
         "optional": {},
@@ -286,11 +275,15 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
+            "//crates/app-desk:app-desk",
+            "//crates/app-world:app-world",
             "//crates/net-harness:net-harness",
             "//crates/node:node",
+            "//crates/os:os",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/settings:settings",
+            "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//third-party/rust:bytes",
             "//third-party/rust:http-body",
@@ -378,7 +371,6 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/app-core:app-core",
-            "//crates/app-desk:app-desk",
             "//crates/app-phone:app-phone",
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
@@ -571,6 +563,7 @@ CRATES = {
             "//crates/gui:gui",
             "//crates/installer:installer",
             "//crates/os:os",
+            "//crates/tls:tls",
             "//crates/wire:wire",
             "//third-party/rust:aws-lc-rs",
             "//third-party/rust:jiff",
@@ -608,8 +601,7 @@ CRATES = {
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:prost",
-            "//third-party/rust:serde_json",
-            "//third-party/rust:uniffi"
+            "//third-party/rust:serde_json"
         ],
         "when": {},
         "optional": {},
@@ -632,7 +624,8 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
-            "//crates/desk-stories:desk-stories"
+            "//crates/desk-stories:desk-stories",
+            "//third-party/rust:serde_json"
         ]
     },
     "exe-resource": {

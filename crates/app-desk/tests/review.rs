@@ -953,6 +953,24 @@ fn a_search_finds_files_functions_and_changed_lines() {
 }
 
 #[test]
+fn words_selected_are_searched_for_and_what_was_found_is_stepped_through() {
+    let mut on = at_the_desk();
+    on.agent_writes("two.txt", "two\n");
+    on.opens();
+    on.searches("one");
+    on.does(ReviewAct::SearchFor("two".to_owned()));
+    assert_eq!(on.page().search.words.text, "two");
+    on.does(ReviewAct::StepFound(true));
+    assert_eq!(on.jumped_to(), "# two.txt");
+    on.does(ReviewAct::StepFound(false));
+    assert_eq!(on.page().chosen, Some(0), "it is the first");
+    for _ in 0..3 {
+        on.does(ReviewAct::StepFound(true));
+    }
+    assert_eq!(on.page().chosen, Some(3));
+}
+
+#[test]
 fn a_search_cleared_leaves_nothing_in_its_field() {
     let mut on = in_rust();
     on.opens();

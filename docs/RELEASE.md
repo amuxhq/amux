@@ -832,8 +832,8 @@ and Windows PE binaries reserve fixed-width `VS_VERSIONINFO` slots
 (`crates/exe-resource`), so built release binaries are restamped in place to
 the chosen `<version>` without recompiling or relinking. The Mac app is built
 at version 0.0.0 and the release writes its version into a copy's
-`Info.plist` before signing it, for the same reason
-([MAC](MAC.md#releases)).
+`Info.plist`, as both `CFBundleShortVersionString` and `CFBundleVersion`,
+before signing it, for the same reason.
 
 A release is two acts, at two times, each one recipe (both implemented by
 `xtask release` in [`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
@@ -874,14 +874,22 @@ LTO, 16 codegen units, line tables on workspace crates):
 | --- | --- | --- |
 | `x86_64-unknown-linux-gnu` | Build host (`nix/linux-release.nix`, Zig Clang/LLD targeting glibc 2.31) | `amux-linux-x86_64`, `amux-linux-x86_64.debug` |
 | `x86_64-pc-windows-msvc` | Build host (`nix/windows.nix`, `clang-cl` + `lld-link` + Windows SDK) | `amux-windows-x86_64.exe`, `amux-windows-x86_64.pdb`, `amux-launch-windows-x86_64.exe`, `amux-launch-windows-x86_64.pdb` |
-| `aarch64-apple-darwin` | Release Mac (dependencies cached in `forge` and shared with the Mac app's bridge, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
-| The Mac app | Release Mac (`//apps/apple:AmuxDesk` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
+| `aarch64-apple-darwin` | Release Mac (dependencies cached in `forge` and shared with the Mac app, final link local to keep `amux.dSYM`) | `amux-macos-arm64`, `amux-macos-arm64.dSYM.zip` |
+| The Mac app | Release Mac (`//crates/desk-app:mac-app` for `macos-shipping-release`) | `Amux-<version>.zip`, `Amux-<version>.dmg` (notarized), `Amux-<version>.dSYM.zip` |
 
-Which app is packed is named once, in `crates/xtask/src/mac.rs`: the one in Rust
-([DESKTOP_UI](DESKTOP_UI.md)), and not the Swift one (`//apps/apple:AmuxMac`).
-They have the same name and identifier, and everything after the build is the same
-for both. A program in Rust is linked on the Mac that packs it, as amux's is,
-because its symbols are left beside it there.
+The Mac app ([DESKTOP_UI](DESKTOP_UI.md)) is linked on the Mac that packs it, as
+amux's program is, because its symbols are left beside it there. One signed app
+is packed two ways (`crates/xtask/src/mac.rs`):
+
+- `Amux-<version>.zip` is the update, which an installed app downloads itself.
+  Nothing marks that download for Gatekeeper.
+- `Amux-<version>.dmg` is the install, the app beside a link to Applications to
+  drag it onto. A browser downloads it, so it is notarized and stapled, which
+  covers the app inside and so the zip's copy too. With `--no-notarize` it would
+  need "Open Anyway" once, so a stable deploy refuses it. A nightly makes none: it
+  reaches a Mac only through an app already installed. A stable deploy publishes
+  it as `Amux.dmg` beside the manifest, so `https://amux.sh/releases/Amux.dmg` is
+  always the current one.
 
 The landing queue on `nova` (`scripts/land_queue.py`) warms the Linux and
 Windows release targets in `forge` while idle after each landing, so cutting
@@ -1127,7 +1135,7 @@ one entry per target triple, and one signature over all of it.
 - What a release ships beside a target's binary is an entry of its own,
   keyed `<triple>/<program>`: `x86_64-pc-windows-msvc/amux-launch` is the
   launcher, and `aarch64-apple-darwin/amux-mac` the Mac app's zip, which
-  the app downloads to update itself ([MAC](MAC.md#releases)) and no
+  the app downloads to update itself ([DESKTOP_UI](DESKTOP_UI.md)) and no
   supervisor reads. A supervisor that installs the triple's entry downloads and
   verifies the launcher's too when it names the same version (a bad one
   fails the update), and installs it beside the binary in the same swap.

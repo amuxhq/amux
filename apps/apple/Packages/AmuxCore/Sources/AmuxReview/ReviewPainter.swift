@@ -45,7 +45,6 @@ public struct ReviewInk {
     public let added: CGColor
     public let removed: CGColor
     public let syntax: [TokenKind: CGColor]
-    let hover: CGColor
     private let addedWash: CGColor
     private let removedWash: CGColor
     let addedMark: CGColor
@@ -64,7 +63,6 @@ public struct ReviewInk {
         self.ground = ground
         self.line = ReviewColorBlend.blendOpaqueSRGB(over: ground, foreground: line)
         self.band = ReviewColorBlend.blendOpaqueSRGB(over: ground, foreground: hover)
-        self.hover = hover
         self.text = text
         self.secondary = secondary
         self.tertiary = tertiary
@@ -82,7 +80,7 @@ public struct ReviewInk {
 
     /// What a line of code is drawn on. `fresh` is how newly it was opened,
     /// from 1 just now to 0.
-    func wash(_ kind: LineKind, picked: Bool, hovered: Bool, fresh: CGFloat) -> CGColor? {
+    func wash(_ kind: LineKind, picked: Bool, fresh: CGFloat) -> CGColor? {
         if picked { return self.picked }
         let base: CGColor? = switch kind {
         case .added: addedWash
@@ -93,20 +91,17 @@ public struct ReviewInk {
             return ReviewColorBlend.blendOpaqueSRGB(
                 over: base ?? ground, foreground: self.fresh, alphaOverride: fresh)
         }
-        guard hovered else { return base }
-        return ReviewColorBlend.blendOpaqueSRGB(over: base ?? ground, foreground: hover)
+        return base
     }
 }
 
-/// Draws a review's rows, alike on the Mac and the phone, into a context
-/// whose y grows downwards.
+/// Draws a review's rows into a context whose y grows downwards.
 @MainActor
 public struct ReviewPainter {
     public let faces: ReviewFaces
     public let ink: ReviewInk
     public let metrics: CodeMetrics
-    /// A phone's page: bigger to touch, and two lines to a file's head.
-    public let compact: Bool
+    /// Two lines to a file's head.
     public let headHeight: CGFloat
     public let breakHeight: CGFloat
     /// A row of words: lines on their way, or why there are none.
@@ -118,18 +113,16 @@ public struct ReviewPainter {
 
     /// `lines` keeps the code laid out between one drawing and the next.
     public init(
-        faces: ReviewFaces, ink: ReviewInk, metrics: CodeMetrics, width: CGFloat, compact: Bool,
-        lines: ReviewLineCache
+        faces: ReviewFaces, ink: ReviewInk, metrics: CodeMetrics, width: CGFloat, lines: ReviewLineCache
     ) {
         self.faces = faces
         self.ink = ink
         self.metrics = metrics
-        self.compact = compact
         self.lines = lines
-        // A phone's rows grow with its text.
-        headHeight = compact ? max(52, Self.height(faces.name) + Self.height(faces.words) + 14) : 36
-        breakHeight = compact ? max(44, Self.height(faces.words) + 20) : 30
-        noteHeight = compact ? max(44, Self.height(faces.words) + 20) : 30
+        // Rows grow with the text, and stay big enough to touch.
+        headHeight = max(52, Self.height(faces.name) + Self.height(faces.words) + 14)
+        breakHeight = max(44, Self.height(faces.words) + 20)
+        noteHeight = max(44, Self.height(faces.words) + 20)
         page = metrics.page(width: width)
         numbers = ReviewGlyphTable(font: faces.number)
         codeBaseline = ReviewGlyphTable.baseline(in: metrics.lineHeight, font: faces.code)
@@ -152,21 +145,11 @@ public struct ReviewPainter {
 
     // MARK: Code
 
-    /// The plus on a line under the pointer, from where the code starts and
-    /// the middle of its first row.
-    private static let plus = CGRect(x: -13, y: -6, width: 12, height: 12)
-
-    /// Whether `point` in a line is on its plus, which is easier to hit than
-    /// it is large.
-    public func onPlus(_ point: CGPoint) -> Bool {
-        (metrics.gutter - 20...metrics.gutter).contains(point.x) && point.y <= metrics.lineHeight
-    }
-
     public func draw(
         _ line: ReviewCodeLine, key: String, revision: UInt64, dropping: Int, in frame: CGRect,
-        picked: Bool, hovered: Bool = false, fresh: CGFloat = 0, _ context: CGContext
+        picked: Bool, fresh: CGFloat = 0, _ context: CGContext
     ) {
-        if let wash = ink.wash(line.kind, picked: picked, hovered: hovered, fresh: fresh) {
+        if let wash = ink.wash(line.kind, picked: picked, fresh: fresh) {
             context.setFillColor(wash)
             context.fill(frame)
         }
@@ -187,13 +170,6 @@ public struct ReviewPainter {
             }
             numbers.drawNumber(
                 number, rightEdge: metrics.numberEdge, baselineY: baseline, color: colour, in: context)
-        }
-        if hovered {
-            let box = Self.plus.offsetBy(dx: metrics.gutter, dy: frame.minY + metrics.lineHeight / 2)
-            context.addPath(CGPath(roundedRect: box, cornerWidth: 4, cornerHeight: 4, transform: nil))
-            context.setFillColor(ink.accent)
-            context.fillPath()
-            icon(.plus, in: box, side: 10, ink: CGColor(gray: 1, alpha: 1), context)
         }
         let rows = lines.rows(for: key, sectionRevision: revision, code: line, dropping: dropping)
         for (index, row) in rows.enumerated() {
@@ -218,29 +194,16 @@ public struct ReviewPainter {
 
     /// Lines left out: the arrows that read on from either side of them in
     /// the numbers' column, where the code below sits, and what opens all of
-    /// the function it is in. The edge an arrow opens at is ruled while the
-    /// pointer is on it.
-    public func draw(
-        _ gap: ReviewBreak, face: ReviewBreakFace, in frame: CGRect, hovered: ReviewBreakFace.Part?,
-        _ context: CGContext
-    ) {
+    /// the function it is in.
+    public func draw(_ gap: ReviewBreak, face: ReviewBreakFace, in frame: CGRect, _ context: CGContext) {
         context.setFillColor(ink.band)
         context.fill(frame)
-        if let hovered {
-            context.setFillColor(hovered == .up || hovered == .down ? ink.secondary : ink.band)
-            let edge: CGFloat = hovered == .up ? frame.maxY - 1.5 : frame.minY
-            if hovered == .up || hovered == .down {
-                context.fill(CGRect(x: frame.minX, y: edge, width: frame.width, height: 1.5))
-            }
-        }
         for item in face.items {
             let rect = item.rect.offsetBy(dx: frame.minX, dy: frame.minY)
-            let lit = item.part == hovered
             switch item.part {
-            case .up: icon(.arrowUp, in: rect, side: compact ? 17 : 13, ink: lit ? ink.text : ink.tertiary, context)
-            case .down: icon(.arrowDown, in: rect, side: compact ? 17 : 13, ink: lit ? ink.text : ink.tertiary, context)
-            case .all: break
-            case .whole: break
+            case .up: icon(.arrowUp, in: rect, side: 17, ink: ink.tertiary, context)
+            case .down: icon(.arrowDown, in: rect, side: 17, ink: ink.tertiary, context)
+            case .all, .whole: break
             }
         }
         if gap.all != nil {
@@ -249,9 +212,9 @@ public struct ReviewPainter {
                 in: CGRect(x: metrics.numberEdge - 13, y: frame.minY, width: 13, height: frame.height),
                 side: 13, ink: ink.tertiary, context)
         }
-        var right = frame.maxX - (compact ? 14 : 16)
+        var right = frame.maxX - 14
         if let label = face.label {
-            let words = set(label.text, faces.words, hovered == .all || hovered == .whole ? ink.text : ink.secondary)
+            let words = set(label.text, faces.words, ink.secondary)
             if let count = label.count.map({ set($0, faces.words, ink.tertiary) }) {
                 right -= count.width
                 write(count, x: right, in: frame, context)
@@ -264,7 +227,7 @@ public struct ReviewPainter {
         let left = max(metrics.gutter, face.items.map { $0.part == .up || $0.part == .down ? $0.rect.maxX + 6 : 0 }.max() ?? 0)
         let place = gap.scope.isEmpty
             ? (gap.all == nil ? set(ChatWords.lines(gap.hidden), faces.words, ink.tertiary) : nil)
-            : set(compact ? gap.scope.last ?? "" : gap.scope.joined(separator: " › "), faces.place, ink.secondary)
+            : set(gap.scope.last ?? "", faces.place, ink.secondary)
         // A few letters of a name say nothing.
         if let place, right - left >= min(place.width, 6 * metrics.advance) {
             write(place, x: left, in: frame, room: right - left, from: .start, context)
@@ -278,10 +241,7 @@ public struct ReviewPainter {
 
     // MARK: A file's head
 
-    public func draw(
-        _ head: ReviewHeadFace, in frame: CGRect, picked: Bool, hovered: ReviewHeadFace.Part?,
-        _ context: CGContext
-    ) {
+    public func draw(_ head: ReviewHeadFace, in frame: CGRect, picked: Bool, _ context: CGContext) {
         let file = head.file
         context.setFillColor(picked ? ink.picked : ink.ground)
         context.fill(frame)
@@ -290,24 +250,17 @@ public struct ReviewPainter {
         func placed(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: frame.minX, dy: frame.minY) }
 
         icon(
-            file.folded ? .chevronRight : .chevronDown, in: placed(head.twist), side: compact ? 16 : 12,
+            file.folded ? .chevronRight : .chevronDown, in: placed(head.twist), side: 16,
             ink: ink.tertiary, context)
         if let rect = head.only {
             icon(
-                .foldVertical, in: placed(rect), side: compact ? 19 : 14,
-                ink: hovered == .onlyChanges ? ink.text : ink.secondary, context)
-        }
-        if let rect = head.comment {
-            icon(
-                .messageSquarePlus, in: placed(rect), side: 14,
-                ink: hovered == .comment ? ink.text : ink.secondary, context)
+                .foldVertical, in: placed(rect), side: 19, ink: ink.secondary, context)
         }
         if let rect = head.whole {
             icon(
-                .fileText, in: placed(rect), side: compact ? 19 : 14,
-                ink: hovered == .wholeFile ? ink.text : ink.secondary, context)
+                .fileText, in: placed(rect), side: 19, ink: ink.secondary, context)
         }
-        if let rect = head.tick { tick(file.read, in: placed(rect), lit: hovered == .read, context) }
+        if let rect = head.tick { tick(file.read, in: placed(rect), context) }
         if let rect = head.counts {
             var x = frame.minX + rect.minX
             if file.added > 0 {
@@ -319,7 +272,7 @@ public struct ReviewPainter {
         }
         if let rect = head.comments {
             let at = placed(rect)
-            let side: CGFloat = compact ? 15 : 13
+            let side: CGFloat = 15
             icon(
                 .messageSquareText, in: CGRect(x: at.minX, y: at.minY, width: side, height: at.height), side: side,
                 ink: ink.accent, context)
@@ -332,50 +285,29 @@ public struct ReviewPainter {
             (file.path as NSString).lastPathComponent, faces.name, quiet ? ink.secondary : ink.text,
             struck: file.status == .deleted)
         let folder = (file.path as NSString).deletingLastPathComponent
-        if compact {
-            let under = head.scope.last ?? head.about ?? folder
-            guard !under.isEmpty else {
-                write(name, x: words.minX, in: frame, room: words.width, context)
-                return
-            }
-            let height = Self.height(faces.name) + Self.height(faces.words)
-            let top = frame.minY + floor((frame.height - height) / 2)
-            let first = CGRect(x: words.minX, y: top, width: words.width, height: Self.height(faces.name))
-            write(name, x: words.minX, in: first, room: words.width, context)
-            write(
-                set(under, faces.words, ink.tertiary), x: words.minX,
-                in: CGRect(x: words.minX, y: first.maxY, width: words.width, height: Self.height(faces.words)),
-                room: words.width, from: head.scope.isEmpty && head.about == nil ? .start : .end, context)
+        let under = head.scope.last ?? head.about ?? folder
+        guard !under.isEmpty else {
+            write(name, x: words.minX, in: frame, room: words.width, context)
             return
         }
-        // The name is always whole; the folder gives way before the place
-        // in it does.
-        var room = words.width - name.width
-        let place = head.scope.isEmpty
-            ? head.about.map { set("  " + $0, faces.words, ink.tertiary) }
-            : set(" › " + head.scope.joined(separator: " › "), faces.words, ink.secondary)
-        let placeWidth = min(place?.width ?? 0, max(0, room))
-        room -= placeWidth
-        let path = folder.isEmpty ? nil : set(folder + "/", faces.words, ink.tertiary)
-        var x = words.minX
-        if let path, room >= min(path.width, 24) {
-            let width = min(path.width, room)
-            write(path, x: x, in: frame, room: width, from: .start, context)
-            x += width
-        }
-        write(name, x: x, in: frame, room: words.maxX - x, context)
-        x += name.width
-        if let place { write(place, x: x, in: frame, room: placeWidth, context) }
+        let height = Self.height(faces.name) + Self.height(faces.words)
+        let top = frame.minY + floor((frame.height - height) / 2)
+        let first = CGRect(x: words.minX, y: top, width: words.width, height: Self.height(faces.name))
+        write(name, x: words.minX, in: first, room: words.width, context)
+        write(
+            set(under, faces.words, ink.tertiary), x: words.minX,
+            in: CGRect(x: words.minX, y: first.maxY, width: words.width, height: Self.height(faces.words)),
+            room: words.width, from: head.scope.isEmpty && head.about == nil ? .start : .end, context)
     }
 
     /// Read or not, in the text's ink: an empty ring, or one filled in.
-    private func tick(_ read: Bool, in rect: CGRect, lit: Bool, _ context: CGContext) {
+    private func tick(_ read: Bool, in rect: CGRect, _ context: CGContext) {
         if read {
             context.setFillColor(ink.secondary)
             context.fillEllipse(in: rect)
             icon(.check, in: rect, side: rect.width * 0.66, ink: ink.ground, context)
         } else {
-            context.setStrokeColor(lit ? ink.text : ink.tertiary)
+            context.setStrokeColor(ink.tertiary)
             context.setLineWidth(1.4)
             context.strokeEllipse(in: rect.insetBy(dx: 0.7, dy: 0.7))
         }
@@ -455,7 +387,7 @@ public struct ReviewBreakFace {
     /// The words at its end: what is opened, and how much.
     let label: (text: String, count: String?)?
 
-    public init(_ gap: ReviewBreak, width: CGFloat, height: CGFloat, faces: ReviewFaces, metrics: CodeMetrics, compact: Bool) {
+    public init(_ gap: ReviewBreak, width: CGFloat, height: CGFloat, faces: ReviewFaces, metrics: CodeMetrics) {
         if gap.loading {
             items = []
             label = (String(localized: "Loading…"), nil)
@@ -468,8 +400,8 @@ public struct ReviewBreakFace {
             return
         }
         var items: [Item] = []
-        let side: CGFloat = compact ? 36 : 21
-        var x = compact ? 3 : metrics.gutter - 5 - side * (gap.up != nil && gap.down != nil ? 2 : 1)
+        let side: CGFloat = 36
+        var x: CGFloat = 3
         if let down = gap.down {
             items.append(
                 Item(part: .down, rect: CGRect(x: x, y: 0, width: side, height: height), lines: down,
@@ -486,7 +418,7 @@ public struct ReviewBreakFace {
             let count = ChatWords.lines(whole.count)
             let clear = CGColor(gray: 0, alpha: 1)
             let room = ReviewPainter.set(words, faces.words, clear).width + ReviewPainter.set(count, faces.words, clear).width
-            let wide = room + 7 + (compact ? 28 : 32)
+            let wide = room + 7 + 28
             items.append(
                 Item(part: .whole, rect: CGRect(x: width - wide, y: 0, width: wide, height: height), lines: whole.lines,
                      help: words))
@@ -504,7 +436,7 @@ public struct ReviewBreakFace {
 /// A file's head: what it says and where each of its buttons is.
 @MainActor
 public struct ReviewHeadFace {
-    public enum Part: Hashable, Sendable { case onlyChanges, comment, wholeFile, read }
+    public enum Part: Hashable, Sendable { case onlyChanges, wholeFile, read }
 
     public let file: ReviewFileHead
     /// The definitions around the line at the top of the page; none until
@@ -518,55 +450,44 @@ public struct ReviewHeadFace {
     let comments: CGRect?
     public let only: CGRect?
     let counts: CGRect?
-    /// None on a phone, whose head has no room for it: its menu comments on
-    /// the file.
-    public let comment: CGRect?
     public let whole: CGRect?
     public let tick: CGRect?
 
     /// `since` when the page can say what changed since the last round.
     public init(
-        _ file: ReviewFileHead, scope: [String], since: Bool, width: CGFloat, height: CGFloat, faces: ReviewFaces,
-        compact: Bool, marks: Bool = true
+        _ file: ReviewFileHead, scope: [String], since: Bool, width: CGFloat, height: CGFloat, faces: ReviewFaces
     ) {
         self.file = file
         self.scope = scope
         about = Self.about(file, since: since)
-        let gap: CGFloat = compact ? 9 : 7
+        let gap: CGFloat = 9
         let black = CGColor(gray: 0, alpha: 1)
         func centred(_ right: CGFloat, _ side: CGFloat) -> CGRect {
             CGRect(x: right - side, y: (height - side) / 2, width: side, height: side)
         }
         func wide(_ text: String) -> CGFloat { ReviewPainter.set(text, faces.digits, black).width }
 
-        let leading: CGFloat = compact ? 8 : 12
-        twist = CGRect(x: leading, y: 0, width: compact ? 24 : 14, height: height)
+        twist = CGRect(x: 8, y: 0, width: 24, height: height)
         let start = twist.maxX + gap
-        var right = width - (compact ? 14 : 12)
-        if marks, file.inChange {
-            let side: CGFloat = compact ? 26 : 18
+        var right = width - 14
+        if file.inChange {
+            let side: CGFloat = 26
             tick = centred(right, side)
             right -= side + gap
         } else {
             tick = nil
         }
-        if marks, file.status != .deleted {
-            let side: CGFloat = compact ? 26 : 24
+        if file.status != .deleted {
+            let side: CGFloat = 26
             whole = centred(right, side)
-            right -= side + (compact ? gap : 4)
+            right -= side + gap
         } else {
             whole = nil
-        }
-        if marks, !compact {
-            comment = centred(right, 24)
-            right -= 24 + 4
-        } else {
-            comment = nil
         }
         var counted: CGFloat = 0
         if file.added > 0 { counted += wide("+\(file.added)") }
         if file.removed > 0 { counted += wide("\u{2212}\(file.removed)") + (file.added > 0 ? 5 : 0) }
-        // Large text on a phone leaves room for the name or for the counts,
+        // Large text leaves room for the name or for the counts,
         // and the list of files says the counts too.
         let name = ReviewPainter.set((file.path as NSString).lastPathComponent, faces.name, black).width
         let cramped = right - counted - start < min(name, width * 0.35)
@@ -577,14 +498,14 @@ public struct ReviewHeadFace {
             counts = nil
         }
         if file.opened, !file.folded {
-            let side: CGFloat = compact ? 26 : 24
+            let side: CGFloat = 26
             only = centred(right, side)
             right -= side + gap
         } else {
             only = nil
         }
         if file.comments > 0 {
-            let side = (compact ? 15 : 13) + 4 + wide("\(file.comments)")
+            let side = 15 + 4 + wide("\(file.comments)")
             comments = CGRect(x: right - side, y: 0, width: side, height: height)
             right -= side + gap
         } else {
@@ -596,19 +517,10 @@ public struct ReviewHeadFace {
     /// The button at `point` in the head; nil for the rest of it, which
     /// folds the file. `slop` widens each for a finger.
     public func part(at point: CGPoint, slop: CGFloat = 4) -> Part? {
-        for (part, rect) in [(Part.read, tick), (.wholeFile, whole), (.comment, comment), (.onlyChanges, only)] {
+        for (part, rect) in [(Part.read, tick), (.wholeFile, whole), (.onlyChanges, only)] {
             if let rect, abs(point.x - rect.midX) <= rect.width / 2 + slop { return part }
         }
         return nil
-    }
-
-    public func help(_ part: Part) -> String {
-        switch part {
-        case .onlyChanges: ChatWords.reviewOnlyChanges
-        case .comment: ChatWords.reviewCommentOn(start: 0, end: 0)
-        case .wholeFile: ChatWords.reviewWholeFile
-        case .read: file.read ? ChatWords.reviewMarkUnread : ChatWords.reviewMarkRead
-        }
     }
 
     /// What a file says of itself under its name, or after it.

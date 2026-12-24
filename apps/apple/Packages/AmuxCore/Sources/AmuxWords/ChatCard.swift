@@ -3,9 +3,8 @@ import Foundation
 
 /// What the card around a chat says: where the agent works and what it
 /// changed, what it has under way, and what the person opened beside it.
-/// Made from what the app already holds about the agent. The Mac keeps it
-/// beside the chat; the phone calls it the overview and pulls it in from the
-/// edge.
+/// Made from what the app already holds about the agent. The phone
+/// calls it the overview and pulls it in from the edge.
 public struct ChatCard: Equatable {
     /// The card's first row.
     public enum Head: Equatable {
@@ -119,20 +118,6 @@ public struct ChatCard: Equatable {
         case .background: jobs.isEmpty ? "" : "\(jobs.count)"
         case .subagents: subagents.isEmpty ? "" : "\(subagents.count)"
         case .tools: "\(terminals.count + previews.count)"
-        }
-    }
-
-    /// What a folded section still shows in its heading, so a fold never
-    /// hides something that needs the person.
-    public enum Urgent: Equatable { case waiting, failed, server }
-
-    public func urgent(_ section: Section) -> Urgent? {
-        switch section {
-        case .tasks, .tools: nil
-        case .background: servers.contains { !$0.needsAuth } ? .server : nil
-        case .subagents:
-            subagents.contains { $0.standing == .waiting } ? .waiting
-                : subagents.contains { $0.standing == .failed } ? .failed : nil
         }
     }
 }

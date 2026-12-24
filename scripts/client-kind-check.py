@@ -54,13 +54,12 @@ CRATES = [
     "crates/tui",
 ]
 
-# The Apple apps, whose Swift is searched too.
+# The iPhone app, whose Swift is searched too.
 SWIFT = "apps/apple"
-# What of the apps' Swift is not searched: what builds fixtures of every kind
+# What of its Swift is not searched: what builds fixtures of every kind
 # for tests, stories and the debug catalogue.
 SWIFT_SKIPPED_DIRS = {
-    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "AmuxMacStories",
-    "Storybook", "Debug", ".build",
+    "Tests", "AmuxAppTests", "AmuxUITests", "AmuxTestSupport", "Debug", ".build",
 }
 
 # Where the providers are listed: Claude's and Codex's by their constants,

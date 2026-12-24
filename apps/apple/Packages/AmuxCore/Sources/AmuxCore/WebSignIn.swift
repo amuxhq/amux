@@ -1,10 +1,6 @@
 import AuthenticationServices
 import Foundation
-#if os(macOS)
-import AppKit
-#else
 import UIKit
-#endif
 
 /// Why an interactive browser sign-in did not return a callback URL.
 public enum WebSignInError: Error, Equatable, Sendable {
@@ -82,13 +78,9 @@ private final class Browser: NSObject, ASWebAuthenticationPresentationContextPro
     }
 
     static func frontWindow() -> ASPresentationAnchor? {
-        #if os(macOS)
-        return NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first
-        #else
         let windows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
         return windows.first { $0.isKeyWindow } ?? windows.first
-        #endif
     }
 }

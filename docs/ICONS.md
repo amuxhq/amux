@@ -20,7 +20,9 @@ The set has two parts:
   a transcript) is a [Lucide](https://lucide.dev/icons) icon, copied into
   `apps/icons/lucide/` at the version `icons.py` names. Lucide is under the
   ISC licence; `just icons` copies `apps/icons/lucide/LICENSE` into each app
-  beside the fonts' licences.
+  beside the fonts' licences. The agent programs' marks are no icons of this
+  set, but their notice, `apps/icons/providers/NOTICE.txt`, travels the same
+  way.
 
 ## Drawing or borrowing
 
@@ -81,5 +83,5 @@ The sheet lands in `target/icons/`. A new drawn icon should read as one of
 the family beside home, agent and needs you at 14 and 18 points.
 
 In the apps the icon is a typed name: `Icon(.needsYou, size: 14)` on the
-Mac and iPhone, `Icon(AmuxIcon.NeedsYou, contentDescription = null)` on
+iPhone, `Icon(AmuxIcon.NeedsYou, contentDescription = null)` on
 Android. Pass `solid` for the place you are on.

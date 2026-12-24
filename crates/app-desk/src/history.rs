@@ -7,7 +7,7 @@ use app_core::new_agent::NotMade;
 /// How many places Back remembers.
 const STEPS: usize = 50;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Back,
     Forward,

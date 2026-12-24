@@ -2,9 +2,9 @@ import AmuxValues
 import CoreText
 import Foundation
 
-/// A terminal's output sent into the chat, drawn the same on the phone and
-/// the Mac: the command and how it went, then its last rows in the
-/// terminal's colours on the terminal's ground; all of the text once opened.
+/// A terminal's output sent into the chat, drawn as the
+/// command and how it went, then its last rows in the terminal's colours on
+/// the terminal's ground; all of the text once opened.
 /// The app gives it a place and the ground's shape.
 public struct TerminalCardPainter {
     public let card: TerminalCard

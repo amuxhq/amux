@@ -64,13 +64,6 @@ ffi_module_filename = "AmuxAppCoreFFI"
 [crates.app_core.bindings.kotlin]
 package_name = "sh.amux.appcore"
 
-[crates.app_desk.bindings.swift]
-module_name = "AmuxAppDesk"
-ffi_module_filename = "AmuxAppDeskFFI"
-
-[crates.app_desk.bindings.kotlin]
-package_name = "sh.amux.appdesk"
-
 [crates.app_phone.bindings.swift]
 module_name = "AmuxAppPhone"
 ffi_module_filename = "AmuxAppPhoneFFI"

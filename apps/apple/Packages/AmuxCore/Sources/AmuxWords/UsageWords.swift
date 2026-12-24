@@ -102,15 +102,6 @@ public enum UsageWords {
             ? String(localized: "No limits reported") : String(localized: "Paid by use, so no limits")
     }
 
-    /// "2 resets to redeem"; nil with none.
-    public static func toRedeem(_ account: UsageAccount) -> String? {
-        switch account.resets.count {
-        case 0: nil
-        case 1: String(localized: "1 reset to redeem")
-        case let count: String(localized: "\(count) resets to redeem")
-        }
-    }
-
     /// What a reset resets, in the provider's words.
     public static func reset(_ reset: ResetView) -> String {
         reset.kind.isEmpty ? String(localized: "Limit reset") : reset.kind

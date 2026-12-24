@@ -22,7 +22,7 @@ use gui::seen::Took;
 use gui::steps::{self, Player as _, Step};
 use gui::ui::Ui;
 use gui::window::{
-    Ask, Button, Clip, Content as _, FilesDrag, Input, Life as _, MenuItem, Modifiers, Opening,
+    Ask, Button, Clip, Content as _, Drag, Input, Life as _, MenuItem, Modifiers, Opening,
     ScrollBars, Under,
 };
 use jiff::Zoned;
@@ -391,9 +391,17 @@ impl Player {
                 let files: Vec<_> = files.split_whitespace().map(PathBuf::from).collect();
                 let at = self.pixels(steps::place(at)?);
                 let folders = files.iter().any(|it| it.is_dir());
-                self.input(Input::Files(FilesDrag::Over { at, folders }));
+                self.input(Input::Drag(Drag::Over {
+                    at,
+                    folders,
+                    words: false,
+                }));
                 if does == "drop" {
-                    self.input(Input::Files(FilesDrag::Dropped { at, files }));
+                    let clip = Clip {
+                        files,
+                        ..Clip::default()
+                    };
+                    self.input(Input::Drag(Drag::Dropped { at, clip }));
                 }
             }
             "clip" => {

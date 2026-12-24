@@ -6,8 +6,6 @@
 //! which thing should have the keyboard, `menus` what the window offers and
 //! shows, `start` what the app comes back to.
 
-uniffi::setup_scaffolding!("amux_app_desk");
-
 mod files;
 mod history;
 mod keys;
@@ -48,8 +46,8 @@ pub use picker::{
 };
 pub use place::{Place, Rail, Window};
 pub use screen::{
-    DeskChanges, DeskFrame, DeskNotice, DeskOffer, DeskOfferView, DeskOpened, DeskPart,
-    DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView, ToolsView, UsageAt, Windows,
+    DeskFrame, DeskNotice, DeskOffer, DeskPart, DeviceFilesView, MenuView, NotMadeNotice,
+    SidebarView, TabView, ToolsView, UsageAt, Windows,
 };
 pub use start::{CODE_USUAL, CodeStep};
 pub use tools::Shows;
@@ -71,7 +69,7 @@ pub struct DeskConfig {
     pub opened_for_ask: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum DeskIntent {
     Act(Act),
     OpenChat(ChatId),
@@ -104,7 +102,7 @@ pub enum DeskIntent {
     Picker(PickerAct),
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SidebarAct {
     /// Hides the list where it shows, brings it back where it does not.
     Toggle,
@@ -131,7 +129,7 @@ pub enum SidebarAct {
     Find,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ToolsAct {
     /// Shows the tool window, or hides it.
     Toggle,
@@ -159,7 +157,7 @@ pub enum ToolsAct {
     GoToFile,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum WindowAct {
     /// The main window comes back as it was, as from the Dock.
     Show,

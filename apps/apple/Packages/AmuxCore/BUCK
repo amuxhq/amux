@@ -3,7 +3,7 @@ load("//apps/apple:defs.bzl", "bridge", "package_library", "package_tests")
 load("//build:apple.bzl", "c_headers", "c_module", "rust_archive", "uniffi_swift_bindings")
 
 # The Rust UniFFI bridge (crates/app-bridge) and the values-only staticlib
-# (crates/app-values) for bridge-free Mac targets (storybook, AmuxMacScreensTests).
+# (crates/app-values) for tests that need no bridge.
 # Debug and measured builds link the bridge archive whole, so a test bundle
 # loaded into the app finds every symbol it names.
 _BRIDGE = "//crates/app-bridge:app-bridge"
@@ -27,7 +27,7 @@ c_headers(
     visibility = ["PUBLIC"],
 )
 
-# Full Rust bridge staticlib (linked by Amux, AmuxMac, and AmuxCoreTests).
+# Full Rust bridge staticlib (linked by Amux and AmuxCoreTests).
 rust_archive(
     name = "AmuxBridgeArchive",
     library = bridge(_BRIDGE),
@@ -40,15 +40,14 @@ rust_archive(
     visibility = ["PUBLIC"],
 )
 
-# The values and the code highlighter, without the runtime (linked only by
-# bridge-free Mac targets such as AmuxMacStorybook and AmuxMacScreensTests so
-# they never link tokio/sqlite/node).
+# The values and the code highlighter, without the runtime (linked only by the
+# tests that need no bridge, so they never link tokio/sqlite/node).
 rust_archive(
     name = "AmuxValuesArchive",
     library = bridge(_VALUES),
     archive = bridge(_VALUES + "[staticlib]"),
     force_load = False,
-    default_target_platform = "root//build/platforms:macos-shipping-phone-dev",
+    default_target_platform = "root//build/platforms:ios-sim-shipping-phone-dev",
     visibility = ["PUBLIC"],
 )
 
@@ -63,7 +62,7 @@ c_module(
 )
 
 # What the apps' Rust cores show and take (wire, ui-state, ui-format,
-# app-core, app-desk, app-phone), compiled below legacy AmuxValues so
+# app-core, app-phone), compiled below legacy AmuxValues so
 # AmuxValues can reference shared core types without a module cycle.
 package_library(
     name = "AmuxAppCore",
@@ -95,9 +94,7 @@ package_library(
     ],
 )
 
-# How every Apple client words those values, so the phone and the Mac say
-# the same things. Like the values, it never links the bridge, so the Mac's
-# storybook can draw with it.
+# How the app words those values. Like the values, it never links the bridge.
 package_library(
     name = "AmuxWords",
     package = "AmuxCore",
@@ -105,19 +102,16 @@ package_library(
     deps = [":AmuxAppCore", ":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
 )
 
-# How a chat's list stacks its rows and keeps the reader's place, the same
-# on the phone and the Mac. Plain arithmetic over CoreGraphics: the Mac's
-# screens, which never link the bridge, place their rows by it too.
+# How a chat's list stacks its rows and keeps the reader's place: plain
+# arithmetic over CoreGraphics.
 package_library(
     name = "AmuxFeed",
     package = "AmuxCore",
     srcs = glob(["Sources/AmuxFeed/**/*.swift"]),
 )
 
-# The previews' browser, the same on the phone and the Mac: a web view per
-# tab, each workspace's web data and proxy setting, and the script and
-# rules it puts into pages. It never links the bridge (the rules it needs
-# are handed in), so the Mac's storybook can draw its states.
+# The web data previews keep for each account's workspaces, and the words
+# their page says.
 package_library(
     name = "AmuxPreview",
     package = "AmuxCore",
@@ -125,10 +119,9 @@ package_library(
     deps = [":AmuxValues"],
 )
 
-# A terminal as both apps draw it: the screen held from the runtime's
-# deltas, its colours in either appearance, and the grid of cells drawn over
-# CoreGraphics, box drawing included. Bridge-free like AmuxFeed, so the
-# Mac's screens and the storybooks draw with it.
+# A terminal as the app draws it: the screen held from the runtime's deltas,
+# its colours in either appearance, and the grid of cells drawn over
+# CoreGraphics, box drawing included.
 package_library(
     name = "AmuxTerminal",
     package = "AmuxCore",
@@ -138,8 +131,7 @@ package_library(
 
 # Shared review canvas core (O(log F) sectioned layout index, CoreText line
 # cache, monospace glyph table, sRGB color blending, scroll anchor fallback,
-# and viewport priority ordering) used by both macOS and iOS without linking
-# the Rust bridge.
+# and viewport priority ordering), without the Rust bridge.
 package_library(
     name = "AmuxReview",
     package = "AmuxCore",
@@ -155,7 +147,6 @@ package_library(
         ":AmuxAppCore",
         ":AmuxBridge",
         ":AmuxFeed",
-        ":AmuxPreview",
         ":AmuxTerminal",
         ":AmuxValues",
         ":AmuxWords",
@@ -181,14 +172,13 @@ package_tests(
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )
 
-# The terminal's colours, screen and painting, on this Mac without the app
-# or the Rust bridge.
+# The terminal's colours, screen and painting, without the app or the Rust
+# bridge.
 package_tests(
     name = "AmuxTerminalTests",
     package = "AmuxCore",
     srcs = glob(["Tests/AmuxTerminalTests/**/*.swift"]),
     deps = [":AmuxTerminal", ":AmuxValues", ":AmuxValuesArchive"],
-    mac = True,
 )
 
 # The Swift sources at their paths in the checkout, for the repository

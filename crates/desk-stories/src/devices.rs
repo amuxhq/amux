@@ -103,8 +103,8 @@ impl List {
         rows.iter().map(|row| (&*row.name, row.place)).collect()
     }
 
-    fn write(&mut self, screens: &Screens, name: &str) {
-        screens.write(name, &mut self.w, &mut self.app);
+    fn show(&mut self, screens: &Screens, name: &str) {
+        screens.show(name, &mut self.w, &mut self.app);
     }
 }
 
@@ -159,7 +159,7 @@ fn hosts(screens: &Screens) {
     assert_eq!(list.row("build-box").line, DeviceLine::Direct);
     assert_eq!(list.row("Studio").line, DeviceLine::Offline);
     assert!(list.row("Studio").last_seen_ms.is_some());
-    list.write(screens, "hosts.list");
+    list.show(screens, "hosts.list");
 
     // Two more turn up while the list is open, and one of them is put out
     // of sight.
@@ -173,15 +173,15 @@ fn hosts(screens: &Screens) {
     assert!(matches!(list.row("lab-3").restore, Offer::Ready(_)));
     assert!(list.row("laptop").new);
     assert!(matches!(list.row("laptop").pair, Offer::Ready(_)));
-    list.write(screens, "hosts.ready");
-    list.write(screens, "hosts.ignored");
+    list.show(screens, "hosts.ready");
+    list.show(screens, "hosts.ignored");
 
     let unpair = list.row(PHONE).unpair;
     list.press(&unpair);
     let question = list.page().unpair.clone().expect("it asks first");
     assert_eq!(question.name, PHONE);
     assert!(!question.others.is_empty());
-    list.write(screens, "hosts.unpair");
+    list.show(screens, "hosts.unpair");
 
     let held = list.w.hold_request(&list.app, Kind::Unpair, list.mac);
     list.press(&question.unpair);
@@ -190,7 +190,7 @@ fn hosts(screens: &Screens) {
     let question = list.page().unpair.clone().expect("the question stays");
     assert_eq!(question.failed, Some(NotTaken::Lost));
     assert!(matches!(question.unpair, Offer::Ready(_)));
-    list.write(screens, "hosts.unpair-failed");
+    list.show(screens, "hosts.unpair-failed");
 }
 
 /// Devices this Mac cannot talk to yet or any more: build-box asked to
@@ -236,7 +236,7 @@ fn unpaired(screens: &Screens) {
         (DevicePlace::Paired, Some("build-box"))
     );
     assert_eq!(list.row("winvm").line, DeviceLine::NotYet);
-    list.write(screens, "hosts.unpaired");
+    list.show(screens, "hosts.unpaired");
 }
 
 fn empty(screens: &Screens) {
@@ -245,7 +245,7 @@ fn empty(screens: &Screens) {
     let mut list = List::open(w, mac);
     assert_eq!(list.places(), [(MAC, DevicePlace::ThisDevice)]);
     assert!(!list.page().loading);
-    list.write(screens, "hosts.empty");
+    list.show(screens, "hosts.empty");
 }
 
 /// The Mac paired with the iPhone and build-box, which a new device can be
@@ -271,7 +271,7 @@ fn asking(screens: &Screens) {
     let pair = list.row("Studio").pair;
     list.press(&pair);
     assert_eq!(list.stage(), PairingStage::Asking);
-    list.write(screens, "pair.connecting");
+    list.show(screens, "pair.connecting");
 
     list.w.release(held);
     list.w.settle();
@@ -286,11 +286,11 @@ fn asking(screens: &Screens) {
     };
     assert!(number.is_some());
     assert_eq!(others.names.len(), 2, "{others:?}");
-    list.write(screens, "pair.compare");
+    list.show(screens, "pair.compare");
 
     list.press(&yes);
     assert!(matches!(list.stage(), PairingStage::Waiting { .. }));
-    list.write(screens, "pair.waiting");
+    list.show(screens, "pair.waiting");
 }
 
 /// A device paired by the name of the Mac's own, with the list naming both.
@@ -318,7 +318,7 @@ fn name_taken(screens: &Screens) {
     list.press(&yes);
     assert_eq!(list.stage(), PairingStage::Paired);
     assert!(list.page().pairing.as_ref().unwrap().name_taken);
-    list.write(screens, "pair.name-taken");
+    list.show(screens, "pair.name-taken");
 }
 
 fn nobody(screens: &Screens) {
@@ -331,7 +331,7 @@ fn nobody(screens: &Screens) {
     };
     assert_eq!(why, PairEnd::Unanswered);
     assert!(matches!(try_again, Offer::Ready(_)));
-    list.write(screens, "pair.nobody");
+    list.show(screens, "pair.nobody");
 }
 
 fn nobody_over_ssh(screens: &Screens) {
@@ -353,7 +353,7 @@ fn nobody_over_ssh(screens: &Screens) {
     };
     assert_eq!(why, PairEnd::Unreachable);
     assert!(matches!(add_over_ssh, Offer::Ready(_)));
-    list.write(screens, "pair.nobody-over-ssh");
+    list.show(screens, "pair.nobody-over-ssh");
 }
 
 fn asked(screens: &Screens) {
@@ -364,7 +364,7 @@ fn asked(screens: &Screens) {
     let ask = list.asks().first().cloned().expect("the studio asks");
     assert_eq!(ask.name, "Studio");
     assert!(list.page().pairing.is_none());
-    list.write(screens, "pair.asked");
+    list.show(screens, "pair.asked");
 
     let open = list.row("Studio").pair;
     list.press(&open);
@@ -373,7 +373,7 @@ fn asked(screens: &Screens) {
     };
     assert!(matches!(ask.no, Offer::Ready(_)));
     assert!(matches!(ask.ignore, Offer::Ready(_)));
-    list.write(screens, "pair.asked-open");
+    list.show(screens, "pair.asked-open");
 }
 
 fn asked_other_profile(screens: &Screens) {
@@ -391,7 +391,7 @@ fn asked_other_profile(screens: &Screens) {
     list.press(&ask.yes);
     let ask = list.asks().first().cloned().expect("the ask waits");
     assert!(ask.waiting);
-    list.write(screens, "pair.asked-other-profile");
+    list.show(screens, "pair.asked-other-profile");
 }
 
 /// The Mac paired with the iPhone and build-box, with nova reached over
@@ -413,13 +413,13 @@ fn adding_a_device(screens: &Screens) {
     assert!(list.page().code.is_none());
     assert!(matches!(list.page().show_code, Offer::Ready(_)));
     assert_eq!(list.page().ssh.len(), 1);
-    list.write(screens, "pair.add-closed");
+    list.show(screens, "pair.add-closed");
 
     list.does(DevicesAct::ShowCode);
     let code = list.page().code.clone().expect("the code is on screen");
     assert!(code.link.is_some());
     assert_eq!(code.others.names, ["build-box"]);
-    list.write(screens, "pair.add");
+    list.show(screens, "pair.add");
 }
 
 fn no_code(screens: &Screens) {
@@ -432,7 +432,7 @@ fn no_code(screens: &Screens) {
         .clone()
         .expect("the code's place is on screen");
     assert_eq!(code.link, None);
-    list.write(screens, "pair.add-no-code");
+    list.show(screens, "pair.add-no-code");
 }
 
 fn adding_over_ssh(screens: &Screens) {
@@ -446,12 +446,12 @@ fn adding_over_ssh(screens: &Screens) {
     let mut list = List::open(w, mac);
     let offered = list.page().ssh.first().cloned().expect("nova is offered");
     assert_eq!(offered.name, "nova");
-    list.write(screens, "add.machine");
+    list.show(screens, "add.machine");
 
     list.press(&offered.add);
     let choices = list.page().choosing.clone().expect("its choices are open");
     assert!(choices.sign_in.is_some());
-    list.write(screens, "add.choices");
+    list.show(screens, "add.choices");
 
     list.press(&choices.add);
     let adding = list.adding();
@@ -462,7 +462,7 @@ fn adding_over_ssh(screens: &Screens) {
         adding.steps.last().map(|step| step.step),
         Some(AddStep::SignIn)
     );
-    list.write(screens, "add.question");
+    list.show(screens, "add.question");
 
     list.reply("123456");
     list.w.settle();
@@ -473,7 +473,7 @@ fn adding_over_ssh(screens: &Screens) {
     assert_eq!(step, AddStep::Connect);
     assert!(matches!(why, AddFailed::Said(_)));
     assert!(matches!(adding.again, Offer::Ready(_)));
-    list.write(screens, "add.failed");
+    list.show(screens, "add.failed");
 
     list.press(&adding.again);
     list.reply("hunter2");
@@ -500,7 +500,7 @@ fn adding_over_ssh(screens: &Screens) {
             AddStepState::Next,
         ]
     );
-    list.write(screens, "add.steps");
+    list.show(screens, "add.steps");
 
     list.w.settle();
     let adding = list.adding();
@@ -510,5 +510,5 @@ fn adding_over_ssh(screens: &Screens) {
         adding.end
     );
     assert_eq!(list.row("nova").place, DevicePlace::Paired);
-    list.write(screens, "add.done");
+    list.show(screens, "add.done");
 }

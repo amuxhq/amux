@@ -4,16 +4,18 @@
 use app_core::Why;
 use app_core::kit::Offer as Offered;
 use app_desk::{DeskIntent, DeskScreen, Window};
-use gui::el::{Item, Offer};
+use gui::el::{Item, OfWords, Offer};
 use gui::window::{Edit, Key, Modifiers, Shortcut};
 
 use crate::does::Do;
 use crate::open_chat;
 use crate::over::is_covered;
 use crate::title::{OpensIn, agent_menu};
+use crate::tools::Searched;
 use crate::words::offer;
 
 const GUIDE: &str = "https://amux.sh/docs";
+const ANSWER_FIRST: &str = "Answer what is asked first";
 
 /// What they hold while this window is in front. On the Mac the app's own
 /// menu carries its name. `listed` while the shortcuts are over the window.
@@ -43,8 +45,17 @@ fn set_aside(item: Item<Do>) -> Item<Do> {
             shortcut,
         } if does != Do::Shortcuts => Item::Do {
             name,
-            offer: Offer::Off("Answer what is asked first".to_owned()),
+            offer: Offer::Off(ANSWER_FIRST.to_owned()),
             ticked,
+            shortcut,
+        },
+        Item::Words {
+            name,
+            offer: Offer::Ready(_),
+            shortcut,
+        } => Item::Words {
+            name,
+            offer: Offer::Off(ANSWER_FIRST.to_owned()),
             shortcut,
         },
         Item::Under(name, items) => Item::Under(name, items.into_iter().map(set_aside).collect()),
@@ -90,7 +101,7 @@ pub(crate) fn all(desk: &DeskScreen, which: Window, app: &str, opens: &OpensIn) 
         };
     bar.extend([
         Item::Under("File".into(), file),
-        Item::Under("Edit".into(), edit(&keys, &menu.find)),
+        Item::Under("Edit".into(), edit(&keys, desk)),
         Item::Under(
             "View".into(),
             vec![
@@ -236,12 +247,17 @@ pub(crate) fn report_item() -> Item<Do> {
     item("Report a Problem…", None, Offer::Ready(Do::Report))
 }
 
-fn edit(keys: &Keys, find: &Offered<DeskIntent, Why>) -> Vec<Item<Do>> {
+fn edit(keys: &Keys, desk: &DeskScreen) -> Vec<Item<Do>> {
     let does = |name: &str, edit, shortcut| Item::Edit {
         name: name.to_owned(),
         edit,
         on: true,
         shortcut,
+    };
+    let searched = Searched::in_front(desk);
+    let step = |on| match searched.as_ref().and_then(|it| it.step(on)) {
+        Some(step) => Offer::Ready(step),
+        None => Offer::Off("Nothing is searched for".to_owned()),
     };
     let redo = match keys.mac {
         true => keys.main('z').map(shifted),
@@ -257,7 +273,22 @@ fn edit(keys: &Keys, find: &Offered<DeskIntent, Why>) -> Vec<Item<Do>> {
         does("Delete", Edit::Delete, None),
         does("Select All", Edit::SelectAll, keys.main('a')),
         Item::Line,
-        keys.does("Find…", keys.main('f'), find),
+        keys.does("Find…", keys.main('f'), &desk.frame.menu.find),
+        item("Find Next", keys.main('g'), step(true)),
+        item("Find Previous", keys.main('g').map(shifted), step(false)),
+        Item::Words {
+            name: "Use Selection for Find".to_owned(),
+            offer: match &searched {
+                Some(searched) => Offer::Ready(OfWords::new(searched.look_for())),
+                None => Offer::Off("No file or review is open".to_owned()),
+            },
+            shortcut: keys.main('e').filter(|_| keys.mac),
+        },
+        does(
+            "Jump to Selection",
+            Edit::Reveal,
+            keys.main('j').filter(|_| keys.mac),
+        ),
     ]
 }
 
@@ -376,7 +407,9 @@ mod tests {
         for item in menu {
             match item {
                 Item::Under(_, items) => shortcuts(items, found),
-                Item::Do { name, shortcut, .. } | Item::Edit { name, shortcut, .. } => {
+                Item::Do { name, shortcut, .. }
+                | Item::Edit { name, shortcut, .. }
+                | Item::Words { name, shortcut, .. } => {
                     found.extend(shortcut.map(|keys| (keys, name.clone())));
                 }
                 Item::Line => {}

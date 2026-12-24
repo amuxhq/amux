@@ -177,6 +177,9 @@ pub struct SessionState {
     cap: usize,
     /// Which change the session is at (see [`SessionState::revision`]).
     revision: Revision,
+    /// The same without what grows apart from the window (see
+    /// [`SessionState::window`]).
+    window: Revision,
     /// The same for what is above the running turn (see
     /// [`SessionState::settled`]).
     settled: Revision,
@@ -352,6 +355,7 @@ impl SessionState {
             arrivals: Arrivals::default(),
             reload_owed: false,
             revision: Revision::next(),
+            window: Revision::next(),
             settled: Revision::next(),
         }
     }
@@ -435,6 +439,7 @@ impl SessionState {
     /// is. Returns whether it was kept.
     pub fn set_catalogue(&mut self, hash: Vec<u8>, catalogue: wire::Catalogue) -> bool {
         self.revision = Revision::next();
+        self.window = self.revision;
         let named = |hash: &[u8]| self.state.catalogue.as_deref() == Some(hash);
         if self.catalogue.as_ref().is_some_and(|(held, _)| named(held)) && !named(&hash) {
             return false;
@@ -840,6 +845,22 @@ impl SessionState {
         self.revision.0
     }
 
+    /// Which change the session is at, but for a row growing apart from the
+    /// window: a reply that goes on while the reader is in history. That
+    /// comes in many small pieces, and the window may hold thousands of rows
+    /// by then, so what is built from those alone is kept by this number.
+    pub fn window(&self) -> u64 {
+        self.window.0
+    }
+
+    /// Whether it is more text for a row that is not in the window, which
+    /// leaves the window as it was, whatever becomes of it.
+    fn grows_apart(&self, msg: &Msg) -> bool {
+        let Msg::Event(event) = msg else { return false };
+        matches!(&event.of, Some(session_event::Of::Append(append))
+            if self.transcript.get(&append.key).is_none())
+    }
+
     /// Which change the transcript above the running turn is at. It stands
     /// while that turn's own work comes and grows, which is most of what a
     /// chat hears, so what was built from the rest need not be looked
@@ -850,7 +871,11 @@ impl SessionState {
     }
 
     pub fn update(&mut self, msg: Msg) -> Outcome {
+        let apart = self.grows_apart(&msg);
         self.revision = Revision::next();
+        if !apart {
+            self.window = self.revision;
+        }
         let ran = self.transcript.running_turn().map(HeldTurn::id);
         let mut outcome = Outcome::default();
         let mut changed = Changed::default();

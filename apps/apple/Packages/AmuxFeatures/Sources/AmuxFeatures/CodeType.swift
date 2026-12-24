@@ -91,7 +91,7 @@ extension ReviewPainter {
             tertiary: resolved(design.inkFaint), accent: resolved(design.accent), added: resolved(design.added),
             removed: resolved(design.removed), syntax: syntax)
         return ReviewPainter(
-            faces: faces, ink: ink, metrics: CodeMetrics(size: size, font: code, digits: digits, compact: true),
-            width: width, compact: true, lines: lines)
+            faces: faces, ink: ink, metrics: CodeMetrics(size: size, font: code, digits: digits),
+            width: width, lines: lines)
     }
 }

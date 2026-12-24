@@ -18,6 +18,7 @@ mod devices;
 mod does;
 mod drawing;
 pub mod drawn;
+pub mod faces;
 mod feed;
 pub mod fields;
 pub mod forms;

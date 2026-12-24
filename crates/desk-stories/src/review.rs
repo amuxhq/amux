@@ -51,7 +51,7 @@ fn page(screens: &Screens) {
     );
     assert_eq!(notes(&desk), [TIMEOUT_ASKED]);
     assert!(review_page(&desk).writing.is_some());
-    desk.write(screens, "review.page");
+    desk.show(screens, "review.page");
 }
 
 /// Two lines picked to comment on.
@@ -65,7 +65,7 @@ fn picked(screens: &Screens) {
     review(&mut desk, ReviewAct::Select(first));
     review(&mut desk, ReviewAct::Extend(last));
     assert!(review_page(&desk).picked.is_some());
-    desk.write(screens, "review.picked");
+    desk.show(screens, "review.picked");
 }
 
 /// The next look after a round: the comments sent then, one outdated by
@@ -90,7 +90,7 @@ fn since_last(screens: &Screens) {
     let notes = notes(&desk);
     assert!(notes.iter().any(|note| note == TIMEOUT_ASKED), "{notes:?}");
     assert!(notes.iter().any(|note| note == NAME_THE_HOST), "{notes:?}");
-    desk.write(screens, "review.since-last");
+    desk.show(screens, "review.since-last");
 }
 
 /// Drafts written, then the agent changed code under them.
@@ -102,7 +102,7 @@ fn drafts_stale(screens: &Screens) {
     let banners = &review_page(&desk).banners;
     assert_eq!(banners, &[ReviewBanner::ChangedSinceYouStarted]);
     assert!(review_page(&desk).refresh.ready().is_some());
-    desk.write(screens, "review.drafts-stale");
+    desk.show(screens, "review.drafts-stale");
 }
 
 /// An agent on a branch with nothing changed on it.
@@ -115,7 +115,7 @@ fn empty(screens: &Screens) {
     let mut desk = open_agent(w, studio, studio);
     open(&mut desk);
     assert!(review_page(&desk).empty.is_some());
-    desk.write(screens, "review.empty");
+    desk.show(screens, "review.empty");
 }
 
 /// The review asked for, and no answer yet.
@@ -125,7 +125,7 @@ fn loading(screens: &Screens) {
     let _held = desk.w.hold_reply(&desk.app, Kind::OpenReview, &agent);
     open(&mut desk);
     assert!(review_page(&desk).opening);
-    desk.write(screens, "review.loading");
+    desk.show(screens, "review.loading");
 }
 
 /// Read once, then looked at again with the agent's device out of reach.
@@ -142,7 +142,7 @@ fn offline(screens: &Screens) {
     open(&mut desk);
     assert_eq!(review_page(&desk).banners, [ReviewBanner::Unreachable]);
     assert!(desk.app.screen().chats[&desk.chat].review.iter().count() > 0);
-    desk.write(screens, "review.offline");
+    desk.show(screens, "review.offline");
 }
 
 /// The round a message sent, opened from that message after the agent
@@ -169,7 +169,7 @@ fn round(screens: &Screens) {
     ));
     let round = shown(&desk).round.clone().expect("the round is up");
     assert_eq!((round.number, round.text), (1, None));
-    desk.write(screens, "review.round");
+    desk.show(screens, "review.round");
 }
 
 /// The review with the window to itself, its list of files beside it, and
@@ -184,12 +184,12 @@ fn files(screens: &Screens) {
     assert!(screen.frame.tools.as_ref().is_some_and(|tools| tools.wide));
     assert!(screen.frame.sidebar.on, "the fleet is still listed");
     assert_eq!(screen.chats[&desk.chat].review_map.len(), 8);
-    desk.write(screens, "review.files");
-    desk.write(screens, "review.files-hidden");
+    desk.show(screens, "review.files");
+    desk.show(screens, "review.files-hidden");
     desk.go(DeskIntent::Tools(desk.chat.clone(), ToolsAct::Wide(false)));
     let tools = desk.app.screen().frame.tools.clone();
     assert!(tools.is_some_and(|tools| tools.open && !tools.wide));
-    desk.write(screens, "review.files-floating");
+    desk.show(screens, "review.files-floating");
 }
 
 /// The review's files searched for a word.
@@ -203,7 +203,7 @@ fn search(screens: &Screens) {
     desk.w.settle();
     let found = &review_page(&desk).found;
     assert!(!found.definitions.is_empty() && !found.lines.is_empty());
-    desk.write(screens, "review.search");
+    desk.show(screens, "review.search");
 }
 
 /// Two comments on the test, sent with a message, and the agent's answer

@@ -8,13 +8,7 @@ public enum CodeSize {
 
     public static let key = "codeTextSize"
 
-    #if os(macOS)
-        /// Read as the chat beside it is, so its lowercase stands just under
-        /// the prose's.
-        public static let usual: Double = 14
-    #else
-        public static let usual: Double = 13
-    #endif
+    public static let usual: Double = 13
 
     public static let range: ClosedRange<Double> = 8...28
 

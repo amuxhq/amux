@@ -180,9 +180,9 @@ words.
    replays every recording with nothing unrecognized passing.
 4. **Count it.** Give it an analytics kind of its own in [`analytics`](../crates/analytics/src/event.rs) and map
    its id in [`node::telemetry`](../crates/node/src/telemetry.rs); otherwise it counts as `custom`.
-5. **Show it.** Add it to the table in [the user guide](guide/use/other-agents.md). The Apple apps draw a
+5. **Show it.** Add it to the table in [the user guide](guide/use/other-agents.md). A client draws a
    built-in's own glyph only where its licence allows bundling it, else its name (see
-   [the Mac app](MAC.md)).
+   [the notice](../apps/icons/providers/NOTICE.txt), which `just icons` copies into each app).
 
 ## Testing
 

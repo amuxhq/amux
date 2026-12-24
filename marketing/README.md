@@ -51,10 +51,9 @@ waiting request). Without a lease it leaves out the phone. The shots land in
 
 The Mac app's pictures are its real window on `studio`'s amux, drawn past
 the edge of every display, so nothing shows on the desktop and it needs no
-permission (`apps/apple/Mac/Scene/Scene.swift`). `just scene mac` takes them
-again from a scene already at rest. What to open and how large is `MAC_SHOTS`
-in `scene.py`. For Mac pictures use this rather than the Mac storybook, whose
-stories are made up to check layouts.
+permission (`//crates/desk-app:desk-unseen`; `docs/DESKTOP_UI.md`, "Seeing
+it"). `just scene mac` takes them again from a scene already at rest. What to
+open and how large is in `mac_shots` in `scene.py`.
 
 It also photographs checkout-redesign's chat in three other terminals'
 colours, from `palettes/`: Gruvbox Dark, Solarized Light and Catppuccin Mocha.

@@ -72,8 +72,8 @@ files are the only such material:
 | `crates/shot/assets/JetBrainsMono-*.ttf` | SIL Open Font License 1.1, [`crates/shot/assets/OFL.txt`](../crates/shot/assets/OFL.txt) |
 | `apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Fonts/Geist*.ttf` | SIL Open Font License 1.1, [`OFL-Geist.txt`](../apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Fonts/OFL-Geist.txt) beside them |
 | `apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Fonts/JetBrainsMono*.ttf` | SIL Open Font License 1.1, [`OFL-JetBrainsMono.txt`](../apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Fonts/OFL-JetBrainsMono.txt) beside them |
-| `apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/Geist*.ttf` | SIL Open Font License 1.1, [`OFL-Geist.txt`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/OFL-Geist.txt) beside them |
-| `apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/JetBrainsMono*.ttf` | SIL Open Font License 1.1, [`OFL-JetBrainsMono.txt`](../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/OFL-JetBrainsMono.txt) beside them |
+| `crates/gui/fonts/Geist*.ttf` | SIL Open Font License 1.1, [`OFL-Geist.txt`](../crates/gui/fonts/OFL-Geist.txt) beside them |
+| `crates/gui/fonts/JetBrainsMono*.ttf` | SIL Open Font License 1.1, [`OFL-JetBrainsMono.txt`](../crates/gui/fonts/OFL-JetBrainsMono.txt) beside them |
 | `apps/android/design/src/main/res/font/geist*.ttf` | SIL Open Font License 1.1, [`OFL-Geist.txt`](../apps/android/design/src/main/assets/licenses/OFL-Geist.txt) |
 | `apps/android/design/src/main/res/font/jetbrains_mono*.ttf` | SIL Open Font License 1.1, [`OFL-JetBrainsMono.txt`](../apps/android/design/src/main/assets/licenses/OFL-JetBrainsMono.txt) |
 | `apps/icons/lucide/*.svg`, and the paths generated from them into `AmuxIconData.swift` and `AmuxIconData.kt` | ISC License, [`apps/icons/lucide/LICENSE`](../apps/icons/lucide/LICENSE), copied into each app beside the fonts' licences |

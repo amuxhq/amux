@@ -8,6 +8,7 @@ use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen};
 
 use crate::contents::{self, Contents};
+use crate::faces::{Face, Faces};
 use crate::feed::Entries;
 use crate::patch::{self, Patches};
 use crate::pictures::{self, Film, Pictures};
@@ -18,6 +19,7 @@ pub struct Drawn {
     pub(crate) entries: Entries,
     pub files: Contents,
     pub patches: Patches,
+    pub faces: Faces,
 }
 
 /// Something to be made, by whoever has the time.
@@ -31,6 +33,7 @@ pub enum Made {
     Picture(ByteKey, pictures::Read),
     File(contents::Made),
     Patch(patch::Made),
+    Face(Face),
 }
 
 impl Work {
@@ -75,6 +78,7 @@ impl Drawn {
             Made::Picture(key, read) => self.pictures.put(key, read, desk),
             Made::File(made) => self.files.take(made),
             Made::Patch(made) => self.patches.take(made),
+            Made::Face(face) => self.faces.put(face),
         }
     }
 }

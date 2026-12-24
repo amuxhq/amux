@@ -3,10 +3,10 @@ import Foundation
 
 /// The marks of the agent programs the apps carry one for, by the id a host
 /// lists the program by, fitted to a 24-point square with how each is
-/// coloured. Every Apple client draws them from here and Android from a
-/// copy of the same data, so a mark is the same wherever an agent is named.
+/// coloured. The app draws them from here and the other clients from
+/// copies of the same data, so a mark is the same wherever an agent is named.
 ///
-/// Sources and licences are in `ProviderMarks-NOTICE.txt` beside this file.
+/// Sources and licences are in `apps/icons/providers/NOTICE.txt`.
 /// Any other agent, a person's own among them, is named in its mark's
 /// place, never given one made up for it.
 public enum ProviderMarks {
@@ -19,14 +19,10 @@ public enum ProviderMarks {
     /// The colour a mark is filled with where its provider is chosen or
     /// named, as 0xRRGGBB, when it has one people know it by: Claude's
     /// terracotta. Codex's and Grok's are drawn in ink, Antigravity's in its
-    /// own colours (`spotted`).
+    /// own colours.
     public static func brand(_ provider: String) -> UInt32? {
         source(provider)?.brand
     }
-
-    /// Whether the mark is painted in colours of its own rather than one
-    /// fill, so it is never drawn as a template.
-    public static func spotted(_ provider: String) -> Bool { !(source(provider)?.spots.isEmpty ?? true) }
 
     /// `provider`'s mark in the 24-point square, parsed once and kept, and
     /// whether it fills by the even-odd rule; nil when the apps carry none.

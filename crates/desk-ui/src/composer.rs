@@ -292,13 +292,10 @@ pub fn frame(
         .round(PANEL)
         .shadow(LYING)
         .leads_to_field()
-        .drops(move |files| Do::Attach {
+        .drops(move |clip| Do::Attach {
             to: to.clone(),
             over: None,
-            clip: Clip {
-                files,
-                ..Clip::default()
-            },
+            clip,
         })
 }
 

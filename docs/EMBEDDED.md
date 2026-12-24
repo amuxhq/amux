@@ -1,6 +1,6 @@
 # The embedded runtime
 
-*For developers working on the Rust side of the Mac, iPhone and Android apps, or building another rich client on the same layer.*
+*For developers working on the Rust side of the iPhone and Android apps, or building another rich client on the same layer.*
 
 A rich client needs four things from Rust: the app state and screens it draws, a
 driver to carry its daemon calls, an in-process daemon on mobile, and a UniFFI
@@ -10,18 +10,18 @@ seven crates (plus `uniffi-bindgen` at build time):
 | Crate | Owns |
 | --- | --- |
 | `app-core` | What all four clients decide, as plain state stepped by inputs with nothing in it that waits: chats, fleet, asks, reviews, files, previews, terminals, devices, settings, setup and usage |
-| `app-desk` | The Mac app's core (`DeskCore`) over `app-core`: window, sidebar, tool tabs, navigation history, menus and keyboard shortcuts |
+| `app-desk` | The desktop app's core (`DeskCore`) over `app-core`: window, sidebar, tool tabs, navigation history, menus and keyboard shortcuts |
 | `app-phone` | The iPhone and Android apps' core (`PhoneCore`) over `app-core`: tabs, navigation stacks, sheets and system Back handling |
 | `app-driver` | Runs any `app-core` app against a daemon: `Driver` makes the gRPC/in-memory calls through `client` and posts replies; `Runner` holds the core and driver behind one lock for main-thread intents and core-thread pumping, for native apps that keep a copy of the screen; `Owned` holds them on one thread, for clients in Rust that read the screen where it is |
-| `app-values` | UniFFI value definitions shared across Swift and Kotlin (start/attach config, lifecycle, account requests, installer/update types, terminal helpers), the code colouring an app draws with (`highlight_block`, `highlight_patch`, `highlight_file`), and re-exported scaffolding for `app-desk` and `app-phone` so storybooks draw without linking the runtime |
+| `app-values` | UniFFI value definitions shared across Swift and Kotlin (start config, lifecycle, account requests, terminal helpers), the code colouring an app draws with (`highlight_block`, `highlight_patch`, `highlight_file`), and re-exported scaffolding for `app-phone` so storybooks draw without linking the runtime |
 | `app-embedded` | The daemon hosted in the phone's own process: one installation with one profile per account, each with its identity, trust, store of replica rows, pairing, direct links and relay link; and `Phone`, the driver that steps its cores on a wake descriptor and confines its transport to one thread |
-| `app-bridge` | The slim UniFFI bridge over `DeskApp`, `PhoneApp` and `ReadFile`, top-level stateless calls (`version`, `bytes_received`, `previews_live`, `page_url`, `page_path`, `page_may_go`, `install`, `check_for_update`, `account_request`), and the compiled library (`libamux_app.a` on Apple, `libamux_app.so` on Android and host JVM) |
+| `app-bridge` | The slim UniFFI bridge over `PhoneApp` and `ReadFile`, top-level stateless calls (`version`, `bytes_received`, `previews_live`, `page_url`, `page_path`, `page_may_go`, `account_request`), and the compiled library (`libamux_app.a` on iOS, `libamux_app.so` on Android and host JVM) |
 
-The [Mac app](MAC.md) runs `DeskApp` attached to the machine's daemon; the
-[iPhone app](IOS.md) and [Android app](ANDROID.md) run `PhoneApp` over the
-embedded daemon (`app-embedded`). All three link `app-bridge`, with
-`uniffi-bindgen` generating typed Swift and Kotlin bindings from the same Rust
-API.
+The [iPhone app](IOS.md) and [Android app](ANDROID.md) run `PhoneApp` over the
+embedded daemon (`app-embedded`). Both link `app-bridge`, with `uniffi-bindgen`
+generating typed Swift and Kotlin bindings from the same Rust API. The
+[desktop app](DESKTOP_UI.md) is in Rust, attached to the machine's daemon: it
+runs `DeskCore` through `app-driver` itself and needs no bridge.
 
 ## The dependency rule
 
@@ -30,7 +30,7 @@ reaches the daemon. The cores (`app-core`, `app-desk`, `app-phone`) are pure
 state machines with no async runtime, socket or lock. `app-driver` talks to a
 daemon only through `client::Installation` and `client::Client`, the same seam
 the terminal client (`app-term` / `tui`) uses: generated stubs over the daemon's
-front door and profile sockets on a desktop (`desk_start` / `attach_desk`), and
+front door and profile sockets on a desktop (`Installation::connect`), and
 over the embedded installation's routes called in memory on a phone
 (`phone_start`), where the node's router carries calls addressed to another host
 to it just as a desktop daemon does.
@@ -44,9 +44,9 @@ architectural boundaries:
 | `app-desk` | at most `app-core` |
 | `app-phone` | at most `app-core` |
 | `app-driver` | `app-core`, `client`, `wire` |
-| `app-values` | `app-core`, `app-desk`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` |
+| `app-values` | `app-core`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` |
-| `app-bridge` | `app-core`, `app-desk`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `installer` (desktop only), `node`, `tls`, `ui-format`, `wire` |
+| `app-bridge` | `app-core`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `node`, `tls`, `ui-format`, `wire` |
 
 `app-core`, `app-desk`, `app-phone`, `app-driver` and `app-values` are UI
 crates, which may not reach `node`, `store`, `interpret` or `agent` directly or
@@ -61,7 +61,7 @@ as a driven build carries it, and fails if `agent`, `interpret`, `acp-protocol`,
 `claude-protocol`, `codex-protocol`, `installer`, `supervisor-core`,
 `uniffi_bindgen` or a crate that exists for tests appears. `just mobile-check`
 checks `app-bridge` and every crate beneath it (`node`, `client`, `ui-state`,
-`ui-format`, `app-core`, `app-desk`, `app-phone`, `app-driver`, `app-values`,
+`ui-format`, `app-core`, `app-phone`, `app-driver`, `app-values`,
 `app-embedded`) for the iOS device and simulator targets, and `just android check`
 checks the same graph for Android.
 
@@ -94,30 +94,28 @@ How a chat is opened and kept current against the local runtime is on
 
 ## Screens, changes and the loop
 
-Every native app follows the same two-thread model, driven by
+Both phones' apps follow the same two-thread model, driven by
 [`app_driver::Runner`](../crates/app-driver/src/lib.rs); Rust never calls into
 Swift or Kotlin:
 
-- **The main thread** hands user gestures to `send` (`DeskApp::send` /
-  `PhoneApp::send`) and platform news to `host` (`DeskApp::host` /
-  `PhoneApp::host`). Both return everything that changed in the same turn
-  (`DeskChanges` or `PhoneChanges`): either the whole initial screen (`opened`)
-  or incremental updates to the window/phone frame and shared pages/chats
+- **The main thread** hands user gestures to `PhoneApp::send` and platform news to
+  `PhoneApp::host`. Both return everything that changed in the same turn
+  (`PhoneChanges`): either the whole initial screen (`opened`)
+  or incremental updates to the phone's frame and shared pages/chats
   (`SharedMoved`), followed by platform `Effect`s only the OS can carry out
   (reading a picked file, writing kept state, opening a URL or system settings,
   playing a sound, talking to the app store, etc.).
-- **One background core thread**, owned by the native side (`AmuxDesk` /
-  `AmuxPhone` on Apple, `PhoneCore` in `:core:mirror` on Android), loops over
+- **One background core thread**, owned by the native side (`AmuxPhone` on iOS, `PhoneCore` in `:core:mirror` on Android), loops over
   `wait_wake(timeout_ms)` and `pump()`. When `pump()` returns `true` (daemon
   replies, streams or timers moved the core), it posts a turn to the main thread
-  to call `take()` and apply the returned changes to the mirror (`DeskMirror` /
-  `PhoneMirror`).
+  to call `take()` and apply the returned changes to the mirror
+  (`PhoneMirror`).
 - **Any thread** may answer asynchronous platform reads (`file_read`, `kept`),
   read cached attachment/image bytes (`blob`), or fetch a `ReadFile` handle
   (`file`) whose `code()`, `prose()`, `scopes()` and `find()` run off the main
   thread.
 
-On the phone, `PhoneApp` additionally owns the embedded installation:
+`PhoneApp` also owns the embedded installation:
 `phone_start` starts `app_embedded::Phone` (which confines links, channels,
 gRPC and client streams to one tokio thread) and spawns an internal
 `amux-installation` thread that waits on `Phone::wake_fd()` beside a `StopLatch`
@@ -227,8 +225,7 @@ with generated Swift and Kotlin classes and typed `Result` / `BridgeError`
 error propagation. A panic aborts the app: every library built for an app has
 `panic = "abort"`. Nothing in the library calls into the client.
 
-Every stateful handle is a UniFFI `Object` (`Arc<DeskApp>`, `Arc<PhoneApp>`,
-`Arc<ReadFile>`) with typed methods directly on the object, and stateless
+Every stateful handle is a UniFFI `Object` (`Arc<PhoneApp>`, `Arc<ReadFile>`) with typed methods directly on the object, and stateless
 helpers are top-level UniFFI functions in `app-bridge` (plus formatting and
 highlighting helpers in `ui-format`, `app-core` and `app-values`). Adding an
 operation means adding a method or function to
@@ -239,24 +236,16 @@ build.
 
 | Surface | Handle | What it covers |
 | --- | --- | --- |
-| Top-level functions | none | Build and transport counters (`version`, `bytes_received`, `previews_live`), `.html` page address rules (`page_url`, `page_path`, `page_may_go`; [tunnels](TUNNELS.md)), the Mac app's installer and self-updater (`install`, `check_for_update`; [the installer](../crates/installer/src/lib.rs)), and the apps' account-service client (`account_request`; [the cloud page](CLOUD.md)); the last three block on a shared Tokio runtime |
-| `DeskApp` | `Arc<DeskApp>` | The desktop app's core (`DeskCore`, powering the [Mac app](MAC.md)), started against the local daemon with `desk_start(config, opened_for_ask)`. Main thread: `send(DeskIntent)`, `host(HostNews)`, `take()` (each returning `DeskChanges`). Core thread: `wait_wake(timeout_ms)` and `pump()`. Any thread: `file_read`, `kept`, `blob`, `file` (returning `Arc<ReadFile>`), and `stop`. Wrapped on Apple by `AmuxDesk` (`Desk`) and `DeskMirror` in `AmuxMirror` |
+| Top-level functions | none | Build and transport counters (`version`, `bytes_received`, `previews_live`), `.html` page address rules (`page_url`, `page_path`, `page_may_go`; [tunnels](TUNNELS.md)), and the apps' account-service client (`account_request`; [the cloud page](CLOUD.md)), which blocks on a shared Tokio runtime |
 | `PhoneApp` | `Arc<PhoneApp>` | The phone app's core (`PhoneCore`, powering the [iPhone](IOS.md) and [Android](ANDROID.md) apps) over the embedded installation, started with `phone_start(StartConfig, PhoneConfig)`. Main thread: `send(PhoneIntent)`, `host(HostNews)`, `take()` (each returning `PhoneChanges`). Core thread: `wait_wake(timeout_ms)` and `pump()`. Any thread: `lifecycle(Lifecycle)`, `warm(host, agent, in_background, timeout_ms)`, `discovered(Vec<Found>)`, `file_read`, `kept`, `blob`, `file`, and `stop`. Wrapped by `AmuxPhone` (`Phone`) / `PhoneMirror` on iOS and `PhoneCore` / `PhoneMirror` in `:core:mirror` on Android |
-| `ReadFile` | `Arc<ReadFile>` | A read file's handle returned by `DeskApp::file` / `PhoneApp::file`: `text()`, `bytes()`, `code()` (`HighlightedCode`), `prose()` (`Markdown`), `scopes()` (`Vec<CodeScope>`), and `find(words)` (`FoundInFile`). Holding it costs nothing, so apps run highlighting, prose parsing and search off the main thread |
+| `ReadFile` | `Arc<ReadFile>` | A read file's handle returned by `PhoneApp::file`: `text()`, `bytes()`, `code()` (`HighlightedCode`), `prose()` (`Markdown`), `scopes()` (`Vec<CodeScope>`), and `find(words)` (`FoundInFile`). Holding it costs nothing, so apps run highlighting, prose parsing and search off the main thread |
 
 ```rust
-// Phone (iOS / Android):
 let app = phone_start(start_config, phone_config)?;
 // On the main thread: take() returns the initial PhoneChanges (`opened`),
 // then send(intent) / host(news) return synchronous changes and effects.
 // On a background thread: loop on app.wait_wake(-1) and app.pump(); when
 // pump() returns true, schedule main thread to call app.take().
-app.stop();
-
-// Desktop (Mac):
-install(install_options)?;
-let app = desk_start(attach_config, opened_for_ask)?;
-// Same main-thread send/host/take + core-thread wait_wake/pump loop.
 app.stop();
 ```
 
@@ -265,9 +254,9 @@ Every call, its arguments and its threading are exported by
 
 ## Building the bridge
 
-The bridge is `app-bridge` built as `libamux_app.a` (Apple) or `libamux_app.so`
+The bridge is `app-bridge` built as `libamux_app.a` (iOS) or `libamux_app.so`
 (Android/JVM), with Swift and Kotlin bindings generated by `uniffi-bindgen`. On
-the Apple platforms Buck2 builds it in the configuration each app build needs,
+iOS Buck2 builds it in the configuration each app build needs,
 and the Swift that imports it links the static library and its link arguments
 directly, so no XCFramework is assembled (`apps/apple/Packages/AmuxCore/BUCK`,
 `bridge()` in `apps/apple/defs.bzl`):
@@ -281,9 +270,8 @@ directly, so no XCFramework is assembled (`apps/apple/Packages/AmuxCore/BUCK`,
   speed), and the app links with `-no_exported_symbols` so the linker can
   dead-strip the bridge. `just ios scope-audit` refuses a Release app that
   loads SQLite from the system rather than carrying the bridge's.
-- The Mac app links the macOS build the same way; bridge-free targets such as
-  the Mac storybook link `AmuxValuesArchive` (`app-values` alone, with the code
-  highlighter and no runtime).
+- Bridge-free targets, such as the packages' tests, link `AmuxValuesArchive`
+  (`app-values` alone, with the code highlighter and no runtime).
 
 A simulator build and a device build are different configurations of the
 same targets, so neither invalidates the other.
@@ -300,9 +288,8 @@ scope-audit` for what the shipping library must not carry).
 | Command | What it proves |
 | --- | --- |
 | `just test-crate app-core` | Pure core state, feed folding, view goldens, asks, reviews, subagents, runs and usage across all agent kinds |
-| `just test-crate app-desk` | Every Mac app feature and workflow (`DeskCore`) stepped deterministically against `app-world` (chats, fleet, sidebar, tabs, reviews, files, previews, terminals, devices, settings, setup, updates, usage, reports, crashes) |
+| `just test-crate app-desk` | Every desktop app feature and workflow (`DeskCore`) stepped deterministically against `app-world` (chats, fleet, sidebar, tabs, reviews, files, previews, terminals, devices, settings, setup, updates, usage, reports, crashes) |
 | `just test-crate app-phone` | Phone app stack navigation, tabs, sheets, notices, files, previews and background/service flows (`PhoneCore`) against `app-world` |
-| `just test-crate app-driver` | `Driver` and `Runner` wiring against real daemons, hosted installations and preview proxies (`tests/daemon.rs`, `driver.rs`, `hosted.rs`, `node.rs`, `proxy.rs`) |
+| `just test-crate app-driver` | `Driver` and `Runner` wiring against real daemons, hosted installations and preview proxies (`tests/daemon.rs`, `driver.rs`, `hosted.rs`, `node.rs`, `proxy.rs`); the desktop core over one, sending a message with a file (`attached.rs`), and that a world in memory (`app-world`) comes to the same thing on screen as real daemons (`seam.rs`) |
 | `just test-crate app-embedded` | A phone pairs by comparing a number and reads a machine's agents from its own rows; relinks when its browser finds the machine again; each account is a profile and only the resumed one holds a relay link; a signed-in phone reaches its hosts over the relay; a report carries the runtime's log, masked |
-| `just test-crate app-bridge` | `DeskApp` wake-driven loop against a real `net-harness` daemon (`tests/desk.rs`), and end-to-end seam parity checks (`tests/seam.rs`) asserting identical observable outcomes between `app-world` (`TestApp<DeskCore>`) and real `net-harness` daemons via `attach_desk` |
 | `just android unit` | Kotlin mirror and core-loop tests (`PhoneCoreTest`, `MirrorTest` in `:core:mirror`), `PhoneShellTest` in `:shell`, and all Kotlin JVM and Robolectric suites |

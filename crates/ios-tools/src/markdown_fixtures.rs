@@ -1,6 +1,6 @@
 //! Markdown parsed by the shared parser for clients that draw without the
-//! bridge: the Mac storybook, the iPhone catalogue, the Android storybook
-//! and the client tests that draw prose. Each builds its rows from values
+//! bridge: the iPhone catalogue, the Android storybook and the client tests
+//! that draw prose. Each builds its rows from values
 //! alone, and a row's words come parsed, so the parse they would have had
 //! is checked in here: `cargo run -p ios-tools -- markdown-fixtures` writes
 //! it and `--check` fails when the committed file differs.
@@ -55,46 +55,6 @@ pub const OUTPUT: &str = "apps/apple/Packages/AmuxCore/Tests/Fixtures/markdown-f
 
 /// Every text the stories, the catalogue and the client tests draw as prose.
 const SOURCES: &[&str] = &[
-    // The Mac storybook.
-    "The relay test fails about one run in twenty on CI. Can you find out why?",
-    "I'll start with the test and the last few CI logs.",
-    "Found it. The test cuts the link **before the relay has acknowledged the hello**, so on a slow runner the reconnect races the first handshake.\n\n- `reconnect_after_cut` sleeps 50 ms instead of waiting for the link to settle\n- on CI the hello takes up to 80 ms\n\nThe fix is to wait on the settled event:\n\n```rust\nlink.settled().await;\nrelay.cut(&link);\n```",
-    "Draft the release notes for 0.9.0 from the changelog.",
-    "Audit the pairing code four ways at once and report back.",
-    "Starting four subagents, one per area.",
-    "Survey the relay's retry path: where a dropped link is retried, and what bounds it.",
-    "The dialler retries a dropped link with backoff capped at 30 s and gives up at the link's deadline. The cap is `MAX_BACKOFF` in dial.rs.",
-    "Two things on the test.",
-    "Both done: the dial names its host in the error, and the wait for the link to settle is bounded by `SETTLE`, so a link that never settles fails the test instead of hanging it.",
-    // The chat beside the Mac storybook's cards.
-    "Can the card list the subagents too, and the commands the agent leaves running? Maybe make each part collapsible.",
-    "Yes. Both already exist in data every app shares, along with the agent's task list, and each background job can be stopped on its own.\n\nThe phone's overview shows both; the Mac shows neither yet, so the card becomes the Mac's overview.",
-    // The Mac storybook's tour of how turns end.
-    "How does the journal rotate its files?",
-    "I'll start at the journal crate's entry point.",
-    "Rotation lives in the writer; reading that next.",
-    "The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.",
-    "Run the store's checks.",
-    "The store's 48 tests pass, the lint is clean and the working tree has no changes.",
-    "Draft the release notes for 0.11.",
-    "Mention the store reset too.",
-    "Reading what changed since 0.10.2.",
-    "Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.",
-    "Soak the relay for an hour.",
-    "Publish the notes.",
-    "Start the nightly build in the background.",
-    "The nightly build is running in the background; I'll say when it finishes.",
-    "The nightly build finished: all 214 tests passed.",
-    "Tidy the stale fixtures.",
-    "Looking for fixtures nothing reads.",
-    "Read every crate's README and check their links.",
-    "Starting with the journal and the store.",
-    "Now the views every client shares.",
-    "Next, the daemon and what it runs.",
-    "Then the clients.",
-    "The test harnesses come last.",
-    "And the odds and ends.",
-    "Every README is read; checking their links now.",
     // The iPhone catalogue and the Android storybook.
     "Collapse the pairing errors onto one string.",
     "Here is the screen and the log.",

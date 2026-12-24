@@ -8,7 +8,6 @@ package_library(
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxCore",
-        "//apps/apple/Packages/AmuxCore:AmuxPreview",
         "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxReview",
         "//apps/apple/Packages/AmuxCore:AmuxTerminal",
@@ -31,14 +30,6 @@ package_tests(
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxPush:AmuxPush",
     ],
-)
-
-# The rule code's colours are held to, shared with the Mac app's tests so
-# both apps check the same thing.
-export_file(
-    name = "CodeContrast.swift",
-    src = "Tests/AmuxFeaturesTests/CodeContrast.swift",
-    visibility = ["PUBLIC"],
 )
 
 # The Swift sources at their paths in the checkout, for the repository

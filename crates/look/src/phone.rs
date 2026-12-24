@@ -166,6 +166,20 @@ impl Handset<'_> {
         })
     }
 
+    /// A chat's overview, once it is open: until then the page is all there is
+    /// to see of it.
+    fn card(&self, around: &Around) -> Option<El<Do>> {
+        self.with(around, |screen, app| {
+            let place = phone_ui::card_on_top(screen)?;
+            let PhonePlace::Card(id) = &place else {
+                return None;
+            };
+            let view = screen.chats.get(id)?.card.as_ref()?;
+            let (what, _) = phone_ui::page(screen, &place, app).filter(|_| view.open)?;
+            Some(card(what, app.look, around))
+        })
+    }
+
     fn with<T>(&self, around: &Around, then: impl FnOnce(&PhoneScreen, &FromApp) -> T) -> T {
         let app = FromApp {
             around,
@@ -239,8 +253,9 @@ impl App for Handset<'_> {
     fn screen(&self, around: &Around) -> El<Do> {
         let page = self.page(around);
         let page = maybe(page, |(page, _)| page);
+        let card = maybe(self.card(around), |card| card);
         let sheet = maybe(self.sheet(around), |(what, _)| sheet(what, around));
-        layers([page, self.bar(around), sheet, keyboard(around)])
+        layers([page, card, self.bar(around), sheet, keyboard(around)])
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -317,6 +332,29 @@ fn sheet(what: El<Do>, around: &Around) -> El<Do> {
         let sheet = if own > HEAD { own.min(tall) } else { tall };
         room.put(0, rect(0.0, 0.0, room.width, height));
         room.put(1, rect(0.0, height - sheet, room.width, sheet));
+        height
+    })
+}
+
+/// A card over the chat's foot, in from the side as far as it comes.
+fn card(what: El<Do>, look: &Look, around: &Around) -> El<Do> {
+    let [top, right, bottom, _] = around.clear();
+    let what = what
+        .border(look.hair, QUIET.alpha(80, 80))
+        .round(22.0)
+        .clip();
+    let dim = column([]).fill(Shade::hex(0, 0).alpha(64, 115));
+    let widest = if look.text >= 1.35 { 380.0 } else { 346.0 };
+    by_hand([dim, what], move |room| {
+        let height = room.height.unwrap_or_default();
+        let wide = (room.width - 24.0).min(widest);
+        let ends = height - bottom - 10.0;
+        let tall = room.height_at(1, wide).min(ends - top - 8.0);
+        room.put(0, rect(0.0, 0.0, room.width, height));
+        room.put(
+            1,
+            rect(room.width - right - 12.0 - wide, ends - tall, wide, tall),
+        );
         height
     })
 }

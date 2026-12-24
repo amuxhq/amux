@@ -176,6 +176,16 @@ impl DrawnPage {
         }
     }
 
+    /// The `UIView` that stands where a chat's page has the edge its overview
+    /// is pulled in by. A view the app puts in it is laid out each time the
+    /// page moves it.
+    pub fn overview_place(&self) -> u64 {
+        #[cfg(target_os = "ios")]
+        return self.held.get_on_main(|it| it.overview_place());
+        #[cfg(not(target_os = "ios"))]
+        0
+    }
+
     /// The page has no such field any more.
     pub fn field_gone(&self, number: u64) {
         #[cfg(target_os = "ios")]

@@ -146,6 +146,8 @@ pub fn bar(screen: &PhoneScreen, place: &PhonePlace, on: &On) -> Bar {
             rows.find(|row| row.host == *host)
                 .map_or_else(Bar::default, |row| one_device(row, on))
         }
+        // It stands under the chat's own.
+        PhonePlace::Card(_) => Bar::default(),
         PhonePlace::Page(page) => on_stack(screen, page),
         PhonePlace::Sheet(_) => {
             in_sheet(screen).map_or_else(Bar::default, |what| sheet(screen, &what))

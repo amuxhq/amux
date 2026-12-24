@@ -13,7 +13,7 @@ import UIKit
 ///
 /// It stands where the reply box does, as tall as what it says, and scrolls
 /// inside itself once that is more than the screen.
-public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMenuInteractionDelegate {
+public final class OverviewCardView: AmuxView, OverviewCard, UIScrollViewDelegate, UIContextMenuInteractionDelegate {
     private var chat: ChatMirror
     private var card: CardView
     private let phone: PhoneDoing
@@ -25,8 +25,7 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
     private var explained: String?
     private var more = false
 
-    private let shadowView = UIView()
-    private let cardSurface = UIView()
+    private let ground: OverviewCardGround
     private let scrollView = UIScrollView()
     private let rowsStack = VStackView(spacing: 0)
     private let fade = FadeOutView()
@@ -61,32 +60,19 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
         self.phone = phone
         self.room = room
         self.close = close
+        ground = OverviewCardGround(design: design)
         super.init(design: design)
         translatesAutoresizingMaskIntoConstraints = false
         backgroundColor = .clear
 
-        shadowView.translatesAutoresizingMaskIntoConstraints = false
-        shadowView.backgroundColor = .clear
-        shadowView.layer.shadowColor = UIColor.black.cgColor
-        shadowView.layer.shadowOpacity = 0.16
-        shadowView.layer.shadowRadius = 24
-        shadowView.layer.shadowOffset = CGSize(width: 0, height: 12)
-        addPinnedSubview(shadowView)
-
-        cardSurface.translatesAutoresizingMaskIntoConstraints = false
-        cardSurface.backgroundColor = design.raised.uiColor
-        cardSurface.layer.cornerRadius = design.metrics.floatRadius
-        cardSurface.layer.cornerCurve = .continuous
-        cardSurface.layer.borderWidth = design.metrics.hairline
-        cardSurface.clipsToBounds = true
-        shadowView.addPinnedSubview(cardSurface)
+        addPinnedSubview(ground)
 
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.showsVerticalScrollIndicator = false
         scrollView.showsHorizontalScrollIndicator = false
         scrollView.alwaysBounceVertical = false
         scrollView.delegate = self
-        cardSurface.addPinnedSubview(fade)
+        ground.surface.addPinnedSubview(fade)
         fade.addPinnedSubview(scrollView)
 
         scrollHeightConstraint = scrollView.heightAnchor.constraint(equalToConstant: 44)
@@ -105,7 +91,6 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
             rowsStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
         ])
 
-        updateSurfaceColors()
         rebuild()
     }
 
@@ -127,21 +112,13 @@ public final class OverviewCardView: AmuxView, UIScrollViewDelegate, UIContextMe
         }
     }
 
-    private func updateSurfaceColors() {
-        cardSurface.backgroundColor = design.raised.uiColor
-        cardSurface.layer.borderColor = design.hairline.uiColor.resolvedColor(with: traitCollection).cgColor
-    }
-
     public override func applyAppearance() {
         super.applyAppearance()
-        updateSurfaceColors()
         rebuild()
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        shadowView.layer.shadowPath = UIBezierPath(
-            roundedRect: bounds, cornerRadius: design.metrics.floatRadius).cgPath
         let width = bounds.width
         if width > 0, abs(width - lastContentWidth) > 0.5 {
             lastContentWidth = width

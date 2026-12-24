@@ -76,6 +76,10 @@ extension Phone {
                     .map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
             },
             fieldGone: { page.fieldGone(number: $0) },
+            overviewPlace: {
+                UnsafeRawPointer(bitPattern: UInt(page.overviewPlace()))
+                    .map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
+            },
             fieldTall: { page.fieldTall(number: $0, height: Double($1)) },
             fieldHasKeyboard: { page.fieldHasKeyboard(number: $0, has: $1) })
     }

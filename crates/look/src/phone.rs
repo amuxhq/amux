@@ -196,6 +196,12 @@ impl App for Handset<'_> {
         let action = match action {
             Do::Core(action) => action,
             Do::EndSearch(Some(then)) => return self.step(*then),
+            Do::Clear(field) => {
+                self.app.write_over(&field, "");
+                self.w.settle();
+                self.draw_all();
+                return Vec::new();
+            }
             Do::Fold(name) => {
                 if !self.unfolded.remove(&name) {
                     self.unfolded.insert(name);

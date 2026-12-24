@@ -189,6 +189,11 @@ fn keys(look: &Look, id: &ChatId, shown: &TerminalScreenView, typed: u64, up: bo
         } else {
             icons::KEYBOARD
         };
+        // The longest word, which seven keys on a narrow phone leave less room.
+        let size = match key {
+            TerminalRowKey::Space => size.min(13.0),
+            _ => size,
+        };
         let label = match key {
             TerminalRowKey::Keyboard => mark(icon, 20.0, ink),
             _ => words(span(label, look.detail.sized(size).weight(MEDIUM), ink)).lines(1),

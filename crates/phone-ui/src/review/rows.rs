@@ -99,6 +99,15 @@ pub fn code_row(shown: &Shown) -> El<Do> {
         ReviewRowOf::File(head) => file_head(head, shown),
         ReviewRowOf::Line(line) => {
             let row = changed(&look.parts, style.set, line, shown.picked, None);
+            let key = || shown.row.key.clone();
+            let row = if style.fixed {
+                row
+            } else {
+                row.by_reader(vec![
+                    Item::new("Select Line", style.does(ReviewAct::Tap(key()))),
+                    Item::new("Comment", style.does(ReviewAct::CommentOn(key()))),
+                ])
+            };
             match shown.fresh {
                 None => row,
                 Some(n) => row.flashes(FRESH, ("fresh", &style.chat, n)),

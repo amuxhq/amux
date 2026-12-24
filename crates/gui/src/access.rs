@@ -113,7 +113,8 @@ impl<A: Clone> Geometry<A> {
         let mut around = self.within(at).map(|at| &self.places[at].node);
         let found = around.find(|node| {
             let says = &node.says;
-            !says.second.is_empty() || says.selects.is_some() || says.aside
+            let some = !says.second.is_empty() || !says.by_reader.is_empty();
+            some || says.selects.is_some() || says.aside
         });
         found.map(|node| node.id)
     }
@@ -128,6 +129,7 @@ impl<A: Clone> Geometry<A> {
         let says = &place.node.says;
         let of_words = says.selects.as_ref().and_then(|it| it.as_ref());
         let mut offered = Vec::new();
+        can_do(&says.by_reader, &mut offered);
         if says.second.is_empty() {
             let items = of_words.map(|menu| menu(&self.words_in(from)));
             can_do(&items.unwrap_or_default(), &mut offered);

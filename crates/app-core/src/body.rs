@@ -468,6 +468,17 @@ impl Body {
         }
     }
 
+    /// Whether a file open there has a search over it.
+    pub fn searches_file(&self, of: &FilesOf, id: u64) -> bool {
+        let files = match of {
+            FilesOf::Agent(chat) => self.chats.get(chat).map(|chat| &chat.files),
+            FilesOf::Device { profile, host } => {
+                (self.profiles.get(&profile.0)).and_then(|profile| profile.files.get(&host.0))
+            }
+        };
+        files.is_some_and(|files| files.searches(id))
+    }
+
     fn in_chat(&mut self, id: &ChatId, act: impl FnOnce(&mut Chat)) {
         if let Some(chat) = self.chats.get_mut(id) {
             act(chat);

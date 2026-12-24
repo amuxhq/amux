@@ -23,6 +23,7 @@ pub mod grid;
 pub mod icons;
 pub mod lines;
 pub mod look;
+pub mod map;
 pub mod marking;
 pub mod marks;
 pub mod message;

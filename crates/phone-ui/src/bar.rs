@@ -304,7 +304,7 @@ fn reachable(rows: &[DeviceRow]) -> Option<String> {
     let reached = paired().filter(there).count();
     let away = paired().filter(|row| row.line == DeviceLine::Away).count();
     let lost = paired().count().saturating_sub(reached + away);
-    let some = |count: usize, said: String| Some(said).filter(|_| count > 0);
+    let some = |count: usize, said: String| (count > 0).then_some(said);
     let parts = [
         some(reached, format!("{reached} reachable")),
         some(away, plural(away, "needs Pro", "need Pro")),
@@ -541,6 +541,10 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
             ..titled("Settings")
         },
         InSheet::Accounts(_) => titled("Accounts"),
+        InSheet::Map(..) => Bar {
+            end: shut("Close").into_iter().collect(),
+            ..titled("Files")
+        },
         InSheet::Pairing(_) => Bar {
             start: shut("Cancel").into_iter().collect(),
             ..titled("Pair a Device")

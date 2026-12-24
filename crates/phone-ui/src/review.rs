@@ -2,6 +2,7 @@
 //! one list, each under its head, and over the end of it what is picked, the
 //! comment being written, or the way on to the message that sends them.
 
+mod map;
 mod rows;
 
 use std::collections::HashSet;
@@ -111,6 +112,22 @@ pub fn review(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
             .pads(app.around.clear())
             .pad_xy(MARGIN, 16.0),
     }
+}
+
+/// The review whose map is up over it.
+pub fn mapped<'a>(screen: &'a PhoneScreen, id: &ChatId) -> Option<&'a ReviewPageView> {
+    let shown = screen.chats.get(id)?.parts.review.as_ref()?;
+    shown.page.as_ref().filter(|page| page.map)
+}
+
+pub fn map(
+    screen: &PhoneScreen,
+    id: &ChatId,
+    page: &ReviewPageView,
+    app: &FromApp,
+) -> (El<Do>, Vec<Written>) {
+    let map = &screen.chats[id].parts.review_map;
+    (map::map(id, page, map, app), map::written(id, page))
 }
 
 /// The field a comment is written in.

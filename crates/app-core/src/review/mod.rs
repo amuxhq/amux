@@ -110,6 +110,9 @@ pub enum ReviewAct {
     /// the page's order.
     NextFile,
     PreviousFile,
+    /// Brings the map up over the page, or puts it away, where there is no
+    /// room for it beside. Going to anything from it puts it away.
+    Map(bool),
     /// Opens or shuts what the map lists of a file, which then stays so.
     Outline {
         path: String,
@@ -192,6 +195,8 @@ pub struct Review {
     round: Option<round::Round>,
     /// The review was on screen when last settled.
     up: bool,
+    /// The map is over the page.
+    map: bool,
     writing: Option<Writing>,
     keeping: keep::Keeping,
     /// The comment's words. One field for every comment, so that a native

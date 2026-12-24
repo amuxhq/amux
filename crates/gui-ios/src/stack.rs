@@ -10,11 +10,13 @@ use gui::paint::{Frame, Layer, PagePlace};
 use gui_apple::{Gpu, Painted};
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
-use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::NSObjectProtocol;
 use objc2_quartz_core::{CACornerMask, CAMetalLayer, CATransaction};
-use objc2_ui_kit::UIView;
+use objc2_ui_kit::{UIGestureRecognizer, UIPanGestureRecognizer, UIView};
 
 /// The surfaces of one view, from the bottom up.
 #[derive(Default)]
@@ -102,7 +104,7 @@ impl Stack {
                     Piece::Hosted(number, clip) if *number == place.page => Some(clip.clone()),
                     _ => None,
                 });
-                Piece::Hosted(place.page, kept.unwrap_or_else(|| Clip::new(mtm)))
+                Piece::Hosted(place.page, kept.unwrap_or_else(|| Clip::new(on)))
             }
         };
         let pieces: Vec<_> = frame.layers.iter().map(&mut piece).collect();
@@ -193,14 +195,33 @@ define_class!(
     #[name = "AmuxHostedClip"]
     pub struct Clip;
 
+    impl Clip {
+        // A drag to the side may be the swipe that goes back.
+        #[unsafe(method(gestureRecognizerShouldBegin:))]
+        fn gesture_should_begin(&self, gesture: &UIGestureRecognizer) -> bool {
+            let pan = gesture.downcast_ref::<UIPanGestureRecognizer>();
+            pan.is_none_or(|pan| {
+                let by = pan.velocityInView(Some(self));
+                by.y.abs() > by.x.abs()
+            })
+        }
+    }
+
     unsafe impl NSObjectProtocol for Clip {}
 );
 
 impl Clip {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let made = Self::alloc(mtm).set_ivars(());
+    /// `on` is told of a drag on the native view that it has no use for: its
+    /// own gestures come first, and one with nothing to scroll has none.
+    fn new(on: &UIView) -> Retained<Self> {
+        let made = Self::alloc(on.mtm()).set_ivars(());
         let made: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         made.setClipsToBounds(true);
+        let pan = UIPanGestureRecognizer::new(on.mtm());
+        // SAFETY: a recognizer holds its target weakly, and `on` has the method.
+        unsafe { pan.addTarget_action(on, sel!(draggedOver:)) };
+        pan.setMaximumNumberOfTouches(1);
+        made.addGestureRecognizer(&pan);
         made
     }
 

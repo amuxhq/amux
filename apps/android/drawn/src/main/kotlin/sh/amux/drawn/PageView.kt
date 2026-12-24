@@ -47,13 +47,13 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     var text = 1f
         set(value) = changed(field != value) { field = value }
 
-    /** How far the bar at the screen's foot reaches over the page. */
-    var foot = 0
-        set(value) = changed(field != value) { field = value }
-
-    /** How far the keyboard does now. It is told for every frame while it moves. */
-    var keyboard = 0
-        set(value) = changed(field != value) { field = value }
+    /**
+     * How far the bar at the screen's foot and the keyboard reach over the
+     * page. Asked as each frame is about to be made: whoever knows may only
+     * lay itself out as the window is drawn, a frame behind the keyboard.
+     */
+    var foot: () -> Int = { 0 }
+    var keyboard: () -> Int = { 0 }
 
     private val painter = Painter(page)
     private val views = HashMap<Long, Hosted>()
@@ -130,6 +130,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     }
     private val later = Runnable(::refresh)
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
+        if (foot() != sizes[5].toInt() || keyboard() != sizes[7].toInt()) refresh()
         if (due) {
             due = false
             show()
@@ -201,8 +202,8 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         sizes[0] = width.toFloat()
         sizes[1] = height.toFloat()
         sizes[2] = resources.displayMetrics.density
-        sizes[5] = foot.toFloat()
-        sizes[7] = keyboard.toFloat()
+        sizes[5] = foot().toFloat()
+        sizes[7] = keyboard().toFloat()
         sizes[8] = text
         val still = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         val contrast = accessibility.isHighContrastTextEnabled()

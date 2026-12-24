@@ -1,8 +1,6 @@
 //! What the agent asks, on a card over the end of its chat in place of the
 //! composer, and every way to answer it.
 
-use std::rc::Rc;
-
 use app_core::asks::{
     AskField, AsksView, FormEntry, FormFieldView, NoteView, PickOffer, QuestionOffers,
     QuestionsView, SwitchView,
@@ -21,18 +19,32 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_format::InlineRun;
 use ui_parts::look::{MEDIUM, SEMIBOLD};
-use ui_parts::patch::Patches;
 use ui_parts::prose::{Leads, asked, line};
 use ui_parts::said::{device, offer};
 use ui_parts::{asking as says, icons, middle, writing};
 
+use crate::FromApp;
 use crate::controls::{Tone, button, buttons, panel, segmented, switch};
 use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
 
+/// How many lines of an edit show at first, and at most: longer ones are read
+/// in the review.
+const DIFF_START: usize = 12;
+const DIFF_MOST: usize = 400;
+
+/// What an answer's button says.
+fn answer(outcome: &ChoiceOutcome) -> String {
+    match outcome {
+        ChoiceOutcome::SendBack => "Send Back".to_owned(),
+        other => says::answer(other),
+    }
+}
+
 struct Ask<'a> {
     look: &'a Look,
+    app: &'a FromApp<'a>,
     id: &'a ChatId,
     view: &'a AsksView,
     leads: Leads,
@@ -40,15 +52,16 @@ struct Ask<'a> {
 
 /// `stop` ends the turn, for whoever answers in no other way.
 pub fn asks(
-    look: &Look,
+    app: &FromApp,
     id: &ChatId,
     view: &AsksView,
     stop: &Offered<Act, Why>,
     leads: Leads,
-    patches: &Patches,
 ) -> El<Do> {
+    let look = app.look;
     let ask = Ask {
         look,
+        app,
         id,
         view,
         leads,
@@ -69,7 +82,7 @@ pub fn asks(
         CardState::Open | CardState::Rejected(_) => {
             // What scrolls goes to the card's edges, so that nothing of it is
             // cut beside them.
-            let content = column(ask.content(patches)).gap(12.0).pad_xy(16.0, 0.0);
+            let content = column(ask.content()).gap(12.0).pad_xy(16.0, 0.0);
             let content = scroll("content", content).fades(RAISED);
             let around = |what: El<Do>| column([what]).pad_xy(16.0, 0.0);
             let kids = [
@@ -138,7 +151,7 @@ impl Ask<'_> {
                 said(format!("Not sent · {}", writing::refusal(refusal)), REMOVED)
             }
             CardState::NotConfirmed => {
-                let again = self.answer("Send Again", Tone::First, &self.view.resend);
+                let again = self.answer("Resend", Tone::First, &self.view.resend);
                 let drop = self.answer("Discard", Tone::Beside, &self.view.discard);
                 let why = said(says::NOT_CONFIRMED.to_owned(), MUTED);
                 column([why, buttons(self.look, vec![again, drop])]).gap(12.0)
@@ -150,7 +163,7 @@ impl Ask<'_> {
         }
     }
 
-    fn content(&self, patches: &Patches) -> Vec<El<Do>> {
+    fn content(&self) -> Vec<El<Do>> {
         let look = self.look;
         let mut parts = match &self.view.card.body {
             AskBody::Command {
@@ -186,9 +199,7 @@ impl Ask<'_> {
                     count(format!("−{removed}"), REMOVED),
                 ]);
                 let lines = patch.iter().any(|file| !file.hunks.is_empty());
-                let lines = maybe(lines.then_some(()), |()| {
-                    patches.shown(&Rc::new(look.parts.clone()))
-                });
+                let lines = maybe(lines.then_some(()), |()| self.edit());
                 vec![well(path.gap(6.0)), lines, self.why(reason)]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
@@ -348,19 +359,39 @@ impl Ask<'_> {
         button(self.look, name, tone, offer(does))
     }
 
+    /// What an edit changes: its start, and all of it once that is asked for.
+    fn edit(&self) -> El<Do> {
+        let look = self.look;
+        let name = format!("diff {}", self.view.card.key);
+        let all = self.app.unfolded.contains(&name);
+        let most = if all { DIFF_MOST } else { DIFF_START };
+        let patches = &self.app.drawn.patches;
+        let (lines, more) = patches.start(&look.parts, most);
+        let said = match all {
+            true => "Show less",
+            false => "Show the whole diff",
+        };
+        let turn = middle(words(span(said, look.detail.weight(MEDIUM), INK)))
+            .least(0.0, 32.0)
+            .round(CONTROL)
+            .held(HELD)
+            .press(Offer::Ready(Do::Fold(name)));
+        column([lines, maybe((more || all).then_some(turn), |turn| turn)]).gap(4.0)
+    }
+
     /// An answer as its button has it: one that asks for a note first says
     /// that there is more to come.
     fn named(&self, outcome: &ChoiceOutcome) -> String {
         let mut choices = self.view.card.choices.iter();
         let choice = choices.find(|choice| choice.outcome == *outcome);
         let more = choice.is_some_and(|choice| choice.takes_note);
-        let said = says::answer(outcome);
+        let said = answer(outcome);
         if more { format!("{said}…") } else { said }
     }
 
     fn refusals(&self, note: &NoteView) -> El<Do> {
         let of = |it: &app_core::asks::AnswerOffer, tone| {
-            self.answer(&says::answer(&it.outcome), tone, &it.press)
+            self.answer(&answer(&it.outcome), tone, &it.press)
         };
         let others = note.others.iter().map(|it| of(it, Tone::Beside));
         let all = [of(&note.send, Tone::First)].into_iter().chain(others);

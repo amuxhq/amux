@@ -632,7 +632,7 @@ fn a_double_click_selects_the_word_the_core_finds() {
 #[test]
 fn a_drag_from_a_double_click_keeps_the_word_whole_either_way() {
     let menus = edits();
-    let mut here = open(Shell { menus, ..shell() }, true);
+    let here = open(Shell { menus, ..shell() }, true);
     here.down(cell(4, 0), 2, Modifiers::default());
     let word = TerminalSelection {
         start: at(100, 2),

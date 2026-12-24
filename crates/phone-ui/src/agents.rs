@@ -1,6 +1,5 @@
 //! The list of agents, and the page of the settled ones over it.
 
-mod first;
 mod row;
 
 use std::rc::Rc;
@@ -70,9 +69,6 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let Some(view) = &screen.pages.fleet else {
         return nothing();
     };
-    if first::is(view) {
-        return first::first_run(screen, app);
-    }
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
     let search = maybe(searches(view, app).then_some(()), |()| search(look, view));

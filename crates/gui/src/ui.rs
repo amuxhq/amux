@@ -497,8 +497,9 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
             Kind::Scroll(what) => (Is::List(self.rolled(Rc::new(One), id)), vec![*what]),
-            Kind::Sideways(what) => {
-                let aside = self.sideways.entry(id).or_default().clone();
+            Kind::Sideways(what, end) => {
+                let opens = || Rc::new(RefCell::new(Sideways::opens(end)));
+                let aside = self.sideways.entry(id).or_insert_with(opens).clone();
                 (Is::Sideways(aside), vec![*what])
             }
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
@@ -1467,14 +1468,7 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             Input::MenuClosed => self.held = None,
-            Input::PageHasKeys(page) => {
-                let found = self.geometry.places.iter();
-                let mut found = found
-                    .filter(|place| matches!(place.node.is, Is::Page(it) if it == page))
-                    .map(|place| place.node.id);
-                let page = found.next_back();
-                self.focus(page, false);
-            }
+            Input::PageHasKeys(page) => self.page_has_keys(page),
             Input::LeftPage { back, .. } => self.tab(back),
             Input::PageTall { page, height } => {
                 let height = height / self.around.scale;
@@ -1684,6 +1678,15 @@ impl<A: Clone + 'static> Ui<A> {
             .is_some_and(|place| place.node.takes_keys())
     }
 
+    fn page_has_keys(&mut self, page: u64) {
+        let found = self.geometry.places.iter();
+        let mut found = found
+            .filter(|place| matches!(place.node.is, Is::Page(it) if it == page))
+            .map(|place| place.node.id);
+        let page = found.next_back();
+        self.focus(page, false);
+    }
+
     /// The field a press beside it is for.
     fn field_of(&self, id: Id) -> Option<Id> {
         let geometry = &self.geometry;
@@ -1694,7 +1697,8 @@ impl<A: Clone + 'static> Ui<A> {
         let mut inside = (around + 1..geometry.places.len())
             .filter(|at| geometry.within(*at).any(|it| it == around))
             .map(|at| &geometry.places[at].node);
-        let field = inside.find(|node| matches!(node.is, Is::Slot(_)) && node.takes_keys());
+        let writes = |node: &&Rc<Node<A>>| matches!(node.is, Is::Slot(_) | Is::Page(_));
+        let field = inside.find(|node| writes(node) && node.takes_keys());
         field.map(|node| node.id)
     }
 
@@ -1734,6 +1738,11 @@ impl<A: Clone + 'static> Ui<A> {
             self.pressed_at = Some((node.id, self.now));
         }
         let says = &node.says;
+        match says.hands_keys {
+            Some(Some(page)) => self.page_has_keys(page),
+            Some(None) => self.focus(None, false),
+            None => {}
+        }
         if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
             came.actions.push(action.clone());
         } else if let Some(action) = says.press.as_ref().and_then(Offer::ready) {

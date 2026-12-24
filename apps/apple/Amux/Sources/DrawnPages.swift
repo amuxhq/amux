@@ -24,7 +24,7 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         }
     }
 
-    func picks(photos: Bool) {
+    func picks(photos: Bool, field: FieldId) {
         MainActor.assumeIsolated { screen?.pick(photos: photos) }
     }
 
@@ -38,6 +38,14 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         }
     }
 
+    func clears(field: FieldId) {
+        MainActor.assumeIsolated { screen?.clear(field) }
+    }
+
+    func searchEnded() {
+        MainActor.assumeIsolated { screen?.endSearch() }
+    }
+
     func finishesWriting() {
         MainActor.assumeIsolated { screen?.finishWriting() }
     }
@@ -49,13 +57,19 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
 
 extension Phone {
     /// A page drawn by the core's own toolkit, where it draws that one.
-    func drawnPage(_ page: PhonePage, _ screen: any DrawnPageHost) -> AmuxFeatures.DrawnPage? {
-        guard let page = app.page(page: page, host: DrawnPageAround(self, screen)),
+    func drawnPage(_ place: DrawnPagePlace, _ screen: any DrawnPageHost) -> AmuxFeatures.DrawnPage? {
+        let place: DrawnPlace = switch place {
+        case .tab(let tab): .tab(tab)
+        case .page(let page): .page(page)
+        case .sheet: .sheet
+        }
+        guard let page = app.page(place: place, host: DrawnPageAround(self, screen)),
               let pointer = UnsafeRawPointer(bitPattern: UInt(page.view()))
         else { return nil }
         // The closures hold the page, and it holds its view.
         return AmuxFeatures.DrawnPage(
             view: Unmanaged<UIScrollView>.fromOpaque(pointer).takeUnretainedValue(),
+            searches: { page.searches(on: $0) },
             hasField: { number, view in
                 let view = UInt64(UInt(bitPattern: Unmanaged.passUnretained(view).toOpaque()))
                 page.hasField(number: number, view: view)

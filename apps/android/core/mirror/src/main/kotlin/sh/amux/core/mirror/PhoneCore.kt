@@ -5,7 +5,7 @@ import sh.amux.appcore.Effect
 import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
-import sh.amux.appphone.PhonePage
+import sh.amux.appphone.PhonePlace
 import sh.amux.bridge.DrawnPage
 import sh.amux.bridge.FileRead
 import sh.amux.bridge.PageHost
@@ -48,7 +48,7 @@ class PhoneCore(
     fun host(news: HostNews) = show(app.host(news))
 
     /** A page drawn by the core's own toolkit; none where the app has its own. */
-    fun page(page: PhonePage, host: PageHost): DrawnPage? = app.page(page, host)
+    fun page(place: PhonePlace, host: PageHost): DrawnPage? = app.page(place, host)
 
     /** A picture's or an attachment's bytes, once they are here. */
     fun blob(hash: ByteKey): ByteArray? = app.blob(hash)

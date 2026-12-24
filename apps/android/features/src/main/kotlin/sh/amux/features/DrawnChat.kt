@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.viewinterop.AndroidView
 import sh.amux.appcore.Act
@@ -74,6 +76,8 @@ internal fun DrawnChat(
     )
     var fields by remember(id) { mutableStateOf(emptyList<DrawnField>()) }
     var hosts by remember(id) { mutableStateOf<(List<DrawnField>) -> Unit>({}) }
+    // The fields on it that hold words alone.
+    val plain = remember(id) { HashMap<FieldId, CoreField>() }
     val focus = LocalFocusManager.current
     val browser = LocalUriHandler.current
     val sends by rememberUpdatedState(send)
@@ -85,13 +89,20 @@ internal fun DrawnChat(
 
                 override fun opens(url: String) = browser.openUri(url)
 
-                override fun picks(photos: Boolean) {
+                override fun picks(photos: Boolean, into: FieldId) {
                     // Where the caret was as they asked, not where it is once they come back.
                     val at = field.state.selection.max.toUInt()
                     platform.pick(if (photos) AttachChoice.Photo else AttachChoice.File) { files ->
                         if (files.isNotEmpty()) writes(MessageAct.Attach(files, at))
                     }
                 }
+
+                override fun clears(which: FieldId) {
+                    plain[which]?.edited(TextFieldValue())
+                }
+
+                // The bar over a chat has no search.
+                override fun searchEnded() = Unit
 
                 override fun writesIn(now: List<DrawnField>) {
                     fields = now
@@ -109,13 +120,16 @@ internal fun DrawnChat(
     var view by remember { mutableStateOf<PageView?>(null) }
     val within = rememberCompositionContext()
     val dark = AmuxTheme.colors.dark
-    val text = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val text = density.fontScale
     val keyboard = WindowInsets.ime
     val foot = WindowInsets.navigationBars
     Box(modifier) {
         AndroidView(
             factory = { context ->
                 PageView(context, page.view().toLong(), page).also { made ->
+                    made.keyboard = { keyboard.getBottom(density) }
+                    made.foot = { foot.getBottom(density) }
                     made.openMenu = { menu = it }
                     val hosted = HashMap<ULong, FieldId>()
                     // Before the page is drawn with a place for it.
@@ -144,7 +158,7 @@ internal fun DrawnChat(
                                             is FieldId.Message -> Box(contentAlignment = Alignment.CenterStart) {
                                                 MessageField(chat, field, blob, within)
                                             }
-                                            else -> fields.find { it.number == new.number }?.let { PlainField(it, act, within) }
+                                            else -> fields.find { it.number == new.number }?.let { PlainField(it, plain, act, within) }
                                         }
                                     }
                                 },
@@ -162,10 +176,11 @@ internal fun DrawnChat(
                 it.text = text
             },
             onRelease = { page.destroy() },
-            // Read as the page is laid out, the keyboard's height is this frame's.
+            // Read here so that the window is drawn as they move. The view asks
+            // for them itself: this comes after its frame is made.
             modifier = Modifier.layout { measurable, constraints ->
-                view?.keyboard = keyboard.getBottom(this)
-                view?.foot = foot.getBottom(this)
+                keyboard.getBottom(this)
+                foot.getBottom(this)
                 val placed = measurable.measure(constraints)
                 layout(placed.width, placed.height) { placed.place(0, 0) }
             },
@@ -204,11 +219,20 @@ private fun MessageField(
 
 /** A field of an ask's, in the frame the page draws. */
 @Composable
-private fun PlainField(drawn: DrawnField, act: (Act) -> Unit, modifier: Modifier) {
+private fun PlainField(
+    drawn: DrawnField,
+    among: MutableMap<FieldId, CoreField>,
+    act: (Act) -> Unit,
+    modifier: Modifier,
+) {
     val colors = AmuxTheme.colors
     val style = AmuxTheme.typography.detail.copy(color = colors.ink)
     val now by rememberUpdatedState(drawn)
     val field = rememberCoreField(given = { now.given }, typed = { act(fieldTyped(now.field, it)) })
+    DisposableEffect(field) {
+        among[drawn.field] = field
+        onDispose { among.remove(drawn.field, field) }
+    }
     BasicTextField(
         value = field.value,
         onValueChange = field::edited,

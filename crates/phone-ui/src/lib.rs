@@ -31,7 +31,8 @@
 //! will do.
 //!
 //! **Controls** are in `controls.rs`: `button` and `buttons`, `switch`,
-//! `segmented`, `round`, `icon_button`, `cross`, `panel`. Where the two
+//! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
+//! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
 //! never asks which phone it is on. What a finger rests on has `.held(HELD)`.
 //! Nothing is there for a pointer: no hover, no help.
@@ -70,6 +71,7 @@
 //! [`MARGIN`]: look::MARGIN
 //! [`FLOATS_IN`]: look::FLOATS_IN
 
+mod agents;
 mod asks;
 mod chat;
 mod composer;
@@ -79,13 +81,15 @@ mod drawn;
 mod feed;
 mod fields;
 pub mod look;
+pub mod rows;
 mod step;
 #[cfg(test)]
 mod stories;
 
 use std::rc::Rc;
 
-use app_phone::{PhonePage, PhoneScreen};
+pub use agents::agent_menu;
+use app_phone::{PhonePage, PhoneScreen, Tab};
 pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
@@ -101,16 +105,25 @@ pub struct FromApp<'a> {
     pub look: &'a Rc<Look>,
     pub now: &'a Now,
     pub drawn: &'a Drawn,
+    /// The person asked for the search of the list of agents, from the
+    /// system's bar, and has not ended it ([`Do::EndSearch`]).
+    pub searching: bool,
 }
 
 /// The page the phone shows now, and its fields; nothing where that page is
 /// not drawn here.
 pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
-    let page = screen.frame.stack.last().map(|page| &page.page);
-    match page? {
+    let Some(page) = screen.frame.stack.last() else {
+        return match screen.frame.tab {
+            Tab::Agents => Some((agents::agents(screen, app), agents::written(screen, app))),
+            Tab::Devices => None,
+        };
+    };
+    match &page.page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             Some((chat(screen, id, app), written(screen, id, app.now)))
         }
+        PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         _ => None,
     }
 }

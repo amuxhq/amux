@@ -16,6 +16,9 @@ pub enum Do {
     /// message.
     PickPhotos(ChatId),
     PickFiles(ChatId),
+    /// The person is done looking for an agent. The app no longer says that
+    /// they are, and does this where the list is still narrowed.
+    EndSearch(Option<Box<Do>>),
 }
 
 impl From<PhoneIntent> for Do {

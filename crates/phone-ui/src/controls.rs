@@ -4,9 +4,10 @@
 
 use std::time::Duration;
 
+use app_core::FieldId;
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{El, Offer, by_hand, column, layers, mark, nothing, row, words};
+use gui::el::{El, Offer, by_hand, column, hosted, layers, mark, nothing, row, words};
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
@@ -14,6 +15,7 @@ use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::{icons, middle};
 
 use crate::does::Do;
+use crate::fields::number;
 use crate::look::*;
 
 /// How large a round button is.
@@ -186,6 +188,27 @@ pub fn switch(look: &Look, name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .press(does)
 }
 
+/// Whether this one of several is the one picked: a mark for the row that
+/// is pressed.
+pub fn radio(look: &Look, picked: bool) -> El<Do> {
+    let side = look.grown(18.0);
+    let ring = column([]).size(side, side).round(side / 2.0).stiff();
+    let shade = match (picked, look.system) {
+        (false, _) => FAINT,
+        (true, System::Iphone) => INK,
+        (true, System::Android) => ACCENT,
+    };
+    let ring = ring.border(2.0, shade);
+    match picked {
+        true => {
+            let inner = side - 8.0;
+            let dot = column([]).size(inner, inner).round(inner / 2.0).fill(shade);
+            layers([ring, middle(dot)]).size(side, side).stiff()
+        }
+        false => ring,
+    }
+}
+
 /// One of two or three, side by side; `name` says what they are of.
 pub fn segmented<'a>(
     look: &Look,
@@ -219,4 +242,27 @@ pub fn segmented<'a>(
         .round(round)
         .role(Role::RadioGroup)
         .name(name)
+}
+
+/// Where words to search for are written, with the way out before them where
+/// the search is one the person opened, and what clears them.
+pub fn search_field(look: &Look, field: &FieldId, out: Offer<Do>, clears: Offer<Do>) -> El<Do> {
+    let lead = match out {
+        Offer::Hidden => middle(mark(icons::SEARCH, look.grown(18.0), MUTED)).size(40.0, 44.0),
+        out => icon_button(look, icons::ARROW_LEFT, "Close Search", [44.0, 44.0], out),
+    };
+    row([
+        lead.stiff(),
+        hosted(number(field))
+            .least(0.0, look.grown(22.0))
+            .name("Search")
+            .grow(),
+        icon_button(look, icons::X, "Clear Search", [44.0, 44.0], clears),
+    ])
+    .gap(4.0)
+    .least(0.0, look.grown(48.0))
+    .pad_xy(2.0, 0.0)
+    .fill(RAISED)
+    .border(1.0, LINE)
+    .round(CONTROL)
 }

@@ -223,10 +223,11 @@ keyboard's height at this moment and the person's text size in
 - **Holding on** opens a `second_menu`, which the system draws, or takes a word
   where words are `selects`. An item can say more under its name (`more`) and
   warn of what it does (`warns`), which a phone's menu shows.
-- **A row can be swiped aside** to what `el::swiped` puts at its ends: buttons on
-  an iPhone, where a full swipe does the first; on Android only the first, under
-  the row. One row is open at a time. A swipe that starts at the screen's edge
-  is the system's way back.
+- **A row can be swiped aside** to the buttons `el::swiped` puts at its ends. It
+  stays open for one to be pressed, and a pull most of the way across does the
+  first, on both phones alike: how far is what UIKit's lists were measured to
+  ask. One row is open at a time. A swipe that starts at the screen's edge is
+  the system's way back.
 - **The field with the keyboard stays in sight.** The window says which has it
   with `Input::PageHasKeys`, and what scrolls around it shows it whole as the
   keyboard comes up and as it grows.

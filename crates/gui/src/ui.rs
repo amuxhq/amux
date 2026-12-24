@@ -1086,8 +1086,7 @@ impl<A: Clone + 'static> Ui<A> {
                     let first = node.kids.get(first);
                     first.is_some_and(|it| it.is_ready())
                 });
-                let fingers = self.around.phone.fingers;
-                swipe.fit(at.width, sides, first, fingers);
+                swipe.fit(at.width, sides, first);
                 let (row, beside) = swipe.places(at, &widths);
                 drop(swipe);
                 for (which, place, open) in beside {

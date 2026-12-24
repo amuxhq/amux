@@ -1455,16 +1455,16 @@ fn a_swipe_all_the_way_does_the_first() {
     let mut hand = hand(pulled);
     hand.down(380.0, 50.0);
     hand.to(360.0, 50.0);
-    hand.to(140.0, 50.0);
+    hand.to(120.0, 50.0);
     assert_eq!(hand.turns.wants().ticks, 1);
     hand.passes(200);
-    assert_eq!(hand.at("settle").width, 220.0, "it has all the room");
+    assert_eq!(hand.at("settle").width, 240.0, "it has all the room");
     // Back from there it is not to be done, which the hand feels too.
     hand.to(200.0, 50.0);
     assert_eq!(hand.turns.wants().ticks, 2);
-    hand.to(140.0, 50.0);
+    hand.to(120.0, 50.0);
     hand.passes(200);
-    hand.up(140.0, 50.0);
+    hand.up(120.0, 50.0);
     assert_eq!(hand.did(), ["settle"]);
     hand.passes(500);
     assert_eq!(hand.at("a").x, 0.0);
@@ -1480,28 +1480,32 @@ fn a_swipe_all_the_way_does_the_first() {
 }
 
 #[test]
-fn a_row_on_android_goes_and_then_the_first_is_done() {
-    let mut hand = hand(pulled);
-    hand.uses(Fingers::Android);
-    let pull = |hand: &mut Hand, to: f32| {
-        hand.down(380.0, 50.0);
-        hand.to(370.0, 50.0);
-        hand.to(to, 50.0);
-        hand.passes(200);
-        hand.up(to, 50.0);
-    };
-    pull(&mut hand, 330.0);
-    hand.passes(500);
-    assert_eq!(hand.at("a").x, 0.0, "not far enough");
-    pull(&mut hand, 300.0);
-    hand.passes(300);
-    assert!(hand.did().is_empty(), "still on its way");
-    hand.passes(200);
-    hand.passes(0);
-    assert_eq!(hand.did(), ["settle"]);
-    // It is still there, so it was not to go.
-    hand.passes(500);
-    assert_eq!(hand.at("a").x, 0.0);
+fn a_row_is_done_only_when_pulled_most_of_the_way_across() {
+    for fingers in [Fingers::Apple, Fingers::Android] {
+        // The finger's first 20 points only begin it.
+        let pull = |to: f32, took: u64| {
+            let mut hand = hand(pulled);
+            hand.uses(fingers);
+            if took > 0 {
+                hand.flick(point(380.0, 50.0), point(to, 50.0), took);
+            } else {
+                hand.down(380.0, 50.0);
+                hand.to(360.0, 50.0);
+                hand.to(to, 50.0);
+                hand.passes(200);
+                hand.up(to, 50.0);
+            }
+            hand.passes(500);
+            (hand.at("a").x, hand.did())
+        };
+        // A fifth of the row, and then short of all the way, however fast
+        // it is let go.
+        let open = (-140.0, Vec::new());
+        assert_eq!(pull(280.0, 0), open, "{fingers:?}");
+        assert_eq!(pull(140.0, 0), open, "{fingers:?}");
+        assert_eq!(pull(150.0, 80), open, "{fingers:?}");
+        assert_eq!(pull(130.0, 0), (0.0, vec!["settle"]), "{fingers:?}");
+    }
 }
 
 #[test]

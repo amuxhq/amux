@@ -3,17 +3,16 @@
 use std::time::Duration;
 
 use crate::geom::{Point, Rect, Round, rect};
-use crate::window::{Fingers, Time};
+use crate::window::Time;
 
-/// UIKit names no numbers for these. The row stays open where it was let go
-/// past half of what is beside it; all the way is past the middle of the row,
-/// and well past what is beside it.
+/// UIKit names no numbers for these, and both phones take what it does. The
+/// row stays open where it was let go past half of what is beside it. All the
+/// way is this much of the row, and well past what is beside it: in a list of
+/// UIKit's, a finger had to go 237 points across a row 402 wide, how ever fast.
+const ALL: f32 = 0.56;
 const PAST: f32 = 40.0;
 /// Until the first of them has the room of the others, all the way.
 const GROWS: Duration = Duration::from_millis(150);
-/// Material's `SwipeToDismissBox`: how far, or how fast, lets a row go.
-const LETS_GO: f32 = 56.0;
-const FAST: f32 = 125.0;
 /// How fast it comes to where it stays, for each second, as a weight on a
 /// spring that just does not swing, and when it is there.
 const SPRINGS: f32 = 16.0;
@@ -35,7 +34,6 @@ pub(crate) struct Swipe {
     sides: [f32; 2],
     /// The first of a side can be done.
     can: [bool; 2],
-    fingers: Fingers,
     now: Time,
     runs: Option<Run>,
     /// It is all the way since then, or no more.
@@ -49,13 +47,11 @@ struct Run {
     /// How far from there it began, and how fast.
     from: f32,
     fast: f32,
-    /// What is first on this side is done once it is there.
-    does: Option<usize>,
 }
 
 impl Swipe {
-    pub fn fit(&mut self, wide: f32, sides: [f32; 2], can: [bool; 2], fingers: Fingers) {
-        (self.wide, self.sides, self.can, self.fingers) = (wide, sides, can, fingers);
+    pub fn fit(&mut self, wide: f32, sides: [f32; 2], can: [bool; 2]) {
+        (self.wide, self.sides, self.can) = (wide, sides, can);
         let [right, left] = self.ends();
         self.gone = self.gone.clamp(-left, right);
     }
@@ -89,8 +85,8 @@ impl Swipe {
     /// Far enough for the first to be done as it is let go.
     fn is_all(&self) -> bool {
         let side = self.side();
-        let far = (self.wide / 2.0).max(self.sides[side] + PAST);
-        self.fingers == Fingers::Apple && self.can[side] && self.gone.abs() > far.min(self.wide)
+        let far = (self.wide * ALL).max(self.sides[side] + PAST);
+        self.can[side] && self.gone.abs() > far.min(self.wide)
     }
 
     // Under a finger.
@@ -115,56 +111,38 @@ impl Swipe {
     /// Let go this fast. Says which side's first is to be done now.
     pub fn let_go(&mut self, fast: f32) -> Option<usize> {
         let side = self.side();
-        let out = self.gone.signum() * fast;
-        match self.fingers {
-            Fingers::Apple if self.is_all() => {
-                self.runs_to(0.0, 0.0, None);
-                Some(side)
-            }
-            Fingers::Apple => {
-                // Where it would have come to by itself.
-                let gone = self.gone.abs() + out * 0.1;
-                let stays = self.gone != 0.0 && gone > self.sides[side] / 2.0;
-                let to = if stays { self.sides[side] } else { 0.0 };
-                self.runs_to(self.gone.signum() * to, fast, None);
-                None
-            }
-            Fingers::Android => {
-                let goes = self.gone.abs() > LETS_GO && out > -FAST || out > FAST;
-                match goes && self.can[side] && self.gone != 0.0 {
-                    true => self.runs_to(self.gone.signum() * self.wide, fast, Some(side)),
-                    false => self.runs_to(0.0, fast, None),
-                }
-                None
-            }
+        if self.is_all() {
+            self.runs_to(0.0, 0.0);
+            return Some(side);
         }
+        // Where it would have come to by itself.
+        let gone = self.gone.abs() + self.gone.signum() * fast * 0.1;
+        let stays = self.gone != 0.0 && gone > self.sides[side] / 2.0;
+        let to = if stays { self.sides[side] } else { 0.0 };
+        self.runs_to(self.gone.signum() * to, fast);
+        None
     }
 
     pub fn puts_back(&mut self) {
-        // What is on its way to be done is done.
-        if self.runs.is_none_or(|run| run.does.is_none()) {
-            self.runs_to(0.0, 0.0, None);
-        }
+        self.runs_to(0.0, 0.0);
     }
 
-    fn runs_to(&mut self, to: f32, fast: f32, does: Option<usize>) {
+    fn runs_to(&mut self, to: f32, fast: f32) {
         self.runs = Some(Run {
             since: self.now,
             to,
             from: self.gone - to,
             fast,
-            does,
         });
     }
 
-    /// Goes on by itself. Says whether it does, and which side's first is to
-    /// be done now that it is there.
-    pub fn runs(&mut self, now: Time, still: bool) -> (bool, Option<usize>) {
+    /// Goes on by itself. Says whether it does.
+    pub fn runs(&mut self, now: Time, still: bool) -> bool {
         // Up to the last of it, which is after the time it takes.
         let grows = self.all.is_some_and(|it| self.now < it.1 + GROWS);
         self.now = self.now.max(now);
         let Some(run) = self.runs else {
-            return (grows, None);
+            return grows;
         };
         let gone = self.now.saturating_sub(run.since);
         if gone < THERE && !still {
@@ -172,17 +150,13 @@ impl Swipe {
             let on = run.from + (run.fast + SPRINGS * run.from) * past;
             let [right, left] = self.ends();
             self.gone = (run.to + on * (-SPRINGS * past).exp()).clamp(-left, right);
-            return (true, None);
+            return true;
         }
         (self.gone, self.runs) = (run.to, None);
         if self.gone == 0.0 {
             self.all = None;
         }
-        if run.does.is_some() {
-            // It is there no more once that is done, or is wanted back.
-            self.runs_to(0.0, 0.0, None);
-        }
-        (true, run.does)
+        true
     }
 
     pub fn wakes(&self) -> Option<Time> {
@@ -192,8 +166,7 @@ impl Swipe {
 
     /// Where the row is, and what is beside it that shows, by its number,
     /// with the room that has. Those on a side stand from the edge of the
-    /// screen in and share what the row has left; Android has only the first,
-    /// under the row.
+    /// screen in and share what the row has left.
     pub fn places(&self, at: Rect, widths: &[f32]) -> (Rect, Vec<(usize, Rect, Round)>) {
         let row = rect(at.x + self.gone, at.y, at.width, at.height);
         let reach = self.gone.abs();
@@ -212,9 +185,6 @@ impl Swipe {
             _ => rect(at.right() - far - wide, at.y, wide, at.height),
         };
         let open = Round::from(stands(0.0, reach));
-        if self.fingers == Fingers::Android {
-            return (row, vec![(from, at, open)]);
-        }
         let grown = self.all.map_or(0.0, |(all, since)| {
             let part = self.now.saturating_sub(since).as_secs_f32() / GROWS.as_secs_f32();
             let part = part.min(1.0);

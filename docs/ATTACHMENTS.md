@@ -223,9 +223,9 @@ nothing at ingest.
 becomes an attachment, so every device can see it; what a tool saw is not
 presented and never becomes one. An image a Claude tool read stays inside the
 tool's result (a step recorded before this rule may still carry such images,
-and it still draws them), and so do the images and files inside an ACP
-agent's tool calls. Codex's image view and image generation steps keep their
-images, because those steps exist to show them. An ACP agent's reply can
+and it still draws them), as does one Codex viewed, and so do the images and
+files inside an ACP agent's tool calls. An image Codex generated is presented:
+its step carries it. An ACP agent's reply can
 carry content blocks besides text. Those that hold bytes the agent sent
 itself become an attachment at its place in the reply's text:
 

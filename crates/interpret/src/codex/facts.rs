@@ -2722,7 +2722,9 @@ impl State {
         }
     }
 
-    /// Has the agent process read the picture a finished image step names.
+    /// Has the agent process read the picture a finished step generated,
+    /// which the agent is showing the person. One it only viewed is a look,
+    /// like any file it read.
     fn ask_picture(&mut self, emit: &mut Emit, id: &str) {
         let Some(state) = self.works.get(id) else {
             return;
@@ -2731,7 +2733,7 @@ impl State {
         else {
             return;
         };
-        if image.path.is_empty() {
+        if !image.generated || image.path.is_empty() {
             return;
         }
         emit.effect(Effect::ReadPicture {
@@ -3006,10 +3008,6 @@ impl State {
             }
             self.emit_work(emit, &key);
         }
-        // A finished turn's items never change: a picture that is not here
-        // by now is left out.
-        self.pictures
-            .retain(|_, awaited| awaited.child != self.speaking);
         self.works.retain(|key, state| {
             state.work.as_ref().is_some_and(|work| !work_complete(work))
                 || self

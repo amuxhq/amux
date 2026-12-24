@@ -9,7 +9,7 @@
 //! lifecycle decides (grace, drain, stop and the one-shot exit) is the
 //! core's; see its crate.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -69,6 +69,9 @@ pub(crate) struct Driver<I: Interpreter> {
     records: mpsc::UnboundedSender<Built>,
     /// Records still being built.
     building: usize,
+    /// What the last step asked that was answered as it was carried out, to
+    /// be fed next.
+    answers: VecDeque<Input>,
 }
 
 /// The agent's own record already has a dump's shape on disk (the facts
@@ -210,6 +213,7 @@ pub(crate) async fn run<I: Interpreter>(
         asks: Asks::default(),
         records: records_tx,
         building: 0,
+        answers: VecDeque::new(),
     };
     // An incarnation that cannot write its first steps does not start.
     driver
@@ -383,9 +387,10 @@ impl<I: Interpreter> Driver<I> {
                 &mut out,
             );
             self.agent.step(input, &mut out);
-            if let Err(WriteFailed(why)) = self.execute(out).await {
-                next = Some(write_failed(why));
-            }
+            next = match self.execute(out).await {
+                Err(WriteFailed(why)) => Some(write_failed(why)),
+                Ok(()) => self.answers.pop_front(),
+            };
         }
     }
 
@@ -558,6 +563,19 @@ impl<I: Interpreter> Driver<I> {
                     self.timers.remove(&id);
                     Ok(())
                 }
+                // Read here rather than beside the loop, which could hand
+                // the core the turn's end before the picture.
+                Output::Job {
+                    id,
+                    op: AgentJob::ReadPicture { item, path },
+                } => {
+                    let answer = self.picture(item, path).await;
+                    self.answers.push_back(Input::JobDone {
+                        job: id,
+                        result: answer,
+                    });
+                    Ok(())
+                }
                 Output::Job { id, op } => {
                     self.job(id, op);
                     Ok(())
@@ -660,6 +678,20 @@ impl<I: Interpreter> Driver<I> {
         );
     }
 
+    async fn picture(&self, item: String, path: String) -> JobResult {
+        let dir = self.dir.clone();
+        let path = PathBuf::from(&self.spec.folder).join(path);
+        let read = tokio::task::spawn_blocking(move || crate::tools::store_picture(&dir, &path));
+        let picture = match read.await.expect("reading a picture does not panic") {
+            Ok(picture) => Some(picture),
+            Err(why) => {
+                eprintln!("amux agent: {why}");
+                None
+            }
+        };
+        JobResult::Picture { item, picture }
+    }
+
     /// Runs a job off the step; its result comes back as an input.
     fn job(&self, id: JobId, op: AgentJob) {
         let done = self.jobs.clone();
@@ -672,16 +704,7 @@ impl<I: Interpreter> Driver<I> {
                     let _ = done.send((id, JobResult::Git(git)));
                 });
             }
-            AgentJob::ReadPicture { item, path } => {
-                let dir = self.dir.clone();
-                let path = PathBuf::from(&self.spec.folder).join(path);
-                tokio::task::spawn_blocking(move || {
-                    let picture = crate::tools::store_picture(&dir, &path)
-                        .inspect_err(|why| eprintln!("amux agent: {why}"))
-                        .ok();
-                    let _ = done.send((id, JobResult::Picture { item, picture }));
-                });
-            }
+            AgentJob::ReadPicture { .. } => unreachable!("answered as it is asked"),
             AgentJob::DumpPart { dump_id, limit } => {
                 let dir = self.dir.clone();
                 let spec = self.spec.clone();
@@ -907,6 +930,7 @@ mod tests {
             asks: Asks::default(),
             records,
             building: 0,
+            answers: VecDeque::new(),
         };
         Fixture {
             _dir: dir,

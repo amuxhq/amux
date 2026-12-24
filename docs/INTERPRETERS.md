@@ -83,14 +83,15 @@ in order: write bytes to the provider (`ProviderWrite`), reply to an input
 the picture an item names into a blob (`ReadPicture`, answered by the `Picture` event), end the
 process (`Exit`), or end it as one whose provider never answered what opens its conversation (`Unstarted`).
 
-A Codex image step (`imageView`, `imageGeneration`) names a file and nothing
-else, so the interpreter asks for it with `ReadPicture` when the step finishes
-and writes the step again with the picture attached. Only the path Codex's item
-names is read, and only a picture within the attachment limit is kept. A link an
-ACP agent names is not read this way: that file is the agent's to attach. Steps
-copied from another chat stay a line, since the file may have changed, and so
-does one whose picture lands after its turn ended, because a finished turn's
-items never change.
+A Codex image generation step (`imageGeneration`) names the file Codex saved
+and nothing else, so the interpreter asks for it with `ReadPicture` when the
+step finishes and writes the step again with the picture attached. The agent
+process answers before it takes anything else, so the picture is there before
+the turn can end, after which the item could not change. Only the path Codex's
+item names is read, and only a picture within the attachment limit is kept.
+Steps copied from another chat stay a line, since the file may have changed. A
+viewed image (`imageView`) is never read: only what an agent presents becomes
+an attachment ([attachments](ATTACHMENTS.md)).
 
 ## Idle compaction
 

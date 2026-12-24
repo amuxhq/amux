@@ -230,7 +230,9 @@ pub enum AgentJob {
     /// `limit` bytes compressed (zero for a report's whole limit).
     DumpPart { dump_id: Vec<u8>, limit: u64 },
     /// Read the picture at `path` into the blob directory; a relative path
-    /// is one in the agent's folder.
+    /// is one in the agent's folder. The driver answers it before it hands
+    /// the core anything else, so the picture is on its step before the
+    /// provider can end the turn.
     ReadPicture { item: String, path: String },
 }
 

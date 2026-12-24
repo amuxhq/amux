@@ -338,8 +338,9 @@ pub enum Effect {
     /// journals the step.
     WriteBlob { hash: Vec<u8>, bytes: Vec<u8> },
     /// Read the picture at `path`, which the provider's item `item` says it
-    /// looked at or made, and store it as a blob. The answer is
-    /// [`Event::Picture`].
+    /// generated, and store it as a blob. The answer is [`Event::Picture`],
+    /// before anything else the interpreter is fed: the item is written
+    /// again with it, which a finished turn's items never are.
     ReadPicture { item: String, path: String },
     /// Claude: a user message on stdin carrying `uuid`, which
     /// Claude echoes on everything it reports about the message. The agent

@@ -5120,35 +5120,38 @@ fn a_long_patch_is_cut_at_a_line() {
     assert!(change.patch.len() <= 64 * 1024 && change.patch.ends_with("text\n"));
 }
 
-fn image_viewed(id: &str, path: &str) -> Value {
+fn image_completed(item: Value) -> Value {
     json!({"method": "item/completed", "params": {"threadId": "t1", "turnId": "turn-1",
-        "item": {"type": "imageView", "id": id, "path": path}}})
-}
-
-fn read_of(item: &str) -> Event {
-    Event::Picture {
-        item: item.to_owned(),
-        picture: Some(wire::BlobRef {
-            hash: vec![7; 32],
-            name: "shot.png".into(),
-            ..Default::default()
-        }),
-    }
+        "item": item}})
 }
 
 #[test]
-fn an_image_step_is_written_again_with_the_picture_read_for_it() {
+fn a_generated_image_is_written_again_with_the_picture_read_for_it() {
     let mut agent = Driven::started();
     agent.rpc(
         json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
     );
-    let viewed = agent.rpc(image_viewed("i1", "/work/shot.png"));
-    assert!(viewed.effects.contains(&Effect::ReadPicture {
+    let made = agent.rpc(image_completed(
+        json!({"type": "imageGeneration", "id": "i1",
+        "status": "completed", "savedPath": "/work/shot.png"}),
+    ));
+    assert!(made.effects.contains(&Effect::ReadPicture {
         item: "i1".into(),
         path: "/work/shot.png".into(),
     }));
 
-    let read = Codex::step(&mut agent.state, read_of("i1"));
+    let picture = wire::BlobRef {
+        hash: vec![7; 32],
+        name: "shot.png".into(),
+        ..Default::default()
+    };
+    let read = Codex::step(
+        &mut agent.state,
+        Event::Picture {
+            item: "i1".into(),
+            picture: Some(picture),
+        },
+    );
     let [item] = read.step.items.as_slice() else {
         panic!("one item: {:?}", read.step.items);
     };
@@ -5163,16 +5166,22 @@ fn an_image_step_is_written_again_with_the_picture_read_for_it() {
     assert!(read.broken.is_none(), "{:?}", read.broken);
 }
 
-/// A finished turn's items never change.
+/// What an agent looked at is not presented to the person.
 #[test]
-fn a_picture_that_lands_after_its_turn_ended_is_left_out() {
+fn a_viewed_image_is_not_read() {
     let mut agent = Driven::started();
     agent.rpc(
         json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
     );
-    agent.rpc(image_viewed("i1", "/work/shot.png"));
-    turn_ends(&mut agent);
-
-    let read = Codex::step(&mut agent.state, read_of("i1"));
-    assert!(read.step.items.is_empty(), "{:?}", read.step.items);
+    let viewed = agent.rpc(image_completed(
+        json!({"type": "imageView", "id": "i1", "path": "/work/shot.png"}),
+    ));
+    assert!(
+        !viewed
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::ReadPicture { .. })),
+        "{:?}",
+        viewed.effects
+    );
 }

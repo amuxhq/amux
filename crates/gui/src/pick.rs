@@ -126,6 +126,9 @@ pub(crate) struct Picked {
     held: Option<Time>,
     /// A finger selected it: it has handles, and a menu beside it.
     fingers: bool,
+    /// Where in the words the finger on a handle was last, where the end it
+    /// holds has whole words as it goes outward.
+    outward: Option<Mark>,
 }
 
 /// Where what a finger selected begins and ends.
@@ -368,6 +371,7 @@ impl<A: Clone + 'static> Ui<A> {
             by,
             held: Some(self.now),
             fingers: false,
+            outward: None,
         });
         true
     }
@@ -394,7 +398,11 @@ impl<A: Clone + 'static> Ui<A> {
             return;
         };
         let (from, to) = match picked.by {
-            By::Letter => (picked.from, mark),
+            By::Letter => {
+                let was = picked.outward;
+                let to = was.map_or(mark, |was| self.outward(&picked, was, mark));
+                (picked.from, to)
+            }
             by => {
                 let here = self.around_mark(mark, by);
                 match self.is_before(here.0, picked.first.0) {
@@ -404,11 +412,37 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
         };
-        if let Some(picked) = &mut self.picked
-            && (picked.from, picked.to) != (from, to)
-        {
+        let Some(picked) = &mut self.picked else {
+            return;
+        };
+        picked.outward = picked.outward.map(|_| mark);
+        if (picked.from, picked.to) != (from, to) {
             (picked.from, picked.to) = (from, to);
             self.dirty = true;
+        }
+    }
+
+    /// Where the end of a selection is that has whole words as it goes away
+    /// from the other and letters as it comes back, or goes on in a word it
+    /// came back into.
+    fn outward(&self, picked: &Picked, was: Mark, now: Mark) -> Mark {
+        if now == was {
+            return picked.to;
+        }
+        let backwards = self.is_before(now, picked.from);
+        let further = |a: Mark, b: Mark| match backwards {
+            true => self.is_before(a, b),
+            false => self.is_before(b, a),
+        };
+        let word = self.around_mark(now, By::Word);
+        let (near, far) = match backwards {
+            true => (word.1, word.0),
+            false => word,
+        };
+        let is_in_it = further(picked.to, near) && further(far, picked.to);
+        match !further(now, was) || now == near || is_in_it {
+            true => now,
+            false => far,
         }
     }
 
@@ -543,6 +577,7 @@ impl<A: Clone + 'static> Ui<A> {
             by: By::Word,
             held: Some(self.now),
             fingers: true,
+            outward: None,
         });
         self.dirty = true;
         true
@@ -601,6 +636,7 @@ impl<A: Clone + 'static> Ui<A> {
             to,
             first: (from, from),
             by: By::Letter,
+            outward: self.ways().by_words.then_some(to),
             held: Some(self.now),
             ..picked
         });

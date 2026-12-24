@@ -36,6 +36,11 @@ pub(crate) struct Ways {
     rests: Duration,
     /// How long one rests on a row that can be picked to pick it.
     takes: Duration,
+    /// How soon after a tap the next in the same place is its second.
+    twice: Duration,
+    /// Whether an end taken by its handle has a whole word at once as it goes
+    /// outward, and letters as it comes back.
+    pub(crate) by_words: bool,
 }
 
 impl Fingers {
@@ -55,6 +60,9 @@ impl Fingers {
                 rests: Duration::from_millis(500),
                 // Sooner than for words: there is nothing else to wait for.
                 takes: Duration::from_millis(300),
+                // What a double tap was measured to allow; UIKit does not say.
+                twice: Duration::from_millis(350),
+                by_words: false,
             },
             // ViewConfiguration's TOUCH_SLOP and TAP_TIMEOUT; a view keeps a
             // press within the slop of its edge. 48 dp is from the
@@ -67,6 +75,9 @@ impl Fingers {
                 // DEFAULT_LONG_PRESS_TIMEOUT.
                 rests: Duration::from_millis(400),
                 takes: Duration::from_millis(400),
+                // DEFAULT_DOUBLE_TAP_TIMEOUT.
+                twice: Duration::from_millis(300),
+                by_words: true,
             },
         }
     }
@@ -310,7 +321,7 @@ fn along(by: Point, down: bool) -> Point {
 }
 
 impl<A: Clone + 'static> Ui<A> {
-    fn ways(&self) -> Ways {
+    pub(crate) fn ways(&self) -> Ways {
         self.around.phone.fingers.ways()
     }
 
@@ -338,6 +349,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn finger_down(&mut self, at: Point, when: Time) {
         self.no_pointer();
+        let tapped = self.tapped.take();
         let mut track = Track::default();
         track.push(when, at);
         if let Some((what, down, caught)) = self.catch(at) {
@@ -401,6 +413,14 @@ impl<A: Clone + 'static> Ui<A> {
             On::This(node) => takes_holds(node).then_some(ways.takes),
             _ => None,
         };
+        let is_second = tapped.is_some_and(|(then, there)| {
+            let far = at - there;
+            when.saturating_sub(then) <= ways.twice && far.x.hypot(far.y) <= ways.least
+        });
+        let does = match is_second && !pressed && self.pick_word(at) {
+            true => Does::Picks(Point::default()),
+            false => Does::Waits(on),
+        };
         self.finger = Some(Finger {
             from: at,
             at,
@@ -409,7 +429,7 @@ impl<A: Clone + 'static> Ui<A> {
             shown: false,
             caught: 0.0,
             rests: rests.map(|rests| when + rests),
-            does: Does::Waits(on),
+            does,
         });
     }
 
@@ -701,6 +721,7 @@ impl<A: Clone + 'static> Ui<A> {
                     });
                     self.tap(&on, finger.at, came);
                     self.put_back();
+                    self.tapped = Some((when, finger.at));
                 }
             }
             Does::Scrolls { what, down } => {

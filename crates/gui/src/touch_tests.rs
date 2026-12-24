@@ -939,6 +939,57 @@ fn a_finger_takes_an_end_of_what_is_selected_by_its_handle_and_past_the_other() 
 }
 
 #[test]
+fn an_end_on_android_goes_out_a_word_at_a_time_and_back_by_letters() {
+    let ends = |fingers: Fingers, to: &[f32]| {
+        let mut hand = hand(prose);
+        hand.uses(fingers);
+        let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+        hand.rests(10.0, y);
+        hand.up(10.0, y);
+        assert_eq!(hand.picked().as_deref(), Some("alpha2"));
+        let (_, of) = hand.menu().unwrap();
+        hand.down(of.right(), of.bottom() + 6.0);
+        let each = to.iter().map(|x| {
+            hand.to(of.right() + x, of.bottom() + 6.0);
+            hand.picked().unwrap()
+        });
+        each.collect::<Vec<_>>()
+    };
+    let went = ends(Fingers::Android, &[20.0, 26.0, 19.0, 26.0]);
+    assert_eq!(went[..2], ["alpha2 beta2", "alpha2 beta2"]);
+    let part = |said: &String| said.len() > "alpha2 ".len() && said.len() < "alpha2 beta2".len();
+    assert!(went[2..].iter().all(part), "{went:?}");
+    assert!(went[2].len() < went[3].len(), "{went:?}");
+    assert!(ends(Fingers::Apple, &[20.0]).iter().all(part));
+}
+
+#[test]
+fn a_double_tap_takes_a_word_and_two_taps_do_not() {
+    for fingers in [Fingers::Apple, Fingers::Android] {
+        let mut hand = hand(prose);
+        hand.uses(fingers);
+        let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+        hand.tap(10.0, y);
+        hand.passes(500);
+        hand.tap(10.0, y);
+        assert_eq!(hand.picked(), None);
+        hand.passes(120);
+        hand.down(12.0, y);
+        assert_eq!(hand.picked().as_deref(), Some("alpha2"));
+        assert_eq!(hand.menu(), None);
+        hand.up(12.0, y);
+        assert!(hand.menu().is_some());
+        // The next is done with it, and one far from that is not its second.
+        hand.passes(120);
+        hand.tap(12.0, y - 100.0);
+        assert_eq!((hand.picked(), hand.menu()), (None, None));
+        hand.passes(120);
+        hand.tap(12.0, y);
+        assert_eq!(hand.picked(), None);
+    }
+}
+
+#[test]
 fn a_finger_that_selects_makes_the_list_run_near_its_end_and_over_the_keyboard() {
     let mut hand = hand(prose);
     hand.keyboard(100.0);

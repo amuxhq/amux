@@ -289,8 +289,7 @@ impl Shape for Phone {
             }
             // A terminal shown opens as a page over its chat.
             News::Terminals(chat, TerminalsNews::Shown(view)) => {
-                let page = PhonePage::Tool(chat.clone(), Tool::Terminal(view));
-                place.over_chat(&chat, page);
+                place.show_terminal(&chat, view);
             }
             News::Terminals(chat, TerminalsNews::Gone(view)) => {
                 place.drop_page(&PhonePage::Tool(chat, Tool::Terminal(view)));

@@ -2,6 +2,7 @@
 
 use app_core::accounts::AccountsAct;
 use app_core::kit::HostNews;
+use app_core::terminals::TerminalsAct;
 use app_core::{Act, Gone, Tool};
 use app_phone::{PhoneIntent, PhonePage, SheetKind};
 use wire::ByteKey;
@@ -88,6 +89,27 @@ fn a_notice_about_a_terminal_opens_it_over_its_chat() {
         assert_eq!(p.stack(), [PhonePage::Chat(chat.clone()), terminal]);
         p.tap_notice(&chat, Some("8a770919e867"));
         assert_eq!(p.stack().len(), 2);
+    });
+}
+
+#[test]
+fn a_terminal_chosen_on_another_takes_its_place() {
+    on_each_phone(|mut p| {
+        let agent = p.agent("fix-login");
+        let chat = p.chat(&agent);
+        p.tap_notice(&chat, Some("8a770919e867"));
+        let ids = p.ids();
+        let show = |terminal: &str| {
+            let terminal = terminal.to_owned();
+            Act::Terminals(chat.clone(), TerminalsAct::Show { terminal })
+        };
+        p.go(show("8a770919e867"));
+        assert_eq!(p.ids(), ids);
+        p.go(show("51c0ffee0d15"));
+        let other = PhonePage::Tool(chat.clone(), Tool::Terminal(2));
+        assert_eq!(p.stack(), [PhonePage::Chat(chat.clone()), other]);
+        p.back();
+        assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
     });
 }
 

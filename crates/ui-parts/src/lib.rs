@@ -7,6 +7,7 @@
 pub mod ansi;
 pub mod around;
 pub mod asking;
+pub mod chart;
 pub mod card;
 pub mod code;
 pub mod devices;
@@ -17,6 +18,7 @@ pub mod fleet;
 #[rustfmt::skip]
 pub mod icons;
 pub mod look;
+pub mod marking;
 pub mod marks;
 pub mod message;
 pub mod new_agent;

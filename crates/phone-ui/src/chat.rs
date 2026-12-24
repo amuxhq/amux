@@ -9,7 +9,9 @@ use app_core::{
     Act, AgentExit, Attention, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait,
 };
 use app_phone::PhoneScreen;
-use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
+use gui::el::{
+    Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, words,
+};
 use gui::geom::rect;
 use gui::text::span;
 use ui_parts::feed::{leads, preview_of};
@@ -18,7 +20,7 @@ use ui_parts::said::offer;
 use ui_parts::{around, icons, middle, writing};
 
 use crate::asks::asks;
-use crate::composer::{composer, device};
+use crate::composer::{device, over_message, writes_in};
 use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
 use crate::feed::{feed, notice};
@@ -30,8 +32,13 @@ use crate::{FromApp, HERE};
 const FOOT: f32 = 10.0;
 /// What is left of the rows over something asked at length.
 const GLIMPSE: f32 = 48.0;
+/// How much of the foot what stands over the message, or over an ask, has
+/// where there is not room for both.
+const OVER: f32 = 0.25;
 
-pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
+/// `keys` is the asking, if any, that has the message take the keyboard on this
+/// page.
+pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp) -> El<Do> {
     let Some(chat) = screen.chats.get(id) else {
         return nothing();
     };
@@ -46,17 +53,28 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
     // a message starts that again.
     let asked = chat.asks.as_ref().map(|asks| &asks.card.state);
     let writes = asked.is_none_or(|state| *state == CardState::Dismissed);
+    // The most there is for all of the foot.
+    let tall = app.around.height as f32 / app.around.scale;
+    let most = tall - bottom - FOOT - head - GLIMPSE;
+    let written = writes.then_some(most - most * OVER);
     let foot = column([
-        held(look, chat),
-        notices(look, chat),
         maybe(chat.asks.as_ref(), |view| {
             let leads = leads(id, &preview_of(chat));
             let stop = &chat.composer.stop;
             asks(app, id, view, stop, leads)
         }),
-        maybe(writes.then_some(()), |()| composer(id, chat, app)),
+        maybe(written, |most| writes_in(id, chat, keys, most, app)),
     ])
     .gap(8.0);
+    // It scrolls where the screen is too short for all of it: what one
+    // answers or writes in stays whole.
+    let over = column([
+        held(look, chat),
+        notices(look, chat),
+        maybe(writes.then_some(()), |()| over_message(look, chat)),
+    ]);
+    let over = over.gap(8.0).pad_xy(FLOATS_IN, 8.0);
+    let over = scroll("over the foot", over).fades(GROUND);
     let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND);
     let fade = column([
         fade.height(16.0).unfelt(),
@@ -92,6 +110,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
             .press(offer(&parent.go))
         })]),
         column([maybe(chat.card.as_ref(), |card| edge(look, card))]),
+        over,
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
@@ -100,8 +119,16 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         let (across, wide) = (room.width, room.width - left - right);
         let floats = wide - 2.0 * FLOATS_IN;
         let ends = height - bottom - FOOT;
-        let foot = room.height_at(4, floats).min(ends - head - GLIMPSE);
-        let rows = ends - foot;
+        // With the room over and under it, which is there for nothing too.
+        let over = room.height_at(7, wide) - 16.0;
+        let least = if over > 0.0 {
+            over.min(most * OVER)
+        } else {
+            0.0
+        };
+        let foot = room.height_at(4, floats).min(most - least);
+        let over = over.min(most - foot);
+        let rows = ends - foot - if over > 0.0 { over + 8.0 } else { 0.0 };
         room.put(0, rect(0.0, 0.0, across, rows));
         room.put(
             1,
@@ -111,12 +138,15 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         let tall = room.height_at(3, one);
         let middle = (left + (wide - one) / 2.0).round();
         room.put(3, rect(middle, rows - FOOT - tall, one, tall));
-        let over = match ends_over && tall > 0.0 {
+        let fades = match ends_over && tall > 0.0 {
             true => tall + 2.0 * FOOT,
             false => 0.0,
         };
-        room.put(2, rect(0.0, rows - over - 16.0, across, over + 16.0));
-        room.put(4, rect(left + FLOATS_IN, rows, floats, foot));
+        room.put(2, rect(0.0, rows - fades - 16.0, across, fades + 16.0));
+        room.put(4, rect(left + FLOATS_IN, ends - foot, floats, foot));
+        if over > 0.0 {
+            room.put(7, rect(left, rows - 8.0, wide, over + 16.0));
+        }
         let named = room.natural(5).min(floats);
         room.put(5, rect(left + FLOATS_IN, top, named, line));
         let edge = room.natural(6);

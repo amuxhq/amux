@@ -9,7 +9,7 @@ use app_phone::{PhoneIntent, PhonePage};
 use app_world::{Step, World};
 use wire::claude_ask;
 
-use crate::pocket::{ChatPocket, MINUTE, PHONE, Scene, Screens, said};
+use crate::pocket::{ChatPocket, MINUTE, PHONE, Scene, Screens, running, said};
 
 pub const SCENES: &[Scene] = &[written, dictated, refused, answers, history];
 
@@ -24,6 +24,20 @@ fn written(screens: &Screens) {
     chat.type_words("rename ");
     chat.pick_of(3, "recording.mov", "video/quicktime", 1 << 40);
     chat.write(screens, "composer.refused-file");
+
+    // More over the message than a small phone has room for by its keyboard.
+    let mut chat = ChatPocket::open("fix-login");
+    chat.say("Why does signing in twice fail?");
+    chat.agent_does(&[running()]);
+    for more in [
+        "Look at the cookies too.",
+        "And at signing out.",
+        "Then run `just test`.",
+    ] {
+        chat.say(more);
+    }
+    chat.type_words("Keep the old cookie:\n- until the new one is checked\n- or an hour\n- or never\n- as you see fit\n- but say which\n/");
+    chat.write(screens, "composer.crowded");
 
     let mut chat = ChatPocket::open("fix-login");
     chat.say("Why does signing in twice fail?");

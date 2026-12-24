@@ -116,7 +116,7 @@ use app_core::files::FilesOf;
 use app_core::fleet::NoAgents;
 use app_core::reports::{OpenReport, ReportView};
 use app_core::usage::RedeemQuestion;
-use app_core::{ChatPane, Tool};
+use app_core::{ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
@@ -194,10 +194,18 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 PhonePage::Chat(_)
                 | PhonePage::Message(_)
                 | PhonePage::NewAgent
-                | PhonePage::Tool(_, ..)
+                | PhonePage::Tool(
+                    _,
+                    Tool::Folder(_)
+                    | Tool::File(_)
+                    | Tool::Review
+                    | Tool::Terminal(_)
+                    | Tool::Page(_),
+                )
                 | PhonePage::DeviceFiles(..)
                 | PhonePage::Settled
                 | PhonePage::Settings => true,
+                PhonePage::Tool(_, Tool::Card | Tool::Files) => false,
                 PhonePage::Usage => pages.usage.is_some(),
                 PhonePage::UsageAccount => pages
                     .usage
@@ -232,7 +240,13 @@ fn on_stack(
 ) -> Option<(El<Do>, Vec<Written>)> {
     match page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
-            let page = overview::over(chat(screen, id, app), screen, id, app);
+            let keys = screen.frame.keys.as_ref().filter(|keys| {
+                let top = screen.frame.stack.last();
+                let here = top.is_some_and(|top| top.id == keys.page && top.page == *page);
+                here && keys.field == FieldId::Message(id.clone())
+            });
+            let keys = keys.map(|keys| keys.ask);
+            let page = overview::over(chat(screen, id, keys, app), screen, id, app);
             Some((page, written(screen, id, app.now)))
         }
         PhonePage::NewAgent => Some((

@@ -9,11 +9,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use app_core::FieldId;
 use app_phone::PhonePlace;
 use gui::el::El;
 use gui::paint::Layer;
 use gui::ui::Ui;
-use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
+use gui::window::{Around, Bounce, Fingers, Input, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -41,12 +42,25 @@ fn faults(around: Around, page: El<Do>, fields: &[Written], own: Option<u64>) ->
     let mut ui = Ui::new(theme());
     ui.around(around);
     ui.show(page, Time::ZERO);
+    // Somebody wrote at length.
+    let written = fields.iter().filter(|it| matches!(it.field, FieldId::Message(_)));
+    let written: Vec<_> = written.map(|it| it.number).collect();
+    for page in &written {
+        let (page, height) = (*page, 400.0);
+        ui.input(Input::PageTall { page, height }, Time::ZERO);
+    }
     let mut faults = ui.faults();
     let frame = ui.frame(Time::ZERO);
     let holes = frame.layers.iter().filter_map(|layer| match layer {
         Layer::Page(place) => Some(place.page),
         Layer::Paint(_) => None,
     });
+    let covered = around.height as f32 - around.phone.keyboard;
+    let under = frame.layers.iter().any(|layer| match layer {
+        Layer::Page(place) => written.contains(&place.page) && place.at.bottom() > covered,
+        Layer::Paint(_) => false,
+    });
+    faults.extend(under.then(|| "the message is under the keyboard".to_owned()));
     // An app would have nothing to put there.
     let holes = holes.filter(|hole| Some(*hole) != own);
     let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));

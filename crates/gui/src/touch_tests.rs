@@ -1830,3 +1830,41 @@ fn a_phones_reader_finds_a_small_control_as_large_as_a_finger_does() {
         assert_eq!(radio.is_selected(), selected, "{fingers:?}");
     }
 }
+
+#[test]
+fn a_tap_shows_the_card_of_what_does_nothing_else_and_another_puts_it_away() {
+    fn bars(_: &Around, _: &Made) -> El<&'static str> {
+        let bar = |name: &'static str, says: &'static str| {
+            let card = layers([say(says)]).size(40.0, 20.0).fill(RED);
+            let bar = layers([]).size(50.0, 50.0).fill(RED).name(name);
+            bar.glances(Opens::After(Align::End), Duration::ZERO, card)
+        };
+        column([bar("one", "1M"), bar("two", "2M"), space().height(100.0)]).cross(Align::Start)
+    }
+    let mut hand = hand(bars);
+    let shown = |hand: &Hand| {
+        let seen = hand.turns.look(|_, ui| ui.all_seen());
+        let names = seen.into_iter().map(|it| it.name);
+        let mut names: Vec<_> = names.filter(|name| name.ends_with('M')).collect();
+        // A box is named by the words in it.
+        names.dedup();
+        names
+    };
+    let taps = [
+        ("one", vec!["1M"]),
+        ("two", vec!["2M"]),
+        ("two", vec![]),
+        ("one", vec!["1M"]),
+        ("1M", vec!["1M"]),
+    ];
+    for (on, then) in taps {
+        let there = hand.at(on).centre();
+        hand.tap(there.x, there.y);
+        // With no finger anywhere it stays.
+        hand.passes(1000);
+        assert_eq!(shown(&hand), then, "{on}");
+    }
+    hand.tap(20.0, 180.0);
+    hand.passes(0);
+    assert!(shown(&hand).is_empty());
+}

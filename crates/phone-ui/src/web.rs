@@ -78,7 +78,11 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
     // An iPhone's web view keeps its words clear of the foot of the screen
     // and of the keyboard itself, and is seen behind both.
     let under_all = loads && look.system == System::Iphone;
-    let bottom = if foot.is_nothing() && !under_all { bottom } else { 0.0 };
+    let bottom = if foot.is_nothing() && !under_all {
+        bottom
+    } else {
+        0.0
+    };
     column([
         address(look, id, view),
         under_way(look, app.web.loading),

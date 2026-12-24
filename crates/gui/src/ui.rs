@@ -90,9 +90,9 @@ pub struct Geometry<A> {
 
 /// The card shown while the pointer rests on what it belongs to.
 #[derive(Default)]
-struct Glance {
+pub(crate) struct Glance {
     /// Whose card is open.
-    open: Option<Id>,
+    pub(crate) open: Option<Id>,
     /// Whose it is to be, and when.
     to: Option<Id>,
     due: Option<Time>,
@@ -224,7 +224,7 @@ pub struct Ui<A> {
     helped: Option<Time>,
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
-    glance: Glance,
+    pub(crate) glance: Glance,
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
     /// The cause something last took the keyboard for, and the list it was in

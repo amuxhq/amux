@@ -23,7 +23,7 @@ use crate::controls::{Tone, button, cross};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
-use crate::rows::{APART, PLAIN, chevron, group, line, section, switched};
+use crate::rows::{PLAIN, between_parts, chevron, group, line, section, switched};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
@@ -73,7 +73,7 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
             ])
         }
     };
-    let parts = parts.gap(APART).pads([top + 8.0, right, 24.0, left]);
+    let parts = parts.gap(between_parts(look)).pads([top + 8.0, right, 24.0, left]);
     let start = button(look, &start(on), Tone::First, offer(&view.start));
     let foot = column([once(look, view, on), start]).gap(10.0).pads([
         10.0,

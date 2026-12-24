@@ -222,6 +222,10 @@ impl<A: From<Act> + 'static> Kept<A> for Dragged {
         true
     }
 
+    fn takes_drags(&self) -> bool {
+        true
+    }
+
     fn takes_scroll(&self, _: Point) -> bool {
         false
     }

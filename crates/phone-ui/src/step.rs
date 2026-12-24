@@ -104,7 +104,11 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         true => working(),
         false => mark(line.icon, look.grown(14.0).min(ICONS), shade(line.tint)),
     };
-    let ink = if line.failed { REMOVED } else { INK };
+    let ink = match (line.failed, line.quiet) {
+        (true, _) => REMOVED,
+        (false, true) => MUTED,
+        (false, false) => INK,
+    };
     let stacks = look.stacks();
     let subject = maybe(some(line.subject), |subject| {
         let set = if line.plain {
@@ -178,8 +182,15 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
     };
     let opens = match line.opens {
         Opens::Nothing => nothing(),
-        Opens::More(true) => mark(icons::CHEVRON_DOWN, look.grown(13.0), FAINT),
-        Opens::More(false) | Opens::Chat => mark(icons::CHEVRON_RIGHT, look.grown(13.0), FAINT),
+        Opens::Chat => mark(icons::CHEVRON_RIGHT, look.grown(13.0), FAINT),
+        Opens::More(open) => {
+            let icon = match (look.system, open) {
+                (System::Iphone, false) => icons::CHEVRON_RIGHT,
+                (System::Iphone, true) | (System::Android, false) => icons::CHEVRON_DOWN,
+                (System::Android, true) => icons::CHEVRON_UP,
+            };
+            mark(icon, look.grown(13.0), FAINT)
+        }
     };
     let said = match stacks {
         true => column([verb, subject, meta]).gap(2.0).grow(),

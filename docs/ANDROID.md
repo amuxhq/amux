@@ -143,16 +143,20 @@ its Changes, Files or Terminal views never evicts a live chat.
 
 ## A page drawn by the core's toolkit
 
-A chat's page can be drawn by [the toolkit the desktop app is drawn with](DESKTOP_UI.md#on-a-phone)
-in place of Compose, under the app's own bar. It is off, and on for one launch
+The app's pages and sheets can be drawn by [the toolkit the desktop app is drawn with](DESKTOP_UI.md#on-a-phone)
+in place of Compose, under the app's own bar. A place that toolkit does not
+draw, as a terminal, keeps its Compose page. It is off, and on for one launch
 with an extra:
 
 ```sh
 adb shell am start -n sh.amux.android/.MainActivity --ez drawn_pages true
 ```
 
-`PhoneApp.page(place, host)` makes the page and `DrawnChat` in `:features` puts
-its `PageView` in Compose. What to know before changing it:
+`PhoneApp.page(place, host)` makes the page of any place, and `DrawnScreen` in
+`:features` puts its `PageView` in Compose under `PlaceBar`, the one bar, whose
+title, buttons and menu the page tells. `DrawnSheets` shows the sheet the
+screen has, as a page of its own where it is `whole` or `tall`. What to know
+before changing it:
 
 - **A frame is made as the window is about to be drawn**, in a pre-draw
   listener, for the moment `Choreographer` says it will be seen. By then the
@@ -161,6 +165,9 @@ its `PageView` in Compose. What to know before changing it:
   Compose lays out later, while the window is drawn.
 - **A frame crosses as two arrays**, one of numbers and one of the glyphs'
   places, and none when nothing changed. Fonts and pictures cross once each.
+- **`DrawnPages` keeps a page as long as its place is there**, so one come back
+  to stands where it was left. A page is destroyed only once its view is off
+  the window: Compose still speaks to it until then.
 - **What breathes** is a small view of its own whose alpha changes, so the page
   is not drawn again for it.
 - **Fields are the app's.** `PageHost.writesIn` lists those on the page, and

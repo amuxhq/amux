@@ -4,9 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
+use crate::layout::Shop;
 use crate::list::{RowId, list};
 use crate::paint::{Frame, Layer, What};
 use crate::steps;
@@ -228,6 +230,73 @@ fn what_the_system_takes_is_not_done() {
     assert!(!hand.is_lit());
     hand.up(50.0, 150.0);
     assert!(hand.did().is_empty());
+}
+
+/// Drawn on, among rows that scroll. It says how far what was drawn goes.
+struct Paper;
+struct Stroke(Option<[Point; 2]>);
+
+impl Filling<&'static str> for Paper {
+    type Kept = Stroke;
+    fn make(&self) -> Stroke {
+        Stroke(None)
+    }
+    fn update(&self, _: &mut Stroke) {}
+}
+
+impl Kept<&'static str> for Stroke {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (0.0, 100.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        100.0
+    }
+    fn paint(&mut self, _: &mut Shop, _: Rect, _: &mut Brush) {}
+    fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<&'static str> {
+        let mut came = Came::default();
+        match (input, &mut self.0) {
+            (Input::Down(press), drawn) => *drawn = Some([press.at; 2]),
+            (Input::Moved(to), Some(drawn)) => drawn[1] = *to,
+            (Input::Up(_), drawn) => {
+                came.actions.extend(match drawn.take() {
+                    Some([from, to]) if to - from == point(0.0, 60.0) => Some("drew"),
+                    Some([from, to]) if to != from => Some("drew something else"),
+                    _ => None,
+                });
+            }
+            _ => {}
+        }
+        came
+    }
+    fn takes_presses(&self) -> bool {
+        true
+    }
+    fn takes_drags(&self) -> bool {
+        true
+    }
+    fn said(&self) -> String {
+        "paper".to_owned()
+    }
+}
+
+#[test]
+fn a_finger_draws_from_where_it_came_down_on_what_takes_that_and_scrolls_nothing() {
+    let page = |_: &Around, _: &Made| {
+        let paper = slot("paper", Paper);
+        scroll("page", column([paper, button("under", 400.0)]))
+    };
+    let mut hand = hand(page);
+    for how in [Touching::Taken, Touching::Up] {
+        hand.down(50.0, 20.0);
+        for y in [30.0, 50.0, 80.0] {
+            hand.passes(16);
+            hand.to(50.0, y);
+        }
+        assert!(hand.did().is_empty());
+        hand.touch(how, 50.0, 80.0);
+    }
+    assert_eq!(hand.did(), ["drew"]);
+    assert_eq!(hand.at("under").y, 100.0);
 }
 
 #[test]
@@ -550,6 +619,21 @@ fn an_end_on_android_stretches_what_is_drawn_and_moves_nothing() {
     hand.up(50.0, 260.0);
     hand.passes(1100);
     assert_eq!(lit(&mut hand), was);
+}
+
+#[test]
+fn a_page_that_was_pulled_past_its_end_takes_a_press_as_soon_as_it_rests() {
+    let mut hand = hand(long);
+    hand.uses(Fingers::Android);
+    hand.down(50.0, 50.0);
+    hand.to(50.0, 60.0);
+    hand.to(50.0, 90.0);
+    hand.up(50.0, 90.0);
+    hand.passes(500);
+    hand.down(50.0, 50.0);
+    hand.passes(60);
+    hand.up(50.0, 50.0);
+    assert_eq!(hand.did(), ["top"]);
 }
 
 #[test]

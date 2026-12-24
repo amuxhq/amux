@@ -20,6 +20,14 @@ pub const HELD: Shade = Shade::hex(0xE4E4E8, 0x38383B);
 pub const LIT: Shade = Shade::hex(0xD2D2D6, 0x3A3A3D);
 /// The one picked of what stands side by side.
 pub const THUMB: Shade = Shade::hex(0xFFFFFF, 0x636366);
+/// What parts Android's from what is under it, which in the dark its own
+/// shade does.
+pub const THUMB_EDGE: Shade = LINE.alpha(255, 0);
+pub const THUMB_SHADOW: Shadow = Shadow {
+    color: Shade::hex(0x000000, 0x000000).alpha(46, 0),
+    soft: 1.5,
+    down: 1.0,
+};
 pub const LINE: Shade = Shade::hex(0xDCDCE0, 0x38383A);
 
 pub const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);
@@ -161,11 +169,20 @@ impl Look {
                 widest: 240.0,
             },
             pasted: RAISED,
-            pictures: Pictures {
-                sent: [260.0, 200.0],
-                beside: [120.0, 90.0],
-                in_line: [44.0, 150.0, 76.0],
-                made: [340.0, 300.0],
+            pictures: match system {
+                System::Iphone => Pictures {
+                    sent: [260.0, 200.0],
+                    beside: [120.0, 90.0],
+                    in_line: [44.0, 150.0, 76.0],
+                    made: [340.0, 300.0],
+                },
+                // Three of them stand in one line of a message.
+                System::Android => Pictures {
+                    sent: [240.0, 200.0],
+                    beside: [120.0, 88.0],
+                    in_line: [40.0, 140.0, 60.0],
+                    made: [340.0, 300.0],
+                },
             },
         };
         Self {

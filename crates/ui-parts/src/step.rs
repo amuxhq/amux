@@ -35,6 +35,8 @@ pub struct Line<A> {
     pub icon: Drawing,
     pub tint: Ink,
     pub verb: String,
+    /// The verb says what went on rather than one thing that was done.
+    pub quiet: bool,
     pub subject: String,
     /// The subject is words, not something typed.
     pub plain: bool,
@@ -104,6 +106,7 @@ impl<A: Does> Line<A> {
             icon,
             tint: Ink::Quiet,
             verb: verb.into(),
+            quiet: false,
             subject: String::new(),
             plain: false,
             path: false,
@@ -170,6 +173,7 @@ impl<A: Does> Line<A> {
 /// The one line of a run of steps, over them or in their place.
 pub fn run<A: Does>(run: &Run<A>) -> Line<A> {
     let mut line = Line::new(icons::LAYERS, said::run(&run.clauses));
+    line.quiet = true;
     line.opens = Opens::More(run.open);
     line.does = Offer::Ready(run.does.clone());
     line.works = run.works;
@@ -273,7 +277,11 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
             text,
             open,
             duration_ms,
-        } => Line::new(icons::BRAIN, said::thinking(*open, *duration_ms)).opens(
+        } => Line {
+            quiet: true,
+            ..Line::new(icons::BRAIN, said::thinking(*open, *duration_ms))
+        }
+        .opens(
             shown,
             !text.is_empty(),
             || More::Aloud(text.to_owned(), None),

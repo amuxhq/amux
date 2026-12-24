@@ -11,7 +11,7 @@ use gui::el::{Align, El, Offer, by_hand, column, hosted, layers, mark, nothing, 
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
-use ui_parts::look::{MEDIUM, SEMIBOLD};
+use ui_parts::look::{MEDIUM, REGULAR, SEMIBOLD};
 use ui_parts::{icons, middle};
 
 use crate::does::Do;
@@ -271,24 +271,36 @@ fn picker<'a>(
 ) -> El<Do> {
     let (tall, inside) = match look.system {
         System::Iphone => (36.0, 2.0),
-        System::Android => (44.0, 4.0),
+        System::Android => (36.0, 2.0),
     };
     let tall = look.grown(tall);
     let round = match look.system {
         System::Iphone => tall / 2.0,
-        System::Android => CONTROL,
+        System::Android => 9.0,
     };
     let stacks = look.stacks();
     let choices = choices.into_iter().map(|(said, picked, does)| {
-        let ink = if picked { on_thumb } else { INK };
-        let word = span(said.to_owned(), look.detail.weight(MEDIUM), ink);
+        let (ink, weight) = match (look.system, picked) {
+            (System::Iphone, true) => (on_thumb, MEDIUM),
+            (System::Iphone, false) => (INK, MEDIUM),
+            (System::Android, true) => (on_thumb, SEMIBOLD),
+            (System::Android, false) => (MUTED, REGULAR),
+        };
+        let word = span(said.to_owned(), look.detail.weight(weight), ink);
         let one = middle(words(word).lines(2).lines_stand(Align::Middle))
             .least(0.0, tall - 2.0 * inside)
             .round(round - inside)
             .name(said)
             .role(Role::RadioButton)
             .on(picked);
-        let one = if picked { one.fill(thumb) } else { one };
+        let one = match look.system {
+            _ if !picked => one,
+            System::Iphone => one.fill(thumb),
+            System::Android => {
+                let edged = one.fill(thumb).border(look.hair, THUMB_EDGE);
+                edged.shadow(THUMB_SHADOW)
+            }
+        };
         one.press(does).grow()
     });
     let choices: Vec<_> = choices.collect();

@@ -212,7 +212,7 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
                 },
         )
         drawn.menu?.let { open ->
-            DrawnMenu(open, chosen = view::chosen) {
+            DrawnMenu(open, view.width, chosen = view::chosen) {
                 drawn.menu = null
                 view.menuClosed()
             }

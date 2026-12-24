@@ -1,12 +1,13 @@
 package sh.amux.features
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -35,6 +36,7 @@ import sh.amux.bridge.BarChoice
 import sh.amux.bridge.BarShows
 import sh.amux.bridge.DrawnBar
 import sh.amux.design.AmuxIcon
+import sh.amux.design.AmuxShapes
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.Space
@@ -79,6 +81,8 @@ private fun Pressed(button: BarButton) {
     val press = { if (button.choices.isEmpty()) button.act?.act() ?: Unit else open = true }
     Box {
         when (val shows = button.shows) {
+            // Nobody's account.
+            BarShows.Icon("user") -> AmuxAccountAvatar(account = null, onClick = press)
             is BarShows.Icon -> IconButton(onClick = press, enabled = button.act != null || button.choices.isNotEmpty()) {
                 Icon(icon = named(shows.name), contentDescription = button.name, tint = AmuxTheme.colors.ink)
             }
@@ -94,12 +98,18 @@ private fun Pressed(button: BarButton) {
             is BarShows.Changed -> Box(
                 Modifier
                     .thumbTarget()
-                    .clip(RoundedCornerShape(Space.s))
+                    .clip(AmuxShapes.Pill)
+                    .background(AmuxTheme.colors.sunken)
+                    .border(AmuxTheme.metrics.hairline, AmuxTheme.colors.hairline, AmuxShapes.Pill)
                     .clickable(role = Role.Button, onClick = press)
-                    .clearAndSetSemantics { contentDescription = button.name }
-                    .padding(horizontal = Space.s),
+                    .semantics { contentDescription = button.name }
+                    .padding(horizontal = Space.m, vertical = Space.xs + Space.xxs),
                 contentAlignment = Alignment.Center,
-            ) { Counts(shows.of) }
+            ) {
+                CappedFontScale {
+                    DiffDeltaCounts(shows.of.added.toInt(), shows.of.removed.toInt(), Modifier.clearAndSetSemantics {})
+                }
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = AmuxTheme.colors.raised) {
             button.choices.forEachIndexed { at, part ->

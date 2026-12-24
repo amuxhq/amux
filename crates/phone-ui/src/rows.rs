@@ -23,8 +23,14 @@ pub const LEAD: f32 = 20.0;
 const BETWEEN: f32 = 14.0;
 /// Between a row's ends and what is in it.
 const PAD: f32 = 16.0;
+
 /// Between one part of a page and the next.
-pub const APART: f32 = 16.0;
+pub fn between_parts(look: &Look) -> f32 {
+    match look.system {
+        System::Iphone => 16.0,
+        System::Android => 24.0,
+    }
+}
 
 /// A page of parts one under another, scrolled. Each part keeps its own
 /// margin: a group and a paragraph do not stand alike.
@@ -32,7 +38,7 @@ pub const APART: f32 = 16.0;
 pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let [top, right, bottom, left] = app.around.clear();
     let parts = column(parts)
-        .gap(APART)
+        .gap(between_parts(&app.look))
         .pads([top + 8.0, right, bottom + 24.0, left]);
     scroll(key, parts).fades(GROUND)
 }
@@ -198,7 +204,16 @@ pub fn valued(look: &Look, name: &str, value: &str, set: Type) -> (El<Do>, El<Do
 
 /// Says that a row opens something.
 pub fn chevron(look: &Look) -> El<Do> {
-    mark(icons::CHEVRON_RIGHT, look.grown(16.0), FAINT)
+    let chevron = |side| mark(icons::CHEVRON_RIGHT, side, FAINT);
+    match look.system {
+        System::Iphone => chevron(look.grown(16.0)),
+        // Larger, and its ink ends where the rest of the row does: a third of
+        // the drawing's side is blank after it.
+        System::Android => {
+            let side = look.grown(20.0);
+            column([chevron(side)]).pads([0.0, -side / 3.0, 0.0, -side / 4.0])
+        }
+    }
 }
 
 /// A row that does one thing, said in the colour of what it does.

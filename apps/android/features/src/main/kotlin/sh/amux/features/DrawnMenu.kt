@@ -32,9 +32,9 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.drawn.PageMenu
 
-/** The menu a page asked for, beside what it is of. A menu within it takes its place. */
+/** The menu a [page] so wide asked for, beside what it is of. A menu within it takes its place. */
 @Composable
-internal fun DrawnMenu(menu: PageMenu, chosen: (Int) -> Unit, close: () -> Unit) {
+internal fun DrawnMenu(menu: PageMenu, page: Int, chosen: (Int) -> Unit, close: () -> Unit) {
     var shown by remember(menu) { mutableStateOf(menu) }
     val of = menu.of
     // What a finger holds stays marked, and the menu opens by the finger.
@@ -46,7 +46,8 @@ internal fun DrawnMenu(menu: PageMenu, chosen: (Int) -> Unit, close: () -> Unit)
                 .background(AmuxTheme.colors.ink.copy(alpha = 0.06f), RoundedCornerShape(menu.round)),
         )
     }
-    val left = menu.finger ?: of.left
+    // A row across the page has what is chosen at its end.
+    val left = menu.finger ?: if (of.width() > page / 2) of.right else of.left
     Box(
         Modifier
             .offset { IntOffset(left.roundToInt(), of.top.roundToInt()) }

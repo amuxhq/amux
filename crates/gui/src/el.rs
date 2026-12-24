@@ -1446,6 +1446,11 @@ pub trait Kept<A> {
     fn takes_holds(&self) -> bool {
         false
     }
+    /// Whether a finger that moves on it draws on it as a pointer held down
+    /// does, rather than scrolling what it is in.
+    fn takes_drags(&self) -> bool {
+        false
+    }
     /// Whether a key is its own while it has the keyboard, rather than for
     /// what is around it.
     fn takes_key(&self, press: &KeyPress) -> bool {

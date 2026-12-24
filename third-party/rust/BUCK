@@ -10975,6 +10975,7 @@ third_party_rust_library(
         "CGColorSpace",
         "CGContext",
         "CGDataProvider",
+        "CGDirectDisplay",
         "CGEvent",
         "CGEventTypes",
         "CGFont",
@@ -10986,11 +10987,6 @@ third_party_rust_library(
         "objc2",
         "std",
     ],
-    platform = {
-        "macos-arm64": dict(
-            features = ["CGDirectDisplay"],
-        ),
-    },
     visibility = [],
     deps = [
         ":bitflags-2",

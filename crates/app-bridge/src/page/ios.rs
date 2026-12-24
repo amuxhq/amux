@@ -2,12 +2,13 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use app_phone::{PhonePlace, PhoneScreen};
 pub use dispatch2::MainThreadBound as OnMain;
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use gui_ios::{Installed, now};
-use gui_ios::{Scroll, View};
+use gui_ios::{Scroll, View, video};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
@@ -92,9 +93,16 @@ pub fn on_main(does: impl FnOnce() + Send + 'static) {
     DispatchQueue::main().exec_async(does);
 }
 
-/// None of a video's frames is read here yet: it stands as a file.
-pub fn still(_: &[u8], _: &str, _: u32) -> Option<Still> {
-    None
+/// The system reads one from a file only, so it is put in one for as long.
+pub fn still(bytes: &[u8], ending: &str, longest: u32) -> Option<Still> {
+    static NUMBERS: AtomicU32 = AtomicU32::new(0);
+    let number = NUMBERS.fetch_add(1, Ordering::Relaxed);
+    let file = std::env::temp_dir().join(format!("amux-video-{number}.{ending}"));
+    let read = std::fs::write(&file, bytes).ok();
+    let read = read.and_then(|()| video::still(&file, longest));
+    let _ = std::fs::remove_file(&file);
+    let (pixels, seconds) = read?;
+    Some(Still { pixels, seconds })
 }
 
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".

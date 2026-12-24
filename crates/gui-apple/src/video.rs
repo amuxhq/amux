@@ -10,7 +10,7 @@ use objc2_core_foundation::CGSize;
 use objc2_core_media::CMTime;
 use objc2_foundation::{NSString, NSURL};
 
-use crate::photograph::pixels_of;
+use crate::pixels::pixels_of;
 
 /// A frame near the start of a video, no side longer than this, and how many
 /// seconds the video lasts. None where the system cannot read it. It takes a

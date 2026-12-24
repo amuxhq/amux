@@ -11,7 +11,7 @@ use ui_parts::look::SEMIBOLD;
 use ui_parts::said::offer;
 
 use crate::FromApp;
-use crate::devices::listed;
+use crate::devices::nearby;
 use crate::does::Do;
 use crate::look::*;
 use crate::network::unseen;
@@ -42,7 +42,7 @@ pub fn first_run(
     if ready.is_empty() {
         parts.extend(nothing_found(look, network));
     } else {
-        let rows = ready.iter().map(|row| listed(look, row, app.now));
+        let rows = ready.iter().map(|row| nearby(look, row, app.now));
         parts.push(group(look, AFTER_LEAD, rows));
         if looking {
             parts.push(looks(look, "Looking for more"));

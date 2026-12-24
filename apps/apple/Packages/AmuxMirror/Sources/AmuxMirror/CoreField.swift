@@ -173,6 +173,8 @@ public final class CoreField {
         view.replace(with: text)
         putting = false
         view.selection = NSRange(location: caret, length: 0)
+        // UIKit says nothing of a caret that stands there already.
+        selected()
     }
 
     /// Where the caret goes in other words: before what stood after it, as

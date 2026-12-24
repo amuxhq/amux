@@ -119,7 +119,7 @@ internal fun CoreOverviewCard(
         // An agent inside another works in that one's folder, whose files
         // are the other's, as its changes are.
         if (works.folder.isNotEmpty() && (works.reviews || !works.repository)) {
-            OverviewFiles(onOpen = { open(Tool.Files) })
+            OverviewFiles(onOpen = { open(Tool.Folder("")) })
         }
         card.parent?.let { parent -> OverviewParent(parent.card, onOpen = { go(parent.go) }) }
         card.tasks?.takeIf { it.entries.isNotEmpty() }?.let { OverviewTasks(it) }

@@ -111,18 +111,33 @@ pub fn leaving(question: &LeavingQuestion, app: &FromApp) -> El<Do> {
                     words(span("Type your email to confirm", look.caption, FAINT)),
                     typed,
                 ],
-                vec![buttons(
-                    look,
-                    vec![
-                        button(look, "Cancel", Tone::Beside, offer(cancel)),
+                match look.system {
+                    System::Iphone => vec![buttons(
+                        look,
+                        vec![
+                            button(look, "Cancel", Tone::Beside, offer(cancel)),
+                            button(
+                                look,
+                                if deleting { "Deleting…" } else { "Delete" },
+                                Tone::Destroys,
+                                offer(delete),
+                            ),
+                        ],
+                    )],
+                    System::Android => vec![
                         button(
                             look,
-                            if deleting { "Deleting…" } else { "Delete" },
+                            if deleting {
+                                "Deleting…"
+                            } else {
+                                "Delete Account"
+                            },
                             Tone::Destroys,
                             offer(delete),
                         ),
+                        button(look, "Cancel", Tone::Beside, offer(cancel)),
                     ],
-                )],
+                },
             )
         }
         LeavingQuestion::Renews {

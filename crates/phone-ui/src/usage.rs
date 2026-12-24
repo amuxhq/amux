@@ -47,7 +47,7 @@ pub fn usage(view: &UsagePage, app: &FromApp) -> El<Do> {
         heading(look, "Usage", None),
         maybe(accounts, |accounts| accounts),
     ];
-    let shown = view.activity.as_ref().map(|it| &**it);
+    let shown = view.activity.as_deref();
     parts.extend(activity(view, shown, app));
     page(app, "usage", parts)
 }
@@ -98,7 +98,7 @@ pub fn account(view: &UsagePage, open: &AccountPage, app: &FromApp) -> El<Do> {
         }),
         maybe(open.redeem.as_ref(), |standing| redeeming(look, standing)),
     ];
-    let shown = open.activity.as_ref().map(|it| &**it);
+    let shown = open.activity.as_deref();
     parts.extend(activity(view, shown, app));
     page(app, "account", parts)
 }

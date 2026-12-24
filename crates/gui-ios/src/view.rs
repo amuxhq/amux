@@ -186,7 +186,11 @@ define_class!(
             let how = match pan.state() {
                 UIGestureRecognizerState::Began => {
                     let by = pan.translationInView(Some(self));
-                    self.felt(CGPoint::new(at.x - by.x, at.y - by.y), now(), Touching::Down);
+                    self.felt(
+                        CGPoint::new(at.x - by.x, at.y - by.y),
+                        now(),
+                        Touching::Down,
+                    );
                     Touching::Moved
                 }
                 UIGestureRecognizerState::Changed => Touching::Moved,

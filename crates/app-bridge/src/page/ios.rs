@@ -4,10 +4,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use app_phone::{PhonePlace, PhoneScreen};
-use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use dispatch2::MainThreadBound as OnMain;
-use gui_ios::{Scroll, View};
+use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use gui_ios::{Installed, now};
+use gui_ios::{Scroll, View};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
@@ -95,10 +95,7 @@ pub fn on_main(does: impl FnOnce() + Send + 'static) {
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".
 pub fn halves() -> bool {
     let locale = NSLocale::currentLocale();
-    let written = NSDateFormatter::dateFormatFromTemplate_options_locale(
-        ns_string!("j"),
-        0,
-        Some(&locale),
-    );
+    let written =
+        NSDateFormatter::dateFormatFromTemplate_options_locale(ns_string!("j"), 0, Some(&locale));
     written.is_some_and(|written| written.to_string().contains('a'))
 }

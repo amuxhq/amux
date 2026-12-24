@@ -10,7 +10,9 @@ use gui::paint::{Frame, Layer, PagePlace};
 use gui_apple::{Gpu, Painted};
 use objc2::rc::Retained;
 use objc2::runtime::AnyClass;
-use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::NSObjectProtocol;
 use objc2_quartz_core::{CACornerMask, CAMetalLayer, CATransaction};

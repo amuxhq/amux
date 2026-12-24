@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use app_core::ByteKey;
 use app_phone::{PhoneCore, PhoneScreen};
+use ui_parts::contents::{self, Contents};
+use gui::paint::Pixels;
 use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
 pub use ui_parts::pictures::Film;
@@ -17,17 +19,21 @@ pub struct Drawn {
     pub(crate) entries: Entries,
     pub(crate) patches: Patches,
     pub(crate) review: crate::review::Entries,
+    pub(crate) files: Contents,
+    frozen: Option<Arc<Pixels>>,
 }
 
 /// Something to be made, by whoever has the time.
 pub enum Work {
     Picture(ByteKey, Arc<[u8]>),
     Patch(patch::Work),
+    File(contents::Work),
 }
 
 pub enum Made {
     Picture(ByteKey, pictures::Read),
     Patch(patch::Made),
+    File(contents::Made),
 }
 
 impl Work {
@@ -37,11 +43,22 @@ impl Work {
             // As sharp as the sharpest phone shows it.
             Work::Picture(key, bytes) => Made::Picture(key, pictures::read_any(&bytes, 1020, film)),
             Work::Patch(work) => Made::Patch(work.run()),
+            Work::File(work) => Made::File(work.run()),
         }
     }
 }
 
 impl Drawn {
+    /// The screen as it froze for the report being written, which only the
+    /// app that froze it can read; none where it could not be photographed.
+    pub fn freeze(&mut self, pixels: Option<Arc<Pixels>>) {
+        self.frozen = pixels;
+    }
+
+    pub(crate) fn frozen(&self) -> Option<&Arc<Pixels>> {
+        self.frozen.as_ref()
+    }
+
     /// What this screen needs that nobody is making yet.
     pub fn work(&mut self, screen: &PhoneScreen, core: &PhoneCore) -> Vec<Work> {
         let pictures = self.pictures.unread(screen, |hash| core.blob(hash));
@@ -54,7 +71,9 @@ impl Drawn {
             Some((id, &asks.card))
         });
         let patch = self.patches.work(asks).map(Work::Patch);
-        pictures.chain(patch).collect()
+        let open = screen.files.values().flat_map(|pane| &pane.open);
+        let files = self.files.work(open, |key| core.file(key)).into_iter();
+        pictures.chain(files.map(Work::File)).chain(patch).collect()
     }
 
     /// Makes all this screen needs before it returns, where nobody waits for
@@ -75,6 +94,7 @@ impl Drawn {
         match made {
             Made::Picture(key, read) => self.pictures.put(key, read, screen),
             Made::Patch(made) => self.patches.take(made),
+            Made::File(made) => self.files.take(made),
         }
     }
 }

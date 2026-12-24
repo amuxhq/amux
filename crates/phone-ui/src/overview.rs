@@ -251,6 +251,8 @@ fn head(look: &Look, chat: &ChatPane, at: &WorksIn) -> El<Do> {
     let branch = branch.map(|branch| copies("Copy Branch", branch));
     let folder = Some(&at.folder).filter(|it| !it.is_empty());
     let folder = folder.map(|folder| copies("Copy Folder Path", folder));
+    let spoken = [name, &place].into_iter().filter(|it| !it.is_empty());
+    let spoken = spoken.collect::<Vec<_>>().join(", ");
     let what = column([
         said(look, name, look.body.weight(SEMIBOLD), INK).cut_middle(),
         maybe(Some(place).filter(|it| !it.is_empty()), |place| {
@@ -263,6 +265,7 @@ fn head(look: &Look, chat: &ChatPane, at: &WorksIn) -> El<Do> {
     };
     head.el()
         .role(Role::Heading)
+        .name(spoken)
         .second_menu(branch.into_iter().chain(folder).collect())
 }
 
@@ -337,10 +340,15 @@ fn heading(look: &Look, title: &str, count: usize) -> El<Do> {
 }
 
 fn headed(look: &Look, title: &str, count: Option<String>) -> El<Do> {
+    let spoken = match &count {
+        Some(count) => format!("{title}, {count}"),
+        None => title.to_owned(),
+    };
     let title = words(span(title.to_owned(), look.caption.weight(MEDIUM), MUTED));
     let line = column([]).height(look.hair).fill(LINE);
     let count = maybe(count, |count| words(span(count, look.caption, FAINT)));
-    let said = row([title, space(), count]).role(Role::Heading);
+    let said = row([title, space(), count]);
+    let said = said.role(Role::Heading).name(spoken);
     column([line, said]).gap(14.0).pads([8.0, IN, 2.0, IN])
 }
 
@@ -507,7 +515,7 @@ fn job(look: &Look, it: &JobLine, now_ms: i64) -> El<Do> {
 fn stops(look: &Look, asks: &StopQuestion, it: &JobLine) -> El<Do> {
     let title = format!("Stop {}?", first_line(&it.words));
     let answers = vec![
-        button(look, "Stop", Tone::Undoes, offer(&asks.stop)),
+        button(look, "Stop", Tone::Destroys, offer(&asks.stop)),
         button(look, "Cancel", Tone::Beside, offer(&asks.keep)),
     ];
     well([

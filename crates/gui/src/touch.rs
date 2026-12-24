@@ -141,7 +141,8 @@ impl<A> Finger<A> {
     }
 
     pub fn rests(&self) -> Option<Time> {
-        self.rests.filter(|_| matches!(self.does, Does::Waits(_)))
+        let waits = matches!(self.does, Does::Waits(_) | Does::Repeats(_));
+        self.rests.filter(|_| waits)
     }
 }
 
@@ -153,6 +154,13 @@ pub(crate) struct SlotCoast {
     down: bool,
     coast: Coast,
 }
+
+/// Between one time something held down is done and the next, once it goes on:
+/// about as a keyboard's keys repeat.
+const AGAIN: Duration = Duration::from_millis(80);
+
+/// How long a finger stays on something before that goes on.
+const GOES_ON: Duration = Duration::from_millis(400);
 
 /// A finger that rests so long on what it caught has stopped it for good.
 /// Flutter gives it 20 ms without a move; a finger tells nothing while it
@@ -171,6 +179,8 @@ enum Does<A> {
     /// It goes on as a pointer does that is held down: over the rows of a
     /// list, or in something kept.
     Holds(Rc<Node<A>>),
+    /// It does what it pressed again and again.
+    Repeats(Rc<Node<A>>),
 }
 
 /// What a finger came down on.
@@ -348,6 +358,8 @@ impl<A: Clone + 'static> Ui<A> {
             (_, Some(link)) => On::Link(link),
             (None, None) => On::Nothing,
         };
+        // What the last tap lit has nothing to say of this one.
+        self.lit_up = None;
         if let On::This(node) = &on {
             self.held = Some(node.id);
             let waits = geometry.scrolled(at, point(0.0, 1.0)).is_some();
@@ -364,6 +376,7 @@ impl<A: Clone + 'static> Ui<A> {
             On::Nothing => false,
         };
         let rests = match &on {
+            On::This(node) if node.says.repeats => Some(GOES_ON),
             _ if pressed => None,
             _ if self.has_words(at) => Some(ways.rests),
             On::This(node) => takes_holds(node).then_some(ways.takes),
@@ -384,8 +397,13 @@ impl<A: Clone + 'static> Ui<A> {
     /// A finger that has stayed takes the word under it, or the row.
     pub(crate) fn rest_finger(&mut self) {
         let Some(finger) = &self.finger else { return };
-        if finger.rests().is_none_or(|due| self.now < due) {
+        let Some(due) = finger.rests().filter(|due| self.now >= *due) else {
             return;
+        };
+        if let Does::Waits(On::This(node)) | Does::Repeats(node) = &finger.does
+            && node.says.repeats
+        {
+            return self.goes_on(node.clone(), due);
         }
         let at = finger.at;
         let on = match &finger.does {
@@ -406,6 +424,21 @@ impl<A: Clone + 'static> Ui<A> {
             self.ticks += 1;
             self.let_be();
         }
+    }
+
+    /// A finger that stays on something does it once more, unless it is off it
+    /// for now.
+    fn goes_on(&mut self, node: Rc<Node<A>>, due: Time) {
+        if self.lit_up.is_some_and(|lit| lit.until.is_none()) {
+            let mut came = Came::default();
+            self.act_as(&node, false, &mut came);
+            self.parting.extend(came.actions);
+        }
+        if let Some(finger) = &mut self.finger {
+            finger.does = Does::Repeats(node);
+            finger.rests = Some((due + AGAIN).max(self.now));
+        }
+        self.dirty = true;
     }
 
     /// A finger takes what it rests on. Says whether there was anything.
@@ -559,6 +592,7 @@ impl<A: Clone + 'static> Ui<A> {
                 let to = at * self.around.scale;
                 self.tell(node.id, Input::Moved(to), came);
             }
+            Does::Repeats(_) => self.stays_on(at),
             Does::Waits(_) => {}
         }
         self.finger = Some(finger);
@@ -629,7 +663,7 @@ impl<A: Clone + 'static> Ui<A> {
                 };
                 self.lets_go(what, finger.at, down, speed, when + trails, came);
             }
-            Does::Pulls(..) => {}
+            Does::Pulls(..) | Does::Repeats(_) => {}
             Does::Picks(_) => self.pick_done(),
             Does::Holds(node) => {
                 self.lets_be_held(&node, finger.at, came);

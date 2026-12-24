@@ -1,16 +1,15 @@
 //! The list of agents, and the page of the settled ones over it.
 
-mod first;
 mod row;
 
 use std::rc::Rc;
 
 use app_core::accounts::Standing;
 use app_core::devices::DeviceRow;
-use app_core::fleet::{AgentListView, AgentRow, AgentScope, FleetAct, NoAgents};
-use app_core::kit::{self, Shared, Words};
+use app_core::fleet::{AgentListView, AgentRow, AgentScope, NoAgents};
+use app_core::kit::{self, Shared};
 use app_core::new_agent::NotMade;
-use app_core::{Act, DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
+use app_core::{DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
 use app_phone::{PhoneIntent, PhoneOffer, PhonePage, PhoneScreen};
 use gui::el::{El, Offer, by_hand, column, mark, maybe, nothing, row, sideways, words};
 use gui::geom::rect;
@@ -70,9 +69,6 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let Some(view) = &screen.pages.fleet else {
         return nothing();
     };
-    if first::is(view) {
-        return first::first_run(screen, app);
-    }
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
     let search = maybe(searches(view, app).then_some(()), |()| search(look, view));

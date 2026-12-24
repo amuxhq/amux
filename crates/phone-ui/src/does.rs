@@ -11,6 +11,8 @@ pub enum Do {
     /// Opens a page in the person's browser.
     Open(String),
     Copy(String),
+    /// Freezes what is on screen and begins a report of it.
+    Report,
     /// Asks the person which photos, or which files, go with the message
     /// written in this field: a chat's, or a new agent's first.
     PickPhotos(FieldId),

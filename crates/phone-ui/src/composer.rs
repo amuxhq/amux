@@ -328,7 +328,7 @@ fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
     let picks = |name: &str, does: Do| Item::new(name, Offer::Ready(does));
     let field = || FieldId::Message(id.clone());
-    let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
+    let attach = round(look, "Attach", mark(icons::PLUS, 18.0, INK), SUNKEN).menu(vec![
         picks("Photo", Do::PickPhotos(field())),
         picks("File", Do::PickFiles(field())),
     ]);
@@ -426,7 +426,7 @@ fn dictate(look: &Look, view: &ComposerView) -> El<Do> {
     let hears = matches!(view.dictation, Dictation::Starting | Dictation::Listening);
     let (name, icon) = match hears {
         true => ("Stop Dictation", mark(icons::STOP, 17.0, ACCENT)),
-        false => ("Dictate", mark(icons::MIC, 21.0, INK)),
+        false => ("Dictate", mark(icons::MIC, 18.0, INK)),
     };
     round(look, name, icon, SUNKEN).press(does)
 }

@@ -793,6 +793,31 @@ fn rows_that_arrive_do_not_move_what_a_finger_holds() {
     assert_eq!(hand.at("row 41").bottom(), 280.0);
 }
 
+#[test]
+fn words_a_finger_selected_stay_as_rows_arrive_for_as_long_as_they_show() {
+    let selects = |around: &Around, made: &Made| chat(around, made).selects();
+    let mut hand = hand(selects);
+    hand.keyboard(0.0);
+    let was = hand.at("row 38").y;
+    hand.rests(10.0, was + 5.0);
+    hand.up(10.0, was + 5.0);
+    assert!(hand.menu().is_some());
+    for row in 40..44 {
+        hand.arrives(row);
+        hand.passes(500);
+    }
+    assert_eq!(hand.at("row 38").y, was);
+    assert!(hand.menu().is_some());
+    // Left behind, they hold nobody who goes back to the end.
+    hand.flick(point(50.0, 250.0), point(50.0, 50.0), 80);
+    hand.passes(3000);
+    hand.flick(point(50.0, 250.0), point(50.0, 50.0), 80);
+    hand.passes(3000);
+    hand.arrives(44);
+    hand.passes(16);
+    assert_eq!(hand.at("row 44").bottom(), 280.0);
+}
+
 /// Words to select in a chat, and a menu of its own for them.
 fn prose(around: &Around, _: &Made) -> El<&'static str> {
     let [_, _, bottom, _] = around.clear();

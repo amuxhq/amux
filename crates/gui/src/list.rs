@@ -2973,7 +2973,7 @@ impl<A: Clone + 'static> Ui<A> {
         let ends = self.picked_ends().into_iter().flatten();
         let pins = [self.focus, self.held].into_iter().flatten().chain(ends);
         let pins: Vec<Id> = pins.filter_map(|pin| self.row_of(pin, node.id)).collect();
-        let picks = self.picks_from();
+        let picks = self.picks_from().or_else(|| self.picked_in_sight());
         let picks = picks.is_some_and(|from| self.row_of(from, node.id).is_some());
         roll.borrow_mut().settle(self, view, &pins, picks);
         let (puts, pulled, head) = {

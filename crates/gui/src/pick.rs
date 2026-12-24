@@ -740,6 +740,14 @@ impl<A: Clone + 'static> Ui<A> {
         (picked.held.is_some() && picked.from != picked.to).then_some(picked.from.leaf)
     }
 
+    /// Where words a finger has selected begin, for as long as they show: they
+    /// have their handles and their menu, which a list that went on would take
+    /// away from under the finger.
+    pub(crate) fn picked_in_sight(&mut self) -> Option<Id> {
+        self.picked_shows()?;
+        Some(self.picked.as_ref()?.from.leaf)
+    }
+
     /// The elements the selection begins and ends in. They have to stay in
     /// the layout for it to, on screen or not.
     pub(crate) fn picked_ends(&self) -> Option<[Id; 2]> {

@@ -407,8 +407,7 @@ fn editor(look: &Rc<Look>, id: &ChatId, view: &ReviewWritingView, rows: &ReviewR
     let field = hosted(number(&FieldId::ReviewComment(id.clone())))
         .least(0.0, line)
         .most_height(line * LINES)
-        .takes_keys(Some((&view.path, view.first, view.last)))
-        .name("Comment");
+        .takes_keys(Some((&view.path, view.first, view.last)));
     let changes = view.of != WrittenOf::New;
     let note = say::writing(view);
     let old = (view.at == SeatAt::Changed).then(|| {

@@ -324,7 +324,6 @@ pub fn search_field(
         hosted(number)
             .least(0.0, look.grown(22.0))
             .takes_keys(opened.then_some(number))
-            .name("Search")
             .grow(),
         icon_button(look, icons::X, "Clear Search", [44.0, 44.0], clears),
     ])

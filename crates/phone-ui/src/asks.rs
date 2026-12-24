@@ -37,6 +37,17 @@ const DIFF_MOST: usize = 400;
 const UNKNOWN: &str = "The agent is asking something this version of amux can’t read. \
                        Interrupt the turn to move on.";
 
+/// What is over the field a reply is written in, and what it is called.
+pub const REPLY: &str = "Reply in your own words";
+
+/// The same of the note an answer goes with.
+pub fn note_wanted(required: bool) -> &'static str {
+    match required {
+        true => "What should change",
+        false => "Tell it why (optional)",
+    }
+}
+
 /// What an answer's button says.
 fn answer(outcome: &ChoiceOutcome) -> String {
     match outcome {
@@ -290,17 +301,13 @@ impl Ask<'_> {
     fn answers(&self) -> Vec<El<Do>> {
         let view = self.view;
         if view.mode == AskMode::ReplyInstead {
-            let step = self.step("Reply in your own words", Some(AskField::Reply));
+            let step = self.step(REPLY, Some(AskField::Reply));
             return vec![step];
         }
         if let (AskMode::DenyNote, Some(note)) = (view.mode, &view.note) {
-            let said = match note.required {
-                true => "What should change",
-                false => "Tell it why (optional)",
-            };
             let field = note.field.is_some();
             return vec![match field {
-                true => self.step(said, Some(AskField::Note)),
+                true => self.step(note_wanted(note.required), Some(AskField::Note)),
                 false => self.step("", None),
             }];
         }

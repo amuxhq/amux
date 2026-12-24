@@ -243,8 +243,7 @@ fn written(app: &FromApp, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most:
     let field = hosted(number(&FieldId::Message(id.clone())))
         .least(0.0, look.grown(30.0))
         .most_height(line * LINES)
-        .takes_keys(keys)
-        .name("Message");
+        .takes_keys(keys);
     let attaching = view.chips.iter().any(|chip| chip.attaching);
     let attaching = attaching.then_some("Attaching…");
     let with = [

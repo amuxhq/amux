@@ -222,12 +222,12 @@ fn ignored_head(look: &Look, view: &DevicesView, count: usize) -> El<Do> {
         true => mark(icons::CHEVRON_DOWN, look.grown(16.0), FAINT),
         false => chevron(look),
     };
-    let count = words(span(count.to_string(), look.body, MUTED)).lines(1);
-    let trail = row([count, turned]).gap(8.0);
+    let shown = words(span(count.to_string(), look.body, MUTED)).lines(1);
+    let trail = row([shown, turned]).gap(8.0);
     let what = words(span("Ignored", look.body, MUTED));
     line(look, lead, what, trail)
         .held(HELD)
-        .name("Ignored")
+        .name(format!("Ignored, {count}"))
         .folds(view.ignored_shown)
         .press(offer(&view.show_ignored))
 }

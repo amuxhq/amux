@@ -152,7 +152,6 @@ pub fn searches(
     let field = hosted(number)
         .least(0.0, look.grown(22.0))
         .takes_keys(opened.then_some(number))
-        .name("Search")
         .grow();
     let clears = clears.map_or(Offer::Hidden, Offer::Ready);
     let below = look.stacks() && !does.is_nothing();

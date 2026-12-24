@@ -27,14 +27,7 @@ pub fn written(question: &LeavingQuestion) -> Vec<Written> {
         return Vec::new();
     };
     let field = FieldId::AccountEmail;
-    vec![Written {
-        number: number(&field),
-        field,
-        given: typed.clone(),
-        hint: "Your email".to_owned(),
-        secret: false,
-        number_wanted: false,
-    }]
+    vec![Written::new(field, typed.clone(), "Your email")]
 }
 
 /// Asked before an account is taken off the phone, or deleted.
@@ -93,8 +86,7 @@ pub fn leaving(question: &LeavingQuestion, app: &FromApp) -> El<Do> {
             });
             let typed = hosted(number(&FieldId::AccountEmail))
                 .least(0.0, look.grown(30.0))
-                .most_height(look.grown(44.0))
-                .name("Your email");
+                .most_height(look.grown(44.0));
             let typed = column([typed])
                 .pad_xy(12.0, 8.0)
                 .border(1.0, LINE)

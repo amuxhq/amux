@@ -19,6 +19,8 @@ use crate::fields::{Written, number};
 use crate::look::*;
 use crate::rows::*;
 
+const NOTE: &str = "What went wrong?";
+
 /// The fields of the report being written.
 pub fn written(report: &ReportView) -> Vec<Written> {
     let ReportView::Open(open) = report else {
@@ -27,21 +29,11 @@ pub fn written(report: &ReportView) -> Vec<Written> {
     if open.question.is_some() || matches!(open.standing, ReportStanding::Sent { .. }) {
         return Vec::new();
     }
-    let one = |field: FieldId, given: &app_core::kit::Given, hint: &str| Written {
-        number: number(&field),
-        field,
-        given: given.clone(),
-        hint: hint.to_owned(),
-        secret: false,
-        number_wanted: false,
-    };
-    let note = one(FieldId::ReportNote, &open.note, "What went wrong?");
-    let marks = open.marks.iter().map(|mark| {
-        one(
-            FieldId::ReportMark(mark.id),
-            &mark.note,
-            "What is wrong here?",
-        )
+    let note = Written::new(FieldId::ReportNote, open.note.clone(), NOTE);
+    let marks = open.marks.iter().enumerate().map(|(at, mark)| {
+        let field = FieldId::ReportMark(mark.id);
+        Written::new(field, mark.note.clone(), "What is wrong here?")
+            .called(&format!("What is wrong in box {}?", at + 1))
     });
     std::iter::once(note).chain(marks).collect()
 }
@@ -111,7 +103,7 @@ pub fn report(open: &OpenReport, app: &FromApp) -> El<Do> {
         }
     };
     let foot = vec![
-        field_box(look, &FieldId::ReportNote, "What went wrong?", (2.0, 3.0)),
+        field_box(look, &FieldId::ReportNote, (2.0, 3.0)),
         maybe(failed, |failed| quiet(failed, REMOVED)),
         quiet(records.to_owned(), FAINT),
         send,
@@ -120,11 +112,10 @@ pub fn report(open: &OpenReport, app: &FromApp) -> El<Do> {
 }
 
 /// A field in a box of its own, so many lines tall at least and at most.
-fn field_box(look: &Look, field: &FieldId, name: &str, (least, most): (f32, f32)) -> El<Do> {
+fn field_box(look: &Look, field: &FieldId, (least, most): (f32, f32)) -> El<Do> {
     let typed = hosted(number(field))
         .least(0.0, look.grown(22.0) * least)
-        .most_height(look.grown(22.0) * most)
-        .name(name);
+        .most_height(look.grown(22.0) * most);
     column([typed])
         .pad_xy(12.0, 10.0)
         .border(1.0, LINE)
@@ -176,8 +167,7 @@ fn unpictured(look: &Look, wide: f32, tall: f32) -> El<Do> {
 /// What is wrong in one box, and whether it is seen at all.
 fn noted(look: &Look, at: usize, mark: &MarkLine) -> El<Do> {
     let id = mark.id;
-    let name = format!("What is wrong in box {at}?");
-    let field = field_box(look, &FieldId::ReportMark(id), &name, (1.0, 3.0));
+    let field = field_box(look, &FieldId::ReportMark(id), (1.0, 3.0));
     let hide = match offer(&mark.hide) {
         Offer::Hidden => nothing(),
         does => {

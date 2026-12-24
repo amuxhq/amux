@@ -33,9 +33,12 @@ The Linux gate runs `just premerge` — every shared Rust core suite (`app-core`
 
 1. **`plan` (`scripts/ci_green.py plan-nightly`)** on `nova` checks whether a scheduled run's commit already carries a `v*` or `nightly-v*` tag or a completed `Publish the nightly` job; if so, it exits cleanly without spinning up macOS runners. Otherwise it chooses the next patch version above the highest tag (or the manually requested `version`).
 2. **`linux`** runs `just premerge` on `nova`. Nightlies are gated by the Linux gate plus macOS compilation/signing/smoke check — daily macOS/Windows/iPhone test suites run in `verify.yml` and gate stable releases rather than holding up nightlies.
-3. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova` from the cache `land_queue` already warmed.
-4. **`nightly-macos`** runs on a Blacksmith `eu-central` macOS runner (`vars.MACOS_RUNNER`, defaulting to `blacksmith-6vcpu-macos-27`, with `;scheduling=flex` on scheduled runs) backed by Hetzner Object Storage via `forge ci`. It builds `xtask`, `amux-macos-release`, and `//crates/desk-app:mac-app` *before* importing the Developer ID certificate from the `nightly` environment, then signs them and runs a `codesign --verify` + `--help` smoke check.
-5. **`publish-nightly`** (`environment: nightly`) runs `xtask release publish-nightly`, which compares `unstamped.txt` against the latest release and skips publishing if no shipped binary changed; otherwise it tags `nightly-v<version>`, creates a prerelease, and signs `nightly.json`.
+3. **`apple-nova`** compiles all the Rust and C in the Mac's and the iPhone's programs on `nova` ([Apple builds](BUILD.md#apple-builds)) and pushes it one way to Hetzner S3 with `forge push-s3`, as the Windows tests get theirs. No Mac in CI can reach `nova`.
+4. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova`, beside the Mac's job.
+5. **`nightly-macos`** runs on a macOS runner (`vars.MACOS_RUNNER`, defaulting to Blacksmith's `blacksmith-6vcpu-macos-27`, with `;scheduling=flex` on scheduled runs). It takes `nova`'s results from S3 through `forge ci`, with `FORGE_LINUX=1` since they are there though it has no Linux worker, and links the Mac app and `amux` *before* importing the Developer ID certificate from the `nightly` environment. Then it signs them and runs a `codesign --verify` + `--help` smoke check.
+6. **`publish-nightly`** (`environment: nightly`) runs `xtask release publish-nightly`, which compares `unstamped.txt` against the latest release and skips publishing if no shipped binary changed; otherwise it tags `nightly-v<version>`, creates a prerelease, and signs `nightly.json`.
+
+`-f rehearse=true` runs all of it on any branch, builds the iPhone app unsigned too, and signs and publishes nothing; `-f mac_runner=xcode-27` tries another macOS runner.
 
 See [Release](RELEASE.md#nightly-builds) for manifest signing and distribution.
 

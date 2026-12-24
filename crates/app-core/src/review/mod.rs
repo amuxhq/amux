@@ -36,7 +36,7 @@ use std::sync::Arc;
 
 pub use keep::forget;
 use place::Stretch;
-pub use rows::{ReviewMoved, ReviewRows};
+pub use rows::ReviewRows;
 use sheet::Sheet;
 use ui_format::SentReviewRef;
 use view::Seat;

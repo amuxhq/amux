@@ -871,17 +871,15 @@ extension UIContentSizeCategory {
 }
 
 /// What an agent's chat holds on this phone, read through the runtime the
-/// app runs: its frame, its rows and the ask at its head.
+/// app runs: its rows and the ask at its head.
 public struct ConversationReading: Codable, Sendable, Equatable {
     public let agent: String
-    public let frame: ChatFrame?
     /// The rows the chat holds, oldest first.
     public let rows: [Row]
     public let ask: AskCard?
 
-    public init(agent: String, frame: ChatFrame?, rows: [Row], ask: AskCard?) {
+    public init(agent: String, rows: [Row], ask: AskCard?) {
         self.agent = agent
-        self.frame = frame
         self.rows = rows
         self.ask = ask
     }

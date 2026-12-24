@@ -177,7 +177,6 @@ with definitions):
 | `review_files::measure_large_review_pipeline` (120 files, 16,320 changed lines) | `GetFiles` first chunk / all 115 files (cold) | 154.8 ms / 503.5 ms | **26.4 ms / 266.6 ms** (**5.9×** faster first chunk) |
 | `review_files::what_highlighting_costs_the_host` | 50 × 400-line Rust files / all 17 sample languages | 43.8 ms / 226.5 ms | **27.4 ms / 24.2 ms** (**9.4×** faster across languages) |
 | `review_files::what_highlighting_costs_the_host` | Resident memory after all grammars | 76.5 MiB (+21.3 MiB) | **26.9 MiB (+2.0 MiB)** |
-| `just bench-bridge` (200-line Rust block) | Cold highlight + JSON round-trip | 8.10 ms | **204 µs** (**39.7×** faster, zero polling) |
 
 Telling names, operators and punctuation apart came later, and cost little:
 the lexers read this repository at about 185 MB/s, as they had before, the host

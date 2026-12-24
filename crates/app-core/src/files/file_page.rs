@@ -6,7 +6,7 @@ use ui_format::{CodeScope, FileLink, Markdown};
 use crate::{FileCrumb, Folders};
 
 /// A file as it was when it was read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FilePage {
     /// Where it really is on its host, absolute, with links followed.
     pub path: String,
@@ -23,9 +23,7 @@ pub struct FilePage {
     /// The file is longer than what was read: `body` is its start.
     pub cut: bool,
     /// The lines the link named, which the page opens on.
-    #[uniffi(default = None)]
     pub line: Option<u32>,
-    #[uniffi(default = None)]
     pub last_line: Option<u32>,
     /// Where its lines sit in the code, for a page to say what is read.
     pub scopes: Vec<CodeScope>,
@@ -33,7 +31,7 @@ pub struct FilePage {
 }
 
 /// What a page draws of a file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum FileBody {
     /// Lines of text, which a client colours by the path.
     Text { text: String },

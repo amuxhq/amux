@@ -54,7 +54,7 @@ impl FilesProblem {
 }
 
 /// One line of a list of files.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FolderRow {
     /// Where it is, absolute on its device. A line that says something of a
     /// folder has the folder's.
@@ -71,7 +71,6 @@ pub struct FolderRow {
     pub repository: bool,
     /// The agent changed it: the lines added and removed. Both are zero for
     /// a binary file.
-    #[uniffi(default = None)]
     pub changed: Option<LinesChanged>,
     /// A closed folder that holds something the agent changed.
     pub changed_inside: bool,
@@ -84,7 +83,7 @@ pub struct LinesChanged {
     pub removed: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum FolderRowOf {
     File {
         size: u64,
@@ -107,7 +106,7 @@ pub enum FolderRowOf {
 }
 
 /// One part of a path, and where it leads.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileCrumb {
     /// "~" for the home folder, "/" for a disk's top.
     pub name: String,
@@ -115,7 +114,7 @@ pub struct FileCrumb {
 }
 
 /// The folders below one, each open one's contents under it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct FileTree {
     /// The folder at the top, which has no row of its own; empty until its
     /// device has said where it is.
@@ -131,7 +130,7 @@ pub struct FileTree {
 }
 
 /// One folder on a page of its own.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FolderPage {
     /// As it was asked for.
     pub asked: String,
@@ -197,17 +196,16 @@ pub struct FoundTextLine {
 }
 
 /// Where a file differs from what the agent started on.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FileMarks {
     pub path: String,
     /// None when the agent has not changed it.
-    #[uniffi(default = None)]
     pub changed: Option<LinesChanged>,
     pub lines: Vec<MarkedLines>,
 }
 
 /// Changed lines one after another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct MarkedLines {
     /// The first, from 1. With `count` zero, lines were only removed, before
     /// this one.
@@ -217,16 +215,14 @@ pub struct MarkedLines {
 }
 
 /// The folders offered for a new agent to start in.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct FolderChoices {
     /// What was typed.
     pub words: String,
     /// The folder being looked in, with the home folder as "~": by walking
     /// there, or by typing its path.
-    #[uniffi(default = None)]
     pub inside: Option<FileCrumb>,
     /// The folder above it, while walking below home.
-    #[uniffi(default = None)]
     pub above: Option<String>,
     /// The repositories kept on the device; with words or a folder looked
     /// in, whatever matches.
@@ -235,17 +231,14 @@ pub struct FolderChoices {
     pub recent: Vec<FolderChoice>,
     /// The folder that can be taken as it stands: the one walked to, or
     /// typed in full.
-    #[uniffi(default = None)]
     pub take: Option<FolderChoice>,
     /// The path typed leads nowhere.
-    #[uniffi(default = None)]
     pub missing: Option<String>,
-    #[uniffi(default = None)]
     pub problem: Option<FilesProblem>,
     pub loading: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FolderChoice {
     pub path: String,
     /// `path`, with the home folder as "~" where that is known.
@@ -257,21 +250,17 @@ pub struct FolderChoice {
     /// Inside a repository, where an agent can have a workspace of its own.
     pub in_repository: bool,
     /// How it is marked, for one that `takes`.
-    #[uniffi(default = None)]
     pub mark: Option<Repository>,
 }
 
 /// What has moved since a client last took it; a part that has not is
 /// absent or empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct FilesDelta {
-    #[uniffi(default = None)]
     pub tree: Option<FileTree>,
     pub folders: Vec<FolderPage>,
-    #[uniffi(default = None)]
     pub found: Option<FilesFound>,
     pub marks: Vec<FileMarks>,
-    #[uniffi(default = None)]
     pub choices: Option<FolderChoices>,
 }
 

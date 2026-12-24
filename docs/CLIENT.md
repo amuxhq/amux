@@ -625,7 +625,7 @@ other, so the person is in it at the press.
   not mix.
 - A create whose answer was lost is not a refusal, since the host may have made the agent and a second start would be
   a second agent. `start_answer` says started, and nothing is handed back or sent again. If the fleet lists the agent,
-  the chat goes on as from any start. Until it does, `ChatFrame::start_unknown` (`Session::start_unknown`) has the chat
+  the chat goes on as from any start. Until it does, `Session::start_unknown` has the chat
   say above its composer that it is not known whether the agent started, what is sent in it waits, and the draft goes to
   the daemon. A create that never left (no connection to the daemon, or none from it to the host) is a refusal.
 - A file attached before the agent exists is held by the session (`Session::put_blob` answers at once) and stored
@@ -884,10 +884,10 @@ cells that differ. When fewer than `LOOKAHEAD` (40) rows held sit above the
 screen and older history exists, layout asks for a page. The "new
 activity" line under a scrolled-back feed reads `arrivals_held()`.
 
-**The phones and Mac are retained mode.** [`app-bridge`](../crates/app-bridge/src/core.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) step `app-phone` and `app-desk` and coalesce changes so the host wakes once per turn, however many updates land. On the host's step it hands over one `PhoneChanges` or `DeskChanges` diff computed against what it last handed over (the splices that move the feed's row ids, the rows that changed, the kept draft, and only the pane parts that moved). [IOS.md](IOS.md) and [EMBEDDED.md](EMBEDDED.md) cover the phone side.
+**The phones and Mac are retained mode.** [`app-bridge`](../crates/app-bridge/src/core.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) step `app-phone` and `app-desk` and coalesce changes so the host wakes once per turn, however many updates land. On the host's step it hands over one `PhoneChanges` or `DeskChanges` diff computed against what it last handed over (the splices that move the feed's rows, the rows that changed, the kept draft, and only the pane parts that native code reads and that moved); the pages are drawn in Rust from the screen itself. [IOS.md](IOS.md) and [EMBEDDED.md](EMBEDDED.md) cover the phone side.
 
 The splices are computed once, in Rust, and every native mirror only applies them.
-[`app-world`](../crates/app-world/src/lib.rs) walks seeded schedules across all four app cores and, at every cut, checks the incremental changes against a full screen built afresh.
+[`app-world`](../crates/app-world/src/lib.rs) walks seeded schedules across all four app cores and, at every cut, checks the screen the core kept against one built afresh, and a native copy brought level by the changes against what it stands for.
 
 ## Replay and redaction
 

@@ -396,7 +396,6 @@ final class DoorHost {
         else { return .error("no agent named \(agent)") }
         return .conversation(ConversationReading(
             agent: agent,
-            frame: nil,
             rows: chat.rows,
             ask: chat.parts.asks?.card
         ))

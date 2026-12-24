@@ -18,7 +18,7 @@ const CARD_WORDS: usize = 200;
 const WORTH_MARKING: usize = 3;
 
 /// Where one of the person's messages is in its chat.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageMark {
     /// Its place in the chat, which never changes.
     pub order: u64,
@@ -27,7 +27,7 @@ pub struct MessageMark {
 }
 
 /// One of the person's messages as a small card shows it.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageCard {
     pub order: u64,
     pub at_ms: i64,
@@ -46,7 +46,7 @@ pub struct Jump {
 }
 
 /// The person's messages over the whole chat, held here or not.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RulerView {
     /// Enough of them to be worth marking.
     pub shown: bool,

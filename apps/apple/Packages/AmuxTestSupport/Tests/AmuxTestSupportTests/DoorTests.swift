@@ -152,7 +152,7 @@ final class DoorTests: XCTestCase {
         let replies: [DoorReply] = [
             .ack,
             .state(state),
-            .conversation(ConversationReading(agent: "helper", frame: nil, rows: [], ask: nil)),
+            .conversation(ConversationReading(agent: "helper", rows: [], ask: nil)),
             .captured(path: "/tmp/home.png", width: 1206, height: 2622, scale: 3),
             .paired(host: "workstation"),
             .error("unimplemented: home"),

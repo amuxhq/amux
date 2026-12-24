@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use ui_state::SessionState;
 use wire::Kind;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SettingsView {
     /// The offered models, then a current model the catalogue does not
     /// list.
@@ -37,7 +37,7 @@ pub struct SettingsView {
 /// there is nothing to pick from, as the agent offers none yet, or none of
 /// that setting at all, and for a provider subagent, which runs on its
 /// parent's settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Changeability {
     pub model: bool,
     pub effort: bool,
@@ -364,15 +364,11 @@ pub fn slash(state: &SessionState, text: &str) -> Slash {
 /// What a new agent will start with, by catalogue values. None leaves the
 /// model, effort and permission to the host's defaults, and starts in the
 /// agent's normal mode.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewAgentChoices {
-    #[uniffi(default = None)]
     pub model: Option<String>,
-    #[uniffi(default = None)]
     pub effort: Option<String>,
-    #[uniffi(default = None)]
     pub permission: Option<String>,
-    #[uniffi(default = None)]
     pub mode: Option<String>,
 }
 

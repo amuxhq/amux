@@ -17,7 +17,7 @@ pub struct FoundRun {
 }
 
 /// A file whose path matches what was typed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FoundName {
     pub path: String,
     /// The last part of `path`.

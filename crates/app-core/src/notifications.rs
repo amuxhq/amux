@@ -34,7 +34,7 @@ pub enum NotificationsAct {
 }
 
 /// Whether the app may notify, wherever that is said.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NotificationsView {
     pub notifying: Notifying,
     /// Hidden while they are on.

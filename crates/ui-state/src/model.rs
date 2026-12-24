@@ -56,7 +56,7 @@ pub enum Attention {
 }
 
 /// The client's connection to its local runtime, as the driver reports it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Connection {
     #[default]
     Connecting,
@@ -67,7 +67,7 @@ pub enum Connection {
 
 /// An attachment's bytes in the driver's cache; rows hold a placeholder from
 /// the reference's name, type and size until they are ready.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BlobStatus {
     #[default]
     Missing,
@@ -202,7 +202,7 @@ pub enum ActivityKind {
 }
 
 /// An input as the client that sent it observes it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InputState {
     /// In flight, or accepted and waiting for its reflection. The optimistic
     /// row exists.

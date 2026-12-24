@@ -91,7 +91,7 @@ pub(super) enum FolderChange {
 }
 
 /// The folders to choose from.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FoldersView {
     pub words: Given,
     /// Where they are from: every device first, where there are several,
@@ -119,7 +119,7 @@ pub struct FoldersView {
     pub close: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FolderPlace {
     /// None for every device.
     pub device: Option<ByteKey>,
@@ -133,14 +133,14 @@ pub struct FolderPlace {
     pub show: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FolderGroup {
     pub of: FolderGroupOf,
     pub rows: Vec<PlaceRow>,
 }
 
 /// What a group of folders is.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FolderGroupOf {
     /// Where agents started lately, on every device in reach.
     LatelyEverywhere,
@@ -154,7 +154,7 @@ pub enum FolderGroupOf {
     Inside,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlaceRow {
     pub device: ByteKey,
     pub folder: FolderChoice,
@@ -172,7 +172,7 @@ pub struct PlaceRow {
     pub remove: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TakeFolder {
     pub folder: FolderChoice,
     pub lit: bool,

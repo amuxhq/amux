@@ -13,7 +13,7 @@ use ui_state::FleetState;
 use wire::ByteKey;
 
 /// Where an agent's pages are previewed: its workspace, on its device.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreviewTarget {
     /// The device the workspace lives on, which every connection reaches.
     pub host_id: ByteKey,
@@ -211,7 +211,7 @@ pub fn preview_link(url: &str, name: &str) -> Option<String> {
 }
 
 /// What a person typed into a preview's address field.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TypedAddress {
     /// An address on the workspace's device, to open in the preview.
     Preview { url: String },

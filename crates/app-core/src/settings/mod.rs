@@ -87,7 +87,7 @@ pub enum Switch {
 }
 
 /// Which setting something is about.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Setting {
     Name,
     Switch(Switch),

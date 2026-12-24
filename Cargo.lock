@@ -989,7 +989,6 @@ version = "0.1.0"
 dependencies = [
  "agent-dir",
  "anyhow",
- "app-bridge",
  "app-core",
  "app-desk",
  "app-driver",
@@ -1006,7 +1005,6 @@ dependencies = [
  "tokio",
  "tui",
  "ui-state",
- "uniffi",
  "wire",
 ]
 

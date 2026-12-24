@@ -17,7 +17,7 @@ pub enum UpdatesAct {
 }
 
 /// A newer amux than this app is.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UpdateView {
     pub version: String,
     /// Hidden where only the person can start the app again.

@@ -35,7 +35,7 @@ use wire::{
 };
 
 use crate::kit::calls::Carried;
-use crate::kit::{Broken, Edit, Field, Keyed, Ms, Outcome, RowsMoved, Shared, Talking};
+use crate::kit::{Broken, Edit, Field, Ms, Outcome, Shared, Talking};
 
 pub(crate) fn terminal_id_text(bytes: &[u8]) -> String {
     wire::format_uuid(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
@@ -47,9 +47,6 @@ pub(crate) fn terminal_id_bytes(text: &str) -> Vec<u8> {
 
 /// The lines of the screen on view, top to bottom.
 pub type TerminalLines = Shared<Vec<Shared<TerminalLine>>>;
-
-/// How they moved.
-pub type TerminalLinesMoved = RowsMoved<TerminalLine>;
 
 /// What a person does to it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
@@ -204,13 +201,6 @@ pub struct TerminalLine {
     pub wrapped: bool,
     pub mark: Option<TerminalMarkView>,
     pub links: Vec<TerminalLink>,
-}
-
-impl Keyed for TerminalLine {
-    type Id = u64;
-    fn id(&self) -> u64 {
-        self.row
-    }
 }
 
 /// A command the shell ran, marked beside the line it was typed on.

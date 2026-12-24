@@ -150,7 +150,7 @@ pub struct ThrowAwayQuestion {
 }
 
 /// Writing the device's records to a file.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExportView {
     pub export: Offer,
     pub failed: Option<NotTaken>,

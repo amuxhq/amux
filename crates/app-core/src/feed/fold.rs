@@ -736,9 +736,8 @@ pub fn exit_closing(state: &SessionState) -> Option<String> {
 
 /// One change to a feed's sequence: after the row `after` (None: at the
 /// top), the rows `removed` go and the rows `inserted` take their place.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Splice {
-    #[uniffi(default = None)]
     pub after: Option<Key>,
     pub removed: Vec<Key>,
     pub inserted: Vec<Key>,
@@ -746,7 +745,7 @@ pub struct Splice {
 
 /// How one feed became another: the splices that turn its sequence of ids
 /// into the other's, top first, and the rows in both whose content moved.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct FeedChanges {
     pub splices: Vec<Splice>,
     pub changed: Vec<Key>,

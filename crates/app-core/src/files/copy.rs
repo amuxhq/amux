@@ -39,7 +39,7 @@ enum At {
 }
 
 /// A copy that came to nothing.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CopyFailed {
     pub id: ByteKey,
     pub name: String,

@@ -7,25 +7,13 @@ use super::page::{Body, OpenFile};
 use super::{
     CopyFailed, FileAct, FileFind, Files, FilesAct, FilesOf, FindAct, Finder, Listing, local,
 };
-use crate::kit::{Given, Keyed, RowsMoved, Shared, Told, memos_off};
+use crate::kit::{Given, Shared, Told, memos_off};
 use crate::{
     FileCrumb, FilesFound, FilesProblem, FolderRow, LinesChanged, MarkedLines, Offer, Tool, Why,
-    parts,
 };
 
 /// The rows of a folder, in order.
 pub type FolderRows = Shared<Vec<Shared<FolderRow>>>;
-
-/// How they moved.
-pub type FoldersMoved = RowsMoved<FolderRow>;
-
-impl Keyed for FolderRow {
-    /// A row that says something of a folder has that folder's path.
-    type Id = (String, bool);
-    fn id(&self) -> Self::Id {
-        (self.path.clone(), self.name.is_empty())
-    }
-}
 
 /// One look through files, as it is on screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,28 +31,25 @@ impl std::ops::Deref for FilesPane {
     }
 }
 
-parts! {
-    /// Files on screen but the rows of their folders, which follow on their
-    /// own.
-    #[derive(uniffi::Record)]
-    FilesParts by #[derive(uniffi::Enum)] FilesPart {
-        folders: Folders(Vec<FolderView>),
-        refresh: Refresh(RefreshView),
-        finds: Finds(Vec<FindView>),
-        open: Open(Vec<FileView>),
-        /// Copies that came to nothing, until they are put away.
-        failed: Failed(Vec<CopyFailed>),
-    }
+/// Files on screen but the rows of their folders.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FilesParts {
+    pub folders: Vec<FolderView>,
+    pub refresh: RefreshView,
+    pub finds: Vec<FindView>,
+    pub open: Vec<FileView>,
+    /// Copies that came to nothing, until they are put away.
+    pub failed: Vec<CopyFailed>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RefreshView {
     pub going: bool,
     pub press: Offer,
 }
 
 /// What stands around the rows of a folder.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FolderView {
     pub at: Listing,
     /// Where it is; as it was asked for until its device has said.
@@ -88,7 +73,7 @@ pub struct FolderView {
     pub files_aside: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FindView {
     pub at: Finder,
     pub words: Given,
@@ -121,7 +106,7 @@ pub struct FileAt {
 }
 
 /// An open file. It stays as it was read until it is read again.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FileView {
     pub id: u64,
     /// Where it is; as it was asked for until it is read.
@@ -163,7 +148,7 @@ pub struct FileView {
 }
 
 /// The search of one open file's text, while it is open.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FileSearchView {
     pub words: Given,
     /// Which match is gone to, counted from the first. Only the drawer
@@ -174,7 +159,7 @@ pub struct FileSearchView {
 }
 
 /// What is drawn of a file. What was read of it is the core's, by its id.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileShows {
     /// Nothing yet: it is being read.
     Reading,

@@ -271,7 +271,11 @@ where
                 return false;
             }
             if core.shown.number == was.number {
-                let something = !changes.is_empty() || !core.effects.is_empty();
+                // A page is drawn from the screen itself, and shows much that
+                // no change speaks of.
+                let something = !changes.is_empty()
+                    || !core.effects.is_empty()
+                    || core.shown.screen != screen.screen;
                 core.ready = something.then_some(Ready { screen, changes });
                 return something;
             }
@@ -346,6 +350,7 @@ mod tests {
     impl Handed for Counts {
         /// What was held, and what is.
         type Change = (Option<Counts>, Counts);
+        type Copy = Self;
 
         fn since(&self, was: Option<&Self>) -> Vec<Self::Change> {
             match was == Some(self) {

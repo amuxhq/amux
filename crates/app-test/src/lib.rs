@@ -1,11 +1,11 @@
 //! Runs an app's core in a test, as the person using it and the platform
 //! under it would.
 //!
-//! [`TestApp`] holds a core, a clock only the test moves, and a copy of the
-//! screen kept level by what the core hands over, as a native app keeps
-//! one: what a test reads is what a person would see. After every step the
-//! copy is compared with a screen built from nothing, and the app's own
-//! always-true rules are checked. A step that changed nothing on screen is
+//! [`TestApp`] holds a core, a clock only the test moves, and the screen as
+//! the app last took it: what a test reads is what a person would see. After
+//! every step it is compared with a screen built from nothing, the copy that
+//! native code has of it is checked to be level, and so are the app's own
+//! always-true rules. A step that changed nothing on screen is
 //! compared later, when the screen is next read or a step changes it: an
 //! app that wakes every second, or hears its devices as often, would
 //! otherwise build each screen twice that often. A part gone stale for a
@@ -53,7 +53,9 @@ struct Inside<A: App> {
     carried: bool,
     core: A,
     now: Ms,
-    copy: Option<Rc<A::Screen>>,
+    screen: Option<Rc<A::Screen>>,
+    /// The one before it.
+    was: Option<Rc<A::Screen>>,
     /// The native text fields on screen, each holding what was last given
     /// to it or typed.
     fields: BTreeMap<FieldId, Given>,
@@ -134,7 +136,8 @@ where
                 carried: name.is_some(),
                 core: A::new(seed, config),
                 now,
-                copy: None,
+                screen: None,
+                was: None,
                 fields: BTreeMap::new(),
                 fields_elsewhere: false,
                 asked: Rc::default(),
@@ -185,7 +188,7 @@ where
         self.inside.borrow().now
     }
 
-    /// Steps the core, brings the copy of the screen level, and checks what
+    /// Steps the core, takes the screen, and checks what
     /// always holds.
     pub fn step(&mut self, input: Input<A::Intent>) -> &mut Self {
         self.inside().step(input);
@@ -265,13 +268,13 @@ where
         self
     }
 
-    /// Throws the native copy of the screen away and builds it again, as a
+    /// Throws the screen away and takes it again whole, as a
     /// window closed and opened does. Nothing is done twice for it.
     pub fn remount(&mut self) -> &mut Self {
         let mut inside = self.inside();
         inside.check_put_off();
-        let whole = inside.core.screen().since(None);
-        inside.copy = A::Screen::apply(None, whole).map(Rc::new);
+        inside.screen = Some(Rc::new(inside.core.screen()));
+        inside.was = None;
         inside.fields.clear();
         inside.fields_follow();
         drop(inside);
@@ -288,8 +291,9 @@ where
     pub fn screen(&self) -> &A::Screen {
         self.inside.borrow_mut().check_put_off();
         let inside = self.inside.borrow();
-        let copy = inside.copy.as_ref().expect("a started app has a screen");
-        self.screens.keep(copy)
+        let screen = inside.screen.as_ref();
+        self.screens
+            .keep(screen.expect("a started app has a screen"))
     }
 
     /// What the app keeps on its device, for its next run.
@@ -357,7 +361,7 @@ where
     }
 
     /// From now on the native side takes what changed only at [`Self::take`],
-    /// and its copy of the screen stays as it was between.
+    /// and its screen stays as it was between.
     pub fn hold_takes(&mut self) -> &mut Self {
         let mut inside = self.inside();
         inside.check_put_off();
@@ -443,26 +447,24 @@ where
         }
     }
 
-    /// Brings the copy level with what the core hands over, as the native
-    /// side does each time it takes: what it carried.
+    /// Takes the core's screen, as an app does, and says what of it crossed to
+    /// native code.
     fn take(&mut self) -> Tally {
-        let handed = self.core.screen();
-        let changes = handed.since(self.copy.as_deref());
-        let tally = A::Screen::tally(&changes);
+        let screen = Rc::new(self.core.screen());
+        let tally = A::Screen::tally(&screen.since(self.screen.as_deref()));
         self.handed += tally;
-        let copy = self.copy.take().map(Rc::unwrap_or_clone);
-        self.copy = A::Screen::apply(copy, changes).map(Rc::new);
-        let sampled = tally.changes > 0 && {
+        self.was = self.screen.replace(screen);
+        let sampled = !self.never_check && self.was != self.screen && {
             self.takes += 1;
             self.takes.is_multiple_of(self.check_every)
         };
         let checked = !self.never_check && (std::mem::take(&mut self.check_next) || sampled);
         match checked {
             false if self.never_check => {}
-            false => self.unchecked = Some(Self::check_copy),
+            false => self.unchecked = Some(Self::check_screen),
             true => {
                 self.unchecked = None;
-                self.check_copy();
+                self.check_screen();
             }
         }
         // Fields and the keyboard follow what was taken, not what the core
@@ -478,7 +480,7 @@ where
         if self.fields_elsewhere {
             return;
         }
-        let screen = self.copy.as_ref().expect("a started app has a screen");
+        let screen = self.screen.as_ref().expect("a started app has a screen");
         if let Some(KeysTarget::Field(id)) = &self.keys
             && !screen.fields().iter().any(|(field, _)| field == id)
         {
@@ -489,7 +491,7 @@ where
             }));
             return;
         }
-        let screen = self.copy.as_ref().expect("a started app has a screen");
+        let screen = self.screen.as_ref().expect("a started app has a screen");
         let Some(wanted) = screen.keys().filter(|it| it.asked > self.obeyed) else {
             return;
         };
@@ -504,18 +506,23 @@ where
         }));
     }
 
-    /// The copy is what a screen built from nothing shows: no memo kept a
-    /// part that what it was built from has since changed.
-    fn check_copy(&mut self) {
+    /// The screen is what one built from nothing is: no memo kept a part that
+    /// what it was built from has since changed. And the copy a native app
+    /// has of the one before is level with it once it takes what changed.
+    fn check_screen(&mut self) {
         let fresh = without_memos(|| self.core.screen());
-        let copy = self.copy.as_deref();
+        let screen = self.screen.as_deref();
         assert!(
-            copy == Some(&fresh),
-            "what a native app would show is not what the core shows\nshown: {copy:#?}\ncore: {fresh:#?}",
+            screen == Some(&fresh),
+            "what the app shows is not what the core holds\nshown: {screen:#?}\ncore: {fresh:#?}",
         );
+        let whole = |of: &A::Screen| A::Screen::apply(None, of.since(None));
+        let was = self.was.as_deref();
+        let copy = A::Screen::apply(was.and_then(whole), fresh.since(was));
+        assert_eq!(copy, whole(&fresh), "a native app's copy is not level");
     }
 
-    /// A copy the native side has not brought level since is not compared.
+    /// A screen that is behind the core's since is not compared.
     fn check_put_off(&mut self) {
         if let Some(check) = self.unchecked.take()
             && !self.takes_held
@@ -530,7 +537,7 @@ where
         if self.fields_elsewhere {
             return;
         }
-        let screen = self.copy.as_ref().expect("a started app has a screen");
+        let screen = self.screen.as_ref().expect("a started app has a screen");
         let on_screen: BTreeMap<_, _> = screen.fields().into_iter().collect();
         self.fields.retain(|id, _| on_screen.contains_key(id));
         for (id, given) in on_screen {

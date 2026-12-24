@@ -15,7 +15,7 @@ use crate::composer::ComposerView;
 use crate::crashes::CrashesView;
 use crate::devices::{DevicesAround, DevicesView};
 use crate::feed::{BytesView, FeedMoved, FeedRows, FeedView, RulerView};
-use crate::files::{FilesOf, FilesPane, FilesPart, FilesParts, FolderRows, FoldersMoved, Listing};
+use crate::files::{FilesOf, FilesPane};
 use crate::fleet::{AgentListView, AgentQuestion, AgentRows, AgentView, AgentsMoved, AgentsView};
 use crate::kit::{ChatId, Given, Handed, KeysWanted, Parts, Shared, Tally, move_rows, rows_moved};
 use crate::network::NetworkView;
@@ -24,10 +24,10 @@ use crate::notifications::NotificationsView;
 use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
-use crate::review::{ReviewMap, ReviewMoved, ReviewRows, ReviewShown};
+use crate::review::{ReviewMap, ReviewRows, ReviewShown};
 use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
-use crate::terminals::{TerminalLines, TerminalLinesMoved, TerminalsView};
+use crate::terminals::{TerminalLines, TerminalsView};
 use crate::updates::UpdateView;
 use crate::usage::UsagePage;
 
@@ -67,20 +67,18 @@ pub enum Tool {
 
 parts! {
     /// The pages on screen. One that is absent is not.
-    #[derive(Default, uniffi::Record)]
-    Pages by #[derive(uniffi::Enum)] PagePart {
+    #[derive(Default)]
+    Pages,
+    /// What a phone's own bars, fields and alerts read of them.
+    #[derive(uniffi::Record)]
+    NativePages by #[derive(uniffi::Enum)] PagePart {
         /// The list of agents but its rows, which follow on their own.
         fleet: Fleet(Option<AgentListView>),
-        new_agent: NewAgent(Option<NewAgentView>),
         devices: Devices(Option<DevicesView>),
-        setup: Setup(Option<SetupView>),
-        usage: Usage(Option<UsagePage>),
         accounts: Accounts(Option<AccountsView>),
-        settings: Settings(Option<SettingsPage>),
         /// How a phone is drawn, wherever the person is; absent on a
         /// computer, which follows its system.
         appearance: Appearance(Option<AppearanceView>),
-        pro: Pro(Option<ProView>),
         /// The account in front, and what there is to say about signing in
         /// wherever the person is. Absent until there is a profile.
         account: Account(Option<AccountView>),
@@ -96,41 +94,50 @@ parts! {
         /// A report of a problem, offered or being written, over whatever is
         /// on screen.
         report: Report(Option<ReportView>),
+    } and {
+        new_agent: Option<NewAgentView>,
+        setup: Option<SetupView>,
+        usage: Option<UsagePage>,
+        settings: Option<SettingsPage>,
+        pro: Option<ProView>,
         /// On screen with the settings.
-        export: Export(Option<ExportView>),
+        export: Option<ExportView>,
         /// On screen whenever another amux is in place of this one.
-        update: Update(Option<UpdateView>),
+        update: Option<UpdateView>,
         /// What a phone can see of the network it is on, wherever devices
         /// are found; absent on a computer.
-        network: Network(Option<NetworkView>),
+        network: Option<NetworkView>,
         /// Whether a phone may notify; absent on a computer.
-        notifications: Notifications(Option<NotificationsView>),
+        notifications: Option<NotificationsView>,
         /// What should take the keyboard once it is on screen.
-        keys: Keys(Option<KeysWanted>),
+        keys: Option<KeysWanted>,
     }
 }
 
 parts! {
     /// A chat but its rows, which follow on their own.
+    ChatParts,
+    /// What a phone's own bars, fields and drawer read of it.
     #[derive(uniffi::Record)]
-    ChatParts by #[derive(uniffi::Enum)] ChatPart {
+    NativeChat by #[derive(uniffi::Enum)] ChatPart {
         feed: Feed(FeedView),
-        ruler: Ruler(RulerView),
         agent: Agent(AgentView),
-        /// Why it can no longer be served, if it cannot.
-        gone: Gone(Option<Gone>),
-        /// Nobody knows whether its agent was started.
-        start: Start(Option<UnsureStart>),
         composer: Composer(ComposerView),
         asks: Asks(Option<AsksView>),
         card: Card(Option<CardView>),
         /// The changes of its agent but their rows, which follow on their own.
         review: Review(Option<ReviewShown>),
-        review_map: ReviewMap(ReviewMap),
         terminals: Terminals(Option<TerminalsView>),
         previews: Previews(Option<PreviewsView>),
+    } and {
+        ruler: RulerView,
+        /// Why it can no longer be served, if it cannot.
+        gone: Option<Gone>,
+        /// Nobody knows whether its agent was started.
+        start: Option<UnsureStart>,
+        review_map: ReviewMap,
         /// The pictures' and files' bytes asked for: whether each is here.
-        bytes: Bytes(Vec<BytesView>),
+        bytes: Vec<BytesView>,
     }
 }
 
@@ -310,34 +317,37 @@ impl<F> Screen<F> {
 pub enum ScreenMoved<F, P> {
     /// The whole screen but its chats, for a copy that holds nothing: a
     /// native app has no empty frame of its own to bring level.
-    Whole(F, Pages),
+    Whole(F, NativePages),
     Frame(P),
     Shared(SharedMoved),
 }
 
-/// What moved of what every app shows.
+/// What moved of what native code reads on every phone. The pages, which are
+/// drawn from the screen itself, need none of it.
 #[expect(clippy::large_enum_variant, reason = "made, carried and drawn once")]
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum SharedMoved {
     Page(PagePart),
     Agents(AgentsMoved),
     /// A chat come on screen, with no rows yet.
-    Opened(ChatId, ChatParts),
+    Opened(ChatId, NativeChat),
     Closed(ChatId),
     Chat(ChatId, ChatPart),
     Rows(ChatId, FeedMoved),
-    TerminalLines(ChatId, TerminalLinesMoved),
-    ReviewRows(ChatId, ReviewMoved),
-    /// Files come on screen, with no rows yet.
-    FilesOpened(FilesOf, FilesParts),
-    FilesClosed(FilesOf),
-    Files(FilesOf, FilesPart),
-    /// The rows of one folder; one left with none is no longer on screen.
-    Folder(FilesOf, Listing, FoldersMoved),
 }
 
-impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
+/// What a native app holds of a screen.
+#[derive(Debug, PartialEq)]
+pub struct NativeCopy<F> {
+    pub frame: F,
+    pub pages: NativePages,
+    pub agents: AgentRows,
+    pub chats: BTreeMap<ChatId, (NativeChat, FeedRows)>,
+}
+
+impl<F: Parts + Clone + Default + PartialEq + std::fmt::Debug> Handed for Screen<F> {
     type Change = ScreenMoved<F, F::Part>;
+    type Copy = NativeCopy<F>;
 
     fn since(&self, was: Option<&Self>) -> Vec<Self::Change> {
         let mut moved = Vec::new();
@@ -348,7 +358,7 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             let pages = self.pages.moved(&was.pages).into_iter();
             shared.extend(pages.map(SharedMoved::Page));
         } else {
-            moved.push(ScreenMoved::Whole(self.frame.clone(), self.pages.clone()));
+            moved.push(ScreenMoved::Whole(self.frame.clone(), self.pages.native()));
         }
         let nobody = AgentRows::default();
         let were = was.map_or(&nobody, |was| &was.agents);
@@ -362,11 +372,10 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
         let closed = closed.filter(|chat| !self.chats.contains_key(chat));
         shared.extend(closed.cloned().map(SharedMoved::Closed));
         let nothing = FeedRows::default();
-        let no_lines = TerminalLines::default();
         for (id, now) in &self.chats {
             let was = was.and_then(|was| was.chats.get(id));
             match was {
-                None => shared.push(SharedMoved::Opened(id.clone(), (*now.parts).clone())),
+                None => shared.push(SharedMoved::Opened(id.clone(), now.parts.native())),
                 Some(was) => {
                     let parts = now.parts.moved(&was.parts).into_iter();
                     shared.extend(parts.map(|part| SharedMoved::Chat(id.clone(), part)));
@@ -379,97 +388,53 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
                     shared.push(SharedMoved::Rows(id.clone(), moved));
                 }
             }
-            let lines = was.map_or(&no_lines, |was| &was.terminal);
-            if !lines.is(&now.terminal) {
-                let moved = rows_moved(lines, &now.terminal);
-                if !moved.is_empty() {
-                    shared.push(SharedMoved::TerminalLines(id.clone(), moved));
-                }
-            }
-            let review = was.map(|was| was.review.clone()).unwrap_or_default();
-            if !review.is(&now.review) {
-                let moved = now.review.since(&review);
-                if !moved.is_empty() {
-                    shared.push(SharedMoved::ReviewRows(id.clone(), moved));
-                }
-            }
         }
-        files_since(&self.files, was.map(|was| &was.files), &mut shared);
         moved.extend(shared.into_iter().map(ScreenMoved::Shared));
         moved
     }
 
-    fn apply(copy: Option<Self>, changes: Vec<Self::Change>) -> Option<Self> {
-        let mut copy = copy.unwrap_or_default();
+    fn apply(mut copy: Option<Self::Copy>, changes: Vec<Self::Change>) -> Option<Self::Copy> {
         for change in changes {
-            match change {
+            let shared = match change {
                 ScreenMoved::Whole(frame, pages) => {
-                    copy = Self {
+                    copy = Some(NativeCopy {
                         frame,
                         pages,
-                        ..Self::default()
-                    }
+                        agents: AgentRows::default(),
+                        chats: BTreeMap::new(),
+                    });
+                    continue;
                 }
-                ScreenMoved::Frame(part) => copy.frame.set(part),
-                ScreenMoved::Shared(SharedMoved::Page(part)) => copy.pages.set(part),
-                ScreenMoved::Shared(SharedMoved::Agents(moved)) => {
+                ScreenMoved::Frame(part) => {
+                    copy.as_mut()?.frame.set(part);
+                    continue;
+                }
+                ScreenMoved::Shared(shared) => shared,
+            };
+            let copy = copy.as_mut()?;
+            match shared {
+                SharedMoved::Page(part) => copy.pages.set(part),
+                SharedMoved::Agents(moved) => {
                     let mut rows = (*copy.agents).clone();
                     move_rows(&mut rows, moved);
                     copy.agents = Shared::new(rows);
                 }
-                ScreenMoved::Shared(SharedMoved::Opened(id, parts)) => {
-                    let (rows, terminal, review) = Default::default();
-                    let pane = ChatPane {
-                        rows,
-                        terminal,
-                        review,
-                        parts: Box::new(parts),
-                    };
-                    copy.chats.insert(id, pane);
+                SharedMoved::Opened(id, parts) => {
+                    copy.chats.insert(id, (parts, FeedRows::default()));
                 }
-                ScreenMoved::Shared(SharedMoved::Closed(id)) => {
+                SharedMoved::Closed(id) => {
                     copy.chats.remove(&id);
                 }
-                ScreenMoved::Shared(SharedMoved::Chat(id, part)) => {
-                    copy.chats.get_mut(&id)?.parts.set(part);
-                }
-                ScreenMoved::Shared(SharedMoved::Rows(id, moved)) => {
-                    let chat = copy.chats.get_mut(&id)?;
-                    let mut rows = (*chat.rows).clone();
+                SharedMoved::Chat(id, part) => copy.chats.get_mut(&id)?.0.set(part),
+                SharedMoved::Rows(id, moved) => {
+                    let (_, had) = copy.chats.get_mut(&id)?;
+                    let mut rows = (**had).clone();
                     move_rows(&mut rows, moved);
-                    chat.rows = Shared::new(rows);
-                }
-                ScreenMoved::Shared(SharedMoved::TerminalLines(id, moved)) => {
-                    let chat = copy.chats.get_mut(&id)?;
-                    let mut lines = (*chat.terminal).clone();
-                    move_rows(&mut lines, moved);
-                    chat.terminal = Shared::new(lines);
-                }
-                ScreenMoved::Shared(SharedMoved::ReviewRows(id, moved)) => {
-                    let chat = copy.chats.get_mut(&id)?;
-                    chat.review = chat.review.moved(moved);
-                }
-                ScreenMoved::Shared(SharedMoved::FilesOpened(of, parts)) => {
-                    let rows = BTreeMap::new();
-                    copy.files.insert(of, FilesPane { rows, parts });
-                }
-                ScreenMoved::Shared(SharedMoved::FilesClosed(of)) => {
-                    copy.files.remove(&of);
-                }
-                ScreenMoved::Shared(SharedMoved::Files(of, part)) => {
-                    copy.files.get_mut(&of)?.parts.set(part);
-                }
-                ScreenMoved::Shared(SharedMoved::Folder(of, at, moved)) => {
-                    let lists = &mut copy.files.get_mut(&of)?.rows;
-                    let mut rows = lists.remove(&at).map_or_else(Vec::new, |it| (*it).clone());
-                    move_rows(&mut rows, moved);
-                    if !rows.is_empty() {
-                        lists.insert(at, Shared::new(rows));
-                    }
+                    *had = Shared::new(rows);
                 }
             }
         }
-        Some(copy)
+        copy
     }
 
     fn keys(&self) -> Option<KeysWanted> {
@@ -488,13 +453,6 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
             tally += match shared {
                 SharedMoved::Agents(moved) => moved.tally(),
                 SharedMoved::Rows(_, moved) => moved.tally(),
-                SharedMoved::TerminalLines(_, moved) => moved.tally(),
-                SharedMoved::ReviewRows(_, moved) => moved.tally(),
-                SharedMoved::Folder(_, _, moved) => moved.tally(),
-                SharedMoved::Chat(_, ChatPart::Bytes(_)) => Tally {
-                    resources: 1,
-                    ..Tally::default()
-                },
                 _ => Tally::default(),
             };
         }
@@ -503,39 +461,5 @@ impl<F: Parts + Clone + Default + PartialEq> Handed for Screen<F> {
 
     fn fields(&self) -> Vec<(FieldId, Given)> {
         self.fields()
-    }
-}
-
-/// What moved of the files on screen.
-fn files_since(
-    now: &BTreeMap<FilesOf, FilesPane>,
-    was: Option<&BTreeMap<FilesOf, FilesPane>>,
-    moved: &mut Vec<SharedMoved>,
-) {
-    let closed = was.into_iter().flat_map(BTreeMap::keys);
-    let closed = closed.filter(|of| !now.contains_key(of));
-    moved.extend(closed.cloned().map(SharedMoved::FilesClosed));
-    let nothing = FolderRows::default();
-    for (of, now) in now {
-        let was = was.and_then(|was| was.get(of));
-        match was {
-            None => moved.push(SharedMoved::FilesOpened(of.clone(), now.parts.clone())),
-            Some(was) => {
-                let parts = now.parts.moved(&was.parts).into_iter();
-                moved.extend(parts.map(|part| SharedMoved::Files(of.clone(), part)));
-            }
-        }
-        let were = was.into_iter().flat_map(|was| was.rows.keys());
-        let gone = were.filter(|at| !now.rows.contains_key(at));
-        for at in now.rows.keys().chain(gone) {
-            let had = was.and_then(|was| was.rows.get(at)).unwrap_or(&nothing);
-            let has = now.rows.get(at).unwrap_or(&nothing);
-            if !had.is(has) {
-                let rows = rows_moved(had, has);
-                if !rows.is_empty() {
-                    moved.push(SharedMoved::Folder(of.clone(), at.clone(), rows));
-                }
-            }
-        }
     }
 }

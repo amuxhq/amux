@@ -35,7 +35,7 @@ pub enum NetworkAct {
 }
 
 /// What a phone can see of the network it is on.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NetworkView {
     pub sight: Sight,
     /// It has looked for a while, and the profile in front was offered no
@@ -44,7 +44,7 @@ pub struct NetworkView {
     pub send_link: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Sight {
     /// Why amux looks at the network, before the system asks.
     Unexplained {

@@ -25,8 +25,8 @@ pub use content::FileContent;
 pub use copy::CopyFailed;
 use ui_format::FileLink;
 pub use view::{
-    AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesPart, FilesParts,
-    FindView, FolderRows, FolderView, FoldersMoved, LineRange, RefreshView,
+    AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesParts, FindView,
+    FolderRows, FolderView, LineRange, RefreshView,
 };
 use wire::ByteKey;
 

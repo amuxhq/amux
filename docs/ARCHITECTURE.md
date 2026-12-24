@@ -991,7 +991,7 @@ The allowed sets encode the layering above:
 | `testnet` | `agent-dir`, `net-harness`, `node`, `os`, `provider-fakes`, `shot`, `source-tree`, `test-chats`, `tui` | drives a served net from outside: the control verbs and the client journeys, the terminal client in tmux and its screens drawn through `shot` |
 | `shot` | `app-core`, `app-desk`, `app-term`, `app-test`, `app-world`, `os`, `provider-script`, `settings`, `source-tree`, `tui`, `ui-format`, `ui-state`, `wire` | the terminal client's named states and storybook, drawn to PNG |
 | `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
-| `chat-bench` | `agent-dir`, `app-bridge`, `app-core`, `app-desk`, `app-driver`, `app-term`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-state`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
+| `chat-bench` | `agent-dir`, `app-core`, `app-desk`, `app-driver`, `app-term`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-state`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
 The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks

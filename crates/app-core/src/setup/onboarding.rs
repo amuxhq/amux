@@ -10,9 +10,7 @@ use serde::{Deserialize, Serialize};
 use wire::{OnboardingStepId, StepState};
 
 /// One step of setup, in the order the daemon lists them.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, uniffi::Enum,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SetupStep {
     /// The machine's name, whether an agent can start here, and the usage
@@ -58,7 +56,7 @@ impl SetupStep {
 }
 
 /// Which comes first, the phone or the account.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SetupOrder {
     /// The phone is probably on the same network: pair it first.
     #[default]
@@ -88,11 +86,10 @@ pub fn setup_order(reach: Option<&wire::Reach>, over_ssh: bool) -> SetupOrder {
 pub const CANT_FIND_AFTER: Duration = Duration::from_secs(30);
 
 /// What a client does with setup as it stands.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnboardingView {
     /// Setup opens before home: some screen is still needed. None once
     /// every screen is done or skipped.
-    #[uniffi(default = None)]
     pub opens_at: Option<SetupStep>,
     /// How many steps home offers to finish: those still needed, and those
     /// skipped unless the person dismissed finishing them. The first agent
@@ -134,7 +131,7 @@ pub(crate) fn steps_left(onboarding: &wire::Onboarding) -> Vec<SetupStep> {
 }
 
 /// One run through setup's screens, as far as it decides which come next.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SetupRun {
     /// The person came back to finish: the steps they skipped are shown
     /// again.
@@ -230,7 +227,7 @@ pub fn step_open(onboarding: &wire::Onboarding, step: SetupStep) -> bool {
 }
 
 /// Something home offers next: a row in the terminal, a card in the Mac app.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HomeCard {
     /// Start an agent from the paired phone.
     /// Dismissing it says the first-agent step is done.

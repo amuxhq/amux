@@ -178,7 +178,7 @@ impl Feed {
 /// The bytes of a picture or file asked for in a chat, by its hash. They
 /// stand beside the rows, so a picture arriving redraws where it is shown
 /// without its row being handed over again.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BytesView {
     pub key: wire::ByteKey,
     pub status: ui_state::BlobStatus,

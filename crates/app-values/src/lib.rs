@@ -1,26 +1,18 @@
 //! The values the phone bridge carries that are not views of one model:
-//! what a host asks for and what an act came to. Like the views, they cross
-//! as JSON and their Swift mirrors are generated from these definitions.
+//! what a host asks for and what an act came to.
 
 uniffi::setup_scaffolding!("amux_values");
 // What the phone apps' core shows is drawn with no core running too.
 app_phone::uniffi_reexport_scaffolding!();
 
 mod bridge;
-mod terminal;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use app_core::{
-    ControlsSummary, DeviceLine, DevicePlace, QueuedRow, Reach, RefusedPrompt, Repository,
-    ReviewChip, SentPrompt, SessionComposer, SignInView,
-};
+use app_core::{DeviceLine, DevicePlace, Reach};
 pub use bridge::*;
 use serde::{Deserialize, Serialize};
-pub use terminal::*;
-use ui_format::PLACEHOLDER;
-use ui_state::{AgentKey, Connection, Key, PhaseView};
-use wire::{BlobRef, Platform};
+use wire::Platform;
 
 /// What an embedded runtime starts from.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -110,290 +102,8 @@ fn yes() -> bool {
     true
 }
 
-/// Where one of the person's messages is in its chat.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct MessageMark {
-    /// Its place in the chat, which never changes.
-    pub order: u64,
-    /// The row that draws it, while the chat holds it.
-    #[uniffi(default = None)]
-    pub row: Option<Key>,
-}
-
-/// One of the person's messages as a small card shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct MessageCard {
-    pub order: u64,
-    pub at_ms: i64,
-    /// Its first words, as plain text; empty when it was only attachments.
-    pub text: String,
-    /// The first words of the answer; empty while there is none.
-    pub answer: String,
-}
-
-/// The branch an agent works on and the one its changes are counted from.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct BranchView {
-    /// None on a detached head.
-    #[uniffi(default = None)]
-    pub name: Option<String>,
-    /// None when no base is known, and on the base branch itself.
-    #[uniffi(default = None)]
-    pub base: Option<String>,
-}
-
-/// Everything around a chat's rows that a screen draws at once.
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
-pub struct ChatFrame {
-    pub agent: AgentKey,
-    pub name: String,
-    /// The program it runs, as its host names it.
-    pub provider: ProviderLabel,
-    /// What it can do: which controls its chat offers.
-    pub capabilities: Capabilities,
-    pub phase: PhaseView,
-    /// Structured exit standing when `phase` is `Exited` (resolves `Failed >
-    /// Settled > Finished > Stopped` once in Rust).
-    #[uniffi(default = None)]
-    pub exit: Option<app_core::AgentExit>,
-    pub composer: SessionComposer,
-    /// The model, effort in force, and a permission or mode other than the
-    /// normal one, as the composer says them.
-    pub controls: ControlsSummary,
-    /// What the agent has changed, as of its last turn end, counted as its
-    /// review counts it; None when nothing has.
-    #[uniffi(default = None)]
-    pub changes: Option<wire::ChangeTotals>,
-    /// The branch its folder is on; None outside Git, and until its host has
-    /// looked.
-    #[uniffi(default = None)]
-    pub git: Option<BranchView>,
-    /// Only a problem; a notice above the composer, which still sends.
-    #[uniffi(default = None)]
-    pub sign_in: Option<SignInView>,
-    pub connection: Connection,
-    /// The rows are current with the agent's host.
-    pub caught_up: bool,
-    /// Older rows exist below the held window.
-    pub has_older: bool,
-    /// Rows arrived above the window while the reader is in history: the
-    /// new-activity affordance shows from this.
-    pub arrivals_held: bool,
-    pub queue: Vec<QueuedRow>,
-    /// This client's prompts on their way: at the feed's end or in the
-    /// queue, sending or perhaps never arrived.
-    pub underway: Vec<SentPrompt>,
-    /// This client's prompts the agent refused, until the person takes
-    /// their words back into the composer.
-    pub refused: Vec<RefusedPrompt>,
-    /// The input answering the head ask, which a card that was not
-    /// confirmed resends or discards.
-    #[uniffi(default = None)]
-    pub ask_input: Option<wire::ByteKey>,
-    /// The runtime no longer serves this chat: the agent is gone.
-    #[uniffi(default = None)]
-    pub ended: Option<String>,
-    /// The answer to this agent's start was lost, and the fleet does not
-    /// list it: nobody here knows whether it started. A notice above the
-    /// composer says so.
-    #[uniffi(default = false)]
-    pub start_unknown: bool,
-    /// The chip the composer shows while the agent's review holds drafts,
-    /// from the review's entry on the agent's row.
-    #[uniffi(default = None)]
-    pub review_chip: Option<ReviewChip>,
-}
-
-/// A prompt as the composer holds it: runs of words and attachments in
-/// reading order.
-///
-/// A prompt on the wire is text with one placeholder per attachment, and
-/// an attachment whose placeholder is missing never reaches the model. A
-/// draft holds its attachments in place among its words instead, so it
-/// cannot be built with the two out of step; the placeholders are written
-/// only when it is sent.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Draft {
-    pub parts: Vec<DraftPart>,
-}
-
-/// One run of a draft's words, or one attachment.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum DraftPart {
-    Text(String),
-    Attachment(DraftAttachment),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum DraftAttachment {
-    /// Stored with put_blob first.
-    Image(BlobRef),
-    File(BlobRef),
-    Text {
-        name: String,
-        text: String,
-    },
-    /// Comments on a web page, whose screenshots were stored with put_blob
-    /// first.
-    Page(wire::PageReview),
-    /// A terminal's command, rows or screen, captured on the agent's host:
-    /// its text inline, or a stored file when long, with what the chat's
-    /// terminal card draws.
-    Terminal(TerminalAttachment),
-}
-
-/// A capture of a terminal, as a draft holds it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct TerminalAttachment {
-    /// The file name the agent sees: `cargo-output.txt`.
-    pub name: String,
-    /// The command it is of; empty for rows or a screen.
-    pub command: String,
-    pub exit_code: Option<i32>,
-    /// The text, when short enough to travel inline.
-    pub text: Option<String>,
-    /// The stored file, when not.
-    pub file: Option<BlobRef>,
-    /// The terminal's entry, as the attachment carries it.
-    pub card: Vec<u8>,
-}
-
-impl DraftAttachment {
-    pub fn to_wire(&self) -> wire::Attachment {
-        use wire::attachment::Of;
-        let of = match self {
-            DraftAttachment::Image(blob) => Of::Image(blob.clone()),
-            DraftAttachment::File(blob) => Of::File(blob.clone()),
-            DraftAttachment::Text { name, text } => Of::Text(wire::InlineText {
-                name: name.clone(),
-                text: text.clone(),
-            }),
-            DraftAttachment::Page(page) => Of::Page(page.clone()),
-            DraftAttachment::Terminal(terminal) => {
-                let of = match (&terminal.file, &terminal.text) {
-                    (Some(file), _) => Of::File(file.clone()),
-                    (None, text) => Of::Text(wire::InlineText {
-                        name: terminal.name.clone(),
-                        text: text.clone().unwrap_or_default(),
-                    }),
-                };
-                return wire::Attachment {
-                    of: Some(of),
-                    terminal_capture: wire::TerminalCapture::decode_bytes(&terminal.card),
-                    ..Default::default()
-                };
-            }
-        };
-        wire::Attachment {
-            of: Some(of),
-            ..Default::default()
-        }
-    }
-
-    /// The draft's form of an attachment a prompt carried; None for one
-    /// with nothing in it.
-    pub fn from_wire(attachment: &wire::Attachment) -> Option<DraftAttachment> {
-        use wire::attachment::Of;
-        if let Some(capture) = &attachment.terminal_capture {
-            let (name, text, file) = match attachment.of.as_ref()? {
-                Of::Text(inline) => (inline.name.clone(), Some(inline.text.clone()), None),
-                Of::File(blob) => (blob.name.clone(), None, Some(blob.clone())),
-                _ => return None,
-            };
-            return Some(DraftAttachment::Terminal(TerminalAttachment {
-                name,
-                command: capture.command.clone(),
-                exit_code: capture.exit_code,
-                text,
-                file,
-                card: capture.encode_bytes(),
-            }));
-        }
-        Some(match attachment.of.as_ref()? {
-            Of::Image(blob) => DraftAttachment::Image(blob.clone()),
-            Of::File(blob) => DraftAttachment::File(blob.clone()),
-            // A sent review names exactly the comments its text holds, and
-            // only that entry lets the agent's host mark them sent; a draft
-            // cannot carry the entry, so it does not carry the review. The
-            // comments are still drafts on the review until a send of it
-            // is accepted.
-            Of::Text(_) if ui_format::sent_review::entry(attachment).is_some() => return None,
-            Of::Text(inline) => DraftAttachment::Text {
-                name: inline.name.clone(),
-                text: inline.text.clone(),
-            },
-            Of::Page(page) => DraftAttachment::Page(page.clone()),
-        })
-    }
-}
-
-impl Draft {
-    /// A draft of words alone.
-    pub fn words(text: impl Into<String>) -> Draft {
-        Draft {
-            parts: vec![DraftPart::Text(text.into())],
-        }
-    }
-
-    /// The prompt as it is sent: the words with a placeholder at each
-    /// attachment's place, and the attachments in that order.
-    pub fn to_prompt(&self) -> (String, Vec<wire::Attachment>) {
-        let mut text = String::new();
-        let mut attachments = Vec::new();
-        for part in &self.parts {
-            match part {
-                DraftPart::Text(words) => text.push_str(words),
-                DraftPart::Attachment(attachment) => {
-                    text.push(PLACEHOLDER);
-                    attachments.push(attachment.to_wire());
-                }
-            }
-        }
-        (text, attachments)
-    }
-
-    /// A prompt read back into a draft. Each placeholder is the next
-    /// attachment, as a row draws it: one with no attachment left, or whose
-    /// attachment a draft does not carry, is dropped, and attachments with
-    /// no placeholder follow the words.
-    fn of(text: &str, attachments: &[wire::Attachment]) -> Draft {
-        let mut parts = Vec::new();
-        let mut attachments = attachments.iter().map(DraftAttachment::from_wire);
-        for (index, words) in text.split(PLACEHOLDER).enumerate() {
-            if index > 0
-                && let Some(Some(attachment)) = attachments.next()
-            {
-                parts.push(DraftPart::Attachment(attachment));
-            }
-            if !words.is_empty() {
-                parts.push(DraftPart::Text(words.to_owned()));
-            }
-        }
-        parts.extend(attachments.flatten().map(DraftPart::Attachment));
-        Draft { parts }
-    }
-
-    /// A draft as this device's daemon kept it.
-    pub fn kept(draft: &wire::Draft) -> Draft {
-        Draft::of(&draft.text, &draft.attachments)
-    }
-
-    /// A queued prompt as a draft: its words and every attachment.
-    pub fn from_queued(entry: &wire::QueuedInput) -> Draft {
-        Draft::of(&entry.text, &entry.attachments)
-    }
-
-    /// A prompt this client sent, as a draft.
-    pub fn from_sent(sent: &ui_state::SentInput) -> Option<Draft> {
-        match &sent.what {
-            ui_state::InputWhat::Prompt { text, attachments } => Some(Draft::of(text, attachments)),
-            _ => None,
-        }
-    }
-}
-
 /// A host in the fleet as a screen lists it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HostView {
     pub host_id: wire::ByteKey,
     pub name: String,
@@ -402,20 +112,15 @@ pub struct HostView {
     /// What its row says of how it stands with this device.
     pub line: DeviceLine,
     /// New on the list, and not looked at yet.
-    #[uniffi(default = false)]
     pub fresh: bool,
     /// When this device paired with it; None when nobody kept it.
-    #[uniffi(default = None)]
     pub paired_at_ms: Option<i64>,
     /// When the two were last connected, when they have been and the time
     /// was kept.
-    #[uniffi(default = None)]
     pub last_seen_ms: Option<i64>,
     /// The paired device that introduced it, by name.
-    #[uniffi(default = None)]
     pub introduced_by: Option<String>,
     /// The other paired devices that can be told to unpair it too, by name.
-    #[uniffi(default = [])]
     pub unpair_others: Vec<String>,
     /// How this device reaches it now, and over which route.
     pub reach: Reach,
@@ -425,18 +130,14 @@ pub struct HostView {
     /// link, however many listings went by unread in between.
     pub link: u64,
     /// The operating system it runs, when it said.
-    #[uniffi(default = None)]
     pub platform: Option<Platform>,
-    #[uniffi(default = None)]
     pub version: Option<String>,
-    #[uniffi(default = None)]
     pub last_dial_error: Option<String>,
     /// Where discovery found it; what pairing dials.
     pub addrs: Vec<String>,
     /// Whether it is signed in to an account: for this device, the account
     /// its profile is bound to, None while it was never bound; for another
     /// host, as its link handshake said, None until it has said.
-    #[uniffi(default = None)]
     pub signed_in: Option<bool>,
     /// This device's copy of the host's agents has caught up with the host
     /// on a live stream: what the fleet shows for it is what it lists now.
@@ -449,7 +150,7 @@ pub struct HostView {
 }
 
 /// An agent program a host offers, as a new-agent screen lists it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct HostProvider {
     /// What it is named by: what a new agent and the host's catalogue ask
     /// for.
@@ -464,19 +165,15 @@ pub struct HostProvider {
     /// none.
     pub version: String,
     /// Whether it is signed in on the host; None until the host has asked it.
-    #[uniffi(default = None)]
     pub signed_in: Option<bool>,
     /// What an agent of it started there now can do.
     pub capabilities: Capabilities,
     /// Whether its program is on the host; an ACP agent always is.
-    #[uniffi(default = true)]
     pub installed: bool,
     /// Where its makers say how to install it; empty when amux knows none.
-    #[uniffi(default = "")]
     pub install_url: String,
     /// The command that signs in to it, to run on the host; empty when amux
     /// knows none.
-    #[uniffi(default = "")]
     pub sign_in_command: String,
 }
 
@@ -498,19 +195,9 @@ impl From<&wire::ProviderOnHost> for HostProvider {
     }
 }
 
-/// How a chat names the program its agent runs.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
-pub struct ProviderLabel {
-    /// Its id ("claude", "opencode", one a person chose).
-    pub provider: String,
-    /// What people call it, as the agent's host names it; the id while the
-    /// host has not said.
-    pub name: String,
-}
-
 /// What an agent can do, which decides the controls a client offers it.
 /// False is the safe reading of each: a control left out is all it costs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Capabilities {
     /// One background job can be stopped on its own.
     pub stops_job: bool,
@@ -536,91 +223,9 @@ impl From<wire::AgentCapabilities> for Capabilities {
     }
 }
 
-/// The device at the other end of a pairing.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PairingDevice {
-    pub host_id: wire::ByteKey,
-    pub name: String,
-    /// The operating system it runs, when it said.
-    #[uniffi(default = None)]
-    pub platform: Option<Platform>,
-}
-
-/// This device's other paired devices, which can be paired with a new one
-/// as well, each when it is next connected.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct PairOthers {
-    /// By name; empty when there is none to offer.
-    pub names: Vec<String>,
-    /// Whether the offer starts switched on.
-    pub on: bool,
-}
-
-impl From<Option<wire::PairOthers>> for PairOthers {
-    fn from(others: Option<wire::PairOthers>) -> Self {
-        let others = others.unwrap_or_default();
-        PairOthers {
-            names: others.names,
-            on: others.on,
-        }
-    }
-}
-
-impl From<wire::PairPeer> for PairingDevice {
-    fn from(peer: wire::PairPeer) -> Self {
-        PairingDevice {
-            platform: Some(peer.platform()).filter(|said| *said != Platform::Unspecified),
-            host_id: wire::ByteKey(peer.host_id),
-            name: peer.name,
-        }
-    }
-}
-
-impl From<wire::Peer> for PairingDevice {
-    fn from(peer: wire::Peer) -> Self {
-        PairingDevice {
-            platform: None,
-            host_id: wire::ByteKey(peer.host_id),
-            name: peer.name,
-        }
-    }
-}
-
-/// A directory a host offers to start an agent in.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Directory {
-    pub path: String,
-    pub name: String,
-    /// The repository it is a checkout of, marked as the agents in any
-    /// checkout of it are: by its remote where the host says it, else by
-    /// its path.
-    #[uniffi(default = None)]
-    pub repository: Option<Repository>,
-    /// When an agent was last started there, a repository or not, on the
-    /// host's clock; none when none was.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub last_used_ms: Option<i64>,
-}
-
-/// What a call on the review came to. The page says what it learned too:
-/// a host it could not reach, or why there is no review.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum ReviewOutcome {
-    Done,
-    /// The agent's host could not be reached: nothing changed there.
-    Unreachable,
-    /// The connection dropped before the host answered: a change may have
-    /// been made, and the page shows the review as the host says next.
-    NotConfirmed,
-    /// The agent's folder is not a repository, so it has no review.
-    Unavailable,
-    Failed(String),
-}
-
 /// What only the app sees, which the runtime records for product
 /// analytics on a profile's behalf.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UsageEvent {
     /// The subscription page opened, from one of the app's tabs.
     PaywallViewed { from: PaywallFrom },
@@ -633,7 +238,7 @@ pub enum UsageEvent {
 }
 
 /// Which side of a one-tap sign-in this device is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OfferRole {
     /// Signed in, offering a paired device its account.
@@ -643,7 +248,7 @@ pub enum OfferRole {
 }
 
 /// The tab the subscription page was opened from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaywallFrom {
     Agents,
@@ -652,7 +257,7 @@ pub enum PaywallFrom {
 }
 
 /// How often a subscription bills.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BillingInterval {
     Monthly,
@@ -673,7 +278,7 @@ pub struct Found {
 
 /// One of this device's profiles, one per account it signed in to, and the
 /// one nobody has signed in on.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfileView {
     pub id: String,
     pub label: String,
@@ -1014,150 +619,7 @@ pub enum DeletionAnswer {
 /// A bearer for the account service, borrowed from the profile's stored opaque
 /// session token. It carries no expiry: the service alone knows when a
 /// session ends, and a `401` says it has.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bearer {
     pub bearer: String,
-}
-
-/// A preview's proxy, open: the SOCKS5 listener on this device's loopback
-/// a web view's data store sends names under `.localhost` through, to the
-/// workspace's device.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct PreviewProxy {
-    /// Which preview, for closing it and asking after it.
-    pub preview: u64,
-    /// The port on `127.0.0.1`, kept for as long as the preview is open.
-    pub port: u16,
-}
-
-/// A file a page opened from the chat asked for, as the app serves it.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct PageFile {
-    /// The type it is served as, by its name.
-    pub mime: String,
-    /// Its bytes, or their start when it is very long.
-    pub bytes: Vec<u8>,
-}
-
-/// What a preview's last connection that failed ran into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum PreviewProblemKind {
-    /// Nothing on the device listens on the port: the dev server is not
-    /// running, the commonest case.
-    NothingListening,
-    /// The device cannot be reached now.
-    Unreachable,
-    /// Only the relay reaches the device, and the plan lapsed.
-    PlanLapsed,
-    /// The page asked for a name that is not the device.
-    NotTheDevice,
-    /// Anything else, as the device or transport said it.
-    Failed,
-}
-
-/// Why a preview's page did not load, in words its pane shows in place of
-/// the web view's own error page.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct PreviewProblem {
-    pub kind: PreviewProblemKind,
-    /// The host and port the failed connection asked for.
-    pub host: String,
-    pub port: u16,
-    /// One line: what happened.
-    pub title: String,
-    /// What to do about it.
-    pub detail: String,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn blob(name: &str) -> BlobRef {
-        BlobRef {
-            hash: name.as_bytes().to_vec(),
-            name: name.to_owned(),
-            mime: "application/octet-stream".to_owned(),
-            size: 3,
-            ..Default::default()
-        }
-    }
-
-    /// A prompt's attachments come back into a draft whole, as they were
-    /// sent.
-    #[test]
-    fn every_attachment_comes_back_from_the_wire_as_it_was_sent() {
-        let sent = [
-            DraftAttachment::Image(blob("photo")),
-            DraftAttachment::File(blob("notes")),
-            DraftAttachment::Text {
-                name: "Pasted text".into(),
-                text: "one\ntwo\nthree".into(),
-            },
-            DraftAttachment::Page(wire::PageReview {
-                url: "http://localhost:5173/".into(),
-                title: "Pricing".into(),
-                comments: vec![wire::PageComment {
-                    text: "Say annual pricing.".into(),
-                    ..Default::default()
-                }],
-            }),
-        ];
-        let wire: Vec<wire::Attachment> = sent.iter().map(DraftAttachment::to_wire).collect();
-        let back = Draft::of("look", &wire);
-        let mut parts = vec![DraftPart::Text("look".into())];
-        parts.extend(sent.iter().cloned().map(DraftPart::Attachment));
-        assert_eq!(
-            back.parts, parts,
-            "attachments with no placeholder follow the words"
-        );
-        assert_eq!(
-            DraftAttachment::from_wire(&wire::Attachment {
-                of: None,
-                ..Default::default()
-            }),
-            None
-        );
-    }
-
-    /// An attachment a draft does not carry, such as one of a kind this
-    /// build does not read, goes with its placeholder: the next attachment
-    /// stays at its own place.
-    #[test]
-    fn an_attachment_a_draft_does_not_carry_goes_with_its_placeholder() {
-        let unread = wire::Attachment::default();
-        let image = DraftAttachment::Image(blob("photo"));
-        let text = format!("see {PLACEHOLDER} and {PLACEHOLDER}");
-        assert_eq!(
-            Draft::of(&text, &[unread, image.to_wire()]).parts,
-            vec![
-                DraftPart::Text("see ".into()),
-                DraftPart::Text(" and ".into()),
-                DraftPart::Attachment(image),
-            ]
-        );
-    }
-
-    /// A sent review taken back into a draft, by a withdraw or an edit,
-    /// leaves only the words: sending its text again without its entry
-    /// would give the agent comments its host never marks sent.
-    #[test]
-    fn a_sent_review_does_not_come_back_into_a_draft() {
-        let summary = wire::ReviewSummary {
-            id: b"review".to_vec(),
-            snapshot: "5".repeat(40),
-            ..Default::default()
-        };
-        let comment = wire::ReviewComment {
-            id: b"one".to_vec(),
-            text: "Keep it.".into(),
-            ..Default::default()
-        };
-        let review = ui_format::sent_review::attachment(&summary, &[comment]);
-        let text = format!("look{PLACEHOLDER}");
-        assert_eq!(
-            Draft::of(&text, &[review]).parts,
-            vec![DraftPart::Text("look".into())]
-        );
-    }
 }

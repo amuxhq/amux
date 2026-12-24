@@ -446,7 +446,6 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
-            "//crates/app-bridge:app-bridge",
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
@@ -464,8 +463,7 @@ CRATES = {
             "//third-party/rust:ratatui",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
-            "//third-party/rust:tokio",
-            "//third-party/rust:uniffi"
+            "//third-party/rust:tokio"
         ],
         "when": {},
         "optional": {},

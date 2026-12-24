@@ -123,7 +123,7 @@ pub fn line_hash(line: &str) -> u32 {
 }
 
 /// A stretch of one line's text that is all one kind.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CodeRun {
     pub text: String,
     pub kind: TokenKind,

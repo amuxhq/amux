@@ -18,7 +18,7 @@ use crate::fleet::projection::{Offline, Reach, SettleTurn, SettleWarning};
 use crate::settings::choices::PermissionChoice;
 
 /// Semantic emphasis / severity shared across TUI, Apple, and Android.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Tone {
     /// Secondary / subdued (catching up, refreshing, finished, settled).
     Quiet,
@@ -342,7 +342,7 @@ pub fn activity_notice(activity: &Activity, live: &GroupState) -> ActivityNotice
 
 /// Precedence for loading/failure state of an opened turn or earlier work:
 /// `Unreachable` > `Failed` > `Loading`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReadingState {
     Unreachable,
     Failed,
@@ -363,7 +363,7 @@ pub fn reading_state(unreachable: bool, failed: bool, loading: bool) -> Option<R
 
 /// Why a permission option carries explanatory detail, in strict precedence:
 /// `Unlisted` > `NeverAsks` > `NotSettable`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum PermissionDetail {
     Unlisted,
     NeverAsks,
@@ -384,7 +384,7 @@ pub fn permission_detail(choice: &PermissionChoice) -> Option<PermissionDetail> 
 
 /// How a notice row's headline & remaining body split:
 /// non-empty `title` > non-empty first line of `text` > `NoticeReason`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum NoticeDisplay {
     Title { title: String, rest: Option<String> },
     Text { head: String, rest: Option<String> },
@@ -419,7 +419,7 @@ pub fn notice_display(reason: NoticeReason, title: &str, text: &str) -> NoticeDi
 }
 
 /// Kind of context compaction, without `" · "` fragment gluing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum CompactionKind {
     Idle,
     Automatic,

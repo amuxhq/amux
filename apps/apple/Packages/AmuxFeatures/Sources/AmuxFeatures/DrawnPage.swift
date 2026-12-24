@@ -8,8 +8,8 @@ import UIKit
 /// only native views on it.
 @MainActor
 public struct DrawnPage {
-    /// It scrolls by itself: to the system it is always amid what it could
-    /// show, for a bar over it to fade it. In a sheet its own height is that of
+    /// It scrolls by itself, and to the system stands where the page does, for
+    /// a bar over it to follow and fade it. In a sheet its own height is that of
     /// all there is on the page.
     public let view: UIScrollView
     /// The screen as it froze for the report the page is of, as a picture's
@@ -26,6 +26,15 @@ public struct DrawnPage {
     /// A chat's page keeps a place over its foot for the edge its overview is
     /// pulled in by. What stands there is laid out as the place moves.
     public let overviewPlace: () -> UIView?
+    /// Where the box a message is written in stands on the page.
+    public let messageBox: () -> CGRect?
+    /// What `DrawnPageHost.attach` put up is going.
+    public let attachClosed: () -> Void
+    /// Has it stand at another offset, for the bar to be measured as it is
+    /// there, until it is told none.
+    public let barTried: (CGFloat?) -> Void
+    /// The bar over it has these heights, or only the one it has.
+    public let underBar: (FoldingBar?) -> Void
     /// How tall that view wants to be at the width it has.
     public let fieldTall: (UInt64, CGFloat) -> Void
     /// That view took the keyboard, or let it go.
@@ -38,6 +47,10 @@ public struct DrawnPage {
         fieldPlace: @escaping (UInt64) -> UIView?,
         fieldGone: @escaping (UInt64) -> Void,
         overviewPlace: @escaping () -> UIView?,
+        messageBox: @escaping () -> CGRect?,
+        attachClosed: @escaping () -> Void,
+        barTried: @escaping (CGFloat?) -> Void,
+        underBar: @escaping (FoldingBar?) -> Void,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
@@ -47,8 +60,28 @@ public struct DrawnPage {
         self.fieldPlace = fieldPlace
         self.fieldGone = fieldGone
         self.overviewPlace = overviewPlace
+        self.messageBox = messageBox
+        self.attachClosed = attachClosed
+        self.barTried = barTried
+        self.underBar = underBar
         self.fieldTall = fieldTall
         self.fieldHasKeyboard = fieldHasKeyboard
+    }
+}
+
+/// The heights of a bar that a page folds as it goes under it.
+public struct FoldingBar: Equatable {
+    /// Where its foot is while the page is at its beginning.
+    public let foot: CGFloat
+    /// How much of that folds away.
+    public let title: CGFloat
+    /// How much further down it comes when it is pulled, for a search field.
+    public let above: CGFloat
+
+    public init(foot: CGFloat, title: CGFloat, above: CGFloat) {
+        self.foot = foot
+        self.title = title
+        self.above = above
     }
 }
 
@@ -104,6 +137,8 @@ public protocol DrawnPageHost: AnyObject {
     func show(_ bar: DrawnBar)
     /// Asks which photos, or else which files, go with what is written there.
     func pick(photos: Bool, for field: FieldId)
+    /// Puts up what those are picked from, until `DrawnPage.attachClosed`.
+    func attach(to field: FieldId)
     /// Empties a field as the person would.
     func clear(_ field: FieldId)
     /// Takes what is half written as it is.

@@ -2,13 +2,15 @@
 //! sign in, the messages still waiting, the commands that match what is
 //! written.
 
+use std::time::Duration;
+
 use app_core::composer::{CommandOffer, ComposerView, Dictation, SendOrStop};
 use app_core::kit::{ChatId, Offer as Offered};
 use app_core::review::ReviewAct;
 use app_core::{Act, ChatPane, ControlsSummary, FieldId, Lands, ReviewChip, Why};
 use gui::el::{
-    Align, El, Item, Offer, by_hand, by_hand_wide, column, hosted, layers, mark, maybe, nothing,
-    rich, row, space, words,
+    Align, El, Id, Item, Offer, by_hand, by_hand_wide, column, hosted, layers, mark, maybe,
+    nothing, rich, row, space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -23,6 +25,9 @@ use crate::controls::{Tone, button, icon_button, panel, round};
 use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
+
+/// How long the plus takes to become a cross, and back.
+const TURNS: Duration = Duration::from_millis(200);
 
 /// The most lines of the message that show.
 const LINES: f32 = 8.0;
@@ -51,7 +56,7 @@ pub fn writes_in(
             words(span(said, look.detail, MUTED)).pad_xy(16.0, 14.0)
         }
         (_, None) => nothing(),
-        (_, Some(_)) => written(look, id, chat, keys, most),
+        (_, Some(_)) => written(app, id, chat, keys, most),
     }
 }
 
@@ -230,7 +235,8 @@ fn subagent(look: &Look, chat: &ChatPane) -> El<Do> {
 
 /// The field in its frame, with what goes with the message over it and the
 /// controls under it.
-fn written(look: &Look, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f32) -> El<Do> {
+fn written(app: &FromApp, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f32) -> El<Do> {
+    let look = app.look;
     let view = &chat.composer;
     let line = look.grown(22.0);
     let field = hosted(number(&FieldId::Message(id.clone())))
@@ -250,7 +256,7 @@ fn written(look: &Look, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f
         maybe(attaching, |said| words(span(said, look.caption, FAINT))),
     ];
     let with = column(with).gap(10.0);
-    let kids = [with, field, controls(look, id, chat)];
+    let kids = [with, field, controls(app, id, chat)];
     let [top, bottom, gap] = [14.0, 12.0, 10.0];
     // The words scroll in what is left of the height, so that what sends them
     // stays over the keyboard.
@@ -265,7 +271,35 @@ fn written(look: &Look, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f
         room.put(2, rect(0.0, with + words + gap, wide, controls));
         with + words + gap + controls
     });
-    panel(look, [all.pads([top, 16.0, bottom, 16.0])]).leads_to_field()
+    panel(look, [all.pads([top, 16.0, bottom, 16.0])])
+        .leads_to_field()
+        .id_anywhere(message_box())
+}
+
+/// The box a message is written in, for the app to put something beside it.
+pub fn message_box() -> Id {
+    Id::ROOT.within("message box")
+}
+
+/// The plus, which is a cross while what it brings up is there.
+fn attach(app: &FromApp, id: &ChatId) -> El<Do> {
+    let (look, field) = (app.look, || FieldId::Message(id.clone()));
+    if look.system == System::Android {
+        let picks = |name: &str, does: Do| Item::new(name, Offer::Ready(does));
+        return round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
+            picks("Photo", Do::PickPhotos(field())),
+            picks("File", Do::PickFiles(field())),
+        ]);
+    }
+    let one = |icon, shows: bool| {
+        let shows = if shows { 1.0 } else { 0.0 };
+        mark(icon, 21.0, INK).fade(shows).eases(TURNS)
+    };
+    let icon = layers([
+        one(icons::PLUS, !app.attaching),
+        one(icons::X, app.attaching),
+    ]);
+    round(look, "Attach", icon, SUNKEN).press(Offer::Ready(Do::Attach(field())))
 }
 
 fn heard(dictation: &Dictation) -> Option<&'static str> {
@@ -312,14 +346,9 @@ fn comments(look: &Look, id: &ChatId, chat: &ChatPane, chip: &ReviewChip) -> El<
     row([chip, space()])
 }
 
-fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
-    let view = &chat.composer;
-    let picks = |name: &str, does: Do| Item::new(name, Offer::Ready(does));
-    let field = || FieldId::Message(id.clone());
-    let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
-        picks("Photo", Do::PickPhotos(field())),
-        picks("File", Do::PickFiles(field())),
-    ]);
+fn controls(app: &FromApp, id: &ChatId, chat: &ChatPane) -> El<Do> {
+    let (look, view) = (app.look, &chat.composer);
+    let attach = attach(app, id);
     let runs = maybe(chat.card.as_ref(), |card| {
         let agent = chat.agent.card.as_ref();
         let (provider, name) = agent.map_or(("", ""), |it| (&it.provider, &it.provider_name));

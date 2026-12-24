@@ -108,6 +108,12 @@ pub struct Phone {
     /// How far in from the top, right, bottom and left the system's bars, the
     /// screen's cutouts and its rounded corners reach over the page.
     pub edges: [f32; 4],
+    /// How much of the top one the page takes back as it goes under it: a
+    /// large title's. What scrolls does not come to rest with half of it gone.
+    pub title: f32,
+    /// Room over the page's beginning that is out of sight until it is pulled
+    /// in, for what the system shows there: its search field.
+    pub above: f32,
     /// How far up from the bottom the keyboard covers it, now: it is told
     /// anew for every frame while the keyboard moves.
     pub keyboard: f32,
@@ -120,6 +126,8 @@ impl Phone {
     /// Nothing around it, and no phone.
     pub const NONE: Self = Self {
         edges: [0.0; 4],
+        title: 0.0,
+        above: 0.0,
         keyboard: 0.0,
         text: 1.0,
         fingers: Fingers::Apple,

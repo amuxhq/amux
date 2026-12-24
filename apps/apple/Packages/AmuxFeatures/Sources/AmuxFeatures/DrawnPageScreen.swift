@@ -18,10 +18,16 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         self?.leaveField()
     }
     private var shown: DrawnBar?
+    private lazy var search = AgentSearch(navigationItem, phone: phone) { [weak self] in self?.measureAgain() }
+    /// What the bar was last measured for.
+    private var measured: BarMeasure?
+    /// What came of it, which the bar is again after a search.
+    private var folding: FoldingBar?
     /// How tall the page was when its sheet was last fitted to it.
     private var height: CGFloat = 0
     /// The frozen screen the page was given.
     private var frozen: UInt64?
+    private weak var attachCards: AttachCards?
     private lazy var picker = AttachmentPicker(phone.picked)
     private lazy var questions = DrawnPageQuestions(phone: phone)
     /// A chat's overview, which comes in over its page.
@@ -69,9 +75,11 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
 
     public override func viewDidLoad() {
         super.viewDidLoad()
+        definesPresentationContext = true
         view.addPinnedSubview(drawn.view)
         drawn.view.topEdgeEffect.style = .soft
         setContentScrollView(drawn.view, for: .top)
+        if case .tab(.agents) = place { drawn.view.keyboardDismissMode = .onDrag }
         if talks {
             drawn.overviewPlace()?.addSubview(overviewStands)
             slide = OverviewSlide(over: self, phone: phone, design: design)
@@ -82,6 +90,11 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         super.viewWillAppear(animated)
         drawn.onScreen(true)
         fields.takeWords()
+    }
+
+    public override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        measureBar()
     }
 
     public override func viewDidAppear(_ animated: Bool) {
@@ -102,6 +115,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         slide?.leaves()
+        attachCards?.close()
         guard talks, let composer = chat.flatMap(mirror.chat)?.composerStatic else { return }
         if composer.dictation == .starting || composer.dictation == .listening {
             phone.press(composer.dictate)
@@ -122,6 +136,8 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         slide?.sync()
+        attachCards?.setNeedsLayout()
+        measureBar()
         guard case .sheet = place, let sheet = navigationController?.sheetPresentationController else { return }
         let wants = drawn.view.intrinsicContentSize.height
         guard wants != height else { return }
@@ -132,6 +148,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public override func updateProperties() {
         super.updateProperties()
         showFrozen()
+        showSearch()
         slide?.update()
         ask()
     }
@@ -139,6 +156,15 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public override func applyAppearance() {
         super.applyAppearance()
         if let shown { bar.show(shown, traits: traitCollection) }
+    }
+
+    /// The bar's own way there is a spring of UIKit's that it tells nobody of:
+    /// this is as long.
+    private func ease(to bar: FoldingBar?) {
+        UIView.animate(springDuration: 0.3, bounce: 0) {
+            drawn.underBar(bar)
+            drawn.view.layoutIfNeeded()
+        }
     }
 
     private func ask() {
@@ -172,12 +198,58 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     // MARK: - What the page asks
 
     public func show(_ bar: DrawnBar) {
-        let grows = bar.large && shown?.under != bar.under
         shown = bar
         self.bar.show(bar, traits: traitCollection)
-        // A bar that a second line makes taller keeps the title where it was,
-        // as if the page had been scrolled by as much, until it is measured.
-        if grows { navigationController?.navigationBar.sizeToFit() }
+        showSearch()
+        measureBar()
+    }
+
+    private func showSearch() {
+        guard case .tab(.agents) = place else { return }
+        search.show(shown?.searches == true ? mirror.shared.pages.fleet : nil)
+    }
+
+    private func measureAgain() {
+        measured = nil
+        measureBar()
+    }
+
+    /// A bar with a large title has another height for each place the page can
+    /// be at. UIKit tells only the one it has now, so it is asked for those at
+    /// either end.
+    private func measureBar() {
+        guard let shown, shown.large else {
+            if folding != nil { drawn.underBar(nil) }
+            (measured, folding) = (nil, nil)
+            return
+        }
+        switch search.state {
+        case .aside: break
+        // With the title's place the field has a bar that only it changes.
+        case .opening:
+            return ease(to: folding.map { FoldingBar(foot: $0.foot - $0.title, title: 0, above: 0) })
+        case .open: return drawn.underBar(nil)
+        // UIKit ends a search with its field still in sight.
+        case .closing:
+            return ease(to: folding.map { FoldingBar(foot: $0.foot + $0.above, title: $0.title, above: 0) })
+        }
+        guard let around = navigationController, around.topViewController === self, view.window != nil else { return }
+        let measure = BarMeasure(
+            width: view.bounds.width, text: traitCollection.preferredContentSizeCategory, under: shown.under != nil)
+        guard measure != measured else { return }
+        measured = measure
+        let foot = { [drawn, view] (offset: CGFloat) -> CGFloat in
+            drawn!.barTried(offset)
+            around.view.setNeedsLayout()
+            around.view.layoutIfNeeded()
+            return view!.safeAreaInsets.top
+        }
+        let (tallest, least) = (foot(-1000), foot(1000))
+        let above = search.pullsIn
+        drawn.barTried(nil)
+        folding = FoldingBar(foot: tallest - above, title: tallest - above - least, above: above)
+        drawn.underBar(folding)
+        UIView.performWithoutAnimation { drawn.view.layoutIfNeeded() }
     }
 
     public func writes(in fields: [DrawnPageField]) { self.fields.show(fields) }
@@ -196,6 +268,16 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
             default: break
             }
         }
+    }
+
+    public func attach(to field: FieldId) {
+        attachCards?.close()
+        // The page is where this view is.
+        let cards = AttachCards.show(over: view, above: { [weak self] in
+            self?.drawn.messageBox() ?? .zero
+        }, design: design) { [weak self] in self?.pick(photos: $0 == .photo, for: field) }
+        cards.onClose = { [weak self] in self?.drawn.attachClosed() }
+        attachCards = cards
     }
 
     private func field(_ field: DrawnPageField) -> any PageField {
@@ -302,6 +384,13 @@ final class DrawnPageQuestions {
         alert = asks
         screen.present(asks, animated: animated)
     }
+}
+
+/// What the heights of a bar with a large title depend on.
+private struct BarMeasure: Equatable {
+    let width: CGFloat
+    let text: UIContentSizeCategory
+    let under: Bool
 }
 
 /// Tells when it is laid out.

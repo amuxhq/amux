@@ -111,6 +111,8 @@ fn every_page_can_be_shown_and_pressed() {
                     command: false,
                     phone: Phone {
                         edges: [64.0, 0.0, 34.0, 0.0],
+                        title: 0.0,
+                        above: 0.0,
                         keyboard,
                         text,
                         fingers,
@@ -128,6 +130,7 @@ fn every_page_can_be_shown_and_pressed() {
                         drawn: &drawn,
                         kept: &Kept::default(),
                         searching: false,
+                        attaching: false,
                         unfolded: &unfolded,
                         attached: false,
                         web: WebNow::default(),

@@ -664,6 +664,9 @@ pub(crate) struct View {
     /// The width of a row, in points.
     pub width: f32,
     pub scale: f32,
+    /// How far it goes on past its beginning, to what is over that, and how
+    /// far down a title has gone under what covers its top.
+    pub start: [i32; 2],
     /// How its ends give way. Until fingers have been on it, as the window's
     /// do.
     pub bends: Bends,
@@ -678,6 +681,7 @@ impl Default for View {
             fades: 0,
             width: 0.0,
             scale: 0.0,
+            start: [0; 2],
             bends: Bends::Mac,
         }
     }
@@ -999,7 +1003,8 @@ impl<A> Roll<A> {
         self.list.takes_keys()
     }
 
-    /// How much there is above the view, and below it.
+    /// How much there is above the view, and below it. Less than none is above
+    /// it where what is over its beginning has been pulled in.
     pub(crate) fn beyond(&self) -> [i64; 2] {
         let above = self.tall.above(self.rows.start) + i64::from(self.view.pad[0] - self.top);
         let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
@@ -1519,13 +1524,17 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Leaves no more room under the last row than there may be, nor any
-    /// above the first. Where all of them fit they stand from the top,
+    /// above the first but for what may be there. Where all of them fit they stand from the top,
     /// whatever was pressed. Says how far that moved everything.
     fn keep_within(&mut self, ui: &mut Ui<A>) -> i32
     where
         A: Clone,
     {
         let mut moved = 0;
+        let above = match self.rows.start {
+            0 => (self.top - self.view.pad[0]).clamp(0, self.view.start[0]),
+            _ => 0,
+        };
         if self.rows.end == self.tall.len() {
             let room = self.view.height - self.view.pad[1] - self.bottom;
             let all = self.view.height - self.view.pad[0] - self.view.pad[1];
@@ -1536,9 +1545,7 @@ impl<A: 'static> Roll<A> {
                 Latched::No => room.min(self.blank).max(0),
                 Latched::Now | Latched::Long => room.max(0),
             };
-            let [above, below] = self.view.pad;
-            let over = i64::from(self.view.height - above - below);
-            let over = over - self.tall.above(self.tall.len());
+            let over = i64::from(all) - self.tall.above(self.tall.len());
             let left = if over >= 0 {
                 left.min(over as i32)
             } else {
@@ -1553,8 +1560,9 @@ impl<A: 'static> Roll<A> {
         } else {
             self.blank = 0;
         }
-        if self.rows.start == 0 && self.top > self.view.pad[0] {
-            let by = self.view.pad[0] - self.top;
+        let start = self.view.pad[0] + above;
+        if self.rows.start == 0 && self.top > start {
+            let by = start - self.top;
             self.shift(by);
             moved += by;
             self.fill(ui);
@@ -1680,6 +1688,15 @@ impl<A: 'static> Roll<A> {
                 && (!first || self.list.how().covered)
             {
                 held.y -= self.view.base - was.base;
+            }
+        } else if was.pad[0] != self.view.pad[0] && self.rows.start == 0 && self.top >= was.pad[0] {
+            // What covers the top grew or shrank over a reader at the start,
+            // unless only more or less of it folds away.
+            let all = |view: &View| view.pad[0] + view.start[0];
+            if let Some(held) = &mut self.held
+                && all(&was) != all(&self.view)
+            {
+                held.y += self.view.pad[0] - was.pad[0];
             }
         } else if self.list.how().lifts && !self.is_held() {
             let by = self.view.height - was.height;
@@ -2227,10 +2244,73 @@ impl<A: 'static> Roll<A> {
         let fast = fast * scale;
         if self.pull.fingers == 0.0 {
             self.coast = Coast::new(when, fast, *fingers, scale);
+            self.stop_well();
         } else {
             let long = self.view.height as f32;
             self.pull = self.pull.let_go(when, fast, bends, long);
         }
+    }
+
+    /// Where it may come to rest near its beginning, if it is on its way to
+    /// some place where it may not: half of what is above it in sight, or half
+    /// of the title gone.
+    fn stop_near(&self, gone: f32) -> Option<f32> {
+        let [above, title] = self.view.start.map(|px| px as f32);
+        let all = self.beyond().iter().sum::<i64>() as f32;
+        let stop = if gone < 0.0 {
+            -above
+        } else if title <= all {
+            title
+        } else {
+            0.0
+        };
+        let between = (gone > -above && gone < 0.0) || (gone > 0.0 && gone < title);
+        between.then(|| {
+            if gone.abs() * 2.0 < stop.abs() {
+                0.0
+            } else {
+                stop
+            }
+        })
+    }
+
+    /// Has it come to rest where it may, once nothing holds it.
+    fn stop_well(&mut self) {
+        /// How long it takes to go there by itself, in seconds.
+        const TAKES: [f32; 2] = [0.2, 0.35];
+        if self.view.start == [0; 2] || self.rows.is_empty() {
+            return;
+        }
+        let Some(held) = &self.held else { return };
+        // It may have been moved since it was last laid out.
+        let moved = i64::from(held.y) - self.start_of(held.at);
+        let gone = (self.beyond()[0] - moved) as f32;
+        let (coasts, fast) = self.coast.map_or((0.0, 0.0), |it| (it.all(), it.fast));
+        let Some(stop) = self.stop_near(gone - coasts) else {
+            return;
+        };
+        let left = gone - stop;
+        let long = left.abs() > 60.0 * self.view.scale;
+        let coast = self.coast.filter(|_| long);
+        let coast = coast.and_then(|coast| coast.stops_after(left));
+        let (at, to) = (held.at, held.y + left as i32);
+        self.coast = coast;
+        if coast.is_some() || left == 0.0 {
+            return;
+        }
+        // It sets out as fast as it was let go.
+        let takes = match left * fast > 0.0 {
+            true => (3.0 * left / fast).clamp(TAKES[0], TAKES[1]),
+            false => TAKES[1],
+        };
+        self.glide = Some(Glide {
+            at,
+            to,
+            began: None,
+            done: 0.0,
+            over: Duration::from_secs_f32(takes),
+            reader: true,
+        });
     }
 
     fn run_coast(&mut self, now: Time) {
@@ -2246,12 +2326,16 @@ impl<A: 'static> Roll<A> {
         self.part -= px;
         self.speed = coast.speed(now);
         self.coast = (!coast.is_over(now)).then_some(coast);
+        let over = self.coast.is_none();
         self.moved = Some(now);
         if px != 0.0
             && let Some(held) = &mut self.held
         {
             held.y += px as i32;
             self.pushed = Some(Scrolling::Momentum);
+        }
+        if over {
+            self.stop_well();
         }
     }
 
@@ -2736,6 +2820,12 @@ impl<A: 'static> Roll<A> {
         whole(self.pull.shows(now, self.view.bends, long))
     }
 
+    /// How far its beginning is drawn above where it would be at rest there, or
+    /// below that while it is pulled past it.
+    pub fn gone(&self) -> i64 {
+        self.beyond()[0] - i64::from(self.pulled(self.settled))
+    }
+
     /// How much longer it is drawn past an end, where that is what ends do.
     pub fn stretched(&self, now: Time) -> f32 {
         let long = self.view.height as f32;
@@ -2818,6 +2908,10 @@ impl<A: Clone + 'static> Ui<A> {
             fades: whole(fades.map_or(0.0, |(over, _)| over) * scale),
             width: at.width - left - right - room,
             scale,
+            start: match base {
+                0 => [self.around.phone.above, self.around.phone.title].map(whole),
+                _ => [0; 2],
+            },
             bends: self.around.bounce.into(),
         };
         if view.height <= 0 || view.width <= 0.0 {

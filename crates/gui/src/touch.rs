@@ -1048,11 +1048,12 @@ impl<A: Clone + 'static> Ui<A> {
         room.unwrap_or_default().map(|room| room > 0.5)
     }
 
-    /// In pixels, as a list counts.
+    /// In pixels, as a list counts. Below zero is what was pulled past its
+    /// beginning.
     pub(crate) fn gone_under(&self, at: Point) -> f32 {
         let place = self.geometry.scrolled(at, point(0.0, 1.0));
         match place.map(|place| &place.node.is) {
-            Some(Is::List(roll)) => roll.borrow().beyond()[0].max(0) as f32,
+            Some(Is::List(roll)) => roll.borrow().gone() as f32,
             _ => 0.0,
         }
     }

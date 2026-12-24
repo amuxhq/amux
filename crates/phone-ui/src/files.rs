@@ -405,10 +405,5 @@ fn icon_of(name: &str) -> Drawing {
 }
 
 fn item(name: &str, does: Do) -> Item<Do> {
-    Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(does),
-        ticked: false,
-        shortcut: None,
-    }
+    Item::new(name, Offer::Ready(does))
 }

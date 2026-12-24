@@ -44,6 +44,7 @@ mod sideways;
 pub mod sketch;
 pub mod steps;
 pub mod strip;
+mod swipe;
 #[cfg(test)]
 mod tests;
 pub mod text;

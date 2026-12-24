@@ -445,8 +445,8 @@ const REPOSITORY: &[(&str, &str)] = &[
     ),
     ("justfile", "premerge:\n    scripts/premerge\n"),
     (
-        "apps/apple/Mac/Sources/AmuxMacApp.swift",
-        "import SwiftUI\n\n@main\nstruct AmuxMacApp: App {\n    var body: some Scene {\n        \
+        "apps/apple/Amux/Sources/AmuxApp.swift",
+        "import SwiftUI\n\n@main\nstruct AmuxApp: App {\n    var body: some Scene {\n        \
          WindowGroup { Desk() }\n    }\n}\n",
     ),
     (

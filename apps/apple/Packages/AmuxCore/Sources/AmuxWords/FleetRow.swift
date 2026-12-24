@@ -14,7 +14,6 @@ extension FleetRow: @retroactive Identifiable {
     public var hostName: String { card.host }
     /// How this phone reaches the agent's host.
     public var hostReach: Reach { card.hostReach }
-    public var workingDirectory: String { card.folder }
     /// When the agent's state last changed.
     public var lastActivity: Date { Date(milliseconds: card.phaseSinceMs) }
     /// A kind this build knows how to open.

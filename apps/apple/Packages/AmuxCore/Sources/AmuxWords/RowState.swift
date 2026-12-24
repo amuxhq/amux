@@ -1,6 +1,6 @@
 import AmuxValues
 
-/// How the Apple clients word a fleet row's state. The state itself comes
+/// How the app words a fleet row's state. The state itself comes
 /// on the card (`FleetCard.state`), decided once in the shared view layer
 /// from the agent's attention, how it ended, how it was filed, whether
 /// this build reads its kind and whether its host can be reached, so every

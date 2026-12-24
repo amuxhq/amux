@@ -15,7 +15,7 @@ Each step is a small action calling Xcode's tools (build/apple/apple.py):
                   resources, compiled asset and string catalogs, nested
                   bundles, and an ad hoc signature for a simulator or this Mac
   apple_xctest    a test bundle run with xcodebuild on a simulator leased
-                  from wt's pool, or on this Mac (build/apple/xctest.py)
+                  from wt's pool (build/apple/xctest.py)
 
 Every action runs on a Mac's worker (`exec_compatible_with` below), and
 what it builds for comes from the target platform: the SDK and target
@@ -53,8 +53,6 @@ AppleBinaryInfo = provider(fields = [
     # Its debug information gathered by dsymutil, for an optimised build
     # (None for a debug one, whose objects keep it).
     "dsym",
-    # The entitlements it was linked with, settings filled in.
-    "entitlements",
     # What it linked, so a test bundle loaded into it links none of it again.
     "linked",
     "resource_bundles",
@@ -557,9 +555,7 @@ def _apple_binary_impl(ctx: AnalysisContext) -> list[Provider]:
         shape = ["-emit-library", "-Xlinker", "-bundle"]
         if loader:
             shape += ["-Xlinker", "-bundle_loader", "-Xlinker", loader.executable]
-    rpath = "@executable_path/../Frameworks" if ctx.attrs._sdk == "macosx" else "@executable_path/Frameworks"
-    if kind == "bundle":
-        rpath = "@loader_path/../Frameworks" if ctx.attrs._sdk == "macosx" else "@loader_path/Frameworks"
+    rpath = "@loader_path/Frameworks" if kind == "bundle" else "@executable_path/Frameworks"
     simulator_grants = grants if grants and ctx.attrs._sdk == "iphonesimulator" else None
     ctx.actions.run(
         cmd_args(
@@ -594,7 +590,6 @@ def _apple_binary_impl(ctx: AnalysisContext) -> list[Provider]:
     info = AppleBinaryInfo(
         executable = out,
         dsym = dsym,
-        entitlements = grants,
         linked = objects + archives + force_load + bundles + list(linked.keys()),
         resource_bundles = bundles,
     )
@@ -623,7 +618,6 @@ def _in_bundle(binary: Dependency) -> AppleBinaryInfo:
     return binary.get(AppleBinaryInfo) or AppleBinaryInfo(
         executable = binary[DefaultInfo].default_outputs[0],
         dsym = None,
-        entitlements = None,
         linked = [],
         resource_bundles = [],
     )
@@ -651,13 +645,12 @@ def _apple_bundle_impl(ctx: AnalysisContext) -> list[Provider]:
         "resource_bundles": binary.resource_bundles if binary else [],
         "plugins": plugins,
         "executable": binary.executable if binary else None,
-        # A simulator reads entitlements from the binary (apple_binary links
-        # them in) and refuses an ad hoc signature carrying restricted ones,
-        # as Xcode's "Sign to Run Locally" leaves them out of it.
-        "entitlements": binary.entitlements if binary and ctx.attrs._sdk == "macosx" else None,
         "app_icon": ctx.attrs.app_icon,
         # A simulator and this Mac run an ad hoc signature; a phone needs the
-        # team's, which a release applies (build/apple/sign.py).
+        # team's, which a release applies (build/apple/sign.py). It carries no
+        # entitlements: a simulator reads them from the binary (apple_binary
+        # links them in) and refuses an ad hoc signature with restricted ones,
+        # as Xcode's "Sign to Run Locally" leaves them out of it.
         "sign": "none" if ctx.attrs._sdk == "iphoneos" else "adhoc",
     }
     spec_file = ctx.actions.write_json("bundle.json", spec, with_inputs = True)
@@ -723,8 +716,6 @@ def _apple_xctest_impl(ctx: AnalysisContext) -> list[Provider]:
     command = cmd_args(
         "python3",
         ctx.attrs._runner,
-        "--sdk",
-        ctx.attrs._sdk,
         "--name",
         tests.name,
         "--bundle",

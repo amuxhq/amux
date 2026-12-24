@@ -7,8 +7,8 @@ import Foundation
 // MARK: - sRGB Opaque Color Blending
 
 /// Pure CoreGraphics sRGB alpha pre-blending so canvas washes and borders draw
-/// as opaque 8-bit blits on both macOS and iOS (avoiding Retina XDR `ARGB16F`
-/// software alpha-compositing).
+/// as opaque 8-bit blits, avoiding Retina XDR `ARGB16F` software
+/// alpha-compositing.
 public enum ReviewColorBlend {
     private static let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
@@ -139,9 +139,8 @@ public struct ReviewCodeRow {
     public let changed: [ReviewChangedSpan]
 }
 
-/// Bounded cache of the laid out code of the lines on screen, shared by
-/// macOS and iOS. It holds CoreText attributes alone, so it needs neither
-/// AppKit nor UIKit.
+/// Bounded cache of the laid out code of the lines on screen. It
+/// holds CoreText attributes alone, so it needs no UIKit.
 @MainActor
 public final class ReviewLineCache {
     private struct Key: Hashable {
@@ -417,11 +416,10 @@ public struct ReviewHeightUpdate: Equatable, Sendable {
     public static let unchanged = ReviewHeightUpdate(changed: false, oldRowTop: 0, deltaHeight: 0)
 }
 
-/// Shared O(log F) sectioned vertical layout index for both macOS and iOS Review
-/// canvases.
+/// The O(log F) sectioned vertical layout index of the review canvas.
 ///
 /// Stores one section per file with local row offsets so incremental per-file
-/// patches, folds, inline writers, and measured comment height updates only
+/// patches, folds, and measured comment height updates only
 /// rebuild the touched section and shift subsequent tops in O(F), while
 /// viewport queries, sticky headers, hit-testing, and anchor resolution run in
 /// O(log F).
@@ -438,9 +436,6 @@ public struct ReviewSectionIndex {
         /// The columns of indentation left out of each row's code; empty
         /// when none is.
         public var dropped: [Int]
-        public var writerAfterLocal: Int?
-        public var writerTop: CGFloat
-        public var writerHeight: CGFloat
 
         public func dropping(_ local: Int) -> Int { dropped.isEmpty ? 0 : dropped[local] }
 
@@ -461,7 +456,6 @@ public struct ReviewSectionIndex {
     public enum VisibleItem {
         case above
         case row(sectionIndex: Int, localIndex: Int, globalIndex: Int, row: ReviewRow)
-        case writer(afterGlobalIndex: Int)
     }
 
     public struct StickyHeader {
@@ -482,30 +476,16 @@ public struct ReviewSectionIndex {
     public private(set) var sections: [Section] = []
     public private(set) var aboveHeight: CGFloat = 0
     public private(set) var showAbove: Bool = false
-    public private(set) var writerAfterGlobal: Int?
-    public private(set) var writerHeight: CGFloat
     public private(set) var bottomPadding: CGFloat
     public private(set) var totalHeight: CGFloat = 0
     private var measuredHeights: [String: CGFloat] = [:]
-
-    /// Leaves out of the code the indentation that all the lines between
-    /// two breaks share, for a page too narrow to spend it.
-    private let dropsSharedIndent: Bool
 
     /// A row's height: its measured one where it has one, and the columns
     /// of its indentation left out.
     public typealias RowHeight = (_ row: ReviewRow, _ measured: CGFloat?, _ dropping: Int) -> CGFloat
 
-    public init(
-        defaultWriterHeight: CGFloat = 112, bottomPadding: CGFloat = 12, dropsSharedIndent: Bool = false
-    ) {
-        self.writerHeight = defaultWriterHeight
+    public init(bottomPadding: CGFloat) {
         self.bottomPadding = bottomPadding
-        self.dropsSharedIndent = dropsSharedIndent
-    }
-
-    public func measuredHeight(forKey key: String) -> CGFloat? {
-        measuredHeights[key]
     }
 
     public mutating func clearMeasuredHeights() {
@@ -518,20 +498,17 @@ public struct ReviewSectionIndex {
         recomputeTotalHeight()
     }
 
-    /// Reconciles the layout with the latest sections, optional top `above`
-    /// area, and optional inline writer. Untouched sections whose `path`,
-    /// `revision`, row count, and writer membership did not change reuse their
-    /// precomputed `localTops` and `localHeights`.
+    /// Reconciles the layout with the latest sections and optional top `above`
+    /// area. Untouched sections whose `path`, `revision` and row count did
+    /// not change reuse their precomputed `localTops` and `localHeights`.
     @discardableResult
     public mutating func sync(
         sections incoming: [ReviewSectionInput],
         showAbove: Bool = false,
-        writerAfterGlobal: Int? = nil,
         forceRebuildAll: Bool = false,
         heightForRow: RowHeight
     ) -> Bool {
         self.showAbove = showAbove
-        self.writerAfterGlobal = writerAfterGlobal
 
         let canPatchInPlace = !forceRebuildAll
             && incoming.count == sections.count
@@ -543,12 +520,10 @@ public struct ReviewSectionIndex {
         if canPatchInPlace {
             for i in incoming.indices {
                 let snap = incoming[i]
-                let newWriterLocal = localWriterIndex(for: snap, writerAfterGlobal: writerAfterGlobal)
                 let oldSection = sections[i]
                 let sameContent = snap.revision != 0
                     && snap.revision == oldSection.revision
                     && snap.rows.count == oldSection.rows.count
-                    && newWriterLocal == oldSection.writerAfterLocal
 
                 if sameContent {
                     if oldSection.top != y || oldSection.rowOffset != snap.rowOffset {
@@ -558,7 +533,7 @@ public struct ReviewSectionIndex {
                     }
                     y += sections[i].height
                 } else {
-                    let rebuilt = buildSection(snap, top: y, writerAfterLocal: newWriterLocal, heightForRow: heightForRow)
+                    let rebuilt = buildSection(snap, top: y, heightForRow: heightForRow)
                     sections[i] = rebuilt
                     y += rebuilt.height
                     anyChanged = true
@@ -573,18 +548,16 @@ public struct ReviewSectionIndex {
             var rebuilt: [Section] = []
             rebuilt.reserveCapacity(incoming.count)
             for snap in incoming {
-                let writerLocal = localWriterIndex(for: snap, writerAfterGlobal: writerAfterGlobal)
                 if !forceRebuildAll, var reused = existingByPath[snap.path],
                    snap.revision != 0, reused.revision == snap.revision,
-                   reused.rows.count == snap.rows.count,
-                   reused.writerAfterLocal == writerLocal
+                   reused.rows.count == snap.rows.count
                 {
                     reused.top = y
                     reused.rowOffset = snap.rowOffset
                     rebuilt.append(reused)
                     y += reused.height
                 } else {
-                    let section = buildSection(snap, top: y, writerAfterLocal: writerLocal, heightForRow: heightForRow)
+                    let section = buildSection(snap, top: y, heightForRow: heightForRow)
                     rebuilt.append(section)
                     y += section.height
                 }
@@ -607,15 +580,15 @@ public struct ReviewSectionIndex {
             let old = sections[i]
             let snap = ReviewSectionInput(
                 path: old.path, revision: old.revision, rowOffset: old.rowOffset, rows: old.rows)
-            let rebuilt = buildSection(snap, top: y, writerAfterLocal: old.writerAfterLocal, heightForRow: heightForRow)
+            let rebuilt = buildSection(snap, top: y, heightForRow: heightForRow)
             sections[i] = rebuilt
             y += rebuilt.height
         }
         recomputeTotalHeight()
     }
 
-    /// Updates the height of the top `above` area (`NothingSince` on Mac or
-    /// views/banners/empty on iOS) and shifts all sections below it in O(F).
+    /// Updates the height of the top `above` area (the views,
+    /// banners or empty state over the files) and shifts all sections below it in O(F).
     @discardableResult
     public mutating func setAboveHeight(_ height: CGFloat, minimum: CGFloat = 0) -> Bool {
         let clamped = max(minimum, ceil(height))
@@ -658,21 +631,6 @@ public struct ReviewSectionIndex {
         reflowSection(sectionIndex, heightForRow: heightForRow)
         let newHeight = sections[sectionIndex].localHeights[localIdx]
         return ReviewHeightUpdate(changed: true, oldRowTop: oldTop, deltaHeight: newHeight - oldHeight)
-    }
-
-    /// Records the measured height of the inline writer (Mac).
-    @discardableResult
-    public mutating func setWriterHeight(
-        _ height: CGFloat, heightForRow: RowHeight
-    ) -> Bool {
-        let clamped = max(44, ceil(height))
-        guard abs(writerHeight - clamped) >= 0.5 else { return false }
-        writerHeight = clamped
-        if let global = writerAfterGlobal, let loc = location(ofGlobalRow: global) {
-            reflowSection(loc.sectionIndex, heightForRow: heightForRow)
-            return true
-        }
-        return false
     }
 
     // MARK: - Anchor Capture & Resolution (Fix #6)
@@ -749,13 +707,6 @@ public struct ReviewSectionIndex {
                         .row(sectionIndex: sIdx, localIndex: lIdx, globalIndex: globalIdx, row: sec.rows[lIdx]),
                         CGRect(x: 0, y: sec.top + rowTop, width: width, height: rowHeight))
                 }
-                if sec.writerAfterLocal == lIdx {
-                    if sec.writerTop + sec.writerHeight > localMinY && sec.writerTop < localMaxY {
-                        body(
-                            .writer(afterGlobalIndex: globalIdx),
-                            CGRect(x: 0, y: sec.top + sec.writerTop, width: width, height: sec.writerHeight))
-                    }
-                }
             }
         }
     }
@@ -785,23 +736,6 @@ public struct ReviewSectionIndex {
         let stickyY = min(clampedMinY, maxStickyY)
         return StickyHeader(
             sectionIndex: sIdx, globalIndex: sec.rowOffset, row: firstRow, file: head, y: stickyY, height: headH)
-    }
-
-    public func topFileKey(forViewportMinY viewportMinY: CGFloat) -> String? {
-        guard !sections.isEmpty else { return nil }
-        let clampedMinY = max(0, viewportMinY)
-        if let sIdx = sectionIndex(containing: clampedMinY),
-           let firstRow = sections[sIdx].rows.first,
-           case .file = firstRow.of
-        {
-            return firstRow.key
-        }
-        for sec in sections {
-            if let firstRow = sec.rows.first, case .file = firstRow.of {
-                return firstRow.key
-            }
-        }
-        return nil
     }
 
     public func topFilePath(forViewportMinY viewportMinY: CGFloat) -> String? {
@@ -905,9 +839,6 @@ public struct ReviewSectionIndex {
         guard let sIdx = sectionIndex(containing: y) else { return nil }
         let sec = sections[sIdx]
         let localY = y - sec.top
-        if sec.writerAfterLocal != nil, localY >= sec.writerTop, localY < sec.writerTop + sec.writerHeight {
-            return nil
-        }
         let lIdx = firstRowIndex(in: sec, endingAfter: localY)
         guard lIdx < sec.rows.count else { return nil }
         let top = sec.localTops[lIdx]
@@ -922,11 +853,6 @@ public struct ReviewSectionIndex {
             let sec = sections[sIdx]
             let localY = y - sec.top
             if localY >= 0 && localY < sec.height {
-                if sec.writerAfterLocal != nil,
-                   localY >= sec.writerTop && localY < sec.writerTop + sec.writerHeight
-                {
-                    return nil
-                }
                 let lIdx = firstRowIndex(in: sec, endingAfter: localY)
                 if lIdx < sec.rows.count {
                     let top = sec.localTops[lIdx]
@@ -1007,13 +933,6 @@ public struct ReviewSectionIndex {
             height: sec.localHeights[loc.localIndex])
     }
 
-    public func writerFrame(width: CGFloat) -> CGRect? {
-        guard let global = writerAfterGlobal, let loc = location(ofGlobalRow: global) else { return nil }
-        let sec = sections[loc.sectionIndex]
-        guard sec.writerAfterLocal == loc.localIndex else { return nil }
-        return CGRect(x: 0, y: sec.top + sec.writerTop, width: width, height: sec.writerHeight)
-    }
-
     public func prioritizedPaths(
         overlapping minY: CGFloat, maxY: CGFloat, toFetch: [String], lookahead: Int = 4, lookbehind: Int = 1
     ) -> [String] {
@@ -1028,17 +947,9 @@ public struct ReviewSectionIndex {
 
     // MARK: - Internals
 
-    private func localWriterIndex(for snap: ReviewSectionInput, writerAfterGlobal: Int?) -> Int? {
-        guard let global = writerAfterGlobal else { return nil }
-        let local = global - snap.rowOffset
-        guard local >= 0 && local < snap.rows.count else { return nil }
-        return local
-    }
-
     private func buildSection(
         _ snap: ReviewSectionInput,
         top: CGFloat,
-        writerAfterLocal: Int?,
         heightForRow: RowHeight
     ) -> Section {
         var localTops: [CGFloat] = []
@@ -1046,18 +957,13 @@ public struct ReviewSectionIndex {
         localTops.reserveCapacity(snap.rows.count)
         localHeights.reserveCapacity(snap.rows.count)
         var y: CGFloat = 0
-        var writerTop: CGFloat = 0
-        let dropped = dropsSharedIndent ? Self.sharedIndents(snap.rows) : []
+        let dropped = Self.sharedIndents(snap.rows)
         for i in snap.rows.indices {
             let row = snap.rows[i]
             let h = heightForRow(row, measuredHeights[row.key], dropped.isEmpty ? 0 : dropped[i])
             localTops.append(y)
             localHeights.append(h)
             y += h
-            if writerAfterLocal == i {
-                writerTop = y
-                y += writerHeight
-            }
         }
         return Section(
             path: snap.path,
@@ -1068,14 +974,12 @@ public struct ReviewSectionIndex {
             rows: snap.rows,
             localTops: localTops,
             localHeights: localHeights,
-            dropped: dropped,
-            writerAfterLocal: writerAfterLocal,
-            writerTop: writerTop,
-            writerHeight: writerAfterLocal != nil ? writerHeight : 0)
+            dropped: dropped)
     }
 
     /// For each row, the indentation every line it is shown with shares: the
-    /// lines from one break to the next. Empty when no run shares any.
+    /// lines from one break to the next. It is left out of the code, as a
+    /// phone's page is too narrow to spend it. Empty when no run shares any.
     static func sharedIndents(_ rows: [ReviewRow]) -> [Int] {
         var dropped = [Int](repeating: 0, count: rows.count)
         var any = false
@@ -1109,7 +1013,7 @@ public struct ReviewSectionIndex {
         let snap = ReviewSectionInput(
             path: old.path, revision: old.revision, rowOffset: old.rowOffset, rows: old.rows)
         sections[sectionIndex] = buildSection(
-            snap, top: old.top, writerAfterLocal: old.writerAfterLocal, heightForRow: heightForRow)
+            snap, top: old.top, heightForRow: heightForRow)
         shiftSectionsFrom(sectionIndex + 1)
     }
 
@@ -1157,7 +1061,6 @@ public struct ReviewSectionIndex {
         while lo < hi {
             let mid = (lo + hi) >> 1
             let rowBottom = sec.localTops[mid] + sec.localHeights[mid]
-                + (sec.writerAfterLocal == mid ? sec.writerHeight : 0)
             if rowBottom <= localMinY {
                 lo = mid + 1
             } else {

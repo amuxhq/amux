@@ -631,7 +631,8 @@ CRATES = {
         "when": {},
         "optional": {},
         "dev": [
-            "//crates/desk-stories:desk-stories"
+            "//crates/desk-stories:desk-stories",
+            "//third-party/rust:serde_json"
         ]
     },
     "exe-resource": {

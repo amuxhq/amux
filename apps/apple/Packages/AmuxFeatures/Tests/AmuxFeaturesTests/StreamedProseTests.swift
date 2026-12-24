@@ -5,8 +5,8 @@ import XCTest
 
 @testable import AmuxFeatures
 
-/// The phone's side of the Mac's test of the same name: the view a reply
-/// streams into stands, at every moment, as one drawn from nothing would.
+/// The view a reply streams into stands, at every moment, as one drawn from
+/// nothing would.
 @MainActor
 final class StreamedProseTests: XCTestCase {
     func testAStreamingReplyIsDrawnAsAFreshOneIs() {

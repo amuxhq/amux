@@ -8,9 +8,8 @@ import Foundation
 /// provider's mark at the right. No time is said: what is new reads bright,
 /// and the order says the rest.
 ///
-/// The Mac's sidebar and the phone's home draw the same face in their own
-/// type and colours, and Android words it the same way, so an agent reads
-/// alike wherever it is listed. Which words the third line takes is the
+/// Every client words it the same way, so an agent reads alike wherever it
+/// is listed. Which words the third line takes is the
 /// runtime's choice (`FleetRow.secondLine`); this only words it.
 public struct FleetCardFace: Equatable, Sendable {
     /// The glyph a status carries, which each client draws alone, in its own

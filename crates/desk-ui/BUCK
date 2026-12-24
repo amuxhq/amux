@@ -4,6 +4,7 @@ amux_rust_library(
     srcs = glob(["src/**", "icon/**"]),
     deps = cargo_deps(),
     test_deps = cargo_dev_deps(),
+    test_include = {"//:tests/stories.json": "tests/stories.json"},
 )
 
 # What `just icons` writes, for the root BUCK's icons-check.

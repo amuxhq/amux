@@ -332,7 +332,7 @@ fn outside_git(w: World, studio: Machine, here: Machine, folder: &str) -> Desk {
 fn write_source(studio: Machine, at: &str) {
     studio.write(&format!("{at}crates/app-core/src/card/view.rs"), CARD_VIEW);
     studio.write(
-        &format!("{at}apps/apple/Mac/Sources/ChatCard.swift"),
+        &format!("{at}apps/apple/Amux/Sources/ChatCard.swift"),
         CHAT_CARD,
     );
     studio.write(&format!("{at}docs/guide/chat.md"), GUIDE);
@@ -352,10 +352,10 @@ fn write_changes(studio: Machine, at: &str) {
          SectionView(section, folded: folded.contains(section.section))\n            }\n",
     );
     studio.write(
-        &format!("{at}apps/apple/Mac/Sources/ChatCard.swift"),
+        &format!("{at}apps/apple/Amux/Sources/ChatCard.swift"),
         &swift,
     );
-    let sections = format!("{at}apps/apple/Mac/Sources/CardSections.swift");
+    let sections = format!("{at}apps/apple/Amux/Sources/CardSections.swift");
     studio.write(&sections, CARD_SECTIONS);
     let guide = format!(
         "{GUIDE}\n## What goes on around a chat\n\nBeside the chat, the card lists the agent's \

@@ -1257,8 +1257,7 @@ struct IOSMessageLinks {
 
 /// The person's message as they wrote it, stacked: words with their chips
 /// and small pictures in the line, blocks, pastes cut to their first lines,
-/// and pictures on lines of their own. The Mac draws a message from the
-/// same pieces.
+/// and pictures on lines of their own.
 @MainActor
 final class IOSMessageView: UIView {
     @MainActor

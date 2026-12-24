@@ -60,9 +60,6 @@ mod amux 'crates/amux/justfile'
 # The iPhone app's recipes: `just ios build`, `just ios verify`, ... (`just --list ios`).
 mod ios 'apps/apple/justfile'
 
-# The Mac app's recipes: `just mac build`, `just mac run` (`just --list mac`).
-mod mac 'apps/apple/Mac/justfile'
-
 # The desktop app's recipes: `just desk run`, `just desk unseen` (`just --list desk`).
 mod desk 'crates/desk-app/justfile'
 
@@ -109,30 +106,19 @@ check-windows:
 check-windows-types *ARGS:
     {{bounded}} 1800 scripts/py build/checks/check_windows.py "$@"
 
-# Compile every Swift module of the iPhone app and the Mac app, their
-# packages' and their test bundles', in the configurations CI's two Apple
-# jobs build: nothing is linked or run, so no simulator boots, and nothing
-# comes back but the result. A change to the Rust, the bridge's header, its
+# Compile every Swift module of the iPhone app, its packages' and its test
+# bundles', in the configuration CI's iPhone job builds: nothing is linked or
+# run, so no simulator boots, and nothing comes back but the result. A change to the Rust, the bridge's header, its
 # generated Swift or the protocol that breaks the Swift fails here, on a
 # Mac, before it lands. `amux.uniffi_swift_host=true` generates the
 # platform-independent UniFFI Swift bindings from `macos-testing-dev` (already
 # compiled by `just test`) so iOS simulator Swift compilation doesn't rebuild
 # the entire Rust graph a second time for `ios-sim`. Linking, bundling,
-# assets, strings and Info.plist are left to CI's Apple jobs: they break from
-# changes under apps/apple, which those jobs already run for. Off a Mac the
+# assets, strings and Info.plist are left to CI's iPhone job: they break from
+# changes under apps/apple, which that job already runs for. Off a Mac the
 # Apple targets don't configure. `just premerge` runs it on a Mac.
 apple-build:
-    #!/bin/sh
-    set -u
-    query() { {{buck2}} uquery "kind(_swift_library, attrregexfilter(default_target_platform, $1, //apps/apple/...))"; }
-    iphone=$(query ios-sim) && mac=$(query macos) || exit 1
-    build() { {{bounded}} 3600 {{buck2}} build --materializations none -c amux.uniffi_swift_host=true --target-platforms root//build/platforms:$1 $2; }
-    build ios-sim-shipping-dev "$(echo $iphone)" & first=$!
-    build macos-testing-dev "$(echo $mac)" & second=$!
-    status=0
-    wait $first || status=1
-    wait $second || status=1
-    exit $status
+    modules=$({{buck2}} uquery "kind(_swift_library, //apps/apple/...)") && {{bounded}} 3600 {{buck2}} build --materializations none -c amux.uniffi_swift_host=true --target-platforms root//build/platforms:ios-sim-shipping-dev $modules
 
 # The workspace's tests for Windows, as CI's Windows job runs them after
 # `just check-windows` (docs/CI.md, "The Windows job"): only a Windows
@@ -597,21 +583,6 @@ perf *ARGS:
 perf-profile TEMPLATE LIMIT="300s":
     set -e; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins --features node/testing; mkdir -p target/perf-profile; out="target/perf-profile/$(date +%Y%m%d-%H%M%S)"; window=; case "{{TEMPLATE}}" in "System Trace") window="--window 300s" ;; esac; {{bounded}} 1800 xcrun xctrace record --template "{{TEMPLATE}}" $window --no-prompt --time-limit "{{LIMIT}}" --env TESTNET_BINARIES="$PWD/target/release" --target-stdout "$out.log" --output "$out.trace" --launch -- "$PWD/target/release/perf" --only flood || echo "xctrace exited $? (a time limit ends the run this way)"; pkill -9 -f "$PWD/target/release/amux agent" || true; pkill -9 -f "$PWD/target/release/fake-" || true; pkill -9 -f "$PWD/target/release/perf --cluster-warmer" || true; test -d "$out.trace"; echo "$out.trace"
 
-# The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"),
-# measured in the app's own model with its window drawn off every display;
-# writes target/bench/mac.json.
-# Measure how chats feel in the Mac app.
-bench-mac *ARGS:
-    #!/usr/bin/env sh
-    set -eu
-    if [ "${1-}" = -- ]; then shift; fi
-    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
-    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
-    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
-    export TESTNET_BINARIES
-    {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
-    exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
-
 # What the desktop app costs (docs/PERFORMANCE.md, "The desktop app"), its
 # windows off every display; writes target/bench/desk.json. `--case NAME` for
 # one case, `--hold` to start the app by hand on the same host.
@@ -722,8 +693,8 @@ bench-chats OUT="target/bench/chats":
     bench=$({{bounded}} 1800 scripts/built //crates/chat-bench:chat-bench) && {{bounded}} 600 "$bench" fixture --out "{{OUT}}"
 
 # Run every chat benchmark this machine can: the terminal's and the wire's,
-# Android's where its emulator is set up, and on a Mac the Mac app's and the
-# iPhone app's.
+# Android's where its emulator is set up, and on a Mac the desktop app's
+# and the iPhone app's.
 # Run every chat benchmark this machine can.
 bench:
     #!/usr/bin/env sh
@@ -736,8 +707,8 @@ bench:
         echo "bench-android: skipped, no amux-android-1 emulator here (just android emulator makes it)"
     fi
     if [ "$(uname)" = Darwin ]; then
-        just bench-mac
+        just bench-desk
         just bench-phone
     else
-        echo "bench-mac, bench-phone: skipped, they run on a Mac"
+        echo "bench-desk, bench-phone: skipped, they run on a Mac"
     fi

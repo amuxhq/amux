@@ -5,27 +5,13 @@ load("//apps/apple:defs.bzl", "package_library", "package_tests")
 # A native app's copy of the screen its Rust core decides, kept level by what
 # the core hands over, and the adapters for the three things a toolkit insists
 # on owning itself: the text being written, who has the keys, and a stack of
-# pages under a finger. It never links the bridge, so the storybooks draw from
-# it too.
+# pages under a finger. It never links the bridge.
 package_library(
     name = "AmuxMirror",
     package = "AmuxMirror",
     srcs = glob(["Sources/AmuxMirror/**/*.swift"]),
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
-        "//apps/apple/Packages/AmuxCore:AmuxValues",
-    ],
-)
-
-# The desktop app's core running, with its mirror.
-package_library(
-    name = "AmuxDesk",
-    package = "AmuxMirror",
-    srcs = glob(["Sources/AmuxDesk/**/*.swift"]),
-    deps = [
-        ":AmuxMirror",
-        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
-        "//apps/apple/Packages/AmuxCore:AmuxBridge",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
     ],
 )
@@ -39,35 +25,6 @@ package_library(
         ":AmuxMirror",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxBridge",
-        "//apps/apple/Packages/AmuxCore:AmuxValues",
-    ],
-)
-
-# The desktop app's core, run in front of devices that live in memory, says
-# what is on its screen in each state a storybook or a test wants
-# (crates/desk-stories). It is the host's own test build, whatever it is
-# drawn on.
-configured_alias(
-    name = "desk-stories",
-    actual = "//crates/desk-stories:desk-stories-bin",
-    platform = "//build/platforms:macos-testing-dev",
-)
-
-genrule(
-    name = "desk-screens",
-    out = "desk-screens",
-    cmd = "$(location :desk-stories) $OUT",
-    exec_compatible_with = MACOS_EXEC,
-)
-
-package_library(
-    name = "AmuxDeskScreens",
-    package = "AmuxMirror",
-    srcs = glob(["Sources/AmuxDeskScreens/**/*.swift"]),
-    resources = {"desk-screens": ":desk-screens"},
-    deps = [
-        ":AmuxMirror",
-        "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
     ],
 )
@@ -101,23 +58,18 @@ package_library(
     ],
 )
 
-# What the toolkits do with a field and a stack, each on its own platform:
-# the same tests of a field on a simulator's UITextView and this Mac's
-# NSTextView.
-[package_tests(
-    name = name,
+package_tests(
+    name = "AmuxMirrorTests",
     package = "AmuxMirror",
     srcs = glob(["Tests/AmuxMirrorTests/**/*.swift"]),
     deps = [
-        ":AmuxDeskScreens",
         ":AmuxMirror",
         ":AmuxPhoneScreens",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxValuesArchive",
     ],
-    mac = mac,
-) for name, mac in [("AmuxMirrorTests", False), ("AmuxMirrorMacTests", True)]]
+)
 
 # The Swift sources at their paths in the checkout, for the repository
 # checks that read them (the root BUCK's client-kind-check).

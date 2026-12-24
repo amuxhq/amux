@@ -857,7 +857,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         let working = if case .send = composer.button { false } else { true }
         let limit = composer.limit.map { ChatWords.limitReached($0, now: Date()) }
         return ChatWords.placeholder(
-            composer.mode, wait: composer.wait, host: host, working: working, limit: limit, device: .phone)
+            composer.mode, wait: composer.wait, host: host, working: working, limit: limit)
     }
 
     private func updateStandingDock() {

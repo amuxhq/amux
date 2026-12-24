@@ -220,9 +220,7 @@ import WebKit
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = delegate
         view.uiDelegate = delegate
-        #if os(iOS)
-            view.allowsBackForwardNavigationGestures = true
-        #endif
+        view.allowsBackForwardNavigationGestures = true
         view.isInspectable = true
         watching = [
             view.observe(\.title) { [weak self] view, _ in
@@ -438,14 +436,6 @@ import WebKit
             PageDialog.show(prompt, cancels: true, text: defaultText ?? "", over: webView, done: completionHandler)
         }
 
-        #if os(macOS)
-            func webView(
-                _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-                initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void
-            ) {
-                PageDialog.chooseFiles(parameters, over: webView, done: completionHandler)
-            }
-        #endif
     }
 }
 
@@ -458,7 +448,7 @@ extension PreviewProblem {
     }
 }
 
-/// The notice's words, the same on the Mac and the phone.
+/// The notice's words.
 public func previewNotice(
     address: String, device: String, thisDevice: String, loopback: PreviewPage.Loopback
 ) -> String {
@@ -467,8 +457,7 @@ public func previewNotice(
         : "This page is calling \(address) directly, which reaches this \(thisDevice), not \(device)."
 }
 
-/// Said when a page was loaded again after the app was away, the same on
-/// the Mac and the phone.
+/// Said when a page was loaded again after the app was away.
 public func previewReloaded(device: String) -> String {
     "The connection to \(device) closed while amux was in the background, so the page loaded again."
 }

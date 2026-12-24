@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// Whether the reader of a chat follows its newest row, decided from how
-/// the list moved, the same way on every Apple client.
+/// the list moved.
 ///
 /// A chat is read from its bottom. The list keeps the bottom while the
 /// reader follows and is not moving it; otherwise it holds the reader's

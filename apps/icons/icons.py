@@ -268,7 +268,6 @@ def rust() -> str:
 LICENCES = [
     ROOT / "apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Licenses/Lucide-LICENSE.txt",
     ROOT / "crates/desk-ui/licenses/Lucide-LICENSE.txt",
-    ROOT / "apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Licenses/Lucide-LICENSE.txt",
     ROOT / "apps/android/design/src/main/assets/licenses/Lucide-LICENSE.txt",
 ]
 

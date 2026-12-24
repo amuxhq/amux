@@ -1502,6 +1502,7 @@ dependencies = [
  "image",
  "jiff",
  "qrcode",
+ "serde_json",
  "ui-code",
  "ui-format",
  "ui-state",

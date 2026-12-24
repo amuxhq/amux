@@ -1,14 +1,9 @@
 import Foundation
 import XCTest
 
-/// The rule both apps hold code's colours to: every token's colour reads at
-/// 4.5:1 or more (WCAG AA for body text) on every ground a token is drawn
-/// on, in both appearances. Each app's test names its own inks and grounds;
-/// the rule and its arithmetic are here once, so the iPhone and the Mac
-/// cannot drift into checking different things.
-///
-/// The Mac's tests compile this same file (`AmuxMacTests` in apps/apple/BUCK), as
-/// the two apps share no test package.
+/// The rule code's colours are held to: every token's colour reads at 4.5:1
+/// or more (WCAG AA for body text) on every ground a token is drawn on, in
+/// both appearances.
 enum CodeContrast {
     /// The least contrast body text is held to (WCAG AA).
     static let least = 4.5

@@ -22,8 +22,7 @@ use serde_json::Value;
 use test_chats::bench::Recorder;
 use test_chats::{Chat, End, Item, Turn};
 
-use super::apple_bench::mac::Served;
-use super::apple_bench::{HOST, Output, Sample, record, report};
+use super::bench::{HOST, Output, Sample, Served, record, report};
 use super::door;
 
 /// The turns of the chat of ten thousand rows: a prompt, the line of the

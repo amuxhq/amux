@@ -1,58 +1,58 @@
 {
-  "about": "The storybook the clients are held to: every whole screen a person reaches, in each state that changes how the screen is put together. One piece in one variant (a row kind, an ask card, a message inside an otherwise identical screen) is a component example instead. A story the terminal or the phone lacks says why; the Mac's screens are still being designed, so it lists only the stories it draws. The terminal's storybook is crates/shot/src/stories.rs; the phone's stories are examples of apps/apple/Amux/Debug/ComponentCatalog.swift, which nothing checks against this list; the Mac's are apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacStories/Stories.swift. The terminal's and the Mac's tests check their storybooks against this list.",
+  "about": "The storybook the clients are held to: every whole screen a person reaches, in each state that changes how the screen is put together. One piece in one variant (a row kind, an ask card, a message inside an otherwise identical screen) is a component example instead. A story the terminal or the phone lacks says why; the desktop app lists only the stories it draws. The terminal's storybook is crates/shot/src/stories.rs; the phone's stories are examples of apps/apple/Amux/Debug/ComponentCatalog.swift, which nothing checks against this list; the desktop app's are crates/desk-stories, and `just look STORY` draws one. The terminal's and the desktop app's tests check their storybooks against this list.",
   "stories": [
     {
       "name": "app.installing",
       "shows": "amux being installed on a Mac that has none.",
-      "clients": ["mac"],
-      "why": "Only the Mac app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
+      "clients": ["desktop"],
+      "why": "Only the desktop app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
     },
     {
       "name": "app.connecting",
       "shows": "Attaching to the amux daemon.",
-      "clients": ["mac"],
-      "why": "Only the Mac app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
+      "clients": ["desktop"],
+      "why": "Only the desktop app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
     },
     {
       "name": "app.not-running",
       "shows": "The daemon could not be reached: why, and Try again.",
-      "clients": ["mac"],
-      "why": "Only the Mac app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
+      "clients": ["desktop"],
+      "why": "Only the desktop app installs amux and attaches to it: the terminal is amux, and the phone carries its own."
     },
     {
       "name": "onboarding.welcome",
       "shows": "The first screen of a first run: this machine's name, which agents can start here (an agent missing says where to get it), and whether to send reports when something breaks.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.welcome-rename",
       "shows": "This machine's name being changed on Welcome.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair",
       "shows": "Pairing the phone: the QR code that pairs the phone scanning it, with an agent at work on this machine reaching for the phone. On a usual 80 by 24 terminal the code is the page that gets amux on the phone.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-cant-find",
       "shows": "Half a minute with no phone: the way round, pairing through the account instead.",
       "clients": ["terminal"],
-      "why": "The Mac offers the way round from the start, folded under its help."
+      "why": "The desktop app offers the way round from the start, folded under its help."
     },
     {
       "name": "onboarding.pair-help",
       "shows": "The way round's help open: why the phone may not find this machine.",
-      "clients": ["mac"],
-      "why": "Only the Mac folds the causes behind Help; the terminal lists them where the way round is offered."
+      "clients": ["desktop"],
+      "why": "Only the desktop app folds the causes behind Help; the terminal lists them where the way round is offered."
     },
     {
       "name": "onboarding.pair-through-account",
       "shows": "Pairing through the account: the phone signs in to the same account and asks from its Devices.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
@@ -65,120 +65,120 @@
       "name": "onboarding.pair-free-plan",
       "shows": "Signed in on the free plan, whose relay connects no phone: what works on this network and what needs Pro.",
       "clients": ["terminal"],
-      "why": "The Mac app's words for the free plan are on its pairing screen's help."
+      "why": "The desktop app's words for the free plan are on its pairing screen's help."
     },
     {
       "name": "onboarding.pair-over-ssh",
       "shows": "Over SSH with the account put off: pairing with the code, saying the phone has to be on the machine's network.",
       "clients": ["terminal"],
-      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
+      "why": "Only the terminal runs over SSH; the desktop app is on the machine it sets up."
     },
     {
       "name": "onboarding.pairing",
       "shows": "The phone scanned the code, and its person is confirming.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-asked",
       "shows": "The phone asked from its app instead of scanning: the number both show, to answer here.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.pair-answered",
       "shows": "This person said the numbers match, and the phone has not been answered yet.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal says it in a line under the number, which its tests read."
     },
     {
       "name": "onboarding.paired-phone",
       "shows": "The phone paired, with Continue.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal says it above the next step's choices, onboarding.paired."
     },
     {
       "name": "onboarding.paired",
       "shows": "Paired: keeping the machine reachable, starting at login and staying awake on power, both on.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.sign-in",
       "shows": "Signing in to reach the machine from anywhere, with the phone just paired ticked to be signed in too.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.sign-in-account-first",
       "shows": "Signing in before any phone is paired, so the phone can pair through the account.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal signs in first only over SSH, which onboarding.sign-in-over-ssh shows."
     },
     {
       "name": "onboarding.sign-in-waiting",
       "shows": "Waiting on the browser's approval page, with the code to check there.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.sign-in-unopened",
       "shows": "No browser opened here: the address and the code, beside a QR code of the link, for any device.",
       "clients": ["terminal"],
-      "why": "The Mac app always has a browser to open."
+      "why": "The desktop app always has a browser to open."
     },
     {
       "name": "onboarding.welcome-over-ssh",
       "shows": "Welcome over SSH, where the machine goes by its name and the account is the next step.",
       "clients": ["terminal"],
-      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
+      "why": "Only the terminal runs over SSH; the desktop app is on the machine it sets up."
     },
     {
       "name": "onboarding.account-over-ssh",
       "shows": "The account step over SSH: what works without an account, what signing in adds and what it needs.",
       "clients": ["terminal"],
-      "why": "Only the terminal runs over SSH; the Mac app is on the machine it sets up."
+      "why": "Only the terminal runs over SSH; the desktop app is on the machine it sets up."
     },
     {
       "name": "onboarding.sign-in-over-ssh",
       "shows": "Signing in over SSH, where no browser opens: the code to check and a QR code of the link.",
       "clients": ["terminal"],
-      "why": "Only the terminal runs where no browser can open; the Mac app always has one."
+      "why": "Only the terminal runs where no browser can open; the desktop app always has one."
     },
     {
       "name": "onboarding.sign-in-offer",
       "shows": "The phone signed in first and offers its account: sign in as its email.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.sign-in-phone",
       "shows": "This machine is signed in and the phone just paired is not: whether to sign the phone in to the same account.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.repositories",
       "shows": "The folders Claude Code and Codex ran in lately, offered as repositories, one unticked, and whether to bring in the recent chats started in them outside amux.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.repositories-add",
       "shows": "A folder of the person's own being typed into the repositories.",
       "clients": ["terminal"],
-      "why": "The Mac adds a folder by dropping it or choosing it in the open panel, which the storybook cannot draw."
+      "why": "The desktop app adds a folder by dropping it or choosing it in the open panel, which the storybook cannot draw."
     },
     {
       "name": "onboarding.home-cards",
       "shows": "Home after setup: start an agent from the phone just paired. The terminal lists the Pro trial beside it.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone's first run is its own: it pairs from the machine's screen and asks nothing of the machine."
     },
     {
       "name": "onboarding.trial",
       "shows": "The Pro trial, offered beside the chat of the first agent to finish a turn.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal's offer is a row on home, in onboarding.home-cards; the phone offers Pro where it is needed."
     },
     {
@@ -213,19 +213,19 @@
     {
       "name": "fleet.no-agents",
       "shows": "A client paired with a machine that runs no agents yet.",
-      "clients": ["phone", "mac"],
+      "clients": ["phone", "desktop"],
       "why": "The terminal's agent list reads the same with no agents whether or not machines are paired, as fleet.first-run shows."
     },
     {
       "name": "fleet.busy",
       "shows": "A day's agents on several machines, one of them away: agents that need you first, then working, idle, a family, and the exited ones.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "fleet.subagents",
       "shows": "A family opened to its subagents: Claude's subagents listed under the parent that runs them, by the titles Claude gave them, one waiting on the person.",
       "clients": ["phone"],
-      "why": "The Mac's sidebar lists them under their parent in chat.subagents; the terminal's storybook does not draw it yet."
+      "why": "The desktop app's sidebar lists them under their parent in chat.subagents; the terminal's storybook does not draw it yet."
     },
     {
       "name": "fleet.filter",
@@ -258,19 +258,19 @@
     {
       "name": "fleet.delete-changes",
       "shows": "Asking before an agent is deleted whose worktree has uncommitted changes and whose branch keeps its commits.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal asks in the agent list, as fleet.delete shows, and the phone from its chat, as chat.delete shows."
     },
     {
       "name": "fleet.delete-clean",
       "shows": "Asking before an agent is deleted whose worktree is clean and whose branch goes with it.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal asks in the agent list, as fleet.delete shows, and the phone from its chat, as chat.delete shows."
     },
     {
       "name": "fleet.delete-checking",
       "shows": "Asking before an agent is deleted while its host checks the worktree for uncommitted changes.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal asks in the agent list, as fleet.delete shows, and the phone from its chat, as chat.delete shows."
     },
     {
@@ -282,25 +282,25 @@
     {
       "name": "fleet.finish-setup",
       "shows": "The agent list after onboarding was skipped through: a quiet offer to finish setting up, with the steps left.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone has no setup steps left to finish once it is paired."
     },
     {
       "name": "fleet.working",
       "shows": "Nearly every agent at work, more than their section at the sidebar's foot has room for, so it scrolls on its own.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "On the phone and in the terminal the agents at work scroll with the list."
     },
     {
       "name": "fleet.settled",
       "shows": "The settled agents listed in the sidebar in place of the rest, with the way back.",
-      "clients": ["mac"],
-      "why": "Only the Mac draws its settled list as a story so far; the phone's settled page and the terminal's settled agents are not in their catalogues."
+      "clients": ["desktop"],
+      "why": "Only the desktop app draws its settled list as a story so far; the phone's settled page and the terminal's settled agents are not in their catalogues."
     },
     {
       "name": "fleet.unsent",
       "shows": "Messages begun to three agents and never sent: the two at rest carry the mark of an unsent message, and the one that failed still says that it failed.",
-      "clients": ["mac", "phone"],
+      "clients": ["desktop", "phone"],
       "why": "The terminal marks such a row with a character of its own, which its list's tests cover."
     },
     {
@@ -312,42 +312,42 @@
     {
       "name": "hosts.list",
       "shows": "Every paired machine, each saying how it is reached, one away, with one found nearby and not paired.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "hosts.ready",
       "shows": "A device ready to pair, open in the centre: what it is, how it is reached, and what pairing would allow.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone's is the component example host.ready."
     },
     {
       "name": "hosts.ignored",
       "shows": "The ignored devices unfolded at the foot of the list, each with a way back.",
-      "clients": ["phone", "mac"],
+      "clients": ["phone", "desktop"],
       "why": "The terminal folds ignored devices into one line and shows them in place."
     },
     {
       "name": "hosts.unpaired",
       "shows": "Devices this one cannot talk to yet or any more: one that has not heard about this device, one that dropped it, and one another device brought along.",
-      "clients": ["phone", "mac"],
+      "clients": ["phone", "desktop"],
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows."
     },
     {
       "name": "hosts.unpair",
       "shows": "Asking before a device is unpaired, saying what stops working.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone asks in the system's own dialog."
     },
     {
       "name": "hosts.unpair-failed",
       "shows": "Unpairing that did not happen: why, and Try Again.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal's devices window is one list and asks its questions on the row, as hosts.list shows. The phone says so in the system's own alert."
     },
     {
       "name": "hosts.empty",
       "shows": "Hosts with no other machine paired or found.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "hosts.network-refused",
@@ -370,31 +370,37 @@
     {
       "name": "add.machine",
       "shows": "Adding a machine over SSH, before it starts: who it connects as, what the machine is called, and what it is given.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
+    },
+    {
+      "name": "add.choices",
+      "shows": "Adding a machine over SSH, with what it is given open to change.",
+      "clients": ["desktop"],
+      "why": "The terminal asks for these one after another, and a phone adds no machine."
     },
     {
       "name": "add.question",
       "shows": "What SSH asks while it connects, in its own words, with the password not shown.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
     },
     {
       "name": "add.steps",
       "shows": "Each step of adding a machine: the ones done, the one under way and the one to come.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
     },
     {
       "name": "add.failed",
       "shows": "A step that did not work, why, and trying again.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
     },
     {
       "name": "add.done",
       "shows": "A machine added, with what is left to do on it: one command to start amux when it restarts.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
     },
     {
@@ -406,33 +412,33 @@
     {
       "name": "usage.overview",
       "shows": "What is left of each provider account, one nearly out, and what the agents used this week, with one device that did not answer and a model with no price.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "usage.account",
       "shows": "One account nearly out: its windows and their pace, two resets to redeem, and what its agents used this month, a deleted one among them.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "usage.today",
       "shows": "Accounts well within their limits, and today's use by the hour.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "usage.no-limits",
       "shows": "Accounts paid by use, which have no limits to show.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "usage.glance",
       "shows": "The glyph's popover: every account and window while the pointer rests on it.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a pointer to rest on the glyph; the others open the Usage page."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has a pointer to rest on the glyph; the others open the Usage page."
     },
     {
       "name": "usage.blocked",
       "shows": "An account used up until its window resets.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "host.page",
@@ -443,18 +449,18 @@
     {
       "name": "pair.connecting",
       "shows": "Pair was pressed, and the number is on its way.",
-      "clients": ["phone", "mac"],
+      "clients": ["phone", "desktop"],
       "why": "The terminal says it in a line of the window pair.compare shows."
     },
     {
       "name": "pair.compare",
       "shows": "The number both devices show, to say whether they match.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "pair.waiting",
       "shows": "This person said they match, and the other device has not been answered yet.",
-      "clients": ["phone", "mac"],
+      "clients": ["phone", "desktop"],
       "why": "The terminal says it in a line of the window pair.compare shows."
     },
     {
@@ -466,18 +472,18 @@
     {
       "name": "pair.name-taken",
       "shows": "Paired with a device whose name another one already has: the suggestion to rename one.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones and the terminal say it in a line of the page they pair on."
     },
     {
       "name": "pair.nobody",
       "shows": "The number came and went with nobody at the other device.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "pair.nobody-over-ssh",
       "shows": "Nobody answered at a device SSH reaches: adding it over SSH, which needs nobody there.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone has no SSH to add a machine with."
     },
     {
@@ -525,78 +531,78 @@
     {
       "name": "pair.asked",
       "shows": "Another device asking to pair, where a person sees it first: its name and the number.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "Asked only of computers: a phone is never asked to pair."
     },
     {
       "name": "pair.asked-open",
       "shows": "The ask opened: the number, what a yes allows, and Not Now and Ignore beside it.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "Asked only of computers: a phone is never asked to pair."
     },
     {
       "name": "pair.asked-other-profile",
       "shows": "An ask to a profile other than the one on screen, already answered and waiting for the other device.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal opens one profile, and home's line reads the same."
     },
     {
       "name": "pair.add",
       "shows": "Adding a device: the QR code a phone scans, and how another computer is paired.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "A phone adds a computer from the computer's own screen."
     },
     {
       "name": "pair.add-closed",
       "shows": "Adding a device before its code is shown.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal shows the code at once."
     },
     {
       "name": "pair.add-no-code",
       "shows": "Adding a device when no code could be made.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal says it in the code's place, in a line."
     },
     {
       "name": "new-agent.claude",
       "shows": "Starting a Claude agent: the host, the folder, the name, the model, effort and permission.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "new-agent.attachments",
       "shows": "A first message with pictures and a long paste among its words, before the agent exists.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones and the terminal draw a draft's attachments as composer examples: one piece of a screen, not a screen."
     },
     {
       "name": "new-agent.draft",
       "shows": "Another agent's chat open while a message waits on New Agent: the sidebar's first row holds its words and says it is a draft.",
-      "clients": ["mac"],
-      "why": "Only the Mac keeps its way to New Agent beside an open chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app keeps its way to New Agent beside an open chat."
     },
     {
       "name": "new-agent.picker",
       "shows": "The agent picker open: the providers, the chosen one's newest models with what each is for and its default marked, its older models folded under one row, and its efforts.",
-      "clients": ["mac"],
-      "why": "Only the Mac picks the agent, model and effort in one panel; the phone and the terminal use their own menus."
+      "clients": ["desktop"],
+      "why": "Only the desktop app picks the agent, model and effort in one panel; the phone and the terminal use their own menus."
     },
     {
       "name": "new-agent.browsing",
       "shows": "Choosing the folder a new agent starts in: recent ones, and a typed path; on the Mac, on every device at once.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "new-agent.path",
       "shows": "A path typed for the folder a new agent starts in: the folders it leads to, and the one typed as it stands.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones show it in their own component examples and walks."
     },
     {
       "name": "new-agent.agents",
       "shows": "Choosing which agent a new agent is: every agent the host offers by name, Claude and Codex and the ACP agents set up there, one of them not signed in with what to do about it.",
       "clients": ["terminal"],
-      "why": "The phone's and the Mac's storybooks do not draw a host offering ACP agents yet."
+      "why": "The phone's and the desktop app's storybooks do not draw a host offering ACP agents yet."
     },
     {
       "name": "new-agent.large-text",
@@ -607,7 +613,7 @@
     {
       "name": "chat.loading",
       "shows": "A chat opening with nothing of it held yet.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.not-opened",
@@ -618,35 +624,41 @@
     {
       "name": "chat.working",
       "shows": "A turn at work: what it has said so far and the step it is on.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.conversation",
       "shows": "A finished conversation of several turns: prompts, steps, replies and the composer.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.reply",
       "shows": "A reply typed under a quote: the draft's markdown shown as it will read, the quote muted with its marks receding, bold, code and italic.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones draw a draft's markdown as a composer example, composer.reply, and the terminal in its composer examples: one piece of a screen, not a screen."
     },
     {
       "name": "chat.markdown",
       "shows": "Replies holding every form of markdown the shared gallery lists: inline styles, lines, headings, lists, quotes, tables, code and a hard-wrapped file.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones draw the gallery as component examples."
+    },
+    {
+      "name": "chat.videos",
+      "shows": "Videos in a message and an answer, each by a frame of it with its length.",
+      "clients": ["desktop"],
+      "why": "The phones draw them as component examples; the terminal shows no video."
     },
     {
       "name": "chat.attachments",
       "shows": "Attachments where they were put among the words: pictures, a file and a long paste in the messages sent, and chips in the draft.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones draw a message's attachments as transcript examples, and the terminal in its own: one piece of a screen, not a screen."
     },
     {
       "name": "chat.picture-answer",
       "shows": "A message that is one picture and no words, and an agent's answer with a picture in it.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones draw a message's pictures as transcript examples, and a terminal draws none."
     },
     {
@@ -658,7 +670,7 @@
     {
       "name": "chat.between-steps",
       "shows": "The agent between two steps: the dot stays on the last one, with no line of its own.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phone and the terminal say what the agent is doing on a line of its own."
     },
     {
@@ -670,28 +682,52 @@
     {
       "name": "chat.asking",
       "shows": "A chat whose agent is asking: the ask stands in the composer's place.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "chat.asking-more",
+      "shows": "A second permission asked while the first still waits.",
+      "clients": ["desktop"],
+      "why": "The desktop app draws an ask as a card over its message box; the terminal and the phones have theirs in their own stories and examples."
+    },
+    {
+      "name": "chat.link",
+      "shows": "An ask to open a web address, with the whole address to read.",
+      "clients": ["desktop"],
+      "why": "The desktop app draws an ask as a card over its message box; the terminal and the phones have theirs in their own stories and examples."
+    },
+    {
+      "name": "chat.answer-unsure",
+      "shows": "An answer whose arrival is not known.",
+      "clients": ["desktop"],
+      "why": "The desktop app draws an ask as a card over its message box; the terminal and the phones have theirs in their own stories and examples."
+    },
+    {
+      "name": "chat.answer-refused",
+      "shows": "An answer that was refused, and why.",
+      "clients": ["desktop"],
+      "why": "The desktop app draws an ask as a card over its message box; the terminal and the phones have theirs in their own stories and examples."
     },
     {
       "name": "chat.question",
       "shows": "A chat whose agent asks the person a question with a long body and described options, in the composer's place.",
-      "clients": ["mac"],
-      "why": "The Mac's question card is where long questions crowded; the phone and terminal draw questions in their own sheets."
+      "clients": ["desktop"],
+      "why": "The desktop app's question card is where long questions crowded; the phone and terminal draw questions in their own sheets."
     },
     {
       "name": "chat.subagents",
       "shows": "A parent whose turn started several subagents at once: one row saying how many and where they stand (2 running · 1 waiting on you · 1 done), opening to each call, and each call opening its subagent's chat.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.subagent",
       "shows": "A subagent's own chat: the task its parent gave it, its steps and answer, and in the composer's place what runs it, that it takes no messages, and its Stop.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.subagent-stopping",
       "shows": "A subagent's own chat just after its Stop was pressed.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "Only the Stop differs from chat.subagent."
     },
     {
@@ -708,31 +744,31 @@
       "name": "chat.acp",
       "shows": "An ACP agent's chat: the file it read, the change it made and its answer, under the agent's own name.",
       "clients": ["terminal"],
-      "why": "The phone's and the Mac's storybooks do not replay ACP recordings yet."
+      "why": "The phone's and the desktop app's storybooks do not replay ACP recordings yet."
     },
     {
       "name": "chat.acp-permission",
       "shows": "An ACP agent asking before it acts, with exactly the choices the agent offers, an always-allow among them, and a way to say what to do instead.",
       "clients": ["terminal"],
-      "why": "The phone's and the Mac's storybooks do not replay ACP recordings yet."
+      "why": "The phone's and the desktop app's storybooks do not replay ACP recordings yet."
     },
     {
       "name": "chat.acp-form",
       "shows": "An ACP agent asking for answers in a form of its own, with a way to decline and say what to do instead.",
       "clients": ["terminal"],
-      "why": "The phone's and the Mac's storybooks do not replay ACP recordings yet."
+      "why": "The phone's and the desktop app's storybooks do not replay ACP recordings yet."
     },
     {
       "name": "chat.acp-queued",
       "shows": "A prompt queued behind an ACP agent's running turn, which it cannot take into that turn: no send-now, only withdrawing it.",
       "clients": ["terminal"],
-      "why": "The phone's and the Mac's storybooks do not replay ACP recordings yet."
+      "why": "The phone's and the desktop app's storybooks do not replay ACP recordings yet."
     },
     {
       "name": "chat.acp-ended",
       "shows": "An ACP agent that exited and cannot reopen its conversation: in the composer's place, that it has ended and takes no more messages.",
       "clients": ["terminal"],
-      "why": "The phone's and the Mac's storybooks do not replay ACP recordings yet."
+      "why": "The phone's and the desktop app's storybooks do not replay ACP recordings yet."
     },
     {
       "name": "chat.away",
@@ -752,7 +788,7 @@
     {
       "name": "chat.overview",
       "shows": "The overview: where the agent works, what it changed, its task list, its background jobs and the tool servers it is without.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "chat.overview-family",
@@ -819,121 +855,121 @@
     {
       "name": "card.wide",
       "shows": "A wide window: the chat keeps its full column and the card stands at the edge, with every section in it.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.laptop",
       "shows": "A laptop's window: the chat's column gives way to the card a little.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.first-size",
       "shows": "The window as it first opens, with the fleet list and the card.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.no-room",
       "shows": "A window too narrow for both: no card, and the chat has the room.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.folded",
       "shows": "Tasks and Subagents folded, where Subagents still says that one waits on the person.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.folded-all",
       "shows": "Every section folded, where Tools is marked for a tool server that failed.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.trouble",
       "shows": "A failed tool server, a job being stopped, a task too long for its line, a subagent that failed, one whose device is away, and terminals whose commands ended.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.same-command",
       "shows": "The same command run by the agent and by the person: timed under Background, and without a time under Tools.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.subagent",
       "shows": "A subagent's card: the branch it was made from, the agent that started it, every task done, and a subagent of its own.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.empty",
       "shows": "A new chat, with nothing to list yet.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.base-branch",
       "shows": "An agent working on the base branch itself.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.outside-git",
       "shows": "An agent in a folder outside Git.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.elsewhere",
       "shows": "An agent on another device: no editor to open its folder in.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.elsewhere-outside-git",
       "shows": "An agent on another device, outside Git, with nothing to list: no card.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "card.elsewhere-section",
       "shows": "The same agent with a subagent: its folder heads the card.",
-      "clients": ["mac"],
-      "why": "Only the Mac has room for a card beside the chat; the phone's overview is the same card, over the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has room for a card beside the chat; the phone's overview is the same card, over the chat."
     },
     {
       "name": "chat.turns-folded",
       "shows": "Every way a turn ends, folded: each to its prompt, its line saying how it went and its answer, a failure's or an exit's words under the answer, or under the line when the turn left none.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-turn-opened",
       "shows": "A finished turn opened by its line: its work under the line, each run folded to its line, the answer after.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-run-opened",
       "shows": "A run of commands opened inside an opened turn: each command by its description over one faint command line, the newest opened to its output's tail.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-live-run",
       "shows": "A turn at work: the run's newest command by its description, under what the steps before it did.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-steer",
       "shows": "A finished turn that took a steer: the steer folds with it as a plain bubble above its line.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
@@ -951,212 +987,260 @@
     {
       "name": "chat.turns-background-running",
       "shows": "A turn that left a job running: the agent's state says one in background.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-background-turn",
       "shows": "A turn the background job's finish started, folded like any other.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-empty",
       "shows": "The chat of an agent nobody has prompted.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-live-mid-way",
       "shows": "A chat opened half way through a long turn: its prompt, its earlier work folded to one row, then its newest words and reads, the links being checked.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-earlier-opened",
       "shows": "The long turn's earlier work opened under its row, the newest work below it as it was.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-fleet-row-command",
       "shows": "The fleet row of an agent at work names its running command by its description.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
-      "name": "composer.states",
-      "shows": "The composer alone in each state that changes how it is drawn: empty, written in, with files, offering commands, after a refusal, while the agent works, with messages waiting, for an agent that exited and one out of reach.",
-      "clients": ["mac"],
-      "why": "The Mac is the first client drawn from the app core these are made by."
+      "name": "composer.empty",
+      "shows": "A chat's composer with nothing written.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.written",
+      "shows": "Words with markdown in them, over two lines.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.files",
+      "shows": "A picture and a file among the words.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.commands",
+      "shows": "The commands a draft that starts with a slash offers.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.refused",
+      "shows": "A file too large to send, refused beside a command.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.working",
+      "shows": "The composer while the agent works.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.queued",
+      "shows": "Messages waiting for the agent to finish, and the next one begun.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.exited",
+      "shows": "An agent that exited, with messages still waiting.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
+    },
+    {
+      "name": "composer.away",
+      "shows": "An agent out of reach, with words written to it.",
+      "clients": ["desktop"],
+      "why": "The terminal and the phones draw their composers in stories and component examples of their own."
     },
     {
       "name": "review.page",
       "shows": "The review page over a diff of several files, with a comment written.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "review.picked",
       "shows": "Lines picked on the review page, and the bar that comments on them or lets them go.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The other storybooks do not picture a selection yet; they show the comment being written on one."
     },
     {
       "name": "review.full",
       "shows": "The review with the window to itself: the change's files beside the diff, each with the functions and types changed in it, the one being read marked.",
       "clients": ["terminal"],
-      "why": "The Mac and phone review pages always have room for their file list; only the terminal's review shares the window with the chat."
+      "why": "The desktop app's and the phone's review pages always have room for their file list; only the terminal's review shares the window with the chat."
     },
     {
       "name": "review.since-last",
       "shows": "The review page's next look, on Since your last review: the two views to switch between, earlier comments sent, outdated and folded, and a draft on a new line.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "review.drafts-stale",
       "shows": "The review page held on its drafts' snapshot after the agent changed code, offering to refresh, which moves the drafts.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "review.empty",
       "shows": "The review page with nothing left to review.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "review.loading",
       "shows": "The review page before its first answer.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "review.offline",
       "shows": "A review read before the device went offline, saying what is shown is from then.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "review.round",
       "shows": "What a review sent into the chat opens: the round it closed, its whole diff from the base to the round's snapshot with each comment it sent on its lines, and a way to the review as it is now.",
-      "clients": ["phone", "terminal", "mac"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "review.offer",
       "shows": "The lines hidden between two changes, with the keys that show more of them.",
       "clients": ["terminal"],
-      "why": "The phones and the Mac show it in their own component examples and walks."
+      "why": "The phones and the desktop app show it in their own component examples and walks."
     },
     {
       "name": "review.search",
       "shows": "Review's files searched for a word: files, changed functions and the lines it is on.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones show it in their own component examples and walks."
     },
     {
       "name": "review.beside",
       "shows": "Review beside the chat, one of its page and its files at a time.",
       "clients": ["terminal"],
-      "why": "The phones and the Mac show it in their own component examples and walks."
+      "why": "The phones and the desktop app show it in their own component examples and walks."
     },
     {
       "name": "files.tree",
       "shows": "Files open beside a chat: the folder's tree with a folder open and what the agent changed marked.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones show it in their own component examples and walks."
     },
     {
       "name": "files.full",
       "shows": "Files with the window to itself and a search typed: the file being read, and the files and lines found.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones show it in their own component examples and walks."
     },
     {
       "name": "files.offline",
       "shows": "Files for an agent whose device cannot be reached.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones show it in their own component examples and walks."
     },
     {
       "name": "files.refused",
       "shows": "Files in a home folder, where some folders say why they have nothing to show and others are empty or still being read.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones show it in their own component examples and walks."
     },
     {
       "name": "file.page",
       "shows": "A file the agent named, open beside its chat on the line it named.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phones draw the page alone, as component examples."
     },
     {
       "name": "files.floating",
       "shows": "The folders over the file they opened, in a tool window too narrow for both.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.markdown",
       "shows": "A Markdown file read as prose beside the folders, with its source a press away.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.large-text",
       "shows": "A file at the largest code size but one: long lines wrap under their own indentation.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.search",
       "shows": "A search in the narrow tool window: files by name, then the lines in files.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.nothing-found",
       "shows": "A search that finds nothing.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.not-text",
       "shows": "A file that cannot be read as text, to save or show in Finder.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.gone",
       "shows": "A file that is gone since it was named.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.loading",
       "shows": "The folders before the device answers.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.empty",
       "shows": "A folder with nothing in it.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "files.quick-open",
       "shows": "Go to File over the chat, with words typed.",
-      "clients": ["mac"],
-      "why": "Only the Mac finds a file over the window."
+      "clients": ["desktop"],
+      "why": "Only the desktop app finds a file over the window."
     },
     {
       "name": "files.quick-open-recent",
       "shows": "Go to File before anything is typed: what the agent changed, then what was opened lately.",
-      "clients": ["mac"],
-      "why": "Only the Mac finds a file over the window."
+      "clients": ["desktop"],
+      "why": "Only the desktop app finds a file over the window."
     },
     {
       "name": "device.files",
       "shows": "A device's own files, opened from its page: a home folder with a repository in it.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
@@ -1168,169 +1252,169 @@
     {
       "name": "device.files-offline",
       "shows": "A device's files while it cannot be reached.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The phones show it in their own component examples, and the terminal in its walks."
     },
     {
       "name": "review.files",
       "shows": "A review of eight files with the window to itself: its files listed by folder beside the changes, and the fleet still listed.",
-      "clients": ["mac"],
-      "why": "Only the Mac draws a column of the change's map beside the code."
+      "clients": ["desktop"],
+      "why": "Only the desktop app draws a column of the change's map beside the code."
     },
     {
       "name": "review.files-hidden",
       "shows": "The same review with the list of files hidden.",
-      "clients": ["mac"],
-      "why": "Only the Mac draws a column of the change's map beside the code."
+      "clients": ["desktop"],
+      "why": "Only the desktop app draws a column of the change's map beside the code."
     },
     {
       "name": "review.files-floating",
       "shows": "The same review beside the chat, too narrow for a column: the list of files floats over it.",
-      "clients": ["mac"],
-      "why": "Only the Mac draws a column of the change's map beside the code."
+      "clients": ["desktop"],
+      "why": "Only the desktop app draws a column of the change's map beside the code."
     },
     {
       "name": "browser.page",
       "shows": "A page of the agent's workspace in a browser tab beside its chat, where localhost means the agent's device: the address as localhost reads it, the workspace beside it, and the page.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view: its people use amux forward. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.file",
       "shows": "An .html file the agent named, opened from its chat as a page, with the files beside it it links to.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.notice",
       "shows": "A page calling a literal loopback address, which would reach this Mac rather than the agent's device: the notice above the page, with a way to learn why.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.nothing-listening",
       "shows": "A page that did not load because nothing on the agent's device listens on its port, in the tab's own words in place of the browser's error page, with a way to try again.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.unreachable",
       "shows": "A page that did not load because the agent's device can't be reached now.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.plan-lapsed",
       "shows": "A page that did not load because only the relay reaches the device and the plan that pays for it lapsed.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.not-the-device",
       "shows": "A page that asked for a name that is not the agent's device, which a preview never reaches.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.failed",
       "shows": "A page that did not load for any other reason, in the device's or the transport's own words.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal has no web view. The phone's browser is a screen of its own, drawn as component examples."
     },
     {
       "name": "browser.blank",
       "shows": "A blank browser tab beside the chat, waiting for a port or an address.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a tool window of tabs beside the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has a tool window of tabs beside the chat."
     },
     {
       "name": "tools.page",
       "shows": "The tool window with no tabs: the agent's tools, each to open in a tab.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a tool window of tabs beside the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has a tool window of tabs beside the chat."
     },
     {
       "name": "tools.new-tab",
       "shows": "A new tab beside the review's, listing the tools, with the terminals no tab shows in Terminal's card.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a tool window of tabs beside the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has a tool window of tabs beside the chat."
     },
     {
       "name": "tools.tabs-crowded",
       "shows": "More tabs than fit: the strip scrolls and + stays in view.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a tool window of tabs beside the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has a tool window of tabs beside the chat."
     },
     {
       "name": "tools.wide-needs-you",
       "shows": "The tool window at full width while the chat's agent waits on the person, which the title says.",
-      "clients": ["mac"],
-      "why": "Only the Mac has a tool window of tabs beside the chat."
+      "clients": ["desktop"],
+      "why": "Only the desktop app has a tool window of tabs beside the chat."
     },
     {
       "name": "terminal.idle",
       "shows": "A terminal in the agent's workspace beside its chat, waiting at a prompt after a command that went well.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.running",
       "shows": "A terminal with a command under way: the tab turns while it runs.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.failed",
       "shows": "A terminal after commands one by one: a line between each, the failed one marked in the margin and its exit status on the tab.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.sent",
       "shows": "A failed command sent into the chat from the terminal beside it: the message draws it as a card, with how it ended and its last lines.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.exited",
       "shows": "A terminal whose shell ended, with a new one a press away.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.sized-elsewhere",
       "shows": "A terminal drawn at the size of another device that opened it last, and the button that takes it back.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.reconnecting",
       "shows": "A terminal whose device cannot be reached: the last screen stays, dimmed.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.full-screen",
       "shows": "A program drawing the whole screen in box-drawing characters.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.powerline",
       "shows": "A prompt drawn in powerline segments.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.palette",
       "shows": "Every named colour and style a cell can have, wide characters, and box drawing.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
       "name": "terminal.unavailable",
       "shows": "A terminal that could not be opened: why, and Try Again.",
-      "clients": ["mac"],
+      "clients": ["desktop"],
       "why": "The terminal is a terminal already; the phones draw theirs as component examples."
     },
     {
@@ -1366,30 +1450,30 @@
     {
       "name": "settings.machine",
       "shows": "A machine's settings: its name, starting at login, keeping awake, repositories, usage counts and reports, and the account signed in. The terminal also says where chats open, and that the account is on a Pro trial.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone does not change a machine's settings; it has settings of its own."
     },
     {
       "name": "settings.machine-signed-out",
       "shows": "A machine's settings with the account not signed in; on the terminal the account row is chosen.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone does not change a machine's settings; it has settings of its own."
     },
     {
       "name": "settings.nightly",
       "shows": "A machine on nightly builds: the Nightly builds switch on, and usage counts and reports on and locked, since nightly builds send both. The terminal's focus is on Nightly builds.",
-      "clients": ["terminal", "mac"],
+      "clients": ["terminal", "desktop"],
       "why": "The phone does not change a machine's settings; it has settings of its own."
     },
     {
       "name": "report.ready",
       "shows": "Reporting a problem over a frozen copy of the screen, nothing written yet.",
-      "clients": ["phone", "terminal"]
+      "clients": ["phone", "terminal", "desktop"]
     },
     {
       "name": "report.sent",
       "shows": "A sent report and the reference to quote.",
-      "clients": ["phone"],
+      "clients": ["phone", "desktop"],
       "why": "The terminal saves a report on this machine and says where on its notice line."
     }
   ]

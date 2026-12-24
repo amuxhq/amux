@@ -1,30 +1,30 @@
-//! The chat benchmarks of the Apple clients: how opening, switching,
-//! streaming into, paging back through and opening a folded part of a chat
-//! feel on the Mac (`bench-mac`) and on the iPhone app in the simulator
-//! (`bench-phone`), measured through what a person sees rather than through
-//! the code that draws it, so a run before a change and a run after it
-//! compare without the harness changing.
+//! What the apps' benchmarks share, and the iPhone app's chat benchmarks in
+//! the simulator (`bench-phone`): how opening, switching, streaming into,
+//! paging back through and opening a folded part of a chat feel, measured
+//! through what a person sees rather than through the code that draws it, so
+//! a run before a change and a run after it compare without the harness
+//! changing.
 //!
-//! Both play the benchmark chats every client plays (`test-chats`) into one
+//! They play the benchmark chats every client plays (`test-chats`) into one
 //! served host, once per invocation: the short chat, the long one, and a
 //! second copy of the long one that each run streams a new turn into, so
 //! the long chat the opens measure stays the same from run to run. Then
-//! each run measures in a fresh client: the Mac test bundle in a process of
-//! its own, the phone app installed fresh and paired again. Every number is
-//! taken inside the client; the driver records them in the report every
-//! client's benchmark writes (`test_chats::bench`), `target/bench/<client>.json`
-//! with a table on standard output. docs/PERFORMANCE.md, "The chat
-//! benchmarks", says what each case is.
+//! each run measures in a fresh client: the phone app installed fresh and
+//! paired again. Every number is taken inside the client; the driver records
+//! them in the report every client's benchmark writes (`test_chats::bench`),
+//! `target/bench/<client>.json` with a table on standard output.
+//! docs/PERFORMANCE.md, "The chat benchmarks", says what each case is.
 
-pub(crate) mod mac;
 pub(crate) mod phone;
 
+use std::fs::File;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use net_harness::door::Control;
-use net_harness::{AgentDecl, FakeKind, HostDecl, Topology};
+use net_harness::door::{Control, Readiness};
+use net_harness::{AgentDecl, Binaries, FakeKind, HostDecl, Topology};
 use serde::Deserialize;
 use test_chats::Chat;
 use test_chats::bench::Recorder;
@@ -209,7 +209,7 @@ pub(crate) fn record(recorder: &mut Recorder, run: &[Sample]) {
     }
 }
 
-/// The note every Apple report carries: which chats the host held.
+/// The note a chat report carries: which chats the host held.
 pub(crate) fn chats_note(recorder: &mut Recorder) {
     let (short, long) = (test_chats::short(), test_chats::long());
     recorder.note(format!(
@@ -236,6 +236,61 @@ pub(crate) fn report(
     println!("{}", report.table());
     println!("wrote {}", output.report.display());
     Ok(())
+}
+
+/// Where the served net lives: short, so its sockets' paths fit.
+fn scratch() -> PathBuf {
+    let within = if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    within.join("amux-bench")
+}
+
+/// `testnet serve` on the bench's topology, in a process of its own.
+pub(crate) struct Served {
+    process: net_harness::served::ServedProcess,
+    pub(crate) ready: Readiness,
+}
+
+impl Served {
+    pub(crate) fn start(topology: &Path, output: &Path) -> Result<Served, String> {
+        let scratch = scratch();
+        let _ = std::fs::remove_dir_all(&scratch);
+        std::fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
+        let binaries = Binaries::for_driver()?;
+        let testnet = std::env::current_exe().map_err(|error| error.to_string())?;
+        let mut options = net_harness::served::ServeOptions::new(
+            testnet,
+            topology.to_path_buf(),
+            binaries.dir().to_path_buf(),
+        );
+        options.root_in = Some(scratch.clone());
+        options.current_dir = Some(root().to_path_buf());
+        options.stderr = Stdio::from(
+            File::create(output.join("testnet.log")).map_err(|error| error.to_string())?,
+        );
+        options.env_remove = vec!["AMUX_LOG".to_owned(), "AMUX_CONFIG".to_owned()];
+        options.env = vec![
+            ("TMPDIR".to_owned(), scratch.to_string_lossy().into_owned()),
+            ("AMUX_TEST_DISCOVERY_MODE".to_owned(), "disabled".to_owned()),
+        ];
+        let process = net_harness::served::ServedProcess::spawn(options)?;
+        let ready = process.ready.clone();
+        Ok(Served { process, ready })
+    }
+
+    pub(crate) fn shutdown(&mut self) {
+        self.process.shutdown();
+        let _ = std::fs::remove_dir_all(scratch());
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }
 
 #[cfg(test)]
@@ -270,7 +325,7 @@ mod tests {
             unit: "ms".to_owned(),
             value,
         };
-        let mut recorder = Recorder::new("mac");
+        let mut recorder = Recorder::new("phone");
         record(
             &mut recorder,
             &[

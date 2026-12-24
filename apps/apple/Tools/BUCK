@@ -1,4 +1,4 @@
-# The Apple apps' writing lints and the unit tests of their recipe scripts,
+# The iPhone app's writing lints and the unit tests of their recipe scripts,
 # as repository checks (build/checks.bzl): each over the files it reads, so
 # `just premerge` gets it from the cache until one of them changes. The
 # Swift mirror of the push values is held to its Rust by ios-tools' own unit
@@ -11,14 +11,13 @@ _SWIFT = ["//apps/apple:swift"] + [_PACKAGES + package + ":swift" for package in
     "AmuxCore",
     "AmuxDesign",
     "AmuxFeatures",
-    "AmuxMacScreens",
     "AmuxMirror",
     "AmuxPush",
     "AmuxShell",
     "AmuxTestSupport",
 ]]
 
-# What the apps' sources may import and draw.
+# What the app's sources may import and draw.
 amux_check(
     name = "feature-lint",
     command = ["sh", "apps/apple/Tools/feature-lint.sh"],

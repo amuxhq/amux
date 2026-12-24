@@ -1,6 +1,6 @@
 import Foundation
 
-/// What both Apple apps say while a new agent's folder is chosen.
+/// What the app says while a new agent's folder is chosen.
 public enum FolderWords {
     public static let repositories = String(localized: "Repositories")
     public static let recent = String(localized: "Recent")

@@ -1,13 +1,8 @@
 import AmuxAppCore
+import UIKit
 import XCTest
 
 @testable import AmuxMirror
-
-#if canImport(AppKit)
-import AppKit
-#else
-import UIKit
-#endif
 
 /// A field and the core's words kept level while a person types, with the
 /// keyboard and with an input method that composes.
@@ -22,7 +17,7 @@ final class CoreFieldTests: XCTestCase {
         required init?(coder: NSCoder) { fatalError() }
     }
 
-    private var view: NativeTextView!
+    private var view: UITextView!
     private var field: CoreField!
     /// The core's side: what it has for the field, and the edits it heard.
     private var given = GivenView(rev: 1, words: Words(text: "", files: []))
@@ -33,12 +28,7 @@ final class CoreFieldTests: XCTestCase {
     private var answer: (() -> GivenView)?
 
     override func setUp() async throws {
-        view = NativeTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
-        #if canImport(AppKit)
-        // Laid out by TextKit 1, as the app's fields are: AppKit tells nobody
-        // of an undo in a view of TextKit 2.
-        _ = view.layoutManager
-        #endif
+        view = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
         view.delegate = self
         field = CoreField(
             view, plain: [.font: view.font ?? .systemFont(ofSize: 13)], piece: { Piece($0) },
@@ -60,39 +50,19 @@ final class CoreFieldTests: XCTestCase {
         field.level()
     }
 
-    private var text: String {
-        get {
-            #if canImport(AppKit)
-            view.string
-            #else
-            view.text
-            #endif
-        }
-    }
+    private var text: String { view.text }
 
     private func type(_ text: String) {
-        #if canImport(AppKit)
-        view.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
-        #else
         view.insertText(text)
-        #endif
     }
 
     private func compose(_ text: String) {
         let end = NSRange(location: (text as NSString).length, length: 0)
-        #if canImport(AppKit)
-        view.setMarkedText(text, selectedRange: end, replacementRange: NSRange(location: NSNotFound, length: 0))
-        #else
         view.setMarkedText(text, selectedRange: end)
-        #endif
     }
 
     private func place(_ at: Int) {
-        #if canImport(AppKit)
-        view.setSelectedRange(NSRange(location: at, length: 0))
-        #else
         view.selectedRange = NSRange(location: at, length: 0)
-        #endif
     }
 
     func testEachEditIsHeardOnceWhereItWasMade() {
@@ -140,11 +110,7 @@ final class CoreFieldTests: XCTestCase {
         type("!")
         XCTAssertEqual(heard, [edit("!", at: 6..<6, rev: 2)])
         place(1)
-        #if canImport(AppKit)
-        view.deleteBackward(nil)
-        #else
         view.deleteBackward()
-        #endif
         XCTAssertEqual(heard.last, edit("", at: 0..<1, rev: 2))
     }
 
@@ -208,39 +174,9 @@ final class CoreFieldTests: XCTestCase {
         XCTAssertEqual(next, edit("s", at: 5..<5))
     }
 
-    #if canImport(AppKit)
-    func testWhatTheCorePutInIsUndoneByItself() {
-        let undo = UndoManager()
-        undoing = undo
-        undo.groupsByEvent = false
-        view.allowsUndo = true
-        undo.beginUndoGrouping()
-        type("look ")
-        undo.endUndoGrouping()
-        undo.beginUndoGrouping()
-        give("look \u{FFFC}", files: [FileId(1)], rev: 2)
-        undo.endUndoGrouping()
-        undo.undo()
-        XCTAssertEqual(text, "look ")
-        XCTAssertEqual(heard.last, edit("", at: 5..<6, rev: 2))
-        // A message sent is not brought back this way.
-        give("", rev: 3)
-        XCTAssertFalse(undo.canUndo)
-    }
-
-    private var undoing: UndoManager?
-    func undoManager(for view: NSTextView) -> UndoManager? { undoing }
-    #endif
 }
 
-#if canImport(AppKit)
-extension CoreFieldTests: NSTextViewDelegate {
-    func textDidChange(_: Notification) { field?.edited() }
-    func textViewDidChangeSelection(_: Notification) { field?.selected() }
-}
-#else
 extension CoreFieldTests: UITextViewDelegate {
     func textViewDidChange(_: UITextView) { field?.edited() }
     func textViewDidChangeSelection(_: UITextView) { field?.selected() }
 }
-#endif

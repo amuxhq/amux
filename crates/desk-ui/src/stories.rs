@@ -4,6 +4,7 @@
 //! has a control nobody could tell from its name.
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,23 @@ use crate::launch::app_icon;
 use crate::theme::{TITLE_ROW, theme};
 use crate::words::Now;
 use crate::{Do, FromApp, Launch, OpensIn, Pages, Widths, launch, least, screen};
+
+/// The storybook the clients are held to.
+const LIST: &str = include_str!("../../../tests/stories.json");
+
+/// The list's stories the desktop app is to draw.
+fn listed() -> BTreeSet<String> {
+    let list: serde_json::Value = serde_json::from_str(LIST).expect("the list is JSON");
+    let stories = list["stories"].as_array().expect("it has stories").iter();
+    let ours = stories.filter(|it| {
+        it["clients"]
+            .as_array()
+            .unwrap()
+            .contains(&"desktop".into())
+    });
+    ours.map(|it| it["name"].as_str().unwrap().to_owned())
+        .collect()
+}
 
 const USUAL: Size = size(1280.0, 820.0);
 
@@ -83,8 +101,10 @@ fn said(panicked: &dyn Any) -> String {
 #[test]
 fn every_story_can_be_shown_and_pressed() {
     let found = Arc::new(Mutex::new(Vec::new()));
-    let to = found.clone();
+    let drew = Arc::new(Mutex::new(BTreeSet::new()));
+    let (to, draws) = (found.clone(), drew.clone());
     desk_stories::each(move |story, _, app| {
+        draws.lock().unwrap().insert(story.to_owned());
         let desk = app.screen();
         let which = match desk.frame.windows.settings {
             true => Window::Settings,
@@ -143,14 +163,24 @@ fn every_story_can_be_shown_and_pressed() {
     });
     let mut found = found.lock().unwrap();
     // Before amux answers there is no core to make a story.
-    for state in [
-        Launch::Installing,
-        Launch::Attaching,
-        Launch::Failed("It is not there.".to_owned()),
+    let mut drew = drew.lock().unwrap();
+    for (story, state) in [
+        ("app.installing", Launch::Installing),
+        ("app.connecting", Launch::Attaching),
+        (
+            "app.not-running",
+            Launch::Failed("It is not there.".to_owned()),
+        ),
     ] {
+        drew.insert(story.to_owned());
         let again = || Do::Copy(String::new());
         let faults = faults(USUAL, |_| launch(&state, again(), Offer::Ready(again())));
-        found.extend(faults.iter().map(|fault| format!("{state:?} at {fault}")));
+        found.extend(faults.iter().map(|fault| format!("{story} at {fault}")));
     }
+    let listed = listed();
+    let unlisted = drew.difference(&listed);
+    found.extend(unlisted.map(|it| format!("{it} is drawn and not listed for the desktop app")));
+    let missing = listed.difference(&drew);
+    found.extend(missing.map(|it| format!("{it} is listed for the desktop app and not drawn")));
     assert!(found.is_empty(), "{}", found.join("\n"));
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the built Mac app as the daemon does when a device asks this Mac to
+"""Open a built Mac app, the argument, as the daemon does when a device asks this Mac to
 pair, and check that it shows no window and quits once nobody asks.
 
 Two daemons of the checkout's own build run on installations of their own, and
@@ -11,10 +11,11 @@ from tempfile import TemporaryDirectory
 import os
 import re
 import subprocess
+import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[3]
-APP = ROOT / "target/mac/Debug/Amux.app"
+ROOT = Path(__file__).resolve().parents[1]
+APP = Path(sys.argv[1]).resolve()
 AMUX = ROOT / ".wt/build/amux"
 # As `open` in crates/amux/src/mac_app.rs opens the released app, and hidden.
 OPEN = ["/usr/bin/open", "-g", "-F", "-j", "--env", "AMUX_OPENED_FOR_ASK=1"]

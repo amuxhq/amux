@@ -207,7 +207,7 @@ final class FileTextView: UITextView, UIGestureRecognizerDelegate {
                 font: font, number: mono(shown.size * CodeMetrics.numberScale), ink: design.inkFaint.uiColor,
                 picked: design.accent.uiColor, wash: traitCollection.userInterfaceStyle == .dark ? 0.2 : 0.12,
                 added: design.added.uiColor, removed: design.removed.uiColor),
-            size: shown.size, compact: true)
+            size: shown.size)
         let text = NSMutableAttributedString(
             string: shown.text, attributes: [.font: font, .foregroundColor: design.ink.uiColor])
         numbered.indent(text)

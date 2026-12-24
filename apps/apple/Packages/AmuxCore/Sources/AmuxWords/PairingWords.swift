@@ -56,7 +56,7 @@ public enum OthersWords {
     }
 }
 
-/// What pairing says, the same on the phone and the Mac.
+/// What pairing says.
 public enum PairingWords {
     /// Why a pairing this device started came to nothing.
     ///

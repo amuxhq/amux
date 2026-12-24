@@ -7,7 +7,7 @@ Matches Android's UI-scoped approach (apps/android/tools/strings_lint.py):
   well-formed JSON with unique keys, English string units, non-empty comments,
   and mechanical punctuation rules from docs/IOS_COPY.md.
 - Scans shipping iOS Swift sources (excluding `Amux/Debug/`, `AmuxTestSupport/`,
-  `AmuxMacScreens/`, and generated files) for user-facing copy (`String(localized:)`,
+  and generated files) for user-facing copy (`String(localized:)`,
   `AmuxLabel("...")`, `AmuxButton(..., label: "...")`, alerts and menu items),
   checking both the literal and any fallback
   word literals inside string interpolations.
@@ -206,10 +206,9 @@ def has_words(key: str) -> bool:
     return any(ch.isalpha() for ch in key.replace("%@", ""))
 
 
-# Generated Swift mirrors (wire keys/case names) and non-shipping/Mac-only trees.
+# Generated Swift mirrors (wire keys/case names) and non-shipping trees.
 EXCLUDED = (
     Path("apps/apple/Packages/AmuxPush/Sources/AmuxPush/Said.swift"),
-    Path("apps/apple/Packages/AmuxMacScreens"),
     Path("apps/apple/Packages/AmuxTestSupport"),
 )
 

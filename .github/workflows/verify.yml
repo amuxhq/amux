@@ -2,7 +2,7 @@ name: Platform verify
 
 # Daily platform verification on main (dispatched at 02:00 UTC by nova's
 # systemd timer, or on demand before cutting a stable release): macOS OS-seam
-# Rust tests + AmuxMac app & tests, iPhone app & tests + fast smoke journeys,
+# Rust tests + the Mac app's bundle, iPhone app & tests + fast smoke journeys,
 # and Windows cross-build (pushed one-way from nova to Hetzner S3) + Windows
 # OS-seam test execution on windows-latest with zero Tailscale and zero local
 # Windows compiles (docs/CI.md, "Platform verify").
@@ -129,11 +129,11 @@ jobs:
       - name: Run macOS platform Rust tests
         timeout-minutes: 45
         run: just test //crates/... --include platform
-      - name: Build and test AmuxMac
+      - name: Build the Mac app
         timeout-minutes: 45
         run: |
-          scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-testing-dev \
-            $(scripts/buck2 uquery "attrregexfilter(default_target_platform, macos, //apps/apple/...)")
+          scripts/buck2 build --materializations none --target-platforms root//build/platforms:macos-testing-dev \
+            //crates/desk-app:mac-app
       - name: Say what Buck2 ran and what came from the cache
         if: always()
         run: |
@@ -238,8 +238,7 @@ jobs:
         timeout-minutes: 30
         run: |
           scripts/buck2 test --build-default-info --target-platforms root//build/platforms:ios-sim-shipping-dev \
-            $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)") \
-            --exclude mac
+            $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)")
       - name: Run iPhone smoke journeys
         timeout-minutes: 30
         run: just ios smoke

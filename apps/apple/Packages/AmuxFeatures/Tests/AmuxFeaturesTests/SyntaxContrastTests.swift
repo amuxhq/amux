@@ -6,8 +6,7 @@ import XCTest
 /// Code's colours read where code is drawn: on the well behind a code block
 /// and an edit card, and under an edit card's green and red, in both
 /// appearances. A colour nudged toward its neighbours, or a tint made
-/// stronger, fails here rather than on somebody's phone. The Mac's palette
-/// is held to the same rule (`CodeContrast`) in its own tests.
+/// stronger, fails here rather than on somebody's phone.
 final class SyntaxContrastTests: XCTestCase {
     func testEveryTokenColourReadsOnTheWellAndUnderAnEditsTints() {
         let design = Design.app

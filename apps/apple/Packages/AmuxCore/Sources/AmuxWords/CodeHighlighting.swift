@@ -2,14 +2,14 @@ import AmuxValues
 import Foundation
 import Observation
 
-/// How an Apple client gets code coloured: a fenced block in an agent's
+/// How the app gets code coloured: a fenced block in an agent's
 /// markdown, and the patch an edit card shows. The colouring is the shared
 /// view's, so a block reads with the same runs here as in the terminal;
 /// each client maps a ``TokenKind`` to its own palette.
 ///
 /// A screen is handed the shared view's unless something else is put in.
-/// Colouring needs no runtime, so a screen drawn from values alone, such as the Mac's
-/// storybook, is coloured as the app's is.
+/// Colouring needs no runtime, so a screen drawn from values alone, such as a test's,
+/// is coloured as the app's is.
 ///
 /// Code is highlighted synchronously in pure Rust, so every answer is final
 /// on the first call. Answers for blocks and patches are kept by content so
@@ -271,7 +271,7 @@ public enum CodeText {
     }
 }
 
-/// Shared highlighting state for native Mac and iOS code block views.
+/// Highlighting state of a code block's view.
 /// Preserves the last `HighlightedCode` answer across streaming token appends
 /// (as long as language and `CodeHighlighting` source match) so unchanged lines
 /// keep their syntax colours via per-line FNV-1a hashes while the next answer

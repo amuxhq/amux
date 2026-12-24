@@ -1,23 +1,15 @@
 import AmuxValues
 import Foundation
 
-#if canImport(UIKit)
 import UIKit
 public typealias NativeFont = UIFont
 public typealias NativeColor = UIColor
-#elseif canImport(AppKit)
-import AppKit
-public typealias NativeFont = NSFont
-public typealias NativeColor = NSColor
-#endif
 
-#if canImport(UIKit) || canImport(AppKit)
-
-/// Typography and ink for prose drawn as native attributed text on the Mac
-/// and the iPhone, and every measurement prose is set to.
+/// Typography and ink for prose drawn as native attributed text, and
+/// every measurement prose is set to.
 ///
 /// The measurements are docs/PROSE.md's proportions of the body size, so
-/// both clients read as one design at their own sizes: a client gives the
+/// every client reads as one design at its own size: the app gives the
 /// faces and the inks, and the spacing follows from the body's size.
 public struct NativeProseTheme {
     public var bodyFont: NativeFont
@@ -136,7 +128,6 @@ public struct NativeProseTheme {
 
     /// The body face with every digit one width.
     public static func tabularDigits(_ font: NativeFont) -> NativeFont {
-        #if canImport(UIKit)
         let descriptor = font.fontDescriptor.addingAttributes([
             .featureSettings: [[
                 UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
@@ -144,15 +135,6 @@ public struct NativeProseTheme {
             ]],
         ])
         return UIFont(descriptor: descriptor, size: font.pointSize)
-        #else
-        let descriptor = font.fontDescriptor.addingAttributes([
-            .featureSettings: [[
-                NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
-                NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector,
-            ]],
-        ])
-        return NSFont(descriptor: descriptor, size: font.pointSize) ?? font
-        #endif
     }
 }
 
@@ -323,8 +305,8 @@ public struct NativeProsePlacement: Equatable {
     }
 }
 
-/// Shared AppKit/UIKit `NSAttributedString` builders for markdown prose and
-/// syntax-highlighted code blocks.
+/// `NSAttributedString` builders for markdown prose and syntax-highlighted
+/// code blocks.
 public enum NativeText {
     /// The longest inline code span whose spaces hold too: a short command
     /// reads as one thing. A code span never breaks after a `$`, a `.` or a
@@ -809,4 +791,3 @@ public enum NativeText {
     }
 }
 
-#endif

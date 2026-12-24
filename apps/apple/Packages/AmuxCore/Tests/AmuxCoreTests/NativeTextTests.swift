@@ -3,13 +3,7 @@ import AmuxWords
 import Foundation
 import XCTest
 
-#if canImport(UIKit)
 import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
-
-#if canImport(UIKit) || canImport(AppKit)
 
 final class NativeTextTests: XCTestCase {
     private func theme() -> NativeProseTheme { Self.makeTheme() }
@@ -67,7 +61,7 @@ final class NativeTextTests: XCTestCase {
         XCTAssertEqual(drawn("a/b"), "a" + joiner + "/b")
         XCTAssertEqual(drawn("x://y"), "x" + joiner + ":" + joiner + "/" + joiner + "/y")
         // Past 24 characters a span breaks at its spaces too.
-        let long = "just mac storybook capture --out"
+        let long = "just android storybook --out"
         XCTAssertFalse(drawn(long).contains(" " + joiner))
         XCTAssertTrue(drawn("inline code").contains(joiner + " " + joiner))
         for written in ["${location.hostname}:3000", "a/b", long] {
@@ -261,12 +255,9 @@ final class NativeTextTests: XCTestCase {
     }
 }
 
-#if canImport(UIKit)
 private extension NativeColor {
     static var labelColor: UIColor { .label }
     static var secondaryLabelColor: UIColor { .secondaryLabel }
     static var tertiaryLabelColor: UIColor { .tertiaryLabel }
 }
-#endif
 
-#endif

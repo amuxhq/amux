@@ -53,7 +53,11 @@ impl Bends {
         match self {
             Self::Mac => ([0.55, long, 13.0], Duration::from_millis(700)),
             Self::Windows => ([0.3, long * 0.1, 22.0], Duration::from_millis(700)),
-            Self::Apple | Self::Android => ([0.55, long, 10.0], Duration::from_millis(1000)),
+            Self::Apple => ([0.55, long, 10.0], Duration::from_millis(1000)),
+            // What is stretched does not go by these, but by the spring in
+            // [`Pull::drawn_out`], of which a thousandth is left by then. A
+            // touch until then stops it, and so presses nothing.
+            Self::Android => ([0.55, long, 10.0], Duration::from_millis(400)),
         }
     }
 }

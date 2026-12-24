@@ -622,6 +622,21 @@ fn an_end_on_android_stretches_what_is_drawn_and_moves_nothing() {
 }
 
 #[test]
+fn a_page_that_was_pulled_past_its_end_takes_a_press_as_soon_as_it_rests() {
+    let mut hand = hand(long);
+    hand.uses(Fingers::Android);
+    hand.down(50.0, 50.0);
+    hand.to(50.0, 60.0);
+    hand.to(50.0, 90.0);
+    hand.up(50.0, 90.0);
+    hand.passes(500);
+    hand.down(50.0, 50.0);
+    hand.passes(60);
+    hand.up(50.0, 50.0);
+    assert_eq!(hand.did(), ["top"]);
+}
+
+#[test]
 fn what_goes_sideways_coasts_and_gives_way_too() {
     let screen = |_: &Around, _: &Made| {
         let wide = row([

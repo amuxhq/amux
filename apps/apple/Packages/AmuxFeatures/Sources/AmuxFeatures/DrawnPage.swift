@@ -48,18 +48,21 @@ public struct DrawnPage {
 }
 
 /// A sheet to be up, with a drawn page in it.
-public struct DrawnSheetNow {
+public struct DrawnSheetNow: Equatable {
     /// Another's is another sheet, which comes up as this one goes.
     public let id: UInt64
     /// What pulling it down does; none where only what is on it answers it.
     public let shuts: PhoneIntent?
     /// It takes the whole screen.
     public let whole: Bool
+    /// It is a page of its own, as tall as there is room for.
+    public let tall: Bool
 
-    public init(id: UInt64, shuts: PhoneIntent?, whole: Bool) {
+    public init(id: UInt64, shuts: PhoneIntent?, whole: Bool, tall: Bool) {
         self.id = id
         self.shuts = shuts
         self.whole = whole
+        self.tall = tall
     }
 }
 
@@ -96,8 +99,6 @@ public protocol DrawnPageHost: AnyObject {
     func show(_ bar: DrawnBar)
     /// Asks which photos, or else which files, go with what is written there.
     func pick(photos: Bool, for field: FieldId)
-    /// Shows the files of the review on it, to go to one of them.
-    func showReviewMap()
     /// Empties a field as the person would.
     func clear(_ field: FieldId)
     /// Takes what is half written as it is.

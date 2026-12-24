@@ -431,7 +431,7 @@ public final class PhoneShellController: AmuxViewController,
         nav.isModalInPresentation = disableInteractiveDismiss
         if (drawn ?? nil)?.whole == true {
             nav.modalPresentationStyle = .fullScreen
-        } else if let screen = rootVC as? DrawnPageScreen {
+        } else if let screen = rootVC as? DrawnPageScreen, (drawn ?? nil)?.tall != true {
             nav.sheetPresentationController?.detents = [.custom { screen.tall(within: $0.maximumDetentValue) }]
         } else if mediumDetent {
             nav.sheetPresentationController?.detents = [.medium()]

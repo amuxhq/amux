@@ -35,6 +35,10 @@ pub fn now() -> Time {
     Time::from_secs_f64(CACurrentMediaTime())
 }
 
+/// How often a screen reader is told of a page that is moving: all of what is
+/// on it is told each time.
+const TOLD_EVERY: Time = Time::from_millis(250);
+
 pub struct Inner {
     content: Rc<dyn Content>,
     gpu: Rc<Gpu>,
@@ -44,6 +48,16 @@ pub struct Inner {
     shown: RefCell<Option<Rc<Frame>>>,
     /// The view changed since it was drawn, whatever the content says.
     stale: Cell<bool>,
+    /// It began to draw since the display last asked. A layout that comes
+    /// before the display asks again leaves the drawing to that: of two
+    /// pictures handed over at once Core Animation may show the first and drop
+    /// the second, and one drawn in the middle of another would leave its
+    /// surfaces over the page.
+    drew: Cell<bool>,
+    /// A screen reader has yet to be told of what was drawn, and when it last
+    /// was.
+    untold: Cell<bool>,
+    told_at: Cell<Time>,
     stack: Stack,
     keyboard: OnceCell<Keyboard>,
     covers: Cell<Covers>,
@@ -76,7 +90,7 @@ define_class!(
             // Within the same step as whatever moved it, so its edge and what
             // is in it move as one.
             self.stand(now());
-            if self.ivars().stale.get() {
+            if self.ivars().stale.get() && !self.ivars().drew.get() {
                 self.draw(now());
             }
             self.follow();
@@ -121,6 +135,7 @@ define_class!(
         fn refresh(&self, link: &CADisplayLink) {
             // The moment this frame will be seen.
             let now = Time::from_secs_f64(link.targetTimestamp());
+            self.ivars().drew.set(false);
             self.stand(now);
             if self.ivars().stale.get() || self.wanted().is_some_and(|it| it <= now) {
                 self.draw(now);
@@ -224,6 +239,7 @@ define_class!(
         #[unsafe(method_id(accessibilityElements))]
         fn accessibility_elements(&self) -> Option<Retained<NSArray>> {
             let ivars = self.ivars();
+            self.tell_reader();
             Some(ivars.access.elements(self, ivars.stack.clips()))
         }
 
@@ -323,6 +339,9 @@ impl View {
             done: RefCell::default(),
             shown: RefCell::default(),
             stale: Cell::new(true),
+            drew: Cell::new(false),
+            untold: Cell::new(false),
+            told_at: Cell::new(Time::ZERO),
             stack: Stack::default(),
             keyboard: OnceCell::new(),
             covers: Cell::default(),
@@ -537,12 +556,18 @@ impl View {
         if same && !ivars.stale.get() {
             return;
         }
+        // Said before it draws: a field taken out of the page lets the keyboard
+        // go, and UIKit lays the page out again in the middle of this.
+        ivars.stale.set(false);
+        ivars.drew.set(true);
         let whole = ivars.stack.show(&frame, &ivars.gpu, self.scale(), self);
-        // Tried again at the next refresh where the display had nothing to
-        // draw into.
-        ivars.stale.set(!whole);
+        if !whole {
+            // Tried again at the next refresh, where the display had nothing to
+            // draw into.
+            ivars.stale.set(true);
+        }
         ivars.shown.replace(Some(frame));
-        ivars.access.update(&ivars.content);
+        ivars.untold.set(true);
         self.tell_scroll();
     }
 
@@ -554,6 +579,15 @@ impl View {
         let gone = self.content().gone_under(self.pixels(at));
         scroll.goes_to(f64::from(gone) / scale);
         scroll.fits(self);
+    }
+
+    /// Tells a screen reader of what was drawn since it was last told.
+    fn tell_reader(&self) {
+        let ivars = self.ivars();
+        if ivars.untold.replace(false) {
+            ivars.told_at.set(now());
+            ivars.access.update(&ivars.content);
+        }
     }
 
     /// Takes in what the content wants now.
@@ -568,7 +602,13 @@ impl View {
             UISelectionFeedbackGenerator::feedbackGeneratorForView(self).selectionChanged();
         }
         let moving = ivars.covers.get().moving;
-        self.schedule(if moving { Some(Time::ZERO) } else { frame });
+        let next = if moving { Some(Time::ZERO) } else { frame };
+        let tells = ivars.told_at.get() + TOLD_EVERY;
+        if tells <= now() {
+            self.tell_reader();
+        }
+        let tells = ivars.untold.get().then_some(tells);
+        self.schedule(next.into_iter().chain(tells).min());
     }
 
     /// A hosted view takes the keyboard, or lets it go, as the page says. The
@@ -605,7 +645,7 @@ impl View {
         let link = ivars.link.borrow().clone();
         let Some(link) = link else { return };
         self.stop_waiting();
-        let at = match ivars.stale.get() {
+        let at = match ivars.stale.get() || ivars.drew.get() {
             true => Some(Time::ZERO),
             false => at,
         };
@@ -684,6 +724,7 @@ impl View {
             let none: Option<&UIEvent> = None;
             return unsafe { msg_send![&*clip, accessibilityHitTest: at, withEvent: none] };
         }
+        self.tell_reader();
         ivars.access.at(self, at)
     }
 

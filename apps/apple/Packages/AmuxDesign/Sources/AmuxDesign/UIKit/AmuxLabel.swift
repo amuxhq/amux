@@ -74,9 +74,18 @@ public final class AmuxLabel: UILabel {
     public override var text: String? {
         get { rawText ?? super.text }
         set {
-            guard newValue != rawText else { return }
+            guard newValue == nil || newValue != rawText else { return }
             rawText = newValue
             applyText()
+        }
+    }
+
+    /// Words with looks of their own, which stay as the font is made anew.
+    public override var attributedText: NSAttributedString? {
+        get { super.attributedText }
+        set {
+            rawText = nil
+            super.attributedText = newValue
         }
     }
 
@@ -95,7 +104,7 @@ public final class AmuxLabel: UILabel {
             resolved = UIFont(descriptor: descriptor, size: resolved.pointSize)
         }
         font = resolved
-        applyText()
+        if rawText != nil { applyText() }
     }
 
     private func applyText() {

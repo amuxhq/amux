@@ -33,10 +33,6 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         MainActor.assumeIsolated { screen?.show(.init(bar)) }
     }
 
-    func showsReviewMap() {
-        MainActor.assumeIsolated { screen?.showReviewMap() }
-    }
-
     func writesIn(fields: [DrawnField]) {
         MainActor.assumeIsolated {
             screen?.writes(in: fields.map {
@@ -86,7 +82,7 @@ extension Phone {
 
     /// The sheet the core's toolkit has something to be in, if there is one.
     func drawnSheet() -> DrawnSheetNow? {
-        app.sheet().map { DrawnSheetNow(id: $0.id, shuts: $0.shuts, whole: $0.whole) }
+        app.sheet().map { DrawnSheetNow(id: $0.id, shuts: $0.shuts, whole: $0.whole, tall: $0.tall) }
     }
 }
 

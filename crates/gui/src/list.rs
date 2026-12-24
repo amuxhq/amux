@@ -1948,6 +1948,27 @@ impl<A: 'static> Roll<A> {
         if !self.list.tells() {
             return;
         }
+        let told = self.reads(now);
+        let news = match &self.told {
+            None => true,
+            Some(was) if told.rests => !was.is(&told),
+            Some(was) => !was.nearly(&told),
+        };
+        self.now_at = news.then_some(told);
+    }
+
+    /// Its last word as it goes from the screen: where the reader had come
+    /// to, which one still moving has not said.
+    pub(crate) fn leave(&mut self) -> Vec<A> {
+        if self.list.tells() {
+            let told = self.reads(self.settled);
+            let moved = |was: &Told| !was.nearly(&told) || was.below != told.below;
+            self.now_at = self.told.as_ref().is_some_and(moved).then_some(told);
+        }
+        self.drain()
+    }
+
+    fn reads(&self, now: Time) -> Told {
         let line = self.readable();
         let height = self.view.height;
         let placed: Vec<_> = self.placed().filter(|(.., tall)| *tall > 0).collect();
@@ -1970,7 +1991,7 @@ impl<A: 'static> Roll<A> {
             below <= 0
         };
         let rests = self.glide.is_none() && !self.is_moving(now);
-        let told = Told {
+        Told {
             at_end,
             row: row.map(|(at, ..)| (*at, self.list.id(*at))),
             below: row.map_or(0.0, |(_, y, _)| (y - line) as f32 / self.view.scale),
@@ -1985,13 +2006,7 @@ impl<A: 'static> Roll<A> {
             went: self.went,
             rests,
             by_reader: self.moved.is_some(),
-        };
-        let news = match &self.told {
-            None => true,
-            Some(was) if rests => !was.is(&told),
-            Some(was) => !was.nearly(&told),
-        };
-        self.now_at = news.then_some(told);
+        }
     }
 
     /// What it has to say since it was last asked.

@@ -270,16 +270,19 @@ def compile_catalog(catalog: Path, sdk: str, minimum: str, icon: str | None,
     partial = scratch / f"{catalog.stem}-partial.plist"
     device = {"macosx": "mac"}.get(sdk, "iphone")
     command = [
-        "xcrun", "--sdk", sdk, "actool", str(catalog),
-        "--compile", str(resources), "--platform", sdk,
+        "xcrun", "--sdk", sdk, "actool", str(catalog.absolute()),
+        "--compile", str(resources.absolute()), "--platform", sdk,
         "--minimum-deployment-target", minimum, "--target-device", device,
-        "--output-partial-info-plist", str(partial),
+        "--output-partial-info-plist", str(partial.absolute()),
         "--output-format", "human-readable-text", "--errors", "--warnings",
         "--compress-pngs",
     ]
     if icon:
         command += ["--app-icon", icon]
-    run(command, timeout=600)
+    # It leaves a helper running where it was started, which every later
+    # catalog on this machine goes through: a build step's own folder is gone
+    # by then, and the helper fails in a folder that is.
+    run(command, timeout=600, cwd="/")
     return plistlib.loads(partial.read_bytes()) if partial.is_file() else {}
 
 

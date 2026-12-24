@@ -243,7 +243,8 @@ fn activity(view: &UsagePage, shown: Option<&ActivityPage>, app: &FromApp) -> Ve
         ))]));
         return parts;
     };
-    if activity.summed != Summed::Some {
+    // An agent that only started has worked, and used nothing.
+    if activity.summed != Summed::Some || activity.used.tokens == 0 {
         parts.push(margin([words(span(
             said::nothing_used(activity),
             look.detail,

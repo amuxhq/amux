@@ -63,7 +63,7 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
         let ink = if caution { ACCENT } else { MUTED };
         own_words(look, &fleet.second_line, &said, ink).lines(if needs || large { 2 } else { 1 })
     });
-    let below = row([said, space().least(4.0, 0.0), provider.stiff()])
+    let below = row([said, space(), provider.stiff()])
         .gap(4.0)
         .least(0.0, look.grown(19.0));
     let shown = column([place, called, below]).gap(3.0);

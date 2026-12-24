@@ -32,7 +32,7 @@ pub use shared::{
     CarrierKind, ChannelError, ChannelId, HostId, LinkId, PairOthers, PairingStatus, PeerAddress,
     PublicKey, Route, Source, TRUST_REVOKED, WaitingAsk,
 };
-pub use step::{Check, DumpReason, StepBudget, StepStart, Violation, finish_step};
+pub use step::{Check, DumpReason, SlowStep, StepBudget, StepStart, Violation, finish_step};
 pub use window::{WINDOW_INPUTS, Window};
 
 /// Segments kept.

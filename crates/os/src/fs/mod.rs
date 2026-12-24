@@ -57,6 +57,20 @@ pub fn make_private(path: &Path) -> io::Result<()> {
     imp::make_private(path)
 }
 
+/// Leaves the file or folder at `path`, and all a folder holds, out of the
+/// system's backups: for what is large and soon replaced.
+///
+/// macOS: out of Time Machine. Elsewhere there is no such backup to tell.
+pub fn leave_out_of_backups(path: &Path) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    return imp::leave_out_of_backups(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
 /// Options that create a file only its owner can open: write access, to
 /// which the caller adds what else it needs.
 ///

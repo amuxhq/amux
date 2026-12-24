@@ -101,6 +101,10 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
 /// waits to be stopped before it exits by itself.
 const RESTART_PATIENCE: Duration = Duration::from_secs(10);
 
+/// How many files the daemon may have open at once, where the system lets
+/// a program raise its own limit so far.
+const OPEN_FILES: u64 = 4096;
+
 /// How a running daemon ends.
 enum Ended {
     /// Asked to stop, or its supervisor went: it shuts down and exits.
@@ -127,6 +131,11 @@ pub fn run_daemon(
     // Whether this process shows a console window: never, when it was
     // started in the background (§2.2 of the Windows design, P1).
     tracing::info!(window = os::process::console_window(), "console");
+    // launchd starts programs with 256, which a daemon of many agents,
+    // devices and open journals passes. What it starts inherits the limit.
+    if let Err(error) = os::system::raise_open_files(OPEN_FILES) {
+        tracing::warn!(%error, "the limit on open files stays as it was");
+    }
     // The children of the daemon this one replaced by exec, if it did
     // (crate::relaunch): nothing else waits for them.
     match os::process::reap_inherited() {

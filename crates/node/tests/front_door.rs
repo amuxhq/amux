@@ -122,14 +122,7 @@ async fn rename_and_delete_change_the_listed_profile() {
 #[tokio::test(flavor = "multi_thread")]
 async fn removing_a_profile_ends_a_dump_still_in_flight() {
     let install = Install::new();
-    // Every step is over its budget, and every one asks for a dump.
-    let launch = node::Launch {
-        step_budget: daemon_core::StepBudget { micros: 0 },
-        dump_interval_ms: 0,
-        over_budget_dump_interval_ms: 0,
-        ..quiet_launch()
-    };
-    let daemon = install.start("boot-1", launch).await;
+    let daemon = install.start("boot-1", quiet_launch()).await;
     let door = daemon.front_door();
     let created = door
         .create_profile(Request::new(CreateProfileRequest {
@@ -143,17 +136,11 @@ async fn removing_a_profile_ends_a_dump_still_in_flight() {
     let id: node::ProfileId = uuid::Uuid::from_slice(&created.id).unwrap();
     let runtime = daemon.profile(id).expect("the new profile runs").clone();
 
-    // A step between two holds of the core: the dumps it asks for wait for
-    // the core's part behind the second.
-    let (release_first, first) = std::sync::mpsc::channel::<()>();
-    let (release_second, second) = std::sync::mpsc::channel::<()>();
-    let mut held = Box::pin(runtime.read_store(move |_| first.recv().is_ok()));
-    assert!(poll_once(&mut held).await.is_pending());
-    runtime.mark_exiting(uuid::Uuid::new_v4());
-    let mut holding = Box::pin(runtime.read_store(move |_| second.recv().is_ok()));
+    // The core is held, so the dump waits for its part.
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let mut holding = Box::pin(runtime.read_store(move |_| released.recv().is_ok()));
     assert!(poll_once(&mut holding).await.is_pending());
-    release_first.send(()).unwrap();
-    assert!(held.await.unwrap());
+    runtime.dump_unasked("asked by a test".into(), "test.asked".into(), "a test");
     let reports = install.data_dir.join(node::REPORTS);
     until("a dump under way", || {
         let partial = std::fs::read_dir(&reports)
@@ -186,7 +173,7 @@ async fn removing_a_profile_ends_a_dump_still_in_flight() {
     })
     .await
     .expect("a dump in flight holds the removed profile's runtime");
-    release_second.send(()).unwrap();
+    release.send(()).unwrap();
     assert!(holding.await.unwrap());
     drop(runtime);
     removal.await.unwrap().unwrap();

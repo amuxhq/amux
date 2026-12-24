@@ -242,8 +242,9 @@ impl Relaying {
         lock(&self.history).window.record(core, input);
     }
 
-    /// Writes one dump the core asked for, unless one like it was written
-    /// this interval: the reason, the core's state when the window began,
+    /// Reports what the core asked to be reported, unless one like it was
+    /// this interval. A slow step is logged, and one over its budget
+    /// counted. A broken invariant is a dump too: the reason, the core's state when the window began,
     /// every input stepped since and the state now. The relay core sees
     /// ids, prefaces and tiers, never a token (tokens are checked before a
     /// link is admitted), so the file holds no secret.
@@ -254,22 +255,32 @@ impl Relaying {
     /// device could connect meanwhile.
     fn report(&self, reason: &DumpReason) {
         let now_ms = self.now_ms();
-        let check = reason.check().map_or("", |check| check.id);
         let (admitted, window) = {
             let mut history = lock(&self.history);
             let Some(admitted) = history.dumps.reason(reason, now_ms) else {
                 return;
             };
-            (admitted, history.window.clone())
+            let window = reason.check().map(|_| history.window.clone());
+            (admitted, window)
         };
+        let reports = self.reports.get().cloned();
+        if let Some(reports) = &reports
+            && !matches!(reason, DumpReason::Waited(_))
+        {
+            let check = reason.check().map_or("", |check| check.id);
+            reports
+                .analytics
+                .check_failed(analytics::CheckCore::Relay, check, admitted.held_back);
+        }
         let reason = admitted.reason;
-        let Some(reports) = self.reports.get().cloned() else {
+        let Some(window) = window else {
+            tracing::warn!(%reason, "a slow relay core step");
+            return;
+        };
+        let Some(reports) = reports else {
             tracing::error!(%reason, "the relay core asked for a dump, with nowhere to write it");
             return;
         };
-        reports
-            .analytics
-            .check_failed(analytics::CheckCore::Relay, check, admitted.held_back);
         let relay = lock(&self.core).clone();
         let write = move || {
             let text = window.render("relay", reports.build, &reason, &relay);
@@ -1405,60 +1416,54 @@ mod tests {
         }
     }
 
+    fn broken() -> DumpReason {
+        DumpReason::Violation(core_ring::Violation {
+            invariant: relay_core::NOTHING_BEFORE_ADMISSION,
+            detail: "link 9 is down".into(),
+        })
+    }
+
     /// A dump the relay core asks for leaves a file in the reports
     /// directory: the reason, the core's state when the window began,
     /// every input stepped since and the state now, each read back as the
-    /// core's own. A relay whose budget is zero asks at its first step
-    /// measured over it.
+    /// core's own. A slow step leaves none.
     #[test]
     fn a_dump_the_relay_core_asks_for_is_a_file_of_its_state_and_inputs() {
-        let reports = tempfile::tempdir().unwrap();
-        let relaying = always_over_budget();
+        let relaying = Relaying::new(HostId::new_v4());
         let (wrote, written) = std::sync::mpsc::channel();
-        let dir = reports.path().to_owned();
         relaying.report_to(Reports {
             analytics: analytics::Analytics::off(),
             build: "a build",
             write: Box::new(move |text| {
-                let file = dir.join("relay.json");
-                std::fs::write(&file, text)?;
-                wrote.send(file.clone()).unwrap();
-                Ok(file)
+                wrote.send(text.to_owned()).unwrap();
+                Ok(PathBuf::new())
             }),
         });
-        let mut now_ms = 0;
-        // Any step takes longer than nothing, given a clock fine enough.
-        let file = loop {
-            now_ms += 1;
-            relaying.step([Input::Tick { now_ms }]);
-            if let Ok(file) = written.try_recv() {
-                break file;
-            }
+        let ticks: Vec<Input> = (1..=3).map(|now_ms| Input::Tick { now_ms }).collect();
+        relaying.step(ticks.clone());
+        let slow = core_ring::SlowStep {
+            took_micros: 2_000_000,
+            worked_micros: Some(5_000),
+            input: None,
         };
-        let text = std::fs::read_to_string(&file).unwrap();
-        println!("{}\n{text}", file.display());
+        relaying.report(&DumpReason::Waited(slow));
+        relaying.report(&DumpReason::OverBudget {
+            slow,
+            budget: Relay::BUDGET,
+        });
+        relaying.report(&broken());
+        let text = written.recv_timeout(Duration::from_secs(10)).unwrap();
         let written: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(written["core"], "relay");
         assert_eq!(written["amux"], "a build");
-        let reason = written["reason"].as_str().unwrap();
-        assert!(
-            reason.starts_with(RELAY_CORE_DUMP) && reason.contains("over its budget of 0 µs"),
-            "{text}"
+        assert_eq!(
+            written["reason"],
+            format!("{RELAY_CORE_DUMP}{}", broken()),
+            "the first file is the violation's: {text}"
         );
         let start: Relay = serde_json::from_value(written["start"].clone()).unwrap();
         let now: Relay = serde_json::from_value(written["now"].clone()).unwrap();
-        // Steps quicker than the clock's microsecond pass the budget, so
-        // the window may have moved on from the first tick: it holds an
-        // unbroken run of ticks ending with the one that asked, which the
-        // steps taken while the file was written came after.
         let inputs: Vec<Input> = serde_json::from_value(written["inputs"].clone()).unwrap();
-        let Some(Input::Tick { now_ms: asked }) = inputs.last().cloned() else {
-            panic!("the last input is a tick: {inputs:?}");
-        };
-        let first = asked - inputs.len() as u64 + 1;
-        let ticks: Vec<Input> = (first..=asked)
-            .map(|now_ms| Input::Tick { now_ms })
-            .collect();
         assert_eq!(inputs, ticks);
         let mut replayed = start;
         for input in inputs {
@@ -1471,8 +1476,7 @@ mod tests {
     /// steps on while the file is being written.
     #[test]
     fn a_dump_being_written_does_not_hold_up_the_steps_after_it() {
-        let relaying = always_over_budget();
-        let (began, writing) = std::sync::mpsc::channel();
+        let relaying = Relaying::new(HostId::new_v4());
         let (stepped, stepped_on) = std::sync::mpsc::channel::<()>();
         let (ended, done) = std::sync::mpsc::channel();
         let stepped_on = Mutex::new(stepped_on);
@@ -1480,41 +1484,21 @@ mod tests {
             analytics: analytics::Analytics::off(),
             build: "a build",
             write: Box::new(move |_| {
-                began.send(()).unwrap();
                 let released = lock(&stepped_on).recv_timeout(Duration::from_secs(10));
                 ended.send(released.is_ok()).unwrap();
                 Ok(PathBuf::new())
             }),
         });
-        let mut now_ms = 0;
-        while writing.try_recv().is_err() {
-            now_ms += 1;
-            relaying.step([Input::Tick { now_ms }]);
-        }
-        relaying.step([Input::Tick { now_ms: now_ms + 1 }]);
+        relaying.report(&broken());
+        relaying.step([Input::Tick { now_ms: 1 }]);
         // Fails when the write has already given up waiting for the step.
         let _ = stepped.send(());
         assert!(done.recv().unwrap(), "the step waited for the write");
     }
 
-    /// A relay core that asks for a dump at its first step measured over a
-    /// budget of nothing.
-    fn always_over_budget() -> Arc<Relaying> {
-        let own = HostId::new_v4();
-        let relaying = Relaying::new(own);
-        *lock(&relaying.core) = Relay::with_budget(
-            core_ring::HostId(own.into_bytes()),
-            core_ring::StepBudget { micros: 0 },
-        );
-        relaying
-    }
-
     #[test]
     fn a_violation_the_relay_core_repeats_is_reported_once_per_interval() {
-        let broke = DumpReason::Violation(core_ring::Violation {
-            invariant: relay_core::NOTHING_BEFORE_ADMISSION,
-            detail: "link 9 is down".into(),
-        });
+        let broke = broken();
         let mut dumps = Dumps::default();
         let first = dumps.reason(&broke, 1_000).unwrap().reason;
         assert!(first.starts_with(RELAY_CORE_DUMP), "{first}");
@@ -1527,7 +1511,7 @@ mod tests {
         assert_eq!(second.held_back, 3);
         let second = second.reason;
         assert!(
-            second.ends_with("(3 more like it were not dumped since the last)"),
+            second.ends_with("(3 more like it were not reported since the last)"),
             "{second}"
         );
     }

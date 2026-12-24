@@ -487,12 +487,12 @@ impl Supervisor {
     }
 
     /// One input in, outputs appended. Ends by checking the cheap
-    /// invariants; a violation appends [`Output::Dump`], and so does a step
-    /// that took longer than its budget.
+    /// invariants; a violation appends [`Output::Dump`], and so does a slow
+    /// step ([`DumpReason`]).
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
         // The step's own duration is the one reading of the world a core
-        // makes: it decides nothing but whether to ask for a dump.
-        let started = core_ring::StepStart::now();
+        // makes: it decides nothing but whether to report it.
+        let started = core_ring::StepStart::now(self.params.step_budget);
         self.touched = Touched::default();
         if !self.exited {
             self.take(input, out);
@@ -503,8 +503,7 @@ impl Supervisor {
         let checked = self.check_step_invariants();
         self.touched = Touched::default();
         out.extend(
-            core_ring::finish_step(started, self.params.step_budget, 0, None, checked)
-                .map(|reason| Output::Dump { reason }),
+            core_ring::finish_step(started, None, checked).map(|reason| Output::Dump { reason }),
         );
     }
 

@@ -171,6 +171,12 @@ fn start_member(
         source,
     })?;
     let process = os::process::ProcessRef::of_child(&child).ok();
+    if let Some(pid) = child.id() {
+        let what = what.to_owned();
+        os::process::set_apart(pid as os::Pid, move |error| {
+            eprintln!("amux agent: {what} shares amux's own resource group: {error}");
+        });
+    }
     match family.join(&child) {
         Ok(member) => Ok((child, member, process)),
         Err(source) => {

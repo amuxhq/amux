@@ -183,15 +183,26 @@ the census is every process descended from it. Claude's and Codex's tool
 shells each lead a session of their own, so a kill of the provider's
 process group misses them, and by the time the provider has exited its
 orphans belong to init: the count before the ask, taken while the provider
-runs, is what finds them on Unix. On macOS the provider is also started at a
-nice value of 10 (`os::process::give_way`), which all it runs inherits, so
-an agent's build does not hold up the daemon answering a phone. Each
-process is remembered with its
+runs, is what finds them on Unix. Each process is remembered with its
 start time and killed only if that same process is still running. Two
 paths skip `exit`: the provider exiting by itself (the interpreter records
 it as the final boundary, with its exit code or, on Unix, the signal that
 ended it, as the end's `exit_code` and `signal`), and
 a kill, which kills the family at once and writes nothing.
+
+The provider gives way to the rest of the machine, and all it runs inherits
+that (`os::process::give_way`): an agent's build must not hold up the daemon
+answering a phone, nor the apps of whoever is at the machine. The agent
+process itself stays at ordinary priority, since a person's words and the
+answer pass through it. macOS starts the provider at utility quality of
+service; a nice value was not enough, as it leaves the build in the same
+scheduling class as amux. Windows starts it at below-normal priority. Linux
+starts it at a nice value of 10 and first in line when memory runs out, then
+moves it into a systemd scope of its own in the `app-amuxagents` slice
+(`os::process::set_apart`): all agents together weigh what amux does, and a
+kill for memory takes one agent's scope and not amux. Without systemd it
+stays in amux's group. A terminal a person opens in amux runs at ordinary
+priority.
 
 | While | What happens | Result |
 |---|---|---|

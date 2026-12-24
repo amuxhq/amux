@@ -24,9 +24,8 @@ use crate::support;
 
 const SCOPE: &str = "analytics-test";
 
-/// What `host` counted, without steps that ran over their budget: a step's
-/// budget is wall-clock time, so a loaded machine counts some and an idle
-/// one none.
+/// What `host` counted, without steps that ran over their budget: a debug
+/// build's step may.
 fn of(recording: &Recording, host: uuid::Uuid) -> Vec<Event> {
     recording
         .events()

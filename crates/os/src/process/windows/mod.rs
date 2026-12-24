@@ -32,14 +32,16 @@ use windows_sys::Win32::System::JobObjects::{
 #[cfg(feature = "async")]
 use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
 use windows_sys::Win32::System::Threading::{
-    CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
-    CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
+    BELOW_NORMAL_PRIORITY_CLASS, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP,
+    CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetExitCodeProcess, GetProcessId,
     GetProcessTimes, INFINITE, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
     OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+    PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ProcessPowerThrottling, QueryFullProcessImageNameW,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, SetProcessInformation, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use super::{Descendant, Detach, Given, Replaced, Spawnable, Spawned, Stream};
@@ -60,6 +62,33 @@ pub(super) fn detach(cmd: &mut std::process::Command, _how: Detach) {
 /// Windows has no process groups to kill: a job holds what a process
 /// starts.
 pub(super) fn own_group(_cmd: &mut std::process::Command) {}
+
+/// Below normal, which Windows hands on to every process started from one
+/// that has it. The only creation flag of a command std starts: it replaces
+/// any set before.
+pub(super) fn give_way(cmd: &mut std::process::Command) {
+    cmd.creation_flags(BELOW_NORMAL_PRIORITY_CLASS);
+}
+
+pub(super) fn answer_promptly() {
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        // This process decides its execution speed, and decides against
+        // throttling it.
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: 0,
+    };
+    // SAFETY: this process, and a live structure of the size named. Windows
+    // before 10 1709 refuses it and throttles nothing.
+    unsafe {
+        SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            std::ptr::from_ref(&state).cast(),
+            size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        )
+    };
+}
 
 /// Windows has no sessions to lead: a process stays in its starter's job
 /// unless [`super::spawn_background`] breaks it away.

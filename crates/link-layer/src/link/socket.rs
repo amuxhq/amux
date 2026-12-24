@@ -1063,8 +1063,23 @@ fn bind_claimed(socket: socket2::Socket, at: SocketAddr) -> io::Result<std::net:
     Ok(socket.into())
 }
 
+/// How much may wait in the system for this process to read it. One socket
+/// carries every link, and what arrives past this is dropped: on a busy
+/// machine it may be a tenth of a second before the process runs again,
+/// which at 100 Mbit/s is over a megabyte.
+const RECEIVE_BUFFER: usize = 2 * 1024 * 1024;
+
 fn udp_socket(domain: socket2::Domain) -> io::Result<socket2::Socket> {
-    socket2::Socket::new(domain, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))
+    let socket = socket2::Socket::new(domain, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))?;
+    // The system caps it (Linux's `net.core.rmem_max`) or refuses; what it
+    // gives serves.
+    if socket
+        .recv_buffer_size()
+        .is_ok_and(|size| size < RECEIVE_BUFFER)
+    {
+        let _ = socket.set_recv_buffer_size(RECEIVE_BUFFER);
+    }
+    Ok(socket)
 }
 
 fn dual_stack_socket() -> io::Result<socket2::Socket> {

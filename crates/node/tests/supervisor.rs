@@ -198,9 +198,8 @@ struct Fixture {
     /// Processes started from the binary at the path, standing in for the
     /// agents and tool servers of the build installed then.
     running: Vec<Child>,
-    /// The supervisor core's step budget, when a test sets one: the
-    /// stand-in otherwise gives it a second.
-    step_budget_micros: Option<u64>,
+    /// Whether the supervisor holds the machine awake.
+    keep_awake: bool,
 }
 
 impl Fixture {
@@ -217,7 +216,7 @@ impl Fixture {
             supervisor: None,
             launcher: None,
             running: Vec::new(),
-            step_budget_micros: None,
+            keep_awake: false,
         };
         let build = fixture.build("1.0.0");
         write_executable(|| std::fs::copy(build, &fixture.bin)).unwrap();
@@ -288,8 +287,8 @@ impl Fixture {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log);
-        if let Some(micros) = self.step_budget_micros {
-            command.env("FAKE_AMUX_STEP_BUDGET_MICROS", micros.to_string());
+        if self.keep_awake {
+            command.env("FAKE_AMUX_KEEP_AWAKE", "1");
         }
         command
     }
@@ -650,48 +649,34 @@ async fn restarts_the_daemon_whenever_it_exits_and_stops_it_when_asked() {
     assert!(!locked(&lock), "a stopped supervisor releases its lock");
 }
 
-/// The supervisor core times its steps against the budget in its
-/// parameters: under a budget of zero the running supervisor soon takes a
-/// step over it, and writes the text file of its state and inputs that
-/// names the overrun, once in the interval however many steps run over.
+/// A supervisor that becomes the installed build lets go of its hold on the
+/// machine's sleep first: the exec would keep it, held by nobody, and each
+/// update would add one.
+// macOS only by nature: a power assertion, which only macOS shows (pmset)
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
-async fn a_step_over_its_budget_leaves_the_supervisors_state_and_inputs_file() {
+async fn an_update_leaves_one_hold_on_the_machines_sleep() {
     let mut fixture = Fixture::new().await;
-    fixture.step_budget_micros = Some(0);
-    fixture.start();
+    fixture.keep_awake = true;
+    let supervisor = fixture.start();
     fixture.nth(1, "go", "1.0.0").await;
-    let reports = fixture.dir.join("data").join(node::REPORTS);
-    let files = until("the supervisor's dump", || {
-        let files: Vec<PathBuf> = std::fs::read_dir(&reports)
-            .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
-            .unwrap_or_default();
-        std::future::ready((!files.is_empty()).then_some(files).ok_or("no file yet"))
-    })
-    .await
-    .unwrap();
-    assert_eq!(files.len(), 1, "{files:?}");
-    let name = files[0].file_name().unwrap().to_string_lossy().into_owned();
-    assert!(
-        name.starts_with("supervisor-") && name.ends_with(".json"),
-        "{name}"
-    );
-    let text = std::fs::read_to_string(&files[0]).unwrap();
-    let written: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let reason = written["reason"].as_str().unwrap_or_default();
-    println!("{}\n{reason}", files[0].display());
-    assert!(
-        reason.starts_with(&format!(
-            "{}a step took ",
-            node::supervisor::SUPERVISOR_CORE_DUMP
-        )) && reason.contains(", over its budget of 0 µs"),
-        "{text}"
-    );
-    assert_eq!(written["core"], "supervisor", "{text}");
-    assert!(written["now"]["params"].is_object(), "{text}");
+    fixture.publish("2.0.0");
+    fixture.nth(1, "supervise-inherited", "2.0.0").await;
+    // The one that took over runs, and has taken a hold of its own.
+    fixture.ticks(1).await;
+    let output = std::process::Command::new("pmset")
+        .args(["-g", "assertions"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let held: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains(&format!("pid {supervisor}(")))
+        .filter(|line| line.contains(node::supervisor::KEEP_AWAKE_REASON))
+        .collect();
+    assert_eq!(held.len(), 1, "{said}");
     fixture.stop_supervisor().await;
     assert!(fixture.supervisor_exit().await.success());
-    // Every step ran over, and the file stayed one.
-    assert_eq!(std::fs::read_dir(&reports).unwrap().count(), 1);
 }
 
 /// The supervisor becomes the installed build keeping its child, the pipe
@@ -843,6 +828,8 @@ async fn an_update_installs_the_releases_launcher_beside_the_binary_while_it_run
         "the running launcher kept its line"
     );
 
+    // The one that took over listens once it runs.
+    fixture.ticks(1).await;
     fixture.stop_supervisor().await;
     assert!(fixture.launcher_exit().await.success());
     assert_eq!(

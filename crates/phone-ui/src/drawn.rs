@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use app_core::ByteKey;
 use app_phone::{PhoneCore, PhoneScreen};
+use gui::paint::Pixels;
 use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
 pub use ui_parts::pictures::Film;
@@ -17,6 +18,7 @@ pub struct Drawn {
     pub(crate) entries: Entries,
     pub(crate) patches: Patches,
     pub(crate) review: crate::review::Entries,
+    frozen: Option<Arc<Pixels>>,
 }
 
 /// Something to be made, by whoever has the time.
@@ -42,6 +44,16 @@ impl Work {
 }
 
 impl Drawn {
+    /// The screen as it froze for the report being written, which only the
+    /// app that froze it can read; none where it could not be photographed.
+    pub fn freeze(&mut self, pixels: Option<Arc<Pixels>>) {
+        self.frozen = pixels;
+    }
+
+    pub(crate) fn frozen(&self) -> Option<&Arc<Pixels>> {
+        self.frozen.as_ref()
+    }
+
     /// What this screen needs that nobody is making yet.
     pub fn work(&mut self, screen: &PhoneScreen, core: &PhoneCore) -> Vec<Work> {
         let pictures = self.pictures.unread(screen, |hash| core.blob(hash));

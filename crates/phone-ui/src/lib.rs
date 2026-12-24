@@ -32,7 +32,7 @@
 //! will do.
 //!
 //! **Controls** are in `controls.rs`: `button` and `buttons`, `switch`,
-//! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
+//! `radio`, `segmented`, `pills`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
 //! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
 //! asks which phone it is on only for the order its parts stand in. What a
@@ -73,38 +73,52 @@
 //! [`MARGIN`]: look::MARGIN
 //! [`FLOATS_IN`]: look::FLOATS_IN
 
+mod accounts;
 mod agents;
 mod asks;
 mod chat;
 mod composer;
 pub mod controls;
+mod devices;
 mod does;
 mod drawn;
 mod feed;
 mod fields;
+mod first_run;
 mod foot;
 pub mod look;
+mod network;
 mod new_agent;
 mod overview;
+mod pairing;
+mod paywall;
+mod report;
 mod review;
 pub mod rows;
+mod settings;
 mod step;
 #[cfg(test)]
 mod stories;
+mod usage;
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
 pub use agents::agent_menu;
+use app_core::accounts::{AccountsView, LeavingQuestion, SignInOfferView};
 use app_core::card::CardView;
+use app_core::devices::{AskView, PairingView, UnpairQuestion};
+use app_core::fleet::NoAgents;
+use app_core::reports::{OpenReport, ReportView};
+use app_core::usage::RedeemQuestion;
 use app_core::{ChatPane, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
 pub use fields::{Written, number, written};
-use gui::el::El;
+use gui::el::{El, layers};
 use gui::window::Around;
 pub use look::{Look, System, theme};
 pub use ui_parts::said::Now;
@@ -133,39 +147,68 @@ pub fn page(
     if !draws(screen, place) {
         return None;
     }
-    match place {
-        PhonePlace::Tab(Tab::Agents) => {
-            Some((agents::agents(screen, app), agents::written(screen, app)))
-        }
-        PhonePlace::Tab(Tab::Devices) => None,
+    let (page, fields) = match place {
+        PhonePlace::Tab(tab) => on_tab(screen, *tab, app),
         PhonePlace::Page(page) => on_stack(screen, page, app),
-        PhonePlace::Sheet => Some(match in_sheet(screen)? {
-            InSheet::NewAgent => (
-                new_agent::new_agent(screen, app),
-                new_agent::written(screen),
-            ),
-            InSheet::Settings(chat, card) => (overview::settings(chat, card, app), Vec::new()),
-        }),
-    }
+        PhonePlace::Sheet => in_sheet(screen).map(|what| sheet(screen, what, app)),
+    }?;
+    // Over all there is, and so in the one view that nothing covers.
+    let covered = *place != PhonePlace::Sheet && in_sheet(screen).is_some();
+    let on_top = *place == PhonePlace::Sheet || *place == on_top(screen);
+    let page = match &screen.pages.report {
+        Some(ReportView::Offered { take, no }) if on_top && !covered => {
+            layers([page, report::offered(take, no, app)])
+        }
+        _ => page,
+    };
+    Some((page, fields))
 }
 
 /// Whether [`page`] has this place now. Where it has not, the app shows a
 /// page of its own, or leaves as it was one that is on its way out.
 pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
     match place {
-        PhonePlace::Tab(tab) => *tab == Tab::Agents && screen.frame.tab == *tab,
+        PhonePlace::Tab(tab) => {
+            let there = match tab {
+                Tab::Agents => screen.pages.fleet.is_some(),
+                Tab::Devices => screen.pages.devices.is_some(),
+            };
+            there && screen.frame.tab == *tab
+        }
         PhonePlace::Page(page) => {
-            let drawn = matches!(
-                page,
+            let pages = &screen.pages;
+            let drawn = match page {
                 PhonePage::Chat(_)
-                    | PhonePage::Message(_)
-                    | PhonePage::NewAgent
-                    | PhonePage::Tool(_, Tool::Review)
-                    | PhonePage::Settled
-            );
+                | PhonePage::Message(_)
+                | PhonePage::NewAgent
+                | PhonePage::Tool(_, Tool::Review)
+                | PhonePage::Settled
+                | PhonePage::Settings => true,
+                PhonePage::Usage => pages.usage.is_some(),
+                PhonePage::UsageAccount => pages
+                    .usage
+                    .as_ref()
+                    .is_some_and(|usage| usage.open.is_some()),
+                PhonePage::Pro => pages.pro.is_some(),
+                PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => false,
+            };
             drawn && screen.frame.stack.iter().any(|it| it.page == *page)
         }
         PhonePlace::Sheet => in_sheet(screen).is_some(),
+    }
+}
+
+fn on_tab(screen: &PhoneScreen, tab: Tab, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let pages = &screen.pages;
+    let (devices, network) = (pages.devices.as_ref(), pages.network.as_ref());
+    let nothing = pages.fleet.as_ref().and_then(|fleet| fleet.nothing);
+    match tab {
+        Tab::Devices => Some((devices::devices(devices?, network, app), Vec::new())),
+        Tab::Agents if nothing == Some(NoAgents::None { paired: false }) => {
+            let page = first_run::first_run(devices, network, pages.account.as_ref(), app);
+            Some((page, Vec::new()))
+        }
+        Tab::Agents => Some((agents::agents(screen, app), agents::written(screen, app))),
     }
 }
 
@@ -187,22 +230,75 @@ fn on_stack(
             Some((review::review(screen, id, app), review::written(screen, id)))
         }
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
-        _ => None,
+        PhonePage::Settings => Some((settings_of(screen, app), Vec::new())),
+        PhonePage::Usage => Some((usage::usage(screen.pages.usage.as_ref()?, app), Vec::new())),
+        PhonePage::UsageAccount => {
+            let usage = screen.pages.usage.as_ref()?;
+            Some((usage::account(usage, usage.open.as_ref()?, app), Vec::new()))
+        }
+        PhonePage::Pro => Some((
+            paywall::paywall(screen.pages.pro.as_ref()?, app),
+            Vec::new(),
+        )),
+        PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => None,
     }
+}
+
+fn settings_of(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
+    let pages = &screen.pages;
+    let made_of = settings::Settings {
+        page: pages.settings.as_ref(),
+        accounts: pages.accounts.as_ref(),
+        account: pages.account.as_ref(),
+        appearance: pages.appearance.as_ref(),
+        notifications: pages.notifications.as_ref(),
+        export: pages.export.as_ref(),
+    };
+    settings::settings(made_of, app)
 }
 
 /// What a sheet can hold.
 enum InSheet<'a> {
+    Report(&'a ReportView, &'a OpenReport),
+    /// An account another device offers this one.
+    Offer(&'a SignInOfferView),
+    /// Another device asks to pair.
+    Ask(&'a AskView),
+    Pairing(&'a PairingView),
+    Unpair(&'a UnpairQuestion),
+    Leaving(&'a LeavingQuestion),
+    Redeem(&'a RedeemQuestion),
     NewAgent,
+    Settings,
+    Accounts(&'a AccountsView),
     /// What an agent runs on, from its chat.
-    Settings(&'a ChatPane, &'a CardView),
+    RunsOn(&'a ChatPane, &'a CardView),
 }
 
+/// What there is to answer first, and else what was opened. There is one at
+/// a time.
 fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
+    let pages = &screen.pages;
+    if let Some(view @ ReportView::Open(open)) = &pages.report {
+        return Some(InSheet::Report(view, open));
+    }
+    let offer = pages.account.as_ref().and_then(|it| it.offer.as_ref());
+    let devices = pages.devices.as_ref();
+    let (accounts, usage) = (pages.accounts.as_ref(), pages.usage.as_ref());
+    let asked = (offer.filter(|_| screen.frame.offer).map(InSheet::Offer))
+        .or_else(|| pages.devices_around.asks.first().map(InSheet::Ask))
+        .or_else(|| Some(InSheet::Pairing(devices?.pairing.as_ref()?)))
+        .or_else(|| Some(InSheet::Unpair(devices?.unpair.as_ref()?)))
+        .or_else(|| Some(InSheet::Leaving(accounts?.question.as_ref()?)))
+        .or_else(|| Some(InSheet::Redeem(usage?.question.as_ref()?)));
+    if asked.is_some() {
+        return asked;
+    }
     if let Some(sheet) = &screen.frame.sheet {
         return match sheet.kind {
             SheetKind::NewAgent => Some(InSheet::NewAgent),
-            SheetKind::Settings | SheetKind::Accounts => None,
+            SheetKind::Settings => Some(InSheet::Settings),
+            SheetKind::Accounts => accounts.map(InSheet::Accounts),
         };
     }
     let page = screen.frame.stack.last()?;
@@ -211,7 +307,34 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
     };
     let chat = screen.chats.get(id)?;
     let card = chat.card.as_ref().filter(|it| it.picking.is_some())?;
-    Some(InSheet::Settings(chat, card))
+    Some(InSheet::RunsOn(chat, card))
+}
+
+fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Written>) {
+    let page = match what {
+        InSheet::Report(view, open) => return (report::report(open, app), report::written(view)),
+        InSheet::Leaving(question) => {
+            return (
+                accounts::leaving(question, app),
+                accounts::written(question),
+            );
+        }
+        InSheet::NewAgent => {
+            return (
+                new_agent::new_agent(screen, app),
+                new_agent::written(screen),
+            );
+        }
+        InSheet::Offer(offer) => accounts::offered(offer, app),
+        InSheet::Ask(ask) => pairing::ask(ask, app),
+        InSheet::Pairing(pairing) => pairing::pairing(pairing, app),
+        InSheet::Unpair(question) => devices::unpairing(question, app),
+        InSheet::Redeem(question) => usage::redeem(question, app),
+        InSheet::Settings => settings_of(screen, app),
+        InSheet::Accounts(accounts) => accounts::switcher(accounts, &screen.frame.offers, app),
+        InSheet::RunsOn(chat, card) => overview::settings(chat, card, app),
+    };
+    (page, Vec::new())
 }
 
 /// What the phone shows now, beneath any sheet.

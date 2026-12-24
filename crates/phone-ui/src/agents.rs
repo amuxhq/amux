@@ -7,10 +7,10 @@ use std::rc::Rc;
 
 use app_core::accounts::Standing;
 use app_core::devices::DeviceRow;
-use app_core::fleet::{AgentListView, AgentRow, AgentScope, FleetAct, NoAgents};
-use app_core::kit::{self, Shared, Words};
+use app_core::fleet::{AgentListView, AgentRow, AgentScope, NoAgents};
+use app_core::kit::{self, Shared};
 use app_core::new_agent::NotMade;
-use app_core::{Act, DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
+use app_core::{DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
 use app_phone::{PhoneIntent, PhoneOffer, PhonePage, PhoneScreen};
 use gui::el::{El, Offer, by_hand, column, mark, maybe, nothing, row, sideways, words};
 use gui::geom::rect;

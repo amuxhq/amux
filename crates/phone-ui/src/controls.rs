@@ -41,6 +41,8 @@ pub enum Tone {
     Beside,
     /// What it does is not taken back.
     Undoes,
+    /// The same, and it is the one to press.
+    Destroys,
 }
 
 /// A button with a word on it. It is as wide as its word, or as it is told
@@ -53,18 +55,21 @@ pub fn button(look: &Look, said: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
     let ink = match (tone, ready) {
         (_, false) => FAINT,
         (Tone::First, _) => GROUND,
+        (Tone::Destroys, _) => ON_ACCENT,
         (Tone::Beside, _) => INK,
-        (Tone::Undoes, _) => ON_ACCENT,
+        (Tone::Undoes, _) => REMOVED,
     };
-    let word = words(span(said.to_owned(), look.body.weight(SEMIBOLD), ink)).lines(1);
+    let word = words(span(said.to_owned(), look.body.weight(SEMIBOLD), ink))
+        .lines(2)
+        .lines_stand(Align::Middle);
     let shown = middle(word)
-        .height(look.grown(44.0).max(44.0))
-        .pad_xy(16.0, 0.0)
+        .least(0.0, look.grown(44.0).max(44.0))
+        .pad_xy(16.0, 8.0)
         .round(14.0);
     let shown = match (tone, ready) {
         (Tone::First, true) => shown.fill(INK).held(INK.alpha(200, 200)),
-        (Tone::Undoes, true) => shown.fill(REMOVED).held(REMOVED.alpha(200, 200)),
-        (Tone::First | Tone::Undoes, false) => shown.fill(SUNKEN),
+        (Tone::Destroys, true) => shown.fill(REMOVED).held(REMOVED.alpha(200, 200)),
+        (Tone::First | Tone::Destroys, false) => shown.fill(SUNKEN),
         _ => shown.border(1.0, LINE).held(HELD),
     };
     shown.press(does)
@@ -189,6 +194,35 @@ pub fn switch(look: &Look, name: &str, on: bool, does: Offer<Do>) -> El<Do> {
         .press(does)
 }
 
+/// Something more that what is about to be done can do, on or off: a switch
+/// after its words on the iPhone, a box before them on Android.
+pub fn tick(look: &Look, said: &str, under: &str, on: bool, does: Offer<Do>) -> El<Do> {
+    let set = |said: &str, set, ink| words(span(said.to_owned(), set, ink));
+    let what = column([set(said, look.body, INK), set(under, look.caption, MUTED)]).gap(2.0);
+    match look.system {
+        System::Iphone => row([what.grow(), switch(look, said, on, does)]).gap(12.0),
+        System::Android => {
+            let side = look.grown(19.0);
+            let square = if on {
+                let check = mark(icons::CHECK, side - 4.0, GROUND);
+                middle(check).fill(INK)
+            } else {
+                column([]).border(2.0, FAINT)
+            };
+            let square = square.size(side, side).round(4.0).stiff();
+            row([square, what.grow()])
+                .gap(12.0)
+                .pad_xy(0.0, 6.0)
+                .round(CONTROL)
+                .held(HELD)
+                .name(said.to_owned())
+                .role(Role::CheckBox)
+                .on(on)
+                .press(does)
+        }
+    }
+}
+
 /// Whether this one of several is the one picked: a mark for the row that
 /// is pressed.
 pub fn radio(look: &Look, picked: bool) -> El<Do> {
@@ -216,6 +250,29 @@ pub fn segmented<'a>(
     name: &str,
     choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
 ) -> El<Do> {
+    picker(look, name, choices, (THUMB, INK))
+}
+
+/// [`segmented`] for the end of a row, where the iPhone marks the one picked
+/// in ink: a white thumb that small is lost among the rows around it.
+pub fn pills<'a>(
+    look: &Look,
+    name: &str,
+    choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
+) -> El<Do> {
+    let on = match look.system {
+        System::Iphone => (INK, GROUND),
+        System::Android => (THUMB, INK),
+    };
+    picker(look, name, choices, on)
+}
+
+fn picker<'a>(
+    look: &Look,
+    name: &str,
+    choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
+    (thumb, on_thumb): (Shade, Shade),
+) -> El<Do> {
     let (tall, inside) = match look.system {
         System::Iphone => (36.0, 2.0),
         System::Android => (44.0, 4.0),
@@ -227,18 +284,15 @@ pub fn segmented<'a>(
     };
     let stacks = look.stacks();
     let choices = choices.into_iter().map(|(said, picked, does)| {
-        let word = words(span(said.to_owned(), look.detail.weight(MEDIUM), INK));
-        let word = match stacks {
-            true => word.lines_stand(Align::Middle),
-            false => word.lines(1),
-        };
-        let one = middle(word)
+        let ink = if picked { on_thumb } else { INK };
+        let word = span(said.to_owned(), look.detail.weight(MEDIUM), ink);
+        let one = middle(words(word).lines(2).lines_stand(Align::Middle))
             .least(0.0, tall - 2.0 * inside)
             .round(round - inside)
             .name(said)
             .role(Role::RadioButton)
             .on(picked);
-        let one = if picked { one.fill(THUMB) } else { one };
+        let one = if picked { one.fill(thumb) } else { one };
         one.press(does).grow()
     });
     let choices: Vec<_> = choices.collect();

@@ -971,7 +971,7 @@ impl<A> El<A> {
     }
 
     /// Tab passes it by, as it does every radio button but the one chosen:
-    /// the arrows go to it from there.
+    /// the arrows go to it from there. A screen reader is still told of it.
     pub fn passed_by(mut self, passed: bool) -> Self {
         self.says.passed_by = passed;
         self

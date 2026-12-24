@@ -1957,26 +1957,30 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
     assert_eq!(last(800, 1100), 100.0);
 }
 
+/// Keeps what the screen asks of its window.
+#[derive(Default)]
+struct Asked(RefCell<Vec<Ask>>);
+
+impl Window for Asked {
+    fn ask(&self, ask: Ask) {
+        self.0.borrow_mut().push(ask);
+    }
+}
+
+fn about(name: &str) -> Vec<Item<Do>> {
+    vec![Item::Do {
+        name: name.to_owned(),
+        offer: Offer::Ready(Do::Count),
+        ticked: false,
+        shortcut: None,
+    }]
+}
+
 #[test]
 fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
     fn view(_: &Made) -> El<Do> {
-        let about = |name: &str| {
-            vec![Item::Do {
-                name: name.to_owned(),
-                offer: Offer::Ready(Do::Count),
-                ticked: false,
-                shortcut: None,
-            }]
-        };
         let row = |name: &str, on| button(name, Do::Late).on(on).second_menu(about(name));
         column([row("one", false), row("two", true)]).keys(|_| None)
-    }
-    #[derive(Default)]
-    struct Asked(RefCell<Vec<Ask>>);
-    impl Window for Asked {
-        fn ask(&self, ask: Ask) {
-            self.0.borrow_mut().push(ask);
-        }
     }
     let turns = shown(view);
     let asked = Rc::new(Asked::default());
@@ -1991,6 +1995,43 @@ fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
     assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));
     let [one, two] = ["one", "two"].map(|name| place(&turns, name));
     assert!(at.y >= two.bottom() && two.y > one.y, "under it");
+}
+
+#[test]
+fn a_screen_reader_opens_the_menu_of_a_row() {
+    use crate::window::accesskit::{Action, ActionRequest, TreeId};
+    fn view(_: &Made) -> El<Do> {
+        let row = |name: &str| button(name, Do::Late).second_menu(about(name));
+        column([row("one"), row("two"), button("three", Do::Late)])
+    }
+    let turns = shown(view);
+    let asked = Rc::new(Asked::default());
+    let window: Rc<dyn Window> = asked.clone();
+    turns.in_window(&window);
+    turns.frame(Time::ZERO);
+    let told = turns.access();
+    let node = |id| told.nodes.iter().find(|it| it.0 == id).expect("it is told of");
+    let kids = told.nodes[0].1.children().iter();
+    let shown: Vec<_> = kids.map(|id| node(*id).1.label().unwrap_or_default()).collect();
+    assert_eq!(
+        shown,
+        ["one", "Actions for one", "two", "Actions for two", "three"]
+    );
+    let menu = told.nodes.iter();
+    let mut menu = menu.filter(|it| it.1.label() == Some("Actions for two"));
+    turns.input(
+        Input::Access(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: menu.next().expect("it is told of").0,
+            data: None,
+        }),
+        Time::ZERO,
+    );
+    let Some(Ask::Menu { items, .. }) = asked.0.borrow_mut().pop() else {
+        panic!("a menu")
+    };
+    assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));
 }
 
 #[test]

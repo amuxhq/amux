@@ -1447,6 +1447,7 @@ impl<A: Clone + 'static> Ui<A> {
                             let link = self.link(link);
                             link.iter().for_each(|link| follow(link, &mut came));
                         }
+                        None if self.opens_second(target, &mut came) => {}
                         None => self.act(target, false, &mut came),
                     },
                     accesskit::Action::Focus => {
@@ -1672,6 +1673,27 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
+    /// Opens an element's second menu under it, for one who asked without the
+    /// pointer.
+    fn open_second(&mut self, place: &Place<A>, came: &mut Came<A>) {
+        let corner = point(place.at.x, place.at.bottom());
+        self.open(&place.node.says.second, corner * self.around.scale, came);
+    }
+
+    /// Opens the second menu a screen reader knows by this id, if it is one's.
+    fn opens_second(&mut self, id: Id, came: &mut Came<A>) -> bool {
+        let geometry = self.geometry.clone();
+        let mut with = geometry.places.iter();
+        let place = with.find(|place| {
+            !place.node.says.second.is_empty() && crate::access::menu_of(place.node.id) == id
+        });
+        if let Some(place) = place {
+            self.opener = Some(place.node.id);
+            self.open_second(place, came);
+        }
+        place.is_some()
+    }
+
     fn key(&mut self, press: KeyPress, came: &mut Came<A>) {
         came.actions.extend(self.at_every_key());
         let geometry = self.geometry.clone();
@@ -1746,8 +1768,7 @@ impl<A: Clone + 'static> Ui<A> {
             };
             let place = around.or_else(|| (0..geometry.places.len()).find(chosen));
             if let Some(place) = place.map(|at| &geometry.places[at]) {
-                let corner = point(place.at.x, place.at.bottom());
-                self.open(&place.node.says.second, corner * self.around.scale, came);
+                self.open_second(place, came);
             }
             return;
         }

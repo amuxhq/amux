@@ -1,0 +1,275 @@
+import AmuxAppCore
+import AmuxDesign
+import AmuxMirror
+import UIKit
+
+/// A page drawn by the core's own toolkit rather than by views of this
+/// package, with the app's bar around it and the fields one writes in as the
+/// only native views on it.
+@MainActor
+public struct DrawnPage {
+    /// It scrolls by itself: to the system it is always amid what it could
+    /// show, for a bar over it to fade it.
+    public let view: UIScrollView
+    /// Has a view stand where the page has a place of this number.
+    public let hasField: (UInt64, UIView) -> Void
+    /// The page has no such place any more.
+    public let fieldGone: (UInt64) -> Void
+    /// How tall that view wants to be at the width it has.
+    public let fieldTall: (UInt64, CGFloat) -> Void
+    /// That view took the keyboard, or let it go.
+    public let fieldHasKeyboard: (UInt64, Bool) -> Void
+
+    public init(
+        view: UIScrollView,
+        hasField: @escaping (UInt64, UIView) -> Void,
+        fieldGone: @escaping (UInt64) -> Void,
+        fieldTall: @escaping (UInt64, CGFloat) -> Void,
+        fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
+    ) {
+        self.view = view
+        self.hasField = hasField
+        self.fieldGone = fieldGone
+        self.fieldTall = fieldTall
+        self.fieldHasKeyboard = fieldHasKeyboard
+    }
+}
+
+/// A field on such a page.
+public struct DrawnPageField {
+    /// The number of its place.
+    public let number: UInt64
+    public let field: FieldId
+    public let given: Given
+    /// What it says while nothing is written in it.
+    public let hint: String
+    /// What is written is not shown.
+    public let secret: Bool
+    /// It takes a number.
+    public let numeric: Bool
+
+    public init(number: UInt64, field: FieldId, given: Given, hint: String, secret: Bool, numeric: Bool) {
+        self.number = number
+        self.field = field
+        self.given = given
+        self.hint = hint
+        self.secret = secret
+        self.numeric = numeric
+    }
+}
+
+/// What a drawn page has the screen around it do.
+@MainActor
+public protocol DrawnPageHost: AnyObject {
+    /// These are the fields it has from now on. First told as the page is
+    /// made, before its maker has it.
+    func writes(in fields: [DrawnPageField])
+    /// Asks which photos, or else which files, go with what is written.
+    func pick(photos: Bool)
+    /// Takes what is half written as it is.
+    func finishWriting()
+    func leaveField()
+}
+
+/// A native view one writes in, which its page gives a width and asks a
+/// height of.
+@MainActor
+protocol PageField: UIView {
+    /// It wants another height, or was given another width.
+    var measureChanged: (() -> Void)? { get set }
+    var focusChanged: ((Bool) -> Void)? { get set }
+    func show(_ field: DrawnPageField)
+    func height(forWidth width: CGFloat) -> CGFloat
+    func finish()
+    func leave()
+}
+
+/// The fields of one drawn page, each made as the page first has it.
+@MainActor
+final class PageFields {
+    /// What the fields stand on, once it is there.
+    var page: DrawnPage? { didSet { told.forEach(stand) } }
+
+    private let make: (DrawnPageField) -> any PageField
+    private var told: [DrawnPageField] = []
+    private var views: [UInt64: any PageField] = [:]
+
+    init(make: @escaping (DrawnPageField) -> any PageField) { self.make = make }
+
+    func show(_ fields: [DrawnPageField]) {
+        told = fields
+        for (number, view) in views where !fields.contains(where: { $0.number == number }) {
+            view.leave()
+            page?.fieldGone(number)
+            views[number] = nil
+        }
+        fields.forEach(stand)
+    }
+
+    func finish() { views.values.forEach { $0.finish() } }
+    func leave() { views.values.forEach { $0.leave() } }
+
+    private func stand(_ field: DrawnPageField) {
+        guard let page else { return }
+        if let view = views[field.number] { return view.show(field) }
+        let view = make(field)
+        let number = field.number
+        views[number] = view
+        view.measureChanged = { [weak view] in
+            guard let view, view.bounds.width > 1 else { return }
+            page.fieldTall(number, view.height(forWidth: view.bounds.width))
+        }
+        view.focusChanged = { page.fieldHasKeyboard(number, $0) }
+        view.show(field)
+        page.hasField(number, view)
+    }
+}
+
+/// A field for plain words, or for a secret or a number, on a frame the page
+/// draws.
+@MainActor
+final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDelegate {
+    var measureChanged: (() -> Void)?
+    var focusChanged: ((Bool) -> Void)?
+
+    private let phone: PhoneDoing
+    private let design: Design
+    private let hint = UILabel()
+    /// Words that run over several lines. One line, where they are a secret:
+    /// UIKit hides only those.
+    private let words = UITextView()
+    private let line = UITextField()
+    private var field: DrawnPageField
+    private var core: CoreField?
+    private var held: GivenView?
+    private var width: CGFloat = 0
+
+    private var input: UIView & UITextInput { field.secret ? line : words }
+
+    init(_ field: DrawnPageField, phone: PhoneDoing, design: Design) {
+        self.field = field
+        self.phone = phone
+        self.design = design
+        super.init(frame: .zero)
+        words.backgroundColor = .clear
+        words.textContainerInset = .zero
+        words.textContainer.lineFragmentPadding = 0
+        words.alwaysBounceVertical = false
+        words.delegate = self
+        line.delegate = self
+        line.isSecureTextEntry = field.secret
+        line.addAction(UIAction { [weak self] _ in self?.lineEdited() }, for: .editingChanged)
+        hint.isAccessibilityElement = false
+        for view in [input as UIView, hint] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        addPinnedSubview(input)
+        addSubview(hint)
+        NSLayoutConstraint.activate([
+            hint.topAnchor.constraint(equalTo: topAnchor),
+            hint.leadingAnchor.constraint(equalTo: leadingAnchor),
+            hint.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+        ])
+        dress()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in self.dress() }
+        if !field.secret { makeCore() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    private var plain: [NSAttributedString.Key: Any] {
+        [.font: design.uiFont(.body, traits: traitCollection), .foregroundColor: design.ink.uiColor]
+    }
+
+    private func dress() {
+        let font = design.uiFont(.body, traits: traitCollection)
+        words.keyboardType = field.numeric ? .decimalPad : .default
+        words.font = font
+        words.textColor = design.ink.uiColor
+        words.typingAttributes = plain
+        line.font = font
+        line.textColor = design.ink.uiColor
+        hint.font = font
+        hint.textColor = design.inkFaint.uiColor
+        tintColor = design.accent.uiColor
+        measureChanged?()
+    }
+
+    private func makeCore() {
+        core = CoreField(
+            words, plain: plain,
+            piece: { NoPiece($0) },
+            given: { [unowned self] in field.given },
+            typed: { [unowned self] edit in phone.act(fieldTyped(field: field.field, edit: edit)) })
+    }
+
+    func show(_ field: DrawnPageField) {
+        self.field = field
+        hint.text = field.hint
+        input.accessibilityLabel = field.hint
+        if field.secret {
+            if held?.rev != field.given.rev {
+                held = field.given
+                if line.text != field.given.words.text { line.text = field.given.words.text }
+            }
+        } else {
+            core?.level()
+        }
+        changed()
+    }
+
+    private func lineEdited() {
+        if let act = held?.typed(line.text ?? "", in: field.field) { phone.act(act) }
+        changed()
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        core?.edited()
+        changed()
+    }
+
+    private func changed() {
+        hint.isHidden = field.secret ? line.text?.isEmpty == false : words.hasText
+        measureChanged?()
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let room = CGSize(width: width, height: .greatestFiniteMagnitude)
+        return ceil(input.sizeThatFits(room).height)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width != width else { return }
+        width = bounds.width
+        measureChanged?()
+    }
+
+    func finish() { core?.finish() }
+    func leave() { _ = resignFirstResponder() }
+
+    func textViewDidBeginEditing(_ textView: UITextView) { focusChanged?(true) }
+    func textViewDidEndEditing(_ textView: UITextView) { focusChanged?(false) }
+    func textFieldDidBeginEditing(_ textField: UITextField) { focusChanged?(true) }
+    func textFieldDidEndEditing(_ textField: UITextField) { focusChanged?(false) }
+
+    // The keyboard is the input's.
+    override var canBecomeFirstResponder: Bool { input.canBecomeFirstResponder }
+    override var isFirstResponder: Bool { input.isFirstResponder }
+    override func becomeFirstResponder() -> Bool { input.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { input.resignFirstResponder() }
+}
+
+/// Only a message has files among its words.
+private final class NoPiece: NSTextAttachment, FilePiece {
+    let file: FileId
+
+    init(_ file: FileId) {
+        self.file = file
+        super.init(data: nil, ofType: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not kept in an archive") }
+}

@@ -209,10 +209,10 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 PhonePage::Chat(_)
                 | PhonePage::Message(_)
                 | PhonePage::NewAgent
-                | PhonePage::Tool(..)
                 | PhonePage::DeviceFiles(..)
                 | PhonePage::Settled
                 | PhonePage::Settings => true,
+                PhonePage::Tool(_, tool) => !matches!(tool, Tool::Card | Tool::Files),
                 PhonePage::Usage => pages.usage.is_some(),
                 PhonePage::UsageAccount => pages
                     .usage

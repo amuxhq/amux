@@ -411,7 +411,7 @@ public final class PhoneShellController: AmuxViewController,
 
         case .drawn:
             guard let sheet = drawn ?? nil,
-                  let screen = DrawnPageScreen.drawing(.sheet, mirror: mirror, phone: phone, design: design)
+                  let screen = DrawnPageScreen.drawing(.sheet(sheet.id), mirror: mirror, phone: phone, design: design)
             else { return }
             rootVC = screen
             disableInteractiveDismiss = sheet.shuts == nil

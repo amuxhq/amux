@@ -88,7 +88,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
 
     /// The report has the screen on it as it froze.
     private func showFrozen() {
-        guard place == .sheet, case .open(let report)? = mirror.shared.pages.report,
+        guard case .sheet = place, case .open(let report)? = mirror.shared.pages.report,
               let source = report.pictures.first?.source, source != frozen, let picture = phone.picture(source)
         else { return }
         frozen = source
@@ -117,7 +117,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard place == .sheet, let sheet = navigationController?.sheetPresentationController else { return }
+        guard case .sheet = place, let sheet = navigationController?.sheetPresentationController else { return }
         let wants = drawn.view.intrinsicContentSize.height
         guard wants != height else { return }
         height = wants

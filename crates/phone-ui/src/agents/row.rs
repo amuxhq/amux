@@ -17,6 +17,7 @@ use wire::{Said, Wants};
 
 use crate::does::Do;
 use crate::look::*;
+use crate::rows::{Beside, swipes};
 
 /// How large what leads a row is, and between it and the words after it.
 pub const TILE: f32 = 16.0;
@@ -67,7 +68,7 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
     let shown = column([place, called, below]).gap(3.0);
     let shown = shown.pad_xy(MARGIN, 12.0).least(0.0, 64.0);
     column([
-        pressed(it, shown),
+        pressed(look, it, shown),
         maybe(ruled.then_some(()), |()| {
             column([rule(look)]).pad_xy(MARGIN, 0.0)
         }),
@@ -83,16 +84,38 @@ pub fn at_work(look: &Look, it: &AgentRow) -> El<Do> {
     .gap(LEADS)
     .least(0.0, look.grown(48.0))
     .pad_xy(MARGIN, 0.0);
-    pressed(it, shown)
+    pressed(look, it, shown)
 }
 
-/// A row is pressed as a whole, and held for the rest.
-fn pressed(it: &AgentRow, shown: El<Do>) -> El<Do> {
-    shown
+/// A row is pressed as a whole, and held or swiped for the rest.
+fn pressed(look: &Look, it: &AgentRow, shown: El<Do>) -> El<Do> {
+    let row_of = shown
         .held(SUNKEN)
         .name(spoken(it))
         .second_menu(agent_menu(&it.menu))
-        .press(offer(&it.menu.open))
+        .press(offer(&it.menu.open));
+    // Android's list has the menu alone.
+    if look.system == System::Android {
+        return row_of;
+    }
+    let menu = &it.menu;
+    let beside = |name, icon, fill, does| Beside {
+        name,
+        icon,
+        fill,
+        does: offer(does),
+    };
+    let before = vec![
+        beside("Unpin", icons::PIN_OFF, SWIPED, &menu.unpin),
+        beside("Pin", icons::PIN, SWIPED, &menu.pin),
+    ];
+    let after = vec![
+        beside("Un-settle", icons::ARCHIVE_RESTORE, ACCENT, &menu.put_back),
+        beside(DELETE, icons::TRASH, REMOVED, &menu.delete),
+        beside("Cancel Settle", icons::UNDO_2, MUTED, &menu.cancel_settle),
+        beside("Settle", icons::SETTLED, ACCENT, &menu.settle),
+    ];
+    swipes(look, row_of, before, after)
 }
 
 fn badge(look: &Look, stands: Stands) -> El<Do> {

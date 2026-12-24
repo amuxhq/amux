@@ -692,8 +692,8 @@ impl<A: Clone + 'static> Ui<A> {
         self.act_as(node, false, came);
     }
 
-    /// The menu of what is held here, where its words are not what is held:
-    /// those are selected.
+    /// The menu of what is held here. Words to be selected are held for
+    /// themselves, but for those of something among them that has a menu.
     pub(crate) fn menu_held(&mut self, at: Point) -> Option<MenuOf> {
         let geometry = self.geometry.clone();
         if let Some((pressed, of)) = self.link_at(at)
@@ -702,10 +702,9 @@ impl<A: Clone + 'static> Ui<A> {
             return Some(self.menu_of(&link.menu, of.into()));
         }
         let over = geometry.over(at);
-        if over.first().is_some_and(|it| geometry.scope(*it).is_some()) {
-            return None;
-        }
-        let mut over = over.into_iter().map(|it| &geometry.places[it]);
+        let scope = over.first().and_then(|it| geometry.scope(*it));
+        let over = over.into_iter().map(|it| &geometry.places[it]);
+        let mut over = over.take_while(|place| Some(place.node.id) != scope);
         let place = over.find(|place| !place.node.says.second.is_empty())?;
         self.opener = Some(place.node.id);
         let of = Round {

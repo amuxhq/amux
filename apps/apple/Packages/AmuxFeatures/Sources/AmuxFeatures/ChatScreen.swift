@@ -36,6 +36,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     private let chat: ChatMirror
     private let id: ChatId
+    /// Which of the pages a chat stands on this is.
+    private let page: PhonePage
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
     private let back: @MainActor () -> Void
@@ -98,7 +100,13 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     /// The rows, where they are this package's to draw.
     private var feedCoordinator: FeedCoordinator?
     /// The page, where the core's toolkit draws it.
-    private var drawn: DrawnChat?
+    private var drawn: DrawnPage?
+    /// What is written in on that page. The message's field leaves its box
+    /// here for its place there.
+    private lazy var pageFields = PageFields { [unowned self] field in
+        if case .message = field.field { composerBoxView.field }
+        else { PlainPageField(field, phone: phone, design: design) }
+    }
     private let footFade: FootFadeView
     private let newActivityButton: AmuxButton
     private let toNewestButton: AmuxButton
@@ -149,6 +157,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     public init(
         chat: ChatMirror,
         id: ChatId,
+        page: PhonePage? = nil,
         mirror: PhoneMirror,
         phone: PhoneDoing,
         back: @escaping @MainActor () -> Void,
@@ -159,6 +168,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     ) {
         self.chat = chat
         self.id = id
+        self.page = page ?? .chat(id)
         self.mirror = mirror
         self.phone = phone
         self.back = back
@@ -254,12 +264,12 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         view.addPinnedSubview(groundView)
 
         // 2. The page, or the rows of one built here
-        drawn = phone.drawnChat(id, self)
+        drawn = phone.drawnPage(page, self)
         if let drawn {
             view.addPinnedSubview(drawn.view)
             drawn.view.topEdgeEffect.style = .soft
             setContentScrollView(drawn.view, for: .top)
-            hostField(in: drawn)
+            pageFields.page = drawn
         } else {
             view.addPinnedSubview(makeFeed())
             view.addSubview(footFade)
@@ -747,19 +757,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             ? max(view.safeAreaInsets.bottom, view.bounds.height - standingTop)
             : view.safeAreaInsets.bottom
         return UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
-    }
-
-    /// The field leaves its box here for its place on the page.
-    private func hostField(in drawn: DrawnChat) {
-        let field = composerBoxView.field
-        let tell: () -> Void = { [weak field] in
-            guard let field, field.bounds.width > 1 else { return }
-            drawn.fieldTall(field.height(forWidth: field.bounds.width))
-        }
-        field.heightChanged = tell
-        field.widthChanged = tell
-        field.focusChanged = drawn.fieldHasKeyboard
-        drawn.hasField(field)
     }
 
     /// Solid by the reply box's lower corners.
@@ -1585,13 +1582,15 @@ private final class FamilyLineView: AmuxView {
     }
 }
 
-extension ChatScreenController: DrawnChatHost {
+extension ChatScreenController: DrawnPageHost {
+    public func writes(in fields: [DrawnPageField]) { pageFields.show(fields) }
+
     public func pick(photos: Bool) {
         dismissKeyboard()
         if photos { onPickPhotos() } else { onPickFiles() }
     }
 
-    public func finishWriting() { composerBoxView.field.handle.finish() }
+    public func finishWriting() { pageFields.finish() }
 
     public func leaveField() { dismissKeyboard() }
 }

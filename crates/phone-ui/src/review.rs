@@ -285,7 +285,7 @@ fn code_rows(
 }
 
 fn entries(app: &FromApp, rows: &ReviewRows, is_above: bool) -> app_core::kit::Shared<Vec<Entry>> {
-    app.drawn.review.0.get((rows.clone(), is_above), || {
+    app.kept.review.0.get((rows.clone(), is_above), || {
         let above = is_above.then_some(Entry::Above);
         let rows = rows.shared().cloned().map(Entry::Row);
         above.into_iter().chain(rows).collect()

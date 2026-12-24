@@ -1,10 +1,11 @@
 //! What takes a while to make for the pages: pictures read, code coloured. It
-//! is made away from the thread the person waits for, and kept here for as
-//! long as it is on screen.
+//! is made away from the thread the person waits for, and kept here, once for
+//! all the pages.
 
 use std::sync::Arc;
 
 use app_core::ByteKey;
+use app_core::reports::ReportView;
 use app_phone::{PhoneCore, PhoneScreen};
 use gui::paint::Pixels;
 use ui_parts::contents::{self, Contents};
@@ -16,11 +17,17 @@ pub use ui_parts::pictures::{Film, Still, read as read_picture};
 #[derive(Default)]
 pub struct Drawn {
     pub(crate) pictures: Pictures,
-    pub(crate) entries: Entries,
     pub(crate) patches: Patches,
-    pub(crate) review: crate::review::Entries,
     pub(crate) files: Contents,
     frozen: Option<Arc<Pixels>>,
+}
+
+/// What one view of a page keeps from when it was last described, so as to go
+/// through a long list only where that changed.
+#[derive(Default)]
+pub struct Kept {
+    pub(crate) entries: Entries,
+    pub(crate) review: crate::review::Entries,
 }
 
 /// Something to be made, by whoever has the time.
@@ -59,9 +66,18 @@ impl Drawn {
         self.frozen.as_ref()
     }
 
-    /// What this screen needs that nobody is making yet.
+    /// A picture came into sight that is not here yet. It is read once it is.
+    pub fn wants(&mut self, picture: ByteKey) {
+        self.pictures.wants(picture);
+    }
+
+    /// What this screen needs that nobody is making yet, and the pictures
+    /// wanted.
     pub fn work(&mut self, screen: &PhoneScreen, core: &PhoneCore) -> Vec<Work> {
-        let pictures = self.pictures.unread(screen, |hash| core.blob(hash));
+        if !matches!(screen.pages.report, Some(ReportView::Open(_))) {
+            self.frozen = None;
+        }
+        let pictures = self.pictures.unread(|hash| core.blob(hash));
         let pictures = pictures
             .into_iter()
             .map(|(key, bytes)| Work::Picture(key, bytes));
@@ -79,20 +95,23 @@ impl Drawn {
     /// Makes all this screen needs before it returns, where nobody waits for
     /// a page. No system is asked for a frame of a video.
     pub fn make_all(&mut self, screen: &PhoneScreen, core: &PhoneCore) {
+        for key in pictures::shown(screen) {
+            self.wants(key);
+        }
         loop {
             let work = self.work(screen, core);
             if work.is_empty() {
                 break;
             }
             for work in work {
-                self.take(work.run(pictures::made_up), screen);
+                self.take(work.run(pictures::made_up));
             }
         }
     }
 
-    pub fn take(&mut self, made: Made, screen: &PhoneScreen) {
+    pub fn take(&mut self, made: Made) {
         match made {
-            Made::Picture(key, read) => self.pictures.put(key, read, screen),
+            Made::Picture(key, read) => self.pictures.put(key, read, |_| false),
             Made::Patch(made) => self.patches.take(made),
             Made::File(made) => self.files.take(made),
         }

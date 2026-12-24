@@ -228,6 +228,8 @@ mod phone {
     use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    use app_phone::PhoneScreen;
     use app_phone::{
         PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart, PhonePlace,
     };
@@ -322,6 +324,11 @@ mod phone {
         pub(crate) fn drawing<T>(&self, read: impl FnOnce(&PhoneCore) -> T) -> T {
             self.runner.with(read)
         }
+
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        pub(crate) fn shown(&self) -> Option<Arc<PhoneScreen>> {
+            self.runner.shown()
+        }
     }
 
     #[uniffi::export]
@@ -349,9 +356,7 @@ mod phone {
         /// a new screen at once, as when it says which rows it shows, and what
         /// that changes in turn has to be taken in after.
         pub fn level_pages(&self) {
-            if let Some(screen) = self.runner.shown() {
-                page::moved(&screen);
-            }
+            page::moved(|| self.runner.shown());
         }
 
         /// The sheet there is to be over everything, if there is one and it is

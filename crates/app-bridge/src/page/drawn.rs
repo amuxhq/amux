@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use app_core::Act;
 use app_core::composer::ComposerAct;
+use app_core::feed::FeedAct;
 use app_core::review::ReviewAct;
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 use gui::el::{El, Offer, nothing};
@@ -16,8 +17,10 @@ use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
 use phone_ui::bar::{Bar, Button, Choice, Does, On, Shows as Seen, bar};
-use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, WebNow, Written};
+use phone_ui::{Do, Drawn, FromApp, Kept, Look, Made, Now, WebNow, Written};
 
+use super::newest::Newest;
+use super::workers::Workers;
 use super::{
     BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar, DrawnField, DrawnSheet, PageHost,
     system,
@@ -30,14 +33,19 @@ use crate::PhoneApp;
 struct From {
     place: PhonePlace,
     host: Arc<dyn PageHost>,
-    /// The fields the app was last told of.
+    /// The fields on the page as it was last described, until the app is
+    /// told of them.
+    described: RefCell<Option<Vec<Written>>>,
+    /// Those the app was last told of.
     fields: RefCell<Vec<DrawnField>>,
     /// And the bar.
     bar: RefCell<Option<Bar>>,
     /// The page's own number.
     number: u64,
     screen: RefCell<Arc<PhoneScreen>>,
-    drawn: RefCell<Drawn>,
+    kept: Kept,
+    /// It is not as it was described any more.
+    changed: Cell<bool>,
     /// How it stands on the phone, once it is in a window.
     around: Cell<Option<Around>>,
     look: RefCell<Rc<Look>>,
@@ -56,18 +64,26 @@ impl From {
         }
     }
 
-    fn page(&self) -> Option<(El<Do>, Vec<Written>)> {
-        let app = FromApp {
-            around: &self.around.get()?,
-            look: &self.look.borrow(),
-            now: &self.now(),
-            drawn: &self.drawn.borrow(),
-            searching: self.searching.get(),
-            unfolded: &self.unfolded.borrow(),
-            attached: false,
-            web: WebNow::default(),
-        };
-        phone_ui::page(&self.screen.borrow(), &self.place, &app)
+    fn describe(&self) -> Option<El<Do>> {
+        self.changed.set(false);
+        let around = self.around.get()?;
+        let described = DRAWN.with_borrow(|drawn| {
+            let app = FromApp {
+                around: &around,
+                look: &self.look.borrow(),
+                now: &self.now(),
+                drawn,
+                kept: &self.kept,
+                searching: self.searching.get(),
+                unfolded: &self.unfolded.borrow(),
+                attached: false,
+                web: WebNow::default(),
+            };
+            phone_ui::page(&self.screen.borrow(), &self.place, &app)
+        });
+        let (page, fields) = described?;
+        self.described.replace(Some(fields));
+        Some(page)
     }
 
     /// Takes in a newer screen, and says whether it did. The core drops a page
@@ -78,13 +94,12 @@ impl From {
             && !Arc::ptr_eq(&self.screen.replace(screen.clone()), screen)
     }
 
-    /// Tells the app what is its to draw, before the page is drawn, so that a
-    /// field is there as its place is.
+    /// Tells the app what is its to draw, if that is not what it was.
     fn tell(&self) {
-        self.tell_bar();
-        let Some((_, fields)) = self.page() else {
+        let Some(fields) = self.described.take() else {
             return;
         };
+        self.tell_bar();
         let fields: Vec<_> = fields.into_iter().map(DrawnField::from).collect();
         if *self.fields.borrow() != fields {
             self.fields.replace(fields.clone());
@@ -106,7 +121,10 @@ impl From {
     }
 
     fn stands_in(&self, around: &Around) {
-        self.around.set(Some(*around));
+        if self.around.replace(Some(*around)) == Some(*around) {
+            return;
+        }
+        self.changed.set(true);
         self.halves.set(system::halves());
         if self.look.borrow().text != around.phone.text {
             self.look.replace(Rc::new(system::look(around.phone.text)));
@@ -146,7 +164,12 @@ thread_local! {
     /// Every page there is.
     static PAGES: RefCell<Vec<Weak<Page>>> = RefCell::default();
     static MADE: Cell<u64> = const { Cell::new(0) };
+    /// What was made for them all: two that show one picture have it once.
+    static DRAWN: RefCell<Drawn> = RefCell::default();
+    static NEWEST: Newest<Arc<PhoneScreen>> = Newest::default();
 }
+
+static WORKERS: Workers = Workers::new();
 
 fn pages() -> Vec<Rc<Page>> {
     PAGES.with_borrow_mut(|pages| {
@@ -155,12 +178,49 @@ fn pages() -> Vec<Rc<Page>> {
     })
 }
 
-pub fn moved(screen: &Arc<PhoneScreen>) {
-    for page in pages() {
+pub fn moved(screen: impl FnOnce() -> Option<Arc<PhoneScreen>>) {
+    if pages().is_empty() {
+        return;
+    }
+    let Some(screen) = screen() else { return };
+    let to = |page: &Rc<Page>, screen: &_| {
         if page.from.takes(screen) {
             page.news();
         }
+    };
+    if NEWEST.with(|newest| newest.give(screen, pages, to)) {
+        make();
     }
+}
+
+fn elsewhere(does: impl FnOnce() + Send + 'static) {
+    WORKERS.has_done(does, system::elsewhere);
+}
+
+/// Has what takes a while made elsewhere: pictures read, code coloured.
+fn make() {
+    let app = pages().iter().find_map(|page| page.app.upgrade());
+    let Some(app) = app else { return };
+    let Some(screen) = app.shown() else { return };
+    let work = app.drawing(|core| DRAWN.with_borrow_mut(|drawn| drawn.work(&screen, core)));
+    for work in work {
+        elsewhere(move || {
+            let made = work.run(system::still);
+            system::on_main(move || take(made));
+        });
+    }
+}
+
+fn take(made: Made) {
+    DRAWN.with_borrow_mut(|drawn| drawn.take(made));
+    for page in pages() {
+        // One on its way out stays as it is: what was made for it may be gone.
+        let screen = page.app.upgrade().and_then(|app| app.shown());
+        if screen.is_some_and(|screen| phone_ui::has(&screen, &page.from.place)) {
+            page.news();
+        }
+    }
+    make();
 }
 
 impl Page {
@@ -184,9 +244,11 @@ impl Page {
             bar: RefCell::default(),
             place,
             host,
+            described: RefCell::default(),
             fields: RefCell::default(),
             screen: RefCell::new(screen),
-            drawn: RefCell::default(),
+            kept: Kept::default(),
+            changed: Cell::new(true),
             around: Cell::default(),
             look: RefCell::new(Rc::new(system::look(1.0))),
             halves: Cell::new(system::halves()),
@@ -211,8 +273,11 @@ impl Page {
             _window,
         });
         PAGES.with_borrow_mut(|pages| pages.push(Rc::downgrade(&page)));
+        // It has no size to be laid out in yet, but its fields can be made.
+        page.from.describe();
+        page.from.changed.set(true);
         page.from.tell();
-        page.make();
+        make();
         Some(page)
     }
 
@@ -225,11 +290,11 @@ impl Page {
 
     pub fn froze(&self, picture: Vec<u8>) {
         let number = self.number;
-        system::elsewhere(move || {
+        elsewhere(move || {
             let read = phone_ui::read_picture(&picture, 2000);
             system::on_main(move || {
+                DRAWN.with_borrow_mut(|drawn| drawn.freeze(read));
                 if let Some(page) = numbered(number) {
-                    page.from.drawn.borrow_mut().freeze(read);
                     page.news();
                 }
             });
@@ -241,26 +306,10 @@ impl Page {
             self.behind.set(true);
             return;
         }
-        self.from.tell();
+        self.from.changed.set(true);
+        self.from.halves.set(system::halves());
         self.turns.raise(|_| Vec::new(), system::now());
-        self.make();
         self.view.look();
-    }
-
-    /// Has what takes a while made elsewhere: pictures read, code coloured.
-    fn make(&self) {
-        let Some(app) = self.app.upgrade() else {
-            return;
-        };
-        let screen = self.from.screen.borrow().clone();
-        let work = app.drawing(|core| self.from.drawn.borrow_mut().work(&screen, core));
-        for work in work {
-            let number = self.number;
-            system::elsewhere(move || {
-                let made = work.run(system::still);
-                system::on_main(move || take(number, made));
-            });
-        }
     }
 }
 
@@ -272,14 +321,6 @@ pub fn does(number: u64, does: Do) {
     if let Some(page) = numbered(number) {
         page.turns.raise(move |it| it.step(does), system::now());
         page.view.look();
-    }
-}
-
-fn take(number: u64, made: Made) {
-    if let Some(page) = numbered(number) {
-        let screen = page.from.screen.borrow().clone();
-        page.from.drawn.borrow_mut().take(made, &screen);
-        page.news();
     }
 }
 
@@ -320,6 +361,7 @@ impl DrawnBar {
             changed: bar.changed.map(BarChanged::from),
             large: bar.large,
             opens: bar.opens.map(act),
+            leaves: bar.leaves.map(act),
             start: bar.start.into_iter().map(button).collect(),
             end: bar.end.into_iter().map(button).collect(),
         }
@@ -366,30 +408,43 @@ pub struct Shows(Rc<From>);
 
 impl App for Shows {
     type Action = Do;
-    type Effect = Do;
+    type Effect = Then;
 
-    fn step(&mut self, action: Do) -> Vec<Do> {
+    fn step(&mut self, action: Do) -> Vec<Then> {
         match &action {
             Do::Fold(name) => {
                 let mut unfolded = self.0.unfolded.borrow_mut();
                 if !unfolded.remove(name) {
                     unfolded.insert(name.clone());
                 }
+                self.0.changed.set(true);
             }
-            Do::Search => self.0.searching.set(true),
-            Do::EndSearch(_) => self.0.searching.set(false),
+            Do::EndSearch(_) => {
+                self.0.searching.set(false);
+                self.0.changed.set(true);
+            }
+            Do::Search => {
+                self.0.searching.set(true);
+                self.0.changed.set(true);
+            }
             _ => {}
         }
-        vec![action]
+        vec![Then::Does(action)]
     }
 
-    fn stands_in(&mut self, around: &Around) -> Vec<Do> {
+    fn stands_in(&mut self, around: &Around) -> Vec<Then> {
         self.0.stands_in(around);
-        Vec::new()
+        vec![Then::Tells]
+    }
+
+    /// What only the core hears changes the page with the screen that comes
+    /// of it, if at all.
+    fn stays(&mut self) -> bool {
+        !self.0.changed.get()
     }
 
     fn screen(&self, _: &Around) -> El<Do> {
-        self.0.page().map_or_else(nothing, |(page, _)| page)
+        self.0.describe().unwrap_or_else(nothing)
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
@@ -398,17 +453,42 @@ impl App for Shows {
         Some(now + more)
     }
 
-    fn carry_out(&mut self, does: Do, window: &dyn Window) {
+    fn carry_out(&mut self, then: Then, window: &dyn Window) {
+        self.0.tell();
+        if let Then::Does(does) = then {
+            self.does(does, window);
+        }
+    }
+}
+
+/// What a page has done once it is described anew.
+pub enum Then {
+    /// The app is told what is its to draw.
+    Tells,
+    /// That first, and then this.
+    Does(Do),
+}
+
+impl Shows {
+    fn does(&self, does: Do, window: &dyn Window) {
         let host = &self.0.host;
+        if does.finishes_words() {
+            host.finishes_writing();
+        }
         match does {
             Do::Core(intent) => {
-                if uses_words(&intent) {
-                    host.finishes_writing();
-                }
                 let leaves = leaves_field(&intent);
+                let picture = match &intent {
+                    PhoneIntent::Act(Act::Feed(_, FeedAct::Fetch(key))) => Some(key.clone()),
+                    _ => None,
+                };
                 host.does(intent);
                 if leaves {
                     host.leaves_field();
+                }
+                if let Some(key) = picture {
+                    DRAWN.with_borrow_mut(|drawn| drawn.wants(key));
+                    make();
                 }
             }
             Do::Open(url) => host.opens(url),
@@ -420,22 +500,15 @@ impl App for Shows {
             Do::PickFiles(field) => host.picks(false, field),
             Do::Report => host.reports(),
             Do::Clear(field) => host.clears(field),
-            // There may be a field in what was folded.
-            Do::Fold(_) | Do::Search => self.0.tell(),
             Do::ReviewMap => host.shows_review_map(),
             Do::EndSearch(then) => {
-                self.0.tell();
                 if let Some(then) = then {
-                    self.carry_out(*then, window);
+                    self.does(*then, window);
                 }
             }
-            Do::Web { .. } => {}
+            Do::Fold(_) | Do::Search | Do::Web { .. } => {}
         }
     }
-}
-
-fn uses_words(intent: &PhoneIntent) -> bool {
-    matches!(intent, PhoneIntent::Act(Act::Composer(..)))
 }
 
 /// Something else than the chat is to be looked at, or a message went, where

@@ -124,7 +124,7 @@ use app_core::{Act, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
-pub use drawn::{Drawn, Film, Made, Still, Work, read_picture};
+pub use drawn::{Drawn, Film, Kept, Made, Still, Work, read_picture};
 pub use fields::{Hosts, Written, number, written};
 use gui::el::{El, Offer, layers};
 use gui::window::Around;
@@ -139,6 +139,7 @@ pub struct FromApp<'a> {
     pub look: &'a Rc<Look>,
     pub now: &'a Now,
     pub drawn: &'a Drawn,
+    pub kept: &'a Kept,
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,
@@ -169,11 +170,12 @@ pub fn page(
             Some((page, Vec::new()))
         }
         PhonePlace::Page(page) => on_stack(screen, page, app),
-        PhonePlace::Sheet => in_sheet(screen).map(|what| sheet(screen, what, app)),
+        PhonePlace::Sheet(_) => in_sheet(screen).map(|what| sheet(screen, what, app)),
     }?;
     // Over all there is, and so in the one view that nothing covers.
-    let covered = *place != PhonePlace::Sheet && in_sheet(screen).is_some();
-    let on_top = *place == PhonePlace::Sheet || *place == on_top(screen);
+    let is_sheet = matches!(place, PhonePlace::Sheet(_));
+    let covered = !is_sheet && in_sheet(screen).is_some();
+    let on_top = is_sheet || *place == on_top(screen);
     let page = match &screen.pages.report {
         Some(ReportView::Offered { take, no }) if on_top && !covered => {
             layers([page, report::offered(take, no, app)])
@@ -207,18 +209,10 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 PhonePage::Chat(_)
                 | PhonePage::Message(_)
                 | PhonePage::NewAgent
-                | PhonePage::Tool(
-                    _,
-                    Tool::Folder(_)
-                    | Tool::File(_)
-                    | Tool::Review
-                    | Tool::Terminal(_)
-                    | Tool::Page(_),
-                )
                 | PhonePage::DeviceFiles(..)
                 | PhonePage::Settled
                 | PhonePage::Settings => true,
-                PhonePage::Tool(_, Tool::Card | Tool::Files) => false,
+                PhonePage::Tool(_, tool) => !matches!(tool, Tool::Card | Tool::Files),
                 PhonePage::Usage => pages.usage.is_some(),
                 PhonePage::UsageAccount => pages
                     .usage
@@ -228,7 +222,7 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
             };
             drawn && screen.frame.stack.iter().any(|it| it.page == *page)
         }
-        PhonePlace::Sheet => in_sheet(screen).is_some(),
+        PhonePlace::Sheet(id) => sheet_now(screen).is_some_and(|sheet| sheet.id == *id),
     }
 }
 
@@ -401,7 +395,8 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
 
 /// What the app has to know of a sheet to put one up.
 pub struct SheetNow {
-    /// Another's is another sheet, which comes up as this one goes.
+    /// Its number in [`PhonePlace::Sheet`]. Another's is another sheet, which
+    /// comes up as this one goes.
     pub id: u64,
     /// What pulling it down does, or going back; hidden where only what is on
     /// it answers it.

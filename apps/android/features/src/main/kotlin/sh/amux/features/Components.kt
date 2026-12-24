@@ -993,7 +993,8 @@ internal fun amuxTextFieldColors() = OutlinedTextFieldDefaults.colors(
  * With [onNavigate], a back arrow (or [navigationIcon]) leads, and the title
  * starts where Material's bar puts it; without one, the title starts on the
  * screen margin. [below] draws under the title row on the same fill, for a
- * search field that belongs to the bar. [subtitleContent] stands in for
+ * search field that belongs to the bar. [onTitle] is what a press on the title
+ * does. [subtitleContent] stands in for
  * [subtitle] when the caption line carries coloured counts.
  */
 @Composable
@@ -1010,6 +1011,7 @@ fun AmuxTopBar(
     navigationIcon: AmuxIcon = AmuxIcon.ArrowLeft,
     navigationLabel: String? = null,
     navigationModifier: Modifier = Modifier,
+    onTitle: (() -> Unit)? = null,
     subtitleContent: (@Composable () -> Unit)? = null,
     below: (@Composable ColumnScope.() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -1049,16 +1051,32 @@ fun AmuxTopBar(
                         start = if (onNavigate != null) BarEdgeInset else Space.margin - BarEdgeInset,
                         end = BarEdgeInset,
                     )
+                    .then(
+                        when (onTitle) {
+                            null -> Modifier
+                            else -> Modifier.clip(RoundedCornerShape(Space.s)).clickable(role = Role.Button, onClick = onTitle)
+                        },
+                    )
                     .padding(vertical = Space.s),
             ) {
-                Text(
-                    text = title,
-                    style = if (large) AmuxTheme.typography.screenTitle else AmuxTheme.typography.identifier,
-                    color = colors.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = titleModifier.semantics { heading() },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = if (large) AmuxTheme.typography.screenTitle else AmuxTheme.typography.identifier,
+                        color = colors.ink,
+                        maxLines = if (onTitle == null) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = titleModifier.weight(1f, fill = false).semantics { heading() },
+                    )
+                    if (onTitle != null) {
+                        Icon(
+                            icon = AmuxIcon.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.inkFaint,
+                            modifier = Modifier.padding(start = 3.dp).size(13.dp),
+                        )
+                    }
+                }
                 if (subtitleContent != null) {
                     CompositionLocalProvider(LocalTextStyle provides AmuxTheme.typography.caption) {
                         subtitleContent()

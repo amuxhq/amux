@@ -298,8 +298,7 @@ private fun PhonePages(
     if (drawn != null) {
         val place = top?.let { PhonePlace.Page(it.page) } ?: PhonePlace.Tab(tab)
         val name = top?.id?.toString() ?: "foot-$tab"
-        val account = mirror.shared.pages.account.value?.account?.takeIf { it.standing != Standing.NO_ACCOUNT }
-        val shown = key(name) { DrawnScreen(drawn, name, place, with, account?.let(::accountUi)) }
+        val shown = key(name) { DrawnScreen(drawn, name, place, with) }
         SideEffect { onTop(shown) }
         if (shown) return
     }

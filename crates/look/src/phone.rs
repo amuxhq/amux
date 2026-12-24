@@ -103,6 +103,7 @@ pub fn show<'a>(
             keyboard: keyboard * scale,
             text: args.text,
             fingers,
+            ..Phone::NONE
         },
     };
     let mut handset = Handset {
@@ -190,6 +191,7 @@ impl Handset<'_> {
             searching: false,
             unfolded: &self.unfolded,
             attached: false,
+            attaching: false,
             web: WebNow::default(),
         };
         then(self.app.screen(), &app)

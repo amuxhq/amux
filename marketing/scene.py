@@ -49,14 +49,6 @@ THEMES = ("gruvbox-dark", "solarized-light", "catppuccin-mocha")
 # What every client's review of checkout-redesign says, on the line that
 # holds MissingCard.
 COMMENT = "Answer 422 with a message the page can show, not a 500, when neither card is sent."
-# The Mac app's window (apps/apple/Mac/Scene/Scene.swift), each drawn dark
-# and light.
-MAC_SHOTS = [
-    {"name": "mac-chat", "agent": "checkout-redesign", "width": 1280, "height": 820},
-    {"name": "mac-ask", "agent": "flaky-sync-test", "width": 1280, "height": 820},
-    {"name": "mac-review", "agent": "checkout-redesign", "width": 1440, "height": 900,
-     "review": {"line": "MissingCard", "comment": COMMENT}},
-]
 HOSTS = {
     "studio": ("src/tally", "checkout-redesign"),
     "build": ("tally", "main"),
@@ -298,20 +290,68 @@ def shots() -> int:
 
 
 def mac_shots() -> int:
-    """The Mac app on studio's amux, its window drawn off every display."""
-    built = subprocess.run(
-        ["sh", str(ROOT / "scripts/built"), "//apps/apple:AmuxMacScene"],
+    """The Mac app on studio's amux, its window drawn off every display and
+    driven a step at a time (docs/DESKTOP_UI.md, "Seeing it")."""
+    app = subprocess.run(
+        ["sh", str(ROOT / "scripts/built"), "//crates/desk-app:desk-unseen"],
         cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, timeout=3000,
     ).stdout.strip()
     hosts = json.loads((FOLDER / ".testnet/net.json").read_text())["readiness"]["hosts"]
     config = next(host["config"] for host in hosts if host["name"] == "studio")
-    asked = FOLDER / "mac-shots.json"
-    asked.write_text(json.dumps(MAC_SHOTS))
-    subprocess.run(
+    taken = FOLDER / "mac"
+    shutil.rmtree(taken, ignore_errors=True)
+    running = subprocess.Popen(
         # Photographs taken while the display sleeps come out smaller.
-        ["caffeinate", "-du", f"{built}/Contents/MacOS/AmuxScene", "--shots", str(asked), "--out", str(IMAGES)],
-        env={**os.environ, "AMUX_CONFIG": config}, check=True, timeout=300,
+        ["caffeinate", "-du", str(ROOT / "scripts/bounded"), "300", app, "--out", str(taken), "-"],
+        env={**os.environ, "AMUX_CONFIG": config}, text=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
     )
+
+    def does(step: str) -> str:
+        running.stdin.write(step + "\n")
+        running.stdin.flush()
+        said = ""
+        for line in running.stdout:
+            if line == "done\n":
+                return said
+            if line.startswith("failed: "):
+                break
+            said += line
+        raise SystemExit(f"scene: the Mac app could not {step!r}: {line}")
+
+    def picture(name: str) -> None:
+        for theme in ("dark", "light"):
+            does(f"wear {theme}")
+            does("wait 1000")
+            path = Path(does(f"picture {name}-{theme}").splitlines()[-1])
+            shutil.move(path, IMAGES / f"{name}-{theme}.png")
+            print(f"scene: {name}-{theme}.png", flush=True)
+
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    for name, agent in (("mac-chat", "checkout-redesign"), ("mac-ask", "flaky-sync-test")):
+        does("size 1280x820")
+        does(f"open {agent}")
+        does(f"until {agent}")
+        does("wait 1000")
+        picture(name)
+    does("size 1440x900")
+    does("open checkout-redesign")
+    does("press Show tools")
+    does("press Review")
+    does("until The changes")
+    # Another client of the scene may have written it already.
+    if COMMENT not in does("see"):
+        does("wait 1000")
+        changes = does("see").split('List "The changes"')[1]
+        x, y, wide, high = map(int, re.search(r"MissingCard.*\[(\d+),(\d+) (\d+)x(\d+)\]", changes).groups())
+        does(f"click {x + wide // 2},{y + high // 2}")
+        does("key enter")
+        does(f"type {COMMENT}")
+        does("key enter")
+        does(f"until {COMMENT}")
+    picture("mac-review")
+    running.stdin.close()
+    running.wait(timeout=30)
     return 0
 
 

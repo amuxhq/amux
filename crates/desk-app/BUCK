@@ -1,3 +1,4 @@
+load("//build:apple.bzl", "mac_program")
 load("//build:rust.bzl", "TESTING", "amux_rust_binary", "amux_rust_library", "cargo_deps")
 load("//crates/desk-app:mac.bzl", "mac_app")
 
@@ -26,16 +27,10 @@ amux_rust_binary(
     windows_resource = True,
 )
 
-# The Mac app's program as it is released, a target of its own as amux's is
-# (crates/amux/BUCK): linked on this Mac, rustc leaves the program's `.dSYM`
-# beside it, and nothing else takes the link from a cache, which has none. What
-# ships carries no symbols.
-amux_rust_binary(
+# The Mac app's program as it is released.
+mac_program(
     name = "desk-app-macos-release",
     crate_root = "src/main.rs",
-    deps = [],
-    rustc_flags = ["-Cstrip=symbols"],
-    target_compatible_with = ["prelude//os:macos", "root//build/constraints:release"],
 )
 
 # The same app with its windows where nobody sees them, driven by a script

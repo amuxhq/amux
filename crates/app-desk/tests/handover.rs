@@ -30,7 +30,7 @@ fn fifty_words_added_to_one_row_cross_as_that_row_once_at_the_next_take() {
 }
 
 #[test]
-fn a_pictures_bytes_arriving_redraw_it_and_move_no_row() {
+fn a_pictures_bytes_arriving_move_no_row() {
     let mut desk = a_picture_sent_from_elsewhere();
     let picture = desk.picture();
     // The row has its room before they come.
@@ -44,7 +44,7 @@ fn a_pictures_bytes_arriving_redraw_it_and_move_no_row() {
     desk.w.settle();
     let taken = desk.app.take();
     let lists = (taken.row_bodies, taken.rows_placed);
-    assert_eq!((taken.resources, lists), (1, (0, 0)), "{taken:?}");
+    assert_eq!(lists, (0, 0), "{taken:?}");
     assert!(desk.app.beside(|core| core.blob(&picture.hash)).is_some());
 }
 

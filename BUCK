@@ -97,6 +97,17 @@ nix_toolchain(
     visibility = ["PUBLIC"],
 )
 
+# What Rust and C for Apple's systems compile with on a Linux worker
+# (nix/apple.nix).
+nix_toolchain(
+    name = "nix-apple",
+    srcs = ["flake.lock", "flake.nix", "nix/apple.nix", "rust-toolchain.toml"],
+    output = "packages.x86_64-linux.apple",
+    exec_compatible_with = ["prelude//os:linux"],
+    target_compatible_with = ["prelude//os:linux"],
+    visibility = ["PUBLIC"],
+)
+
 # The portable Linux release toolchain (nix/linux-release.nix): pinned Rust
 # and Zig's Clang/LLD targeting glibc 2.31, apart from `nix-linux` so dev/test
 # builds keep their keys.

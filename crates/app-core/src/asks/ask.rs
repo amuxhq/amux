@@ -1150,13 +1150,12 @@ fn acp_permission_body(
 /// words typed as "Something else", and a note. A multi-select carries
 /// picks and typed words together; nothing picked and nothing typed skips
 /// the question.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionResponse {
     #[serde(default)]
     pub picked: Vec<u32>,
     /// The words typed as "Something else"; None when nothing was typed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[uniffi(default = None)]
     pub other: Option<String>,
     /// Empty when there is none.
     #[serde(default, skip_serializing_if = "String::is_empty")]

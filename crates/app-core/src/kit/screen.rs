@@ -51,13 +51,15 @@ pub struct Control<A, W = ()> {
     pub offer: Offer<A, W>,
 }
 
-/// A screen as native code holds it: a copy, kept level by what changed.
+/// A screen of which native code holds a copy of what it reads itself, kept
+/// level by what changed.
 pub trait Handed: Clone + PartialEq {
     type Change;
+    type Copy: PartialEq + std::fmt::Debug;
     /// What takes a copy of `was` to this, or a copy that holds nothing.
     fn since(&self, was: Option<&Self>) -> Vec<Self::Change>;
     /// Brings a copy level.
-    fn apply(copy: Option<Self>, changes: Vec<Self::Change>) -> Option<Self>;
+    fn apply(copy: Option<Self::Copy>, changes: Vec<Self::Change>) -> Option<Self::Copy>;
 
     /// The text fields on it.
     fn fields(&self) -> Vec<(FieldId, Given)> {
@@ -79,16 +81,13 @@ pub trait Handed: Clone + PartialEq {
 }
 
 /// How much crossed to a native app: changes handed over, the rows whose
-/// body came with them (put in a list or changed in place), the rows a list
-/// put in or took out, which move what is drawn around them, and the
-/// attachments' bytes that came or failed, which redraw only where they are
-/// shown.
+/// body came with them (put in a list or changed in place), and the rows a
+/// list put in or took out, which move what is drawn around them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {
     pub changes: usize,
     pub row_bodies: usize,
     pub rows_placed: usize,
-    pub resources: usize,
 }
 
 impl std::ops::AddAssign for Tally {
@@ -96,7 +95,6 @@ impl std::ops::AddAssign for Tally {
         self.changes += other.changes;
         self.row_bodies += other.row_bodies;
         self.rows_placed += other.rows_placed;
-        self.resources += other.resources;
     }
 }
 
@@ -107,7 +105,6 @@ impl<T> RowsMoved<T> {
             changes: 0,
             row_bodies: self.inserted.len() + self.changed.len(),
             rows_placed: self.inserted.len() + self.removed.len(),
-            resources: 0,
         }
     }
 }
@@ -122,9 +119,62 @@ pub trait Parts {
 }
 
 /// Writes a set of parts and the enum that carries one of them. What else
-/// either derives stands before its name.
+/// either derives stands before its name. Of a set with an `and` only the
+/// parts before it are handed to a native app, which has a struct of those.
 #[macro_export]
 macro_rules! parts {
+    ($(#[$meta:meta])* $whole:ident,
+     $(#[$native_meta:meta])* $native:ident by $(#[$part_meta:meta])* $part:ident {
+        $($(#[$about:meta])* $field:ident: $Variant:ident($ty:ty),)*
+    } and {
+        $($(#[$own_about:meta])* $own:ident: $own_ty:ty,)*
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $whole {
+            $($(#[$about])* pub $field: $ty,)*
+            $($(#[$own_about])* pub $own: $own_ty,)*
+        }
+
+        impl $whole {
+            /// What a native app reads of it.
+            pub fn native(&self) -> $native {
+                $native {
+                    $($field: self.$field.clone(),)*
+                }
+            }
+
+            /// What differs from `was` for a native app.
+            pub fn moved(&self, was: &Self) -> Vec<$part> {
+                let mut moved = Vec::new();
+                $(if was.$field != self.$field {
+                    moved.push($part::$Variant(self.$field.clone()));
+                })*
+                moved
+            }
+        }
+
+        $(#[$native_meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $native {
+            $($(#[$about])* pub $field: $ty,)*
+        }
+
+        impl $native {
+            pub fn set(&mut self, part: $part) {
+                match part {
+                    $($part::$Variant(value) => self.$field = value,)*
+                }
+            }
+        }
+
+        #[allow(clippy::large_enum_variant, reason = "made, carried and drawn once")]
+        $(#[$part_meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum $part {
+            $($Variant($ty),)*
+        }
+    };
     ($(#[$meta:meta])* $whole:ident by $(#[$part_meta:meta])* $part:ident {
         $($(#[$about:meta])* $field:ident: $Variant:ident($ty:ty),)*
     }) => {

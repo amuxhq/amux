@@ -1,3 +1,4 @@
+use app_core::card::CardAct;
 use app_core::feed::FeedAct;
 use app_core::files::{FileAct, FilesAct};
 use app_core::kit::KeysTarget;
@@ -68,7 +69,8 @@ impl Do {
                     | FeedAct::Shows { .. }
                     | FeedAct::Older
                     | FeedAct::Fetch(_)
-            ) | Act::Review(_, ReviewAct::Reading { .. } | ReviewAct::Passing(_))
+            ) | Act::Card(_, CardAct::GoneOn)
+                | Act::Review(_, ReviewAct::Reading { .. } | ReviewAct::Passing(_))
                 | Act::Files(_, FilesAct::File(_, FileAct::At(_)))
                 | Act::Terminals(
                     _,

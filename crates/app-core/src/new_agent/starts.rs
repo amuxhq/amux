@@ -42,7 +42,7 @@ pub(super) enum Stage {
 }
 
 /// A start nobody knows the fate of, as its chat says it.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnsureStart {
     pub try_again: Offer,
     pub take_back: Offer,

@@ -101,8 +101,8 @@ Swift or Kotlin:
 - **The main thread** hands user gestures to `PhoneApp::send` and platform news to
   `PhoneApp::host`. Both return everything that changed in the same turn
   (`PhoneChanges`): either the whole initial screen (`opened`)
-  or incremental updates to the phone's frame and shared pages/chats
-  (`SharedMoved`), followed by platform `Effect`s only the OS can carry out
+  or incremental updates to the phone's frame and to the parts of its pages
+  and chats that native code reads (`SharedMoved`), followed by platform `Effect`s only the OS can carry out
   (reading a picked file, writing kept state, opening a URL or system settings,
   playing a sound, talking to the app store, etc.).
 - **One background core thread**, owned by the native side (`AmuxPhone` on iOS, `PhoneCore` in `:core:mirror` on Android), loops over
@@ -110,6 +110,12 @@ Swift or Kotlin:
   replies, streams or timers moved the core), it posts a turn to the main thread
   to call `take()` and apply the returned changes to the mirror
   (`PhoneMirror`).
+- **The pages themselves never cross.** They are drawn in Rust from the
+  screen the core holds. Only what the shell, the bars, the native fields and
+  the overview's drawer read is handed over: `NativePages` and `NativeChat`
+  in [`pane.rs`](../crates/app-core/src/pane.rs) name those parts, and a part
+  no native code reads does not belong there. A screen that changed only in
+  the rest still wakes the app, which draws it.
 - **Any thread** may answer asynchronous platform reads (`file_read`, `kept`),
   read cached attachment/image bytes (`blob`), or fetch a `ReadFile` handle
   (`file`) whose `code()`, `prose()`, `scopes()` and `find()` run off the main

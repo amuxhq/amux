@@ -9,14 +9,16 @@ use gui::geom::{Rect, Round};
 use gui::paint::{Frame, Layer, PagePlace};
 use gui_apple::{Gpu, Painted};
 use objc2::rc::Retained;
-use objc2::runtime::AnyClass;
+use objc2::runtime::{AnyClass, ProtocolObject};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::NSObjectProtocol;
 use objc2_quartz_core::{CACornerMask, CAMetalLayer, CATransaction};
-use objc2_ui_kit::{UIGestureRecognizer, UIPanGestureRecognizer, UIView};
+use objc2_ui_kit::{
+    UIGestureRecognizer, UIGestureRecognizerDelegate, UIPanGestureRecognizer, UIView,
+};
 
 /// The surfaces of one view, from the bottom up.
 #[derive(Default)]
@@ -195,11 +197,16 @@ define_class!(
     pub struct Clip;
 
     impl Clip {
-        // A drag to the side may be the swipe that goes back.
+        // A drag to the side is left to the swipe that goes back, which UIKit
+        // asks about here too.
         #[unsafe(method(gestureRecognizerShouldBegin:))]
         fn gesture_should_begin(&self, gesture: &UIGestureRecognizer) -> bool {
             let pan = gesture.downcast_ref::<UIPanGestureRecognizer>();
-            pan.is_none_or(|pan| {
+            let own = |pan: &&UIPanGestureRecognizer| {
+                pan.view()
+                    .is_some_and(|it| std::ptr::eq::<UIView>(&*it, &**self))
+            };
+            pan.filter(own).is_none_or(|pan| {
                 let by = pan.velocityInView(Some(self));
                 by.y.abs() > by.x.abs()
             })
@@ -207,6 +214,8 @@ define_class!(
     }
 
     unsafe impl NSObjectProtocol for Clip {}
+
+    unsafe impl UIGestureRecognizerDelegate for Clip {}
 );
 
 impl Clip {
@@ -220,6 +229,9 @@ impl Clip {
         // SAFETY: a recognizer holds its target weakly, and `on` has the method.
         unsafe { pan.addTarget_action(on, sel!(draggedOver:)) };
         pan.setMaximumNumberOfTouches(1);
+        // UIKit would ask only the view the finger is on, inside the native
+        // one. It is held weakly.
+        pan.setDelegate(Some(ProtocolObject::from_ref(&*made)));
         made.addGestureRecognizer(&pan);
         made
     }

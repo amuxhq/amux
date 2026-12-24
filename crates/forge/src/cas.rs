@@ -168,7 +168,10 @@ impl LocalCas {
         });
 
         // Materialize the 0-byte empty blob so staging/open paths never special-case it.
-        cas.put_bytes_verified(&DigestKey::empty(), &[])?;
+        // `contains` says it is always here, so `put_bytes` would write nothing.
+        let empty = cas.tmp_dir.join(EMPTY_SHA256);
+        fs::File::create(&empty)?;
+        cas.commit_temp(&empty, &DigestKey::empty())?;
         cas.evict_if_needed();
         Ok(cas)
     }
@@ -526,6 +529,15 @@ mod tests {
         assert!(cas.contains(&d3), "newest blob must stay");
         assert!(!cas.contains(&d2), "unpinned blob should be evicted");
         assert!(cas.total_bytes() <= 250);
+    }
+
+    #[test]
+    fn a_new_store_stages_an_empty_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cas = LocalCas::open(dir.path().join("store"), 0).unwrap();
+        let staged = dir.path().join("staged");
+        cas.stage_to(&DigestKey::empty(), &staged, false).unwrap();
+        assert_eq!(fs::metadata(staged).unwrap().len(), 0);
     }
 
     /// A client told its upload succeeded doesn't upload again, so a blob

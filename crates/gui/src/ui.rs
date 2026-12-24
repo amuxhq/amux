@@ -90,9 +90,9 @@ pub struct Geometry<A> {
 
 /// The card shown while the pointer rests on what it belongs to.
 #[derive(Default)]
-struct Glance {
+pub(crate) struct Glance {
     /// Whose card is open.
-    open: Option<Id>,
+    pub(crate) open: Option<Id>,
     /// Whose it is to be, and when.
     to: Option<Id>,
     due: Option<Time>,
@@ -224,7 +224,7 @@ pub struct Ui<A> {
     helped: Option<Time>,
     /// Its help, beside this place.
     help: Option<(Id, Rect, Rc<Node<A>>)>,
-    glance: Glance,
+    pub(crate) glance: Glance,
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
     /// The cause something last took the keyboard for, and the list it was in
@@ -2737,6 +2737,7 @@ impl<A: Clone + 'static> Ui<A> {
         let wash = self.wash(true);
         let touched = self.lit_up.filter(|lit| lit.shows(self.now));
         let is_touched = |id: Id| touched.is_some_and(|lit| lit.what == id);
+        let glanced = self.glance.open.filter(|id| geometry.find(*id).is_some());
         for (me, place) in geometry.places.iter().enumerate() {
             if let Some(ends) = ends.take_if(|ends| ends.before == me) {
                 self.paint_handles(&ends, &mut brush);
@@ -2787,6 +2788,10 @@ impl<A: Clone + 'static> Ui<A> {
                     .is_some_and(|(long, after)| pressed(long).is_some() != after)
                 || (style.on_drag && !self.would_drop_on(geometry, me));
             let fade = if hidden { 0.0 } else { fade };
+            let fade = match glanced {
+                Some(id) if id != node.id => fade * style.beside_glance,
+                _ => fade,
+            };
             let within = match &node.is {
                 Is::List(roll) => {
                     let by = roll.borrow().stretched(self.now);

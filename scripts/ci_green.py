@@ -204,7 +204,8 @@ def plan_nightly_in_ci() -> int:
         already = tagged or published(runs_at(sha, NIGHTLY_WORKFLOW))
     tags = git("tag", "--list", *TAG_PATTERNS).split()
     outputs, why = plan_nightly(scheduled, version_input, already, tags)
-    if outputs["run"] == "true" and os.environ.get("GITHUB_REF") != "refs/heads/main":
+    rehearse = os.environ.get("INPUT_REHEARSE") == "true"
+    if outputs["run"] == "true" and not rehearse and os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise SystemExit("ci_green plan-nightly: a nightly is published only from main")
     lines = [f"{key}={value}" for key, value in outputs.items()]
     if os.environ.get("GITHUB_OUTPUT"):

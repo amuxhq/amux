@@ -70,10 +70,9 @@ fn said_by_failed_turn(state: &SessionState, words: &str) -> bool {
 /// The composer as the chat draws it: Send, Resume for an exited agent,
 /// waiting while drafting continues, or no text box at all for a subagent
 /// its parent's provider runs; with the activity line inside it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SessionComposer {
     pub mode: Composer,
-    #[uniffi(default = None)]
     pub activity: Option<Activity>,
 }
 
@@ -171,7 +170,7 @@ pub struct SentPrompt {
 
 /// A prompt the agent refused. Its words go back to the composer, with
 /// why, and it is forgotten.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RefusedPrompt {
     pub input_id: wire::ByteKey,
     pub reason: Refusal,
@@ -285,7 +284,7 @@ pub fn untaken_by(
 }
 
 /// One of the agent's commands matching the word a draft ends in.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CommandMatch {
     pub command: CommandView,
     /// The draft once the command is picked: a "/" command is the whole

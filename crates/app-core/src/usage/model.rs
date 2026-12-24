@@ -132,12 +132,11 @@ impl UsageAccount {
 }
 
 /// Every account the fleet knows, and the one nearest its limit.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct UsageView {
     /// The index in `accounts` of the one with least left of its tightest
     /// window. None when no account signed in to has limits, which is
     /// ordinary.
-    #[uniffi(default = None)]
     pub nearest: Option<u32>,
     /// Those signed in to first, then by provider and email.
     pub accounts: Vec<UsageAccount>,
@@ -147,7 +146,7 @@ pub struct UsageView {
 }
 
 /// What came of redeeming a reset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ResetRedeemed {
     /// The windows it covers were reset.
     Reset,
@@ -172,18 +171,16 @@ pub enum ActivityRange {
 }
 
 /// What some work used.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct UsedView {
     /// Every token, whatever its kind.
     pub tokens: u64,
     pub output_tokens: u64,
     /// How much of the input was read from the provider's cache; None when
     /// there was no input.
-    #[uniffi(default = None)]
     pub cached_percent: Option<u8>,
     /// At API prices, in millionths of a US dollar; None when no model in
     /// it has a price.
-    #[uniffi(default = None)]
     pub cost_micros: Option<u64>,
     /// Some of it was on a model with no price, so the cost leaves it out.
     pub unpriced: bool,
@@ -198,7 +195,7 @@ fn provider_colour(provider: &str) -> u32 {
 }
 
 /// One bar's part for one provider.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ProviderPart {
     pub provider: String,
     pub provider_name: String,
@@ -208,7 +205,7 @@ pub struct ProviderPart {
 }
 
 /// One bar of the chart: a day, or an hour of today.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ActivityBar {
     pub starts_at_ms: i64,
     /// In the order the accounts' providers are listed; none that used
@@ -216,7 +213,7 @@ pub struct ActivityBar {
     pub parts: Vec<ProviderPart>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ModelUse {
     pub provider: String,
     /// The model as a person reads it.
@@ -224,22 +221,20 @@ pub struct ModelUse {
     pub used: UsedView,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct RepositoryUse {
     pub repository: Repository,
     pub agents: u32,
     pub used: UsedView,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AgentUse {
     pub agent: AgentKey,
     pub provider: String,
     pub name: String,
-    #[uniffi(default = None)]
     pub repository: Option<Repository>,
     /// The device it ran on, when that is another one.
-    #[uniffi(default = None)]
     pub device: Option<String>,
     pub deleted: bool,
     pub used: UsedView,
@@ -247,7 +242,7 @@ pub struct AgentUse {
 
 /// What the agents used over a range, folded every way the page shows it.
 /// Each list is most tokens first.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ActivitySummary {
     pub used: UsedView,
     pub bars: Vec<ActivityBar>,
@@ -259,13 +254,13 @@ pub struct ActivitySummary {
     pub agents: Vec<AgentUse>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct AccountActivity {
     pub key: ByteKey,
     pub activity: ActivitySummary,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ActivityView {
     pub range: ActivityRange,
     pub all: ActivitySummary,

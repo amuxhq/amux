@@ -11,7 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use app_core::Act;
 use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
-use app_core::kit::{App, Broken, ChatId, Handed, Input, Ms, Output, Seed, Words};
+use app_core::kit::{App, Broken, ChatId, Input, Ms, Output, Seed, Words};
 use app_core::message::MessageAct;
 use app_core::pane::ChatPane;
 use app_desk::{DeskConfig, DeskCore, DeskIntent, DeskScreen};
@@ -115,13 +115,13 @@ impl App for Timed {
     }
 }
 
-/// The app's main thread: its copy of the screen, and how long each thing
+/// The app's main thread: the screen it shows, and how long each thing
 /// it asked of the core kept it.
 struct Main<'a> {
     runner: &'a Runner<Timed>,
     /// The core thread says there is something to take.
     ready: mpsc::Receiver<()>,
-    copy: Option<DeskScreen>,
+    copy: Option<Arc<DeskScreen>>,
     sends: Vec<f64>,
     takes: Vec<f64>,
 }
@@ -129,16 +129,16 @@ struct Main<'a> {
 impl Main<'_> {
     fn send(&mut self, intent: DeskIntent) {
         let at = Instant::now();
-        let changes = self.runner.send(Sent { at, intent });
+        self.runner.send(Sent { at, intent });
         self.sends.push(ms(at.elapsed()));
-        self.copy = DeskScreen::apply(self.copy.take(), changes.screen);
+        self.copy = self.runner.shown();
     }
 
     fn take(&mut self) {
         let at = Instant::now();
-        let changes = self.runner.take();
+        self.runner.take();
         self.takes.push(ms(at.elapsed()));
-        self.copy = DeskScreen::apply(self.copy.take(), changes.screen);
+        self.copy = self.runner.shown();
     }
 
     fn pane(&self) -> Option<&ChatPane> {

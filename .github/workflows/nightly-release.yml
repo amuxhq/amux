@@ -3,20 +3,24 @@ name: Nightly release
 # Builds and publishes `nightly-v<version>` from main (dispatched twice daily
 # at 04:00 and 16:00 UTC by nova's systemd timer, or on demand): gated only by
 # the Linux gate (`just premerge`) on `nova` plus macOS compilation/signing/
-# smoke check on Blacksmith (backed by Hetzner Object Storage). Full macOS/
+# smoke check on GitHub's own Macs (backed by Hetzner Object Storage). Full macOS/
 # Windows/iPhone platform test suites run daily in `verify.yml` and gate stable
 # releases (docs/RELEASE.md, "Nightly builds").
 on:
   workflow_dispatch:
     inputs:
       scheduled:
-        description: "Treat this run as a scheduled run (skip if HEAD already published, use Blacksmith flex scheduling)"
+        description: "Skip the run if this commit is already published"
         type: boolean
         default: false
       version:
         description: "Explicit nightly version (MAJOR.MINOR.PATCH); empty picks the next patch after the highest tag"
         type: string
         default: ""
+      rehearse:
+        description: "Build everything on any branch, and sign and publish nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           INPUT_SCHEDULED: ${{ inputs.scheduled }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REHEARSE: ${{ inputs.rehearse }}
         run: nix develop .#ci --command scripts/py scripts/ci_green.py plan-nightly
 
   linux:
@@ -74,10 +79,55 @@ jobs:
         if: always()
         run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
 
-  nightly-nova:
-    name: Nightly build (Linux and Windows)
+  # All the Rust and C in Apple's programs (docs/BUILD.md, "Apple builds"),
+  # handed to the Mac's jobs through the shared cache: they have no Linux
+  # worker to ask. A fresh Buck2 daemon goes over every step again, so nova's
+  # cache marks each as used since T0 and the push takes them all.
+  apple-nova:
+    name: Compile for the Mac and the iPhone (nova)
     needs: [plan, linux]
     if: needs.plan.outputs.run == 'true' && needs.linux.result == 'success'
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 60
+    env:
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_PUSH_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_PUSH_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Compile, and push it to the shared cache
+        run: |
+          nix develop .#ci --command sh -eu -c '
+            compile() {
+              scripts/buck2 build --materializations none \
+                --target-platforms root//build/platforms:macos-shipping-release \
+                //crates/amux:amux-macos-release-kept //crates/desk-app:desk-app-macos-release-kept
+              scripts/buck2 build --materializations none \
+                --target-platforms root//build/platforms:ios-shipping-release \
+                //apps/apple/Packages/AmuxCore:AmuxBridgeArchive //apps/apple/Packages/AmuxCore:uniffi-swift
+            }
+            compile
+            forge=$(scripts/built //crates/forge:forge-bin)
+            T0=$(date +%s)
+            scripts/buck2 kill
+            compile
+            "$forge" push-s3 \
+              --data-dir "${FORGE_DATA_DIR:-/var/lib/forge/store}" \
+              --s3-concurrency 16 \
+              --since "$T0"
+          '
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
+
+  nightly-nova:
+    name: Nightly build (Linux and Windows)
+    needs: [plan, apple-nova]
+    if: needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
     runs-on: [self-hosted, linux, nova]
     timeout-minutes: 60
     env:
@@ -104,12 +154,14 @@ jobs:
 
   nightly-macos:
     name: Nightly build (macOS)
-    needs: [plan, linux]
-    if: needs.plan.outputs.run == 'true' && needs.linux.result == 'success'
-    runs-on: ${{ format('{0}{1}', vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    needs: [plan, apple-nova]
+    if: needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
+    runs-on: xcode-27
     timeout-minutes: 120
-    environment: nightly
+    environment: ${{ !inputs.rehearse && 'nightly' || '' }}
     env:
+      # What only Linux compiles is in the shared cache already (apple-nova).
+      FORGE_LINUX: "1"
       VERSION: ${{ needs.plan.outputs.version }}
       FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
       FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
@@ -156,16 +208,11 @@ jobs:
         run: |
           xtask=$(scripts/built //crates/xtask:xtask)
           echo "XTASK_BIN=$xtask" >> "$GITHUB_ENV"
-          # Build every release dependency through forge ci first so all crate
-          # compiles are cached in Hetzner S3; only the final links of
-          # amux-macos-release and the Mac app's program run --prefer-local so
-          # rustc's sibling .dSYM bundles stay in buck-out beside the binaries.
           scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
-            //crates/desk-app:desk-app-bin //crates/amux:amux
-          scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
-            --prefer-local //crates/amux:amux-macos-release \
-            //crates/desk-app:mac-app '//crates/desk-app:mac-app[program]'
+            //crates/amux:amux-macos-release '//crates/amux:amux-macos-release[dsym]' \
+            //crates/desk-app:mac-app '//crates/desk-app:mac-app[dsyms]'
       - name: Import the Developer ID certificate
+        if: ${{ !inputs.rehearse }}
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -184,12 +231,13 @@ jobs:
           # shellcheck disable=SC2086 # one word per keychain
           security list-keychains -d user -s "$keychain" $existing
       - name: Package, sign, and smoke-check macOS binaries
+        if: ${{ !inputs.rehearse }}
         run: |
           "$XTASK_BIN" release build-macos "$VERSION" --out "$RUNNER_TEMP/nightly"
           codesign --verify --strict --verbose=2 "$RUNNER_TEMP/nightly/amux-macos-arm64"
           "$RUNNER_TEMP/nightly/amux-macos-arm64" --help > /dev/null
       - name: Delete the keychain
-        if: always()
+        if: always() && !inputs.rehearse
         run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
       - name: Say what Buck2 ran and what came from the cache
         if: always()
@@ -202,6 +250,7 @@ jobs:
         if: failure()
         run: tail -n 200 "$RUNNER_TEMP/forge.log" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.rehearse }}
         with:
           name: nightly-macos
           path: ${{ runner.temp }}/nightly
@@ -214,9 +263,80 @@ jobs:
           scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
           pkill -9 -x buck2 || true
 
+  # The iPhone app as it ships, unsigned: no nightly publishes one yet, so only
+  # a rehearsal builds it, to know how long it takes.
+  nightly-iphone:
+    name: Nightly build (iPhone)
+    needs: [plan, apple-nova]
+    if: inputs.rehearse && needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      # What only Linux compiles is in the shared cache already (apple-nova).
+      FORGE_LINUX: "1"
+      VERSION: ${{ needs.plan.outputs.version }}
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_CACHE_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_CACHE_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Turn Spotlight off
+        run: sudo mdutil -a -i off || true
+      - name: Select Xcode 27.2
+        run: |
+          for candidate in /Applications/Xcode_27.2.app /Applications/Xcode-27.2.app /Applications/Xcode.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              sudo xcode-select -s "$candidate/Contents/Developer"
+              if xcodebuild -version | grep -Fx 'Xcode 27.2'; then
+                exit 0
+              fi
+            fi
+          done
+          echo "::error::Xcode 27.2 not found on runner"
+          xcodebuild -version || true
+          exit 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "false"
+      - uses: ./.github/actions/setup-forge
+      - name: Start forge (Hetzner S3 cache)
+        run: |
+          nohup scripts/py scripts/forge.py ci-macos "$RUNNER_TEMP/forge" --binary "$FORGE_BIN" \
+            > "$RUNNER_TEMP/forge.log" 2>&1 &
+          for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/forge.log"; exit 1
+      - name: Build the iPhone app
+        run: >-
+          scripts/buck2 build --target-platforms root//build/platforms:ios-shipping-release
+          //apps/apple:Amux
+      - name: Say what Buck2 ran and what came from the cache
+        if: always()
+        run: |
+          for log in buck-out/v2/log/*_build_*.pb.zst; do
+            [ -e "$log" ] || continue
+            scripts/buck2 log summary "$log" | grep -E '^Showing|^- (Local|Remote|Cached|Other) actions' || true
+          done
+      - name: Show forge log
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/forge.log" || true
+      - name: Stop forge and Buck2
+        if: always()
+        run: |
+          pkill -f "$FORGE_BIN" || true
+          scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
+          pkill -9 -x buck2 || true
+
   publish-nightly:
     name: Publish the nightly
     needs: [plan, nightly-nova, nightly-macos]
+    if: ${{ !inputs.rehearse }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: nightly

@@ -38,35 +38,6 @@ final class OverviewPlace {
     var shown: CGFloat = 0
 }
 
-/// When the overview leans in on its own to show it is there. It is a
-/// lesson, taught where there is something to see: the first time the tab
-/// appears in a chat, in no more than three chats, and never again once the
-/// person has opened the overview by any way in.
-struct OverviewLesson {
-    static let most = 3
-    private static let learnedKey = "overview.learned"
-    private static let chatsKey = "overview.lessons"
-
-    let defaults: UserDefaults
-
-    /// Whether to lean in now, in the chat of `agent`; a yes counts as one
-    /// of the times it has.
-    func begins(in agent: AgentKey?) -> Bool {
-        guard let agent, !defaults.bool(forKey: Self.learnedKey) else { return false }
-        var chats = defaults.stringArray(forKey: Self.chatsKey) ?? []
-        guard chats.count < Self.most, !chats.contains(agent.description) else { return false }
-        chats.append(agent.description)
-        defaults.set(chats, forKey: Self.chatsKey)
-        return true
-    }
-
-    func learned() {
-        guard !defaults.bool(forKey: Self.learnedKey) else { return }
-        defaults.set(true, forKey: Self.learnedKey)
-        defaults.removeObject(forKey: Self.chatsKey)
-    }
-}
-
 /// The overview's edge, showing while something is live in the chat: a tab
 /// on the right edge of the screen, over the reply box, that a finger pulls
 /// the card in by. It says what is live as it arrives, then shrinks to a

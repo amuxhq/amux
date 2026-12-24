@@ -1673,6 +1673,36 @@ fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
 }
 
 #[test]
+fn what_stands_beside_an_open_card_is_drawn_fainter_until_that_goes() {
+    fn view(_: &Made) -> El<Do> {
+        let bar = |name: &'static str| {
+            let card = layers([]).size(20.0, 20.0).fill(BLUE);
+            let bar = layers([]).size(50.0, 50.0).fill(RED).name(name);
+            bar.beside_glance(0.5)
+                .glances(Opens::After(Align::End), Time::ZERO, card)
+        };
+        column([bar("one"), bar("two"), space().height(100.0)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    let fills = || {
+        let boxes = drawn(&turns, Time::ZERO);
+        let fills = boxes.iter().filter_map(|it| match it {
+            What::Shape(shape) => Some(shape.fill),
+            _ => None,
+        });
+        fills.take(2).collect::<Vec<_>>()
+    };
+    let usual = fills()[0];
+    assert_eq!(fills(), [usual, usual]);
+    press_at(&turns, place(&turns, "one").centre());
+    let open = fills();
+    assert_eq!(open[0], usual);
+    assert_ne!(open[1], usual);
+    press_at(&turns, place(&turns, "two").centre());
+    assert_eq!(fills(), [open[1], usual]);
+}
+
+#[test]
 fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
     fn view(made: &Made) -> El<Do> {
         let dot = layers([]).size(10.0, 10.0).fill(RED);

@@ -55,8 +55,20 @@ impl<A> Place<A> {
 
 /// What a phone's screen reader is told differently: a control is as large as
 /// a finger finds it, and on an iPhone a choice among several is selected
-/// rather than switched on, and links follow the words they are in.
+/// rather than switched on, and links follow the words they are in. A phone's
+/// reader offers the actions an element has, its menu's among them, so the
+/// button that opens the menu would only be one more stop.
 pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
+    let menus = told.nodes.iter().map(|(id, _)| menu_of(Id(id.0)));
+    let menus: HashSet<_> = menus.map(|id| NodeId(id.0)).collect();
+    told.nodes.retain(|(id, _)| !menus.contains(id));
+    for (_, node) in &mut told.nodes {
+        if node.children().iter().any(|kid| menus.contains(kid)) {
+            let kids = node.children().iter().copied();
+            let kids: Vec<_> = kids.filter(|kid| !menus.contains(kid)).collect();
+            node.set_children(kids);
+        }
+    }
     let least = f64::from(fingers.ways().least * scale);
     if fingers == Fingers::Apple {
         links_follow(&mut told.nodes);
@@ -282,7 +294,10 @@ impl<A: Clone> Geometry<A> {
             }
             if place.node.is_ready() {
                 one.add_action(Action::Click);
-            } else if place.node.is_control() {
+            } else if place.node.is_control()
+                && !(*role == Role::RadioButton && place.node.says.on == Some(true))
+            {
+                // A choice that is made already is not one that cannot be.
                 one.set_disabled();
             }
             let lines = field.map(|kept| {

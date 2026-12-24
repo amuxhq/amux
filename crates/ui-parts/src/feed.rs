@@ -2,6 +2,7 @@
 //! ones are coming, messages on their way, what the agent is at. What each
 //! entry is and what it is drawn from is here; an app draws them.
 
+use app_core::card::CardAct;
 use app_core::composer::ComposerAct;
 use app_core::feed::{self, FeedAct, FeedRows};
 use app_core::files::FilesOf;
@@ -186,6 +187,7 @@ pub fn feed<A: Does, X: Clone + PartialEq + 'static>(
 ) -> List<A, Item> {
     let Feed { id, chat, .. } = feed;
     let view = &chat.feed;
+    let edge_speaks = chat.card.as_ref().is_some_and(|card| card.speaks);
     let items = feed.entries.of(chat, feed.shows_plans);
     let jump = view.jump.as_ref();
     let to = match jump {
@@ -211,7 +213,7 @@ pub fn feed<A: Does, X: Clone + PartialEq + 'static>(
         .about(48.0)
         .notices(|item| matches!(item, Item::Older(_) | Item::Loading))
         .go(Some(go))
-        .tells(reading(id, view.has_older, feed.run_line));
+        .tells(reading(id, view.has_older, edge_speaks, feed.run_line));
     match view.left_at.clone() {
         Some(spot) => list.starts(move |items| To::Row {
             row: shows(items, &spot.row),
@@ -250,6 +252,7 @@ pub fn replies<A: Does>(id: &ChatId, words: &str) -> Vec<MenuItem<A>> {
 fn reading<A: Does>(
     id: &ChatId,
     has_older: bool,
+    edge_speaks: bool,
     run_line: f32,
 ) -> impl Fn(Reading<'_, Item>) -> Vec<A> + 'static {
     let id = id.clone();
@@ -273,8 +276,12 @@ fn reading<A: Does>(
             true => FeedAct::Reading { newest, at },
             false => FeedAct::Shows { newest, at },
         };
+        // One who stays at the end has not moved, though it does as rows come.
+        let moves = reading.by_reader && !reading.rests && !newest;
+        let gone_on = (edge_speaks && moves).then(|| Act::Card(id.clone(), CardAct::GoneOn));
         let acts = [place].into_iter().chain(older);
-        acts.map(|act| Act::Feed(id.clone(), act).into()).collect()
+        let acts = acts.map(|act| Act::Feed(id.clone(), act));
+        acts.chain(gone_on).map(A::from).collect()
     }
 }
 

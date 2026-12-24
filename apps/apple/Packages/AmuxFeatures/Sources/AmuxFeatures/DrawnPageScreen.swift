@@ -80,7 +80,10 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         super.viewDidLoad()
         definesPresentationContext = true
         view.addPinnedSubview(drawn.view)
-        drawn.view.topEdgeEffect.style = .soft
+        // The page paints its own ground, and the system cannot know which: it
+        // would fade what goes under the bar into a sheet's own grey.
+        drawn.view.backgroundColor = design.ground.uiColor
+        if talks { drawn.view.topEdgeEffect.style = .soft }
         refresh.sync(on: drawn.view)
         setContentScrollView(drawn.view, for: .top)
         if case .tab(.agents) = place { drawn.view.keyboardDismissMode = .onDrag }

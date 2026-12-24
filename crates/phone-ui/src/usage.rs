@@ -307,7 +307,7 @@ fn chart_of(look: &Look, activity: &ActivityPage, app: &FromApp) -> El<Do> {
     let plot = chart::plot(activity, now, &plot_of, |bar, column| {
         match bar.parts.is_empty() {
             true => column,
-            false => column.held(HELD).glances(
+            false => column.beside_glance(0.35).glances(
                 Opens::After(gui::el::Align::Start),
                 std::time::Duration::ZERO,
                 card(look, bar, range, app),

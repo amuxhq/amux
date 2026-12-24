@@ -859,7 +859,7 @@ fn a_finger_that_rests_on_words_takes_one_and_has_a_menu_as_it_lifts() {
     );
     hand.up(60.0, y);
     let (names, of) = hand.menu().unwrap();
-    assert_eq!(names, ["Quote", "Copy", "Select All"]);
+    assert_eq!(names, ["Copy", "Quote", "Select All"]);
     assert!(of.x == 0.0 && of.right() > 60.0 && of.right() < words.right());
 
     // It goes while the list moves, and comes back beside the words.
@@ -1829,4 +1829,61 @@ fn a_phones_reader_finds_a_small_control_as_large_as_a_finger_does() {
         assert_eq!((at.x1 - at.x0, at.y1 - at.y0), (least, least));
         assert_eq!(radio.is_selected(), selected, "{fingers:?}");
     }
+}
+
+#[test]
+fn a_tap_shows_the_card_of_what_does_nothing_else_and_another_puts_it_away() {
+    fn bars(_: &Around, _: &Made) -> El<&'static str> {
+        let bar = |name: &'static str, says: &'static str| {
+            let card = layers([say(says)]).size(40.0, 20.0).fill(RED);
+            let bar = layers([]).size(50.0, 50.0).fill(RED).name(name);
+            bar.glances(Opens::After(Align::End), Duration::ZERO, card)
+        };
+        column([bar("one", "1M"), bar("two", "2M"), space().height(100.0)]).cross(Align::Start)
+    }
+    let mut hand = hand(bars);
+    let shown = |hand: &Hand| {
+        let seen = hand.turns.look(|_, ui| ui.all_seen());
+        let names = seen.into_iter().map(|it| it.name);
+        let mut names: Vec<_> = names.filter(|name| name.ends_with('M')).collect();
+        // A box is named by the words in it.
+        names.dedup();
+        names
+    };
+    let taps = [
+        ("one", vec!["1M"]),
+        ("two", vec!["2M"]),
+        ("two", vec![]),
+        ("one", vec!["1M"]),
+        ("1M", vec!["1M"]),
+    ];
+    for (on, then) in taps {
+        let there = hand.at(on).centre();
+        hand.tap(there.x, there.y);
+        // With no finger anywhere it stays.
+        hand.passes(1000);
+        assert_eq!(shown(&hand), then, "{on}");
+    }
+    hand.tap(20.0, 180.0);
+    hand.passes(0);
+    assert!(shown(&hand).is_empty());
+}
+
+#[test]
+fn a_phones_reader_has_a_rows_menu_in_the_row() {
+    fn rows(_: &Around, _: &Made) -> El<&'static str> {
+        let pin = Item::new("Pin", Offer::Ready("pin"));
+        column([button("one", 50.0).second_menu(vec![pin])])
+    }
+    let hand = hand(rows);
+    let mut told = hand.turns.access();
+    for_fingers(&mut told, Fingers::Android, 1.0);
+    let [kid] = told.nodes[0].1.children() else {
+        panic!("one stop, not {:?}", told.nodes[0].1.children());
+    };
+    let row = told.nodes.iter().find(|(id, _)| id == kid);
+    let row = &row.expect("it is told of").1;
+    assert_eq!(row.label(), Some("one"));
+    let does = row.custom_actions().iter();
+    assert!(does.map(|it| &*it.description).eq(["Pin"]));
 }

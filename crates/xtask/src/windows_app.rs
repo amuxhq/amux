@@ -85,7 +85,7 @@ pub fn pack(
     let mut unstamped = Vec::new();
     for build in &BUILDS {
         let symbols = format!("{APP_TARGET}[pdb]");
-        let outputs = buck2_json(root, build.platform, &[APP_TARGET, &symbols], &[])?;
+        let outputs = buck2_json(root, build.platform, &[APP_TARGET, &symbols])?;
         let program = out.join(build.program(version));
         copy_writable(find_output(&outputs, ":desk-app-bin")?, &program)?;
         copy_writable(

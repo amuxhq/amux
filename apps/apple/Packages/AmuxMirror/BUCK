@@ -29,21 +29,20 @@ package_library(
     ],
 )
 
-# The phone app's core, run in front of devices that live in memory, says
-# what is on its screen in each state a storybook or a test wants
-# (crates/phone-stories). It is the host's own test build, whatever it is
-# drawn on.
-configured_alias(
-    name = "phone-stories",
-    actual = "//crates/phone-stories:phone-stories-bin",
-    platform = "//build/platforms:macos-testing-dev",
+# What the phone app's core, run in front of devices that live in memory, says
+# is on its screen in each state a test wants (crates/phone-stories). A Mac
+# program writes it, whatever it is read on.
+genrule(
+    name = "phone-screens-on-mac",
+    out = "phone-screens",
+    cmd = "$(location //crates/phone-stories:phone-stories-bin) $OUT",
+    exec_compatible_with = MACOS_EXEC,
 )
 
-genrule(
+configured_alias(
     name = "phone-screens",
-    out = "phone-screens",
-    cmd = "$(location :phone-stories) $OUT",
-    exec_compatible_with = MACOS_EXEC,
+    actual = ":phone-screens-on-mac",
+    platform = "//build/platforms:macos-testing-dev",
 )
 
 package_library(

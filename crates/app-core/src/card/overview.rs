@@ -11,9 +11,8 @@ use wire::{BackgroundKind, GetChangesResponse, Said, TaskListStatus};
 
 /// Everything the overview lists; each part is empty or None when there is
 /// nothing to show.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Overview {
-    #[uniffi(default = None)]
     pub tasks: Option<TasksView>,
     /// Running background jobs, in the agent's order.
     pub jobs: Vec<JobRow>,
@@ -22,7 +21,6 @@ pub struct Overview {
     /// The account's limit that stopped the last turn, until one runs
     /// again. Composer words only: the limits themselves are the account's,
     /// not the chat's.
-    #[uniffi(default = None)]
     pub limit_reached: Option<LimitReached>,
 }
 
@@ -51,10 +49,9 @@ pub enum TaskMark {
 }
 
 /// A background job the agent started that is still running.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct JobRow {
     /// The step that started it, when the provider said which.
-    #[uniffi(default = None)]
     pub step: Option<Key>,
     pub command: String,
     pub started_at_ms: i64,
@@ -123,7 +120,7 @@ pub struct ChangedFile {
     pub language: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub enum FileStatus {
     #[default]
     Modified,

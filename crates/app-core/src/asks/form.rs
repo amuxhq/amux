@@ -99,7 +99,7 @@ pub enum FieldProblem {
 }
 
 /// A field's problem, the field by its position in the form.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FormProblem {
     pub field: u32,
     pub problem: FieldProblem,

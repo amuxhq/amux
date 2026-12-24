@@ -1023,6 +1023,7 @@ impl<A: Clone + 'static> Ui<A> {
         }
         self.unpick();
         let over: Vec<Id> = over.iter().map(|&at| geometry.places[at].node.id).collect();
+        self.tap_glance(&over);
         let node = match on {
             On::Link(link) => {
                 follow(link, came);
@@ -1043,6 +1044,25 @@ impl<A: Clone + 'static> Ui<A> {
             self.drag_list(node.id, at, Dragged::Up);
         }
         self.act_as(node, false, came);
+    }
+
+    /// A tap shows the card of what does nothing else, as no finger rests over
+    /// it. A second puts it away, and so does one anywhere but in the card.
+    fn tap_glance(&mut self, over: &[Id]) {
+        let geometry = self.geometry.clone();
+        let find = |id: Id| geometry.find(id).map(|place| &place.node);
+        let was = self.glance.open;
+        let card = was.and_then(find).and_then(|node| node.card());
+        if card.is_some_and(|card| over.contains(&card.what.id)) {
+            return;
+        }
+        let shows = |node: &&Rc<Node<A>>| node.card().is_some() && !node.is_control();
+        let to = over.iter().copied().filter_map(find).find(shows);
+        let open = to.map(|node| node.id).filter(|id| was != Some(*id));
+        if open != was {
+            self.glance.open = open;
+            (self.stale, self.dirty) = (true, true);
+        }
     }
 
     /// The menu of what is held here. Words to be selected are held for

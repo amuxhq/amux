@@ -36,8 +36,11 @@ DEBUG_SYMBOLS = (
     "DebugReports", "PerfRun", "Workloads", "BudgetTable", "+debug-tools",
 )
 # What a person reports a problem with, which a Release build must carry: the
-# two entry points, the report screen and the call that sends the report.
-REPORT_SYMBOLS = ("PhoneHost", "ReportScreen", "beginReport", "uniffi_app_bridge_fn_func_phone_start")
+# two entry points, the report page and the call that sends the report. The
+# page is drawn in Rust, so it is named as the compiler spells
+# `phone_ui::report::report`.
+REPORT_SYMBOLS = ("PhoneHost", "8phone_ui6report6report", "beginReport",
+                  "uniffi_app_bridge_fn_func_phone_start")
 REPORT_COPY = ("Report a Problem", "What went wrong?")
 FORBIDDEN_APIS = (
     # The app browses the local network through Network.framework and nothing

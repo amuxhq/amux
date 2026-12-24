@@ -4,7 +4,7 @@ use crate::kit::Given;
 use crate::{Act, NotTaken, Offer, Why};
 
 /// The device's settings as they are, with what the person has just picked.
-#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsPage {
     /// Absent until the settings have been read.
     pub settings: Option<SettingLines>,
@@ -17,7 +17,7 @@ pub struct SettingsPage {
     pub nightly_question: Option<NightlyQuestion>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SettingLines {
     /// What other devices call this one.
     pub name: Given,
@@ -37,13 +37,13 @@ pub struct SettingLines {
     pub add_repository: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SwitchLine {
     pub on: bool,
     pub flip: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ExperimentLine {
     pub name: String,
     pub description: String,
@@ -52,13 +52,13 @@ pub struct ExperimentLine {
     pub applying: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RepositoryLine {
     pub path: String,
     pub remove: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SettingProblem {
     pub setting: Setting,
     pub why: NotTaken,
@@ -66,7 +66,7 @@ pub struct SettingProblem {
 }
 
 /// Nightly builds turn on usage counts and automatic reports.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NightlyQuestion {
     pub yes: Offer,
     pub no: Offer,

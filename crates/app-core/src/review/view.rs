@@ -202,7 +202,7 @@ pub(super) struct Seat {
 }
 
 /// A file of the change, as a list of them shows it.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ReviewMapFile {
     pub path: String,
     pub old_path: Option<String>,

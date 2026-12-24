@@ -13,6 +13,8 @@ public enum PageHosts {
 
 /// How a page's web view stands.
 public struct PageWebStands: Equatable {
+    /// What the page calls itself.
+    public let title: String?
     public let back: Bool
     public let forward: Bool
     /// How much of a load under way is done, to 1.
@@ -61,6 +63,7 @@ final class PageHosted: NSObject {
         web.follow(shown)
         if let view = web.webView, view !== stands || view.superview == nil { put(view, at: number) }
         let now = PageWebStands(
+            title: web.title.isEmpty ? nil : web.title,
             back: web.canGoBack, forward: web.canGoForward, loading: web.loading ? web.progress : nil)
         guard now != told else { return }
         told = now

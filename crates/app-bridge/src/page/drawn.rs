@@ -59,7 +59,7 @@ struct From {
     attached: Cell<bool>,
     /// How large code was as two fingers came down to size it.
     pinched_from: Cell<Option<f32>>,
-    web: Cell<WebNow>,
+    web: RefCell<WebNow>,
     /// What goes with the message is being picked.
     attaching: Cell<bool>,
 }
@@ -87,7 +87,7 @@ impl From {
                 unfolded: &self.unfolded.borrow(),
                 attached: self.attached.get(),
                 pinching: self.pinched_from.get().is_some(),
-                web: self.web.get(),
+                web: self.web.borrow().clone(),
             };
             phone_ui::page(&self.screen.borrow(), &self.place, &app)
         });
@@ -122,7 +122,7 @@ impl From {
             look: &self.look.borrow(),
             now: &self.now(),
             searching: self.searching.get(),
-            web: self.web.get(),
+            web: self.web.borrow().clone(),
         };
         let bar = bar(&self.screen.borrow(), &self.place, &phone);
         if self.bar.borrow().as_ref() != Some(&bar) {
@@ -275,7 +275,7 @@ impl Page {
             searching: Cell::default(),
             attached: Cell::default(),
             pinched_from: Cell::default(),
-            web: Cell::default(),
+            web: RefCell::default(),
             attaching: Cell::default(),
         });
         let turns = Rc::new(Turns::new(Shows(from.clone()), phone_ui::theme()));
@@ -325,16 +325,19 @@ impl Page {
 
     pub fn web_stands(&self, now: WebStands) {
         let WebStands {
+            title,
             back,
             forward,
             loading,
         } = now;
         let now = WebNow {
+            title,
             back,
             forward,
             loading,
         };
-        if self.from.web.replace(now) != now {
+        if *self.from.web.borrow() != now {
+            self.from.web.replace(now);
             self.news();
         }
     }

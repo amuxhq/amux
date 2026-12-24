@@ -151,7 +151,7 @@ fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
 
 /// Home's sections, computed once for every client. Empty sections are
 /// left out.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FleetView {
     pub sections: Vec<FleetSection>,
     /// Agents across the whole fleet that need the person, and that are
@@ -163,7 +163,7 @@ pub struct FleetView {
     pub working: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FleetSection {
     pub kind: SectionKind,
     /// How many families the section holds, folded or not.
@@ -549,11 +549,10 @@ fn place(repository: Option<&Repository>, folder: &str, host: &str) -> String {
 
 /// Which agents home lists: those whose row says the words, narrowed to
 /// one state or one host. The default lists every agent.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FleetFilter {
     /// Matched without regard to case against what a row says.
     pub words: String,
-    #[uniffi(default = None)]
     pub only: Option<FleetOnly>,
 }
 
@@ -956,9 +955,8 @@ pub fn fleet_card(fleet: &FleetState, local_host: &[u8], agent_id: &[u8]) -> Opt
 /// A chat's family: its parent, its children, how loud the whole family
 /// is, and how many of the family other than the chat's own agent need the
 /// person, the parent's side and grandchildren included.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FamilyHeader {
-    #[uniffi(default = None)]
     pub parent: Option<FleetCard>,
     /// The agents it started: those waiting on the person first, those that
     /// are over last, and otherwise in the fleet's order.
@@ -968,7 +966,7 @@ pub struct FamilyHeader {
 }
 
 /// An agent another one started, as its parent's overview lists it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FamilyChild {
     pub card: FleetCard,
     pub standing: ChildStanding,

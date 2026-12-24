@@ -250,6 +250,7 @@ pub(crate) struct Style {
     pub radii: [f32; 4],
     pub shadow: Option<Shadow>,
     pub fade: f32,
+    pub beside_glance: f32,
     pub clips: bool,
     pub hover_group: bool,
     pub on_hover: bool,
@@ -299,6 +300,7 @@ impl Default for Style {
             radii: [0.0; 4],
             shadow: None,
             fade: 1.0,
+            beside_glance: 1.0,
             clips: false,
             hover_group: false,
             on_hover: false,
@@ -1106,7 +1108,8 @@ impl<A> El<A> {
     }
 
     /// The same, and a menu over the selected words offers these before
-    /// Copy.
+    /// Copy. Beside a finger's selection, where there is room for few, Copy is
+    /// first, and what comes after a line here is after all the others.
     pub fn selects_with(mut self, menu: impl Fn(&str) -> Vec<Item<A>> + 'static) -> Self {
         self.says.selects = Some(Some(Rc::new(menu)));
         self
@@ -1170,6 +1173,14 @@ impl<A> El<A> {
             until: Until::Left(rests),
             what: card,
         }));
+        self
+    }
+
+    /// How strongly it is drawn while the card of another that
+    /// [glances](Self::glances) is open, so that the one the card is of
+    /// stands out: the bars of a chart.
+    pub fn beside_glance(mut self, by: f32) -> Self {
+        self.style.beside_glance = by;
         self
     }
 

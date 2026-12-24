@@ -5,5 +5,5 @@
         src = name,
         visibility = ["PUBLIC"],
     )
-    for name in ["apple.py", "xctest.py"]
+    for name in ["apple.py", "keep-link.py", "link-kept.py", "xctest.py"]
 ]

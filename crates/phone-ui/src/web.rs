@@ -24,8 +24,10 @@ use crate::rows::centred;
 use crate::{FromApp, HERE};
 
 /// How the web page on show stands, as only the app's web view knows.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct WebNow {
+    /// What the page calls itself, where the app says it.
+    pub title: Option<String>,
     pub back: bool,
     pub forward: bool,
     /// How much of a load under way is done, to 1.
@@ -51,6 +53,7 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
     let Some((view, device)) = view(screen, id, page) else {
         return nothing();
     };
+    let mut loads = false;
     let shown = match &view.failure {
         Some(why) => {
             let (title, detail) = say::problem(why, device, HERE);
@@ -61,7 +64,10 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
             let (title, detail) = say::blank(device);
             instead(look, icons::GLOBE, &title, &detail, served(look, view))
         }
-        None => hosted(Hosts::Web(id.clone(), page).number()),
+        None => {
+            loads = true;
+            hosted(Hosts::Web(id.clone(), page).number())
+        }
     };
     let [top, right, bottom, left] = app.around.clear();
     let up = app.around.phone.keyboard > 0.0;
@@ -69,7 +75,14 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
         System::Android if !up => turns(look, view, &app.web, bottom),
         _ => nothing(),
     };
-    let bottom = if foot.is_nothing() { bottom } else { 0.0 };
+    // An iPhone's web view keeps its words clear of the foot of the screen
+    // and of the keyboard itself, and is seen behind both.
+    let under_all = loads && look.system == System::Iphone;
+    let bottom = if foot.is_nothing() && !under_all {
+        bottom
+    } else {
+        0.0
+    };
     column([
         address(look, id, view),
         under_way(look, app.web.loading),

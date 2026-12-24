@@ -9,7 +9,7 @@ use crate::message::{Chip, NotAttached};
 use crate::{Act, FieldId, NewAgentPick, Offer, Reach, SettingChange, Why};
 
 /// The page an agent is started from.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NewAgentView {
     /// The profile it is for, by its id.
     pub profile: ByteKey,
@@ -56,7 +56,7 @@ pub struct NewAgentView {
     pub waiting: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeviceChoice {
     pub device: ByteKey,
     pub name: String,
@@ -67,7 +67,7 @@ pub struct DeviceChoice {
     pub pick: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ChosenFolder {
     pub path: String,
     /// What a client calls it.
@@ -75,7 +75,7 @@ pub struct ChosenFolder {
     pub mark: Option<crate::Repository>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AgentChoice {
     /// Its provider's id.
     pub agent: String,

@@ -109,7 +109,8 @@ pub use fleet::status::{
     compaction_kind, composer_wait, notice_display, permission_detail, reading_state, settle_cuts,
 };
 pub use pane::{
-    ChatPane, ChatPart, ChatParts, Page, PagePart, Pages, Screen, ScreenMoved, SharedMoved, Tool,
+    ChatPane, ChatPart, ChatParts, NativeChat, NativeCopy, NativePages, Page, PagePart, Pages,
+    Screen, ScreenMoved, SharedMoved, Tool,
 };
 pub use previews::page_file::{opens_as_page, page_mime, page_path, page_url};
 pub use previews::target::{

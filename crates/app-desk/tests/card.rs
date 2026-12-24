@@ -1,8 +1,10 @@
 //! What stands beside a chat, and how its agent is set to run.
 
 use app_core::card::{AgentSetting, AskedOfAgent, CardAct, CardView, LiveWork, Section, Urgent};
+use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::kit::{HostNews, Kind, Offer};
+use app_core::message::MessageAct;
 use app_core::{Act, SettingChange, Why};
 use app_world::{Held, Machine, Step};
 use ui_state::{AgentKey, RefusalReason};
@@ -726,13 +728,34 @@ fn its_edge_says_in_words_what_goes_live_for_a_moment() {
     phone.goes_live(&agent);
     assert_eq!(phone.card().live, Some(LiveWork::Background(1)));
     assert!(phone.card().speaks);
-    phone.w.advance(4_000);
+    phone.w.advance(2_000);
     assert!(!phone.card().speaks);
     // More of the same is no news. Somebody who waits is.
     phone.studio.starts_inside(&agent, "look-around");
     assert!(!phone.card().speaks);
     phone.studio.asks_inside(&agent, "look-around", "leave");
     assert!(phone.card().speaks);
+}
+
+#[test]
+fn its_edge_says_no_more_once_the_person_goes_on() {
+    let mut phone = on_a_phone();
+    let quote = MessageAct::Quote {
+        words: "on".to_owned(),
+        at: None,
+    };
+    for scrolls in [true, false] {
+        let agent = phone.studio.agent(&format!("scrolls-{scrolls}"));
+        phone.goes_live(&agent);
+        assert!(phone.card().speaks && phone.card().teaches);
+        let chat = phone.studio.chat(&agent);
+        phone.app.press_stale(match scrolls {
+            true => Act::Card(chat, CardAct::GoneOn),
+            false => Act::Composer(chat, ComposerAct::Write(quote.clone())),
+        });
+        assert!(!phone.card().speaks && !phone.card().teaches);
+        assert_eq!(phone.card().live, Some(LiveWork::Background(1)));
+    }
 }
 
 #[test]
@@ -743,7 +766,7 @@ fn how_it_is_pulled_in_is_shown_once_a_chat_in_three_chats_at_most() {
         let agent = phone.studio.agent(name);
         phone.goes_live(&agent);
         shown.push(phone.card().teaches);
-        phone.w.advance(4_000);
+        phone.w.advance(2_000);
         phone.studio.agent_stands(&agent, &with_jobs(vec![]));
         phone.goes_live(&agent);
         assert!(phone.card().speaks && !phone.card().teaches);

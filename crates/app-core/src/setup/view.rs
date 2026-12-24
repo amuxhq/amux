@@ -9,7 +9,7 @@ use crate::devices::AskView;
 use crate::kit::{Given, ProfileId, Told};
 use crate::{Act, HomeCard, NotTaken, Offer, SetupOrder, SetupStep, Why};
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupView {
     pub profile: ByteKey,
     /// The step on show, which takes the window; absent while setting up
@@ -18,7 +18,7 @@ pub struct SetupView {
     pub home: SetupHome,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupStepView {
     pub step: SetupStep,
     pub order: SetupOrder,
@@ -36,7 +36,7 @@ pub struct SetupStepView {
     pub next: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 #[expect(clippy::large_enum_variant, reason = "one on screen at a time")]
 pub enum SetupScreen {
     Welcome(SetupWelcome),
@@ -46,7 +46,7 @@ pub enum SetupScreen {
     Repositories(SetupRepositories),
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupWelcome {
     /// What paired devices will call this computer.
     pub name: Given,
@@ -58,7 +58,7 @@ pub struct SetupWelcome {
 }
 
 /// Whether an agent can start here with one of the programs amux runs.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupReadiness {
     /// Which program it is, to draw its mark: "claude", "codex".
     pub provider: String,
@@ -68,7 +68,7 @@ pub struct SetupReadiness {
     pub state: SetupAgentState,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SetupAgentState {
     SignedIn,
     /// The computer has not yet said whether it is signed in.
@@ -83,13 +83,13 @@ pub enum SetupAgentState {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupTick {
     pub on: bool,
     pub turn: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupPairing {
     /// What this computer is called, for the phone to look for.
     pub computer: String,
@@ -109,7 +109,7 @@ pub struct SetupPairing {
     pub through_account: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SetupPairingWay {
     /// The code, for a phone that can reach this computer.
     Code,
@@ -121,7 +121,7 @@ pub enum SetupPairingWay {
     AccountPutOff,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupReachable {
     /// What this computer is called, which is what stays reachable.
     pub computer: String,
@@ -130,7 +130,7 @@ pub struct SetupReachable {
     pub keep_awake: SetupTick,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupSignIn {
     /// The step shows for the offer to the phone just paired.
     pub signed_in: bool,
@@ -141,13 +141,13 @@ pub struct SetupSignIn {
     pub offer: Option<SignInOfferView>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupAlso {
     pub name: String,
     pub tick: SetupTick,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupRepositories {
     pub rows: Vec<SetupRepository>,
     /// An agent has run here, so some folders are where it did.
@@ -158,7 +158,7 @@ pub struct SetupRepositories {
     pub bring_in: Option<SetupTick>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupRepository {
     pub path: String,
     /// Its tile, where the folder is in a Git checkout.
@@ -166,13 +166,13 @@ pub struct SetupRepository {
     pub tick: SetupTick,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupProblem {
     pub why: NotTaken,
     pub put_away: Offer,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SetupHome {
     pub finish: Option<SetupFinish>,
     pub cards: Vec<SetupCard>,
@@ -182,7 +182,7 @@ pub struct SetupHome {
 }
 
 /// What was put off, offered again.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupFinish {
     /// The steps left, in setup's order.
     pub steps: Vec<SetupStep>,
@@ -190,13 +190,13 @@ pub struct SetupFinish {
     pub dismiss: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupCard {
     pub card: HomeCard,
     pub dismiss: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SetupStarted {
     pub agent: ByteKey,
     pub device: String,

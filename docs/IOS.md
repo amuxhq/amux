@@ -31,7 +31,7 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 | `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass and motion for what UIKit draws, and the primitives that is built from (`UIKit/`: `AmuxView`, `AmuxViewController`, `AmuxLabel`, `AmuxButton`, `AmuxMenuButton`, stacks, surfaces, `AmuxEnvironment`) |
 | `AmuxFeatures` | What stands around a drawn page and on it: the page's screen and bar, the message field, search, the overview's drawer, web views and a terminal's typing, the questions asked as alerts, pickers, and opened attachments. All of it reads the core's mirror and tells the core what the person did through `PhoneDoing` |
 | `AmuxPush` | What opening a push takes: push keys in the keychain, opening and decoding what a daemon sealed, and the words a notification says. No Rust and none of the other packages, because the notification extension links it |
-| `AmuxMirror` | A native copy of the screen the app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), each kept as observable parts (`Parts<Whole>`) so a view that read one part is updated when that part changes and for no other; and the adapter for the words being written, which UIKit owns (`CoreField`, over `UITextView`, input methods included). Free of the bridge. `AmuxPhone` (`Phone`) runs `PhoneApp` with it, and `AmuxPhoneScreens` holds screens that core made at build time (`crates/phone-stories`) for tests |
+| `AmuxMirror` | A native copy of what Swift reads of the screen the app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), each kept as observable parts (`Parts<Whole>`) so a view that read one part is updated when that part changes and for no other; and the adapter for the words being written, which UIKit owns (`CoreField`, over `UITextView`, input methods included). Free of the bridge. `AmuxPhone` (`Phone`) runs `PhoneApp` with it, and `AmuxPhoneScreens` holds screens that core made at build time (`crates/phone-stories`) for tests |
 | `AmuxShell` | `PhoneShellController` (driven by `PhoneMirror`): the stack of pages over the two tabs (`Agents`, `Devices`), sheets for New Agent / Settings / Accounts / Pairing / a sign-in offer, and global alerts |
 | `AmuxTestSupport` | The driving door's protocol and the scripted account, App Store and chat stand-ins |
 | `apps/apple/Amux` | The app target: `AppDelegate` and `SceneDelegate` (`AmuxApp.swift`), `RootController` (the shell, or the store's failure in its place), `PhoneHost` (which starts `PhoneApp` over the embedded installation and forwards lifecycle, pushes and local discovery), `PhonePlatformImpl` (which runs `Effect`s only iOS can carry out), `DrawnPages.swift`, which hands the core's pages to `AmuxFeatures`, report capture, and under `Debug/` the door server and visible tree |
@@ -541,18 +541,16 @@ mode unless one is picked. The request names the agent by its id
 (`NewAgent.provider`), and the host starts the one kind that provider runs,
 so the phone starts what amux on that host would.
 
-A first message can be written on the page, with photos and files among its
-words as in a chat's composer. The files are held on the phone until the
-agent exists, and the message goes with the agent as it starts, its files
-stored first, so closing the sheet while it starts loses nothing and
-nothing the person sends can come before it. If a file fails to store, or
-the agent refuses the message, it waits in the chat's draft, files and all,
-and the chat's notice says why.
+The page has no message field: the chat opens as soon as the agent is started,
+with the keyboard up for its first message. What is written there before the
+host has answered is kept and sent in order once it has. Words a refused start
+or an earlier version left behind wait in the new agent's message box, and the
+page says so.
 
 Words and controls never follow an agent's kind. A chat names its program
-from `ChatFrame.provider` (the host's name for it), its sign-in notice says
+from the host's name for it, its sign-in notice says
 how to sign in in the program's own words, and it offers what
-`ChatFrame.capabilities` says it can do: photos and files to attach, while
+that program says it can do: photos and files to attach, while
 send-now and resume come from the agent's capabilities as the shared views
 give them. Whether an attachment may go is the shared layer's to say: one too large, or of a kind the agent takes
 none of, is refused in its words before anything is stored, and a prompt

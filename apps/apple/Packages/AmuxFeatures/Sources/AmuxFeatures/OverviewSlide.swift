@@ -28,7 +28,8 @@ protocol OverviewCard: UIView {
 }
 
 /// Brings a chat's overview in from the right and back, at a tap, under a
-/// finger, or as the core has it open, and teaches that it is there.
+/// finger, or as the core has it open. The core says when the tab speaks and
+/// when the card leans in to show what it is the edge of.
 @MainActor
 final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
     private unowned let under: any OverviewUnder
@@ -38,13 +39,13 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
 
     private var reveal = OverviewReveal()
     private var card: (any OverviewCard)?
-    private var tabSpeaks = false
-    private var speakingTask: Task<Void, Never>?
+    private var leaning: Task<Void, Never>?
+    private var lastTeaches = false
+    private var lastSpeaks = false
     /// How much of the card showed as the finger took it.
     private var taken: CGFloat = 0
     /// What the tab says while a finger has it, though it is over meanwhile.
     private var heldWork: AmuxWords.LiveWork?
-    private var lastLiveWork: AmuxWords.LiveWork?
     private var lastOpen: Bool?
 
     var isOpen: Bool { reveal.open }
@@ -70,7 +71,7 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
         edgePan = pull
     }
 
-    deinit { speakingTask?.cancel() }
+    deinit { leaning?.cancel() }
 
     // MARK: - What the screen tells it
 
@@ -91,13 +92,13 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
         drawer.isHidden = false
         if isVisible { showCard() } else { card?.setActive(false) }
 
-        let live = Self.liveWork(now.live)
-        if live != lastLiveWork {
-            let before = lastLiveWork
-            lastLiveWork = live
-            announce(live, after: before)
+        let spoke = lastSpeaks
+        lastSpeaks = now.speaks
+        if now.teaches != lastTeaches {
+            lastTeaches = now.teaches
+            if now.teaches { teach() } else { stopTeaching() }
         }
-        sync()
+        sync(animated: spoke != now.speaks && reveal.dragged == nil)
     }
 
     /// Stands it where it is to be on the screen as that is laid out now.
@@ -118,14 +119,13 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
 
     func open() {
         under.leaveField()
-        hushTab()
         slide(open: true, tellCore: true)
     }
 
     func close() { slide(open: false, tellCore: true) }
 
     private func slide(open: Bool, tellCore: Bool) {
-        if open { OverviewLesson(defaults: .standard).learned() }
+        leaning?.cancel()
         reveal = OverviewReveal(open: open)
         if open { showCard() } else { card?.setActive(false) }
         under.overviewTurned()
@@ -138,7 +138,8 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
     private func drag(by moved: CGFloat) {
         if reveal.dragged == nil {
             under.leaveField()
-            hushTab()
+            leaning?.cancel()
+            phone.act(.card(under.overviewOf, .goneOn))
             taken = drawer.liveShown
             heldWork = Self.liveWork(under.overview?.live)
             showCard()
@@ -202,7 +203,7 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
             tabHeight: under.overviewStandsOver + 8,
             live: Self.liveWork(now.live) ?? heldWork,
             tabVisible: now.picking == nil && (!reveal.open || reveal.dragged != nil),
-            tabSlim: !tabSpeaks || reveal.dragged != nil,
+            tabSlim: !now.speaks || reveal.dragged != nil,
             animated: animated,
             duration: duration,
             damping: damping)
@@ -228,49 +229,37 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    private func hushTab() {
-        speakingTask?.cancel()
-        tabSpeaks = false
-    }
-
-    private func announce(_ live: AmuxWords.LiveWork?, after before: AmuxWords.LiveWork?) {
-        guard let live else { return }
-        guard before == nil || (live.needsYou && before?.needsYou == false) else { return }
-        speakingTask?.cancel()
-        speakingTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            // It may be left meanwhile, and would be gone before this is.
-            let screen = under
-            defer { withExtendedLifetime(screen) {} }
-            tabSpeaks = true
-            sync(animated: true)
-            let env = AmuxEnvironment.current
-            if !env.photographed, !env.reducesMotion, !UIAccessibility.isVoiceOverRunning,
-               !reveal.open, reveal.dragged == nil, under.overview?.picking == nil,
-               OverviewLesson(defaults: .standard).begins(in: under.overviewOf.agent)
-            {
-                try? await Task.sleep(for: .milliseconds(600))
-                await leanIn()
+    /// Leans the card in a little, twice, for the first few chats that have
+    /// something live.
+    private func teach() {
+        let env = AmuxEnvironment.current
+        guard !env.photographed, !env.reducesMotion, !UIAccessibility.isVoiceOverRunning,
+              !reveal.open, reveal.dragged == nil, under.overview?.picking == nil
+        else { return }
+        leaning?.cancel()
+        leaning = Task { @MainActor [weak self] in
+            // The chat may still be on its way in.
+            try? await Task.sleep(for: .milliseconds(300))
+            for (far, stays, rests) in [(CGFloat(92), 560, 440), (CGFloat(40), 300, 0)] {
+                guard !Task.isCancelled else { return }
+                self?.lean(far)
+                try? await Task.sleep(for: .milliseconds(stays))
+                guard !Task.isCancelled else { return }
+                self?.lean(0)
+                try? await Task.sleep(for: .milliseconds(rests))
             }
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !AmuxEnvironment.current.photographed else { return }
-            tabSpeaks = false
-            sync(animated: true)
         }
     }
 
-    private func leanIn() async {
-        for (far, hold) in [(CGFloat(92), 620), (CGFloat(40), 320)] {
-            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
-            reveal.leaning = far
-            showCard()
-            sync(animated: true, duration: 0.42, damping: 1.0)
-            try? await Task.sleep(for: .milliseconds(hold))
-            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
-            reveal.leaning = 0
-            card?.setActive(false)
-            sync(animated: true, duration: 0.5, damping: 0.78)
-            try? await Task.sleep(for: .milliseconds(700))
-        }
+    private func stopTeaching() {
+        leaning?.cancel()
+        if reveal.leaning > 0 { lean(0) }
+    }
+
+    private func lean(_ far: CGFloat) {
+        guard !reveal.open, reveal.dragged == nil else { return }
+        reveal.leaning = far
+        if far > 0 { showCard() } else { card?.setActive(false) }
+        sync(animated: true, duration: far > 0 ? 0.42 : 0.5, damping: far > 0 ? 1.0 : 0.78)
     }
 }

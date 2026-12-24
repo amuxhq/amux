@@ -28,6 +28,9 @@ pub struct Bar {
     pub changed: Option<[u32; 2]>,
     /// The title stands large at the top of the page until it is scrolled.
     pub large: bool,
+    /// The system's own search field is in it, for the list of agents. It is
+    /// out of sight until the page is pulled, or something is looked for.
+    pub searches: bool,
     /// What a press on the title does.
     pub opens: Option<Do>,
     /// What the way back leaves before the place itself.
@@ -146,6 +149,8 @@ pub fn bar(screen: &PhoneScreen, place: &PhonePlace, on: &On) -> Bar {
             rows.find(|row| row.host == *host)
                 .map_or_else(Bar::default, |row| one_device(row, on))
         }
+        // It stands under the chat's own.
+        PhonePlace::Card(_) => Bar::default(),
         PhonePlace::Page(page) => on_stack(screen, page),
         PhonePlace::Sheet(_) => {
             in_sheet(screen).map_or_else(Bar::default, |what| sheet(screen, &what))
@@ -170,13 +175,15 @@ fn agents(screen: &PhoneScreen, on: &On) -> Bar {
     };
     let search = button("search", "Search", search);
     let account = account(screen, on);
-    let (start, end) = match on.look.system {
-        System::Iphone => (account, search.into_iter().collect()),
-        System::Android => (None, search.into_iter().chain(account).collect()),
+    let iphone = on.look.system == System::Iphone;
+    let (start, end) = match iphone {
+        true => (account, Vec::new()),
+        false => (None, search.into_iter().chain(account).collect()),
     };
     Bar {
         under,
         large: true,
+        searches: iphone && any,
         leaves,
         start: start.into_iter().collect(),
         end,

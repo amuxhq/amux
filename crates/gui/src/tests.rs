@@ -240,6 +240,7 @@ fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
             let frame = self.turns.frame(Time::ZERO);
             let shows = |text: &Frame| text.layers.len() == 1;
             let under = self.turns.under(point(5.0, 5.0));
+            assert_eq!(self.turns.stood(Id::ROOT.within("nowhere")), None);
             self.saw.borrow_mut().push((under, shows(&frame)));
         }
     }

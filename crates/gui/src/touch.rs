@@ -36,6 +36,11 @@ pub(crate) struct Ways {
     rests: Duration,
     /// How long one rests on a row that can be picked to pick it.
     takes: Duration,
+    /// How soon after a tap the next in the same place is its second.
+    twice: Duration,
+    /// Whether an end taken by its handle has a whole word at once as it goes
+    /// outward, and letters as it comes back.
+    pub(crate) by_words: bool,
 }
 
 impl Fingers {
@@ -55,6 +60,9 @@ impl Fingers {
                 rests: Duration::from_millis(500),
                 // Sooner than for words: there is nothing else to wait for.
                 takes: Duration::from_millis(300),
+                // What a double tap was measured to allow; UIKit does not say.
+                twice: Duration::from_millis(350),
+                by_words: false,
             },
             // ViewConfiguration's TOUCH_SLOP and TAP_TIMEOUT; a view keeps a
             // press within the slop of its edge. 48 dp is from the
@@ -67,6 +75,9 @@ impl Fingers {
                 // DEFAULT_LONG_PRESS_TIMEOUT.
                 rests: Duration::from_millis(400),
                 takes: Duration::from_millis(400),
+                // DEFAULT_DOUBLE_TAP_TIMEOUT.
+                twice: Duration::from_millis(300),
+                by_words: true,
             },
         }
     }
@@ -310,7 +321,7 @@ fn along(by: Point, down: bool) -> Point {
 }
 
 impl<A: Clone + 'static> Ui<A> {
-    fn ways(&self) -> Ways {
+    pub(crate) fn ways(&self) -> Ways {
         self.around.phone.fingers.ways()
     }
 
@@ -338,6 +349,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn finger_down(&mut self, at: Point, when: Time) {
         self.no_pointer();
+        let tapped = self.tapped.take();
         let mut track = Track::default();
         track.push(when, at);
         if let Some((what, down, caught)) = self.catch(at) {
@@ -401,6 +413,14 @@ impl<A: Clone + 'static> Ui<A> {
             On::This(node) => takes_holds(node).then_some(ways.takes),
             _ => None,
         };
+        let is_second = tapped.is_some_and(|(then, there)| {
+            let far = at - there;
+            when.saturating_sub(then) <= ways.twice && far.x.hypot(far.y) <= ways.least
+        });
+        let does = match is_second && !pressed && self.pick_word(at) {
+            true => Does::Picks(Point::default()),
+            false => Does::Waits(on),
+        };
         self.finger = Some(Finger {
             from: at,
             at,
@@ -409,7 +429,7 @@ impl<A: Clone + 'static> Ui<A> {
             shown: false,
             caught: 0.0,
             rests: rests.map(|rests| when + rests),
-            does: Does::Waits(on),
+            does,
         });
     }
 
@@ -701,6 +721,7 @@ impl<A: Clone + 'static> Ui<A> {
                     });
                     self.tap(&on, finger.at, came);
                     self.put_back();
+                    self.tapped = Some((when, finger.at));
                 }
             }
             Does::Scrolls { what, down } => {
@@ -962,8 +983,52 @@ impl<A: Clone + 'static> Ui<A> {
         Some(self.menu_of(&place.node.says.second, place.clip.both(of)))
     }
 
+    /// What a finger comes down on to drag it, in pixels: the ends of selected
+    /// words, and what it draws on.
+    pub(crate) fn grips(&mut self) -> Vec<Rect> {
+        let phone = self.around.phone.fingers;
+        let ends = self.pick_ends();
+        let handles = ends.iter().flat_map(|ends| {
+            let carets = ends.carets.iter().zip([false, true]);
+            let whole = carets.filter_map(|(caret, last)| {
+                let drawn = phone.handle(*caret, last).into_iter();
+                drawn.map(|it| it.0).reduce(Rect::around)
+            });
+            whole.filter(|it| !it.both(ends.shows).is_empty())
+        });
+        let geometry = &self.geometry;
+        let drawn_on = (0..geometry.places.len()).filter(|&it| {
+            let place = &geometry.places[it];
+            takes_drags(&place.node) && geometry.lives(it)
+        });
+        let drawn_on = drawn_on.map(|it| {
+            let place = &geometry.places[it];
+            place.at.both(place.clip.rect)
+        });
+        let all = handles.chain(drawn_on).filter(|it| !it.is_empty());
+        all.map(|it| it * self.around.scale).collect()
+    }
+
     /// Whether what is here goes to its left and to its right under a finger.
+    /// One that has taken something is that thing's both ways until it lifts.
     pub(crate) fn goes_sideways(&self, at: Point) -> [bool; 2] {
+        let taken = self
+            .finger
+            .as_ref()
+            .is_some_and(|finger| match finger.does {
+                // It may stray, and which way it goes then is still open.
+                Does::Waits(_) | Does::Scrolls { down: true, .. } => false,
+                Does::Scrolls { down: false, .. }
+                | Does::Swipes(_)
+                | Does::Pulls(..)
+                | Does::Picks(_)
+                | Does::Holds(_)
+                | Does::Draws(_)
+                | Does::Repeats(_) => true,
+            });
+        if taken {
+            return [true; 2];
+        }
         let geometry = &self.geometry;
         let hit = geometry.hit(at, self.ways().least);
         // Something within a row that goes sideways has the finger first.
@@ -974,7 +1039,8 @@ impl<A: Clone + 'static> Ui<A> {
         if of_row != [false; 2] {
             return of_row;
         }
-        if hit.is_some_and(|it| geometry.places[it].node.says.drags.is_some()) {
+        let hit = hit.map(|it| &geometry.places[it].node);
+        if hit.is_some_and(|node| node.says.drags.is_some() || takes_drags(node)) {
             return [true; 2];
         }
         let place = geometry.scrolled(at, point(1.0, 0.0));
@@ -982,11 +1048,12 @@ impl<A: Clone + 'static> Ui<A> {
         room.unwrap_or_default().map(|room| room > 0.5)
     }
 
-    /// In pixels, as a list counts.
+    /// In pixels, as a list counts. Below zero is what was pulled past its
+    /// beginning.
     pub(crate) fn gone_under(&self, at: Point) -> f32 {
         let place = self.geometry.scrolled(at, point(0.0, 1.0));
         match place.map(|place| &place.node.is) {
-            Some(Is::List(roll)) => roll.borrow().beyond()[0].max(0) as f32,
+            Some(Is::List(roll)) => roll.borrow().gone() as f32,
             _ => 0.0,
         }
     }

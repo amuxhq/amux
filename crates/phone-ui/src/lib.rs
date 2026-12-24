@@ -123,9 +123,10 @@ use app_core::usage::RedeemQuestion;
 use app_core::{Act, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
+pub use composer::message_box;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Kept, Made, Still, Work, read_picture};
-pub use fields::{Hosts, Written, number, written};
+pub use fields::{Hosts, OVERVIEW_TAB, Written, number, written};
 use gui::el::{El, Offer, layers};
 use gui::window::Around;
 pub use look::{Look, System, theme};
@@ -143,6 +144,8 @@ pub struct FromApp<'a> {
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,
+    /// What goes with the message is being picked ([`Do::Attach`]).
+    pub attaching: bool,
     /// What the person has unfolded there, by its name ([`Do::Fold`]). It is
     /// forgotten with the view.
     pub unfolded: &'a BTreeSet<String>,
@@ -169,6 +172,7 @@ pub fn page(
             let page = devices::device_page(screen.pages.devices.as_ref()?, host, app)?;
             Some((page, Vec::new()))
         }
+        PhonePlace::Card(id) => overview::card(screen, id, app).map(|card| (card, Vec::new())),
         PhonePlace::Page(page) => on_stack(screen, page, app),
         PhonePlace::Sheet(_) => in_sheet(screen).map(|what| sheet(screen, what, app)),
     }?;
@@ -202,6 +206,10 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
         PhonePlace::Device(host) => {
             let devices = screen.pages.devices.as_ref();
             devices.is_some_and(|devices| devices.open.as_ref() == Some(host))
+        }
+        PhonePlace::Card(id) => {
+            let chat = screen.chats.get(id);
+            chat.is_some_and(|chat| chat.card.is_some())
         }
         PhonePlace::Page(page) => {
             let pages = &screen.pages;
@@ -253,7 +261,7 @@ fn on_stack(
                 here && keys.field == FieldId::Message(id.clone())
             });
             let keys = keys.map(|keys| keys.ask);
-            let page = overview::over(chat(screen, id, keys, app), screen, id, app);
+            let page = chat(screen, id, keys, app);
             Some((page, written(screen, id, app.now)))
         }
         PhonePage::NewAgent => Some((
@@ -486,15 +494,22 @@ pub fn on_top(screen: &PhoneScreen) -> PhonePlace {
     }
 }
 
+/// The card that belongs to what is on show, open or not.
+pub fn card_on_top(screen: &PhoneScreen) -> Option<PhonePlace> {
+    let (PhonePage::Chat(id) | PhonePage::Message(id)) = &screen.frame.stack.last()?.page else {
+        return None;
+    };
+    Some(PhonePlace::Card(id.clone())).filter(|card| has(screen, card))
+}
+
 /// How long a place stands as it is though nothing happens: a clock on it
 /// says something else then. Nothing where it has none.
 pub fn stands_for(screen: &PhoneScreen, place: &PhonePlace, now_ms: i64) -> Option<Duration> {
     match place {
         PhonePlace::Page(PhonePage::Chat(id) | PhonePage::Message(id)) => {
-            let chat = chat::stands_for(screen, id, now_ms);
-            let card = overview::stands_for(screen, id, now_ms);
-            chat.into_iter().chain(card).min()
+            chat::stands_for(screen, id, now_ms)
         }
+        PhonePlace::Card(id) => overview::stands_for(screen, id, now_ms),
         _ => None,
     }
 }

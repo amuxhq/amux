@@ -10,19 +10,23 @@ public struct DrawnBar {
     public let changed: DrawnChange?
     /// The title stands large at the top of the page until it is scrolled.
     public let large: Bool
+    /// The system's own search field is in it, for the list of agents.
+    public let searches: Bool
     /// What a press on the title does.
     public let opens: (() -> Void)?
     public let start: [DrawnBarButton]
     public let end: [DrawnBarButton]
 
     public init(
-        title: String, under: String?, changed: DrawnChange?, large: Bool, opens: (() -> Void)?,
+        title: String, under: String?, changed: DrawnChange?, large: Bool, searches: Bool,
+        opens: (() -> Void)?,
         start: [DrawnBarButton], end: [DrawnBarButton]
     ) {
         self.title = title
         self.under = under
         self.changed = changed
         self.large = large
+        self.searches = searches
         self.opens = opens
         self.start = start
         self.end = end

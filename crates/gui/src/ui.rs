@@ -196,6 +196,8 @@ pub struct Ui<A> {
     /// The finger only puts that back.
     pub(crate) puts_back: bool,
     pub(crate) lit_up: Option<Lit>,
+    /// When and where a finger last tapped, if it has done nothing since.
+    pub(crate) tapped: Option<(Time, Point)>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
     /// How far from the pointer the corner of what is dragged is.
@@ -404,6 +406,7 @@ impl<A: Clone + 'static> Ui<A> {
             beside: None,
             menu: Vec::new(),
             lit_up: None,
+            tapped: None,
             held: None,
             grip: Point::default(),
             said: None,
@@ -970,8 +973,10 @@ impl<A: Clone + 'static> Ui<A> {
             || slots.any(|(kept, _)| kept.borrow().has_news())
     }
 
-    /// Has every list say where it is, as one that goes does.
+    /// Has every list say where it is, as one that goes does, and is done with
+    /// what a finger selected.
     pub(crate) fn leave(&mut self) {
+        self.unpick();
         for roll in self.lists.values() {
             self.parting.extend(roll.borrow_mut().leave());
         }

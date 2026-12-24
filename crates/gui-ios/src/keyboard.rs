@@ -65,18 +65,9 @@ impl Keyboard {
             let all = on.convertRect_fromView(window.bounds(), Some(&window));
             top < all.origin.y + all.size.height - 0.5
         });
-        let mut moving = false;
-        let keys = layer.animationKeys();
-        for key in keys.iter().flatten() {
-            let Some(animation) = animation(&layer, &key) else {
-                continue;
-            };
-            moving = true;
-            top += still_to_go(
-                &animation,
-                layer.convertTime_fromLayer(now.as_secs_f64(), None),
-            );
-        }
+        let left = left_to_go(&layer, now);
+        let moving = left.is_some();
+        top += left.unwrap_or(0.0);
         self.here.set(up || self.here.get() && moving);
         if !self.here.get() {
             return Covers::default();
@@ -84,6 +75,18 @@ impl Keyboard {
         let by = (on.bounds().size.height - top).max(0.0);
         Covers { by, moving }
     }
+}
+
+/// How far down a layer still is from where it is to end up, at a moment, or
+/// none where it is not on its way.
+pub fn left_to_go(layer: &objc2_quartz_core::CALayer, now: Time) -> Option<f64> {
+    let keys = layer.animationKeys();
+    let moves = keys.iter().flatten();
+    let moves = moves.filter_map(|key| animation(layer, &key));
+    let now = layer.convertTime_fromLayer(now.as_secs_f64(), None);
+    moves
+        .map(|animation| still_to_go(&animation, now))
+        .reduce(|a, b| a + b)
 }
 
 fn animation(

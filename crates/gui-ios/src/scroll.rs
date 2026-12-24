@@ -1,7 +1,12 @@
 //! The system's scroll view around a page, for what UIKit does only for one:
-//! the fade under a bar, the tap on the status bar, and the keyboard dragged
-//! away by a finger. The page scrolls by itself and always fills what this
-//! shows; this only stands as far down as the page does.
+//! the large title that folds away and the search field that is pulled in, the
+//! fade under a bar, the tap on the status bar, and the keyboard dragged away
+//! by a finger. The page scrolls by itself and always fills what this shows;
+//! this only stands where the page does.
+//!
+//! UIKit has a bar reach down to where the content begins on the screen, which
+//! is the offset below zero, and no further than the bar can. So that is what
+//! the offset always says, past the beginning too.
 
 use std::cell::Cell;
 
@@ -17,8 +22,12 @@ use crate::view::View;
 
 pub struct Inner {
     page: Retained<View>,
-    /// How far the page has scrolled, in points.
-    gone: Cell<f64>,
+    /// The offset that says where the page is.
+    stands: Cell<f64>,
+    /// Another, while the bar is asked what it would be there.
+    tries: Cell<Option<f64>>,
+    /// It is being stopped.
+    stops: Cell<bool>,
     /// How tall all of the page would be, in points, where that is asked for.
     tall: Cell<Option<f64>>,
 }
@@ -40,19 +49,26 @@ define_class!(
             let content = CGSize::new(size.width, size.height * 3.0);
             if self.contentSize() != content {
                 self.setContentSize(content);
-                self.setContentOffset(CGPoint::ZERO);
+                self.goes();
             }
-            let page = CGRect::new(self.contentOffset(), size);
-            if self.ivars().page.frame() != page {
-                self.ivars().page.setFrame(page);
-            }
+            self.fills();
         }
 
-        // Only the page moves it: fingers, and a field that takes the
-        // keyboard, would too.
+        // The room under a bar and over the screen's foot is this one's now,
+        // and no more the page's own, which leaves it free.
+        #[unsafe(method(safeAreaInsetsDidChange))]
+        fn safe_area_changed(&self) {
+            let _: () = unsafe { msg_send![super(self), safeAreaInsetsDidChange] };
+            self.ivars().page.setNeedsLayout();
+        }
+
+        // Only the page moves it: fingers, a field that takes the keyboard,
+        // and a bar that changes would too.
         #[unsafe(method(setContentOffset:))]
         fn set_content_offset(&self, _: CGPoint) {
-            let at = self.ivars().gone.get().min(self.bounds().size.height);
+            self.rests();
+            let ivars = self.ivars();
+            let at = ivars.tries.get().unwrap_or(ivars.stands.get());
             let at = CGPoint::new(0.0, at);
             if self.contentOffset() != at {
                 let _: () = unsafe { msg_send![super(self), setContentOffset: at] };
@@ -79,29 +95,62 @@ define_class!(
             self.ivars().page.tell(Input::ToTop);
             false
         }
+
+        #[unsafe(method(scrollViewWillBeginDecelerating:))]
+        fn coasts(&self, _: &UIScrollView) {
+            self.rests();
+        }
     }
 );
 
 impl Scroll {
-    /// Stands as far down as the page does, up to a screenful, which is as
-    /// far as a bar over it looks.
-    pub(crate) fn goes_to(&self, gone: f64) {
-        if self.ivars().gone.replace(gone) != gone {
-            self.fades_when_down();
-            self.setContentOffset(CGPoint::ZERO);
-            self.layoutIfNeeded();
+    /// Stands where the page does: `gone` past where it begins, which is `top`
+    /// down the screen. Up to a screenful, which is as far as a bar looks.
+    pub(crate) fn goes_to(&self, gone: f64, top: f64) {
+        let stands = gone.min(self.bounds().size.height) - top;
+        // The page leaves the room under a bar itself, which the system takes
+        // for something under the bar: it would fade a page at rest.
+        self.topEdgeEffect().setHidden(gone <= 0.0);
+        if self.ivars().stands.replace(stands) != stands {
+            self.goes();
         }
     }
 
-    /// The page leaves the room under a bar itself, which the system takes for
-    /// something under the bar: it would fade the top of a page at rest.
-    fn fades_when_down(&self) {
-        self.topEdgeEffect().setHidden(!self.is_down());
+    /// Let go, it would go on by itself to where it thinks it should rest. It
+    /// never gets there, as only the page moves it, and would try at every
+    /// frame for a minute.
+    fn rests(&self) {
+        if self.isDecelerating() && !self.ivars().stops.replace(true) {
+            self.stopScrollingAndZooming();
+            self.ivars().stops.set(false);
+        }
     }
 
-    /// Whether the page is anywhere but at its beginning.
-    pub(crate) fn is_down(&self) -> bool {
-        self.ivars().gone.get() > 0.0
+    // The page itself tells where it is as it is laid out, and what is around
+    // it is not laid out once more for that: it is put in its place here.
+    fn goes(&self) {
+        self.setContentOffset(CGPoint::ZERO);
+        self.fills();
+        self.layoutIfNeeded();
+    }
+
+    /// Has the page be all that shows.
+    fn fills(&self) {
+        let shows = CGRect::new(self.contentOffset(), self.bounds().size);
+        if self.ivars().page.frame() != shows {
+            self.ivars().page.setFrame(shows);
+        }
+    }
+
+    /// Stands somewhere else, for the bar to be measured as it is there, until
+    /// it is told none. The page takes no notice.
+    pub fn tries(&self, offset: Option<f64>) {
+        self.ivars().tries.set(offset);
+        self.goes();
+    }
+
+    pub(crate) fn is_trying(&self) -> bool {
+        self.ivars().tries.get().is_some()
     }
 
     /// From now on its own size is as tall as all of the page above what covers
@@ -132,17 +181,18 @@ impl Scroll {
     pub fn around(page: &Retained<View>) -> Retained<Self> {
         let made = Self::alloc(page.mtm()).set_ivars(Inner {
             page: page.clone(),
-            gone: Cell::default(),
+            stands: Cell::default(),
+            tries: Cell::default(),
+            stops: Cell::default(),
             tall: Cell::default(),
         });
         let made: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
-        made.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
+        made.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Always);
         made.setShowsVerticalScrollIndicator(false);
         made.setShowsHorizontalScrollIndicator(false);
         made.setKeyboardDismissMode(UIScrollViewKeyboardDismissMode::Interactive);
         // Held weakly, by itself.
         unsafe { made.setDelegate(Some(ProtocolObject::from_ref(&*made))) };
-        made.fades_when_down();
         made.addSubview(page);
         // The keyboard follows this one's finger. It has to feel the fingers
         // on the page without taking them from it.

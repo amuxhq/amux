@@ -21,16 +21,13 @@ use crate::look::*;
 /// How large a round button is.
 pub const ROUND: f32 = 34.0;
 
-/// What stands over the page on a ground of its own.
+/// What is docked at an end of the page on a ground of its own. Its outline
+/// is enough: only what floats has a [shadow](Look::floating).
 pub fn panel(look: &Look, what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
-    let panel = column(what)
+    column(what)
         .fill(RAISED)
         .border(look.hair, LINE)
-        .round(PANEL);
-    match look.floating() {
-        Some(shadow) => panel.shadow(shadow),
-        None => panel,
-    }
+        .round(PANEL)
 }
 
 /// How loud a button is.

@@ -20,4 +20,4 @@ mod view;
 
 pub use gui_apple::{Installed, video};
 pub use scroll::Scroll;
-pub use view::{View, now};
+pub use view::{Bar, View, now};

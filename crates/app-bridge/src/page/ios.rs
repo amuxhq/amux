@@ -7,15 +7,15 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use app_phone::{PhonePlace, PhoneScreen};
 pub use dispatch2::MainThreadBound as OnMain;
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
+use gui_ios::{Bar, Scroll, View, video};
 pub use gui_ios::{Installed, now};
-use gui_ios::{Scroll, View, video};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
-use phone_ui::{Look, Still};
+use phone_ui::{Look, OVERVIEW_TAB, Still};
 
-use super::PageHost;
 use super::drawn::Page;
+use super::{FoldingBar, PageHost, PageRect};
 use crate::PhoneApp;
 
 pub const LEAVES_FIELD_ON_SEND: bool = true;
@@ -46,12 +46,12 @@ impl Held {
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
-        let sheet = matches!(place, PhonePlace::Sheet(_));
+        let hugs = matches!(place, PhonePlace::Sheet(_) | PhonePlace::Card(_));
         let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
-            if sheet {
+            if hugs {
                 scroll.hugs();
             }
             (Shown { view, scroll }, window)
@@ -65,6 +65,33 @@ impl Held {
 
     pub fn field_place(&self, number: u64) -> u64 {
         Retained::as_ptr(&self.page.view.view.host(number)) as u64
+    }
+
+    pub fn overview_place(&self) -> u64 {
+        self.field_place(OVERVIEW_TAB)
+    }
+
+    pub fn message_box(&self) -> Option<PageRect> {
+        let at = self.page.message_box()?;
+        let [x, y, width, height] = [at.x, at.y, at.width, at.height].map(f64::from);
+        Some(PageRect {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
+    pub fn bar_tried(&self, offset: Option<f64>) {
+        self.page.view.scroll.tries(offset);
+    }
+
+    pub fn under_bar(&self, bar: Option<FoldingBar>) {
+        self.page.view.view.under(bar.map(|bar| Bar {
+            foot: bar.foot,
+            title: bar.title,
+            above: bar.above,
+        }));
     }
 
     pub fn field_gone(&self, number: u64) {

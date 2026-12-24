@@ -222,6 +222,26 @@ final class PhoneShellTests: XCTestCase {
         }
     }
 
+    /// A swipe on the open card moves the card, and does not go back too.
+    func testNoSwipeGoesBackWhileTheOverviewIsOpen() throws {
+        let mirror = PhoneScreens.phone("chat.overview")
+        let (chatId, chat) = try firstChat(in: mirror)
+        var card = try XCTUnwrap(chat.parts.card)
+        XCTAssertTrue(card.open)
+        let host = PhoneHost()
+        host.mountNav { doing in
+            ChatScreenController(chat: chat, id: chatId, mirror: mirror, phone: doing, back: {})
+        }
+        let around = try XCTUnwrap(host.window.rootViewController as? UINavigationController)
+        let swipes = [around.interactivePopGestureRecognizer, around.interactiveContentPopGestureRecognizer]
+        XCTAssertEqual(swipes.map { $0?.isEnabled }, [false, false])
+
+        card.open = false
+        chat.set(.card(card))
+        host.flush()
+        XCTAssertEqual(swipes.map { $0?.isEnabled }, [true, true])
+    }
+
     // MARK: - 5. Ask choice + refusal note
 
     func testAskChoiceAndRefusalNoteWiring() throws {

@@ -227,7 +227,8 @@ impl Clip {
     fn place(&self, place: &PagePlace, scale: f64) {
         let Round { rect, radii } = place.clip;
         let clip = points(rect, scale);
-        if self.frame() != clip {
+        let moved = self.frame() != clip;
+        if moved {
             self.setFrame(clip);
         }
         // Corners are rounded alike or not at all, which is all a layer can
@@ -254,6 +255,10 @@ impl Clip {
         );
         if hosted.frame() != at {
             hosted.setFrame(at);
+        }
+        // What the app has stand beside it goes with it.
+        if moved {
+            hosted.setNeedsLayout();
         }
     }
 }

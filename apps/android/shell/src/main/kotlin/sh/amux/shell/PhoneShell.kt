@@ -17,7 +17,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -144,7 +143,15 @@ fun PhoneShell(
     // the sheet, leaves the page on top, or steps back at a tab's foot.
     // Disabled takes the gesture and does nothing; hidden leaves the app.
     val back = frame.back.value
-    BackHandler(enabled = back !is PhoneOfferView.Hidden) { go(back) }
+    val stack = frame.stack.value
+    val moves = remember { PageMoves(at(frame.tab.value, stack)) }
+    if (drawn == null) {
+        BackHandler(enabled = back !is PhoneOfferView.Hidden) { go(back) }
+    } else {
+        val leaves = stack.lastOrNull()?.let { back.intent == PhoneIntent.Leave(it.id) } == true
+        val under = if (leaves) at(frame.tab.value, stack.dropLast(1)).takeIf { drawn.draws(it.name, it.place) } else null
+        BackPulls(moves, enabled = back !is PhoneOfferView.Hidden, under) { go(back) }
+    }
 
     val reportOpen = pages.report.value is ReportView.Open
     AmuxGround(
@@ -152,33 +159,36 @@ fun PhoneShell(
             .then(if (reportOpen) Modifier.clearAndSetSemantics {} else Modifier)
             .testTag(TestTags.SHELL),
     ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentColor = AmuxTheme.colors.ink,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (frame.stack.value.isEmpty()) PhoneTabBar(mirror = mirror, go = go)
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding),
-            ) {
-                PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer, drawn, with) { drawnOnTop = it }
-                // The list the toolkit draws has a row for it.
-                val listed = drawnOnTop && frame.stack.value.isEmpty() && frame.tab.value == PhoneTab.AGENTS
-                frame.notMade.value?.takeUnless { listed }?.let { notMade ->
-                    val open = frame.offers.value.newAgent
-                    NotMadeBanner(
-                        notMade = notMade,
-                        open = open.intent?.let { { go(open) } },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(Space.m),
-                    )
+        // The bar of the tabs is part of what a stack stands on, and goes
+        // under a page that comes over it.
+        val stands: @Composable (foot: Boolean, live: Boolean, page: @Composable () -> Unit) -> Unit = { foot, live, page ->
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentColor = AmuxTheme.colors.ink,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = { if (foot) PhoneTabBar(mirror = mirror, go = go) },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding),
+                ) {
+                    page()
+                    // The list the toolkit draws has a row for it.
+                    val listed = drawnOnTop && frame.stack.value.isEmpty() && frame.tab.value == PhoneTab.AGENTS
+                    frame.notMade.value?.takeUnless { listed || !live }?.let { notMade ->
+                        val open = frame.offers.value.newAgent
+                        NotMadeBanner(
+                            notMade = notMade,
+                            open = open.intent?.let { { go(open) } },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(Space.m),
+                        )
+                    }
                 }
             }
         }
+        PhonePages(mirror, send, go, press, act, blob, file, local, onLocal, webs, composer, drawn, with, moves, stands) { drawnOnTop = it }
     }
 
     if (drawn != null) DrawnSheets(drawn, sheet, with, picture)
@@ -257,6 +267,15 @@ fun PhoneShell(
     }
 }
 
+/** Where the person is, with this much of the tab's stack. */
+private fun at(tab: PhoneTab, stack: List<StackPage>): At {
+    val top = stack.lastOrNull()
+    return when (top) {
+        null -> At("foot-$tab", PhonePlace.Tab(tab), 0, null)
+        else -> At(top.id.toString(), PhonePlace.Page(top.page), stack.size, top.id)
+    }
+}
+
 /**
  * The page on top of the tab's stack, or the tab's foot. Each keeps what it
  * holds of its own (where it is scrolled, a search opened) while it is on the
@@ -277,6 +296,9 @@ private fun PhonePages(
     composer: ComposerPlatform,
     drawn: DrawnPages?,
     with: DrawnWith,
+    moves: PageMoves,
+    /** Puts a page over the tabs' bar, where it is what a stack stands on. */
+    stands: @Composable (foot: Boolean, live: Boolean, page: @Composable () -> Unit) -> Unit,
     /** Whether the toolkit draws what is on top. */
     onTop: (Boolean) -> Unit,
 ) {
@@ -287,22 +309,33 @@ private fun PhonePages(
     val top: StackPage? = stack.lastOrNull()
     val holder = rememberSaveableStateHolder()
     val kept = remember { mutableMapOf<PhoneTab, Set<ULong>>() }
+    // Left, and not yet out of sight.
+    val going = remember { mutableSetOf<String>() }
+    val now = at(tab, stack)
+    if (drawn != null) moves.goes(now, moves = drawn.draws(now.name, now.place) && drawn.draws(moves.on.name, moves.on.place))
+    val shown = moves.shown
     SideEffect {
-        val now = stack.mapTo(mutableSetOf()) { it.id }
-        kept[tab]?.minus(now)?.forEach {
+        val there = stack.mapTo(mutableSetOf()) { it.id }
+        kept[tab]?.minus(there)?.forEach {
             holder.removeState(it.toString())
-            drawn?.forget(it.toString())
+            going += it.toString()
         }
-        kept[tab] = now
+        kept[tab] = there
+        val gone = going.filter { name -> shown.none { it.name == name } }
+        going -= gone.toSet()
+        if (drawn != null) gone.forEach(drawn::forget)
     }
     if (drawn != null) {
-        val place = top?.let { PhonePlace.Page(it.page) } ?: PhonePlace.Tab(tab)
-        val name = top?.id?.toString() ?: "foot-$tab"
-        val shown = key(name) { DrawnScreen(drawn, name, place, with) }
-        SideEffect { onTop(shown) }
-        if (shown) return
+        val draws = drawn.draws(now.name, now.place)
+        SideEffect { onTop(draws) }
+        if (draws) {
+            MovingPages(moves) { at, live ->
+                stands(at.id == null, live) { DrawnScreen(drawn, at.name, at.place, with, live) }
+            }
+            return
+        }
     }
-    holder.SaveableStateProvider(top?.id?.toString() ?: "foot-$tab") {
+    val page: @Composable () -> Unit = { holder.SaveableStateProvider(now.name) {
         when (val page = top?.page) {
             null -> when (tab) {
                 PhoneTab.AGENTS -> AgentsFoot(mirror = mirror, send = send, go = go, press = press, act = act)
@@ -347,7 +380,8 @@ private fun PhonePages(
                 CorePro(pro = pro, email = mirror.shared.pages.account.value?.account?.email, press = press, back = goBack)
             }
         }
-    }
+    } }
+    stands(top == null, true, page)
 }
 
 @Composable

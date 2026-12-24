@@ -206,14 +206,20 @@ impl Pull {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Coast {
     since: Time,
-    fast: f32,
+    pub fast: f32,
     ways: Fingers,
     /// How many lengths a point is.
     scale: f32,
+    /// How much of its speed Apple's loses, in a second.
+    slows: f32,
     /// How far of its way it was, when it was last asked.
     gone: f32,
 }
 
+/// How slow a finger UIScrollView stops at once as it lifts, in points a second:
+/// measured in the system's own lists, which stopped at 215 and went on from
+/// 236. UIKit does not say.
+const SLOWEST: f32 = 230.0;
 /// UIScrollView.DecelerationRate.normal: what is left of a speed after a
 /// millisecond.
 const KEEPS: f32 = 0.998;
@@ -231,6 +237,7 @@ impl Coast {
     pub fn new(since: Time, fast: f32, ways: Fingers, scale: f32) -> Option<Self> {
         let points = fast / scale;
         let fast = match ways {
+            Fingers::Apple if points.abs() < SLOWEST => 0.0,
             Fingers::Apple => fast,
             Fingers::Android if points.abs() < FLINGS[0] => 0.0,
             Fingers::Android => points.clamp(-FLINGS[1], FLINGS[1]) * scale,
@@ -240,14 +247,23 @@ impl Coast {
             fast,
             ways,
             scale,
+            slows: -1000.0 * KEEPS.ln(),
             gone: 0.0,
         };
         (!coast.is_over(since)).then_some(coast)
     }
 
-    /// How much of its speed Apple's loses, in a second.
-    fn slows() -> f32 {
-        -1000.0 * KEEPS.ln()
+    /// How far Apple's goes in all.
+    pub fn all(&self) -> f32 {
+        self.fast / self.slows
+    }
+
+    /// Apple's, from as fast, but to stop after so much instead: what is left
+    /// of the way is gone sooner or later. None where that would show.
+    pub fn stops_after(self, far: f32) -> Option<Self> {
+        let slows = self.fast / far;
+        let shows = !(0.6..=1.6).contains(&(slows / self.slows));
+        (!shows).then_some(Self { slows, ..self })
     }
 
     /// How long Android's takes, and how far it goes.
@@ -265,10 +281,7 @@ impl Coast {
     fn far(&self, now: Time) -> f32 {
         let gone = now.saturating_sub(self.since).as_secs_f32();
         match self.ways {
-            Fingers::Apple => {
-                let slows = Self::slows();
-                self.fast / slows * (1.0 - (-slows * gone).exp())
-            }
+            Fingers::Apple => self.all() * (1.0 - (-self.slows * gone).exp()),
             Fingers::Android => {
                 let (long, far) = self.way();
                 far * eased((gone / long).min(1.0))
@@ -285,7 +298,7 @@ impl Coast {
     pub fn speed(&self, now: Time) -> f32 {
         let gone = now.saturating_sub(self.since).as_secs_f32();
         match self.ways {
-            Fingers::Apple => self.fast * (-Self::slows() * gone).exp(),
+            Fingers::Apple => self.fast * (-self.slows * gone).exp(),
             Fingers::Android => {
                 /// A part of its way short enough to be straight.
                 const STEP: f32 = 0.005;
@@ -299,7 +312,7 @@ impl Coast {
     /// It has come to rest, or to where nobody would see it go on.
     pub fn is_over(&self, now: Time) -> bool {
         match self.ways {
-            Fingers::Apple => self.speed(now).abs() / Self::slows() < 0.5 * self.scale,
+            Fingers::Apple => self.speed(now).abs() / self.slows < 0.5 * self.scale,
             Fingers::Android => {
                 let gone = now.saturating_sub(self.since).as_secs_f32();
                 self.fast == 0.0 || gone >= self.way().0
@@ -360,6 +373,11 @@ impl Track {
         {
             *place = at;
             return;
+        }
+        // How fast it went before it rested is nothing to go on by, though it is
+        // heard of once more as it lifts.
+        if self.still(when) > STOPS {
+            self.0.clear();
         }
         if self.0.len() == KEPT {
             self.0.pop_front();
@@ -469,7 +487,8 @@ mod tests {
 
     #[test]
     fn what_is_too_slow_does_not_go_on() {
-        assert!(Coast::new(ms(0), 0.5, Fingers::Apple, 1.0).is_none());
+        assert!(Coast::new(ms(0), 229.0, Fingers::Apple, 1.0).is_none());
+        assert!(Coast::new(ms(0), 500.0, Fingers::Apple, 3.0).is_none());
         assert!(Coast::new(ms(0), 49.0, Fingers::Android, 1.0).is_none());
         assert!(Coast::new(ms(0), 100.0, Fingers::Android, 3.0).is_none());
     }
@@ -483,6 +502,10 @@ mod tests {
         for ways in [Fingers::Apple, Fingers::Android] {
             near(track.speed(ms(60), ways).y, 1000.0);
             assert_eq!(track.speed(ms(100), ways).y, 0.0, "it rested");
+        }
+        track.push(ms(256), point(0.0, 56.0));
+        for ways in [Fingers::Apple, Fingers::Android] {
+            assert_eq!(track.speed(ms(257), ways).y, 0.0, "and then lifted");
         }
         // Speeding up, a parabola's end is steeper than its middle.
         let mut track = Track::default();

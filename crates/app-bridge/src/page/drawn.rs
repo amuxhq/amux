@@ -13,6 +13,7 @@ use app_core::feed::FeedAct;
 use app_core::review::ReviewAct;
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 use gui::el::{El, Offer, nothing};
+use gui::geom::Rect;
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
@@ -54,6 +55,8 @@ struct From {
     unfolded: RefCell<BTreeSet<String>>,
     /// The person looks for something on it.
     searching: Cell<bool>,
+    /// What goes with the message is being picked.
+    attaching: Cell<bool>,
 }
 
 impl From {
@@ -75,6 +78,7 @@ impl From {
                 drawn,
                 kept: &self.kept,
                 searching: self.searching.get(),
+                attaching: self.attaching.get(),
                 unfolded: &self.unfolded.borrow(),
                 attached: false,
                 web: WebNow::default(),
@@ -255,6 +259,7 @@ impl Page {
             halves: Cell::new(system::halves()),
             unfolded: RefCell::default(),
             searching: Cell::default(),
+            attaching: Cell::default(),
         });
         let turns = Rc::new(Turns::new(Shows(from.clone()), phone_ui::theme()));
         turns.look(|_, ui| {
@@ -286,9 +291,22 @@ impl Page {
         self.on_screen.set(on);
         if !on {
             self.turns.leave(system::now());
+            self.view.look();
         } else if self.behind.take() {
             self.news();
         }
+    }
+
+    /// What was picked from is put away.
+    pub fn attach_closed(&self) {
+        if self.from.attaching.replace(false) {
+            self.news();
+        }
+    }
+
+    /// Where the message's box stands, in points of the page.
+    pub fn message_box(&self) -> Option<Rect> {
+        self.turns.stood(phone_ui::message_box())
     }
 
     pub fn froze(&self, picture: Vec<u8>) {
@@ -363,6 +381,7 @@ impl DrawnBar {
             under: bar.under,
             changed: bar.changed.map(BarChanged::from),
             large: bar.large,
+            searches: bar.searches,
             opens: bar.opens.map(act),
             leaves: bar.leaves.map(act),
             start: bar.start.into_iter().map(button).collect(),
@@ -428,6 +447,10 @@ impl App for Shows {
             }
             Do::Search => {
                 self.0.searching.set(true);
+                self.0.changed.set(true);
+            }
+            Do::Attach(_) => {
+                self.0.attaching.set(true);
                 self.0.changed.set(true);
             }
             _ => {}
@@ -501,6 +524,7 @@ impl Shows {
             })),
             Do::PickPhotos(field) => host.picks(true, field),
             Do::PickFiles(field) => host.picks(false, field),
+            Do::Attach(field) => host.attaches(field),
             Do::Report => host.reports(),
             Do::Clear(field) => host.clears(field),
             Do::EndSearch(then) => {

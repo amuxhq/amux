@@ -64,6 +64,11 @@ impl Hosts {
     }
 }
 
+/// The number of the place a chat's page keeps over its foot for the edge its
+/// overview is pulled in by, which no field has. The app reads where it is: the
+/// edge goes with the card, and nothing of it stands in the page.
+pub const OVERVIEW_TAB: u64 = 1;
+
 /// The number of a field's place, which is the same for as long as the app
 /// runs.
 pub fn number(field: &FieldId) -> u64 {

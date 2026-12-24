@@ -10,7 +10,7 @@ use app_core::{
 };
 use app_phone::PhoneScreen;
 use gui::el::{
-    Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, scroll, words,
+    Align, El, Offer, by_hand, column, hosted, layers, mark, maybe, nothing, row, scroll, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -25,11 +25,12 @@ use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
 use crate::feed::{feed, notice};
 use crate::look::*;
-use crate::overview::edge;
-use crate::{FromApp, HERE};
+use crate::{FromApp, HERE, OVERVIEW_TAB};
 
 /// Between what stands over the end of the rows and what is under it.
 const FOOT: f32 = 10.0;
+/// The edge the overview is pulled in by, at its narrowest.
+const TAB: [f32; 2] = [15.0, 40.0];
 /// What is left of the rows over something asked at length.
 const GLIMPSE: f32 = 48.0;
 /// How much of the foot what stands over the message, or over an ask, has
@@ -115,8 +116,13 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
             .held(HELD)
             .press(offer(&parent.go))
         })]),
-        column([maybe(chat.card.as_ref(), |card| edge(look, card))]),
         over,
+        // Last, so that nothing is painted over it, which would be a surface
+        // more.
+        column([maybe(chat.card.as_ref(), |_| {
+            let [wide, tall] = TAB;
+            hosted(OVERVIEW_TAB).size(wide, tall)
+        })]),
     ];
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
@@ -126,7 +132,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         let floats = wide - 2.0 * FLOATS_IN;
         let ends = height - bottom - FOOT;
         // With the room over and under it, which is there for nothing too.
-        let over = room.height_at(7, wide) - 16.0;
+        let over = room.height_at(6, wide) - 16.0;
         let least = if over > 0.0 {
             over.min(most * OVER)
         } else {
@@ -151,13 +157,12 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         room.put(2, rect(0.0, rows - fades - 16.0, across, fades + 16.0));
         room.put(4, rect(left + FLOATS_IN, ends - foot, floats, foot));
         if over > 0.0 {
-            room.put(7, rect(left, rows - 8.0, wide, over + 16.0));
+            room.put(6, rect(left, rows - 8.0, wide, over + 16.0));
         }
         let named = room.natural(5).min(floats);
         room.put(5, rect(left + FLOATS_IN, top, named, line));
-        let edge = room.natural(6);
-        let tall = room.height_at(6, edge);
-        room.put(6, rect(across - edge, rows - FOOT - tall, edge, tall));
+        let [wide, tall] = TAB;
+        room.put(7, rect(across - wide, rows - FOOT - tall, wide, tall));
         height
     })
     .grow()

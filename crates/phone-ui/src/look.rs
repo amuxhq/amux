@@ -213,11 +213,12 @@ impl Look {
         self.text >= 1.6
     }
 
-    /// Under what floats over the page. The iPhone's has its line alone.
+    /// Close under what floats over the page, as Android's own of 3 dp looks.
+    /// The iPhone's has its line alone.
     pub fn floating(&self) -> Option<Shadow> {
         (self.system == System::Android).then_some(Shadow {
-            color: Shade::hex(0x000000, 0x000000).alpha(46, 0),
-            soft: 6.0,
+            color: Shade::hex(0x000000, 0x000000).alpha(64, 0),
+            soft: 2.4,
             down: 3.0,
         })
     }

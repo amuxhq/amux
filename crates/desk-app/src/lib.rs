@@ -36,6 +36,7 @@ use reach::Real;
 
 /// Runs the app until the person quits.
 pub fn main() -> ! {
+    system::begin();
     let config = given("AMUX_CONFIG").map(PathBuf::from);
     let start = Start {
         kept: kept_in(config.as_deref()),

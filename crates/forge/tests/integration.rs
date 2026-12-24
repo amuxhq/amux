@@ -754,7 +754,12 @@ async fn push_s3_uploads_cas_before_ac_and_warms_cold_ci_runner() {
     let exe_digest =
         DigestKey::from_proto(built_res.output_files[0].digest.as_ref().unwrap()).unwrap();
 
-    // 2. One-way `push-s3 --since t0` from nova's data_dir to mock S3.
+    // 2. One-way `push-s3 --since t0` from nova's data_dir to mock S3, over
+    //    what an earlier run of the same action left there.
+    mock_s3.objects.lock().unwrap().insert(
+        format!("amux-ci/ac/{}", build_action.hash),
+        Bytes::from_static(b"an earlier run's result"),
+    );
     let stats = push_to_s3(
         nova_dir.path().to_path_buf(),
         PushFilter::SinceEpoch(t0),

@@ -402,7 +402,7 @@ impl Player {
                         picture: Some(std::fs::read(path).map_err(|error| error.to_string())?),
                         ..Clip::default()
                     },
-                    _ if rest.starts_with('/') => Clip {
+                    _ if Path::new(rest).is_absolute() => Clip {
                         files: rest.split_whitespace().map(PathBuf::from).collect(),
                         ..Clip::default()
                     },
@@ -730,12 +730,13 @@ impl Reach for Unseen {
         false
     }
 
-    fn quit(&self) {
+    fn quit(&self) -> bool {
         says(format_args!("quit"));
+        true
     }
 
-    fn restart(&self, _: bool) {
-        says(format_args!("start it again"));
+    fn open_again(&self, _: bool) {
+        says(format_args!("open it again"));
     }
 }
 

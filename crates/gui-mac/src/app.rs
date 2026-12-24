@@ -30,11 +30,13 @@ pub fn run(app: Rc<dyn Life>) -> ! {
     std::process::exit(0)
 }
 
-/// Ends the app, as its menu's Quit does.
-pub fn quit() {
+/// Ends the app, as its menu's Quit does. Says whether it is ending: the
+/// system ends no app that has a sheet up, and only then does this return.
+pub fn quit() -> bool {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm).terminate(None);
     }
+    false
 }
 
 /// Has [`Life::woken`] called soon on the first thread. From any thread; many

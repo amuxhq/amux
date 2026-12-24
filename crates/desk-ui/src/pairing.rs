@@ -1,8 +1,6 @@
 //! A pairing in front of the person, from reaching the device to how it
 //! ended.
 
-use std::time::Duration;
-
 use app_core::devices::{AskView, Others, PairingStage, PairingView};
 use app_core::name_taken_words;
 use gui::el::{Align, El, column, layers, maybe, nothing, row, words};
@@ -137,7 +135,7 @@ pub fn under_way(said: String) -> El<Do> {
         .size(7.0, 7.0)
         .round(3.5)
         .fill(ACCENT)
-        .breathes(Duration::from_millis(1600));
+        .breathes(BREATH);
     row([dot, words(span(said, SMALL, SECONDARY))]).gap(8.0)
 }
 

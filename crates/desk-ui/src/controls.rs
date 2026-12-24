@@ -376,7 +376,7 @@ pub fn spinner(name: &str) -> El<Do> {
         .size(6.0, 6.0)
         .round(3.0)
         .fill(SECONDARY)
-        .breathes(Duration::from_millis(1600))
+        .breathes(BREATH)
         .name(name)
 }
 

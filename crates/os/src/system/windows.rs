@@ -38,6 +38,18 @@ pub(super) fn version() -> Option<String> {
     })
 }
 
+/// `GetNativeSystemInfo` tells a program for x64 that it is on x64; only this
+/// names the processor there is.
+#[cfg(target_arch = "x86_64")]
+pub(super) fn on_arm() -> bool {
+    use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_ARM64;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
+    let (mut program, mut machine) = (0, 0);
+    // SAFETY: this process's own handle, and two numbers it writes.
+    let known = unsafe { IsWow64Process2(GetCurrentProcess(), &mut program, &mut machine) };
+    known != 0 && machine == IMAGE_FILE_MACHINE_ARM64
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }

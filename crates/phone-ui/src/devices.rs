@@ -132,6 +132,16 @@ fn present(row: &DeviceRow) -> bool {
 const IGNORE: &str = "Ignore";
 
 pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
+    pressed(look, row_of, now, offer(&row_of.open))
+}
+
+/// A device nobody paired, where it has no page to go to: all of its row does
+/// what is at the end of it.
+pub fn nearby(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
+    pressed(look, row_of, now, at_hand(row_of).1)
+}
+
+fn pressed(look: &Look, row_of: &DeviceRow, now: &Now, does: Offer<Do>) -> El<Do> {
     let here = present(row_of);
     let name = device(&row_of.name);
     let under = line_of(row_of, now);
@@ -147,10 +157,9 @@ pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
     );
     let called = format!("{name}, {under}");
     let trail = match row_of.place {
-        DevicePlace::Ready => offered(look, row_of),
-        DevicePlace::Ignored => {
-            let restore = offer(&row_of.restore);
-            named(look, "Restore", name, restore)
+        DevicePlace::Ready | DevicePlace::Ignored => {
+            let (said, does) = at_hand(row_of);
+            named(look, said, name, does)
         }
         DevicePlace::Paired | DevicePlace::ThisDevice => {
             let new = row_of.new.then(|| dot(ACCENT));
@@ -160,7 +169,14 @@ pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
     let whole = line(look, lead, what, trail)
         .held(HELD)
         .name(called)
-        .press(offer(&row_of.open));
+        .by_reader(match row_of.place {
+            DevicePlace::Ready | DevicePlace::Ignored => {
+                let (said, does) = at_hand(row_of);
+                vec![Item::new(said, does)]
+            }
+            DevicePlace::Paired | DevicePlace::ThisDevice => Vec::new(),
+        })
+        .press(does);
     // By its device: the row under one that goes takes its place.
     let ignore = offer(&row_of.ignore);
     match ignore {
@@ -187,14 +203,16 @@ fn named(look: &Look, said: &str, name: &str, does: Offer<Do>) -> El<Do> {
     }
 }
 
-/// What can be done with a device nobody paired: pair it, or, when only the
-/// relay reaches it and the plan does not carry that, get Pro.
-pub fn offered(look: &Look, row_of: &DeviceRow) -> El<Do> {
-    let name = device(&row_of.name);
-    if row_of.line == DeviceLine::NeedsPro {
-        return named(look, "Get Pro", name, get_pro(row_of));
+/// What can be done at once with a device nobody paired: pair it, or, when
+/// only the relay reaches it and the plan does not carry that, get Pro. One
+/// that is ignored is brought back first. A reader is offered it with the row,
+/// which on an iPhone is all it finds there.
+fn at_hand(row_of: &DeviceRow) -> (&'static str, Offer<Do>) {
+    match row_of.place {
+        DevicePlace::Ignored => ("Restore", offer(&row_of.restore)),
+        _ if row_of.line == DeviceLine::NeedsPro => ("Get Pro", get_pro(row_of)),
+        _ => ("Pair", offer(&row_of.pair)),
     }
-    named(look, "Pair", name, offer(&row_of.pair))
 }
 
 /// The row's own way to Pro, or else the page that sells it.

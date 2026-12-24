@@ -2,8 +2,7 @@
 
 use app_core::previews::PageProblem;
 
-use super::capital;
-use super::devices::here;
+use super::{capital, here};
 
 pub const ADDRESS: &str = "Port or address";
 pub const NO_BACK: &str = "No page before this one";

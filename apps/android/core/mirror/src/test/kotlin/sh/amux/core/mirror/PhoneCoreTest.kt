@@ -3,6 +3,7 @@ package sh.amux.core.mirror
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -11,7 +12,10 @@ import org.robolectric.annotation.Config
 import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
+import sh.amux.appphone.PhonePage
+import sh.amux.bridge.DrawnPage
 import sh.amux.bridge.FileRead
+import sh.amux.bridge.PageHost
 import sh.amux.appvalues.Found
 import sh.amux.appvalues.Lifecycle
 import sh.amux.bridge.PhoneAppInterface
@@ -43,12 +47,35 @@ class PhoneCoreTest {
         core.stop()
     }
 
+    /**
+     * A page drawn by the core answers a new screen at once, and what that
+     * changes comes back while the call lasts: it has to find the copy level.
+     */
+    @Test
+    fun drawnPagesTakeAScreenOnceTheCopyHasIt() {
+        val (changes, end) = visit("steps-android")
+        val app = Recorded(changes.first(), changes.drop(1))
+        val turns = LinkedBlockingQueue<() -> Unit>()
+        val core = PhoneCore(app, post = { turns.put(it) }, run = {})
+        var levelled = 0
+        app.levels = {
+            levelled += 1
+            assertLevel("steps-android", core.mirror, PhoneMirror(end))
+        }
+        assertTrue(app.said.await(10, TimeUnit.SECONDS))
+        turns.poll(10, TimeUnit.SECONDS)!!()
+        assertEquals(1, levelled)
+        core.stop()
+    }
+
     /** The core, as far as the thread sees it: a visit's changes, said one by one by the devices. */
     private class Recorded(private val first: PhoneChanges, later: List<PhoneChanges>) : PhoneAppInterface {
         private val coming = LinkedBlockingQueue(later)
         private val ready = mutableListOf<PhoneChanges>()
         private var opened = false
         private val stopped = CountDownLatch(1)
+
+        var levels: () -> Unit = {}
 
         /** Everything the devices had to say has been stepped. */
         val said = CountDownLatch(1)
@@ -84,9 +111,11 @@ class PhoneCoreTest {
         }
 
         override fun stop() = stopped.countDown()
+        override fun levelPages() = levels()
 
         override fun send(intent: PhoneIntent): PhoneChanges = error("not sent here")
         override fun host(news: HostNews): PhoneChanges = error("not said here")
+        override fun page(page: PhonePage, host: PageHost): DrawnPage? = null
         override fun blob(hash: ByteKey): ByteArray? = null
         override fun file(content: ByteKey): ReadFile? = null
         override fun fileRead(source: ULong, read: FileRead) = Unit

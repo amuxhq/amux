@@ -870,11 +870,12 @@ impl<A: Clone + 'static> Ui<A> {
     /// Rows go on to where they stay. Says whether one does.
     pub(crate) fn swipes_run(&mut self) -> bool {
         let (now, still) = (self.now, self.still());
-        let swipes = self.swipes.values();
-        // Every one of them goes on, so none is left out once one does.
-        swipes.fold(false, |runs, swipe| {
-            swipe.borrow_mut().runs(now, still) || runs
-        })
+        let mut runs = false;
+        // Every one of them goes on, not only up to the first that does.
+        for swipe in self.swipes.values() {
+            runs |= swipe.borrow_mut().runs(now, still);
+        }
+        runs
     }
 
     /// What a finger was on is not pressed after all.

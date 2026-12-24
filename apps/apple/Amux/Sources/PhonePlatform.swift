@@ -28,7 +28,7 @@ final class PhonePlatformImpl: PhonePlatform {
     var signInOverride: (@MainActor (String?) async -> SignInWent)?
     /// Presents a downloaded attachment in the in-app full-screen previewer.
     var onPreview: (@MainActor (URL) -> Void)?
-    /// Frozen screenshots held by source number so ReportScreen can display
+    /// Frozen screenshots held by source number so the report page can show
     /// them and ReadPicture can black out hidden areas before sending.
     private struct HeldPicture: Sendable {
         let png: Data

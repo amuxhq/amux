@@ -352,6 +352,8 @@ pub(crate) struct Says<A> {
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
     pub second: Vec<Item<A>>,
+    /// For a screen reader alone, beside what the menus have.
+    pub by_reader: Vec<Item<A>>,
     pub name: Option<String>,
     pub help: Option<String>,
     pub role: Option<Role>,
@@ -400,6 +402,7 @@ impl<A> Says<A> {
             hands_keys: None,
             menu: Vec::new(),
             second: Vec::new(),
+            by_reader: Vec::new(),
             name: None,
             help: None,
             role: None,
@@ -958,6 +961,13 @@ impl<A> El<A> {
     /// Opens a menu when pressed.
     pub fn menu(mut self, items: Vec<Item<A>>) -> Self {
         self.says.menu = items;
+        self
+    }
+
+    /// What a hand does to it some other way than by a press or a menu, for a
+    /// screen reader to offer by name.
+    pub fn by_reader(mut self, items: Vec<Item<A>>) -> Self {
+        self.says.by_reader = items;
         self
     }
 

@@ -455,6 +455,27 @@ marked `windows_resource = True` (`amux_rust_binary` in
 `lld-link` and MSVC's `link.exe` both take a `.res` file as an input, so no
 resource compiler runs.
 
+### Apple builds
+
+What ships for the Mac and everything for the iPhone splits between two
+machines. The Rust compiles on a Linux worker, thin LTO included, which is
+quicker than a laptop and needs nothing of Apple's. What needs Xcode stays on
+a Mac: a crate's build script, which compiles its C (`rust-xcode` in
+[`build/toolchains/BUCK`](../build/toolchains/BUCK)), Swift, assets, the last
+link and signing.
+
+- **The iPhone app** links the bridge's static library, which is compiled
+  whole on Linux.
+- **A Mac program** (`mac_program` in [`build/apple.bzl`](../build/apple.bzl))
+  compiles on Linux with [`keep-link.py`](../build/apple/keep-link.py) in the
+  linker's place, which keeps what the link reads. On a Mac
+  [`link-kept.py`](../build/apple/link-kept.py) links that and makes the
+  `[dsym]`.
+
+Development builds for the Mac, and its benchmarks, compile on the Mac: they
+are what a person edits and reruns. With no Linux worker in reach the
+iPhone's Rust compiles on the Mac too, but a Mac release can't be built.
+
 ### A Windows development machine
 
 A Windows machine you develop on runs `forge proxy` locally in front of

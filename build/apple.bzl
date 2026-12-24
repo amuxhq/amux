@@ -30,6 +30,7 @@ load("@prelude//cxx:cxx_toolchain_types.bzl", "CxxToolchainInfo")
 load("@prelude//decls:toolchains_common.bzl", "toolchains_common")
 load("@prelude//linking:link_info.bzl", "LinkStrategy", "MergedLinkInfo", "get_link_args_for_strategy", "unpack_link_args")
 load("@prelude//tests:re_utils.bzl", "get_re_executors_from_props")
+load(":rust.bzl", "amux_rust_binary")
 
 AppleModuleInfo = provider(fields = [
     # .swiftmodule files; their directories are the importers' search paths.
@@ -612,6 +613,54 @@ _apple_binary = rule(
 
 def apple_binary(name, **kwargs):
     _apple_binary(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
+
+def _mac_program_impl(ctx: AnalysisContext) -> list[Provider]:
+    out = ctx.actions.declare_output(ctx.attrs.name)
+    dsym = ctx.actions.declare_output(ctx.attrs.name + ".dSYM", dir = True)
+    ctx.actions.run(
+        cmd_args(
+            "python3",
+            ctx.attrs._tool,
+            cmd_args(ctx.attrs.kept[DefaultInfo].default_outputs[0], format = "--kept={}"),
+            cmd_args(out.as_output(), format = "--out={}"),
+            cmd_args(dsym.as_output(), format = "--dsym={}"),
+        ),
+        category = "link",
+    )
+    return [
+        DefaultInfo(default_output = out, sub_targets = {"dsym": [DefaultInfo(default_output = dsym)]}),
+        AppleBinaryInfo(executable = out, dsym = dsym, linked = [], resource_bundles = []),
+    ]
+
+_mac_program = rule(
+    impl = _mac_program_impl,
+    attrs = {
+        "kept": attrs.dep(),
+        "_tool": attrs.source(default = "root//build/apple:link-kept.py"),
+    },
+)
+
+def mac_program(name, **kwargs):
+    """A crate's program as it ships for the Mac: everything up to the link
+    compiled on Linux (`:<name>-kept`), where it is quicker, and the link and
+    the `[dsym]` made on a Mac."""
+    amux_rust_binary(
+        name = name + "-kept",
+        target_compatible_with = MACOS_EXEC + ["root//build/constraints:release"],
+        # Nothing on Linux takes a program's symbols apart; the Mac does.
+        rustc_flags = ["-Csplit-debuginfo=unpacked"],
+        _cxx_toolchain = "toolchains//:cxx-keeps-link",
+        **kwargs
+    )
+    # Only a Mac links it.
+    if host_info().os.is_macos:
+        _mac_program(
+            name = name,
+            kept = ":{}-kept".format(name),
+            exec_compatible_with = MACOS_EXEC,
+            target_compatible_with = MACOS_EXEC + ["root//build/constraints:release"],
+            visibility = ["PUBLIC"],
+        )
 
 def _in_bundle(binary: Dependency) -> AppleBinaryInfo:
     """An apple_binary, or a program made whole elsewhere, such as Rust's."""

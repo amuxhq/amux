@@ -177,31 +177,39 @@ _PANIC_RUNTIME = select({
     "root//build/constraints:phone-dev": "abort",
 })
 
-# rustc writes where a panic in the standard library's generic code is, which
-# with rustup's rust-src is a path under the home directory of whoever built
-# it. A release names the place as the rest of the standard library names its
-# own, so it carries nobody's home directory, and a nightly CI builds and a
-# release cut on a Mac from the same code are the same bytes
-# (crates/xtask/src/release.rs, `unchanged`).
-_APPLE_RELEASE_PATHS = select({
-    "DEFAULT": [],
-    "root//build/constraints:release": ["--remap-path-prefix=" + read_root_config("rust", "toolchain_dir") + "/lib/rustlib/src/rust=/rustc/std"],
-})
-
 # .cargo/config.toml: Apple targets keep debug info in a packed .dSYM.
 _TARGET_RUSTC_FLAGS = select({
     "DEFAULT": [],
-    "prelude//os:macos": ["-Csplit-debuginfo=packed"] + _APPLE_RELEASE_PATHS,
+    "prelude//os:macos": ["-Csplit-debuginfo=packed"],
     "prelude//os:iphoneos": ["-Csplit-debuginfo=packed"],
 })
 
+# The toolchain a Mac program's release compile links with, on Linux: it keeps
+# what the link reads, for a Mac to link (build/apple.bzl's mac_program).
+amux_cxx_toolchain(
+    name = "cxx-keeps-link",
+    always_pic = True,
+    compiler_type = "clang",
+    linker_script = "root//build/apple:keep-link.py",
+    linker_type = "darwin",
+    nix = "root//:nix-linux",
+    visibility = ["PUBLIC"],
+)
+
 # Rust for a phone compiles on a Linux worker too, which is faster than a
 # laptop and needs nothing of Apple's: a library, and the archive the app
-# links, only name the SDK's symbols. With no Linux worker in reach it
-# compiles here.
+# links, only name the SDK's symbols. So does what ships for the Mac. With no
+# Linux worker in reach a phone's compiles here.
 _NIX_RUST = select({
     "DEFAULT": _NIX_COMPILE,
     "prelude//os:iphoneos": "root//:nix-linux",
+    "prelude//os:macos": select({
+        "DEFAULT": None,
+        "root//build/constraints:shipping": select({
+            "DEFAULT": None,
+            "root//build/constraints:release": "root//:nix-linux",
+        }),
+    }),
 }) if read_root_config("amux", "linux", "true") == "true" else _NIX_COMPILE
 
 # `rust` for everything, and `rust-xcode` for what needs Xcode beside rustc on

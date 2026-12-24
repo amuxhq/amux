@@ -29,6 +29,10 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         MainActor.assumeIsolated { screen?.pick(photos: photos, for: field) }
     }
 
+    func attaches(field: FieldId) {
+        MainActor.assumeIsolated { screen?.attach(to: field) }
+    }
+
     func bar(bar: AmuxBridge.DrawnBar) {
         MainActor.assumeIsolated { screen?.show(.init(bar)) }
     }
@@ -88,6 +92,16 @@ extension Phone {
                 UnsafeRawPointer(bitPattern: UInt(page.overviewPlace()))
                     .map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
             },
+            messageBox: {
+                page.messageBox().map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+            },
+            attachClosed: { page.attachClosed() },
+            barTried: { page.barTried(offset: $0.map(Double.init)) },
+            underBar: { bar in
+                page.underBar(bar: bar.map {
+                    AmuxBridge.FoldingBar(foot: Double($0.foot), title: Double($0.title), above: Double($0.above))
+                })
+            },
             fieldTall: { page.fieldTall(number: $0, height: Double($1)) },
             fieldHasKeyboard: { page.fieldHasKeyboard(number: $0, has: $1) })
     }
@@ -102,6 +116,7 @@ private extension AmuxFeatures.DrawnBar {
     init(_ bar: AmuxBridge.DrawnBar) {
         self.init(
             title: bar.title, under: bar.under, changed: bar.changed.map(DrawnChange.init), large: bar.large,
+            searches: bar.searches,
             opens: bar.opens.map { act in { act.act() } },
             start: bar.start.map(DrawnBarButton.init), end: bar.end.map(DrawnBarButton.init))
     }

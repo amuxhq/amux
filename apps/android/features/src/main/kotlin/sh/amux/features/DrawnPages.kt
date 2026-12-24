@@ -146,6 +146,9 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit, private val host: 
 
     override fun picks(photos: Boolean, field: FieldId) = around?.picks(photos, field) ?: Unit
 
+    // Its pages pick from a menu.
+    override fun attaches(field: FieldId) = Unit
+
     override fun clears(field: FieldId) = around?.clears(field) ?: Unit
 
     override fun bar(bar: DrawnBar) {

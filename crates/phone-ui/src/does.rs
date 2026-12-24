@@ -22,6 +22,11 @@ pub enum Do {
     /// written in this field: a chat's, or a new agent's first.
     PickPhotos(FieldId),
     PickFiles(FieldId),
+    /// The app is to put up what the person picks one of those from, over the
+    /// message's box, and says so while it is up ([`FromApp::attaching`]).
+    ///
+    /// [`FromApp::attaching`]: crate::FromApp::attaching
+    Attach(FieldId),
     /// Empties this field as the person would by hand. The system's field
     /// holds the words, and tells the core of it as of anything typed.
     Clear(FieldId),

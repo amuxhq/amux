@@ -506,7 +506,7 @@ impl<A> El<A> {
     }
 
     /// The same thing wherever on the screen it is moved to.
-    pub(crate) fn id_anywhere(mut self, id: Id) -> Self {
+    pub fn id_anywhere(mut self, id: Id) -> Self {
         (self.key, self.anywhere) = (Some(id.0), true);
         self
     }

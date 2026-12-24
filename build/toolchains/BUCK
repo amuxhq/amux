@@ -106,6 +106,7 @@ amux_cxx_toolchain(
         "prelude//os:windows": "windows",
     }),
     archiver_type = select({"DEFAULT": None, "prelude//os:windows": "windows_clang"}),
+    always_pic = select({"DEFAULT": False, "prelude//os:iphoneos": True}),
     # The C runtime as a DLL, as Rust's own Windows code and the `cc`
     # crate's builds link it: clang-cl alone would pick the static one, and
     # one binary would then carry both. A phone's or the simulator's C is

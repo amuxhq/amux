@@ -13,6 +13,8 @@ pub struct DrawnBar {
     pub changed: Option<BarChanged>,
     /// The title stands large at the top of the page until it is scrolled.
     pub large: bool,
+    /// The system's own search field is in it, for the list of agents.
+    pub searches: bool,
     /// What a press on the title does.
     pub opens: Option<Arc<BarAct>>,
     /// What the way back leaves before the place itself.

@@ -389,9 +389,24 @@ page's own would, or nothing. `DrawnPages.swift` in the app turns that into the
   calls `levelPages()` last. A page told sooner would have the app act on what
   the mirror does not know yet.
 - **`Scroll` in `gui-ios` stands around the page's view.** The page scrolls
-  itself. UIKit fades what is under a bar, answers a tap on the status bar and
-  drags the keyboard away only for a scroll view, so this one stands as far
-  down as the page has scrolled, and takes no finger from it.
+  itself. UIKit folds a large title, pulls a search field in, fades what is
+  under a bar, answers a tap on the status bar and drags the keyboard away only
+  for a scroll view. It takes the offset below zero for how far down the screen
+  the content begins, so that is what this one always says, also while the page
+  is pulled past its beginning. It takes no finger from the page, and its own
+  coasting is stopped as it begins: it would never get to where it goes.
+- **The page knows the bar's heights beforehand.** UIKit tells only the height
+  a bar has at the moment. `DrawnPageScreen` has the scroll view stand far past
+  either end of the page for the length of one layout and reads what the bar
+  comes to there. The page begins where the bar rests, and what scrolls under it
+  comes to rest with all or none of the title folded, and all or none of the
+  search field in sight (`Phone.title` and `Phone.above` in `gui`).
+- **Search in the list of agents is the system's** (`AgentSearch`), with what
+  narrows the list as its scopes. While it is open the bar does not fold, and
+  the page begins at whatever height it has. Its navigation item is left alone
+  while the field opens or closes: UIKit leaves the bar half way if it changes.
+- **The + of a drawn message box puts up `AttachCards`** over the screen. The
+  page says where the box stands and turns the + into a cross until they go.
 
 ## Accounts and profiles
 

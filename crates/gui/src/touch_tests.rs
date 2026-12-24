@@ -9,7 +9,7 @@ use crate::color::Shade;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
 use crate::layout::Shop;
-use crate::list::{RowId, list};
+use crate::list::{RowId, list, list_of};
 use crate::paint::{Frame, Layer, What};
 use crate::steps;
 use crate::tests::{AROUND, say, theme};
@@ -891,6 +891,29 @@ fn what_is_selected_ends_at_the_finger_as_soon_as_it_is_there() {
 }
 
 #[test]
+fn a_finger_that_selects_is_not_the_systems_to_go_back_with() {
+    let mut hand = hand(prose);
+    hand.uses(Fingers::Apple);
+    let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+    let sideways = |hand: &Hand, x: f32| hand.turns.sideways(point(x, y));
+    hand.down(75.0, y);
+    assert_eq!(sideways(&hand, 75.0), [false; 2], "it may be anything yet");
+    hand.up(75.0, y);
+    hand.passes(1000);
+
+    hand.rests(75.0, y);
+    assert_eq!(sideways(&hand, 75.0), [true; 2], "it selects");
+    hand.to(200.0, y);
+    assert_eq!(sideways(&hand, 75.0), [true; 2]);
+    hand.up(200.0, y);
+    assert_eq!(sideways(&hand, 75.0), [false; 2], "it has let go");
+
+    let (_, of) = hand.menu().unwrap();
+    hand.down(of.right(), of.bottom() + 6.0);
+    assert_eq!(sideways(&hand, of.right()), [true; 2], "it has a handle");
+}
+
+#[test]
 fn the_menu_beside_selected_words_is_of_what_they_are_now() {
     fn view(_: &Around, made: &Made) -> El<&'static str> {
         let said = format!("alpha {}", made.said.len());
@@ -1598,4 +1621,133 @@ fn what_is_selected_in_something_kept_has_ends_to_take_and_a_menu_beside_it() {
     hand.choose("Keep");
     assert_eq!(hand.did(), ["kept"]);
     assert_eq!(hand.menu(), None, "it is done with");
+}
+
+/// The top of a page under a large title, 70 of whose 120 fold away, with a
+/// search field of 50 over its beginning.
+fn titled(hand: &Hand) {
+    let phone = Phone {
+        edges: [120.0, 0.0, 0.0, 0.0],
+        title: 70.0,
+        above: 50.0,
+        ..Phone::NONE
+    };
+    hand.turns.around(Around { phone, ..AROUND }, hand.now);
+}
+
+fn under_title(around: &Around, _: &Made) -> El<&'static str> {
+    let rows = ["a", "b", "c", "d", "e", "f"].map(|name| button(name, 100.0));
+    scroll("rows", column(rows)).pads([around.clear()[0], 0.0, 0.0, 0.0])
+}
+
+/// Where the first row starts once all has come to rest after a drag, whose
+/// first few points are not part of it.
+fn rests_after(hand: &mut Hand, by: f32) -> f32 {
+    hand.down(50.0, 200.0);
+    for step in 1..=10 {
+        hand.passes(16);
+        hand.to(50.0, 200.0 + by * step as f32 / 10.0);
+    }
+    hand.passes(200);
+    hand.up(50.0, 200.0 + by);
+    for _ in 0..60 {
+        hand.passes(16);
+    }
+    hand.at("a").y
+}
+
+#[test]
+fn a_page_rests_with_all_or_none_of_what_folds_over_its_beginning() {
+    let mut hand = hand(under_title);
+    titled(&hand);
+    hand.passes(0);
+    assert_eq!(hand.at("a").y, 120.0, "the search is out of sight");
+    assert_eq!(rests_after(&mut hand, 30.0), 120.0);
+    assert_eq!(rests_after(&mut hand, 50.0), 170.0, "it is pulled in");
+    assert_eq!(rests_after(&mut hand, 90.0), 170.0, "and no further");
+    assert_eq!(rests_after(&mut hand, -30.0), 170.0);
+    assert_eq!(rests_after(&mut hand, -50.0), 120.0);
+    assert_eq!(rests_after(&mut hand, -30.0), 120.0, "the title comes back");
+    assert_eq!(rests_after(&mut hand, -60.0), 50.0, "it is folded");
+    // Further down it stays where it is left.
+    let far = rests_after(&mut hand, -90.0);
+    assert!(far < 0.0 && far > -100.0, "{far}");
+}
+
+#[test]
+fn a_flick_to_the_beginning_brings_in_what_is_over_it() {
+    let mut hand = hand(under_title);
+    titled(&hand);
+    hand.passes(0);
+    rests_after(&mut hand, -190.0);
+    hand.flick(point(50.0, 100.0), point(50.0, 250.0), 80);
+    let mut most: f32 = 0.0;
+    for _ in 0..120 {
+        hand.passes(16);
+        let at = point(50.0, 200.0);
+        most = most.max(-hand.turns.gone_under(at));
+    }
+    assert_eq!(hand.at("a").y, 170.0);
+    assert!(most > 60.0, "it goes past the end and comes back: {most}");
+}
+
+#[test]
+fn a_page_at_its_beginning_stays_there_as_what_is_over_it_changes() {
+    let mut hand = hand(under_title);
+    titled(&hand);
+    hand.passes(0);
+    rests_after(&mut hand, 60.0);
+    let phone = Phone {
+        edges: [60.0, 0.0, 0.0, 0.0],
+        ..Phone::NONE
+    };
+    hand.turns.around(Around { phone, ..AROUND }, hand.now);
+    hand.passes(16);
+    assert_eq!(hand.at("a").y, 60.0);
+    titled(&hand);
+    hand.passes(16);
+    assert_eq!(hand.at("a").y, 120.0);
+}
+
+#[test]
+fn a_field_in_sight_over_the_beginning_stays_there_as_it_may_fold_again() {
+    let mut hand = hand(under_title);
+    let phone = Phone {
+        edges: [170.0, 0.0, 0.0, 0.0],
+        title: 70.0,
+        ..Phone::NONE
+    };
+    hand.turns.around(Around { phone, ..AROUND }, hand.now);
+    hand.passes(0);
+    assert_eq!(hand.at("a").y, 170.0);
+    titled(&hand);
+    hand.passes(16);
+    assert_eq!(hand.at("a").y, 170.0);
+    assert_eq!(rests_after(&mut hand, -50.0), 120.0);
+}
+
+#[test]
+fn a_list_shorter_than_its_view_begins_under_what_covers_the_top() {
+    let short = |around: &Around, _: &Made| {
+        let ids = Rc::new(vec![0_u32]);
+        list_of(
+            "short",
+            ids,
+            |it| RowId::of(it),
+            |_, _| (),
+            |_| button("a", 100.0),
+        )
+        .el()
+        .pads([around.clear()[0], 0.0, 0.0, 0.0])
+    };
+    let mut hand = hand(short);
+    for top in [170.0, 60.0, 96.0, 40.0, 170.0] {
+        let phone = Phone {
+            edges: [top, 0.0, 0.0, 0.0],
+            ..Phone::NONE
+        };
+        hand.turns.around(Around { phone, ..AROUND }, hand.now);
+        hand.passes(16);
+        assert_eq!(hand.at("a").y, top);
+    }
 }

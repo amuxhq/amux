@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 use crate::el::{Came, El, Id, Item};
-use crate::geom::{Point, Size};
+use crate::geom::{Point, Rect, Size};
 use crate::paint::Frame;
 use crate::ui::{Geometry, Theme, Ui};
 use crate::window::accesskit::TreeUpdate;
@@ -316,6 +316,13 @@ impl<M: App> Turns<M> {
                 height: least.height * scale,
             },
         };
+    }
+
+    /// Where what has this [`Id`] stood as the screen was last finished, in
+    /// points. It may be asked at any time, also by what a turn has done.
+    pub fn stood(&self, id: Id) -> Option<Rect> {
+        let finished = self.finished.borrow();
+        finished.geometry.find(id).map(|place| place.at)
     }
 
     /// Reads the app or its screen, between turns.

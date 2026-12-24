@@ -422,6 +422,8 @@ native! {
             command: false,
             phone: Phone {
                 edges: [top, right, bottom, left],
+                title: 0.0,
+                above: 0.0,
                 keyboard,
                 text,
                 fingers: Fingers::Android,

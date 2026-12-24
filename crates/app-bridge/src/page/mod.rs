@@ -112,6 +112,10 @@ pub trait PageHost: Send + Sync {
     /// Asks the person which photos, or else which files, go with what they
     /// write in this field.
     fn picks(&self, photos: bool, field: FieldId);
+    /// Puts up what the person picks photos or files from, beside
+    /// [`DrawnPage::message_box`], and calls [`DrawnPage::attach_closed`] once it
+    /// goes. Only an iPhone's page asks for it.
+    fn attaches(&self, field: FieldId);
     /// Empties a field as the person would by hand: what they had written
     /// goes from it, and it says so to the core.
     fn clears(&self, field: FieldId);
@@ -167,6 +171,26 @@ impl DrawnPage {
             None
         }
     }
+}
+
+/// A place on a page, in points.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct PageRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A bar that a page folds as it goes under it, in points.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct FoldingBar {
+    /// Where its foot is while the page is at its beginning.
+    pub foot: f64,
+    /// How much of that folds away.
+    pub title: f64,
+    /// How much further down it comes when it is pulled, for a search field.
+    pub above: f64,
 }
 
 // Views cross as the numbers their pointers are: UniFFI knows nothing of the
@@ -247,6 +271,37 @@ impl DrawnPage {
         return phone_ui::OVERVIEW_TAB;
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         0
+    }
+
+    /// Has the page's scroll view stand at another offset than the page is at,
+    /// for the bar to be measured as it is there, until this is told none.
+    pub fn bar_tried(&self, offset: Option<f64>) {
+        #[cfg(target_os = "ios")]
+        self.held.get_on_main(move |it| it.bar_tried(offset));
+        #[cfg(not(target_os = "ios"))]
+        let _ = offset;
+    }
+
+    /// The bar over the page has these heights, or only the one it has.
+    pub fn under_bar(&self, bar: Option<FoldingBar>) {
+        #[cfg(target_os = "ios")]
+        self.held.get_on_main(move |it| it.under_bar(bar));
+        #[cfg(not(target_os = "ios"))]
+        let _ = bar;
+    }
+
+    /// Where the box a message is written in stands, in points of the page.
+    pub fn message_box(&self) -> Option<PageRect> {
+        #[cfg(target_os = "ios")]
+        return self.held.get_on_main(|it| it.message_box());
+        #[cfg(not(target_os = "ios"))]
+        None
+    }
+
+    /// What [`PageHost::attaches`] put up is going.
+    pub fn attach_closed(&self) {
+        #[cfg(target_os = "ios")]
+        self.held.get_on_main(|it| it.page.attach_closed());
     }
 
     /// The page has no such field any more.

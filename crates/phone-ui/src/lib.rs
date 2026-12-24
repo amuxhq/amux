@@ -123,6 +123,7 @@ use app_core::usage::RedeemQuestion;
 use app_core::{Act, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
+pub use composer::message_box;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Kept, Made, Still, Work, read_picture};
 pub use fields::{Hosts, OVERVIEW_TAB, Written, number, written};
@@ -143,6 +144,8 @@ pub struct FromApp<'a> {
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,
+    /// What goes with the message is being picked ([`Do::Attach`]).
+    pub attaching: bool,
     /// What the person has unfolded there, by its name ([`Do::Fold`]). It is
     /// forgotten with the view.
     pub unfolded: &'a BTreeSet<String>,

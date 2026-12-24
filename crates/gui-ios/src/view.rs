@@ -3,6 +3,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
+use block2::RcBlock;
 use gui::geom::{Point, point, rect};
 use gui::paint::Frame;
 use gui::window::{
@@ -24,7 +25,7 @@ use objc2_quartz_core::{CACurrentMediaTime, CADisplayLink, CAFrameRateRange};
 use objc2_ui_kit::*;
 
 use crate::access::Access;
-use crate::keyboard::{Covers, Keyboard};
+use crate::keyboard::{Covers, Keyboard, left_to_go};
 use crate::menu::{self, Menus};
 use crate::scroll::Scroll;
 use crate::stack::{Stack, points};
@@ -71,8 +72,23 @@ pub struct Inner {
     /// The hosted view that is to have the keyboard and could not take it yet,
     /// not being in the window.
     owed_keys: Cell<Option<u64>>,
-    /// The bar's foot as the page began to scroll, and how wide the view was.
-    began_under: Cell<(f64, f64)>,
+    bar: Cell<Option<Bar>>,
+    /// A view nobody sees, at the bar's foot: UIKit moves it there in whatever
+    /// animation it changes the bar in, and the page's top goes along.
+    foot: OnceCell<Retained<UIView>>,
+    /// It is on its way.
+    folds: Cell<bool>,
+}
+
+/// The bar over a page that does not always have one height, in points.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Bar {
+    /// Where its foot is while the page is at its beginning.
+    pub foot: f64,
+    /// How much of that folds away as the page goes under it.
+    pub title: f64,
+    /// How much further down it comes when it is pulled.
+    pub above: f64,
 }
 
 define_class!(
@@ -351,7 +367,9 @@ impl View {
             access: Access::default(),
             menus: Menus::default(),
             owed_keys: Cell::new(None),
-            began_under: Cell::default(),
+            bar: Cell::default(),
+            foot: OnceCell::new(),
+            folds: Cell::default(),
         });
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         view.setMultipleTouchEnabled(false);
@@ -475,12 +493,19 @@ impl View {
         let (Some(_), Some(keyboard)) = (UIView::window(self), ivars.keyboard.get()) else {
             return;
         };
+        let scroll = self.scroll();
+        if scroll.as_ref().is_some_and(|it| it.is_trying()) {
+            return;
+        }
         let covers = keyboard.covers(self, now);
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
         let traits = self.traitCollection();
-        let mut edges = self.safeAreaInsets();
-        edges.top = self.top(edges.top, size.width);
+        let mut edges = scroll.map_or_else(|| self.safeAreaInsets(), |it| it.safeAreaInsets());
+        // The page goes under a bar that folds by its own scrolling: were its
+        // beginning to follow the bar as well, it would go twice as far.
+        let bar = ivars.bar.get();
+        edges.top = self.top(bar.map_or(edges.top, |bar| bar.foot), now);
         let whole = |it: f64| (it * scale).round() as f32;
         // How much larger than usual the system sets the words of a page.
         let body = UIFontMetrics::metricsForTextStyle(unsafe { UIFontTextStyleBody });
@@ -499,6 +524,8 @@ impl View {
             command: true,
             phone: Phone {
                 edges: [edges.top, edges.right, edges.bottom, edges.left].map(whole),
+                title: bar.map_or(0.0, |bar| whole(bar.title)),
+                above: bar.map_or(0.0, |bar| whole(bar.above)),
                 keyboard: whole(covers.by),
                 text: (text / 100.0) as f32,
                 fingers: Fingers::Apple,
@@ -512,18 +539,37 @@ impl View {
         ivars.stale.set(true);
     }
 
-    /// How far down the page begins. A large title shrinks as the page goes
-    /// under it, and what is on the page goes up by its own scrolling: were
-    /// its beginning to follow the bar as well, it would go twice as far.
-    fn top(&self, bar: f64, width: f64) -> f64 {
-        let scrolled = self.scroll().is_some_and(|it| it.is_down());
-        let began = &self.ivars().began_under;
-        let top = match began.get() {
-            (top, was) if scrolled && was == width => top.max(bar),
-            _ => bar,
-        };
-        began.set((top, width));
-        top
+    /// Where the page begins at a moment, on the way to where it is to.
+    fn top(&self, to: f64, now: Time) -> f64 {
+        let foot = self.ivars().foot.get_or_init(|| {
+            let foot = UIView::new(self.mtm());
+            foot.setHidden(true);
+            self.addSubview(&foot);
+            foot
+        });
+        let layer = foot.layer();
+        if foot.center().y != to {
+            let at = CGPoint::new(0.0, to);
+            // It comes on the screen with the bar as it is.
+            match self.ivars().around.get() {
+                Some(_) => foot.setCenter(at),
+                None => {
+                    let foot = foot.clone();
+                    let puts = RcBlock::new(move || foot.setCenter(at));
+                    UIView::performWithoutAnimation(&puts, self.mtm());
+                }
+            }
+        }
+        let left = left_to_go(&layer, now);
+        self.ivars().folds.set(left.is_some());
+        to + left.unwrap_or(0.0)
+    }
+
+    /// The bar over the page has these heights now, or only the one.
+    pub fn under(&self, bar: Option<Bar>) {
+        if self.ivars().bar.replace(bar) != bar {
+            self.setNeedsLayout();
+        }
     }
 
     /// How much of the page's foot is covered as it was last laid out.
@@ -571,13 +617,15 @@ impl View {
         self.tell_scroll();
     }
 
-    /// Has the scroll view around the page stand where the page has scrolled.
+    /// Has the scroll view around the page stand where the page is.
     fn tell_scroll(&self) {
-        let Some(scroll) = self.scroll() else { return };
-        let (scale, bounds) = (self.scale(), self.bounds().size);
-        let at = CGPoint::new(bounds.width / 2.0, self.safeAreaInsets().top + 1.0);
-        let gone = self.content().gone_under(self.pixels(at));
-        scroll.goes_to(f64::from(gone) / scale);
+        let (Some(scroll), Some(around)) = (self.scroll(), self.ivars().around.get()) else {
+            return;
+        };
+        let (scale, top) = (self.scale(), around.phone.edges[0]);
+        let at = point(around.width as f32 / 2.0, top + 1.0);
+        let gone = f64::from(self.content().gone_under(at));
+        scroll.goes_to(gone / scale, f64::from(top) / scale);
         scroll.fits(self);
     }
 
@@ -601,7 +649,7 @@ impl View {
         if wants.ticks != was.ticks {
             UISelectionFeedbackGenerator::feedbackGeneratorForView(self).selectionChanged();
         }
-        let moving = ivars.covers.get().moving;
+        let moving = ivars.covers.get().moving || ivars.folds.get();
         let next = if moving { Some(Time::ZERO) } else { frame };
         let tells = ivars.told_at.get() + TOLD_EVERY;
         if tells <= now() {

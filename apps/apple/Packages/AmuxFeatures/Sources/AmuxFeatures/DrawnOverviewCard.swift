@@ -65,6 +65,7 @@ final class DrawnOverviewCard: AmuxView, OverviewCard, DrawnPageHost {
     func show(_ bar: DrawnBar) {}
     func writes(in fields: [DrawnPageField]) {}
     func pick(photos: Bool, for field: FieldId) { screen?.pick(photos: photos, for: field) }
+    func attach(to field: FieldId) { screen?.attach(to: field) }
     func clear(_ field: FieldId) { screen?.clear(field) }
     func finishWriting() { screen?.finishWriting() }
     func beginReport() { screen?.beginReport() }

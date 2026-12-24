@@ -239,6 +239,9 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
         speakingTask?.cancel()
         speakingTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            // It may be left meanwhile, and would be gone before this is.
+            let screen = under
+            defer { withExtendedLifetime(screen) {} }
             tabSpeaks = true
             sync(animated: true)
             let env = AmuxEnvironment.current

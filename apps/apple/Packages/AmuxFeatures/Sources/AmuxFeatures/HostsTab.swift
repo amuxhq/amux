@@ -762,12 +762,6 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
             return
         }
 
-        if let screen = parent as? DrawnPageScreen {
-            if open != lastReportedOpen { screen.setNeedsUpdateProperties() }
-            lastReportedOpen = open
-            return
-        }
-
         guard let nav = navigationController else { return }
         let animated = !AmuxEnvironment.current.motionDisabled
 
@@ -805,14 +799,6 @@ public final class HostsTabController: AmuxViewController, UICollectionViewDeleg
             pushedHost = nil
             pushedHostController = nil
         }
-    }
-}
-
-extension HostsTabController: DrawnPageOwner {
-    /// The drawn page of the tab shows an open device itself.
-    var back: (() -> Void)? {
-        guard let devices = mirror.shared.pages.devices, devices.open != nil else { return nil }
-        return { [phone] in phone.press(devices.addDevice) }
     }
 }
 

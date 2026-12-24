@@ -105,10 +105,16 @@ final class PhoneHost {
         copy: { UIPasteboard.general.string = $0 },
         beginReport: { [weak self] in self?.beginReport() },
         drawnPage: { [weak self] page, screen in
-            // `-drawnPages YES` at launch.
-            UserDefaults.standard.bool(forKey: "drawnPages") ? self?.phone?.drawnPage(page, screen) : nil
+            PhoneHost.drawsPages ? self?.phone?.drawnPage(page, screen) : nil
+        },
+        drawnSheet: { [weak self] in
+            guard PhoneHost.drawsPages, let phone = self?.phone else { return nil }
+            return .some(phone.drawnSheet())
         }
     )
+
+    /// `-drawnPages YES` at launch.
+    private static var drawsPages: Bool { UserDefaults.standard.bool(forKey: "drawnPages") }
 
     func start() {
         phase = .starting

@@ -718,7 +718,6 @@ public final class AgentsHomeController: AmuxViewController {
             navigationItem.hidesSearchBarWhenScrolling = !searchController.isActive && !narrowed
             if navigationItem.searchController !== searchController {
                 navigationItem.searchController = searchController
-                (parent as? DrawnPageScreen)?.setNeedsUpdateProperties()
             }
 
             if let list {
@@ -755,7 +754,6 @@ public final class AgentsHomeController: AmuxViewController {
         } else {
             if navigationItem.searchController != nil, !searchController.isActive {
                 navigationItem.searchController = nil
-                (parent as? DrawnPageScreen)?.setNeedsUpdateProperties()
             }
             currentScopes = []
             lastScopeTitles = []
@@ -3355,7 +3353,7 @@ private final class ReadyDeviceRowView: AmuxView {
 /// Renders circular 32×32 account icons for the native `UIMenu` using UIKit's
 /// `UIGraphicsImageRenderer`, caching downloaded profile pictures.
 @MainActor
-private final class AccountDiscCache {
+final class AccountDiscCache {
     /// The widest image the bar still sets in its 44-point circle; past this
     /// the glass widens into a capsule.
     static let size: CGFloat = 32
@@ -3400,15 +3398,24 @@ private final class AccountDiscCache {
             return cached.image
         }
 
-        let side = Self.size
+        let rendered = Self.disc(
+            initials: key.initials, picture: picture, signedIn: key.signedIn, design: design, traits: traits)
+        drawn[line.profile] = (key, rendered)
+        return rendered
+    }
+
+    static func disc(
+        initials: String, picture: UIImage?, signedIn: Bool, design: Design, traits: UITraitCollection
+    ) -> UIImage {
+        let side = size
         let rect = CGRect(origin: .zero, size: CGSize(width: side, height: side))
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: rect.size, format: format)
-        let rendered = renderer.image { context in
+        return renderer.image { context in
             let cg = context.cgContext
             cg.saveGState()
-            if !key.signedIn {
+            if !signedIn {
                 cg.setAlpha(0.5)
             }
             UIBezierPath(ovalIn: rect).addClip()
@@ -3429,7 +3436,7 @@ private final class AccountDiscCache {
                     .font: UIFont.systemFont(ofSize: 13, weight: .semibold),
                     .foregroundColor: design.onAccent.uiColor.resolvedColor(with: traits),
                 ]
-                let text = NSAttributedString(string: key.initials, attributes: attrs)
+                let text = NSAttributedString(string: initials, attributes: attrs)
                 let textSize = text.size()
                 text.draw(at: CGPoint(
                     x: (side - textSize.width) / 2,
@@ -3438,8 +3445,5 @@ private final class AccountDiscCache {
             }
             cg.restoreGState()
         }.withRenderingMode(.alwaysOriginal)
-
-        drawn[line.profile] = (key, rendered)
-        return rendered
     }
 }

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use app_phone::{PhonePage, PhoneScreen};
+use app_phone::{PhonePlace, PhoneScreen};
 use gui_android::View;
 pub use gui_android::{Installed, OnMain, halves, now, on_main};
 use phone_ui::Look;
@@ -28,12 +28,12 @@ pub struct Held {
 
 impl Held {
     pub fn new(
-        page: PhonePage,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
-        let page = Page::new(page, screen, app, host, |turns| {
+        let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns);
             let window = View::window(&view);
             (Shown(view), window)

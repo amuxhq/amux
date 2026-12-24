@@ -57,7 +57,14 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         maybe(writes.then_some(()), |()| composer(id, chat, app)),
     ])
     .gap(8.0);
-    let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND).unfelt();
+    let fade = column([]).fade_down(GROUND.alpha(0, 0), GROUND);
+    let fade = column([
+        fade.height(16.0).unfelt(),
+        column([]).fill(GROUND).grow_down(),
+    ]);
+    // Android's rows end over what floats at their end, and an iPhone's go
+    // on behind it.
+    let ends_over = look.system == System::Android;
     let kids = [
         feed(id, chat, app, clear).id("feed"),
         column([maybe(blank(chat), |said| notice(look, said))]).unfelt(),
@@ -100,11 +107,15 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
             1,
             rect(left + MARGIN, head, wide - 2.0 * MARGIN, rows - head),
         );
-        room.put(2, rect(0.0, rows - 16.0, across, 16.0));
         let one = room.natural(3);
         let tall = room.height_at(3, one);
         let middle = (left + (wide - one) / 2.0).round();
         room.put(3, rect(middle, rows - FOOT - tall, one, tall));
+        let over = match ends_over && tall > 0.0 {
+            true => tall + 2.0 * FOOT,
+            false => 0.0,
+        };
+        room.put(2, rect(0.0, rows - over - 16.0, across, over + 16.0));
         room.put(4, rect(left + FLOATS_IN, rows, floats, foot));
         let named = room.natural(5).min(floats);
         room.put(5, rect(left + FLOATS_IN, top, named, line));

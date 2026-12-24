@@ -359,6 +359,9 @@ fn runs_on(
         }
         rich(said).lines(if look.stacks() { 3 } else { 1 })
     };
+    // Both ways it can be written are there, and it is read once.
+    let read = rest.iter().map(|(one, _)| one.as_str());
+    let read: Vec<_> = [model.as_str()].into_iter().chain(read).collect();
     let words = by_hand_wide(
         [said(&rest, effort), said(&rest[effort..], 0)],
         |room| (0.0, room.natural(0)),
@@ -382,6 +385,7 @@ fn runs_on(
     .round(17.0)
     .fill(SUNKEN)
     .held(HELD)
+    .name(read.join(", "))
     .press(does)
 }
 

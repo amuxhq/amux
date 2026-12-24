@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use app_phone::{PhoneCore, PhonePage, PhoneScreen};
+use app_phone::{PhoneCore, PhonePage, PhonePlace, PhoneScreen};
 use app_test::TestApp;
 use app_world::World;
 use gui::color::Shade;
@@ -144,7 +144,9 @@ impl Handset<'_> {
     }
 
     fn page(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
-        self.with(around, |screen, app| phone_ui::on_show(screen, app))
+        self.with(around, |screen, app| {
+            phone_ui::page(screen, &phone_ui::on_top(screen), app)
+        })
     }
 
     /// What is in the sheet over the page, which keeps clear of the sheet's
@@ -152,7 +154,9 @@ impl Handset<'_> {
     fn sheet(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
         let mut around = *around;
         around.phone.edges[0] = 0.0;
-        self.with(&around, |screen, app| phone_ui::on_sheet(screen, app))
+        self.with(&around, |screen, app| {
+            phone_ui::page(screen, &PhonePlace::Sheet, app)
+        })
     }
 
     fn with<T>(&self, around: &Around, then: impl FnOnce(&PhoneScreen, &FromApp) -> T) -> T {
@@ -196,6 +200,12 @@ impl App for Handset<'_> {
         let action = match action {
             Do::Core(action) => action,
             Do::EndSearch(Some(then)) => return self.step(*then),
+            Do::Clear(field) => {
+                self.app.write_over(&field, "");
+                self.w.settle();
+                self.draw_all();
+                return Vec::new();
+            }
             Do::Fold(name) => {
                 if !self.unfolded.remove(&name) {
                     self.unfolded.insert(name);

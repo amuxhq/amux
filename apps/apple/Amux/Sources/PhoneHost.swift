@@ -104,9 +104,9 @@ final class PhoneHost {
         picked: platform.picked,
         copy: { UIPasteboard.general.string = $0 },
         beginReport: { [weak self] in self?.beginReport() },
-        drawnChat: { [weak self] chat, screen in
+        drawnPage: { [weak self] page, screen in
             // `-drawnPages YES` at launch.
-            UserDefaults.standard.bool(forKey: "drawnPages") ? self?.phone?.drawnChat(chat, screen) : nil
+            UserDefaults.standard.bool(forKey: "drawnPages") ? self?.phone?.drawnPage(page, screen) : nil
         }
     )
 

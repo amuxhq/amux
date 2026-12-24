@@ -7,10 +7,10 @@ use std::rc::Rc;
 
 use app_core::accounts::Standing;
 use app_core::devices::DeviceRow;
-use app_core::fleet::{AgentListView, AgentRow, AgentScope, FleetAct, NoAgents};
-use app_core::kit::{self, Shared, Words};
+use app_core::fleet::{AgentListView, AgentRow, AgentScope, NoAgents};
+use app_core::kit::{self, Shared};
 use app_core::new_agent::NotMade;
-use app_core::{Act, DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
+use app_core::{DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
 use app_phone::{PhoneIntent, PhoneOffer, PhonePage, PhoneScreen};
 use gui::el::{El, Offer, by_hand, column, mark, maybe, nothing, row, sideways, words};
 use gui::geom::rect;
@@ -78,8 +78,12 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let search = maybe(searches(view, app).then_some(()), |()| search(look, view));
     let entries = entries(screen, view, look.system);
     let clear = [8.0, right, bottom + UNDER, left];
+    // What is found has a place of its own to be scrolled to, so that the
+    // list is where it was once the search is over.
+    let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
+    let key = if narrowed { "found" } else { "agents" };
     let kids = [
-        shown(look, "agents", entries).pads(clear),
+        shown(look, key, entries).pads(clear),
         // The rows go under the bar where nothing else does.
         column([search]).pads([top, right, 0.0, left]).fill(GROUND),
     ];
@@ -335,10 +339,7 @@ fn search(look: &Look, view: &AgentListView) -> El<Do> {
     let field = FieldId::AgentSearch(view.profile.clone());
     let clears = match view.search.words.text.is_empty() {
         true => Offer::Hidden,
-        false => {
-            let none = FleetAct::Search(view.search.edit(&Words::default()));
-            Offer::Ready(Act::Fleet(view.profile.clone(), none).into())
-        }
+        false => Offer::Ready(Do::Clear(field.clone())),
     };
     let ends = Do::EndSearch(offer(&view.show_all).ready().cloned().map(Box::new));
     let scopes = view.scopes.iter().map(|it| scope(look, it, view.need_you));

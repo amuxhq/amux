@@ -1,7 +1,7 @@
 //! What is said of something that did not happen.
 
 use app_core::NotTaken;
-use app_core::accounts::{AccountChange, OfferFailure};
+use app_core::accounts::{AccountChange, OfferFailure, Seller};
 use app_core::fleet::{Change, NotDone};
 use app_core::new_agent::WhyNot;
 
@@ -69,5 +69,14 @@ pub fn account_change(what: AccountChange, email: &str) -> String {
         AccountChange::SignOut => format!("Couldn’t sign out of {account}"),
         AccountChange::Remove => format!("Couldn’t remove {account}"),
         AccountChange::OpenPage => "Couldn’t open the account’s page".to_owned(),
+    }
+}
+
+/// Who takes the money for a subscription, in a sentence.
+pub fn seller(seller: Seller) -> &'static str {
+    match seller {
+        Seller::AppStore => "the App Store",
+        Seller::GooglePlay => "Google Play",
+        Seller::Web => "amux.sh",
     }
 }

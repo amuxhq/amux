@@ -11,10 +11,15 @@ pub enum Do {
     /// Opens a page in the person's browser.
     Open(String),
     Copy(String),
+    /// Freezes what is on screen and begins a report of it.
+    Report,
     /// Asks the person which photos, or which files, go with the message
     /// written in this field: a chat's, or a new agent's first.
     PickPhotos(FieldId),
     PickFiles(FieldId),
+    /// Empties this field as the person would by hand. The system's field
+    /// holds the words, and tells the core of it as of anything typed.
+    Clear(FieldId),
     /// Unfolds what a page has folded under this name, or folds it again.
     Fold(String),
     /// The person is done looking for an agent. The app no longer says that

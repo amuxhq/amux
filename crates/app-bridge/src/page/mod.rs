@@ -18,7 +18,7 @@ use std::sync::Arc;
 use android as system;
 use app_core::FieldId;
 use app_core::kit::Given;
-use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
+use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 #[cfg(target_os = "ios")]
 use ios as system;
 
@@ -55,6 +55,10 @@ pub trait PageHost: Send + Sync {
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);
+    /// Empties the field of this number, as if the person had.
+    fn empties(&self, number: u64);
+    /// Freezes what is on screen and begins a report of it.
+    fn reports(&self);
     /// Puts the keyboard away.
     fn leaves_field(&self);
 }
@@ -76,16 +80,19 @@ pub(crate) fn moved(screen: &Arc<PhoneScreen>) {
 
 impl DrawnPage {
     pub(crate) fn new(
-        page: PhonePage,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<Self> {
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        return system::Held::new(page, screen, app, host).map(|held| Self { held });
+        return match phone_ui::draws(&screen, &place) {
+            true => system::Held::new(place, screen, app, host).map(|held| Self { held }),
+            false => None,
+        };
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
-            let _ = (page, screen, app, host);
+            let _ = (place, screen, app, host);
             None
         }
     }
@@ -102,6 +109,13 @@ impl DrawnPage {
         return self.held.get_on_main(|it| it.pointer());
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         0
+    }
+
+    /// The person asked, by something of the app's own, to look for something
+    /// in what the page lists.
+    pub fn searches(&self) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(|it| it.page.searches());
     }
 
     /// Has a `UIView` the person writes in stand where the page has room for
@@ -132,7 +146,8 @@ impl DrawnPage {
     /// That view took the keyboard, or let it go.
     pub fn field_has_keyboard(&self, number: u64, has: bool) {
         #[cfg(target_os = "ios")]
-        self.held.get_on_main(|it| it.field_has_keyboard(number, has));
+        self.held
+            .get_on_main(|it| it.field_has_keyboard(number, has));
         #[cfg(not(target_os = "ios"))]
         let _ = (number, has);
     }

@@ -8,8 +8,8 @@ use gui::color::Shade;
 use gui::el::{El, Shadow, column, words};
 use gui::text::{Type, span};
 use gui::ui::Theme;
-pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
 use ui_parts::lines::Numbers;
+pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
 use ui_parts::look::{Chip, Fence, Look, Pictures};
 
 const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);
@@ -183,6 +183,7 @@ pub static LOOK: Look = Look {
         under_head: 2.0,
         starts: 14.0,
         edge: 12.0,
+        cut: 12.0,
         copy: 12.0,
         copies: [28.0, 22.0],
         says: true,

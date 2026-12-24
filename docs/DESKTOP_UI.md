@@ -210,7 +210,8 @@ keyboard's height at this moment and the person's text size in
 
 - **A page keeps clear of the bars and the keyboard** by padding its list with
   `around.clear()`: rows pass under a bar, and the first and last come out from
-  it. A list that `follows` its end rises and falls with the keyboard.
+  it. A list that `follows` its end rises and falls with the keyboard, and in one
+  that `lifts` so does what a reader further up is reading.
 - **The field one types in is the system's.** `el::hosted(number)` keeps its
   place, as `el::page` does a web page's, and has the height the system's view
   asks for.

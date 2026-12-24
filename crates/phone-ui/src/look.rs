@@ -29,6 +29,9 @@ pub const ACCENT: Shade = Shade::hex(0x0071C2, 0x3B90DF);
 pub const ON_ACCENT: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
 pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
 pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
+/// A limit nearly used up, in words and as the fill of its meter.
+pub const NEARLY_OUT: Shade = Shade::hex(0x9A6700, 0xE3B341);
+pub const NEARLY_OUT_FILL: Shade = Shade::hex(0xDCA21C, 0xDCA21C);
 
 /// Between a page's edge and what is on it.
 pub const MARGIN: f32 = 16.0;
@@ -130,6 +133,7 @@ impl Look {
                 under_head: 0.0,
                 starts: 12.0,
                 edge: 6.0,
+                cut: 0.0,
                 copy: 16.0 * text,
                 copies: [28.0 * text, 28.0 * text],
                 says: false,

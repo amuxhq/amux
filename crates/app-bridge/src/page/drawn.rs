@@ -7,10 +7,10 @@ use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+use app_core::Act;
 use app_core::composer::ComposerAct;
 use app_core::review::ReviewAct;
-use app_core::Act;
-use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
+use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 use gui::el::{El, nothing};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
@@ -24,7 +24,7 @@ use crate::PhoneApp;
 /// newer screen can come in the middle of one: a press goes to the core
 /// and the core answers at once.
 struct From {
-    page: PhonePage,
+    place: PhonePlace,
     screen: RefCell<Arc<PhoneScreen>>,
     drawn: RefCell<Drawn>,
     /// How it stands on the phone, once it is in a window.
@@ -33,6 +33,8 @@ struct From {
     halves: Cell<bool>,
     /// What the person has unfolded on it.
     unfolded: RefCell<BTreeSet<String>>,
+    /// They look for something in what it lists.
+    searching: Cell<bool>,
 }
 
 impl From {
@@ -49,10 +51,10 @@ impl From {
             look: &self.look.borrow(),
             now: &self.now(),
             drawn: &self.drawn.borrow(),
-            searching: false,
+            searching: self.searching.get(),
             unfolded: &self.unfolded.borrow(),
         };
-        phone_ui::page(&self.screen.borrow(), &self.page, &app)
+        phone_ui::page(&self.screen.borrow(), &self.place, &app)
     }
 
     fn stands_in(&self, around: &Around) {
@@ -94,10 +96,9 @@ fn pages() -> Vec<Rc<Page>> {
 
 pub fn moved(screen: &Arc<PhoneScreen>) {
     for page in pages() {
-        // The core drops a page before the phone has slid it away: until then
-        // it shows what it last did.
-        let mut stack = screen.frame.stack.iter();
-        if !stack.any(|it| it.page == page.from.page) {
+        // The core drops a page or a sheet before the phone has slid it away:
+        // until then it shows what it last did.
+        if !phone_ui::draws(screen, &page.from.place) {
             continue;
         }
         let was = page.from.screen.replace(screen.clone());
@@ -110,20 +111,21 @@ pub fn moved(screen: &Arc<PhoneScreen>) {
 impl Page {
     /// `shows` puts it in a view, and says where what it asks goes.
     pub fn new(
-        page: PhonePage,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
         shows: impl FnOnce(Rc<Turns<Shows>>) -> (system::Shown, Rc<dyn Window>),
     ) -> Rc<Self> {
         let from = Rc::new(From {
-            page,
+            place,
             screen: RefCell::new(screen),
             drawn: RefCell::default(),
             around: Cell::default(),
             look: RefCell::new(Rc::new(system::look(1.0))),
             halves: Cell::new(system::halves()),
             unfolded: RefCell::default(),
+            searching: Cell::default(),
         });
         let page = Shows {
             host: host.clone(),
@@ -150,6 +152,12 @@ impl Page {
         page.tell_fields();
         page.make();
         page
+    }
+
+    /// The person asked, outside the page, to look for something in it.
+    pub fn searches(&self) {
+        self.from.searching.set(true);
+        self.news();
     }
 
     fn news(&self) {
@@ -221,7 +229,10 @@ impl App for Shows {
 
     fn step(&mut self, action: Do) -> Vec<Do> {
         match action {
-            Do::EndSearch(then) => then.map_or_else(Vec::new, |then| self.step(*then)),
+            Do::EndSearch(then) => {
+                self.from.searching.set(false);
+                then.map_or_else(Vec::new, |then| self.step(*then))
+            }
             Do::Fold(name) => {
                 let mut unfolded = self.from.unfolded.borrow_mut();
                 if !unfolded.remove(&name) {
@@ -244,7 +255,7 @@ impl App for Shows {
 
     fn stands_until(&self, now: Time) -> Option<Time> {
         let (from, clock) = (&self.from, self.from.now());
-        let more = phone_ui::stands_for(&from.screen.borrow(), &from.page, clock.ms())?;
+        let more = phone_ui::stands_for(&from.screen.borrow(), &from.place, clock.ms())?;
         Some(now + more)
     }
 
@@ -267,6 +278,8 @@ impl App for Shows {
             })),
             Do::PickPhotos(_) => self.host.picks(true),
             Do::PickFiles(_) => self.host.picks(false),
+            Do::Report => self.host.reports(),
+            Do::Clear(field) => self.host.empties(phone_ui::number(&field)),
             Do::Fold(_) | Do::EndSearch(_) => {}
         }
     }

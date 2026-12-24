@@ -1608,6 +1608,7 @@ impl<A: 'static> Roll<A> {
                 self.lay_end(ui);
             }
         }
+        anew |= self.bring(ui);
         self.stick(ui);
         self.follow(pushed.is_some(), picks);
         if anew {
@@ -2005,16 +2006,6 @@ impl<A: 'static> Roll<A> {
                 Some(To::Stay(_)) | None => {}
             }
         }
-        let brings = how.in_sight.map(|row| (row, self.view.height));
-        if self.brought != brings {
-            self.brought = brings;
-            if let Some((row, _)) = brings
-                && let Some(at) = self.find(row)
-                && let Some(y) = self.spot(ui, at, Spot::Near)
-            {
-                self.aim = Some(Aim::Row(at, y));
-            }
-        }
         let Some(go) = how.go.filter(|go| Some(go.cause) != self.went) else {
             return;
         };
@@ -2038,6 +2029,26 @@ impl<A: 'static> Roll<A> {
             To::Stay(_) => {}
         }
         self.went = Some(go.cause);
+    }
+
+    /// Brings the row into sight that is to stay there, where the view has
+    /// changed about it. Says whether that moved the rows.
+    fn bring(&mut self, ui: &mut Ui<A>) -> bool
+    where
+        A: Clone,
+    {
+        let named = self.list.how().in_sight;
+        let brings = named.map(|row| (row, self.view.height));
+        if self.brought == brings {
+            return false;
+        }
+        self.brought = brings;
+        let at = named.and_then(|row| self.find(row));
+        let to = at.and_then(|at| Some((at, self.spot(ui, at, Spot::Near)?)));
+        if let Some((at, y)) = to {
+            self.lay_aim(ui, Aim::Row(at, y));
+        }
+        to.is_some()
     }
 
     fn find(&self, row: RowId) -> Option<usize> {

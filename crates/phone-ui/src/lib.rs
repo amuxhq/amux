@@ -80,7 +80,9 @@ mod does;
 mod drawn;
 mod feed;
 mod fields;
+mod foot;
 pub mod look;
+mod review;
 pub mod rows;
 mod step;
 #[cfg(test)]
@@ -88,6 +90,7 @@ mod stories;
 
 use std::rc::Rc;
 
+use app_core::Tool;
 pub use agents::agent_menu;
 use app_phone::{PhonePage, PhoneScreen, Tab};
 pub use chat::chat;
@@ -122,6 +125,9 @@ pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Writt
     match &page.page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             Some((chat(screen, id, app), written(screen, id, app.now)))
+        }
+        PhonePage::Tool(id, Tool::Review) => {
+            Some((review::review(screen, id, app), review::written(screen, id)))
         }
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         _ => None,

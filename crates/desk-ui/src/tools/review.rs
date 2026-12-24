@@ -901,6 +901,15 @@ fn snippet(lines: &[ReviewCodeLine], look: &Look2) -> El<Do> {
     }
 }
 
+/// Over a comment's words.
+fn heading_of(comment: &ReviewCommentRow) -> String {
+    let said = say::comment(comment);
+    match comment.changed_near {
+        true => format!("{said} · {}", say::NEAR_CHANGED),
+        false => said,
+    }
+}
+
 fn comment_card(
     comment: &ReviewCommentRow,
     offers: Option<&ReviewCommentOffers>,
@@ -926,7 +935,7 @@ fn comment_card(
             mark(icon, 12.0, TERTIARY).stiff()
         }),
         mark(icons::MESSAGE_SQUARE_TEXT, 13.0, bubble).stiff(),
-        words(span(say::comment(comment), SMALL, SECONDARY))
+        words(span(heading_of(comment), SMALL, SECONDARY))
             .lines(1)
             .stiff(),
         match comment.folded {

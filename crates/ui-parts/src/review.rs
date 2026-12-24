@@ -215,7 +215,9 @@ pub fn comment_on(first: Option<u32>, last: Option<u32>) -> String {
     }
 }
 
-/// Over a comment's words.
+pub const NEAR_CHANGED: &str = "The code near it changed";
+
+/// Whose a comment is, and what became of the lines it is on.
 pub fn comment(comment: &ReviewCommentRow) -> String {
     let mut parts = vec![match comment.state {
         ReviewCommentState::Draft => "Draft".to_owned(),
@@ -228,9 +230,6 @@ pub fn comment(comment: &ReviewCommentRow) -> String {
             parts.push(lines(start, end));
         }
         ReviewCommentAt::Lines { .. } => {}
-    }
-    if comment.changed_near {
-        parts.push("The code near it changed".to_owned());
     }
     parts.join(" · ")
 }

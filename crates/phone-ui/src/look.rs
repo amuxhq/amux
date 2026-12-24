@@ -193,7 +193,7 @@ fn numbers(system: System) -> Numbers {
     match system {
         System::Iphone => Numbers {
             smaller: 0.86,
-            leading: 0.26,
+            leading: 0.3,
             before: 4.0,
             after: 11.0,
             end: 12.0,
@@ -202,7 +202,7 @@ fn numbers(system: System) -> Numbers {
         },
         System::Android => Numbers {
             smaller: 0.82,
-            leading: 0.23,
+            leading: 0.25,
             before: 8.0,
             after: 12.0,
             end: 12.0,

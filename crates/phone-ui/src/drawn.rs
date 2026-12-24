@@ -16,6 +16,7 @@ pub struct Drawn {
     pub(crate) pictures: Pictures,
     pub(crate) entries: Entries,
     pub(crate) patches: Patches,
+    pub(crate) review: crate::review::Entries,
 }
 
 /// Something to be made, by whoever has the time.

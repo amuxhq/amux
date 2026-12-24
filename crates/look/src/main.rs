@@ -22,7 +22,7 @@ use gui::steps::{self, Player as _, Step};
 use play::{Shown, Shows};
 
 #[derive(Parser)]
-#[command(after_help = format!("Steps, with places and sizes in points:\n{}", steps::USAGE))]
+#[command(after_help = format!("Steps, with places and sizes in points:\n{}", play::usage()))]
 struct Args {
     /// As `--list` names it: chat.conversation.
     #[arg(required_unless_present_any = ["list", "all"])]

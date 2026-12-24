@@ -21,6 +21,18 @@ impl Machine {
         );
     }
 
+    /// The same of a Codex agent.
+    pub fn codex_asks(&self, agent: &AgentKey, key: &str, ask: wire::codex_ask::Body) {
+        let ask = wire::CodexAsk {
+            body: Some(ask),
+            ..Default::default()
+        };
+        self.says(
+            agent,
+            json!({ "type": "ask", "id": key, "codex": hex(&ask) }),
+        );
+    }
+
     /// The agent asks something this version has no word for.
     pub fn agent_asks_the_unknown(&self, agent: &AgentKey, key: &str) {
         let ask = wire::ClaudeAsk::default();

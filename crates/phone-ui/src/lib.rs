@@ -95,8 +95,8 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
-use app_core::Tool;
 pub use agents::agent_menu;
+use app_core::Tool;
 use app_phone::{PhonePage, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
@@ -170,7 +170,11 @@ pub fn root(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>
 /// something else then. Nothing where it has none.
 pub fn stands_for(screen: &PhoneScreen, page: &PhonePage, now_ms: i64) -> Option<Duration> {
     match page {
-        PhonePage::Chat(id) | PhonePage::Message(id) => chat::stands_for(screen, id, now_ms),
+        PhonePage::Chat(id) | PhonePage::Message(id) => {
+            let chat = chat::stands_for(screen, id, now_ms);
+            let card = overview::stands_for(screen, id, now_ms);
+            chat.into_iter().chain(card).min()
+        }
         _ => None,
     }
 }

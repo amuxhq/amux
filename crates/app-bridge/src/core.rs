@@ -228,7 +228,7 @@ mod phone {
     use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
-    use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart};
+    use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
     use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use futures_util::StreamExt as _;
@@ -236,7 +236,7 @@ mod phone {
 
     use super::{FileRead, ReadFile, seed};
     use crate::installed::Installed;
-    use crate::page::{self, DrawnPage, PageHost};
+    use crate::page::{self, DrawnPage, DrawnPlace, PageHost};
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -356,10 +356,10 @@ mod phone {
         /// where we draw no such page.
         pub fn page(
             self: Arc<Self>,
-            page: PhonePage,
+            place: DrawnPlace,
             host: Arc<dyn PageHost>,
         ) -> Option<Arc<DrawnPage>> {
-            DrawnPage::new(page, self.runner.shown()?, &self, host).map(Arc::new)
+            DrawnPage::new(place, self.runner.shown()?, &self, host).map(Arc::new)
         }
 
         // --- the core thread ---------------------------------------------------

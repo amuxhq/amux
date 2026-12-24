@@ -148,8 +148,12 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     // MARK: - What the page asks
 
     public func show(_ bar: DrawnBar) {
+        let grows = bar.large && shown?.under != bar.under
         shown = bar
         self.bar.show(bar, traits: traitCollection)
+        // A bar that a second line makes taller keeps the title where it was,
+        // as if the page had been scrolled by as much, until it is measured.
+        if grows { navigationController?.navigationBar.sizeToFit() }
     }
 
     public func writes(in fields: [DrawnPageField]) { self.fields.show(fields) }

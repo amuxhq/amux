@@ -843,6 +843,28 @@ fn what_comes_in_under_a_list_that_lifts_takes_the_line_read_with_it() {
 }
 
 #[test]
+fn a_list_lifts_once_a_finger_let_it_go_too() {
+    let mut screen = shown(many(0..60, 20.0), |list| chat(list).lifts());
+    let finger = |screen: &Screen, how, y| {
+        let at = point(50.0, y);
+        let when = screen.now;
+        let touch = Touch { at, when, how };
+        screen.turns.input(Input::Touch(touch), screen.now);
+    };
+    finger(&screen, Touching::Down, 50.0);
+    for y in [70.0, 160.0, 250.0] {
+        screen.pass(100);
+        finger(&screen, Touching::Moved, y);
+    }
+    screen.pass(400);
+    finger(&screen, Touching::Up, 250.0);
+    screen.pass(2000);
+    let stood = screen.row(50);
+    screen.change(|made| made.under = 80.0);
+    assert_eq!(screen.row(50), stood - 80);
+}
+
+#[test]
 fn what_comes_in_over_a_list_that_may_be_covered_moves_nothing_at_its_start_either() {
     let mut screen = shown(many(0..60, 20.0), |list| list.covered());
     screen.change(|made| made.above = 37.0);

@@ -607,7 +607,11 @@ impl<A: Clone + 'static> Ui<A> {
                 let does = node.says.drags.as_ref();
                 came.actions.extend(does.map(|does| does(at - *grip)));
             }
-            Does::Picks(_) => self.pick_on(),
+            Does::Picks(_) => {
+                // It is selected to where the finger is.
+                self.finger = Some(finger);
+                return self.pick_on();
+            }
             Does::Holds(node) if matches!(node.is, Is::List(_)) => {
                 if self.drag_list(node.id, at, Dragged::Moved) {
                     self.ticks += 1;

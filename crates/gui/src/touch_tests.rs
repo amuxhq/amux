@@ -778,6 +778,39 @@ fn a_finger_that_rests_on_words_takes_one_and_has_a_menu_as_it_lifts() {
 }
 
 #[test]
+fn what_is_selected_ends_at_the_finger_as_soon_as_it_is_there() {
+    let mut hand = hand(prose);
+    let y = hand.at("alpha1 beta1 gamma1").y + 8.0;
+    hand.rests(10.0, y);
+    // Nothing else lays the screen out anew by then.
+    (0..90).for_each(|_| drop(hand.passes(16)));
+    let ends = |hand: &Hand| hand.turns.look(|_, ui| ui.picked_marks());
+    let word = ends(&hand);
+    hand.to(60.0, y);
+    assert_ne!(ends(&hand), word);
+}
+
+#[test]
+fn the_menu_beside_selected_words_is_of_what_they_are_now() {
+    fn view(_: &Around, made: &Made) -> El<&'static str> {
+        let said = format!("alpha {}", made.said.len());
+        let whole: &'static str = said.clone().leak();
+        let own = move |_: &str| vec![Item::new("Copy Message", Offer::Ready(whole))];
+        column([say(&said)]).selects_with(own)
+    }
+    let mut hand = hand(view);
+    hand.rests(10.0, 8.0);
+    hand.up(10.0, 8.0);
+    assert!(hand.menu().is_some());
+    hand.arrives(100);
+    hand.passes(16);
+    let now = hand.turns.look(|made, _| made.said.len());
+    assert!(hand.menu().is_some(), "the word is still selected");
+    hand.choose("Copy Message");
+    assert_eq!(hand.did(), [format!("alpha {now}")]);
+}
+
+#[test]
 fn a_finger_takes_an_end_of_what_is_selected_by_its_handle_and_past_the_other() {
     for fingers in [Fingers::Apple, Fingers::Android] {
         let mut hand = hand(prose);

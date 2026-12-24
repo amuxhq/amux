@@ -56,7 +56,7 @@ impl Measures {
             below_heading: (0.5 * apart).round(),
             around_rule: (1.5 * apart).round(),
             close: (0.25 * apart).round(),
-            leading: (0.3 * size).round(),
+            leading: look.leading,
             markers: (0.8 * size).round(),
             after_marker: (0.45 * size).round(),
             quote: (0.85 * size).round(),
@@ -426,6 +426,9 @@ fn fenced<A: Does>(look: &Look, language: &str, text: &str) -> El<A> {
             .gap(8.0)
             .height(fence.head)
             .pads([0.0, fence.edge, 0.0, fence.starts]),
+            maybe(fence.ruled.then_some(look.hair), |hair| {
+                column([]).height(hair).fill(look.line)
+            }),
             lines.after(12.0 - fence.cut).el("code").pads([
                 fence.under_head,
                 fence.cut,

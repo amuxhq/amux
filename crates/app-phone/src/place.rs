@@ -480,9 +480,10 @@ impl Place {
             }
             self.push(self.tab, PhonePage::Message(chat.clone()));
         }
+        let page = self.top().map_or(0, |top| top.id);
         let ask = self.keys.as_ref().map_or(1, |keys| keys.ask + 1);
         let field = FieldId::Message(chat);
-        self.keys = Some(KeysTo { field, ask });
+        self.keys = Some(KeysTo { field, page, ask });
     }
 
     /// Made good after everything else has settled. Says whether it moved.

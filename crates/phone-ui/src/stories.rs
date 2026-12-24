@@ -21,8 +21,8 @@ use jiff::tz::TimeZone;
 
 use crate::bar::{Button, On, bar};
 use crate::{
-    Do, Drawn, FromApp, Kept, Look, Now, WebNow, Written, has, hosts, on_top, page, sheet_now,
-    theme,
+    Do, Drawn, FromApp, Kept, Look, Now, OVERVIEW_TAB, WebNow, Written, card_on_top, has, hosts,
+    on_top, page, sheet_now, theme,
 };
 
 /// What a page can have folded, by its names there.
@@ -69,7 +69,7 @@ fn faults(around: Around, page: El<Do>, fields: &[Written], own: Option<u64>) ->
     });
     faults.extend(under.then(|| "the message is under the keyboard".to_owned()));
     // An app would have nothing to put there.
-    let holes = holes.filter(|hole| Some(*hole) != own);
+    let holes = holes.filter(|hole| Some(*hole) != own && *hole != OVERVIEW_TAB);
     let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));
     faults.extend(holes.map(|_| "a field nobody said of what is in it".to_owned()));
     // It would end a word the person is in the middle of.
@@ -138,7 +138,8 @@ fn every_page_can_be_shown_and_pressed() {
                         searching: false,
                     };
                     let sheet = sheet_now(screen).map(|it| PhonePlace::Sheet(it.id));
-                    let shown = [Some(on_top(screen)), sheet].into_iter().flatten();
+                    let shown = [Some(on_top(screen)), card_on_top(screen), sheet];
+                    let shown = shown.into_iter().flatten();
                     let shown = shown.map(|place| {
                         let bar = bar(screen, &place, &phone);
                         let named = |it: &Button| !it.name.is_empty();

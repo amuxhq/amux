@@ -28,7 +28,7 @@ struct FeedLanding: Hashable, Sendable {
 /// ask docked where the composer was, a card saying why the agent cannot take
 /// a message, or the composer with the dock above it. Settings opens as a native sheet over the chat. The draft
 /// outlives all of them.
-public final class ChatScreenController: AmuxViewController, UIGestureRecognizerDelegate {
+public final class ChatScreenController: AmuxViewController, OverviewUnder {
     /// How much of the chat a docked ask card always leaves showing above
     /// it, so a long one at a large text size still reads as part of the
     /// conversation rather than a page of its own.
@@ -44,13 +44,6 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private let onOpenReviewRound: @MainActor (SentReviewRef, String) -> Void
 
     // Local UI state
-    private var reveal = OverviewReveal()
-    private var tabSpeaks = false
-    private var speakingTask: Task<Void, Never>?
-    private var taken: CGFloat = 0
-    private var heldWork: AmuxWords.LiveWork?
-    private var lastLiveWork: AmuxWords.LiveWork?
-    private var lastCardOpen: Bool?
     private var lastFeedInsets: UIEdgeInsets = .zero
     private var hasAppeared = false
 
@@ -120,10 +113,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private let endedLabel: AmuxLabel
     private let composerBoxView: ComposerBoxView
 
-    // Overview drawer & card
-    private let overviewDrawer: OverviewDrawerView
+    private var slide: OverviewSlide!
     private var overviewCardView: OverviewCardView?
-    private var edgePan: UIScreenEdgePanGestureRecognizer!
 
     // Native presented sheet / alert tracking
     private weak var settingsController: SettingsCardController?
@@ -202,13 +193,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         self.nativeComposerView = NativeComposerView(phone: phone, design: design)
         self.endedLabel = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 0, design: design)
         self.composerBoxView = ComposerBoxView(chat: chat, id: id, phone: phone, design: design)
-        self.overviewDrawer = OverviewDrawerView(design: design)
 
         super.init(design: design)
-    }
-
-    deinit {
-        speakingTask?.cancel()
     }
 
     // MARK: - Lifecycle
@@ -220,7 +206,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         navigationItem.titleView = titleButton
         titleButton.onTap = { [weak self] in
             guard let self else { return }
-            if self.reveal.open { self.closeOverview() } else { self.openOverview() }
+            if self.slide.isOpen { self.slide.close() } else { self.slide.open() }
         }
 
         changesButton.onTap = { [weak self] in
@@ -393,24 +379,8 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         standingStack.addArrangedSubview(composerSectionStack)
         standingContainer.addPinnedSubview(standingStack)
 
-        // 6. Overview drawer overlay
-        view.addPinnedSubview(overviewDrawer)
-        overviewDrawer.onClose = { [weak self] in self?.closeOverview() }
-        overviewDrawer.tabView.onTap = { [weak self] in self?.openOverview() }
-        overviewDrawer.tabView.onPanChanged = { [weak self] delta in self?.dragOverview(by: delta) }
-        overviewDrawer.tabView.onPanEnded = { [weak self] delta, vel in
-            self?.settleOverview(after: delta, velocity: vel)
-        }
-        overviewDrawer.onDismissPanChanged = { [weak self] delta in self?.dragOverview(by: delta) }
-        overviewDrawer.onDismissPanEnded = { [weak self] delta, vel in
-            self?.settleOverview(after: delta, velocity: vel)
-        }
-
-        // Right-edge screen swipe to reveal overview
-        edgePan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
-        edgePan.edges = .right
-        edgePan.delegate = self
-        view.addGestureRecognizer(edgePan)
+        // 6. The overview, over all of it
+        slide = OverviewSlide(over: self, phone: phone, design: design)
 
         setNeedsUpdateProperties()
     }
@@ -423,7 +393,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        syncNavigationPopGesture()
+        slide.sync()
         syncSettingsSheet()
         syncDiscardDialog()
         syncStopDialog()
@@ -432,7 +402,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        slide.leaves()
         let composer = chat.composerStatic
         if composer.dictation == .starting || composer.dictation == .listening {
             phone.press(composer.dictate)
@@ -448,7 +418,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
         placeFootFade()
         updateAskMaxHeight()
-        syncOverviewDrawer(animated: false)
+        slide.sync()
     }
 
     public override func applyAppearance() {
@@ -464,24 +434,16 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
 
         view.setAmuxReport("chat", value: agentName)
 
-        // Sync overview open state from core
-        if let cardOpen = chat.parts.card?.open, cardOpen != lastCardOpen {
-            lastCardOpen = cardOpen
-            if reveal.dragged == nil, reveal.open != cardOpen {
-                slideOverview(open: cardOpen, tellCore: false)
-            }
-        }
-
         if pickingSettings {
             dismissKeyboard()
         }
 
+        slide.update()
         updateHeaderBar()
         updateParentHeader()
         updateScrollButtons()
         updateStandingDock()
         updateFeed()
-        updateOverviewState()
         syncSettingsSheet()
         syncDiscardDialog()
         syncStopDialog()
@@ -511,7 +473,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             placeLine: placeLine,
             dashed: detached || !reachable,
             headerValue: detached ? "detached" : (reachable ? "live" : "away"),
-            overviewOpen: reveal.open
+            overviewOpen: slide?.isOpen == true
         )
 
         let changes = chat.parts.card?.worksIn.changes
@@ -544,7 +506,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
                 title: String(localized: "Overview"),
                 image: AmuxIcon.info.uiImage(size: 18)
             ) { [weak self] _ in
-                self?.choose { self?.openOverview() }
+                self?.choose { self?.slide.open() }
             })
         }
         if let openTerm = chat.parts.terminals?.open, openTerm.shown {
@@ -1116,205 +1078,29 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         }
     }
 
-    // MARK: - Overview Drawer, Tab & Lean-in Lesson
+    // MARK: - Overview
 
-    private static func liveWork(_ live: AmuxAppCore.LiveWork?) -> AmuxWords.LiveWork? {
-        guard let live else { return nil }
-        return switch live {
-        case .waiting(let name, let count): .waiting(name: name, count: Int(count))
-        case .tasks(let done, let total): .tasks(done: Int(done), total: Int(total))
-        case .subagents(let count): .subagents(Int(count))
-        case .background(let count): .background(Int(count))
+    var overviewOf: ChatId { id }
+    var overview: AmuxAppCore.CardView? { chat.parts.card }
+    var overviewStandsOver: CGFloat {
+        standingContainer.bounds.height > 0 ? standingContainer.bounds.height + 10 : 70
+    }
+
+    func overviewCard(room: CGFloat?) -> any OverviewCard {
+        let card = chat.parts.card!
+        if let made = overviewCardView {
+            made.update(chat: chat, card: card, room: room)
+            return made
         }
+        let made = OverviewCardView(
+            chat: chat, card: card, phone: phone, room: room,
+            close: { [weak self] in self?.slide.close() }, design: design)
+        overviewCardView = made
+        return made
     }
 
-    private var cardWidth: CGFloat {
-        let wideText = traitCollection.preferredContentSizeCategory >= .extraExtraLarge
-        let screenW = view.bounds.width > 0 ? view.bounds.width : 390
-        return min(wideText ? 380 : 346, screenW - 2 * OverviewDrawerView.inset)
-    }
-
-    private var travel: CGFloat { cardWidth + OverviewDrawerView.inset }
-
-    private var isOverviewVisible: Bool {
-        reveal.open || reveal.dragged != nil || reveal.leaning > 0
-    }
-
-    private func ensureOverviewCard() {
-        guard let card = chat.parts.card else { return }
-        let room = view.bounds.height > 0 ? view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom - 18 : nil
-        if let existing = overviewCardView {
-            existing.update(chat: chat, card: card, room: room)
-            existing.setActive(true)
-        } else {
-            let made = OverviewCardView(
-                chat: chat, card: card, phone: phone, room: room,
-                close: { [weak self] in self?.closeOverview() },
-                design: design
-            )
-            overviewCardView = made
-            overviewDrawer.setCard(made)
-        }
-    }
-
-    private func updateOverviewState() {
-        guard let card = chat.parts.card else {
-            overviewDrawer.isHidden = true
-            overviewDrawer.setCard(nil)
-            overviewCardView = nil
-            return
-        }
-        overviewDrawer.isHidden = false
-        if isOverviewVisible {
-            ensureOverviewCard()
-        } else {
-            overviewCardView?.setActive(false)
-        }
-
-        let live = Self.liveWork(card.live)
-        if live != lastLiveWork {
-            let before = lastLiveWork
-            lastLiveWork = live
-            announceLiveWork(live, after: before)
-        }
-        syncOverviewDrawer(animated: false)
-    }
-
-    private func syncOverviewDrawer(animated: Bool, duration: TimeInterval = 0.3, damping: CGFloat = 0.92) {
-        guard let card = chat.parts.card else { return }
-        let live = Self.liveWork(card.live) ?? heldWork
-        let shown = reveal.shown(of: travel)
-        let standingH = standingContainer.bounds.height > 0 ? standingContainer.bounds.height + 10 : 70
-        let tabVisible = !pickingSettings && (!reveal.open || reveal.dragged != nil)
-        overviewDrawer.update(
-            shown: shown,
-            whole: travel,
-            open: reveal.open,
-            cardWidth: cardWidth,
-            tabHeight: standingH + 8,
-            live: live,
-            tabVisible: tabVisible,
-            tabSlim: !tabSpeaks || reveal.dragged != nil,
-            animated: animated,
-            duration: duration,
-            damping: damping
-        )
-        syncNavigationPopGesture()
-    }
-
-    private func syncNavigationPopGesture() {
-        navigationController?.interactivePopGestureRecognizer?.isEnabled = !reveal.open
-    }
-
-    private func announceLiveWork(_ live: AmuxWords.LiveWork?, after before: AmuxWords.LiveWork?) {
-        guard let live else { return }
-        guard before == nil || (live.needsYou && before?.needsYou == false) else { return }
-        speakingTask?.cancel()
-        speakingTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.tabSpeaks = true
-            self.syncOverviewDrawer(animated: true)
-            let env = AmuxEnvironment.current
-            if !env.photographed, !env.reducesMotion, !UIAccessibility.isVoiceOverRunning,
-               !self.reveal.open, self.reveal.dragged == nil,
-               !self.pickingSettings,
-               OverviewLesson(defaults: .standard).begins(in: self.id.agent)
-            {
-                try? await Task.sleep(for: .milliseconds(600))
-                await self.leanIn()
-            }
-            try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !AmuxEnvironment.current.photographed else { return }
-            self.tabSpeaks = false
-            self.syncOverviewDrawer(animated: true)
-        }
-    }
-
-    private func leanIn() async {
-        for (far, hold) in [(CGFloat(92), 620), (CGFloat(40), 320)] {
-            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
-            reveal.leaning = far
-            ensureOverviewCard()
-            syncOverviewDrawer(animated: true, duration: 0.42, damping: 1.0)
-            try? await Task.sleep(for: .milliseconds(hold))
-            guard !Task.isCancelled, !reveal.open, reveal.dragged == nil else { return }
-            reveal.leaning = 0
-            overviewCardView?.setActive(false)
-            syncOverviewDrawer(animated: true, duration: 0.5, damping: 0.78)
-            try? await Task.sleep(for: .milliseconds(700))
-        }
-    }
-
-    private func openOverview() {
-        dismissKeyboard()
-        hushTab()
-        slideOverview(open: true, tellCore: true)
-    }
-
-    private func closeOverview() {
-        slideOverview(open: false, tellCore: true)
-    }
-
-    private func slideOverview(open: Bool, tellCore: Bool) {
-        if open { OverviewLesson(defaults: .standard).learned() }
-        reveal = OverviewReveal(open: open)
-        if open {
-            ensureOverviewCard()
-        } else {
-            overviewCardView?.setActive(false)
-        }
-        updateHeaderBar()
-        syncOverviewDrawer(animated: true, duration: 0.3, damping: 0.92)
-        if tellCore, chat.parts.card?.open != open {
-            phone.act(.card(id, open ? .open : .close))
-        }
-    }
-
-    private func hushTab() {
-        speakingTask?.cancel()
-        tabSpeaks = false
-    }
-
-    private func dragOverview(by moved: CGFloat) {
-        if reveal.dragged == nil {
-            dismissKeyboard()
-            hushTab()
-            taken = overviewDrawer.liveShown
-            heldWork = Self.liveWork(chat.parts.card?.live)
-            ensureOverviewCard()
-        }
-        reveal.dragged = taken + moved
-        reveal.leaning = 0
-        syncOverviewDrawer(animated: false)
-    }
-
-    private func settleOverview(after moved: CGFloat, velocity: CGFloat) {
-        heldWork = nil
-        slideOverview(
-            open: OverviewReveal.settles(
-                open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity),
-            tellCore: true)
-    }
-
-    @objc private func handleEdgePan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-        let moved = -recognizer.translation(in: view).x
-        let velocity = -recognizer.velocity(in: view).x
-        switch recognizer.state {
-        case .began, .changed:
-            dragOverview(by: moved)
-        case .ended, .cancelled:
-            settleOverview(after: moved, velocity: velocity)
-        default:
-            break
-        }
-    }
-
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer === edgePan {
-            return !reveal.open && chat.parts.card != nil
-        }
-        return true
-    }
+    func leaveField() { dismissKeyboard() }
+    func overviewTurned() { updateHeaderBar() }
 
     // MARK: - Native Sheets & Dialogs
 

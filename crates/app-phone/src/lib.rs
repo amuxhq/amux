@@ -161,6 +161,10 @@ pub enum PhonePlace {
     /// The page of one device, over the list of them, where it slides over
     /// that. The core has no page for it: it is the one the list has open.
     Device(ByteKey),
+    /// The overview of a chat, which comes in over the chat's page from the
+    /// side. There whenever the chat has one: a finger pulls it in before the
+    /// core has it open.
+    Card(ChatId),
     Page(PhonePage),
     /// Over the tabs and their pages. One sheet can come up as another goes
     /// down, so each has its own number.

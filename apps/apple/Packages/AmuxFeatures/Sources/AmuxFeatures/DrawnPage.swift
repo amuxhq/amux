@@ -23,6 +23,9 @@ public struct DrawnPage {
     public let fieldPlace: (UInt64) -> UIView?
     /// The page has no such place any more.
     public let fieldGone: (UInt64) -> Void
+    /// A chat's page keeps a place over its foot for the edge its overview is
+    /// pulled in by. What stands there is laid out as the place moves.
+    public let overviewPlace: () -> UIView?
     /// How tall that view wants to be at the width it has.
     public let fieldTall: (UInt64, CGFloat) -> Void
     /// That view took the keyboard, or let it go.
@@ -34,6 +37,7 @@ public struct DrawnPage {
         onScreen: @escaping (Bool) -> Void,
         fieldPlace: @escaping (UInt64) -> UIView?,
         fieldGone: @escaping (UInt64) -> Void,
+        overviewPlace: @escaping () -> UIView?,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
@@ -42,6 +46,7 @@ public struct DrawnPage {
         self.onScreen = onScreen
         self.fieldPlace = fieldPlace
         self.fieldGone = fieldGone
+        self.overviewPlace = overviewPlace
         self.fieldTall = fieldTall
         self.fieldHasKeyboard = fieldHasKeyboard
     }

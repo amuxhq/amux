@@ -1,10 +1,9 @@
-//! What is behind a chat's header: a card over the chat's foot that says
-//! where the agent works, what it changed and what it has under way, the edge
-//! it is pulled in by, and the agent's settings.
+//! What is behind a chat's header: a card that says where the agent works,
+//! what it changed and what it has under way, and the agent's settings.
 
 mod settings;
 
-use app_core::card::{CardView, JobLine, LiveWork, RelatedAgent, StopQuestion, WorksIn};
+use app_core::card::{JobLine, RelatedAgent, StopQuestion, WorksIn};
 use app_core::kit::ChatId;
 use app_core::terminals::{TerminalItem, TerminalRunState, TerminalsView};
 use app_core::{ChatPane, ChildStanding, ServerView, TaskLine, TaskMark, TasksView, Tool};
@@ -12,17 +11,15 @@ use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
 use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{
-    Align, El, Item, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, rich, row,
-    scroll, space, words,
+    Align, El, Item, Offer, column, layers, mark, maybe, nothing, rich, row, scroll, space, words,
 };
-use gui::geom::rect;
 use gui::text::{Type, span};
 use gui::window::Time;
 use gui::window::accesskit::Role;
 pub use settings::settings;
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::marks::provider_mark;
-use ui_parts::said::{count_of, device, first_line, offer, plural};
+use ui_parts::said::{device, first_line, offer, plural};
 use ui_parts::{card as says, fleet, icons, middle};
 use wire::BackgroundKind;
 
@@ -35,43 +32,11 @@ use crate::look::*;
 /// its words.
 const IN: f32 = 18.0;
 const BETWEEN: f32 = 12.0;
-/// Between the card and the end of the screen's room.
-const FOOT: f32 = 10.0;
-const COMES: Time = Time::from_millis(220);
-
-/// The chat's page with its card over it, while that is open.
-pub fn over(page: El<Do>, screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
-    let chat = screen.chats.get(id);
-    let open = chat.and_then(|chat| Some((chat, chat.card.as_ref().filter(|it| it.open)?)));
-    let Some((chat, view)) = open else {
-        return page;
-    };
-    let around = app.around;
-    let [top, right, bottom, left] = around.clear();
-    let scale = around.scale;
-    let (width, height) = (around.width as f32 / scale, around.height as f32 / scale);
-    // A glimpse of the chat is left beside it, but where the words need all
-    // the room there is.
-    let widest = if app.look.text >= 1.35 { 380.0 } else { 346.0 };
-    let wide = (width - left - right - 2.0 * FLOATS_IN).min(widest);
-    let turn: Offer<Do> = offer(&view.turn);
-    let beside = layers([]).name("Close Overview").press(turn.clone());
-    let what = by_hand([beside, card(id, chat, view, app)], move |room| {
-        room.put(0, rect(0.0, 0.0, width, height));
-        let ends = height - bottom - FOOT;
-        let tall = room.height_at(1, wide).min(ends - top - 8.0);
-        let x = width - right - FLOATS_IN - wide;
-        room.put(1, rect(x, ends - tall, wide, tall));
-        height
-    });
-    let what = what.width(width).height(height).comes_and_goes(COMES);
-    page.opens(Opens::Middle, turn.ready().cloned(), what)
-}
 
 /// How long the card stands as it is: how long a job has run is said by the
 /// second at first, then by the minute.
 pub fn stands_for(screen: &PhoneScreen, id: &ChatId, now_ms: i64) -> Option<Time> {
-    let card = screen.chats.get(id)?.card.as_ref().filter(|it| it.open)?;
+    let card = screen.chats.get(id)?.card.as_ref()?;
     let ran = card
         .jobs
         .iter()
@@ -84,7 +49,11 @@ pub fn stands_for(screen: &PhoneScreen, id: &ChatId, now_ms: i64) -> Option<Time
     Some(Time::from_millis(next as u64))
 }
 
-fn card(id: &ChatId, chat: &ChatPane, view: &CardView, app: &FromApp) -> El<Do> {
+/// What is on the card. Its edge, its place over the chat and what brings it
+/// there are the app's.
+pub fn card(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> Option<El<Do>> {
+    let chat = screen.chats.get(id)?;
+    let view = chat.card.as_ref()?;
     let look = app.look;
     let at = &view.works_in;
     let agent = chat.agent.card.as_ref();
@@ -134,16 +103,8 @@ fn card(id: &ChatId, chat: &ChatPane, view: &CardView, app: &FromApp) -> El<Do> 
     rows.extend(chat.terminals.as_ref().map(|it| terminals(look, it)));
     let rows = column(rows).pad_xy(0.0, 8.0);
     let name = agent.map_or("Overview".to_owned(), |it| format!("Overview, {}", it.name));
-    let card = layers([scroll(("card", id), rows).fades(RAISED)])
-        .fill(RAISED)
-        .border(look.hair, LINE)
-        .round(PANEL)
-        .clip()
-        .name(name);
-    match look.floating() {
-        Some(shadow) => card.shadow(shadow),
-        None => card,
-    }
+    let rows = scroll(("card", id), rows).fades(RAISED);
+    Some(layers([rows]).fill(RAISED).grow().name(name))
 }
 
 /// How tall a line's icon is, and how wide the column they stand in.
@@ -576,54 +537,4 @@ fn terminal(look: &Look, it: &TerminalItem) -> El<Do> {
     Row::new(look, icons::TERMINAL, said(look, name, set, INK))
         .end(ended)
         .opens(name, offer(&it.show))
-}
-
-/// The card's edge at the side of the screen, there while something is under
-/// way: it says what for a moment, then is a handle. It takes the accent only
-/// where the person's turn has come.
-pub fn edge(look: &Look, view: &CardView) -> El<Do> {
-    let Some(live) = view.live.as_ref().filter(|_| !view.open) else {
-        return nothing();
-    };
-    let (with, says) = match live {
-        LiveWork::Waiting { name, count } => (
-            icons::NEEDS_YOU,
-            match (name.as_deref().filter(|name| !name.is_empty()), count) {
-                (Some(name), _) => format!("{name} needs you"),
-                (None, 1) => "A subagent needs you".to_owned(),
-                (None, count) => format!("{count} subagents need you"),
-            },
-        ),
-        LiveWork::Tasks { done, total } => (icons::LIST_CHECKS, format!("{done} of {total} tasks")),
-        LiveWork::Subagents(count) => (icons::AGENT, count_of(*count, "subagent")),
-        LiveWork::Background(count) => (icons::TERMINAL, format!("{count} in background")),
-    };
-    let (fill, line, ink, quiet) = match live.needs_you() {
-        true => (ACCENT, ACCENT, ON_ACCENT, ON_ACCENT),
-        false => (RAISED, LINE, INK, MUTED),
-    };
-    let set = Type::words(15.0 * look.text.min(1.35)).weight(MEDIUM);
-    let named = format!("Overview, {says}");
-    let grip = column([])
-        .size(3.0, 16.0)
-        .round(1.5)
-        .fill(quiet.alpha(180, 180));
-    let said = maybe(view.speaks.then_some(says), |says| {
-        row([
-            mark(with, 16.0, quiet).stiff(),
-            words(span(says, set, ink)).cut_middle().most_width(190.0),
-        ])
-        .gap(7.0)
-        .pads([0.0, 7.0, 0.0, 13.0])
-        .comes_and_goes(COMES)
-    });
-    row([grip.stiff(), said])
-        .height(40.0)
-        .pads([0.0, 6.0, 0.0, 6.0])
-        .fill(fill)
-        .border(look.hair, line)
-        .rounds([13.0, 0.0, 0.0, 13.0])
-        .clip()
-        .name(named)
-        .press(offer(&view.turn))
 }

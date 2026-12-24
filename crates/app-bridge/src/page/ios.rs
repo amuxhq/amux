@@ -12,7 +12,7 @@ use gui_ios::{Scroll, View, video};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
-use phone_ui::{Look, Still};
+use phone_ui::{Look, OVERVIEW_TAB, Still};
 
 use super::PageHost;
 use super::drawn::Page;
@@ -46,12 +46,12 @@ impl Held {
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
-        let sheet = matches!(place, PhonePlace::Sheet(_));
+        let hugs = matches!(place, PhonePlace::Sheet(_) | PhonePlace::Card(_));
         let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
-            if sheet {
+            if hugs {
                 scroll.hugs();
             }
             (Shown { view, scroll }, window)
@@ -65,6 +65,10 @@ impl Held {
 
     pub fn field_place(&self, number: u64) -> u64 {
         Retained::as_ptr(&self.page.view.view.host(number)) as u64
+    }
+
+    pub fn overview_place(&self) -> u64 {
+        self.field_place(OVERVIEW_TAB)
     }
 
     pub fn field_gone(&self, number: u64) {

@@ -7,7 +7,7 @@ import UIKit
 /// The screen of a page the core's toolkit draws. The bar is the system's,
 /// filled as the core describes it; the fields one writes in, the pickers and
 /// the questions asked over a page are this package's own.
-public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
+public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewUnder {
     private let place: PhonePlace
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
@@ -24,6 +24,10 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     private var frozen: UInt64?
     private lazy var picker = AttachmentPicker(phone.picked)
     private lazy var questions = DrawnPageQuestions(phone: phone)
+    /// A chat's overview, which comes in over its page.
+    private var slide: OverviewSlide?
+    private var overviewCard: DrawnOverviewCard?
+    private lazy var overviewStands = LaidOutView { [weak self] in self?.slide?.sync() }
 
     private init(_ place: PhonePlace, mirror: PhoneMirror, phone: PhoneDoing, design: Design) {
         self.place = place
@@ -69,9 +73,8 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
         drawn.view.topEdgeEffect.style = .soft
         setContentScrollView(drawn.view, for: .top)
         if talks {
-            let pull = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pulledIn(_:)))
-            pull.edges = .right
-            view.addGestureRecognizer(pull)
+            drawn.overviewPlace()?.addSubview(overviewStands)
+            slide = OverviewSlide(over: self, phone: phone, design: design)
         }
     }
 
@@ -83,6 +86,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
 
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        slide?.sync()
         ask()
     }
 
@@ -97,6 +101,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
 
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        slide?.leaves()
         guard talks, let composer = chat.flatMap(mirror.chat)?.composerStatic else { return }
         if composer.dictation == .starting || composer.dictation == .listening {
             phone.press(composer.dictate)
@@ -116,6 +121,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        slide?.sync()
         guard case .sheet = place, let sheet = navigationController?.sheetPresentationController else { return }
         let wants = drawn.view.intrinsicContentSize.height
         guard wants != height else { return }
@@ -126,6 +132,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     public override func updateProperties() {
         super.updateProperties()
         showFrozen()
+        slide?.update()
         ask()
     }
 
@@ -138,12 +145,29 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
         questions.ask(question, over: self)
     }
 
-    /// The overview comes in from the edge it stands at.
-    @objc private func pulledIn(_ pull: UIScreenEdgePanGestureRecognizer) {
-        guard pull.state == .began, let chat, let card = mirror.chat(chat)?.parts.card, !card.open else { return }
-        leaveField()
-        phone.press(card.turn)
+    // MARK: - The overview
+
+    // Only a chat has one, and only its page asks for it.
+    var overviewOf: ChatId { chat! }
+    var overview: AmuxAppCore.CardView? { mirror.chat(overviewOf)?.parts.card }
+
+    var overviewStandsOver: CGFloat {
+        guard let place = overviewStands.superview, place.bounds.height > 0 else { return 70 }
+        let ends = place.convert(place.bounds, to: view).maxY
+        return view.bounds.height - view.safeAreaInsets.bottom - ends - 8
     }
+
+    func overviewCard(room: CGFloat?) -> any OverviewCard {
+        if let made = overviewCard { return made }
+        guard let made = DrawnOverviewCard.of(overviewOf, phone: phone, over: self, design: design) else {
+            preconditionFailure("the core draws a chat's page and not its overview")
+        }
+        made.resized = { [weak self] in self?.slide?.cardResized() }
+        overviewCard = made
+        return made
+    }
+
+    func overviewTurned() {}
 
     // MARK: - What the page asks
 
@@ -277,5 +301,23 @@ final class DrawnPageQuestions {
         asks.addAction(UIAlertAction(title: name, style: .cancel) { _ in answer(does) })
         alert = asks
         screen.present(asks, animated: animated)
+    }
+}
+
+/// Tells when it is laid out.
+final class LaidOutView: UIView {
+    private let laidOut: () -> Void
+
+    init(_ laidOut: @escaping () -> Void) {
+        self.laidOut = laidOut
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        laidOut()
     }
 }

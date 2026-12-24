@@ -10,6 +10,7 @@ use gui::window::{
     Around, Ask, Bounce, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem,
     Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
+use gui_apple::Gpu;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{
@@ -20,7 +21,6 @@ use objc2_foundation::*;
 use objc2_quartz_core::CADisplayLink;
 
 use crate::access::Access;
-use crate::metal::Gpu;
 use crate::surfaces::{Edge, Stack, points};
 use crate::{app, clipboard, keys, menus, page, window};
 

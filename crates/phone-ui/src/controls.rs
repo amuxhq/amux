@@ -7,7 +7,7 @@ use std::time::Duration;
 use app_core::FieldId;
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{El, Offer, by_hand, column, hosted, layers, mark, nothing, row, words};
+use gui::el::{Align, El, Offer, by_hand, column, hosted, layers, mark, nothing, row, words};
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
@@ -225,11 +225,15 @@ pub fn segmented<'a>(
         System::Iphone => tall / 2.0,
         System::Android => CONTROL,
     };
-    let choices: Vec<_> = choices.into_iter().collect();
+    let stacks = look.stacks();
     let choices = choices.into_iter().map(|(said, picked, does)| {
-        let word = span(said.to_owned(), look.detail.weight(MEDIUM), INK);
-        let one = middle(words(word).lines(1))
-            .height(tall - 2.0 * inside)
+        let word = words(span(said.to_owned(), look.detail.weight(MEDIUM), INK));
+        let word = match stacks {
+            true => word.lines_stand(Align::Middle),
+            false => word.lines(1),
+        };
+        let one = middle(word)
+            .least(0.0, tall - 2.0 * inside)
             .round(round - inside)
             .name(said)
             .role(Role::RadioButton)
@@ -237,7 +241,9 @@ pub fn segmented<'a>(
         let one = if picked { one.fill(THUMB) } else { one };
         one.press(does).grow()
     });
-    row(choices)
+    let choices: Vec<_> = choices.collect();
+    let choices = if stacks { column(choices) } else { row(choices) };
+    choices
         .pad(inside)
         .fill(SUNKEN)
         .round(round)

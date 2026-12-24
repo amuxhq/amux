@@ -23,6 +23,9 @@ public struct PhoneDoing {
     public var copy: @MainActor (String) -> Void
     /// Freezes the screen and begins a report, when initiated from Help.
     public var beginReport: @MainActor () -> Void
+    /// A page drawn by the core's own toolkit; none where it is this
+    /// package's to draw.
+    public var drawnPage: @MainActor (PhonePage, any DrawnPageHost) -> DrawnPage?
 
     public init(
         send: @escaping @MainActor (PhoneIntent) -> Void = { _ in },
@@ -32,7 +35,8 @@ public struct PhoneDoing {
         picture: @escaping @MainActor (UInt64) -> Data? = { _ in nil },
         picked: PickedFiles = PickedFiles(),
         copy: @escaping @MainActor (String) -> Void = { _ in },
-        beginReport: @escaping @MainActor () -> Void = {}
+        beginReport: @escaping @MainActor () -> Void = {},
+        drawnPage: @escaping @MainActor (PhonePage, any DrawnPageHost) -> DrawnPage? = { _, _ in nil }
     ) {
         self.send = send
         self.host = host
@@ -42,6 +46,7 @@ public struct PhoneDoing {
         self.picked = picked
         self.copy = copy
         self.beginReport = beginReport
+        self.drawnPage = drawnPage
     }
 
     @MainActor public func act(_ act: Act) { send(.act(act)) }

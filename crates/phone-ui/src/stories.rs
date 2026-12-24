@@ -16,7 +16,7 @@ use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::{Do, Drawn, FromApp, Look, Now, Place, Written, draws, page, theme};
+use crate::{Do, Drawn, FromApp, Look, Now, Written, draws, on_sheet, on_show, theme};
 
 /// What a page can have folded, by its names there.
 const FOLDS: [&str; 4] = ["done", "finished", "older models", "server sentry"];
@@ -103,12 +103,12 @@ fn every_page_can_be_shown_and_pressed() {
                         searching: false,
                         unfolded: &unfolded,
                     };
-                    let places = [Some(Place::on_show(screen)), Place::over(screen)];
-                    let shown = places.into_iter().flatten().filter_map(|place| {
-                        let shown = page(screen, &place, &from_app);
-                        assert_eq!(shown.is_some(), draws(&place), "the app is told");
-                        shown
-                    });
+                    if let Some(top) = screen.frame.stack.last() {
+                        let shown = on_show(screen, &from_app).is_some();
+                        assert_eq!(shown, draws(&top.page), "the app is told");
+                    }
+                    let shown = [on_show(screen, &from_app), on_sheet(screen, &from_app)];
+                    let shown = shown.into_iter().flatten();
                     let shown = shown.flat_map(|(page, fields)| faults(around, page, &fields));
                     shown.collect::<Vec<_>>()
                 });

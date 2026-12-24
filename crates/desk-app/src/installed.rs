@@ -50,6 +50,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, HRESULT, HSTRING, Interface as _, PCWSTR, Result, s, w};
 
+use super::installing::Installing;
 use super::{ID, NAME, app_folder, file_version, wait_for};
 
 /// The program, in its own place.
@@ -107,11 +108,14 @@ pub fn begin() {
         return;
     }
     let why = match install() {
-        Ok(app) => match Command::new(&app).spawn() {
+        Ok((app, installing)) => match Command::new(&app).spawn() {
             Ok(app) => {
                 // The person started this one, so it may give on being in front.
                 // SAFETY: gives on what is this process's to give.
                 let _ = unsafe { AllowSetForegroundWindow(app.id()) };
+                if let Some(installing) = installing {
+                    installing.until_shown(app);
+                }
                 std::process::exit(0)
             }
             Err(error) => error.to_string(),
@@ -130,13 +134,16 @@ pub fn begin() {
 }
 
 /// Puts this program in the app's place, unless one as new is there, and
-/// tells the system of it.
-fn install() -> io::Result<PathBuf> {
+/// tells the system of it. While it does the person is told, and a program
+/// just written takes long to start, so they are for as long as that is kept.
+fn install() -> io::Result<(PathBuf, Option<Installing>)> {
     let _one = one_at_a_time();
     let app = place().ok_or_else(|| io::Error::other("LOCALAPPDATA is not set"))?;
     let there = file_version(&app);
     let ours = super::version();
-    if there.is_none_or(|there| installer::update::newer(&ours, &there)) {
+    let writes = there.is_none_or(|there| installer::update::newer(&ours, &there));
+    let installing = writes.then(Installing::new);
+    if writes {
         std::fs::create_dir_all(app.parent().expect("it is in a folder"))?;
         // Written anew, not copied: a copy keeps the mark of a download, and
         // the system would ask about the app each time it is opened, though
@@ -147,7 +154,7 @@ fn install() -> io::Result<PathBuf> {
     }
     link(&app)?;
     list(&app)?;
-    Ok(app)
+    Ok((app, installing))
 }
 
 /// Puts a newer program where this one is. A stop of the machine at any

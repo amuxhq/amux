@@ -733,7 +733,7 @@ impl<A> El<A> {
         self
     }
 
-    /// Fades down and up again, each time taking this long. It moves nothing,
+    /// Fades down and up again, taking this long for both. It moves nothing,
     /// so it goes on for who asked for less motion: still, it would say that
     /// nothing is happening.
     pub fn breathes(mut self, over: Time) -> Self {
@@ -1322,6 +1322,12 @@ pub trait Kept<A> {
     /// is for it rather than for what it is in.
     fn takes_presses(&self) -> bool {
         self.takes_keys()
+    }
+    /// Whether a finger that rests on it takes what is there, as a double
+    /// press does, and more as it goes on. It is asked for its menu as the
+    /// finger lifts.
+    fn takes_holds(&self) -> bool {
+        false
     }
     /// Whether a key is its own while it has the keyboard, rather than for
     /// what is around it.

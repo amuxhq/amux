@@ -18,7 +18,7 @@ use gui::ui::{Theme, Ui};
 use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use phone_ui::{Do, Drawn, FromApp, Look, Now, Place, System, Written};
+use phone_ui::{Do, Drawn, FromApp, Look, Now, System, Written};
 use ui_parts::{icons, middle};
 
 use crate::play::{Shown, Shows};
@@ -144,9 +144,7 @@ impl Handset<'_> {
     }
 
     fn page(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
-        self.with(around, |screen, app| {
-            phone_ui::page(screen, &Place::on_show(screen), app)
-        })
+        self.with(around, |screen, app| phone_ui::on_show(screen, app))
     }
 
     /// What is in the sheet over the page, which keeps clear of the sheet's
@@ -154,9 +152,7 @@ impl Handset<'_> {
     fn sheet(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
         let mut around = *around;
         around.phone.edges[0] = 0.0;
-        self.with(&around, |screen, app| {
-            phone_ui::page(screen, &Place::over(screen)?, app)
-        })
+        self.with(&around, |screen, app| phone_ui::on_sheet(screen, app))
     }
 
     fn with<T>(&self, around: &Around, then: impl FnOnce(&PhoneScreen, &FromApp) -> T) -> T {

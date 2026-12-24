@@ -1,8 +1,8 @@
 //! What an agent runs on, to be picked from: the inside of a sheet. A pick is
 //! sent at once, and its mark moves when the agent says it has changed.
 
-use app_core::kit::ChatId;
-use app_phone::PhoneScreen;
+use app_core::ChatPane;
+use app_core::card::CardView;
 use gui::el::{El, Offer, column, maybe, nothing};
 use ui_parts::said::offer;
 use ui_parts::writing;
@@ -26,11 +26,7 @@ struct Choice<'a> {
     does: Offer<Do>,
 }
 
-pub fn settings(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
-    let chat = screen.chats.get(id);
-    let Some((chat, view)) = chat.and_then(|chat| Some((chat, chat.card.as_ref()?))) else {
-        return nothing();
-    };
+pub fn settings(chat: &ChatPane, view: &CardView, app: &FromApp) -> El<Do> {
     let look = app.look;
     let runs = &view.runs_on;
     let under = |unlisted: bool, said| if unlisted { REPORTED } else { said };

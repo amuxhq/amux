@@ -1,0 +1,6 @@
+load("//build:rust.bzl", "amux_rust_library", "cargo_deps")
+
+amux_rust_library(
+    deps = cargo_deps(),
+    target_compatible_with = ["prelude//os:iphoneos"],
+)

@@ -41,6 +41,33 @@ impl<A> Place<A> {
     }
 }
 
+/// Which ways there is more of it, and how much.
+fn scrolls<A>(is: &Is<A>, told: &mut Told) {
+    let (gone, left, ways) = match is {
+        Is::List(roll) => {
+            let [above, below] = roll.borrow().beyond().map(|it| it.max(0) as f64);
+            told.set_scroll_y(above);
+            told.set_scroll_y_min(0.0);
+            told.set_scroll_y_max(above + below);
+            (above, below, [Action::ScrollUp, Action::ScrollDown])
+        }
+        Is::Sideways(aside) => {
+            let [gone, left] = aside.borrow().room().map(f64::from);
+            told.set_scroll_x(gone);
+            told.set_scroll_x_min(0.0);
+            told.set_scroll_x_max(gone + left);
+            (gone, left, [Action::ScrollLeft, Action::ScrollRight])
+        }
+        _ => return,
+    };
+    if gone > 0.0 {
+        told.add_action(ways[0]);
+    }
+    if left > 0.0 {
+        told.add_action(ways[1]);
+    }
+}
+
 impl<A> Geometry<A> {
     /// Each place that is something, by its number, with the nearest such
     /// place it is in. What is in a control is part of its name.
@@ -100,6 +127,7 @@ impl<A> Geometry<A> {
             if place.node.style.clips || matches!(place.node.is, Is::List(_)) {
                 one.set_clips_children();
             }
+            scrolls(&place.node.is, &mut one);
             if place.node.takes_keys() {
                 one.add_action(Action::Focus);
             }

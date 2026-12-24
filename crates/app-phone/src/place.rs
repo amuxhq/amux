@@ -12,6 +12,7 @@ use app_core::kit::{
 use app_core::new_agent::NotMade;
 use app_core::previews::PreviewsAct;
 use app_core::reports::ReportView;
+use app_core::review::ReviewAct;
 use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, FieldId, Gone, Page, Tool, Wanted};
 
@@ -645,6 +646,14 @@ impl Place {
         Some((chat, body.chats.get(chat)?.card.over_chat()?))
     }
 
+    /// The chat whose review is on top with its map over it.
+    fn map_over(&self, body: &Body) -> Option<&ChatId> {
+        let PhonePage::Tool(chat, Tool::Review) = &self.top()?.page else {
+            return None;
+        };
+        (body.chats.get(chat)?.review.map_over()).then_some(chat)
+    }
+
     /// The chat whose card is still pulled in under a page opened over it.
     /// Going back from that page returns to the chat, not to the card.
     pub(crate) fn card_left(&self, body: &Body) -> Option<ChatId> {
@@ -724,6 +733,10 @@ impl Place {
         }
         if let Some((chat, put_away)) = self.card_over(body) {
             return Offer::Ready(PhoneIntent::Act(Act::Card(chat.clone(), put_away)));
+        }
+        if let Some(chat) = self.map_over(body) {
+            let put_away = Act::Review(chat.clone(), ReviewAct::Map(false));
+            return Offer::Ready(PhoneIntent::Act(put_away));
         }
         if let Some(top) = self.top() {
             return Offer::Ready(PhoneIntent::Leave(top.id));

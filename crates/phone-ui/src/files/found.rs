@@ -8,7 +8,7 @@ use app_core::{FilesFound, FoundFile};
 use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, nothing, rich, row, words};
 use gui::list::list_of;
-use gui::text::{Type, span};
+use gui::text::{Span, Type, span};
 use ui_format::FoundRun;
 use ui_parts::found::{At, Is, link, listing, said, text};
 use ui_parts::look::SEMIBOLD;
@@ -70,15 +70,8 @@ fn one(row: &Row) -> El<Do> {
     };
     match row.is {
         Is::Heading(title, count) => {
-            let count = count.map(|(total, more)| {
-                let count = say::count(total, more);
-                words(span(count, look.detail, FAINT)).lines(1).stiff()
-            });
-            row_of([
-                words(span(title, look.detail, MUTED)).grow(),
-                count.unwrap_or_else(nothing),
-            ])
-            .pads([16.0, MARGIN, 8.0, MARGIN])
+            let count = count.map(|(total, more)| say::count(total, more));
+            heading(look, title, count)
         }
         Is::File(at) => named(row, &found.files[at], at == 0),
         Is::Lately(at) => named(row, &found.lately[at], at == 0),
@@ -146,13 +139,27 @@ fn row_of(kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     row(kids).gap(8.0)
 }
 
-/// Words with what was searched for lit.
+/// What the rows found under it are, and how many there are.
+pub fn heading(look: &Look, title: &'static str, count: Option<String>) -> El<Do> {
+    let count = count.map(|count| words(span(count, look.detail, FAINT)).lines(1).stiff());
+    row_of([
+        words(span(title, look.detail, MUTED)).grow(),
+        count.unwrap_or_else(nothing),
+    ])
+    .pads([16.0, MARGIN, 8.0, MARGIN])
+}
+
 fn runs(runs: &[FoundRun], set: Type, ink: Shade) -> El<Do> {
+    rich(lit(runs, set, ink))
+}
+
+/// Words with what was searched for lit.
+pub fn lit(runs: &[FoundRun], set: Type, ink: Shade) -> Vec<Span> {
     let runs = runs.iter().map(|run| match run.lit {
         true => span(run.text.clone(), set.weight(SEMIBOLD), ACCENT),
         false => span(run.text.clone(), set, ink),
     });
-    rich(runs.collect::<Vec<_>>())
+    runs.collect()
 }
 
 fn named(row: &Row, file: &FoundFile, first: bool) -> El<Do> {

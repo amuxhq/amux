@@ -114,7 +114,9 @@ use app_core::card::CardView;
 use app_core::devices::{AskView, PairingView, UnpairQuestion};
 use app_core::files::FilesOf;
 use app_core::fleet::NoAgents;
+use app_core::kit::ChatId;
 use app_core::reports::{OpenReport, ReportView};
+use app_core::review::ReviewPageView;
 use app_core::usage::RedeemQuestion;
 use app_core::{ChatPane, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
@@ -264,7 +266,7 @@ fn on_stack(
             paywall::paywall(screen.pages.pro.as_ref()?, app),
             Vec::new(),
         )),
-        PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => None,
+        PhonePage::Tool(..) => None,
     }
 }
 
@@ -330,6 +332,8 @@ enum InSheet<'a> {
     Accounts(&'a AccountsView),
     /// What an agent runs on, from its chat.
     RunsOn(&'a ChatPane, &'a CardView),
+    /// What a review is of, to go to any of it.
+    Map(&'a ChatId, &'a ReviewPageView),
 }
 
 /// What there is to answer first, and else what was opened. There is one at
@@ -359,6 +363,9 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
         };
     }
     let page = screen.frame.stack.last()?;
+    if let PhonePage::Tool(id, Tool::Review) = &page.page {
+        return Some(InSheet::Map(id, review::mapped(screen, id)?));
+    }
     let (PhonePage::Chat(id) | PhonePage::Message(id)) = &page.page else {
         return None;
     };
@@ -376,6 +383,7 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
                 accounts::written(question),
             );
         }
+        InSheet::Map(id, page) => return review::map(screen, id, page, app),
         InSheet::NewAgent => {
             return (
                 new_agent::new_agent(screen, app),

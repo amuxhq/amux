@@ -1,6 +1,7 @@
 //! A chat's files and a device's own, a page for each folder and file.
 
 use app_core::files::{FileAct, FilesAct, FilesOf, FilesPane, Listing};
+use app_core::review::ReviewAct;
 use app_core::{Act, Tool};
 use app_phone::{PhoneIntent, PhonePage, SheetKind, Tab};
 use ui_format::FileLink;
@@ -177,6 +178,27 @@ fn a_change_shown_from_a_file_goes_back_to_the_review_it_was_opened_from() {
         };
         p.files(&of, FilesAct::File(id, FileAct::ShowChange));
         assert_eq!(p.ids(), review);
+    });
+}
+
+#[test]
+fn back_puts_the_map_away_before_it_leaves_the_review() {
+    on_each_phone(|mut p| {
+        let files = at_work(&mut p);
+        let review = files.page(Tool::Review);
+        p.open_over(review.clone());
+        let chat = files.chat.clone();
+        let page = |p: &Pocket| {
+            let shown = p.app.screen().chats[&chat].parts.review.clone();
+            shown.and_then(|it| it.page).expect("the review is shown")
+        };
+        p.go(Act::Review(chat.clone(), ReviewAct::Map(true)));
+        assert!(page(&p).map);
+        p.back();
+        assert!(!page(&p).map);
+        assert_eq!(p.stack().last(), Some(&review));
+        p.back();
+        assert_ne!(p.stack().last(), Some(&review));
     });
 }
 

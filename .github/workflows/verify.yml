@@ -184,7 +184,8 @@ jobs:
               for platform in ios-sim-shipping-dev ios-sim-shipping-phone-dev; do
                 scripts/buck2 build --materializations none \
                   --target-platforms "root//build/platforms:$platform" \
-                  //apps/apple/Packages/AmuxCore:AmuxBridgeArchive //apps/apple/Packages/AmuxCore:uniffi-swift
+                  //apps/apple/Packages/AmuxCore:AmuxBridgeArchive //apps/apple/Packages/AmuxCore:AmuxValuesArchive \
+                  //apps/apple/Packages/AmuxCore:uniffi-swift
               done
             }
             compile

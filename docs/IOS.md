@@ -374,12 +374,14 @@ the stack, or the sheet. It gives a `DrawnPage`, whose view goes where the
 page's own would, or nothing. `DrawnPages.swift` in the app turns that into the
 `DrawnPage` of `AmuxFeatures`, which knows nothing of the bridge.
 
-- `DrawnPageScreen` shows any page but a chat's. This package's screen for the
-  same page stands behind it, hidden, and still fills the bar and presents what
-  the page asks for, such as the picker for photos. What a page needs of that
-  screen is in `DrawnPageOwner`.
-- `ChatScreenController` shows a chat's page itself, since it has more around
-  it than a bar.
+- `DrawnPageScreen` shows every drawn page and sheet, a chat among them. It
+  has no screen of this package's behind it.
+- **The bar is the system's.** `PageHost.bar` says what is in it: the title and
+  the line under it, the buttons at each end, and their menus. `DrawnBar.swift`
+  puts that into the navigation item.
+- **The core says which sheet is up.** `PhoneApp.sheet()` is asked after every
+  change, since a sheet can come from any page, and `PhoneShell` follows it. It
+  is as tall as its page, which `Scroll` gives as its own size.
 - **Fields are native.** The page says which it has and where; `PageFields`
   makes a view for each and gives it back its height. A message keeps the
   composer's own field, and any other is a `PlainPageField`.

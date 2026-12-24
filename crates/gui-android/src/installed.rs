@@ -51,10 +51,12 @@ impl SystemFonts for Installed {
             AFontMatcher_setStyle(matcher, like.weight, like.italic);
             let length = units.len() as u32;
             let none = std::ptr::null_mut();
-            let font =
-                AFontMatcher_match(matcher, family.as_ptr(), units.as_ptr(), length, none);
+            let font = AFontMatcher_match(matcher, family.as_ptr(), units.as_ptr(), length, none);
             let path = CStr::from_ptr(AFont_getFontFilePath(font));
-            let found = (path.to_str().ok()?.to_owned(), AFont_getCollectionIndex(font));
+            let found = (
+                path.to_str().ok()?.to_owned(),
+                AFont_getCollectionIndex(font),
+            );
             AFont_close(font);
             AFontMatcher_destroy(matcher);
             found

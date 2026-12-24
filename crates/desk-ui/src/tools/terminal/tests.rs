@@ -21,9 +21,8 @@ use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem,
     Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
 };
-use ui_state::AgentKey;
-
 use ui_parts::grid::Grid;
+use ui_state::AgentKey;
 
 use super::GUTTER;
 use crate::Do;

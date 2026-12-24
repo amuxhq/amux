@@ -93,9 +93,7 @@ pub fn code_row(shown: &Shown) -> El<Do> {
     let look = &*style.look;
     let said = |what: &'static str| {
         let what = words(span(what, look.detail, MUTED));
-        row([what])
-            .least(0.0, look.grown(44.0))
-            .pad_xy(MARGIN, 6.0)
+        row([what]).least(0.0, look.grown(44.0)).pad_xy(MARGIN, 6.0)
     };
     match &shown.row.of {
         ReviewRowOf::File(head) => file_head(head, shown),
@@ -285,7 +283,10 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
         shortcut: None,
     };
     let fold = if head.folded { "Show Changes" } else { "Fold" };
-    let mut menu = vec![item("Comment on the File", comments), item(fold, folds.clone())];
+    let mut menu = vec![
+        item("Comment on the File", comments),
+        item(fold, folds.clone()),
+    ];
     menu.extend(opens.map(|does| item("Open the Whole File", does)));
     menu.push(item("Copy Path", Offer::Ready(Do::Copy(path.clone()))));
     whole(

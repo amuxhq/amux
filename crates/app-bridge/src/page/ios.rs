@@ -3,11 +3,11 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use app_phone::{PhonePage, PhoneScreen};
-use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
+use app_phone::{PhonePlace, PhoneScreen};
 pub use dispatch2::MainThreadBound as OnMain;
-use gui_ios::{Scroll, View};
+use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use gui_ios::{Installed, now};
+use gui_ios::{Scroll, View};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
@@ -38,13 +38,13 @@ pub struct Held {
 
 impl Held {
     pub fn new(
-        page: PhonePage,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
-        let page = Page::new(page, screen, app, host, |turns| {
+        let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
@@ -93,10 +93,7 @@ pub fn on_main(does: impl FnOnce() + Send + 'static) {
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".
 pub fn halves() -> bool {
     let locale = NSLocale::currentLocale();
-    let written = NSDateFormatter::dateFormatFromTemplate_options_locale(
-        ns_string!("j"),
-        0,
-        Some(&locale),
-    );
+    let written =
+        NSDateFormatter::dateFormatFromTemplate_options_locale(ns_string!("j"), 0, Some(&locale));
     written.is_some_and(|written| written.to_string().contains('a'))
 }

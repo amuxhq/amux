@@ -208,10 +208,7 @@ impl ActionHandler for Acts<'_> {
     }
 }
 
-fn menu_in_kotlin<'a>(
-    env: &mut JNIEnv<'a>,
-    menu: &MenuOf,
-) -> jni::errors::Result<JObject<'a>> {
+fn menu_in_kotlin<'a>(env: &mut JNIEnv<'a>, menu: &MenuOf) -> jni::errors::Result<JObject<'a>> {
     let Round { rect, radii } = menu.of;
     let round = radii.into_iter().fold(0.0, f32::max);
     let places = [rect.x, rect.y, rect.right(), rect.bottom(), round].map(JValue::from);
@@ -220,11 +217,7 @@ fn menu_in_kotlin<'a>(
     Ok(made)
 }
 
-fn add_items(
-    env: &mut JNIEnv,
-    menu: &JObject,
-    items: &[MenuItem],
-) -> jni::errors::Result<()> {
+fn add_items(env: &mut JNIEnv, menu: &JObject, items: &[MenuItem]) -> jni::errors::Result<()> {
     for item in items {
         env.with_local_frame(8, |env| match item {
             MenuItem::Line => env.call_method(menu, "line", "()V", &[]).map(|_| ()),

@@ -21,18 +21,16 @@ use gui::list::{Go, Pick, Reading, RowId, Spot, To, list_of};
 use gui::text::span;
 use ui_parts::lines::Set;
 use ui_parts::notices::not_done;
-use ui_parts::review as say;
 use ui_parts::said::{count_of, offer};
-use ui_parts::icons;
+use ui_parts::{icons, review as say};
 
+use self::rows::{Shown, code_row, is_head, path_of, snippet};
+use crate::FromApp;
 use crate::controls::{Tone, button, panel, segmented};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::foot::{about, bar, over_foot, send, shuts, whole_bar};
 use crate::look::*;
-use crate::FromApp;
-
-use self::rows::{Shown, code_row, is_head, path_of, snippet};
 
 /// The most lines of a comment that show.
 const LINES: f32 = 6.0;
@@ -268,11 +266,7 @@ fn code_rows(
     list.el().pads(clear).name("The changes")
 }
 
-fn entries(
-    app: &FromApp,
-    rows: &ReviewRows,
-    is_above: bool,
-) -> app_core::kit::Shared<Vec<Entry>> {
+fn entries(app: &FromApp, rows: &ReviewRows, is_above: bool) -> app_core::kit::Shared<Vec<Entry>> {
     app.drawn.review.0.get((rows.clone(), is_above), || {
         let above = is_above.then_some(Entry::Above);
         let rows = rows.shared().cloned().map(Entry::Row);
@@ -340,7 +334,13 @@ fn above_files(above: &Above) -> El<Do> {
         let said = words(span(said, look.body, MUTED));
         said.pad_xy(0.0, 6.0)
     });
-    column(views.into_iter().chain(banners).chain(says).collect::<Vec<_>>())
+    column(
+        views
+            .into_iter()
+            .chain(banners)
+            .chain(says)
+            .collect::<Vec<_>>(),
+    )
     .gap(10.0)
     .pad_xy(MARGIN, 10.0)
 }
@@ -363,7 +363,9 @@ fn banner(look: &Look, it: &ReviewBanner, refresh: &app_core::Offer) -> El<Do> {
     column([
         row([
             mark(banner_icon(it), look.grown(18.0), INK).stiff(),
-            words(span(say::banner(it), look.detail, INK)).selects().grow(),
+            words(span(say::banner(it), look.detail, INK))
+                .selects()
+                .grow(),
         ])
         .gap(10.0)
         .cross(Align::Start),
@@ -443,8 +445,7 @@ fn editor(look: &Rc<Look>, id: &ChatId, view: &ReviewWritingView, rows: &ReviewR
 fn round(id: &ChatId, round: &ReviewRoundView, rows: &ReviewRows, app: &FromApp) -> El<Do> {
     let look = app.look;
     let to_review = offer(&round.to_review);
-    let foot = (to_review != Offer::Hidden)
-        .then(|| whole_bar(look, "Open the Review", to_review));
+    let foot = (to_review != Offer::Hidden).then(|| whole_bar(look, "Open the Review", to_review));
     over_foot(app, [foot], false, |clear| {
         if let Some(why) = round.why {
             let [top, right, bottom, left] = clear;

@@ -232,9 +232,9 @@ the menu is of from the page. The hold that takes a word is timed here.
 A script has fingers too: `tap`, `hold`, `swipe` and `choose`.
 
 **The pages** are in `phone-ui`, a function each: `chat(screen, id, app)` takes
-the phone core's screen and returns an `El<Do>`. `page` gives the one for a page
-of the stack, `root` a tab's own and `on_sheet` what is in a sheet, or nothing
-where the app has one of its own. How one is written is at the top of
+the phone core's screen and returns an `El<Do>`. `page` gives the one for
+a place, which is a tab, a page of the stack or the sheet, or nothing where the
+app has one of its own. How one is written is at the top of
 `phone-ui/src/lib.rs`. The app that shows one draws
 its own bar over it, says how the phone is in `Around`, and carries out what
 comes back, as `Do` (`phone-ui/src/does.rs`): what the core offered, and the few

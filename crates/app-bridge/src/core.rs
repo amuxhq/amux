@@ -228,7 +228,9 @@ mod phone {
     use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
-    use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart};
+    use app_phone::{
+        PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart, PhonePlace,
+    };
     use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use futures_util::StreamExt as _;
@@ -352,14 +354,14 @@ mod phone {
             }
         }
 
-        /// A page drawn by us, for the app to put where its own would be. None
-        /// where we draw no such page.
+        /// What stands in a place, drawn by us, for the app to put where its own
+        /// would be. None where we draw no such thing.
         pub fn page(
             self: Arc<Self>,
-            page: PhonePage,
+            place: PhonePlace,
             host: Arc<dyn PageHost>,
         ) -> Option<Arc<DrawnPage>> {
-            DrawnPage::new(page, self.runner.shown()?, &self, host).map(Arc::new)
+            DrawnPage::new(place, self.runner.shown()?, &self, host).map(Arc::new)
         }
 
         // --- the core thread ---------------------------------------------------

@@ -339,7 +339,7 @@ fn a_view_with_the_keyboard_stays_in_sight_as_the_keyboard_comes_up() {
         let [_, _, bottom, _] = around.clear();
         let field = hosted(7).name("field").most_height(90.0);
         let form = column([space().height(200.0), field, space().height(400.0)]);
-        column([scroll("form", form)]).pads([0.0, 0.0, bottom, 0.0])
+        column([scroll("form", form).fades(Shade::hex(0, 0))]).pads([0.0, 0.0, bottom, 0.0])
     };
     let mut hand = hand(screen);
     let tall = Input::PageTall {
@@ -358,7 +358,8 @@ fn a_view_with_the_keyboard_stays_in_sight_as_the_keyboard_comes_up() {
     hand.passes(16);
     hand.passes(1_000);
     let field = hand.at("field");
-    assert!(field.y > 0.0 && field.bottom() <= 150.0, "{field:?}");
+    let clear = field.y >= 28.0 && field.bottom() <= 150.0 - 28.0;
+    assert!(clear, "{field:?} is under a faded end");
     hand.flick(point(200.0, 100.0), point(200.0, 20.0), 200);
     hand.passes(3_000);
     assert!(

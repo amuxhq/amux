@@ -23,15 +23,17 @@ final class TerminalTyping: UIView, UITextInput {
 
     @discardableResult
     override func becomeFirstResponder() -> Bool {
+        let had = isFirstResponder
         let took = super.becomeFirstResponder()
-        if took { focusChanged(true) }
+        if took && !had { focusChanged(true) }
         return took
     }
 
     @discardableResult
     override func resignFirstResponder() -> Bool {
+        let had = isFirstResponder
         let left = super.resignFirstResponder()
-        if left {
+        if left && had {
             composing = ""
             focusChanged(false)
         }

@@ -767,11 +767,13 @@ impl View {
                 _ => None,
             });
         }
-        if let Some(number) = ivars.owed_keys.get() {
+        // Settled before the view is asked: it says it has the keyboard while
+        // it is taking it, which comes back here.
+        if let Some(number) = ivars.owed_keys.take() {
             // Asked again after the next frame where it is not in the window
             // yet: the frame puts it there.
-            if hosted(number).is_some_and(|it| it.window().is_some() && it.becomeFirstResponder()) {
-                ivars.owed_keys.set(None);
+            if !hosted(number).is_some_and(|it| it.window().is_some() && it.becomeFirstResponder()) {
+                ivars.owed_keys.set(Some(number));
             }
         } else if was != now
             && let HasKeys::Page(number) = was

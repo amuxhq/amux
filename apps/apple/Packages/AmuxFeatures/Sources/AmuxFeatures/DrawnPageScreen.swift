@@ -400,10 +400,13 @@ final class DrawnPageQuestions {
 
     private let phone: PhoneDoing
     private var alert: UIAlertController?
+    /// As it stands now: what an answer does follows what is written.
+    private var asked: Question?
 
     init(phone: PhoneDoing) { self.phone = phone }
 
     func ask(_ question: Question?, over screen: UIViewController) {
+        asked = question
         if let alert, alert.title == question?.title, alert.message ?? "" == question?.message { return }
         let animated = !AmuxEnvironment.current.motionDisabled
         if let old = alert {
@@ -414,9 +417,13 @@ final class DrawnPageQuestions {
         guard let question, screen.viewIfLoaded?.window != nil, screen.presentedViewController == nil else { return }
         let asks = UIAlertController(
             title: question.title, message: question.message.isEmpty ? nil : question.message, preferredStyle: question.over)
-        let answer = { [weak self, phone] (does: AmuxAppCore.Offer) in
-            self?.alert = nil
-            phone.press(does)
+        let typedInto = question.writes == nil ? nil : screen.view.holdsKeyboard
+        let answer = { [weak self] (does: (Question) -> AmuxAppCore.Offer?) in
+            // The alert's own field takes the keyboard, and it goes with it.
+            typedInto?.becomeFirstResponder()
+            guard let self else { return }
+            alert = nil
+            if let does = asked.flatMap(does) { phone.press(does) }
         }
         if let (first, typed) = question.writes {
             asks.addTextField { field in
@@ -425,13 +432,21 @@ final class DrawnPageQuestions {
                 field.addAction(UIAction { [weak field] _ in typed(field?.text ?? "") }, for: .editingChanged)
             }
         }
-        if let (name, does) = question.yes {
-            asks.addAction(UIAlertAction(title: name, style: question.warns ? .destructive : .default) { _ in answer(does) })
+        if let (name, _) = question.yes {
+            asks.addAction(UIAlertAction(title: name, style: question.warns ? .destructive : .default) { _ in
+                answer { $0.yes?.does }
+            })
         }
-        let (name, does) = question.no
-        asks.addAction(UIAlertAction(title: name, style: .cancel) { _ in answer(does) })
+        asks.addAction(UIAlertAction(title: question.no.name, style: .cancel) { _ in answer { $0.no.does } })
         alert = asks
         screen.present(asks, animated: animated)
+    }
+}
+
+extension UIView {
+    /// The one of these views that has the keyboard.
+    fileprivate var holdsKeyboard: UIView? {
+        isFirstResponder ? self : subviews.lazy.compactMap(\.holdsKeyboard).first
     }
 }
 

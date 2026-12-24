@@ -1,8 +1,6 @@
 //! A chat's rows, and what stands around them in the same list: that older
 //! ones are coming, messages on their way, what the agent is at.
 
-use std::rc::Rc;
-
 use app_core::feed::FeedAct;
 use app_core::kit::{ChatId, Older};
 use app_core::{Act, ChatPane, RowKind, TurnEnding, compaction_kind};

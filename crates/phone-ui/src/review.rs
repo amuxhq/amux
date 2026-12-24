@@ -404,7 +404,7 @@ fn editor(look: &Rc<Look>, id: &ChatId, view: &ReviewWritingView, rows: &ReviewR
         row([
             words(span(said, look.caption, MUTED)).lines(1).grow(),
             maybe((delete != Offer::Hidden).then_some(delete), |delete| {
-                button(look, "Delete", Tone::Undoes, delete)
+                button(look, "Delete", Tone::Destroys, delete)
                     .border(0.0, LINE)
                     .height(look.grown(32.0))
                     .stiff()

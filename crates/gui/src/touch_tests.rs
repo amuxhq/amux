@@ -952,10 +952,15 @@ fn a_finger_takes_an_end_of_what_is_selected_by_its_handle_and_past_the_other() 
             hand.picked().as_deref(),
             Some("beta2 gamma2\nalpha3 beta3 gamma3")
         );
+        let under = |hand: &Hand| hand.turns.wants().under_finger;
+        let (_, caret) = under(&hand).expect("it covers what it goes by");
+        let end = hand.at("alpha3 beta3 gamma3");
+        assert!(end.holds(caret.centre() - point(1.0, 0.0)), "{caret:?}");
         // Past its start, which stays.
         hand.to(0.0, grip.y);
         assert_eq!(hand.picked().as_deref(), Some("alpha2 "));
         hand.up(0.0, grip.y);
+        assert_eq!(under(&hand), None);
         // A tap elsewhere is done with it.
         hand.tap(300.0, 20.0);
         assert_eq!((hand.picked(), hand.menu()), (None, None));

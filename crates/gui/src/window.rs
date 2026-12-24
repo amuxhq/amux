@@ -496,6 +496,9 @@ pub struct Wants {
     /// The menu beside words a finger has selected, for as long as it is to
     /// be there: not while they are being selected, or scrolled.
     pub over_words: Option<MenuOf>,
+    /// Where a finger that moves an end of what is selected has it, and the
+    /// caret there: the finger covers the words it goes by.
+    pub under_finger: Option<(Point, Rect)>,
     /// Where a finger that comes down is there to drag something of the
     /// content's, even at an edge of the screen the system has gestures of its
     /// own from: the ends of selected words, and what is drawn on.

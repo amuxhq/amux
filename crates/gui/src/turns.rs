@@ -293,6 +293,7 @@ impl<M: App> Turns<M> {
         } = &mut *self.inside.borrow_mut();
         let over_words = ui.over_words(now);
         let grips = ui.grips();
+        let under_finger = ui.under_finger();
         let geometry = ui.level(now);
         let scale = ui.how_it_stands().scale;
         let least = app.least();
@@ -308,6 +309,7 @@ impl<M: App> Turns<M> {
             menus: ui.menu_items(),
             over_words,
             grips,
+            under_finger,
             ticks: ui.ticks,
             scrolled: ui.is_scrolled(),
             title: app.title(),

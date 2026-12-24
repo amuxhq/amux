@@ -741,6 +741,7 @@ impl View {
         let was = ivars.done.replace(wants.clone());
         self.give_keys(was.keyboard, wants.keyboard);
         ivars.menus.over_words(self, wants.over_words.as_ref());
+        ivars.menus.magnifies(self, wants.under_finger);
         if wants.ticks != was.ticks {
             UISelectionFeedbackGenerator::feedbackGeneratorForView(self).selectionChanged();
         }

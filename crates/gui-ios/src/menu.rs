@@ -5,11 +5,13 @@ use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
 use block2::RcBlock;
-use gui::geom::Round;
+use gui::geom::{Point, Rect, Round};
 use gui::window::{Input, MenuItem, MenuOf};
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send};
+use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, class, define_class, msg_send,
+};
 use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_foundation::{NSArray, NSObjectProtocol, NSString};
 use objc2_ui_kit::*;
@@ -24,6 +26,8 @@ pub struct Menus {
     held: Cell<Option<Round>>,
     words: RefCell<Option<Retained<UIEditMenuInteraction>>>,
     over: RefCell<Option<MenuOf>>,
+    /// The magnifier, while it is up: a `UITextLoupeSession`.
+    loupe: RefCell<Option<Retained<AnyObject>>>,
 }
 
 impl Menus {
@@ -72,6 +76,43 @@ impl Menus {
             view,
             &how,
         ))
+    }
+
+    /// Has the system's magnifier over the finger that moves an end of what is
+    /// selected, or takes it away.
+    pub fn magnifies(&self, view: &View, at: Option<(Point, Rect)>) {
+        let Some((at, caret)) = at else {
+            if let Some(loupe) = self.loupe.take() {
+                let _: () = unsafe { msg_send![&*loupe, invalidate] };
+            }
+            return;
+        };
+        let scale = view.scale();
+        let at = CGPoint::new(f64::from(at.x) / scale, f64::from(at.y) / scale);
+        let mut loupe = self.loupe.borrow_mut();
+        let loupe = match &mut *loupe {
+            Some(loupe) => loupe,
+            none => {
+                let from: Option<&UIView> = None;
+                // SAFETY: these are its arguments, and it is made on the main thread.
+                let made: Option<Retained<AnyObject>> = unsafe {
+                    msg_send![
+                        class!(UITextLoupeSession),
+                        beginLoupeSessionAtPoint: at,
+                        fromSelectionWidgetView: from,
+                        inView: &**view
+                    ]
+                };
+                let Some(made) = made else {
+                    return;
+                };
+                none.insert(made)
+            }
+        };
+        let caret = points(caret, scale);
+        let _: () = unsafe {
+            msg_send![&**loupe, moveToPoint: at, withCaretRect: caret, trackingCaret: false]
+        };
     }
 
     /// Has the menu beside selected words be there, elsewhere, or not.

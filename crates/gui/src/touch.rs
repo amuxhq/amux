@@ -1017,6 +1017,20 @@ impl<A: Clone + 'static> Ui<A> {
         Some(self.menu_of(&place.node.says.second, place.clip.both(of)))
     }
 
+    /// In pixels. A finger that only took a word moves nothing yet.
+    pub(crate) fn under_finger(&mut self) -> Option<(Point, Rect)> {
+        let finger = self.finger.as_ref().filter(|it| it.at != it.from)?;
+        let (Does::Picks(grip) | Does::HasEnd(_, grip)) = finger.does else {
+            return None;
+        };
+        let at = finger.at - grip;
+        let carets = self.pick_ends()?.carets.into_iter();
+        let near = |caret: &Rect| caret.distance(at);
+        let caret = carets.min_by(|a, b| near(a).total_cmp(&near(b)))?;
+        let scale = self.around.scale;
+        Some((at * scale, caret * scale))
+    }
+
     /// What a finger comes down on to drag it, in pixels: the ends of selected
     /// words, and what it draws on.
     pub(crate) fn grips(&mut self) -> Vec<Rect> {

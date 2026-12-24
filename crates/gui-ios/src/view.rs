@@ -500,6 +500,9 @@ impl View {
         let covers = keyboard.covers(self, now);
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
+        // UIKit leaves it at 1 on a view that draws nothing itself, and
+        // AccessKit goes by it to place what VoiceOver is told of.
+        self.setContentScaleFactor(scale);
         let traits = self.traitCollection();
         let mut edges = scroll.map_or_else(|| self.safeAreaInsets(), |it| it.safeAreaInsets());
         // The page goes under a bar that folds by its own scrolling: were its

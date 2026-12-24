@@ -34,7 +34,7 @@ use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::sideways::{Aside, Sideways};
 use crate::swipe::Swipe;
-use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
+use crate::text::{Cut, HOLE, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
@@ -1635,7 +1635,21 @@ impl<A> Node<A> {
     /// The words in it.
     pub fn said(&self) -> String {
         match &self.is {
-            Is::Words(words) => words.borrow().paragraph().said(),
+            Is::Words(words) => {
+                let said = words.borrow().paragraph().said();
+                let mut among = self.kids.iter().map(|kid| kid.name());
+                let mut whole = String::with_capacity(said.len());
+                for part in said.split_inclusive(HOLE) {
+                    match part.strip_suffix(HOLE) {
+                        Some(before) => {
+                            whole.push_str(before);
+                            whole.push_str(&among.next().unwrap_or_default());
+                        }
+                        None => whole.push_str(part),
+                    }
+                }
+                whole
+            }
             Is::Slot(kept) => kept.borrow().said(),
             _ => {
                 let said = self.kids.iter().map(|kid| kid.name());

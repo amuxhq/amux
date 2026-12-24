@@ -208,6 +208,14 @@ impl Hands {
 }
 
 #[test]
+fn a_reader_hears_the_name_of_what_stands_among_words() {
+    let hands = shown(message);
+    let told = hands.turns.access().nodes;
+    let said = told.iter().find_map(|(_, one)| one.value());
+    assert_eq!(said, Some("see the docs and plan.md"));
+}
+
+#[test]
 fn a_drag_goes_through_paragraphs_lists_and_tables_and_copies_what_is_written() {
     let hands = shown(message);
     let table_end = hands.place("2");
@@ -283,7 +291,7 @@ fn a_selection_stays_on_its_words_while_more_arrive_under_it() {
 #[test]
 fn a_link_opens_when_pressed_and_not_when_words_are_dragged_from_it() {
     let hands = shown(message);
-    let line = hands.place("see the docs and \u{fffc}");
+    let line = hands.place("see the docs and plan.md");
     let link = point(line.x + 50.0, line.centre().y);
     hands.turns.input(Input::Moved(link), Time::ZERO);
     assert_eq!(hands.turns.wants().cursor, Cursor::Hand);

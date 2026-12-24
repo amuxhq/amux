@@ -88,7 +88,7 @@ fn card(id: &ChatId, chat: &ChatPane, view: &CardView, app: &FromApp) -> El<Do> 
     let look = app.look;
     let at = &view.works_in;
     let agent = chat.agent.card.as_ref();
-    let files = PhonePage::Tool(id.clone(), Tool::Files);
+    let files = PhonePage::Tool(id.clone(), Tool::Folder(String::new()));
     // An agent inside another works in that one's folder, whose files are the
     // other's, as its changes are.
     let has_files = !at.folder.is_empty() && (at.reviews || !at.repository);

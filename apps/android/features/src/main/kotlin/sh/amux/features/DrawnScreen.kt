@@ -73,7 +73,7 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
                 val back = with.mirror.frame.back.value as? PhoneOfferView.Ready
                 val goBack = back?.takeIf { bar?.large != true }?.let { offer -> { with.send(offer.v1) } }
                 bar?.let { PlaceBar(it, drawn.scrolled, goBack) }
-                chat?.card?.value?.let { Dimmed(it.open) { with.press(it.turn) } }
+                chat?.card?.value?.let { Dimmed(it.open, Modifier.matchParentSize()) { with.press(it.turn) } }
             }
             DrawnPlace(drawn, with, Modifier.weight(1f), reviewMap = { map = true })
         }
@@ -95,19 +95,17 @@ private fun PhonePage?.chat(): ChatId? = when (this) {
 
 /** Over the bar as the page dims what is under a chat's card, which a tap here puts away too. */
 @Composable
-private fun Dimmed(on: Boolean, away: () -> Unit) {
+private fun Dimmed(on: Boolean, modifier: Modifier, away: () -> Unit) {
     val dim = if (AmuxTheme.colors.dark) 115 else 64
     val fades = tween<Float>(durationMillis = 220)
-    Box {
-        AnimatedVisibility(visible = on, enter = fadeIn(fades), exit = fadeOut(fades), modifier = Modifier.matchParentSize()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dim / 255f))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = away)
-                    .clearAndSetSemantics {},
-            )
-        }
+    AnimatedVisibility(visible = on, enter = fadeIn(fades), exit = fadeOut(fades), modifier = modifier) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = dim / 255f))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = away)
+                .clearAndSetSemantics {},
+        )
     }
 }
 

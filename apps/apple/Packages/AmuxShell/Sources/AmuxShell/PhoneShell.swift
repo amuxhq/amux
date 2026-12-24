@@ -393,13 +393,12 @@ public final class PhoneShellController: AmuxViewController,
                 guard let self, let current = self.mirror.frame.sheet else { return }
                 self.phone.press(current.putAway)
             }
-            let own: UIViewController = switch sheet.kind {
+            switch sheet.kind {
             case .newAgent:
-                NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
+                rootVC = NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
             case .settings, .accounts:
-                YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
+                rootVC = YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
             }
-            rootVC = DrawnPageScreen.drawing(.sheet, phone: phone, design: design) { own } ?? own
 
         case .pairing:
             rootVC = PairScreenController(mirror: mirror, phone: phone, close: { [weak self] in
@@ -416,7 +415,8 @@ public final class PhoneShellController: AmuxViewController,
             disableInteractiveDismiss = true
         }
 
-        let nav = UINavigationController(rootViewController: rootVC)
+        let shown = DrawnPageScreen.drawing(.sheet, phone: phone, design: design) { rootVC } ?? rootVC
+        let nav = UINavigationController(rootViewController: shown)
         nav.view.tintColor = design.accent.uiColor
         nav.presentationController?.delegate = self
         nav.isModalInPresentation = disableInteractiveDismiss

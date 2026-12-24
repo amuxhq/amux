@@ -77,6 +77,7 @@ public protocol DrawnPageHost: AnyObject {
     func endSearch()
     /// Takes what is half written as it is.
     func finishWriting()
+    func beginReport()
     func leaveField()
 }
 

@@ -27,6 +27,8 @@ pub struct Look {
     pub accent: Shade,
     pub added: Shade,
     pub removed: Shade,
+    /// How strongly lines are washed with those.
+    pub washes: Washes,
 
     // Grounds, and lines.
     /// Behind a tile.
@@ -61,6 +63,25 @@ pub struct Look {
     /// Behind a long paste in a message.
     pub pasted: Shade,
     pub pictures: Pictures,
+}
+
+/// How much of its side's colour is behind a changed line, and behind the
+/// part of it that changed: on a light ground, and on a dark one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Washes {
+    pub added: [u8; 2],
+    pub removed: [u8; 2],
+    pub added_part: [u8; 2],
+    pub removed_part: [u8; 2],
+}
+
+impl Washes {
+    pub const LIGHT: Self = Self {
+        added: [20, 28],
+        removed: [18, 31],
+        added_part: [51, 71],
+        removed_part: [46, 77],
+    };
 }
 
 /// How large pictures stand, at most: how wide and how tall.
@@ -128,6 +149,7 @@ pub mod tests {
             accent: ink,
             added: ink,
             removed: ink,
+            washes: Washes::LIGHT,
             well: quiet,
             waiting: quiet,
             inset: quiet,

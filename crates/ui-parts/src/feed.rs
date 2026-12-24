@@ -137,7 +137,7 @@ pub struct AtWork {
 pub enum What<A> {
     Row(Box<Shown<A>>),
     Run(Box<Run<A>>),
-    Landing(Landing),
+    Landing(Box<Landing>),
     Activity(Option<AtWork>),
     /// About the rows before the first, which the agent's device has.
     Older(Older, String),
@@ -410,12 +410,12 @@ fn value<A: Does, X: Clone + 'static>(
                 goes_on: goes_on(row, items.get(at + 1)),
                 does: Act::Feed(id.clone(), FeedAct::Run(row.id.clone())).into(),
             })),
-            Item::Landing(prompt) => What::Landing(Landing {
+            Item::Landing(prompt) => What::Landing(Box::new(Landing {
                 of: of(attached(&prompt.text).collect()),
                 leads: leads(&id, &preview),
                 device: device.clone(),
                 prompt: prompt.clone(),
-            }),
+            })),
             Item::Activity => What::Activity(activity.clone().map(|notice| AtWork {
                 notice,
                 jobs,

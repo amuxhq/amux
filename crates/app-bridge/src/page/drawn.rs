@@ -142,6 +142,7 @@ pub fn sheet(screen: &PhoneScreen) -> Option<DrawnSheet> {
         id: sheet.id,
         shuts,
         whole: sheet.whole,
+        tall: sheet.tall,
     })
 }
 
@@ -502,7 +503,6 @@ impl Shows {
             Do::PickFiles(field) => host.picks(false, field),
             Do::Report => host.reports(),
             Do::Clear(field) => host.clears(field),
-            Do::ReviewMap => host.shows_review_map(),
             Do::EndSearch(then) => {
                 if let Some(then) = then {
                     self.does(*then, window);

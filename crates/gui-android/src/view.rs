@@ -169,14 +169,11 @@ impl View {
                 node.set_hidden();
             }
         }
-        let more = told
-            .nodes
-            .iter()
-            .filter(|(_, node)| {
-                node.is_expanded().is_some()
-                    || node.description().is_some()
-                    || !node.custom_actions().is_empty()
-            });
+        let more = told.nodes.iter().filter(|(_, node)| {
+            node.is_expanded().is_some()
+                || node.description().is_some()
+                || !node.custom_actions().is_empty()
+        });
         self.more.replace(more.cloned().collect());
         told
     }

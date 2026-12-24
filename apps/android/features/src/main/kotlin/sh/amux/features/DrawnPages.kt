@@ -97,8 +97,6 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
 
         fun reports()
 
-        fun showsReviewMap()
-
         fun leavesField()
     }
 
@@ -122,8 +120,6 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
     override fun bar(bar: DrawnBar) {
         this.bar = bar
     }
-
-    override fun showsReviewMap() = around?.showsReviewMap() ?: Unit
 
     override fun writesIn(fields: List<DrawnField>) {
         this.fields = fields

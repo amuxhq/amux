@@ -8,7 +8,7 @@ load("@prelude//tests:test_toolchain.bzl", "noop_test_toolchain")
 load("@prelude//toolchains:zip_file.bzl", "zip_file_toolchain")
 load(":genrule.bzl", "amux_genrule_toolchain")
 load(":rust.bzl", "amux_rust_toolchain")
-load("@root//build/platforms:defs.bzl", "RUST_TARGET_TRIPLE")
+load("@root//build/platforms:defs.bzl", "RUST_TARGET_TRIPLE", "on_linux_for_apple")
 load("@prelude//android/tools:jdk_system_image.bzl", "jdk_system_image")
 load("@prelude//toolchains:android.bzl", "system_android_aidl_toolchain", "system_android_toolchain")
 load("@prelude//toolchains:demo.bzl", "android_hack_alias")
@@ -28,7 +28,7 @@ _NIX = select({
     "prelude//os:linux": "root//:nix-linux",
     "prelude//os:android": "root//:nix-linux",
     "prelude//os:windows": "root//:nix-linux",
-})
+} | on_linux_for_apple("root//:nix-linux", None))
 
 _NIX_COMPILE = select({
     "DEFAULT": _NIX,
@@ -37,7 +37,7 @@ _NIX_COMPILE = select({
         "root//build/constraints:release": "root//:nix-linux-release",
     }),
     "prelude//os:windows": "root//:nix-windows",
-})
+} | on_linux_for_apple("root//:nix-apple", None))
 
 # The Windows toolchain's tools (nix/windows.nix) where the C toolchain
 # looks for GCC's names: LLVM's MSVC-compatible ones, which take cl.exe's,
@@ -78,16 +78,22 @@ _MACOS_JOURNEY_CORES = str(max(1, min(4, int(_MACOS_WORKER_CORES))))
 # (scripts/nativelink.py).
 _WINDOWS_WHOLE_WORKER = "4"
 
-# C for a phone or the simulator (a crate's C, such as ring's) is compiled for
-# that target against its SDK: /usr/bin/clang would otherwise build it for
-# this Mac. scripts/buck-config.py writes where the selected Xcode keeps each
-# SDK, so an Xcode upgrade changes these actions' keys too.
-_IOS_C_FLAGS = select({
+# C for a phone, the simulator or what ships for the Mac (a crate's C, such as
+# SQLite) names its target, which is not the machine that compiles it. Compiled
+# on this Mac, for want of a Linux worker, a phone's is told its SDK too:
+# scripts/buck-config.py writes where the selected Xcode keeps it.
+_SDK_FLAGS = {
+    sdk: on_linux_for_apple([], ["-isysroot", read_root_config("apple", sdk, "")])["prelude//os:iphoneos"]
+    for sdk in ["iphoneos_sdk", "iphonesimulator_sdk"]
+}
+
+_APPLE_C_FLAGS = select({
     "DEFAULT": [],
     "prelude//os:iphoneos": select({
-        "DEFAULT": ["-target", "arm64-apple-ios26.0", "-isysroot", read_root_config("apple", "iphoneos_sdk", "")],
-        "root//build/constraints:simulator": ["-target", "arm64-apple-ios26.0-simulator", "-isysroot", read_root_config("apple", "iphonesimulator_sdk", "")],
+        "DEFAULT": ["-target", "arm64-apple-ios26.0"] + _SDK_FLAGS["iphoneos_sdk"],
+        "root//build/constraints:simulator": ["-target", "arm64-apple-ios26.0-simulator"] + _SDK_FLAGS["iphonesimulator_sdk"],
     }),
+    "prelude//os:macos": on_linux_for_apple(["-target", "arm64-apple-macos11.0"], [])["prelude//os:macos"],
 })
 
 # Xcode's clang through /usr/bin, which finds the selected Xcode and its SDK.
@@ -110,9 +116,9 @@ amux_cxx_toolchain(
     # The C runtime as a DLL, as Rust's own Windows code and the `cc`
     # crate's builds link it: clang-cl alone would pick the static one, and
     # one binary would then carry both. A phone's or the simulator's C is
-    # compiled for it (_IOS_C_FLAGS).
-    c_flags = _IOS_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
-    cxx_flags = _IOS_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
+    # compiled for it (_APPLE_C_FLAGS).
+    c_flags = _APPLE_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
+    cxx_flags = _APPLE_C_FLAGS + select({"DEFAULT": [], "prelude//os:windows": ["/MD"]}),
     cxx_compiler = "/usr/bin/clang++",
     linker = "/usr/bin/clang++",
     linker_type = select({"DEFAULT": None, "prelude//os:windows": "windows"}),
@@ -192,46 +198,25 @@ amux_cxx_toolchain(
     compiler_type = "clang",
     linker_script = "root//build/apple:keep-link.py",
     linker_type = "darwin",
-    nix = "root//:nix-linux",
+    nix = "root//:nix-apple",
     visibility = ["PUBLIC"],
 )
 
-# Rust for a phone compiles on a Linux worker too, which is faster than a
-# laptop and needs nothing of Apple's: a library, and the archive the app
-# links, only name the SDK's symbols. So does what ships for the Mac. With no
-# Linux worker in reach a phone's compiles here.
-_NIX_RUST = select({
-    "DEFAULT": _NIX_COMPILE,
-    "prelude//os:iphoneos": "root//:nix-linux",
-    "prelude//os:macos": select({
-        "DEFAULT": None,
-        "root//build/constraints:shipping": select({
-            "DEFAULT": None,
-            "root//build/constraints:release": "root//:nix-linux",
-        }),
-    }),
-}) if read_root_config("amux", "linux", "true") == "true" else _NIX_COMPILE
-
-# `rust` for everything, and `rust-xcode` for what needs Xcode beside rustc on
-# Apple's systems: a crate's build script, which compiles its C.
-[
-    amux_rust_toolchain(
-        name = name,
-        default_edition = "2024",
-        panic_runtime = _PANIC_RUNTIME,
-        rustc_binary_flags = _MODE_BINARY_FLAGS,
-        rustc_flags = _MODE_RUSTC_FLAGS + _TARGET_RUSTC_FLAGS,
-        rustc_target_triple = RUST_TARGET_TRIPLE,
-        # Cargo.toml's [workspace.lints.clippy] and clippy.toml, wherever clippy
-        # runs (build/checks/clippy.py runs it over the workspace's crates).
-        clippy_toml = "root//:clippy.toml",
-        deny_lints = ["clippy::await_holding_lock", "clippy::dbg_macro", "clippy::todo"],
-        toolchain_dir = read_root_config("rust", "toolchain_dir"),
-        nix = nix,
-        visibility = ["PUBLIC"],
-    )
-    for name, nix in {"rust": _NIX_RUST, "rust-xcode": _NIX_COMPILE}.items()
-]
+amux_rust_toolchain(
+    name = "rust",
+    default_edition = "2024",
+    panic_runtime = _PANIC_RUNTIME,
+    rustc_binary_flags = _MODE_BINARY_FLAGS,
+    rustc_flags = _MODE_RUSTC_FLAGS + _TARGET_RUSTC_FLAGS,
+    rustc_target_triple = RUST_TARGET_TRIPLE,
+    # Cargo.toml's [workspace.lints.clippy] and clippy.toml, wherever clippy
+    # runs (build/checks/clippy.py runs it over the workspace's crates).
+    clippy_toml = "root//:clippy.toml",
+    deny_lints = ["clippy::await_holding_lock", "clippy::dbg_macro", "clippy::todo"],
+    toolchain_dir = read_root_config("rust", "toolchain_dir"),
+    nix = _NIX_COMPILE,
+    visibility = ["PUBLIC"],
+)
 
 amux_genrule_toolchain(
     name = "genrule",

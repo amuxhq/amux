@@ -28,7 +28,7 @@ fallback (build/platforms), so they are absent from every compile alike.
 
 load("@prelude//rust:cargo_buildscript.bzl", "buildscript_run")
 load("@prelude//rust:cargo_package.bzl", "cargo")
-load("//build/platforms:defs.bzl", "EXEC_LIKE_TARGET", "MODES", "TARGETS")
+load("//build/platforms:defs.bzl", "EXEC_LIKE_TARGET", "MODES", "TARGETS", "on_linux_for_apple")
 load(
     "@prelude//rust:link_info.bzl",
     "RustCrate",
@@ -221,9 +221,10 @@ def third_party_cxx_library(**kwargs):
     native.cxx_library(allow_cache_upload = _UPLOAD_LOCAL, archive_allow_cache_upload = _UPLOAD_LOCAL, **kwargs)
 
 def third_party_buildscript_run(**kwargs):
-    # For Apple's systems a build script runs on a Mac, whose Xcode compiles
-    # its crate's C.
-    buildscript_run(
-        _rust_toolchain = "toolchains//:rust-xcode",
-        **kwargs
-    )
+    # The `cc` crate asks Xcode where Apple's SDK is and which system to compile
+    # for unless it is told, and a Linux worker has no Xcode. It takes any
+    # folder that is there, and nix/apple.nix's compiler ignores it.
+    env = kwargs.pop("env", {})
+    on_linux = env | {"SDKROOT": "/usr", "IPHONEOS_DEPLOYMENT_TARGET": "26.0", "MACOSX_DEPLOYMENT_TARGET": "11.0"}
+    env = select({"DEFAULT": env} | on_linux_for_apple(on_linux, env))
+    buildscript_run(env = env, **kwargs)

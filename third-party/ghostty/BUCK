@@ -5,8 +5,9 @@
 #
 # The archives are fetched, and the library built, where a target's other
 # actions run (build/platforms/defs.bzl, EXEC_LIKE_TARGET): on the Mac for
-# macOS, on a Linux worker for Linux and Windows. So the Zig unpacked is
-# the one for that machine, chosen by the target's OS.
+# a development build for macOS, on a Linux worker for everything else. So the
+# Zig unpacked is the one for that machine.
+load("//build/platforms:defs.bzl", "on_linux_for_apple")
 load(":defs.bzl", "ghostty_archive", "ghostty_build_cmd")
 load(":pins.bzl", "PINS")
 
@@ -28,8 +29,8 @@ genrule(
         "deps": ":deps",
         "source": ":source",
         "zig": select({
-            "prelude//os:macos": ":zig-aarch64-macos",
             "DEFAULT": ":zig-x86_64-linux",
+            "prelude//os:macos": on_linux_for_apple(":zig-x86_64-linux", ":zig-aarch64-macos")["prelude//os:macos"],
         }),
     },
     out = select({

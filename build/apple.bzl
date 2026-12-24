@@ -509,7 +509,7 @@ _rust_archive = rule(
 
 def rust_archive(name, **kwargs):
     """A Rust staticlib and its transitive C link args, without headers (paired with c_headers)."""
-    _rust_archive(name = name, exec_compatible_with = MACOS_EXEC, **kwargs)
+    _rust_archive(name = name, **kwargs)
 
 def _team_values():
     return {"AppIdentifierPrefix": _TEAM + ".", "TeamIdentifierPrefix": _TEAM + "."}

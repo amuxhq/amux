@@ -458,14 +458,17 @@ resource compiler runs.
 ### Apple builds
 
 What ships for the Mac and everything for the iPhone splits between two
-machines. The Rust compiles on a Linux worker, thin LTO included, which is
-quicker than a laptop and needs nothing of Apple's. What needs Xcode stays on
-a Mac: a crate's build script, which compiles its C (`rust-xcode` in
-[`build/toolchains/BUCK`](../build/toolchains/BUCK)), Swift, assets, the last
-link and signing.
+machines. A Linux worker compiles the Rust, thin LTO included, and the C a few
+crates carry. A Mac does what needs Xcode: Swift, assets, the last link and
+signing.
 
-- **The iPhone app** links the bridge's static library, which is compiled
-  whole on Linux.
+- **The toolchain** is `packages.x86_64-linux.apple`
+  ([`nix/apple.nix`](../nix/apple.nix), `//:nix-apple`): the pinned Rust and
+  Clang. Apple's SDK may only be used on Apple's computers, so it isn't there.
+  C sees the C library's headers that Zig ships, which Apple publishes as open
+  source; it can't use a framework.
+- **The iPhone app** links the bridge's static library, compiled whole on
+  Linux.
 - **A Mac program** (`mac_program` in [`build/apple.bzl`](../build/apple.bzl))
   compiles on Linux with [`keep-link.py`](../build/apple/keep-link.py) in the
   linker's place, which keeps what the link reads. On a Mac
@@ -474,7 +477,7 @@ link and signing.
 
 Development builds for the Mac, and its benchmarks, compile on the Mac: they
 are what a person edits and reruns. With no Linux worker in reach the
-iPhone's Rust compiles on the Mac too, but a Mac release can't be built.
+iPhone's Rust and C compile on the Mac too, but a Mac release can't be built.
 
 ### A Windows development machine
 

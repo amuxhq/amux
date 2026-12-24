@@ -7,7 +7,6 @@ use app_core::{Act, ChatPane, RowKind, TurnEnding, compaction_kind};
 use gui::el::{Align, El, Item, Offer, by_hand_wide, column, mark, maybe, rich, row, words};
 use gui::geom::rect;
 use gui::text::span;
-use gui::window::accesskit::Role;
 use ui_format::ProsePart;
 use ui_parts::feed::{AtWork, Feed, What, replies};
 use ui_parts::message::{Message, attached_to, message};
@@ -241,8 +240,7 @@ fn folds(look: &Look, shown: &Shown, fold: Fold) -> El<Do> {
     .least(0.0, 44.0);
     let line = match fold.open {
         Some(open) => line
-            .on(open)
-            .role(Role::DisclosureTriangle)
+            .unfolded(open)
             .round(CONTROL)
             .press(Offer::Ready(shown.act(FeedAct::Turn(fold.turn)))),
         None => line,

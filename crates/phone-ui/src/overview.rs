@@ -424,7 +424,7 @@ fn folds(app: &FromApp, what: &'static str, count: usize, with: Drawing) -> (El<
     let shown = said(look, &title, look.body, FAINT);
     let row = Row::marked(look, mark(with, icon(look), FAINT), shown);
     let turn = Offer::Ready(Do::Fold(what.to_owned()));
-    (row.turns(chevron(open), &title, turn).on(open), open)
+    (row.turns(chevron(open), &title, turn).unfolded(open), open)
 }
 
 fn chevron(open: bool) -> Drawing {
@@ -466,7 +466,7 @@ fn server(app: &FromApp, it: &ServerView) -> El<Do> {
         well([error.selects()])
     });
     column([
-        row.turns(chevron(open), &named, turn).on(open),
+        row.turns(chevron(open), &named, turn).unfolded(open),
         maybe(error, |error| error),
     ])
 }

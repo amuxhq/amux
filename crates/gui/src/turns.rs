@@ -371,6 +371,13 @@ impl<M: App> Content for Turns<M> {
         inside.map_or(0.0, |inside| inside.ui.gone_under(inside.ui.in_points(at)))
     }
 
+    fn tall(&self) -> f32 {
+        let inside = self.inside.try_borrow_mut();
+        inside.map_or(0.0, |mut inside| {
+            inside.ui.tall() * inside.ui.how_it_stands().scale
+        })
+    }
+
     fn typing(&self) -> Option<Rc<dyn Typing>> {
         self.finished.borrow().typing.clone()
     }

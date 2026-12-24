@@ -641,6 +641,13 @@ impl<A: Clone + 'static> Ui<A> {
         )
     }
 
+    /// How tall the screen would be with all the room it could take.
+    pub fn tall(&mut self) -> f32 {
+        let width = self.points().width;
+        let root = self.root.clone();
+        root.map_or(0.0, |root| root.height(&mut self.shop, width))
+    }
+
     /// The finished places of everything, level with the screen and the time.
     pub fn level(&mut self, now: Time) -> Rc<Geometry<A>> {
         self.now = self.now.max(now);

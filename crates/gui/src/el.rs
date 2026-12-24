@@ -1008,6 +1008,12 @@ impl<A> El<A> {
         self
     }
 
+    /// Whether what it folds away is there to see, for something pressed to
+    /// unfold it or fold it again.
+    pub fn unfolded(self, open: bool) -> Self {
+        self.on(open).role(Role::DisclosureTriangle)
+    }
+
     pub fn role(mut self, role: Role) -> Self {
         self.says.role = Some(role);
         self

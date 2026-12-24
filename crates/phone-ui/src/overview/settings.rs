@@ -92,7 +92,7 @@ fn list(app: &FromApp, title: &str, all: Vec<Choice>) -> El<Do> {
     let fold = (!older.is_empty()).then(|| {
         action(look, None, "Older models", MUTED)
             .held(HELD)
-            .on(open)
+            .unfolded(open)
             .press(Offer::Ready(Do::Fold("older models".to_owned())))
     });
     let older = older.into_iter().filter(|_| open);

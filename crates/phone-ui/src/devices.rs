@@ -211,7 +211,7 @@ fn ignored_head(look: &Look, view: &DevicesView, count: usize) -> El<Do> {
     line(look, lead, what, trail)
         .held(HELD)
         .name("Ignored")
-        .on(view.ignored_shown)
+        .unfolded(view.ignored_shown)
         .press(offer(&view.show_ignored))
 }
 

@@ -105,6 +105,7 @@ mod usage;
 mod web;
 
 use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -120,12 +121,13 @@ use app_core::{ChatPane, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
-pub use drawn::{Drawn, Film, Made, Work};
+pub use drawn::{Drawn, Film, Made, Still, Work, read_picture};
 pub use fields::{Hosts, Written, number, written};
-use gui::el::{El, layers};
+use gui::el::{El, Offer, layers};
 use gui::window::Around;
 pub use look::{Look, System, theme};
 pub use ui_parts::said::Now;
+use ui_parts::said::offer;
 pub use web::WebNow;
 
 /// What the app gives a page beside the core's value.
@@ -365,6 +367,51 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
     let chat = screen.chats.get(id)?;
     let card = chat.card.as_ref().filter(|it| it.picking.is_some())?;
     Some(InSheet::RunsOn(chat, card))
+}
+
+/// What the app has to know of a sheet to put one up.
+pub struct SheetNow {
+    /// Another's is another sheet, which comes up as this one goes.
+    pub id: u64,
+    /// What pulling it down does, or going back; hidden where only what is on
+    /// it answers it.
+    pub shuts: Offer<Do>,
+    /// It takes the whole screen.
+    pub whole: bool,
+}
+
+/// The sheet there is to be over everything, if there is one.
+pub fn sheet_now(screen: &PhoneScreen) -> Option<SheetNow> {
+    let what = in_sheet(screen)?;
+    let mut id = DefaultHasher::new();
+    std::mem::discriminant(&what).hash(&mut id);
+    let shuts = match &what {
+        InSheet::Report(_, open) => offer(&open.close),
+        InSheet::Offer(_) => Offer::Hidden,
+        InSheet::Ask(ask) => {
+            ask.token.hash(&mut id);
+            Offer::Hidden
+        }
+        InSheet::Pairing(pairing) => offer(&pairing.put_away),
+        InSheet::Unpair(question) => offer(&question.cancel),
+        InSheet::Leaving(
+            LeavingQuestion::Remove { cancel, .. }
+            | LeavingQuestion::Delete { cancel, .. }
+            | LeavingQuestion::Renews { cancel, .. },
+        ) => offer(cancel),
+        InSheet::Redeem(question) => offer(&question.no),
+        InSheet::NewAgent | InSheet::Settings | InSheet::Accounts(_) => {
+            let sheet = screen.frame.sheet.as_ref()?;
+            sheet.id.hash(&mut id);
+            agents::from_frame(&sheet.put_away)
+        }
+        InSheet::RunsOn(_, card) => offer(&card.stop_picking),
+    };
+    Some(SheetNow {
+        id: id.finish(),
+        shuts,
+        whole: matches!(what, InSheet::Report(..)),
+    })
 }
 
 fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Written>) {

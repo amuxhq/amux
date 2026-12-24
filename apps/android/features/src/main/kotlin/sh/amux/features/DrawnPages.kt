@@ -1,0 +1,121 @@
+package sh.amux.features
+
+import android.content.Context
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import sh.amux.appcore.FieldId
+import sh.amux.appphone.PhoneIntent
+import sh.amux.appphone.PhonePlace
+import sh.amux.bridge.DrawnField
+import sh.amux.bridge.DrawnPage
+import sh.amux.bridge.PageHost
+import sh.amux.drawn.PageMenu
+import sh.amux.drawn.PageView
+
+/**
+ * The pages the core's own toolkit draws. Each is kept, with its view, for as
+ * long as its place is there, so that one come back to is as it was left:
+ * scrolled, unfolded, searched.
+ */
+@Stable
+class DrawnPages(
+    private val context: Context,
+    private val make: (PhonePlace, PageHost) -> DrawnPage?,
+    private val send: (PhoneIntent) -> Unit,
+) {
+    private val kept = HashMap<String, Drawn>()
+
+    /** What stands in a place, which is this page's [name]'s alone; none where this app draws it itself. */
+    internal fun of(name: String, place: PhonePlace): Drawn? =
+        kept[name] ?: Drawn(send).takeIf { it.begins(context) { host -> make(place, host) } }?.also { kept[name] = it }
+
+    /** Its place is there no more. */
+    fun forget(name: String) {
+        kept.remove(name)?.page?.destroy()
+    }
+
+    /** Lets go of those whose name is none of these. */
+    internal fun keep(names: Set<String>) = (kept.keys - names).forEach(::forget)
+}
+
+/** One such page, and what it has its app do. */
+@Stable
+internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
+    lateinit var page: DrawnPage
+        private set
+    lateinit var view: PageView
+        private set
+
+    /** The places it has for the app's fields. */
+    var fields by mutableStateOf(emptyList<DrawnField>())
+        private set
+
+    /** The person looks for something on it. */
+    var searching by mutableStateOf(false)
+        private set
+
+    /** What is on it goes under the bar over it. */
+    var scrolled by mutableStateOf(false)
+        private set
+
+    var menu by mutableStateOf<PageMenu?>(null)
+
+    /** What is around it, while it is on screen. */
+    var around: Around? = null
+
+    interface Around {
+        fun opens(url: String)
+
+        fun picks(photos: Boolean, into: FieldId)
+
+        fun clears(field: FieldId)
+
+        /** Before the page is drawn with places for them. */
+        fun writesIn(fields: List<DrawnField>)
+
+        fun finishesWriting()
+
+        fun reports()
+
+        fun leavesField()
+    }
+
+    fun begins(context: Context, make: (PageHost) -> DrawnPage?): Boolean {
+        page = make(this) ?: return false
+        view = PageView(context, page.view().toLong(), page).also {
+            it.openMenu = { menu = it }
+            it.scrolled = { scrolled = it }
+        }
+        return true
+    }
+
+    fun search(on: Boolean) {
+        searching = on
+        page.searches(on)
+    }
+
+    override fun does(intent: PhoneIntent) = send(intent)
+
+    override fun opens(url: String) = around?.opens(url) ?: Unit
+
+    override fun picks(photos: Boolean, field: FieldId) = around?.picks(photos, field) ?: Unit
+
+    override fun clears(field: FieldId) = around?.clears(field) ?: Unit
+
+    override fun searchEnded() {
+        searching = false
+    }
+
+    override fun writesIn(fields: List<DrawnField>) {
+        this.fields = fields
+        around?.writesIn(fields)
+    }
+
+    override fun finishesWriting() = around?.finishesWriting() ?: Unit
+
+    override fun reports() = around?.reports() ?: Unit
+
+    override fun leavesField() = around?.leavesField() ?: Unit
+}

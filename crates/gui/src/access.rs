@@ -121,6 +121,10 @@ impl<A> Geometry<A> {
             }
             match (place.node.says.on, role) {
                 (Some(on), Role::Tab | Role::ListBoxOption) => one.set_selected(on),
+                (Some(on), Role::DisclosureTriangle) => {
+                    one.set_toggled(on.into());
+                    one.set_expanded(on);
+                }
                 (Some(on), _) => one.set_toggled(on.into()),
                 (None, _) => {}
             }

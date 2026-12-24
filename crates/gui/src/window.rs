@@ -560,6 +560,11 @@ pub trait Content {
     fn gone_under(&self, _at: Point) -> f32 {
         0.0
     }
+    /// How tall all of it would be at the width it has, with room for what it
+    /// scrolls: a sheet is no taller than what is in it.
+    fn tall(&self) -> f32 {
+        0.0
+    }
     /// The field with the keyboard, while [`Wants::keyboard`] says there is
     /// one.
     fn typing(&self) -> Option<Rc<dyn Typing>>;

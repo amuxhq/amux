@@ -349,6 +349,11 @@ impl<M: App> Content for Turns<M> {
         finished.geometry.under(at * (1.0 / finished.scale))
     }
 
+    fn takes_drag(&self) -> bool {
+        let inside = self.inside.try_borrow();
+        inside.is_ok_and(|inside| inside.ui.takes_drag())
+    }
+
     fn typing(&self) -> Option<Rc<dyn Typing>> {
         self.finished.borrow().typing.clone()
     }

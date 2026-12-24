@@ -17,7 +17,7 @@ use crate::text::{Type, span};
 use crate::turns::{App, Turns};
 use crate::ui::{RESTS, Theme};
 use crate::window::{
-    Around, Ask, Bounce, Button, Content, FilesDrag, Input, Key, KeyPress, MenuItem, Modifiers,
+    Around, Ask, Bounce, Button, Clip, Content, Drag, Input, Key, KeyPress, MenuItem, Modifiers,
     Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
 };
 
@@ -1413,8 +1413,8 @@ fn a_height_that_follows_what_is_in_it_eases_there_but_not_for_a_new_width() {
 fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
     fn view(_: &Made) -> El<Do> {
         let hint = column([]).fill(RED).on_drag();
-        let area = layers([button("Count", Do::Count), hint]).drops(|files| {
-            assert_eq!(files, [std::path::PathBuf::from("a")]);
+        let area = layers([button("Count", Do::Count), hint]).drops(|clip| {
+            assert_eq!(clip.files, [std::path::PathBuf::from("a")]);
             Do::Late
         });
         let hint = column([]).fill(RED).on_drag();
@@ -1428,21 +1428,28 @@ fn files_let_go_over_an_area_come_to_it_and_it_says_so_while_they_are_held() {
         canvas.pixels[at..at + 3] == [255, 0, 0]
     };
     let red = || red_at(90);
-    let held = |at, folders| {
-        let drag = FilesDrag::Over { at, folders };
-        turns.input(Input::Files(drag), Time::ZERO);
+    let drag = |at, folders, words| {
+        let drag = Drag::Over { at, folders, words };
+        turns.input(Input::Drag(drag), Time::ZERO);
     };
+    let held = |at, folders| drag(at, folders, false);
     let over = |at| held(at, false);
     press_at(&turns, place(&turns, "Count").centre());
     assert_eq!(count(&turns), 1, "nothing is in the way of a press");
     assert!(!red());
     over(point(50.0, 50.0));
-    assert!(red());
+    assert!(red() && turns.takes_drag());
     over(point(300.0, 50.0));
-    assert!(!red());
-    let files = vec!["a".into()];
+    assert!(!red() && !turns.takes_drag());
     let at = point(50.0, 50.0);
-    turns.input(Input::Files(FilesDrag::Dropped { at, files }), Time::ZERO);
+    // Words are for a field.
+    drag(at, false, true);
+    assert!(!red() && !turns.takes_drag());
+    let clip = Clip {
+        files: vec!["a".into()],
+        ..Clip::default()
+    };
+    turns.input(Input::Drag(Drag::Dropped { at, clip }), Time::ZERO);
     assert!(!red());
     assert_eq!(count(&turns), 11);
     // One for folders shows itself for nothing else.
@@ -2010,9 +2017,16 @@ fn a_screen_reader_opens_the_menu_of_a_row() {
     turns.in_window(&window);
     turns.frame(Time::ZERO);
     let told = turns.access();
-    let node = |id| told.nodes.iter().find(|it| it.0 == id).expect("it is told of");
+    let node = |id| {
+        told.nodes
+            .iter()
+            .find(|it| it.0 == id)
+            .expect("it is told of")
+    };
     let kids = told.nodes[0].1.children().iter();
-    let shown: Vec<_> = kids.map(|id| node(*id).1.label().unwrap_or_default()).collect();
+    let shown: Vec<_> = kids
+        .map(|id| node(*id).1.label().unwrap_or_default())
+        .collect();
     assert_eq!(
         shown,
         ["one", "Actions for one", "two", "Actions for two", "three"]

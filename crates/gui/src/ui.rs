@@ -26,7 +26,7 @@ use crate::sideways::Sideways;
 use crate::text::Paragraph;
 use crate::typed::Typed;
 use crate::window::{
-    Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
+    Around, Ask, Bounce, Button, Cursor, Drag, Edit, FieldNow, Input, Key, KeyPress, Keyboard,
     MenuItem, Modifiers, ScrollBars, Shortcut, Time, Typing, Under,
 };
 
@@ -1373,12 +1373,12 @@ impl<A: Clone + 'static> Ui<A> {
                     self.tell(focus, Input::Modifiers(modifiers), &mut came);
                 }
             }
-            Input::Files(files) => {
+            Input::Drag(files) => {
                 match &files {
-                    FilesDrag::Over { at, .. } | FilesDrag::Dropped { at, .. } => {
+                    Drag::Over { at, .. } | Drag::Dropped { at, .. } => {
                         self.pointer = Some(self.in_points(*at));
                     }
-                    FilesDrag::Left => self.pointer = None,
+                    Drag::Left => self.pointer = None,
                 }
                 self.point();
                 self.drops_on = None;
@@ -1386,24 +1386,26 @@ impl<A: Clone + 'static> Ui<A> {
                 let over = self.slot_over();
                 let was = std::mem::replace(&mut self.files_over, over);
                 if let Some(was) = was.filter(|was| Some(*was) != over) {
-                    self.tell(was, Input::Files(FilesDrag::Left), &mut came);
+                    self.tell(was, Input::Drag(Drag::Left), &mut came);
                 }
                 if let Some(slot) = over {
-                    if matches!(files, FilesDrag::Dropped { .. }) && self.takes_keys(slot) {
+                    if matches!(files, Drag::Dropped { .. }) && self.takes_keys(slot) {
                         self.focus(Some(slot), false);
                     }
-                    self.tell(slot, Input::Files(files), &mut came);
+                    self.tell(slot, Input::Drag(files), &mut came);
                 } else {
                     let geometry = self.geometry.clone();
                     let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
                     let on = over.find_map(|it| Some((&it.node, it.node.says.drops.as_ref()?)));
                     match (files, on) {
-                        (FilesDrag::Over { folders, .. }, Some((on, _))) => {
-                            let of_use = folders || !on.says.drops_only_folders;
+                        (Drag::Over { folders, words, .. }, Some((on, _))) => {
+                            let of_use = !words && (folders || !on.says.drops_only_folders);
                             self.drops_on = of_use.then_some(on.id);
                         }
-                        (FilesDrag::Dropped { files, .. }, Some((_, does))) => {
-                            came.actions.push(does(files));
+                        (Drag::Dropped { clip, .. }, Some((_, does)))
+                            if !clip.files.is_empty() || clip.picture.is_some() =>
+                        {
+                            came.actions.push(does(clip));
                         }
                         _ => {}
                     }
@@ -1493,12 +1495,13 @@ impl<A: Clone + 'static> Ui<A> {
                 by: to(scroll.by),
                 ..scroll
             }),
-            Input::Files(FilesDrag::Over { at, folders }) => Input::Files(FilesDrag::Over {
+            Input::Drag(Drag::Over { at, folders, words }) => Input::Drag(Drag::Over {
                 at: to(at),
                 folders,
+                words,
             }),
-            Input::Files(FilesDrag::Dropped { at, files }) => {
-                Input::Files(FilesDrag::Dropped { at: to(at), files })
+            Input::Drag(Drag::Dropped { at, clip }) => {
+                Input::Drag(Drag::Dropped { at: to(at), clip })
             }
             other => other,
         };
@@ -2148,6 +2151,15 @@ impl<A: Clone + 'static> Ui<A> {
 
     pub fn under(&self, at: Point) -> Under {
         self.geometry.under(self.in_points(at))
+    }
+
+    pub fn takes_drag(&self) -> bool {
+        let slot = self.files_over.and_then(|id| self.geometry.find(id));
+        self.drops_on.is_some()
+            || slot.is_some_and(|place| match &place.node.is {
+                Is::Slot(kept) => kept.borrow().takes_drops(),
+                _ => false,
+            })
     }
 
     pub fn cursor(&self) -> Cursor {

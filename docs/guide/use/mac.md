@@ -21,6 +21,11 @@ its folders. Type part of a name to find one, or a path to go straight there, or
 click **Browse** to go through the device's folders. Dragging a
 folder from Finder onto the page works too.
 
+To attach something to a message, here or in a chat, paste it, drag it onto the
+message box, or click the paperclip. Files work, and so does a picture dragged
+from another app, such as one on a web page. Text you drag in lands where you
+let go.
+
 Turn on **New workspace** to give the agent its own copy of the repository on a
 new branch, so your checkout stays as it is.
 

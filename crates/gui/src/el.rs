@@ -19,7 +19,6 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -34,7 +33,7 @@ use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::sideways::Sideways;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
-use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
+use crate::window::{Ask, Clip, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
 /// own key if it was given one, or else its place among its siblings, within
@@ -385,7 +384,7 @@ pub struct Link<A> {
     pub menu: Vec<Item<A>>,
 }
 
-type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
+type Drops<A> = Rc<dyn Fn(Clip) -> A>;
 type Keys<A> = Rc<dyn Fn(&KeyPress) -> Option<A>>;
 type Types<A> = Rc<dyn Fn(String) -> Option<A>>;
 
@@ -806,8 +805,9 @@ impl<A> El<A> {
         self
     }
 
-    /// What files let go over it do, where nothing nearer takes them.
-    pub fn drops(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+    /// What files or a picture let go over it do, where nothing nearer takes
+    /// them.
+    pub fn drops(mut self, does: impl Fn(Clip) -> A + 'static) -> Self {
         self.says.drops = Some(Rc::new(does));
         self
     }
@@ -815,7 +815,7 @@ impl<A> El<A> {
     /// The same for an area that only has a use for folders: it shows itself
     /// while there is one among what is held over it. It is given all that is
     /// let go.
-    pub fn drops_folders(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+    pub fn drops_folders(mut self, does: impl Fn(Clip) -> A + 'static) -> Self {
         self.says.drops_only_folders = true;
         self.drops(does)
     }
@@ -1327,6 +1327,10 @@ pub trait Kept<A> {
     /// Whether it scrolls this way, rather than what it is in.
     fn takes_scroll(&self, _by: Point) -> bool {
         true
+    }
+    /// Whether something dragged from elsewhere can be let go in it.
+    fn takes_drops(&self) -> bool {
+        false
     }
     /// Its words, where they can be selected with those around it.
     fn reads(&mut self) -> Option<&mut dyn Reads> {

@@ -136,18 +136,19 @@ pub fn signing_in(look: &Look) -> El<Do> {
 
 /// The disc an account is known by at a glance.
 fn disc(look: &Look, line: &ProfileLine) -> El<Do> {
-    let side = look.grown(DISC).min(48.0);
     let initials: String = called(line).chars().take(2).collect();
     let signed_in = line.standing != Standing::SignedOut;
     let (ground, ink) = match signed_in {
         true => (ACCENT, ON_ACCENT),
         false => (SUNKEN, MUTED),
     };
-    let set = look.caption.weight(SEMIBOLD);
+    // A mark, not words to read: it stays its size at any text size, and
+    // leaves the address the room.
+    let set = look.caption.sized(13.0).weight(SEMIBOLD);
     middle(words(span(initials.to_uppercase(), set, ink)).lines(1))
-        .size(side, side)
+        .size(DISC, DISC)
         .stiff()
-        .round(side / 2.0)
+        .round(DISC / 2.0)
         .fill(ground)
 }
 

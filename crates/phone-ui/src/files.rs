@@ -355,7 +355,10 @@ fn entry(shown: &Row) -> El<Do> {
         },
     ];
     let quiet = if row.ignored { FAINT } else { MUTED };
-    let name = said(&row.name, "", row.changed);
+    let mut name = said(&row.name, "", row.changed);
+    if row.changed_inside {
+        name += ", changed inside";
+    }
     listed(look, Some((icon, quiet)), what, shown.first)
         .name(name)
         .second_menu(menu)

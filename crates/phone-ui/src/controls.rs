@@ -228,11 +228,7 @@ pub fn tick(look: &Look, said: &str, under: &str, on: bool, does: Offer<Do>) -> 
 pub fn radio(look: &Look, picked: bool) -> El<Do> {
     let side = look.grown(18.0);
     let ring = column([]).size(side, side).round(side / 2.0).stiff();
-    let shade = match (picked, look.system) {
-        (false, _) => FAINT,
-        (true, System::Iphone) => INK,
-        (true, System::Android) => ACCENT,
-    };
+    let shade = if picked { INK } else { FAINT };
     let ring = ring.border(2.0, shade);
     match picked {
         true => {

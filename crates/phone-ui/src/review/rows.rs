@@ -226,7 +226,7 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
     });
     // Android's fingers have a cell of 48 to press.
     let (cell, gap, end, chevron) = match look.system {
-        System::Iphone => (26.0, 9.0, 14.0, [8.0, 24.0]),
+        System::Iphone => (35.0, 9.0, 14.0, [8.0, 24.0]),
         System::Android => (48.0, 0.0, 0.0, [6.0, 20.0]),
     };
     let small = |icon, name: &str, does| {

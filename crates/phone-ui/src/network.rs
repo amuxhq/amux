@@ -5,6 +5,7 @@
 use app_core::network::{NetworkView, Sight};
 use gui::el::{El, column, maybe, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::offer;
 
@@ -89,7 +90,9 @@ pub fn unseen(look: &Look, network: Option<&NetworkView>, large: bool) -> Option
     let does = offer(does);
     Some(
         column([
-            maybe(title, |title| words(span(title, set, INK))),
+            maybe(title, |title| {
+                words(span(title, set, INK)).role(Role::Heading)
+            }),
             words(span(explain, look.detail, MUTED)),
             // As wide as its word, not the page.
             row([button(look, label, tone, does).stiff()]),

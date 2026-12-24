@@ -309,6 +309,7 @@ impl<M: App> Turns<M> {
             over_words,
             grips,
             ticks: ui.ticks,
+            announced: ui.announced.clone(),
             scrolled: ui.is_scrolled(),
             title: app.title(),
             least: Size {

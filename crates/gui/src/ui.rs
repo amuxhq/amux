@@ -188,6 +188,11 @@ pub struct Ui<A> {
     pub(crate) finger: Option<Finger<A>>,
     pub(crate) coast: Option<SlotCoast>,
     pub(crate) ticks: u32,
+    /// What there was last to say to a screen reader, and how often there
+    /// has been something.
+    pub(crate) announced: (u32, Rc<str>),
+    /// What each thing that announces was about as it was last laid out.
+    heard: HashMap<Id, Id>,
     /// The menu beside words a finger selected, and which words those were.
     beside: Option<WordsMenu<A>>,
     /// What a finger is on, or was a moment ago.
@@ -410,6 +415,8 @@ impl<A: Clone + 'static> Ui<A> {
             finger: None,
             coast: None,
             ticks: 0,
+            announced: (0, "".into()),
+            heard: HashMap::new(),
             beside: None,
             menu: Vec::new(),
             lit_up: None,
@@ -687,6 +694,7 @@ impl<A: Clone + 'static> Ui<A> {
             geometry = self.place_all();
         }
         let was = std::mem::replace(&mut self.geometry, Rc::new(geometry));
+        self.announce();
         self.refocus(&was);
         self.let_go();
         self.settle();
@@ -695,6 +703,22 @@ impl<A: Clone + 'static> Ui<A> {
         self.pick_on();
         self.come_into_sight();
         self.geometry.clone()
+    }
+
+    fn announce(&mut self) {
+        let geometry = self.geometry.clone();
+        let mut heard = HashMap::new();
+        for place in geometry.live_places() {
+            let Some((what, words)) = &place.node.says.announces else {
+                continue;
+            };
+            let was = self.heard.get(&place.node.id);
+            if was.is_some_and(|was| was != what) && !words.is_empty() {
+                self.announced = (self.announced.0 + 1, words.clone());
+            }
+            heard.insert(place.node.id, *what);
+        }
+        self.heard = heard;
     }
 
     /// A view of the system's that has the keyboard shows whole as it gets

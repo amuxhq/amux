@@ -86,6 +86,7 @@ fn one(row: &Row) -> El<Do> {
                     .lines(1)
                     .stiff(),
             ])
+            .least(0.0, look.least())
             .pads([12.0, MARGIN, 4.0, MARGIN])
             .held(HELD)
             .name(said(&file.name, &file.place, None))
@@ -104,7 +105,7 @@ fn one(row: &Row) -> El<Do> {
                 runs(&it.runs, look.mono, INK).lines(1).grow(),
             ])
             .gap(12.0)
-            .least(0.0, look.grown(44.0))
+            .least(0.0, look.grown(44.0).max(look.least()))
             .pad_xy(MARGIN, 4.0)
             .held(HELD)
             .name(text(&it.runs))
@@ -117,7 +118,7 @@ fn one(row: &Row) -> El<Do> {
             let said = span(say::more_lines(file.more), look.detail, MUTED);
             let from = MARGIN + look.grown(NUMBERS) + 12.0;
             row_of([words(said)])
-                .least(0.0, look.grown(44.0))
+                .least(0.0, look.grown(44.0).max(look.least()))
                 .pads([4.0, MARGIN, 4.0, from])
                 .held(HELD)
                 .press(Offer::Ready(does))

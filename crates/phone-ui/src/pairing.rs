@@ -5,6 +5,7 @@ use app_core::PairEnd;
 use app_core::devices::{AskView, Others, PairingStage, PairingView};
 use gui::el::{El, maybe, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::said::{device, offer};
 use ui_parts::{devices as said, icons};
 use wire::Platform;
@@ -87,7 +88,9 @@ pub fn pairing(view: &PairingView, app: &FromApp) -> El<Do> {
         PairingStage::Paired => {
             let title = format!("Paired with {name}");
             sheet.content.push(tile(look, icons::CHECK, ADDED));
-            sheet.content.push(centred(&title, look.title, INK));
+            sheet
+                .content
+                .push(centred(&title, look.title, INK).role(Role::Heading));
             let mut detail = "Its agents are on your phone now.".to_owned();
             if view.name_taken {
                 detail = format!(
@@ -168,7 +171,9 @@ fn asked(look: &Look, sheet: &mut Sheet, ask: &AskView) {
 
 fn head(look: &Look, sheet: &mut Sheet, platform: Platform, title: &str) {
     sheet.content.push(tile(look, glyph(platform), INK));
-    sheet.content.push(centred(title, look.title, INK));
+    sheet
+        .content
+        .push(centred(title, look.title, INK).role(Role::Heading));
 }
 
 fn same(name: &str) -> String {

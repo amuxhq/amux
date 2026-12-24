@@ -3,6 +3,7 @@
 use app_core::buying::{BuyingStage, PlanLine, ProView, Unconfirmed};
 use gui::el::{Align, El, Offer, column, maybe, nothing, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::offer;
 
@@ -26,7 +27,7 @@ pub fn paywall(pro: &ProView, app: &FromApp) -> El<Do> {
     let working = matches!(pro.stage, BuyingStage::Buying | BuyingStage::Confirming);
 
     let mut content = vec![
-        words(span("Reach your agents anywhere", look.title, INK)),
+        words(span("Reach your agents anywhere", look.title, INK)).role(Role::Heading),
         words(span(
             "Pro relays connections when your phone and device aren’t on the same network. \
              Devices on the same network connect without it.",
@@ -132,6 +133,7 @@ fn plan(look: &Look, listed: &PlanLine, working: bool) -> El<Do> {
     line(look, radio(look, listed.chosen), what, price)
         .held(HELD)
         .name(format!("{period} {}", listed.plan.price))
+        .role(Role::RadioButton)
         .on(listed.chosen)
         .press(choose)
 }

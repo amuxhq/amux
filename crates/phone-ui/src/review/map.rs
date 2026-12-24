@@ -24,7 +24,6 @@ use crate::foot::over_foot;
 use crate::look::*;
 
 /// The room at a file's start for what opens it.
-const TWIST: f32 = 40.0;
 /// Between the ground of the file being read and the page's edge.
 const IN: f32 = 8.0;
 
@@ -126,7 +125,7 @@ fn one(row: &Row) -> El<Do> {
             let changed = lines(it.added, it.removed);
             let name = rich(name.collect::<Vec<_>>()).lines(1).grow();
             line_of(look, [name, changes(look, changed)])
-                .pads([4.0, MARGIN, 4.0, IN + TWIST])
+                .pads([4.0, MARGIN, 4.0, IN + look.least()])
                 .name(said(&it.scope.join(" › "), "", changed))
                 .press(goes(&row.chat, &file.path, Some(&it.target)))
         }
@@ -145,9 +144,9 @@ fn file(row: &Row, at: usize) -> El<Do> {
     let look = &*row.look;
     let file = &row.map[at];
     let here = row.here.as_ref().is_some_and(|it| it.path == file.path);
-    let height = look.grown(46.0);
+    let height = look.grown(46.0).max(look.least());
     let twist = match file.outline.is_empty() {
-        true => column([]).width(TWIST).stiff(),
+        true => column([]).width(look.least()).stiff(),
         false => {
             let icon = match row.open {
                 true => icons::CHEVRON_DOWN,
@@ -162,7 +161,7 @@ fn file(row: &Row, at: usize) -> El<Do> {
                 false => format!("Open {}", file.path),
             };
             middle(mark(icon, look.grown(16.0), FAINT))
-                .size(TWIST, height)
+                .size(look.least(), height)
                 .stiff()
                 .round(CONTROL)
                 .held(HELD)
@@ -335,5 +334,6 @@ fn row_of(gap: f32, kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 
 /// A row to press, as tall as a finger needs.
 fn line_of(look: &Look, kids: impl IntoIterator<Item = El<Do>>) -> El<Do> {
-    row_of(10.0, kids).least(0.0, look.grown(44.0)).held(HELD)
+    let height = look.grown(44.0).max(look.least());
+    row_of(10.0, kids).least(0.0, height).held(HELD)
 }

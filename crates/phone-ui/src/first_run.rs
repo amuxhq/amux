@@ -7,6 +7,7 @@ use app_core::devices::DevicesView;
 use app_core::network::{NetworkView, Sight};
 use gui::el::{El, Offer, column, maybe, nothing, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::offer;
 
@@ -31,7 +32,7 @@ pub fn first_run(
         .collect();
     let looking = network.is_some_and(|network| network.sight == Sight::Looking);
     let head = margin([
-        words(span("Pair your first device", look.title, INK)),
+        words(span("Pair your first device", look.title, INK)).role(Role::Heading),
         words(span(
             "amux runs agents on your devices. Pair one and its agents appear here.",
             look.detail,

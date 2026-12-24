@@ -71,6 +71,17 @@ pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> 
     column([rows]).pad_xy(MARGIN, 0.0)
 }
 
+/// Rows that each stand on a card of their own on Android, and together on
+/// the iPhone, where no card is drawn.
+pub fn apart(look: &Look, from: f32, rows: Vec<El<Do>>) -> El<Do> {
+    match look.system {
+        System::Iphone => group(look, from, rows),
+        System::Android => {
+            column(rows.into_iter().map(|one| group(look, from, [one]))).gap(8.0)
+        }
+    }
+}
+
 /// How far in the line between rows starts, under rows that are led by an
 /// icon, and under those that are not.
 pub const AFTER_LEAD: f32 = PAD + LEAD + BETWEEN;
@@ -80,6 +91,12 @@ pub const PLAIN: f32 = PAD;
 /// Any of the three may be nothing.
 #[track_caller]
 pub fn line(look: &Look, lead: El<Do>, what: El<Do>, trail: El<Do>) -> El<Do> {
+    line_in(look, PAD, lead, what, trail)
+}
+
+/// [`line`], its ends `inset` in from the group's.
+#[track_caller]
+pub fn line_in(look: &Look, inset: f32, lead: El<Do>, what: El<Do>, trail: El<Do>) -> El<Do> {
     let lead = match lead.is_nothing() {
         true => lead,
         false => middle(lead).width(LEAD).stiff(),
@@ -91,7 +108,7 @@ pub fn line(look: &Look, lead: El<Do>, what: El<Do>, trail: El<Do>) -> El<Do> {
     };
     row([lead, what.grow(), trail])
         .gap(BETWEEN)
-        .pad_xy(PAD, 12.0)
+        .pad_xy(inset, 12.0)
         .least(0.0, look.grown(48.0))
 }
 
@@ -184,6 +201,14 @@ pub fn action(look: &Look, icon: Option<Drawing>, said: &str, ink: Shade) -> El<
     )
 }
 
+/// The page's own heading, on the iPhone. Android's bar says it.
+pub fn heading(look: &Look, title: &str, under: Option<&str>) -> El<Do> {
+    if look.system == System::Android {
+        return nothing();
+    }
+    margin([said(look, title, look.title, INK, under)])
+}
+
 /// What the rows under it are, in capitals.
 pub fn caps(look: &Look, said: &str) -> El<Do> {
     let set = look.caption.weight(SEMIBOLD);
@@ -222,7 +247,7 @@ pub fn pill(look: &Look, said: &str) -> El<Do> {
 }
 
 /// A word to be pressed among words.
-pub fn link(look: &Look, said: &str, set: Type) -> El<Do> {
+pub fn link(said: &str, set: Type) -> El<Do> {
     words(span(said.to_owned(), set.weight(MEDIUM), ACCENT))
         .lines(1)
         .pad_xy(4.0, 6.0)
@@ -252,8 +277,18 @@ pub fn centred(said: &str, set: Type, ink: Shade) -> El<Do> {
     words(span(said.to_owned(), set, ink)).lines_stand(Align::Middle)
 }
 
+/// Something under way, said with a dot, in the middle of the width.
+pub fn waiting(look: &Look, said: &str) -> El<Do> {
+    let set = look.detail.weight(SEMIBOLD);
+    let words = words(span(said.to_owned(), set, MUTED));
+    let line = row([dot(MUTED), words]).gap(8.0);
+    column([line.side(Align::Middle)]).pads([12.0, 0.0, 4.0, 0.0])
+}
+
 /// A sheet's inside, or a page that asks for one thing: what it says down to
-/// where the buttons are, which stay at the foot over the keyboard.
+/// where the buttons are, which stay at the foot over the keyboard. Where the
+/// text is so large that the foot would cover what is asked, it follows it
+/// and scrolls with it instead.
 #[track_caller]
 pub fn asking(app: &FromApp, key: &str, content: Vec<El<Do>>, foot: Vec<El<Do>>) -> El<Do> {
     let [top, right, bottom, left] = app.around.clear();
@@ -263,5 +298,9 @@ pub fn asking(app: &FromApp, key: &str, content: Vec<El<Do>>, foot: Vec<El<Do>>)
     let foot = column(foot)
         .gap(10.0)
         .pads([0.0, right + MARGIN, bottom + 16.0, left + MARGIN]);
+    if app.look.stacks() {
+        let both = column([content, foot]);
+        return scroll(key, both).fades(GROUND).grow_down();
+    }
     column([scroll(key, content).fades(GROUND), foot]).grow_down()
 }

@@ -1,0 +1,403 @@
+//! The Devices tab: what is paired, what could be, what was ignored, and a
+//! device's own page.
+
+use app_core::devices::{DeviceRow, DeviceToolState, DevicesView, UnpairQuestion};
+use app_core::network::{NetworkView, Sight};
+use app_core::{DeviceLine, DevicePlace};
+use app_phone::{PhoneIntent, PhonePage};
+use gui::brush::Drawing;
+use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
+use gui::text::span;
+use ui_parts::devices as said;
+use ui_parts::said::{Now, device, facts, offer};
+use ui_parts::icons;
+use wire::Platform;
+
+use crate::controls::{Tone, button, tick};
+use crate::does::Do;
+use crate::look::*;
+use crate::network::unseen;
+use crate::rows::*;
+use crate::{FromApp, HERE};
+
+pub fn devices(view: &DevicesView, network: Option<&NetworkView>, app: &FromApp) -> El<Do> {
+    match &view.open {
+        Some(open) => {
+            let shown = view.rows.iter().find(|row| row.host == *open);
+            maybe(shown, |shown| about(shown, app))
+        }
+        None => list(view, network, app),
+    }
+}
+
+fn list(view: &DevicesView, network: Option<&NetworkView>, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let of = |place| view.rows.iter().filter(move |row| row.place == place);
+    let paired: Vec<_> = of(DevicePlace::Paired).collect();
+    let ready: Vec<_> = of(DevicePlace::Ready).collect();
+    let ignored: Vec<_> = of(DevicePlace::Ignored).collect();
+    if paired.is_empty() && ready.is_empty() && ignored.is_empty() {
+        let none = (!view.loading).then(|| none(look, network));
+        return page(app, "devices", [none.unwrap_or_else(nothing)]);
+    }
+    let away = paired.iter().find(|row| row.line == DeviceLine::Away);
+    let listed = |row: &&DeviceRow| listed(look, row, app.now);
+    let ignored_rows = (!ignored.is_empty()).then(|| {
+        let head = ignored_head(look, view, ignored.len());
+        let under = view.ignored_shown.then(|| ignored.iter().map(listed));
+        let rows = std::iter::once(head).chain(under.into_iter().flatten());
+        group(look, AFTER_LEAD, rows)
+    });
+    let parts = [
+        maybe(unseen(look, network, false), |unseen| margin([unseen])),
+        maybe(away, |row| callout(look, row)),
+        group(look, AFTER_LEAD, paired.iter().map(listed)),
+        maybe((!ready.is_empty()).then_some(()), |()| {
+            let rows = group(look, AFTER_LEAD, ready.iter().map(listed));
+            column([header(look, "Ready to pair"), rows]).gap(6.0)
+        }),
+        maybe(ignored_rows, |rows| rows),
+    ];
+    page(app, "devices", parts)
+}
+
+/// Nothing is listed at all.
+fn none(look: &Look, network: Option<&NetworkView>) -> El<Do> {
+    let blocked = network.is_some_and(|network| {
+        matches!(
+            network.sight,
+            Sight::Refused { .. }
+                | Sight::NoNetwork { .. }
+                | Sight::Failed { .. }
+        )
+    });
+    let how = match look.system {
+        System::Iphone => {
+            "Open amux on a device on this network to pair it, or scan the code it shows with the \
+             Camera app."
+        }
+        System::Android => {
+            "Open amux on a device on this network to pair it, or scan the code it shows with the \
+             camera."
+        }
+    };
+    let found = column([
+        words(span("No devices yet", look.title, INK)),
+        words(span(
+            "A device running amux on this network appears here, ready to pair.",
+            look.detail,
+            MUTED,
+        )),
+    ])
+    .gap(8.0);
+    let parts = [
+        maybe((!blocked).then_some(()), |()| found),
+        maybe(unseen(look, network, blocked), |unseen| unseen),
+        words(span(how, look.detail, MUTED)),
+    ];
+    column(parts).gap(16.0).pads([16.0, MARGIN, 0.0, MARGIN])
+}
+
+/// The picture of a device by what it runs.
+pub fn glyph(platform: Platform) -> Drawing {
+    match platform {
+        Platform::Linux => icons::SERVER,
+        Platform::Ios | Platform::Android => icons::PHONE,
+        Platform::Macos | Platform::Windows | Platform::Unspecified => icons::DESKTOP,
+    }
+}
+
+/// A row's second line: what it runs and how it is reached, or which device
+/// brought it until somebody has looked.
+fn line_of(row: &DeviceRow, now: &Now) -> String {
+    let (_, reached) = said::reached(row, HERE, now);
+    if let Some(added) = said::added_by(row) {
+        return facts([added, reached]);
+    }
+    let unpaired = matches!(row.place, DevicePlace::Ready | DevicePlace::Ignored);
+    match said::system(row.platform).filter(|_| !unpaired) {
+        Some(system) => facts([system.to_owned(), reached]),
+        None => reached,
+    }
+}
+
+/// There, or near enough to be: the rest are drawn quieter.
+fn present(row: &DeviceRow) -> bool {
+    said::present(row) || row.line == DeviceLine::Connecting
+}
+
+pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
+    let here = present(row_of);
+    let name = device(&row_of.name);
+    let under = line_of(row_of, now);
+    let ink = if here { MUTED } else { FAINT };
+    let lead = mark(glyph(row_of.platform), look.grown(LEAD), ink);
+    let title = look.body.weight(ui_parts::look::SEMIBOLD);
+    let what = said(look, name, title, if here { INK } else { MUTED }, Some(&under));
+    let called = format!("{name}, {under}");
+    let trail = match row_of.place {
+        DevicePlace::Ready => offered(look, row_of),
+        DevicePlace::Ignored => {
+            let restore = offer(&row_of.restore);
+            named(look, "Restore", name, restore)
+        }
+        DevicePlace::Paired | DevicePlace::ThisDevice => {
+            let new = row_of.new.then(|| dot(ACCENT));
+            row([new.unwrap_or_else(nothing), chevron(look)]).gap(10.0)
+        }
+    };
+    let whole = line(look, lead, what, trail)
+        .held(HELD)
+        .name(called)
+        .press(offer(&row_of.open));
+    let ignore = offer(&row_of.ignore);
+    match ignore {
+        Offer::Hidden => whole,
+        ignore => whole.second_menu(vec![Item::Do {
+            name: "Ignore".to_owned(),
+            offer: ignore,
+            ticked: false,
+            shortcut: None,
+        }]),
+    }
+}
+
+/// A pill with a word on it, told apart from the next row's by the device's
+/// name.
+fn named(look: &Look, said: &str, name: &str, does: Offer<Do>) -> El<Do> {
+    match does {
+        Offer::Hidden => nothing(),
+        does => pill(look, said).name(format!("{said} {name}")).press(does),
+    }
+}
+
+/// What can be done with a device nobody paired: pair it, or, when only the
+/// relay reaches it and the plan does not carry that, get Pro.
+pub fn offered(look: &Look, row_of: &DeviceRow) -> El<Do> {
+    let name = device(&row_of.name);
+    if row_of.line == DeviceLine::NeedsPro {
+        return named(look, "Get Pro", name, get_pro(row_of));
+    }
+    named(look, "Pair", name, offer(&row_of.pair))
+}
+
+/// The row's own way to Pro, or else the page that sells it.
+fn get_pro(row_of: &DeviceRow) -> Offer<Do> {
+    match offer(&row_of.get_pro) {
+        Offer::Hidden => Offer::Ready(Do::Core(PhoneIntent::Open(PhonePage::Pro))),
+        own => own,
+    }
+}
+
+fn ignored_head(look: &Look, view: &DevicesView, count: usize) -> El<Do> {
+    let lead = mark(icons::BAN, look.grown(LEAD), MUTED);
+    let turned = match view.ignored_shown {
+        true => mark(icons::CHEVRON_DOWN, look.grown(16.0), FAINT),
+        false => chevron(look),
+    };
+    let count = words(span(count.to_string(), look.body, MUTED)).lines(1);
+    let trail = row([count, turned]).gap(8.0);
+    let what = words(span("Ignored", look.body, MUTED));
+    line(look, lead, what, trail)
+        .held(HELD)
+        .name("Ignored")
+        .on(view.ignored_shown)
+        .press(offer(&view.show_ignored))
+}
+
+/// A paired device only a paid plan reaches, with the way to the plan.
+fn callout(look: &Look, row_of: &DeviceRow) -> El<Do> {
+    let title = format!("{} is away", device(&row_of.name));
+    let lead = mark(icons::USER_X, look.grown(LEAD), MUTED);
+    let what = said(
+        look,
+        &title,
+        look.detail.weight(ui_parts::look::SEMIBOLD),
+        INK,
+        Some("Relayed connections need Pro"),
+    );
+    let trail = named(look, "Subscribe", device(&row_of.name), get_pro(row_of));
+    let card = column([line(look, lead, what, trail)])
+        .fill(SUNKEN)
+        .round(CARD);
+    column([card]).pad_xy(MARGIN, 0.0)
+}
+
+/// A device's own page.
+fn about(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
+    if matches!(row_of.place, DevicePlace::Ready | DevicePlace::Ignored) {
+        return offered_page(row_of, app);
+    }
+    let look = app.look;
+    let name = device(&row_of.name);
+    let status = said::status(row_of, HERE, app.now);
+    let meaning = said::meaning(row_of, HERE);
+    let unpaired = row_of.line == DeviceLine::Unpaired;
+    let pair_again = unpaired.then(|| offer(&row_of.pair));
+    let subscribe = (row_of.line == DeviceLine::Away).then(|| get_pro(row_of));
+    // A button is one only where it offers something.
+    let wide = |said, does: Option<Offer<Do>>| {
+        let does = does.filter(|does| !matches!(does, Offer::Hidden));
+        maybe(does, |does| {
+            column([button(look, said, Tone::First, does)]).pad_xy(MARGIN, 0.0)
+        })
+    };
+    let go = |icon, said, does: Offer<Do>| match does {
+        Offer::Hidden => nothing(),
+        does => line(
+            look,
+            mark(icon, look.grown(LEAD), MUTED),
+            words(span(said, look.body, INK)),
+            chevron(look),
+        )
+        .held(HELD)
+        .name(said)
+        .press(does),
+    };
+    let doing = [
+        go(icons::FOLDER, "Browse Files", offer(&row_of.files)),
+        go(icons::PLUS, "New Agent Here", offer(&row_of.new_agent)),
+    ];
+    let remove = offer(&row_of.remove);
+    let unpair = offer(&row_of.unpair);
+    let last = match unpair {
+        Offer::Hidden => (remove, "Remove From List", format!("Remove {name}")),
+        unpair => (unpair, "Unpair This Device", format!("Unpair {name}")),
+    };
+    let (does, said_of_it, called) = last;
+    let last = match does {
+        Offer::Hidden => nothing(),
+        does => action(look, None, said_of_it, REMOVED)
+            .held(HELD)
+            .name(called)
+            .press(does),
+    };
+    let parts = [
+        heading(look, name, Some(&status)),
+        maybe(meaning, |meaning| {
+            margin([words(span(meaning, look.detail, MUTED))])
+        }),
+        wide("Pair Again", pair_again),
+        wide("Subscribe", subscribe),
+        group(look, AFTER_LEAD, doing),
+        group(look, PLAIN, known(look, row_of, app.now)),
+        group(look, PLAIN, [last]),
+    ];
+    page(app, "device", parts)
+}
+
+/// What is known of a paired device.
+fn known(look: &Look, row_of: &DeviceRow, now: &Now) -> Vec<El<Do>> {
+    let mut all: Vec<(String, String, bool)> = Vec::new();
+    let mut add = |name: &str, value: Option<String>| {
+        if let Some(value) = value {
+            all.push((name.to_owned(), value, name == "Version"));
+        }
+    };
+    add("Paired", said::paired_on(row_of, now));
+    add("Last seen", said::last_seen(row_of, now));
+    add("Platform", said::system(row_of.platform).map(str::to_owned));
+    add("Version", row_of.version.clone());
+    let signed = |signed| if signed { "Signed in" } else { "Not signed in" };
+    add(
+        "amux account",
+        row_of.signed_in.map(|it| signed(it).to_owned()),
+    );
+    for tool in &row_of.tools {
+        let state = match tool.state {
+            DeviceToolState::SignedIn => signed(true),
+            DeviceToolState::SignedOut { .. } => signed(false),
+            DeviceToolState::NotInstalled { .. } => "Not installed",
+        };
+        add(&tool.name, Some(state.to_owned()));
+    }
+    add(
+        "Last try",
+        row_of
+            .last_error
+            .is_some()
+            .then(|| "Could not connect".to_owned()),
+    );
+    let mut rows: Vec<_> = all
+        .into_iter()
+        .map(|(name, value, mono)| {
+            let set = if mono { look.small_mono } else { look.body };
+            let (what, value) = valued(look, &name, &value, set);
+            line(look, nothing(), what, value)
+        })
+        .collect();
+    if !row_of.addresses.is_empty() {
+        let at = column([
+            words(span("Addresses", look.body, INK)),
+            words(span(row_of.addresses.join("\n"), look.small_mono, MUTED)).selects(),
+        ])
+        .gap(4.0);
+        rows.push(line(look, nothing(), at, nothing()));
+    }
+    rows
+}
+
+/// A device nobody paired: what it is, what pairing gives, and the two
+/// things to do with it.
+fn offered_page(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let name = device(&row_of.name);
+    let status = said::status(row_of, HERE, app.now);
+    let reach = match said::system(row_of.platform) {
+        Some(system) => facts([system.to_owned(), status]),
+        None => status,
+    };
+    let needs_pro = row_of.line == DeviceLine::NeedsPro;
+    let meaning = match needs_pro {
+        true => "Only a relayed connection reaches it, and relayed connections need Pro.",
+        false => "Pair to see its agents here and start new ones on it.",
+    };
+    let content = vec![
+        tile(look, glyph(row_of.platform), INK),
+        centred(name, look.title, INK),
+        centred(&reach, look.detail, MUTED),
+        centred(meaning, look.body, MUTED),
+    ];
+    let foot = match offer(&row_of.restore) {
+        Offer::Hidden => {
+            let first = match needs_pro {
+                true => button(look, "Get Pro", Tone::First, get_pro(row_of)),
+                false => button(look, "Pair", Tone::First, offer(&row_of.pair)),
+            };
+            vec![
+                first,
+                button(look, "Ignore", Tone::Beside, offer(&row_of.ignore)),
+            ]
+        }
+        restore => vec![button(look, "Restore", Tone::First, restore)],
+    };
+    asking(app, "device", content, foot)
+}
+
+/// Asked before a device is unpaired, on a sheet.
+pub fn unpairing(question: &UnpairQuestion, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let name = device(&question.name);
+    let lost = said::unpairing(&question.name, question.platform, HERE);
+    let others = (!question.others.is_empty()).then(|| {
+        let (does, when) = said::others(true, &question.others);
+        let turn = match question.others_too {
+            true => &question.turn_off,
+            false => &question.turn_on,
+        };
+        tick(look, &does, &when, question.others_too, offer(turn))
+    });
+    let content = vec![
+        words(span(format!("Unpair {name}?"), look.title, INK)),
+        words(span(lost, look.body, MUTED)),
+        maybe(question.failed.as_ref(), |why| {
+            words(span(said::still_paired(why), look.detail, REMOVED))
+        }),
+    ];
+    let foot = vec![
+        maybe(others, |others| others),
+        button(look, "Unpair", Tone::Undoes, offer(&question.unpair)),
+        button(look, "Cancel", Tone::Beside, offer(&question.cancel)),
+    ];
+    asking(app, "unpair", content, foot)
+}

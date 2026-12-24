@@ -12,6 +12,8 @@ pub enum Do {
     /// Opens a page in the person's browser.
     Open(String),
     Copy(String),
+    /// Freezes what is on screen and begins a report of it.
+    Report,
     /// Asks the person which photos, or which files, go with this chat's
     /// message.
     PickPhotos(ChatId),

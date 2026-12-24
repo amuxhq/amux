@@ -31,7 +31,7 @@
 //! will do.
 //!
 //! **Controls** are in `controls.rs`: `button` and `buttons`, `switch`,
-//! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
+//! `radio`, `segmented`, `pills`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
 //! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
 //! never asks which phone it is on. What a finger rests on has `.held(HELD)`.
@@ -71,28 +71,39 @@
 //! [`MARGIN`]: look::MARGIN
 //! [`FLOATS_IN`]: look::FLOATS_IN
 
+mod accounts;
 mod asks;
 mod chat;
 mod composer;
 pub mod controls;
+mod devices;
 mod does;
 mod drawn;
 mod feed;
 mod fields;
+mod first_run;
 pub mod look;
+mod network;
+mod pairing;
+mod paywall;
+mod report;
 pub mod rows;
+mod settings;
 mod step;
 #[cfg(test)]
 mod stories;
+mod usage;
 
 use std::rc::Rc;
 
-use app_phone::{PhonePage, PhoneScreen};
+use app_core::fleet::NoAgents;
+use app_core::reports::ReportView;
+use app_phone::{PhonePage, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
 pub use fields::{Written, number, written};
-use gui::el::El;
+use gui::el::{El, layers};
 use gui::window::Around;
 pub use look::{Look, System, theme};
 pub use ui_parts::said::Now;
@@ -106,14 +117,111 @@ pub struct FromApp<'a> {
 }
 
 /// The page the phone shows now, and its fields; nothing where that page is
-/// not drawn here.
+/// not drawn here. What a sheet holds is shown as the page.
 pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
-    let page = screen.frame.stack.last().map(|page| &page.page);
-    match page? {
+    let (page, fields) = over(screen, app).or_else(|| under(screen, app))?;
+    let page = match &screen.pages.report {
+        Some(ReportView::Offered { take, no }) => {
+            layers([page, report::offered(take, no, app)])
+        }
+        _ => page,
+    };
+    Some((page, fields))
+}
+
+/// What stands over the tabs and their pages: a report, a question, or what a
+/// sheet holds.
+fn over(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let pages = &screen.pages;
+    let bare = |page| Some((page, Vec::new()));
+    if let Some(view @ ReportView::Open(open)) = &pages.report {
+        return Some((report::report(open, app), report::written(view)));
+    }
+    let account = pages.account.as_ref();
+    let offered = account.and_then(|account| account.offer.as_ref());
+    if let Some(offered) = offered.filter(|_| screen.frame.offer) {
+        return bare(accounts::offered(offered, app));
+    }
+    if let Some(ask) = pages.devices_around.asks.first() {
+        return bare(pairing::ask(ask, app));
+    }
+    let devices = pages.devices.as_ref();
+    if let Some(pairing) = devices.and_then(|devices| devices.pairing.as_ref()) {
+        return bare(pairing::pairing(pairing, app));
+    }
+    if let Some(question) = devices.and_then(|devices| devices.unpair.as_ref()) {
+        return bare(devices::unpairing(question, app));
+    }
+    let accounts = pages.accounts.as_ref();
+    if let Some(question) = accounts.and_then(|accounts| accounts.question.as_ref()) {
+        return Some((
+            accounts::leaving(question, app),
+            accounts::written(question),
+        ));
+    }
+    if let Some(question) = pages.usage.as_ref().and_then(|usage| usage.question.as_ref()) {
+        return bare(usage::redeem(question, app));
+    }
+    match screen.frame.sheet.as_ref()?.kind {
+        SheetKind::Accounts => {
+            bare(accounts::switcher(accounts?, &screen.frame.offers, app))
+        }
+        SheetKind::Settings => bare(settings_of(screen, app)),
+        SheetKind::NewAgent => None,
+    }
+}
+
+fn settings_of(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
+    let pages = &screen.pages;
+    let made_of = settings::Settings {
+        page: pages.settings.as_ref(),
+        accounts: pages.accounts.as_ref(),
+        account: pages.account.as_ref(),
+        appearance: pages.appearance.as_ref(),
+        notifications: pages.notifications.as_ref(),
+        export: pages.export.as_ref(),
+    };
+    settings::settings(made_of, app)
+}
+
+/// The page on top of the tab on show, or the tab itself.
+fn under(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let pages = &screen.pages;
+    let bare = |page| Some((page, Vec::new()));
+    let Some(page) = screen.frame.stack.last() else {
+        return foot(screen, app);
+    };
+    match &page.page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             Some((chat(screen, id, app), written(screen, id, app.now)))
         }
+        PhonePage::Settings => bare(settings_of(screen, app)),
+        PhonePage::Usage => bare(usage::usage(pages.usage.as_ref()?, app)),
+        PhonePage::UsageAccount => {
+            let usage = pages.usage.as_ref()?;
+            bare(usage::account(usage, usage.open.as_ref()?, app))
+        }
+        PhonePage::Pro => bare(paywall::paywall(pages.pro.as_ref()?, app)),
         _ => None,
+    }
+}
+
+/// A tab with nothing over it.
+fn foot(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let pages = &screen.pages;
+    let network = pages.network.as_ref();
+    let bare = |page| Some((page, Vec::new()));
+    match screen.frame.tab {
+        Tab::Devices => bare(devices::devices(pages.devices.as_ref()?, network, app)),
+        Tab::Agents => {
+            let nothing = pages.fleet.as_ref()?.nothing;
+            if nothing != Some(NoAgents::None { paired: false }) {
+                return None;
+            }
+            let devices = pages.devices.as_ref();
+            let account = pages.account.as_ref();
+            bare(first_run::first_run(devices, network, account, app))
+        }
     }
 }
 

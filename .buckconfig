@@ -44,10 +44,13 @@
   # What lets `buck2 clean --stale` trim buck-out under a running daemon
   # (docs/BUILD.md); without it the command does nothing.
   defer_write_actions = true
-  # A daemon reads defer_write_actions and project.ignore when it starts, and
-  # changing them doesn't restart one; changing daemon_buster does. Bump it
-  # with any such setting so running daemons pick the change up.
-  daemon_buster = 2
+  # How often a daemon asks forge about every blob it relies on, which keeps
+  # them from being evicted: well within cas_ttl_secs below.
+  ttl_refresh_frequency_seconds = 900
+  # A daemon reads the settings above and below and project.ignore when it
+  # starts, and changing them doesn't restart one; changing daemon_buster
+  # does. Bump it with any such setting so running daemons pick the change up.
+  daemon_buster = 3
 
 # Every action goes to forge (scripts/forge.py): on a Mac or Linux host,
 # the local daemon on loopback. Buck2 records only remotely executed results in
@@ -58,6 +61,11 @@
   cas_address = grpc://127.0.0.1:50051
   tls = false
   instance_name = main
+  # How long a daemon trusts that forge still has a blob without asking. Its
+  # own default, three hours, comes to more than five in the worst case, and a
+  # busy day turns forge's store over in fewer: a build then fails on a blob
+  # evicted since. Asking is cheap: 45,000 blobs take a fifth of a second.
+  cas_ttl_secs = 1800
 
 # A machine's own settings (another forge endpoint, for instance) go in
 # .buckconfig.local, which is not committed.

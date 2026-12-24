@@ -183,12 +183,7 @@ impl ProfileRuntime {
     /// Writes an automatic bundle off the caller, for `whose` asking: under
     /// the guard a shutdown waits on, so none starts once the profile stops
     /// waiting.
-    pub(crate) fn dump_unasked(
-        self: &Arc<Self>,
-        reason: String,
-        check: String,
-        whose: &'static str,
-    ) {
+    pub fn dump_unasked(self: &Arc<Self>, reason: String, check: String, whose: &'static str) {
         self.dump_unasked_with(reason, check, whose, None);
     }
 
@@ -229,9 +224,8 @@ impl ProfileRuntime {
     /// An agent's core asked for a dump over its control connection, after
     /// this host's own limit per kind.
     ///
-    /// A step over its budget is counted and not dumped: the agent's core
-    /// does not keep its inputs, so its dump cannot say what made a step
-    /// slow, and on a busy machine every agent asks.
+    /// A step over its budget is counted and not dumped
+    /// ([`core_ring::DumpReason`]).
     pub(crate) fn agent_asked(self: &Arc<Self>, id: Uuid, asked: wire::DumpAsked) {
         let check = if asked.invariant.is_empty() {
             String::new()
@@ -239,7 +233,7 @@ impl ProfileRuntime {
             asked.check.clone()
         };
         let kind = if check.is_empty() {
-            DumpKind::OverBudget(None)
+            DumpKind::OverBudget
         } else {
             DumpKind::Violation(check.clone().into())
         };

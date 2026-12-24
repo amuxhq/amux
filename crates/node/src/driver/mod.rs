@@ -37,7 +37,7 @@ use std::time::Duration;
 
 pub(crate) use calls::{Answers, Delivered};
 use calls::{CallTable, Carried};
-use core_ring::{DumpKind, DumpLimit, Ring};
+use core_ring::{DumpLimit, Ring};
 use daemon_core::payload::{
     Answer, BlobRefusal, CallError, ChannelError, ClientRequest, JobResult, PeerFailure, PeerRead,
     PeerRequest, Response, Status,
@@ -206,7 +206,7 @@ impl Driver {
         store: Sqlite,
         dir: PathBuf,
         options: StartOptions,
-        (dump_interval_ms, over_budget_dump_interval_ms): (u64, u64),
+        dump_interval_ms: u64,
         cores: Option<Cores>,
     ) -> (Self, CoreThread) {
         let (inputs, fed) = mpsc::channel(INPUT_ROOM);
@@ -275,8 +275,7 @@ impl Driver {
             link_alarm: None,
             waiting: HashMap::new(),
             ticked: None,
-            counted: DumpLimit::new(dump_interval_ms),
-            dumps: DumpLimit::new(dump_interval_ms).with_over_budget(over_budget_dump_interval_ms),
+            dumps: DumpLimit::new(dump_interval_ms),
             settings: None,
             holding: std::collections::BTreeSet::new(),
             trust: trust.clone(),
@@ -596,10 +595,7 @@ pub(crate) struct CoreThread {
     waiting: HashMap<daemon_core::AgentId, Vec<Waiting>>,
     /// The clocks as last told to the core: policy time, then link time.
     ticked: Option<(u64, u64)>,
-    /// The checks that broke and were counted in usage, by check.
-    counted: DumpLimit,
-    /// The dumps the core asked for that were written, by kind: a step
-    /// over its budget by the kind of input it took.
+    /// What the core asked to be reported and was, by kind.
     dumps: DumpLimit,
     /// The settings as last told to the core.
     settings: Option<Settings>,
@@ -1348,25 +1344,27 @@ impl CoreThread {
                 ));
             }
             Output::Dump { reason } => {
-                // The core logged why. The bundle is written off this
-                // thread, reading the store between later steps, so a burst
-                // of the same reason is one bundle. Usage counts every
-                // check on the same window whatever its dumps' window, so a
-                // count reads the same across kinds of check.
-                let now = runtime.clock_now().max(0) as u64;
-                let check = reason.check().map_or("", |check| check.id).to_owned();
-                let core = analytics::CheckCore::Daemon;
-                if let Some(held_back) = self.counted.admit(DumpKind::check(&reason), now) {
-                    runtime.check_failed(core, &check, held_back);
+                // The core logged why, which is all there is to say of a
+                // long wait.
+                if matches!(reason, daemon_core::DumpReason::Waited(_)) {
+                    return;
                 }
+                let now = runtime.clock_now().max(0) as u64;
                 let Some(admitted) = limited_dump_reason(&mut self.dumps, &reason, now) else {
                     return;
                 };
-                runtime.dump_unasked(
-                    admitted.reason,
-                    analytics::check_id(core, &check),
-                    "the daemon core",
-                );
+                let core = analytics::CheckCore::Daemon;
+                let check = reason.check();
+                runtime.check_failed(core, check.map_or("", |check| check.id), admitted.held_back);
+                // The bundle is written off this thread, reading the store
+                // between later steps.
+                if let Some(check) = check {
+                    runtime.dump_unasked(
+                        admitted.reason,
+                        analytics::check_id(core, check.id),
+                        "the daemon core",
+                    );
+                }
             }
             Output::Channel(word) => match self.channel_reply.take() {
                 Some(reply) => {
@@ -1928,23 +1926,12 @@ mod tests {
         for at in [1, DumpLimit::INTERVAL_MS - 1] {
             assert_eq!(limited_dump_reason(&mut limit, &broke, at), None);
         }
-        // A step over its budget is news beside it.
-        let slow = daemon_core::DumpReason::OverBudget {
-            micros: 250_000,
-            budget: daemon_core::StepBudget::DAEMON,
-            input: Some("Retain"),
-        };
-        let slow = limited_dump_reason(&mut limit, &slow, 2).unwrap().reason;
-        assert_eq!(
-            slow,
-            "the daemon core: a Retain step took 250000 µs, over its budget of 100000 µs"
-        );
         let second = limited_dump_reason(&mut limit, &broke, DumpLimit::INTERVAL_MS).unwrap();
         assert_eq!(second.held_back, 2);
         let second = second.reason;
         assert!(
             second.starts_with(CORE_VIOLATION_DUMP)
-                && second.ends_with("(2 more like it were not dumped since the last)"),
+                && second.ends_with("(2 more like it were not reported since the last)"),
             "{second}"
         );
     }

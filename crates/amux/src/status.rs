@@ -120,6 +120,10 @@ fn login_line(config: &InstallationConfig, config_path: Option<&Path>) -> String
     let on = node::supervisor::login::StartAtLogin::here(&config.root, named)
         .is_ok_and(|login| login.is_on());
     match (config.start_at_login, on) {
+        (true, true) if node::supervisor::login::ends_at_logout() => {
+            "Starts at login and stops at logout; `loginctl enable-linger` keeps it running."
+                .to_owned()
+        }
         (true, true) => "Starts at login.".to_owned(),
         (false, false) => {
             "Does not start at login; `amux config set start_at_login true` makes it.".to_owned()

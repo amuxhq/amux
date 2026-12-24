@@ -1227,6 +1227,7 @@ name = "core-ring"
 version = "0.1.0"
 dependencies = [
  "journal",
+ "os",
  "postcard",
  "serde",
  "serde_json",

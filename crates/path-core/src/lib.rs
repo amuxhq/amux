@@ -305,9 +305,9 @@ impl Paths {
     }
 
     /// One input in, outputs appended. Ends by checking the invariants; a
-    /// violation appends [`Output::Dump`], as does a step over its budget.
+    /// violation appends [`Output::Dump`], as does a slow step.
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
-        let started = core_ring::StepStart::now();
+        let started = core_ring::StepStart::now(self.budget);
         self.switched = None;
         match input {
             Input::Candidate { addr, source } => self.candidate(addr, source, out),
@@ -362,8 +362,7 @@ impl Paths {
         self.arm(out);
         let checked = self.check_step_invariants();
         out.extend(
-            core_ring::finish_step(started, self.budget, 0, None, checked)
-                .map(|reason| Output::Dump { reason }),
+            core_ring::finish_step(started, None, checked).map(|reason| Output::Dump { reason }),
         );
     }
 

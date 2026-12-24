@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use app_core::kit::{ChatId, Shared};
 use app_core::{AskBody, AskCard, FilePatch};
-use gui::el::{Align, El, column, rich, row, scroll, words};
+use gui::el::{Align, El, column, rich, row, scroll, sideways, words};
 use gui::list::{RowId, list_of};
 use gui::text::span;
 use ui_format::{HighlightedCode, LineKind, TokenKind};
@@ -116,11 +116,14 @@ impl Patches {
         }
     }
 
-    /// Its first lines, which scroll with what is around them, and whether
-    /// there are more.
+    /// Its first lines, which go on sideways and scroll down with what is
+    /// around them, and whether there are more.
     pub fn start<A: Does>(&self, look: &Look, most: usize) -> (El<A>, bool) {
-        let rows = self.now.as_ref().map_or(&[][..], |patch| &patch.rows);
-        let shown = column(rows.iter().take(most).map(|row| drawn(look, row)));
+        let Some(Patch { number, rows, .. }) = &self.now else {
+            return (column([]), false);
+        };
+        let first = rows.iter().take(most).map(|row| drawn(look, row, false));
+        let shown = sideways(("patch", number), column(first));
         let shown = shown.read_by_key().fill(look.inset).round(look.round);
         (shown.clip().selects(), rows.len() > most)
     }
@@ -131,7 +134,7 @@ impl Patches {
         };
         let shown = match rows.len() < SCROLLS {
             true => {
-                let rows = rows.iter().map(|row| drawn(look, row));
+                let rows = rows.iter().map(|row| drawn(look, row, true));
                 scroll(("patch", number), column(rows)).most_height(TALLEST)
             }
             false => {
@@ -139,7 +142,7 @@ impl Patches {
                 let value = move |rows: &[Row], at: usize| (look.clone(), rows[at].clone());
                 let id = |row: &Row| RowId::of(row.at);
                 list_of(("patch", number), rows.clone(), id, value, |(look, row)| {
-                    drawn(look, row)
+                    drawn(look, row, true)
                 })
                 .el()
                 .height(TALLEST)
@@ -184,7 +187,8 @@ fn rows(patch: &[FilePatch], colours: impl Fn(&FilePatch) -> HighlightedCode) ->
     all.map(|(at, what)| Row { at, what }).collect()
 }
 
-fn drawn<A: Does>(look: &Look, row_: &Row) -> El<A> {
+/// A line that `wraps` is as wide as its room, and any other as it is long.
+fn drawn<A: Does>(look: &Look, row_: &Row, wraps: bool) -> El<A> {
     match &row_.what {
         What::File(path) => {
             let path = span(path.clone(), look.caption.weight(SEMIBOLD), look.text);
@@ -207,15 +211,19 @@ fn drawn<A: Does>(look: &Look, row_: &Row) -> El<A> {
                     crate::code::shade(look, *kind),
                 )
             });
+            let code = match wraps {
+                true => rich(runs).grow(),
+                false => rich(runs).lines(1).stiff(),
+            };
             // What goes on under the line keeps to where its code starts.
             let indent = "\u{a0}".repeat(*indent);
             let line = row([
-                column([sign]).width(16.0).stiff(),
+                column([sign]).least(16.0, 0.0).stiff(),
                 words(span(indent, look.small_code, look.prose))
                     .lines(1)
                     .stiff()
                     .joined(""),
-                rich(runs).grow().joined(""),
+                code.joined(""),
             ])
             .cross(Align::Start)
             .pad_xy(0.0, 1.0);

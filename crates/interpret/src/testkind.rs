@@ -83,6 +83,10 @@ pub struct State<const FORGET: bool> {
     /// The encoded [`Snapshot`] of the last `stands` fact.
     #[serde(default)]
     stands: Vec<u8>,
+    /// The encoded [`wire::CodexAsk`] last asked, where it stands in for a
+    /// Codex agent, whose snapshot has those.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    codex_ask: Vec<u8>,
     /// The attachments, encoded, of each prompt handed to the provider with
     /// some and not reflected yet, by its input id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -124,6 +128,16 @@ impl<const FORGET: bool> State<FORGET> {
     }
 
     fn body(&self) -> Vec<u8> {
+        let codex = wire::CodexAsk::decode(self.codex_ask.as_slice()).unwrap_or_default();
+        let mut open = self.shared.asks().open_asks().iter();
+        if codex.body.is_some() && open.any(|ask| ask.key == codex.key) {
+            let asks = vec![codex];
+            return wire::CodexSnapshot {
+                asks,
+                ..Default::default()
+            }
+            .encode_to_vec();
+        }
         let said = ClaudeSnapshot::decode(self.stands().body.as_slice()).unwrap_or_default();
         let unknown = unknown::claude();
         ClaudeSnapshot {
@@ -329,6 +343,10 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     })),
                     ..Default::default()
                 };
+                if let Some(ask) = message::<wire::CodexAsk>(&value, "codex") {
+                    let key = id.clone();
+                    state.codex_ask = wire::CodexAsk { key, ..ask }.encode_to_vec();
+                }
                 let asked = message::<ClaudeAsk>(&value, "body").unwrap_or_else(permission);
                 shared.open_ask(ClaudeAsk {
                     key: id,
@@ -741,6 +759,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             wake: None,
             housekeep_after: None,
             stands: Vec::new(),
+            codex_ask: Vec::new(),
             attached: Vec::new(),
         };
         let step = state.shared.initial_step(Self::unknown_snapshot());

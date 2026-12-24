@@ -1,6 +1,9 @@
 package sh.amux.features
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +36,21 @@ class DrawnPages(
 
     /** Its place is there no more. */
     fun forget(name: String) {
-        kept.remove(name)?.page?.destroy()
+        val gone = kept.remove(name) ?: return
+        // Whoever shows it still speaks to it while its view is taken off.
+        val destroy = { Handler(Looper.getMainLooper()).post(gone.page::destroy) }
+        if (!gone.view.isAttachedToWindow) {
+            destroy()
+            return
+        }
+        gone.view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+
+            override fun onViewDetachedFromWindow(view: View) {
+                view.removeOnAttachStateChangeListener(this)
+                destroy()
+            }
+        })
     }
 
     /** Lets go of those whose name is none of these. */

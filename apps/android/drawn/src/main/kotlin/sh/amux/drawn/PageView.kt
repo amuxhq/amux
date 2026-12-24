@@ -315,6 +315,8 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     override fun dispatchDraw(canvas: Canvas) {
         if (painter.ground == 0) return
+        // Compose clips no view, and the page's ground is all there is room for.
+        canvas.clipRect(0, 0, width, height)
         painter.draw(
             canvas,
             view = { place ->
@@ -385,6 +387,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         finger = MotionEvent.INVALID_POINTER_ID
         Native.touch(page, cameDown.first, cameDown.second, System.nanoTime(), TAKEN)
         follow()
+        menu.finger = cameDown.first
         openMenu(menu)
     }
 

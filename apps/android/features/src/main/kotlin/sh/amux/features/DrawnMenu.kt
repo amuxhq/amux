@@ -1,10 +1,12 @@
 package sh.amux.features
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -16,9 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import sh.amux.design.AmuxIcon
@@ -33,11 +37,21 @@ import sh.amux.drawn.PageMenu
 internal fun DrawnMenu(menu: PageMenu, chosen: (Int) -> Unit, close: () -> Unit) {
     var shown by remember(menu) { mutableStateOf(menu) }
     val of = menu.of
+    // What a finger holds stays marked, and the menu opens by the finger.
+    menu.finger?.let {
+        Box(
+            Modifier
+                .offset { IntOffset(of.left.roundToInt(), of.top.roundToInt()) }
+                .size(with(LocalDensity.current) { DpSize(of.width().toDp(), of.height().toDp()) })
+                .background(AmuxTheme.colors.ink.copy(alpha = 0.06f), RoundedCornerShape(menu.round)),
+        )
+    }
+    val left = menu.finger ?: of.left
     Box(
         Modifier
-            .offset { IntOffset(of.left.roundToInt(), of.top.roundToInt()) }
+            .offset { IntOffset(left.roundToInt(), of.top.roundToInt()) }
             .layout { measurable, _ ->
-                val size = Constraints.fixed(of.width().roundToInt(), of.height().roundToInt())
+                val size = Constraints.fixed((of.right - left).roundToInt(), of.height().roundToInt())
                 val placed = measurable.measure(size)
                 layout(placed.width, placed.height) { placed.place(0, 0) }
             },

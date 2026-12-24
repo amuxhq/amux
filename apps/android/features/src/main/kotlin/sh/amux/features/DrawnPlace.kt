@@ -228,7 +228,12 @@ private fun Written(drawn: DrawnField, among: MutableMap<FieldId, Writes>, with:
     when (val field = drawn.field) {
         is FieldId.Message -> {
             val composer = pages.chats[field.v1]?.composer ?: return
-            MessageField(drawn, among, with, chips = { composer.value.chips }, modifier) {
+            // Its commands are offered only while the caret is at its end.
+            val caretAway = CoreChipField.CaretAway(
+                known = { composer.value.caretAway },
+                says = { with.act(Act.Composer(field.v1, ComposerAct.CaretAway(it))) },
+            )
+            MessageField(drawn, among, with, chips = { composer.value.chips }, modifier, caretAway) {
                 Act.Composer(field.v1, ComposerAct.Write(it))
             }
         }
@@ -247,6 +252,7 @@ private fun MessageField(
     with: DrawnWith,
     chips: () -> List<sh.amux.appcore.Chip>,
     modifier: Modifier,
+    caretAway: CoreChipField.CaretAway? = null,
     act: (MessageAct) -> Act,
 ) {
     val now by rememberUpdatedState(drawn)
@@ -256,6 +262,7 @@ private fun MessageField(
         chips = chips,
         typed = { write(MessageAct.Typed(it)) },
         pasted = { text, at -> write(MessageAct.AttachText(text, at)) },
+        caretAway = caretAway,
     )
     Among(drawn.field, among, field) {
         object : Writes {

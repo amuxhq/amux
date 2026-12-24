@@ -637,6 +637,21 @@ fn a_page_that_was_pulled_past_its_end_takes_a_press_as_soon_as_it_rests() {
 }
 
 #[test]
+fn on_an_iphone_a_page_pulled_past_its_end_takes_a_press_before_it_is_all_the_way_back() {
+    let mut hand = hand(long);
+    hand.uses(Fingers::Apple);
+    hand.down(50.0, 50.0);
+    hand.to(50.0, 60.0);
+    hand.to(50.0, 90.0);
+    hand.up(50.0, 90.0);
+    hand.passes(500);
+    hand.down(50.0, 50.0);
+    hand.passes(60);
+    hand.up(50.0, 50.0);
+    assert_eq!(hand.did(), ["top"]);
+}
+
+#[test]
 fn what_goes_sideways_coasts_and_gives_way_too() {
     let screen = |_: &Around, _: &Made| {
         let wide = row([

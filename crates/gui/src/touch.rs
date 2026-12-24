@@ -516,7 +516,7 @@ impl<A: Clone + 'static> Ui<A> {
         geometry.over(at).into_iter().find_map(|it| {
             let node = &geometry.places[it].node;
             let (goes, down) = match &node.is {
-                Is::List(roll) => (roll.borrow().is_coasting(now), true),
+                Is::List(roll) => (roll.borrow().is_caught(now), true),
                 _ if let Some(aside) = aside_of(node) => (aside.borrow().is_coasting(), false),
                 Is::Slot(_) => {
                     let coast = self.coast.as_ref().filter(|it| it.what == node.id);

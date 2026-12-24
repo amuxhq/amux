@@ -703,6 +703,10 @@ pub(crate) fn tall(px: f32) -> i32 {
     (px - HAIR).ceil() as i32
 }
 
+/// How far from its place, in points, what was pulled past an end no longer
+/// takes a touch for one that stops it.
+const NEARLY_BACK: f32 = 16.0;
+
 /// A line of a row and where it stands.
 #[derive(Clone, Debug)]
 struct Held {
@@ -2188,6 +2192,17 @@ impl<A: 'static> Roll<A> {
     /// It goes on by itself, or is on its way back from past an end.
     pub fn is_coasting(&self, now: Time) -> bool {
         self.coast.is_some() || !self.pull.is_back(now, self.view.bends)
+    }
+
+    /// A touch now stops it, and so presses nothing. The last of the way back
+    /// from past an end is too slow and short for anybody to mean to stop it.
+    pub fn is_caught(&self, now: Time) -> bool {
+        let bends = self.view.bends;
+        let long = self.view.height as f32;
+        self.coast.is_some()
+            || !self.pull.is_back(now, bends)
+                && (bends == Bends::Android
+                    || self.pull.shows(now, bends, long).abs() > NEARLY_BACK * self.view.scale)
     }
 
     /// A finger holds it, and stops it. Says how fast it went, in points a

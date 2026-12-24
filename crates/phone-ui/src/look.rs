@@ -96,8 +96,12 @@ impl Look {
         let hair = 0.34;
         let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
         let (mono, small_mono) = (code(14.0), code(12.5));
-        // Larger, too few letters fit across to read by.
-        let code_size = (13.0 * text).min(20.0);
+        let code_size = match system {
+            // Larger, too few letters fit across to read by.
+            System::Iphone => (13.0 * text).min(20.0),
+            // Somebody who set large text keeps it in code too.
+            System::Android => 13.0 * text,
+        };
         let title = Type::words(headed(26.0, text)).weight(SEMIBOLD);
         let parts = ui_parts::Look {
             text: INK,

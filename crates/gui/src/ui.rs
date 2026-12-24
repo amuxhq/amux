@@ -501,11 +501,6 @@ impl<A: Clone + 'static> Ui<A> {
         (self.stale, self.dirty) = (true, true);
     }
 
-    /// What was pressed or typed is answered by the same screen.
-    pub fn stays(&mut self) {
-        self.shows += 1;
-    }
-
     fn resolve(&mut self, el: El<A>, parent: Id, at: usize) -> Option<Rc<Node<A>>> {
         let id = match el.key {
             Some(key) if el.anywhere => Id(key),

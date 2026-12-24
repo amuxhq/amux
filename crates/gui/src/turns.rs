@@ -266,9 +266,10 @@ impl<M: App> Turns<M> {
             let mut effects = step(&mut inside.app);
             let around = inside.ui.how_it_stands();
             effects.extend(inside.app.stands_in(&around));
-            match inside.app.stays() {
-                true => inside.ui.stays(),
-                false => inside.show(now),
+            // What was pressed is answered by the next screen, however long
+            // that is in coming.
+            if !inside.app.stays() {
+                inside.show(now);
             }
             effects
         };

@@ -100,7 +100,7 @@ fn all(
     };
     let rows = Rc::new(files(map, &page.outlines));
     let list = list_of(("review map", id), rows, |row: &At| row.0, value, one);
-    let list = list.about(look.grown(46.0)).go(go);
+    let list = list.about(look.grown(46.0)).from_start().go(go);
     list.el().pads(clear).name("Changed files")
 }
 
@@ -256,7 +256,7 @@ fn searched(id: &ChatId, page: &ReviewPageView, app: &FromApp, clear: [f32; 4]) 
     // What other words find starts from its first again.
     let key = ("review found", id, page.search.words.text.trim());
     let list = list_of(key, Rc::new(rows), |row: &At| row.0, value, hit);
-    let list = list.about(look.grown(48.0)).el();
+    let list = list.about(look.grown(48.0)).from_start().el();
     list.pads(clear).name("Found in the changes")
 }
 

@@ -149,6 +149,7 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
         |(look, entry)| described(look, entry),
     )
     .about(100.0)
+    .from_start()
     .el()
 }
 

@@ -59,7 +59,8 @@ pub fn found(
     // What other words find starts from its nearest again.
     let key = ("found", of, &find.at, words);
     let list = list_of(key, Rc::new(rows), |row: &At| row.0, value, one);
-    list.about(look.grown(48.0)).el().pads(clear).name("Found")
+    let list = list.about(look.grown(48.0)).from_start();
+    list.el().pads(clear).name("Found")
 }
 
 fn one(row: &Row) -> El<Do> {

@@ -304,7 +304,8 @@ fn folders(
         value,
         entry,
     );
-    list.about(look.grown(48.0)).el().pads(clear).name("Folder")
+    let list = list.about(look.grown(48.0)).from_start();
+    list.el().pads(clear).name("Folder")
 }
 
 fn entry(shown: &Row) -> El<Do> {

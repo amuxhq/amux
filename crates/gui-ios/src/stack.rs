@@ -8,8 +8,8 @@ use std::rc::Rc;
 use gui::geom::{Rect, Round};
 use gui::paint::{Frame, Layer, PagePlace};
 use gui_apple::{Gpu, Painted};
-use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, ProtocolObject};
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
@@ -146,10 +146,10 @@ impl Stack {
         })
     }
 
-    pub fn clips(&self) -> Vec<Retained<Clip>> {
+    pub fn clips(&self) -> Vec<(u64, Retained<Clip>)> {
         let pieces = self.pieces.borrow();
         let clips = pieces.iter().filter_map(|it| match it {
-            Piece::Hosted(_, clip) => Some(clip.clone()),
+            Piece::Hosted(number, clip) => Some((*number, clip.clone())),
             Piece::Paint(_) => None,
         });
         clips.collect()
@@ -194,9 +194,17 @@ define_class!(
     #[unsafe(super(UIView))]
     #[thread_kind = MainThreadOnly]
     #[name = "AmuxHostedClip"]
+    #[ivars = RefCell<Option<Weak<AnyObject>>>]
     pub struct Clip;
 
     impl Clip {
+        // VoiceOver goes on from here in what lists this one.
+        #[unsafe(method_id(accessibilityContainer))]
+        fn accessibility_container(&self) -> Option<Retained<AnyObject>> {
+            let listed = self.ivars().borrow().as_ref().and_then(Weak::load);
+            listed.or_else(|| Some(unsafe { self.superview() }?.into()))
+        }
+
         // A drag to the side is left to the swipe that goes back, which UIKit
         // asks about here too.
         #[unsafe(method(gestureRecognizerShouldBegin:))]
@@ -222,7 +230,7 @@ impl Clip {
     /// `on` is told of a drag on the native view that it has no use for: its
     /// own gestures come first, and one with nothing to scroll has none.
     fn new(on: &UIView) -> Retained<Self> {
-        let made = Self::alloc(on.mtm()).set_ivars(());
+        let made = Self::alloc(on.mtm()).set_ivars(RefCell::default());
         let made: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         made.setClipsToBounds(true);
         let pan = UIPanGestureRecognizer::new(on.mtm());
@@ -234,6 +242,11 @@ impl Clip {
         pan.setDelegate(Some(ProtocolObject::from_ref(&*made)));
         made.addGestureRecognizer(&pan);
         made
+    }
+
+    /// What lists it for VoiceOver, where that is not the view it is in.
+    pub fn listed_in(&self, container: Option<&AnyObject>) {
+        self.ivars().replace(container.map(Weak::new));
     }
 
     fn place(&self, place: &PagePlace, scale: f64) {

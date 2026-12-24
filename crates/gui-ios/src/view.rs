@@ -290,7 +290,7 @@ define_class!(
         fn accessibility_elements(&self) -> Option<Retained<NSArray>> {
             let ivars = self.ivars();
             self.tell_reader();
-            Some(ivars.access.elements(self, ivars.stack.clips()))
+            Some(ivars.access.elements(self, &ivars.stack))
         }
 
         #[unsafe(method_id(accessibilityHitTest:withEvent:))]
@@ -449,6 +449,10 @@ impl View {
 
     pub(crate) fn content(&self) -> &Rc<dyn Content> {
         &self.ivars().content
+    }
+
+    pub(crate) fn stack(&self) -> &Stack {
+        &self.ivars().stack
     }
 
     pub(crate) fn tell(&self, input: Input) {

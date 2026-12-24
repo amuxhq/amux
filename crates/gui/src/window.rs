@@ -25,7 +25,7 @@ use std::time::Duration;
 
 pub use accesskit;
 
-pub use crate::access::for_fingers;
+pub use crate::access::{for_fingers, page_name};
 use crate::el::Pad;
 use crate::geom::{Point, Rect, Round, Size};
 use crate::paint::Frame;

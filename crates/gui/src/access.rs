@@ -20,6 +20,12 @@ pub(crate) fn menu_of(element: Id) -> Id {
     element.within("second menu")
 }
 
+/// What the place of a native view is known by, for whoever shows that view
+/// to put it there for a screen reader too.
+pub fn page_name(page: u64) -> String {
+    format!("page {page}")
+}
+
 impl<A> Place<A> {
     /// What it is to somebody who cannot see it, if it is anything: a box
     /// that only holds others is not.
@@ -264,6 +270,9 @@ impl<A: Clone> Geometry<A> {
                 _ => {}
             }
             one.set_bounds(bounds(place.at));
+            if let Is::Page(page) = &place.node.is {
+                one.set_author_id(page_name(*page));
+            }
             if let Some(help) = place.node.why_not().or(place.node.says.help.as_deref()) {
                 one.set_description(help);
             }

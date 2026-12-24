@@ -70,7 +70,6 @@ public final class AttachCards: AmuxView {
         // Placed by hand: it is scaled about its lower edge.
         card.translatesAutoresizingMaskIntoConstraints = true
         card.layer.anchorPoint = CGPoint(x: 0.5, y: 1)
-        card.setAmuxReport("chat.plus")
         addSubview(card)
     }
 
@@ -138,7 +137,7 @@ public final class AttachCards: AmuxView {
         content.topAnchor.constraint(greaterThanOrEqualTo: box.topAnchor, constant: 12).isActive = true
 
         let button = AmuxButton(
-            identifier: "chat.attach.\(choice.rawValue)", label: title, style: .control, design: design, content: box)
+            label: title, style: .control, design: design, content: box)
         button.onTap = { [weak self] in
             guard let self else { return }
             let pick = pick

@@ -20,30 +20,21 @@ public final class StoreFailureController: AmuxViewController {
         super.viewDidLoad()
         let ground = GroundView(design: design)
         view.addPinnedSubview(ground)
-        view.accessibilityIdentifier = "store-failure"
-        view.accessibilityValue = message
 
         let icon = AmuxIconView(.hardDrive, size: 39, tint: design.inkMuted.uiColor)
         let title = AmuxLabel(String(localized: "Store unavailable"), role: .screenTitle, ink: design.ink, design: design)
-        title.accessibilityIdentifier = "store-failure.title"
-        title.accessibilityValue = String(localized: "Store unavailable")
 
         let cause = AmuxLabel(
             String(localized: "amux stopped because it can’t use this account’s store."),
             role: .body, ink: design.inkMuted, design: design
         )
-        cause.accessibilityIdentifier = "store-failure.cause"
 
         let remedy = AmuxLabel(message, role: .monoSmall, ink: design.inkFaint, design: design)
-        remedy.accessibilityIdentifier = "store-failure.remedy"
-        remedy.accessibilityValue = message
 
         let button = ActionButton(
             String(localized: "Relaunch"),
             kind: .primary,
             fill: true,
-            identifier: "store-failure.relaunch",
-            accessibilityLabel: String(localized: "Relaunch"),
             design: design,
             action: relaunch
         )

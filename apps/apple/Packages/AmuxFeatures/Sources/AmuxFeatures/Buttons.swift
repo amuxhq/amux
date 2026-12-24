@@ -20,16 +20,13 @@ public final class ActionButton: AmuxView {
         _ title: String,
         kind: ActionKind = .primary,
         fill: Bool = false,
-        identifier: String,
-        accessibilityLabel: String? = nil,
         design: Design = .app,
         action: @escaping @MainActor () -> Void = {}
     ) {
         self.kind = kind
         self.titleLabel = AmuxLabel(title, role: .bodyEmphasis, ink: design.ink, lines: 1, alignment: .center, design: design)
         self.button = AmuxButton(
-            identifier: identifier,
-            label: accessibilityLabel ?? title,
+            label: title,
             style: .control,
             design: design
         )

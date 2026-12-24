@@ -79,7 +79,6 @@ public final class PhoneShellController: AmuxViewController,
 
         let openLabel = AmuxLabel(String(localized: "Open"), role: .caption, ink: design.accent, lines: 1, design: design)
         notMadeOpenButton = AmuxButton(
-            identifier: "not-made.open",
             label: String(localized: "Open"),
             design: design,
             content: openLabel
@@ -108,48 +107,34 @@ public final class PhoneShellController: AmuxViewController,
 
         let frame = mirror.frame
         let pages = mirror.shared.pages
-        let tab = frame.tab
 
-        // 1. Shell status report for journeys & tests.
-        let shellValue: String = if let sheet = frame.sheet {
-            switch sheet.kind {
-            case .settings, .accounts: "you"
-            case .newAgent: tab == .agents ? "agents" : "hosts"
-            }
-        } else {
-            tab == .agents ? "agents" : "hosts"
-        }
-        view.setAmuxReport("shell", value: shellValue)
-
-        // 2. Sync tabs & floating New Agent button.
+        // 1. Sync tabs & floating New Agent button.
         tabsController.syncFromMirror()
 
-        // 3. Reconcile navigation stack (`frame.stack`).
+        // 2. Reconcile navigation stack (`frame.stack`).
         reconcileStack(frame.stack)
 
-        // 4. Not-made banner.
+        // 3. Not-made banner.
         if let notMade = frame.notMade {
             let reason = notMadeReason(notMade.why)
             notMadeDetail.text = reason
             notMadeOpenButton.isHidden = frame.offers.newAgent.intent == nil
             notMadeContainer.isHidden = false
-            notMadeContainer.setAmuxReport("not-made", value: reason)
         } else {
             notMadeContainer.isHidden = true
-            notMadeContainer.amuxReport = nil
         }
 
-        // 5. Keep WKWebView cache in sync with listed pages.
+        // 4. Keep WKWebView cache in sync with listed pages.
         let listed = openPageIds()
         if listed != lastOpenPageIds {
             lastOpenPageIds = listed
             PhonePageWebs.shared.keep(listed)
         }
 
-        // 6. Reconcile the sheet.
+        // 5. Reconcile the sheet.
         reconcileSheet()
 
-        // 7. Reconcile global alerts & coordinators.
+        // 6. Reconcile global alerts & coordinators.
         reconcileGoneAlert(frame.gone)
         reconcileCrashesAlert(pages.crashes, blockedByGone: frame.gone != nil)
 
@@ -464,7 +449,6 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
             design: design
         )
         self.newAgentButton = AmuxButton(
-            identifier: "home.newAgent",
             label: String(localized: "New Agent")
         )
         super.init(nibName: nil, bundle: nil)

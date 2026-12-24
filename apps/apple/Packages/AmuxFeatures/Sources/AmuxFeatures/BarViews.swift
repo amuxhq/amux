@@ -11,7 +11,7 @@ final class NavTitleView: AmuxView {
     private let titleLabel: AmuxLabel
     private let subtitleLabel: AmuxLabel
 
-    init(title: String = "", subtitle: String = "", identifier: String? = nil, design: Design = .app) {
+    init(title: String = "", subtitle: String = "", design: Design = .app) {
         self.titleLabel = AmuxLabel(title, role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
         self.subtitleLabel = AmuxLabel(subtitle, role: .caption, ink: design.inkMuted, monospacedDigits: true, lines: 1, design: design)
         super.init(design: design)
@@ -22,10 +22,7 @@ final class NavTitleView: AmuxView {
         maximumContentSizeCategory = .extraLarge
         let stack = VStackView(spacing: 0, alignment: .leading, arrangedSubviews: [titleLabel, subtitleLabel])
         addPinnedSubview(stack)
-        if let identifier {
-            isAccessibilityElement = true
-            accessibilityIdentifier = identifier
-        }
+        isAccessibilityElement = true
         update(title: title, subtitle: subtitle)
     }
 
@@ -52,14 +49,12 @@ final class NavTitleView: AmuxView {
 /// when it disappears.
 final class LargeSubtitleView: AmuxView {
     private let label: AmuxLabel
-    private let identifier: String
     private var topConstraint: NSLayoutConstraint!
     private var bottomConstraint: NSLayoutConstraint!
     private var emptyHeightConstraint: NSLayoutConstraint!
     private var currentText: String = ""
 
-    init(identifier: String, design: Design = .app) {
-        self.identifier = identifier
+    init(design: Design = .app) {
         self.label = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 1, design: design)
         super.init(design: design)
         translatesAutoresizingMaskIntoConstraints = false
@@ -67,7 +62,6 @@ final class LargeSubtitleView: AmuxView {
         label.translatesAutoresizingMaskIntoConstraints = false
         label.isHidden = true
         label.isAccessibilityElement = false
-        label.accessibilityIdentifier = identifier
         addSubview(label)
 
         topConstraint = label.topAnchor.constraint(equalTo: topAnchor)
@@ -124,8 +118,6 @@ final class LargeSubtitleView: AmuxView {
             label.text = ""
             label.isAccessibilityElement = false
             label.accessibilityLabel = nil
-            label.accessibilityValue = nil
-            label.amuxReport = nil
             topConstraint.isActive = false
             bottomConstraint.isActive = false
             emptyHeightConstraint.isActive = true
@@ -138,8 +130,6 @@ final class LargeSubtitleView: AmuxView {
             label.text = currentText
             label.isAccessibilityElement = true
             label.accessibilityLabel = currentText
-            label.accessibilityValue = currentText
-            label.setAmuxReport(identifier, label: currentText, value: currentText)
         }
         invalidateIntrinsicContentSize()
         sizeToFit()
@@ -158,7 +148,7 @@ final class ChatTitleButton: AmuxView {
         self.nameLabel = AmuxLabel("", role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
         self.dashedIcon = AmuxIconView(.circleDashed, size: 12, fixed: true, tint: design.inkFaint.uiColor)
         self.placeLabel = AmuxLabel("", role: .caption, ink: design.inkMuted, lines: 1, design: design)
-        self.button = AmuxButton(identifier: "chat.title", label: "", style: .control, design: design)
+        self.button = AmuxButton(label: "", style: .control, design: design)
         super.init(design: design, frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
         maximumContentSizeCategory = .extraLarge
@@ -183,7 +173,6 @@ final class ChatTitleButton: AmuxView {
         agentName: String,
         placeLine: String,
         dashed: Bool,
-        headerValue: String,
         overviewOpen: Bool
     ) {
         nameLabel.text = agentName
@@ -193,12 +182,10 @@ final class ChatTitleButton: AmuxView {
         button.accessibilityHint = overviewOpen
             ? String(localized: "Back to the chat")
             : String(localized: "Opens the overview")
-        button.setAmuxReport("chat.title", label: agentName, value: agentName)
-        placeLabel.setAmuxReport("chat.header", label: placeLine, value: headerValue)
     }
 
     func update(name: String, under: String) {
-        update(agentName: name, placeLine: under, dashed: false, headerValue: under, overviewOpen: false)
+        update(agentName: name, placeLine: under, dashed: false, overviewOpen: false)
     }
 }
 
@@ -212,7 +199,7 @@ final class ChatChangesButton: AmuxView {
     override init(design: Design = .app, frame: CGRect = .zero) {
         self.addedLabel = AmuxLabel("", role: .caption, ink: design.added, monospacedDigits: true, lines: 1, design: design)
         self.removedLabel = AmuxLabel("", role: .caption, ink: design.removed, monospacedDigits: true, lines: 1, design: design)
-        self.button = AmuxButton(identifier: "chat.changes", label: "", style: .control, design: design)
+        self.button = AmuxButton(label: "", style: .control, design: design)
         super.init(design: design, frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
         maximumContentSizeCategory = .extraLarge
@@ -242,7 +229,6 @@ final class ChatChangesButton: AmuxView {
         addedLabel.text = "+\(added)"
         removedLabel.text = "\u{2212}\(removed)"
         button.accessibilityLabel = label
-        button.setAmuxReport("chat.changes", label: "+\(added) \u{2212}\(removed)")
     }
 }
 

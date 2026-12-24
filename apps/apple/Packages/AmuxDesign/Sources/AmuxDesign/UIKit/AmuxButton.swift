@@ -12,7 +12,7 @@ public enum AmuxPressStyle: Equatable, Sendable {
 /// Canonical tappable control for the iPhone app.
 ///
 /// Enforces at compile time:
-/// - `accessibilityIdentifier` and `accessibilityLabel` (required on init)
+/// - An `accessibilityLabel` (required on init)
 /// - At least a 44×44 pt touch target and accessibility frame via
 ///   `point(inside:with:)` and `accessibilityFrame`
 /// - Tactile press feedback respecting `AmuxEnvironment.current.reducesMotion`
@@ -31,7 +31,6 @@ public final class AmuxButton: UIControl {
     private let highlightOverlay = UIView()
 
     public init(
-        identifier: String,
         label: String,
         style: AmuxPressStyle = .control,
         design: Design = .app,
@@ -43,7 +42,6 @@ public final class AmuxButton: UIControl {
         translatesAutoresizingMaskIntoConstraints = false
         isAccessibilityElement = true
         accessibilityTraits = [.button]
-        accessibilityIdentifier = identifier
         accessibilityLabel = label
 
         contentContainer.isUserInteractionEnabled = false
@@ -196,14 +194,13 @@ public final class AmuxButton: UIControl {
 }
 
 /// Native `UIButton` that presents a `UIMenu` as its primary action, carries
-/// its own VoiceOver name and identifier, and enforces a 44×44 pt touch target.
+/// its own VoiceOver name, and enforces a 44×44 pt touch target.
 public final class AmuxMenuButton: UIButton {
     public let design: Design
     public var enforceMinimumTouchTarget: Bool = true
     private let contentContainer = UIView()
 
     public init(
-        identifier: String,
         label: String,
         design: Design = .app,
         content: UIView? = nil
@@ -212,7 +209,6 @@ public final class AmuxMenuButton: UIButton {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         showsMenuAsPrimaryAction = true
-        accessibilityIdentifier = identifier
         accessibilityLabel = label
 
         contentContainer.isUserInteractionEnabled = false

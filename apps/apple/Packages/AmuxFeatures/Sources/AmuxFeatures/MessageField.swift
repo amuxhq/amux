@@ -30,7 +30,6 @@ final class ComposerFieldView: UIView, PageField {
         chipOverlay = DraftChipOverlayView(design: design)
         super.init(frame: .zero)
         textView.translatesAutoresizingMaskIntoConstraints = false
-        textView.accessibilityIdentifier = "chat.field"
         addPinnedSubview(textView)
         addPinnedSubview(chipOverlay)
         handle.view = textView
@@ -46,8 +45,6 @@ final class ComposerFieldView: UIView, PageField {
     func update(chat: ChatMirror, placeholder: String) {
         textView.placeholder = placeholder
         textView.bind(chat)
-        let rawText = chat.composerStatic.field?.words.text ?? ""
-        textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
     }
 
     func show(_ field: DrawnPageField) {
@@ -767,20 +764,16 @@ final class DraftChipOverlayView: UIView {
             marker.backgroundColor = .clear
             marker.isUserInteractionEnabled = false
             marker.isAccessibilityElement = true
-            marker.accessibilityIdentifier = "chat.attachment"
             marker.accessibilityLabel = chip.label
-            marker.setAmuxReport("chat.attachment", label: chip.label)
             addSubview(marker)
 
             let removeBtn = AmuxButton(
-                identifier: "chat.attachment.remove",
                 label: String(localized: "Remove \(chip.label)"),
                 style: .control,
                 design: design
             )
             removeBtn.translatesAutoresizingMaskIntoConstraints = true
             removeBtn.frame = chip.cross
-            removeBtn.setAmuxReport("chat.attachment.remove", label: String(localized: "Remove"))
             let index = chip.at
             removeBtn.onTap = { [weak self] in self?.onRemove?(index) }
             addSubview(removeBtn)

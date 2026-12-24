@@ -38,7 +38,7 @@ fn act(of: &FilesOf, act: FilesAct) -> Do {
 }
 
 /// What the device is called that the files are on.
-fn on<'a>(screen: &'a PhoneScreen, of: &FilesOf) -> &'a str {
+pub fn on<'a>(screen: &'a PhoneScreen, of: &FilesOf) -> &'a str {
     let named = match of {
         FilesOf::Agent(chat) => screen.chats.get(chat).map(device),
         FilesOf::Device { host, .. } => {

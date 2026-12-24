@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use app_phone::{PhoneCore, PhonePage, PhonePlace, PhoneScreen};
+use app_phone::{PhoneCore, PhonePlace, PhoneScreen};
 use app_test::TestApp;
 use app_world::World;
 use gui::color::Shade;
@@ -18,6 +18,7 @@ use gui::ui::{Theme, Ui};
 use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBars, Time, Window};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use phone_ui::bar::{On, bar};
 use phone_ui::{Do, Drawn, FromApp, Look, Now, System, WebNow, Written};
 use ui_parts::{icons, middle};
 
@@ -180,16 +181,21 @@ impl Handset<'_> {
         shown.flat_map(|(_, fields)| fields).collect()
     }
 
-    /// What the system's bar would have for a title, or near enough.
+    /// What the system's bar has for a title.
     fn title(&self) -> String {
+        let phone = On {
+            look: &self.look,
+            now: &self.now(),
+            searching: false,
+        };
         let screen = self.app.screen();
-        let page = screen.frame.stack.last().map(|page| &page.page);
-        match page.and_then(PhonePage::chat) {
-            Some(chat) => screen.chats[chat].agent.name.clone(),
-            None => page.map_or(format!("{:?}", screen.frame.tab), |page| {
-                format!("{page:?}")
-            }),
-        }
+        let bar = bar(screen, &phone_ui::on_top(screen), &phone);
+        [Some(bar.title), bar.under]
+            .into_iter()
+            .flatten()
+            .filter(|said| !said.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 }
 

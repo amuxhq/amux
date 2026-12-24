@@ -155,7 +155,8 @@ impl Handset<'_> {
         let mut around = *around;
         around.phone.edges[0] = 0.0;
         self.with(&around, |screen, app| {
-            phone_ui::page(screen, &PhonePlace::Sheet, app)
+            let sheet = phone_ui::sheet_now(screen)?;
+            phone_ui::page(screen, &PhonePlace::Sheet(sheet.id), app)
         })
     }
 

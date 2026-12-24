@@ -159,8 +159,9 @@ pub enum PhonePlace {
     /// What a tab's stack stands on.
     Tab(Tab),
     Page(PhonePage),
-    /// Over the tabs and their pages.
-    Sheet,
+    /// Over the tabs and their pages. One sheet can come up as another goes
+    /// down, so each has its own number.
+    Sheet(u64),
 }
 
 /// What is shown over the tabs.

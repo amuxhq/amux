@@ -6,6 +6,10 @@ import android.graphics.RectF
 class PageMenu(left: Float, top: Float, right: Float, bottom: Float, val round: Float) {
     val of = RectF(left, top, right, bottom)
 
+    /** Where across the page the finger is that holds what it is of. */
+    var finger: Float? = null
+        internal set
+
     sealed interface Entry
 
     data object Line : Entry

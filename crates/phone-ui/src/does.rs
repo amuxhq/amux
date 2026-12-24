@@ -31,6 +31,12 @@ pub enum Do {
     Web {
         forward: bool,
     },
+    /// The person is to look for an agent ([`FromApp::searching`]).
+    ///
+    /// [`FromApp::searching`]: crate::FromApp::searching
+    Search,
+    /// Shows the files of the review on show, to go to one of them.
+    ReviewMap,
     /// The person is done looking for an agent. The app no longer says that
     /// they are, and does this where the list is still narrowed.
     EndSearch(Option<Box<Do>>),

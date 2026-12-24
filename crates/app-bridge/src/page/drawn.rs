@@ -12,15 +12,19 @@ use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
 use app_core::review::ReviewAct;
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
-use gui::el::{El, nothing};
+use gui::el::{El, Offer, nothing};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
+use phone_ui::bar::{Bar, Button, Choice, Does, On, Shows as Seen, bar};
 use phone_ui::{Do, Drawn, FromApp, Kept, Look, Made, Now, WebNow, Written};
 
 use super::newest::Newest;
 use super::workers::Workers;
-use super::{DrawnField, DrawnSheet, PageHost, system};
+use super::{
+    BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar, DrawnField, DrawnSheet, PageHost,
+    system,
+};
 use crate::PhoneApp;
 
 /// What a page is drawn from. It lives beside the page's turns, since a
@@ -34,6 +38,10 @@ struct From {
     described: RefCell<Option<Vec<Written>>>,
     /// Those the app was last told of.
     fields: RefCell<Vec<DrawnField>>,
+    /// And the bar.
+    bar: RefCell<Option<Bar>>,
+    /// The page's own number.
+    number: u64,
     screen: RefCell<Arc<PhoneScreen>>,
     kept: Kept,
     /// It is not as it was described any more.
@@ -91,10 +99,24 @@ impl From {
         let Some(fields) = self.described.take() else {
             return;
         };
+        self.tell_bar();
         let fields: Vec<_> = fields.into_iter().map(DrawnField::from).collect();
         if *self.fields.borrow() != fields {
             self.fields.replace(fields.clone());
             self.host.writes_in(fields);
+        }
+    }
+
+    fn tell_bar(&self) {
+        let phone = On {
+            look: &self.look.borrow(),
+            now: &self.now(),
+            searching: self.searching.get(),
+        };
+        let bar = bar(&self.screen.borrow(), &self.place, &phone);
+        if self.bar.borrow().as_ref() != Some(&bar) {
+            self.bar.replace(Some(bar.clone()));
+            self.host.bar(DrawnBar::of(bar, self.number));
         }
     }
 
@@ -216,7 +238,10 @@ impl Page {
         if phone_ui::hosts(&place).is_some() || !phone_ui::draws(&screen, &place) {
             return None;
         }
+        let number = MADE.replace(MADE.get() + 1);
         let from = Rc::new(From {
+            number,
+            bar: RefCell::default(),
             place,
             host,
             described: RefCell::default(),
@@ -238,7 +263,7 @@ impl Page {
         let (view, _window) = shows(turns.clone());
         turns.in_window(&_window);
         let page = Rc::new(Self {
-            number: MADE.replace(MADE.get() + 1),
+            number,
             turns,
             view,
             from,
@@ -254,12 +279,6 @@ impl Page {
         page.from.tell();
         make();
         Some(page)
-    }
-
-    pub fn searches(&self, on: bool) {
-        if self.from.searching.replace(on) != on {
-            self.news();
-        }
     }
 
     pub fn on_screen(&self, on: bool) {
@@ -298,6 +317,79 @@ fn numbered(number: u64) -> Option<Rc<Page>> {
     pages().into_iter().find(|page| page.number == number)
 }
 
+pub fn does(number: u64, does: Do) {
+    if let Some(page) = numbered(number) {
+        page.turns.raise(move |it| it.step(does), system::now());
+        page.view.look();
+    }
+}
+
+impl DrawnBar {
+    pub fn of(bar: Bar, page: u64) -> Self {
+        let act = |does| Arc::new(BarAct { does: (page, does) });
+        let offered = |does| match does {
+            Offer::Ready(does) => Some(act(does)),
+            Offer::Hidden | Offer::Off(_) => None,
+        };
+        let choice = |it: Choice| BarChoice {
+            shows: it.shows.into(),
+            name: it.name,
+            more: it.more,
+            ticked: it.ticked,
+            warns: it.warns,
+            act: offered(it.does),
+        };
+        let button = |it: Button| {
+            let (act, choices) = match it.does {
+                Does::Press(does) => (offered(does), Vec::new()),
+                Does::Menu(parts) => {
+                    let parts = parts.into_iter();
+                    let parts = parts.map(|part| part.into_iter().map(choice).collect());
+                    (None, parts.collect())
+                }
+            };
+            BarButton {
+                shows: it.shows.into(),
+                name: it.name,
+                act,
+                choices,
+            }
+        };
+        Self {
+            title: bar.title,
+            under: bar.under,
+            changed: bar.changed.map(BarChanged::from),
+            large: bar.large,
+            opens: bar.opens.map(act),
+            leaves: bar.leaves.map(act),
+            start: bar.start.into_iter().map(button).collect(),
+            end: bar.end.into_iter().map(button).collect(),
+        }
+    }
+}
+
+impl std::convert::From<[u32; 2]> for BarChanged {
+    fn from([added, removed]: [u32; 2]) -> Self {
+        Self { added, removed }
+    }
+}
+
+impl std::convert::From<Seen> for BarShows {
+    fn from(shows: Seen) -> Self {
+        match shows {
+            Seen::Icon(name) => Self::Icon {
+                name: name.to_owned(),
+            },
+            Seen::Account(who) => Self::Account {
+                name: who.name,
+                picture: who.picture,
+                signed_in: who.signed_in,
+            },
+            Seen::Changed(of) => Self::Changed { of: of.into() },
+        }
+    }
+}
+
 impl std::convert::From<phone_ui::Written> for DrawnField {
     fn from(written: phone_ui::Written) -> Self {
         Self {
@@ -329,6 +421,10 @@ impl App for Shows {
             }
             Do::EndSearch(_) => {
                 self.0.searching.set(false);
+                self.0.changed.set(true);
+            }
+            Do::Search => {
+                self.0.searching.set(true);
                 self.0.changed.set(true);
             }
             _ => {}
@@ -404,13 +500,13 @@ impl Shows {
             Do::PickFiles(field) => host.picks(false, field),
             Do::Report => host.reports(),
             Do::Clear(field) => host.clears(field),
+            Do::ReviewMap => host.shows_review_map(),
             Do::EndSearch(then) => {
-                host.search_ended();
                 if let Some(then) = then {
                     self.does(*then, window);
                 }
             }
-            Do::Fold(_) | Do::Web { .. } => {}
+            Do::Fold(_) | Do::Search | Do::Web { .. } => {}
         }
     }
 }

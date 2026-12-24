@@ -115,7 +115,7 @@ private fun DeviceList(devices: DevicesView, network: NetworkView?, nowMs: Long,
 }
 
 @Composable
-internal fun devicesSubtitle(paired: List<DeviceRow>): String? {
+private fun devicesSubtitle(paired: List<DeviceRow>): String? {
     if (paired.isEmpty()) return null
     // A device still being dialled as the app comes forward counts as
     // reachable, as it was when the app was put away.

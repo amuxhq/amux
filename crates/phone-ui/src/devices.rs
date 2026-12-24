@@ -3,7 +3,7 @@
 
 use app_core::devices::{DeviceRow, DeviceToolState, DevicesView, UnpairQuestion};
 use app_core::network::{NetworkView, Sight};
-use app_core::{DeviceLine, DevicePlace};
+use app_core::{ByteKey, DeviceLine, DevicePlace};
 use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
 use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
@@ -20,13 +20,19 @@ use crate::rows::*;
 use crate::{FromApp, HERE};
 
 pub fn devices(view: &DevicesView, network: Option<&NetworkView>, app: &FromApp) -> El<Do> {
+    // Android shows a device in the list's place. An iPhone slides its page
+    // over the list, which is there under it all the while.
     match &view.open {
-        Some(open) => {
-            let shown = view.rows.iter().find(|row| row.host == *open);
-            maybe(shown, |shown| about(shown, app))
+        Some(open) if app.look.system == System::Android => {
+            device_page(view, open, app).unwrap_or_else(nothing)
         }
-        None => list(view, network, app),
+        _ => list(view, network, app),
     }
+}
+
+pub fn device_page(view: &DevicesView, host: &ByteKey, app: &FromApp) -> Option<El<Do>> {
+    let shown = view.rows.iter().find(|row| row.host == *host)?;
+    Some(about(shown, app))
 }
 
 fn list(view: &DevicesView, network: Option<&NetworkView>, app: &FromApp) -> El<Do> {

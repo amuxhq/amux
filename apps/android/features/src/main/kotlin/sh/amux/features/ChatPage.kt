@@ -252,7 +252,7 @@ private fun NotDone(notDone: NotDoneView, press: (Offer) -> Unit) {
 }
 
 @Composable
-internal fun ChatPageBar(
+private fun ChatPageBar(
     chat: ChatMirror,
     scrolled: Boolean,
     back: (() -> Unit)?,

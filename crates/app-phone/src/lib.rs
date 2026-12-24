@@ -24,7 +24,7 @@ use app_core::previews::PreviewsNews;
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::usage::UsageAct;
-use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
+use app_core::{Act, Body, ByteKey, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
     GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView, PhoneOffers,
@@ -158,6 +158,9 @@ impl PhonePage {
 pub enum PhonePlace {
     /// What a tab's stack stands on.
     Tab(Tab),
+    /// The page of one device, over the list of them, where it slides over
+    /// that. The core has no page for it: it is the one the list has open.
+    Device(ByteKey),
     Page(PhonePage),
     /// Over the tabs and their pages. One sheet can come up as another goes
     /// down, so each has its own number.

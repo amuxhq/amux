@@ -7,6 +7,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod bar;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod drawn;
 #[cfg(target_os = "ios")]
@@ -23,6 +24,7 @@ use android as system;
 use app_core::FieldId;
 use app_core::kit::Given;
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
+pub use bar::{BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar};
 #[cfg(target_os = "ios")]
 use ios as system;
 
@@ -82,11 +84,13 @@ pub trait PageHost: Send + Sync {
     /// Empties a field as the person would by hand: what they had written
     /// goes from it, and it says so to the core.
     fn clears(&self, field: FieldId);
-    /// The person is done with the search they asked for
-    /// ([`DrawnPage::searches`]).
-    fn search_ended(&self);
     /// These are the fields the page has from now on.
     fn writes_in(&self, fields: Vec<DrawnField>);
+    /// This is the bar over the page from now on. First told as the page is
+    /// made.
+    fn bar(&self, bar: DrawnBar);
+    /// Shows the files of the review on the page, to go to one of them.
+    fn shows_review_map(&self);
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);
@@ -142,15 +146,6 @@ impl DrawnPage {
         0
     }
 
-    /// The person asked for the page's search in the app's own bar, or ended
-    /// it there.
-    pub fn searches(&self, on: bool) {
-        #[cfg(any(target_os = "ios", target_os = "android"))]
-        self.held.get_on_main(move |it| it.page.searches(on));
-        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-        let _ = on;
-    }
-
     /// Whether it is on screen. One that is not takes in nothing new until it
     /// is again; the app keeps it so that it is as it was left.
     pub fn on_screen(&self, on: bool) {
@@ -169,13 +164,16 @@ impl DrawnPage {
         let _ = picture;
     }
 
-    /// Has a `UIView` the person writes in stand where the page has room for
-    /// the field of this number. The page holds it.
-    pub fn has_field(&self, number: u64, view: u64) {
+    /// The `UIView` that stands where the page has room for the field of this
+    /// number, for the app to put its own in. The page places what is in it.
+    pub fn field_place(&self, number: u64) -> u64 {
         #[cfg(target_os = "ios")]
-        self.held.get_on_main(|it| it.has_field(number, view));
+        return self.held.get_on_main(|it| it.field_place(number));
         #[cfg(not(target_os = "ios"))]
-        let _ = (number, view);
+        {
+            let _ = number;
+            0
+        }
     }
 
     /// The page has no such field any more.

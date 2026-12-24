@@ -76,6 +76,7 @@
 mod accounts;
 mod agents;
 mod asks;
+pub mod bar;
 mod chat;
 mod composer;
 pub mod controls;
@@ -162,6 +163,10 @@ pub fn page(
     }
     let (page, fields) = match place {
         PhonePlace::Tab(tab) => on_tab(screen, *tab, app),
+        PhonePlace::Device(host) => {
+            let page = devices::device_page(screen.pages.devices.as_ref()?, host, app)?;
+            Some((page, Vec::new()))
+        }
         PhonePlace::Page(page) => on_stack(screen, page, app),
         PhonePlace::Sheet(_) => in_sheet(screen).map(|what| sheet(screen, what, app)),
     }?;
@@ -192,6 +197,10 @@ pub fn has(screen: &PhoneScreen, place: &PhonePlace) -> bool {
 pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
     match place {
         PhonePlace::Tab(_) => true,
+        PhonePlace::Device(host) => {
+            let devices = screen.pages.devices.as_ref();
+            devices.is_some_and(|devices| devices.open.as_ref() == Some(host))
+        }
         PhonePlace::Page(page) => {
             let pages = &screen.pages;
             let drawn = match page {
@@ -388,31 +397,16 @@ pub fn sheet_now(screen: &PhoneScreen) -> Option<SheetNow> {
     let what = in_sheet(screen)?;
     let mut id = DefaultHasher::new();
     std::mem::discriminant(&what).hash(&mut id);
-    let shuts = match &what {
-        InSheet::Report(_, open) => offer(&open.close),
-        InSheet::Offer(_) => Offer::Hidden,
-        InSheet::Ask(ask) => {
-            ask.token.hash(&mut id);
-            Offer::Hidden
-        }
-        InSheet::Pairing(pairing) => offer(&pairing.put_away),
-        InSheet::Unpair(question) => offer(&question.cancel),
-        InSheet::Leaving(
-            LeavingQuestion::Remove { cancel, .. }
-            | LeavingQuestion::Delete { cancel, .. }
-            | LeavingQuestion::Renews { cancel, .. },
-        ) => offer(cancel),
-        InSheet::Redeem(question) => offer(&question.no),
+    match &what {
+        InSheet::Ask(ask) => ask.token.hash(&mut id),
         InSheet::NewAgent | InSheet::Settings | InSheet::Accounts(_) => {
-            let sheet = screen.frame.sheet.as_ref()?;
-            sheet.id.hash(&mut id);
-            agents::from_frame(&sheet.put_away)
+            screen.frame.sheet.as_ref()?.id.hash(&mut id);
         }
-        InSheet::RunsOn(_, card) => offer(&card.stop_picking),
-    };
+        _ => {}
+    }
     Some(SheetNow {
         id: id.finish(),
-        shuts,
+        shuts: shuts(screen, &what),
         whole: matches!(what, InSheet::Report(..)),
     })
 }
@@ -442,6 +436,26 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
         InSheet::RunsOn(chat, card) => overview::settings(chat, card, app),
     };
     (page, Vec::new())
+}
+
+fn shuts(screen: &PhoneScreen, what: &InSheet) -> Offer<Do> {
+    match what {
+        InSheet::Report(_, open) => offer(&open.close),
+        InSheet::Offer(_) | InSheet::Ask(_) => Offer::Hidden,
+        InSheet::Pairing(pairing) => offer(&pairing.put_away),
+        InSheet::Unpair(question) => offer(&question.cancel),
+        InSheet::Leaving(
+            LeavingQuestion::Remove { cancel, .. }
+            | LeavingQuestion::Delete { cancel, .. }
+            | LeavingQuestion::Renews { cancel, .. },
+        ) => offer(cancel),
+        InSheet::Redeem(question) => offer(&question.no),
+        InSheet::NewAgent | InSheet::Settings | InSheet::Accounts(_) => {
+            let sheet = screen.frame.sheet.as_ref();
+            sheet.map_or(Offer::Hidden, |sheet| agents::from_frame(&sheet.put_away))
+        }
+        InSheet::RunsOn(_, card) => offer(&card.stop_picking),
+    }
 }
 
 /// What the phone shows now, beneath any sheet.

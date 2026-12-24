@@ -19,6 +19,7 @@ use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use crate::bar::{Button, On, bar};
 use crate::{
     Do, Drawn, FromApp, Kept, Look, Now, WebNow, Written, has, hosts, on_top, page, sheet_now,
     theme,
@@ -116,9 +117,17 @@ fn every_page_can_be_shown_and_pressed() {
                         attached: false,
                         web: WebNow::default(),
                     };
+                    let phone = On {
+                        look: &look,
+                        now: &now,
+                        searching: false,
+                    };
                     let sheet = sheet_now(screen).map(|it| PhonePlace::Sheet(it.id));
                     let shown = [Some(on_top(screen)), sheet].into_iter().flatten();
                     let shown = shown.map(|place| {
+                        let bar = bar(screen, &place, &phone);
+                        let named = |it: &Button| !it.name.is_empty();
+                        assert!(bar.start.iter().chain(&bar.end).all(named), "{bar:?}");
                         let shown = page(screen, &place, &from_app);
                         assert_eq!(shown.is_some(), has(screen, &place), "the app is told");
                         let own = hosts(&place).map(|it| it.number());

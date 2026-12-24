@@ -22,8 +22,9 @@ use objc2_ui_kit::{UIGestureRecognizer, UIPanGestureRecognizer, UIView};
 #[derive(Default)]
 pub struct Stack {
     pieces: RefCell<Vec<Piece>>,
-    /// The app's own views, by the number the page has a place for each under.
-    hosted: RefCell<HashMap<u64, Retained<UIView>>>,
+    /// Where the app's own views stand, by the number the page has a place for
+    /// each under. The app puts its view in one.
+    places: RefCell<HashMap<u64, Retained<Clip>>>,
 }
 
 #[derive(Clone)]
@@ -57,12 +58,7 @@ impl Stack {
                     metal.setFrame(on.bounds());
                     whole &= surface.ivars().show(&metal, frame, at, gpu, scale, true);
                 }
-                (Piece::Hosted(number, clip), Layer::Page(place)) => {
-                    let view = self.hosted.borrow().get(number).cloned();
-                    if let Some(view) = view {
-                        clip.place(&view, place, scale);
-                    }
-                }
+                (Piece::Hosted(_, clip), Layer::Page(place)) => clip.place(place, scale),
                 (Piece::Hosted(..), Layer::Paint(_)) => {}
             }
         }
@@ -71,19 +67,28 @@ impl Stack {
         whole
     }
 
-    pub fn host(&self, number: u64, view: Retained<UIView>) {
-        self.hosted.borrow_mut().insert(number, view);
+    /// Where the view of this number stands, or is to stand once the page has
+    /// room for it.
+    pub fn place(&self, number: u64, on: &UIView) -> Retained<Clip> {
+        let mut places = self.places.borrow_mut();
+        places
+            .entry(number)
+            .or_insert_with(|| Clip::new(on))
+            .clone()
     }
 
     pub fn unhost(&self, number: u64) {
-        let gone = self.hosted.borrow_mut().remove(&number);
+        let gone = self.places.borrow_mut().remove(&number);
         if let Some(gone) = gone {
             gone.removeFromSuperview();
+            for view in gone.subviews() {
+                view.removeFromSuperview();
+            }
         }
     }
 
     pub fn hosted(&self, number: u64) -> Option<Retained<UIView>> {
-        self.hosted.borrow().get(&number).cloned()
+        self.places.borrow().get(&number)?.subviews().firstObject()
     }
 
     /// One piece for each layer, keeping those there are.
@@ -99,13 +104,7 @@ impl Stack {
                 let kept = surfaces.next();
                 Piece::Paint(kept.unwrap_or_else(|| Surface::new(gpu, on.bounds(), mtm)))
             }
-            Layer::Page(place) => {
-                let kept = old.iter().find_map(|it| match it {
-                    Piece::Hosted(number, clip) if *number == place.page => Some(clip.clone()),
-                    _ => None,
-                });
-                Piece::Hosted(place.page, kept.unwrap_or_else(|| Clip::new(on)))
-            }
+            Layer::Page(place) => Piece::Hosted(place.page, self.place(place.page, on)),
         };
         let pieces: Vec<_> = frame.layers.iter().map(&mut piece).collect();
         for gone in &old {
@@ -225,7 +224,7 @@ impl Clip {
         made
     }
 
-    fn place(&self, hosted: &UIView, place: &PagePlace, scale: f64) {
+    fn place(&self, place: &PagePlace, scale: f64) {
         let Round { rect, radii } = place.clip;
         let clip = points(rect, scale);
         if self.frame() != clip {
@@ -245,17 +244,9 @@ impl Clip {
             corners.set(corner, *radius > 0.0);
         }
         layer.setMaskedCorners(corners);
-        if hosted
-            .superview()
-            .is_none_or(|it| !std::ptr::eq::<UIView>(&*it, &**self))
-        {
-            for old in self.subviews() {
-                old.removeFromSuperview();
-            }
-            // It is placed by its frame, like all else here.
-            hosted.setTranslatesAutoresizingMaskIntoConstraints(true);
-            self.addSubview(hosted);
-        }
+        let Some(hosted) = self.subviews().firstObject() else {
+            return;
+        };
         let at = points(place.at, scale);
         let at = CGRect::new(
             CGPoint::new(at.origin.x - clip.origin.x, at.origin.y - clip.origin.y),

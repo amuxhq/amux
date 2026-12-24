@@ -11,7 +11,6 @@ use gui_ios::{Scroll, View};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
-use objc2_ui_kit::UIView;
 use phone_ui::{Look, Still};
 
 use super::PageHost;
@@ -59,11 +58,8 @@ impl Held {
         Retained::as_ptr(&self.page.view.scroll) as u64
     }
 
-    pub fn has_field(&self, number: u64, view: u64) {
-        // SAFETY: the app hands over a view it holds meanwhile.
-        if let Some(view) = unsafe { Retained::retain(view as *mut UIView) } {
-            self.page.view.view.host(number, view);
-        }
+    pub fn field_place(&self, number: u64) -> u64 {
+        Retained::as_ptr(&self.page.view.view.host(number)) as u64
     }
 
     pub fn field_gone(&self, number: u64) {

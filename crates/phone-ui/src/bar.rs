@@ -562,11 +562,14 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
             start: shut("Cancel").into_iter().collect(),
             ..titled("Report a Problem")
         },
+        InSheet::RunsOn(..) => Bar {
+            end: shut("Close").into_iter().collect(),
+            ..titled("Agent settings")
+        },
         InSheet::Offer(_)
         | InSheet::Ask(_)
         | InSheet::Unpair(_)
         | InSheet::Leaving(_)
-        | InSheet::Redeem(_)
-        | InSheet::RunsOn(..) => Bar::default(),
+        | InSheet::Redeem(_) => Bar::default(),
     }
 }

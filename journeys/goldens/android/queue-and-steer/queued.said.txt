@@ -1,0 +1,22 @@
+button Back
+button worker, work
+button More
+text Run the soak.
+text Starting the long run.
+text Soak
+text <t>
+text $ scripts/soak --for <t>
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Interrupt
+text Waiting messages
+text Also log the peak.
+text queued
+button Send Now
+button Take Back
+text And email me.
+text queued
+button Send Now
+button Take Back
+field Queue a message

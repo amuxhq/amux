@@ -137,9 +137,7 @@ public final class ScriptedSignIn: @unchecked Sendable {
         }
     }
 
-    public func signIn(
-        hint: String?, onMismatch: @MainActor (String?) -> Void
-    ) async -> SignInWent {
+    public func signIn(hint: String?) async -> SignInWent {
         record(hint.map { "signIn hint \($0)" } ?? "signIn select")
         let started = ContinuousClock.now
         while true {
@@ -163,10 +161,7 @@ public final class ScriptedSignIn: @unchecked Sendable {
             let service = proxyURL ?? "http://\(snap.relayHost):\(snap.relayPort)"
             let token = snap.token ?? "amux_session-\(snap.account)"
             lock.withLock { tokenAccounts[token] = snap.account }
-            if let hint, hint.caseInsensitiveCompare(snap.email) != .orderedSame {
-                await onMismatch(snap.account)
-            } else {
-                await onMismatch(nil)
+            if hint.map({ $0.caseInsensitiveCompare(snap.email) == .orderedSame }) ?? true {
                 record("handOver \(snap.account)")
             }
             return .signedIn(SignedIn(

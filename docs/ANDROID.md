@@ -437,19 +437,18 @@ the Mac, and runs `testnet journey android` (the APK named in `AMUX_ANDROID_APK`
 
 The stories are the iPhone's own: `phone_stories.rs` tells each shared story
 once, through a driver trait the iPhone and Android drivers both implement,
-and the Android app reports the same element identifiers, words and values
-as the iPhone app (a value is a node's `stateDescription`), so a story reads
-both. What the platforms do differently (reaching a tab or Settings, finding a
+and the Android app's door reports what TalkBack finds as the iPhone's reports
+what VoiceOver does (`Heard`, over the nodes TalkBack reads itself), so a
+story finds things on both by the names a person hears.
+What the platforms do differently (reaching a tab or Settings, finding a
 machine on the network, asking for large text) is the driver's. The iPhone's
 own stories that Android does not tell, and why, are listed beside the shared
 ones. Like [the iPhone app](IOS.md#journeys), journeys verify both
-host-recorded backend outcomes and reviewed element geometry goldens under
-`journeys/goldens/android/<story>/` (with screenshots saved beside them under
-`target/journeys/android/<story>/actual/` for review, never pixel-diffed).
-The chat's header and composer are recorded whole only where a story takes
-`bars`, as on the iPhone. An element says its own words, else those inside it
-that no other named element says. `UPDATE_JOURNEY_GOLDENS=1` rewrites
-differing geometry for review before committing.
+host-recorded backend outcomes and reviewed goldens of what each screen says,
+under `journeys/goldens/android/<story>/` (with screenshots saved beside them
+under `target/journeys/android/<story>/actual/` for review, never
+pixel-diffed). `UPDATE_JOURNEY_GOLDENS=1`
+rewrites those that differ for review before committing.
 
 ## Checks only a phone can make
 

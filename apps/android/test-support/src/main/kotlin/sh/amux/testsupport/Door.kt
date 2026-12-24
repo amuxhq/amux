@@ -80,21 +80,26 @@ data class VisibleFrame(
     val height: Double,
 )
 
-/** One element reported by the live Compose semantics tree. */
+/** One element TalkBack finds: what it is called, what else is said of it, and what it does. */
 @Serializable
 data class VisibleElement(
-    val identifier: String,
-    val label: String? = null,
+    val name: String,
     val value: String? = null,
+    val role: String,
     val frame: VisibleFrame,
     val enabled: Boolean = true,
-    val selected: Boolean? = null,
+    val selected: Boolean = false,
+    /** Whether what folds out under it is out; null for what does not fold. */
+    val open: Boolean? = null,
+    val actions: List<String> = emptyList(),
 )
 
 /** Snapshot of what the running app is currently drawing. */
 @Serializable
 data class VisibleState(
     val screen: String,
+    /** How wide the screen is, in the points elements are placed in. */
+    val width: Double,
     val fontScale: Float = 1.0f,
     val appearance: String = "light",
     val elements: List<VisibleElement>,
@@ -112,14 +117,14 @@ sealed interface DoorRequest {
     data object Ping : DoorRequest
     data object Ready : DoorRequest
     data object Query : DoorRequest
-    data class Tap(val identifier: String, val after: Double? = null) : DoorRequest
-    data class Type(val identifier: String, val text: String) : DoorRequest
+    /** Presses the [nth] element called that. */
+    data class Tap(val name: String, val nth: Int = 0, val after: Double? = null) : DoorRequest
+    data class Type(val name: String, val nth: Int = 0, val text: String) : DoorRequest
     data object Back : DoorRequest
     data class Pair(val qr: String) : DoorRequest
     data class Discovered(val found: List<DoorFound>) : DoorRequest
     data class Open(val screen: String, val fixture: String? = null) : DoorRequest
     data object Settle : DoorRequest
-    data class Capture(val path: String? = null) : DoorRequest
     data class Connect(
         val relay: String,
         val token: String,
@@ -141,14 +146,6 @@ sealed interface DoorReply {
     data object Ack : DoorReply
     data class Ready(val pid: Int, val reconciled: Boolean) : DoorReply
     data class State(val state: VisibleState) : DoorReply
-    data class Captured(
-        val path: String? = null,
-        val width: Int,
-        val height: Int,
-        val scale: Float,
-        val base64: String? = null,
-    ) : DoorReply
-
     data class Paired(val host: String) : DoorReply
     data class Error(val message: String) : DoorReply
 }
@@ -193,13 +190,13 @@ object DoorCodec {
             "ready" -> DoorRequest.Ready
             "query" -> DoorRequest.Query
             "tap" -> DoorRequest.Tap(
-                identifier = obj.optionalString("identifier")
-                    ?: obj.requireString("id"),
+                name = obj.requireString("name"),
+                nth = obj["nth"]?.jsonPrimitive?.intOrNull ?: 0,
                 after = obj.optionalDouble("after"),
             )
             "type" -> DoorRequest.Type(
-                identifier = obj.optionalString("identifier")
-                    ?: obj.requireString("id"),
+                name = obj.requireString("name"),
+                nth = obj["nth"]?.jsonPrimitive?.intOrNull ?: 0,
                 text = obj.requireString("text"),
             )
             "back" -> DoorRequest.Back
@@ -219,9 +216,6 @@ object DoorCodec {
                 fixture = obj.optionalString("fixture"),
             )
             "settle" -> DoorRequest.Settle
-            "capture" -> DoorRequest.Capture(
-                path = obj.optionalString("path"),
-            )
             "connect" -> DoorRequest.Connect(
                 relay = obj.requireString("relay"),
                 token = obj.requireString("token"),
@@ -259,12 +253,14 @@ object DoorCodec {
             DoorRequest.Query -> buildJsonObject { put("kind", "query") }
             is DoorRequest.Tap -> buildJsonObject {
                 put("kind", "tap")
-                put("identifier", request.identifier)
+                put("name", request.name)
+                put("nth", request.nth)
                 request.after?.let { put("after", it) }
             }
             is DoorRequest.Type -> buildJsonObject {
                 put("kind", "type")
-                put("identifier", request.identifier)
+                put("name", request.name)
+                put("nth", request.nth)
                 put("text", request.text)
             }
             DoorRequest.Back -> buildJsonObject { put("kind", "back") }
@@ -282,10 +278,6 @@ object DoorCodec {
                 request.fixture?.let { put("fixture", it) }
             }
             DoorRequest.Settle -> buildJsonObject { put("kind", "settle") }
-            is DoorRequest.Capture -> buildJsonObject {
-                put("kind", "capture")
-                request.path?.let { put("path", it) }
-            }
             is DoorRequest.Connect -> buildJsonObject {
                 put("kind", "connect")
                 put("relay", request.relay)
@@ -332,14 +324,6 @@ object DoorCodec {
                 put("kind", "state")
                 put("state", json.encodeToJsonElement(VisibleState.serializer(), reply.state))
             }
-            is DoorReply.Captured -> buildJsonObject {
-                put("kind", "captured")
-                reply.path?.let { put("path", it) }
-                put("width", reply.width)
-                put("height", reply.height)
-                put("scale", reply.scale)
-                reply.base64?.let { put("base64", it) }
-            }
             is DoorReply.Paired -> buildJsonObject {
                 put("kind", "paired")
                 put("host", reply.host)
@@ -365,13 +349,6 @@ object DoorCodec {
                     VisibleState.serializer(),
                     obj["state"] ?: throw SerializationException("state reply missing 'state'"),
                 ),
-            )
-            "captured" -> DoorReply.Captured(
-                path = obj.optionalString("path"),
-                width = obj.requireInt("width"),
-                height = obj.requireInt("height"),
-                scale = obj.requireFloat("scale"),
-                base64 = obj.optionalString("base64"),
             )
             "paired" -> DoorReply.Paired(
                 host = obj.requireString("host"),

@@ -1,0 +1,10 @@
+button Back
+heading notes
+text desk
+button More
+text The connection to desk closed while amux was in the background, so the page loaded again.
+button Dismiss
+button Back | No page before this one (off)
+button Forward | No page after this one (off)
+button Reload
+field Address | localhost:41874

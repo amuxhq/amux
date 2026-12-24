@@ -37,15 +37,14 @@ final class DoorTests: XCTestCase {
             .settle,
             .query,
             .capture(path: "/tmp/home.png"),
-            .tap(identifier: "home.row.aurora"),
-            .tap(identifier: "home.row.aurora", after: 0.6),
+            .tap(name: "aurora, working"),
+            .tap(name: "Allow Once", nth: 1, after: 0.6),
             .choose(label: "Rename"),
-            .perform(identifier: "review.line.0.0.2", action: "Select line"),
-            .type(identifier: "composer.field", text: "hello"),
+            .perform(name: "line 12, added: let x = 1", action: "Select line"),
+            .type(name: "Message", text: "hello"),
             .search(text: "auth"),
-            .paste(identifier: "composer.field", text: "a paste worth naming"),
+            .paste(name: "Message", text: "a paste worth naming"),
             .scroll(direction: "up"),
-            .scroll(direction: "bottom", identifier: "chat.settings.workmode.plan"),
             .attach(
                 agent: "6f1c1f8e-0000-4000-8000-000000000001", kind: "image",
                 name: "screenshot.png", mime: "image/png", base64: "iVBORw0KGgo="),
@@ -118,8 +117,8 @@ final class DoorTests: XCTestCase {
         XCTAssertEqual(try wire(.settle)["kind"] as? String, "settle")
         XCTAssertEqual(try wire(.awaitReconciled(seconds: 90))["seconds"] as? Double, 90)
         XCTAssertEqual(try wire(.pair(qr: "payload"))["qr"] as? String, "payload")
-        let pasting = try wire(.paste(identifier: "composer.field", text: "a long paste"))
-        XCTAssertEqual(pasting["identifier"] as? String, "composer.field")
+        let pasting = try wire(.paste(name: "Message", text: "a long paste"))
+        XCTAssertEqual(pasting["name"] as? String, "Message")
         XCTAssertEqual(pasting["text"] as? String, "a long paste")
         // The kind of attachment travels under its own name rather than under
         // the request's: every request in this door already spells its own
@@ -142,17 +141,18 @@ final class DoorTests: XCTestCase {
     @MainActor
     func testEveryReplySurvivesTheWire() throws {
         let state = VisibleState(
-            screen: "home",
+            screen: "agents",
+            width: 402,
             typeSize: "large",
             voiceOver: true,
             elements: [VisibleElement(
-                identifier: "home.title", label: "Agents", value: nil,
-                frame: VisibleFrame(x: 16, y: 64, width: 200, height: 32), enabled: true)],
+                name: "Agents", role: "heading",
+                frame: VisibleFrame(x: 16, y: 64, width: 200, height: 32))],
             reconciled: true, unconfirmed: 3)
         let replies: [DoorReply] = [
             .ack,
             .state(state),
-            .conversation(ConversationReading(agent: "helper", frame: nil, rows: [], ask: nil)),
+            .conversation(ConversationReading(agent: "helper", rows: [], ask: nil)),
             .captured(path: "/tmp/home.png", width: 1206, height: 2622, scale: 3),
             .paired(host: "workstation"),
             .error("unimplemented: home"),

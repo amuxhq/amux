@@ -1,0 +1,4 @@
+text Sign-in did not finish
+text amux.sh could not sign this account in
+button Try Again
+button Dismiss

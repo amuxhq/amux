@@ -1,0 +1,19 @@
+button Back
+button tour, work
+button More
+button Worked for <t> (folded)
+text The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.
+text Run the store's checks.
+button Worked for <t> (folded)
+text The store's 48 tests pass, the lint is clean and the working tree has no changes.
+text Draft the release notes for 0.11.
+text Mention the store reset too.
+button Worked for <t> (folded)
+text Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
+text Soak the relay for an hour.
+button Stopped after <t> (folded)
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)
+field Reply

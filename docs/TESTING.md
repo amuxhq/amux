@@ -456,7 +456,7 @@ targets re-records every Rust golden in the table.
 | View data goldens | `crates/app-core/tests/goldens` | `just goldens //crates/app-core:integration` |
 | Terminal component goldens (text plus style map) | `crates/tui/tests/golden` | `just goldens //crates/tui:unit //crates/tui:integration` |
 | Fake-provider scripts and served topologies | `journeys/scripts`, `journeys/topologies` | by hand |
-| Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |
+| Journey screen goldens: terminal frames and styles, what a phone's screen reader says | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |
 | Performance baselines | `perf/baselines` | `just perf --baseline` and `just ios perf --baseline`; see [Performance](PERFORMANCE.md) |
 
 The recordings and live captures are read by the protocol crates' strict decode tests (every message decodes to a
@@ -513,9 +513,9 @@ above. [QA](QA.md) describes running it and turning findings into tests.
 | Run | Output |
 | --- | --- |
 | Terminal journey | `target/journeys/<story>`: frames, `observations.json`, `result.txt`, `testnet.log` |
-| Phone journey | `target/journeys/phone/<story>`: each compared screen's picture and element geometry under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
+| Phone journey | `target/journeys/phone/<story>`: each compared screen's picture and what it says under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
 | Phone accessibility audit | `target/ios/accessibility` |
-| Android journey | `target/journeys/android/<story>`: each compared screen's picture and element geometry under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
+| Android journey | `target/journeys/android/<story>`: each compared screen's picture and what it says under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
 | Desktop performance | printed report; `--baseline` writes `perf/baselines/desktop/<model>.json` |
 | Phone performance | `target/ios/perf/report.md`; `--baseline` writes `perf/baselines/phone/<machine>.json` |
 | QA run | `~/.local/state/amux-qa/<run>/`: the ledger, the summary, and each tester's transcript, session log, shots and findings |

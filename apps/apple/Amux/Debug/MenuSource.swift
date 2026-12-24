@@ -38,7 +38,7 @@ enum MenuSource {
     }
 
     @MainActor
-    private static func barItems(of item: UINavigationItem) -> [UIBarButtonItem] {
+    static func barItems(of item: UINavigationItem) -> [UIBarButtonItem] {
         var result: [UIBarButtonItem] = []
         if let left = item.leftBarButtonItems { result.append(contentsOf: left) }
         if let right = item.rightBarButtonItems { result.append(contentsOf: right) }
@@ -94,12 +94,8 @@ enum DialogSource {
     @MainActor
     static func shown(in window: UIWindow) -> UIAlertController? {
         var top = window.rootViewController
-        var found: UIAlertController?
-        while let presented = top?.presentedViewController {
-            if let alert = presented as? UIAlertController { found = alert }
-            top = presented
-        }
-        return found
+        while let presented = top?.presentedViewController, !presented.isBeingDismissed { top = presented }
+        return top as? UIAlertController
     }
 
     /// Presses the dialog's button titled `label`.
@@ -127,19 +123,16 @@ enum DialogSource {
 enum TabSource {
     /// Each tab on show, by its title, with whether it is the one selected.
     @MainActor
-    static func tabs(in window: UIWindow) -> [VisibleElement] {
+    static func tabs(in window: UIWindow) -> [DoorHeard.One] {
         bars(in: window).flatMap { bar in
-            (bar.items ?? []).compactMap { item -> VisibleElement? in
-                guard let title = item.title else { return nil }
-                let frame = (item.value(forKey: "view") as? UIView)
-                    .map { $0.convert($0.bounds, to: window) } ?? .zero
-                return VisibleElement(
-                    identifier: "", label: title,
-                    value: bar.selectedItem === item ? "selected" : nil,
+            (bar.items ?? []).compactMap { item in
+                guard let title = item.title, let view = item.value(forKey: "view") as? UIView else { return nil }
+                let frame = view.convert(view.bounds, to: window)
+                return DoorHeard.One(node: view, window: window, said: VisibleElement(
+                    name: title, role: "button",
                     frame: VisibleFrame(
-                        x: frame.origin.x, y: frame.origin.y,
-                        width: frame.width, height: frame.height),
-                    enabled: item.isEnabled)
+                        x: frame.origin.x, y: frame.origin.y, width: frame.width, height: frame.height),
+                    enabled: item.isEnabled, selected: bar.selectedItem === item))
             }
         }
     }

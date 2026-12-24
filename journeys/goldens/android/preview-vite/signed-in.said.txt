@@ -1,0 +1,8 @@
+button Back
+heading notes
+text desk
+button More
+button Back | No page before this one (off)
+button Forward | No page after this one (off)
+button Reload
+field Address | localhost:41874

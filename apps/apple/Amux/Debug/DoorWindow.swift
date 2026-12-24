@@ -77,15 +77,6 @@ enum DoorWindow {
         return (view as? any UITextInput)?.isEditable ?? true
     }
 
-    /// Every text input in a view, in the order they are drawn.
-    @MainActor
-    static func allTextViews(in view: UIView) -> [UIView] {
-        var found: [UIView] = []
-        if writable(view) { found.append(view) }
-        for subview in view.subviews { found += allTextViews(in: subview) }
-        return found
-    }
-
     /// The search field on show, the one drawn last when a sheet's covers
     /// another's. A field under a hidden view is a screen that is not on
     /// show, such as another tab's.

@@ -18,10 +18,8 @@ use net_harness::door::Control;
 use serde_json::{Value, json};
 
 use super::driver::{Driver, Tab};
-use super::phone::{
-    Drawn, Launch, PhoneJourney, Setup, Target, debug_app, golden_udid, labelled, simctl,
-};
-use super::phone_stories::{agree_with, compare_with};
+use super::phone::{Drawn, Launch, PhoneJourney, Setup, Target, debug_app, golden_udid, simctl};
+use super::phone_stories::{agree_with, back_to_row, clear_draft, compare_with, ended};
 use super::{holds, phase, root};
 
 /// The desk and its agents: one that has answered, one that keeps a
@@ -57,10 +55,6 @@ struct Walk {
 }
 
 impl Walk {
-    fn agent(&self, name: &str) -> String {
-        self.journey.agent_id(name)
-    }
-
     fn settle(&self) -> Result<(), String> {
         self.journey.app(json!({"kind": "settle"}))?;
         Ok(())
@@ -148,23 +142,19 @@ impl Walk {
     }
 
     fn hosts(&mut self) -> Result<(), String> {
-        let row = format!("hosts.row.{}", self.journey.host_id("desk"));
         self.journey.tab(Tab::Devices)?;
         self.journey.wait(
-            |drawn| labelled(drawn, "desk") && drawn.has(&row),
-            "the hosts",
+            |drawn| drawn.on("hosts") && drawn.has("desk"),
+            "the paired devices",
         )?;
         self.audit("hosts")
     }
 
     fn fleet(&mut self) -> Result<(), String> {
-        let rows: Vec<String> = ["planner", "keeper", "asker", "dialog"]
-            .iter()
-            .map(|name| format!("home.row.{}", self.agent(name)))
-            .collect();
         self.journey.tab(Tab::Agents)?;
+        let all = ["planner", "keeper", "asker", "dialog"];
         self.journey.wait(
-            |drawn| rows.iter().all(|row| drawn.has(row)),
+            |drawn| drawn.on("agents") && all.iter().all(|agent| drawn.has(agent)),
             "every agent in the fleet",
         )?;
         self.audit("fleet")
@@ -176,16 +166,15 @@ impl Walk {
         ready: impl Fn(&Drawn) -> bool,
         description: &str,
     ) -> Result<Drawn, String> {
-        let row = format!("home.row.{}", self.agent(agent));
         self.journey.tab(Tab::Agents)?;
-        self.journey.wait_for(&[&row])?;
+        back_to_row(&mut self.journey, agent)?;
         // A row redrawn by an update landing as it is tapped (a fleet row
         // takes every change to its agent) drops the tap or refuses it; a
         // person taps again.
         for attempt in 0..3 {
-            let opened = self.journey.tap(&row).and_then(|()| {
+            let opened = self.journey.tap(agent).and_then(|()| {
                 self.journey.wait_within(
-                    |drawn| drawn.has("chat"),
+                    |drawn| drawn.on("conversation"),
                     "the chat opened",
                     Duration::from_secs(5),
                 )
@@ -196,13 +185,15 @@ impl Walk {
                 Err(_) => self.settle()?,
             }
         }
-        self.journey
-            .wait(|drawn| drawn.has("chat") && ready(drawn), description)
+        self.journey.wait(
+            |drawn| drawn.on("conversation") && ready(drawn),
+            description,
+        )
     }
 
     fn back(&mut self) -> Result<(), String> {
         self.journey.back()?;
-        self.journey.wait(|drawn| !drawn.has("chat"), "the fleet")?;
+        self.journey.wait(|drawn| drawn.on("agents"), "the fleet")?;
         // A row tapped while the chat is still leaving does not open.
         self.settle()
     }
@@ -210,7 +201,7 @@ impl Walk {
     fn chat_turn(&mut self) -> Result<(), String> {
         self.open(
             "planner",
-            |drawn| labelled(drawn, "share one string") && drawn.has("chat.row.turn-line"),
+            |drawn| drawn.says("share one string") && ended(drawn),
             "the answered chat",
         )?;
         self.audit("chat-turn")?;
@@ -220,7 +211,7 @@ impl Walk {
     fn question(&mut self) -> Result<(), String> {
         self.open(
             "asker",
-            |drawn| drawn.has("ask") && labelled(drawn, "Only what users will notice"),
+            |drawn| drawn.says("Only what users will notice"),
             "the question card",
         )?;
         self.audit("claude-ask-question")?;
@@ -245,7 +236,7 @@ impl Walk {
         )?;
         self.open(
             "dialog",
-            |drawn| drawn.has("ask") && drawn.has("ask.field.name") && drawn.has("ask.submit"),
+            |drawn| drawn.has("Submit") && drawn.has("Decline"),
             "the tool server's form",
         )?;
         self.audit("tool-server-form")?;
@@ -257,45 +248,28 @@ impl Walk {
     fn composer_chips(&mut self) -> Result<(), String> {
         self.open(
             "planner",
-            |drawn| labelled(drawn, "share one string"),
+            |drawn| drawn.says("share one string"),
             "the answered chat",
         )?;
         self.journey
             .app(json!({"kind": "dynamicType", "size": "accessibility3"}))?;
         // One at a time: two attached together land in the draft in
         // whichever order they finish.
-        for (count, (name, text)) in [
+        for (name, text) in [
             ("pairing-errors-before-and-after.md", "# Pairing errors\n"),
             ("relay.log", "relay up\n"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        ] {
             self.journey.app(json!({
                 "kind": "attach", "agent": "planner", "attachment": "file", "name": name,
                 "mime": "text/plain", "base64": STANDARD.encode(text),
             }))?;
-            let chip = if count == 0 {
-                "chat.attachment".to_owned()
-            } else {
-                format!("chat.attachment#{}", count + 1)
-            };
             self.journey
-                .wait(|drawn| drawn.has(&chip), &format!("{name} in the draft"))?;
+                .wait(|drawn| drawn.says(name), &format!("{name} in the draft"))?;
         }
-        self.journey.wait(
-            |drawn| drawn.has("chat.attachment#2") && drawn.has("chat.attachment.remove#2"),
-            "both chips in the draft",
-        )?;
         self.audit("composer-chips")?;
         // The draft goes back as it was, and the text size with it, so the
         // pages after this one are drawn at the ordinary size.
-        for _ in 0..2 {
-            self.journey.tap("chat.attachment.remove")?;
-            self.settle()?;
-        }
-        self.journey
-            .wait(|drawn| !drawn.has("chat.attachment"), "the chips removed")?;
+        clear_draft(&mut self.journey)?;
         self.journey
             .app(json!({"kind": "dynamicType", "size": "large"}))?;
         self.back()
@@ -304,17 +278,14 @@ impl Walk {
     fn you(&mut self) -> Result<(), String> {
         self.journey.settings()?;
         self.audit("you")?;
-        self.journey.tap("you.close")?;
-        self.journey
-            .wait(|drawn| !drawn.has("you"), "Settings put away")?;
-        Ok(())
+        self.journey.close_settings()
     }
 
     fn new_agent(&mut self) -> Result<(), String> {
         self.journey.tab(Tab::Agents)?;
-        self.journey.wait_for(&["home.newAgent"])?;
-        self.journey.tap("home.newAgent")?;
-        self.journey.wait_for(&["new-agent"])?;
+        self.journey.tap("New Agent")?;
+        self.journey
+            .wait(|drawn| drawn.on("new-agent"), "New Agent")?;
         self.audit("new-agent")
     }
 

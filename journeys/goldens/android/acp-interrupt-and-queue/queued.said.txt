@@ -1,0 +1,22 @@
+button Back
+button soaker, work
+button More
+text Start the long job.
+text Stopped after <t>
+text Starting the long job.
+text Stopped
+text Run the soak.
+text Running the soak.
+text Working  <t>
+button Attach
+button fake-model, Medium
+button Dictate
+button Interrupt
+text Waiting messages
+text Then check the logs.
+text queued
+button Take Back
+text And email me.
+text queued
+button Take Back
+field Queue a message

@@ -1,0 +1,20 @@
+button Back
+button asker, work
+button More
+text Add a settings screen.
+button Worked for <t> (folded)
+text Thanks, I'll build it that way.
+text Pick the palette too.
+button Worked for <t> (open)
+text Palette
+text Which palette should it open in?
+text Replied instead
+text You replied
+text Let me see both palettes on the desk first.
+text I'll leave the palette for later.
+button Go to newest
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)
+field Reply

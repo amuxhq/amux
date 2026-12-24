@@ -1,0 +1,12 @@
+heading Agents
+button Switch Account
+heading Pair your first device
+text amux runs agents on your devices. Pair one and its agents appear here.
+button desk, Nearby
+button Pair desk
+button Actions for desk, Nearby
+text Looking for more
+text Have an amux account?
+button Sign In
+button Agents (selected)
+button Devices

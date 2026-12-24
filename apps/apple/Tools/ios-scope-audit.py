@@ -32,7 +32,7 @@ SUPPORTED_PLATFORMS = {"iPhoneOS", "iPhoneSimulator"}
 # library built with the driving tools.
 DEBUG_SYMBOLS = (
     "DoorServer", "DoorHost", "DoorCapture", "DoorFrames",
-    "DrivenRoot", "VisibleTree", "AmuxTestSupport",
+    "DrivenRoot", "DoorHeard", "AmuxTestSupport",
     "DebugReports", "PerfRun", "Workloads", "BudgetTable", "+debug-tools",
 )
 # What a person reports a problem with, which a Release build must carry: the

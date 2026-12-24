@@ -1,0 +1,18 @@
+button Back
+button soaker, work
+button More
+text Start the long job.
+text Stopped after <t>
+text Starting the long job.
+text Stopped
+text Run the soak.
+text Worked for <t>
+text Running the soak.The soak finished.
+text Then check the logs.
+text Worked for <t>
+text Noted, checking the logs next.
+button Attach
+button fake-model, Medium
+button Dictate
+button Send | Nothing is written (off)
+field Reply

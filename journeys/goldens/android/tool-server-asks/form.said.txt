@@ -1,0 +1,15 @@
+button Back
+button filer, work
+button More
+text File the reconnect flake.
+button Used 1 tool (folded)
+heading linear needs details
+button More
+text Linear needs a few details before it can create the issue.
+text Title *
+button Team *: Choose
+text Estimate
+button Submit | Something is missing (off)
+button Decline
+field Title
+field Estimate

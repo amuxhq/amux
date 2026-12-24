@@ -82,10 +82,8 @@ are no storyboards or nibs, and what is made has the same shape everywhere:
   Motion goes through `Motion`, which finishes at once when
   `AmuxEnvironment.current.motionDisabled` (Reduce Motion, or a screen held
   still to be photographed).
-- **Name what the door finds.** A control's `accessibilityIdentifier` is how
-  the door and the journeys find it. A container that is no VoiceOver element
-  says what it shows through `setAmuxReport(_:value:)`
-  (`AmuxReported.swift`), which the door reads beside the accessibility tree.
+- **Name what a person cannot see.** A control says what it does to VoiceOver,
+  and the door and the journeys find it by that same name.
 - **Copy** is `String(localized:)` or a primitive's copy argument, checked
   against the catalogue ([Copy](#copy)).
 
@@ -814,20 +812,20 @@ A build with the driving tools opens a door: newline-delimited JSON on
 loopback, one request per line, defined in `AmuxTestSupport/Door.swift`. The
 door drives the running app itself. It never opens a screen with invented
 state behind it; every picture it takes is of the app. `query` returns what
-is drawn, with accessibility identifiers, labels, values, frames and enabled
-states; `tap`, `type`, `paste` and `scroll` act the way a finger does, and
-`tap` with `after` finds its element and holds the screen still first, then
-presses that many seconds later, so a measurement begun meanwhile sees only
-the app's answer;
-`search` makes the system search field on show hold some text, since that
-field takes no name from the screen; `choose` picks an item by its title
-from a dialog or a menu the system drew, whose items carry no names;
+VoiceOver finds: each element's name, value, role and place, whether it is
+off, selected or open, and the actions it offers. `tap`, `type`, `clear` and
+`paste` find an element by that name, and by `nth` where several are called
+the same; `tap` with `after` finds its element and holds the screen still
+first, then presses that many seconds later, so a measurement begun meanwhile
+sees only the app's answer;
+`scroll` moves the list in front;
+`search` makes the system's search field on show hold some text; `choose`
+picks an item by its title from the tab bar, or from a dialog or a menu the
+system drew;
 `perform` runs an element's named accessibility action, which is how a hold
 or a drag that has one is driven;
 `pair` pairs with a machine by the link of the code it shows;
-`appearance`, `dynamicType` and `assist` change how the app draws; `geometry`
-says whether identified elements report their frames, which a tap needs and a
-measurement leaves off; `settle` waits for the app to stop drawing and for
+`appearance`, `dynamicType` and `assist` change how the app draws; `settle` waits for the app to stop drawing and for
 the system to finish moving a sheet, a page or the keyboard;
 `capture` photographs it. `connect`
 signs the app into a served relay, and `cloud` and `store` script what the
@@ -837,13 +835,12 @@ purchases.
 By hand, `testnet ctl phone` speaks the door to the app on a leased
 simulator ([TestNet](TESTNET.md)).
 
-The door reads the window's own view and accessibility tree
-(`VisibleTree` in `Amux/Debug/`), sheets and pushed pages included, so what
-it reports is what VoiceOver reaches, and it acts only on what a touch at that
-point would reach: a hidden tab or the page under a pushed one holds elements
-too, and is passed over. A container that is no VoiceOver element is reported
-by the `amuxReport` a screen gives it. Windows the system draws over the app,
-a menu or a dialog, are read too, topmost first.
+The door reads the window's own accessibility (`DoorHeard` in
+`Amux/Debug/`): a drawn page's elements, the system's bars and native views
+alike. A sheet or a dialog keeps what is under it to itself, and what is
+hidden or out of sight is not reported. Nothing in the app is named for a
+test: a control is found by what somebody using VoiceOver hears, so one that
+says nothing cannot be driven.
 
 Two gestures have no in-process way in: drawing a box on a report, and
 swiping back from the screen's edge. They have no accessibility action
@@ -890,7 +887,7 @@ turned Reduce Transparency on sees them (`FrostedView`, in
 `AmuxDesign/UIKit/SurfaceView.swift`): the journey driver turns the app's flag on at
 every launch, including the reopens a story makes, so the picture each screen
 leaves for review shows the screen finished. The system's bars keep their
-glass there; a journey compares element geometry, never those pictures.
+glass there; a journey compares what is said, never those pictures.
 
 ### Screens the core made
 
@@ -931,31 +928,28 @@ push service, its pasteboard) need a simulator; the preview stories do not.
 installs the debug app fresh on the leased simulator with the
 reduce-transparency flag on and the system's application accessibility
 switched on (the system otherwise turns it on by itself partway through a
-run, and with it on the app exposes more elements, so a screen's geometry
+run, and with it on the app exposes more elements, so what a screen says
 would depend on which journeys ran first), and acts only as a person would, through the
 door: tap, type, paste, pair by asking a machine or by the link it printed. It judges
 by what the machines recorded (the served network's chat, inventory and
 provider-input reads) and by screens compared with reviewed goldens under
-`journeys/goldens/phone/<story>/`. A screen's golden is its element geometry,
-`<screen>.elements.txt`: one line per element the door reports, with its words
-and its frame in whole points, compared word for word and frame for frame. A
-line with a name is what the app declared; one without is an element of the
-real accessibility tree, so it is what VoiceOver reaches and reads. Nothing
-inside an element is reported, as VoiceOver reaches nothing there: words
-missing from a recording are words the screen never says aloud.
-Ages, keys, durations and the phone's own name are masked, an element a
-story names volatile keeps only its name, and tab pages covered by a pushed
-page are left out. The chat's header and composer stand around every screen of
-a chat, so a screen records only that they are there and in what state
-(`chat.model | <bar> |`); their words and frames are recorded by the stories
-that take `bars`: at rest, with the agent working, with its machine away, and
-at an accessibility text size. A change to the composer then moves those few
-files, and what else a change moved is there to be read. Both phones record
-through one module (`crates/testnet/src/journey/golden.rs`).
+`journeys/goldens/phone/<story>/`. A screen's golden,
+`<screen>.said.txt`, is what VoiceOver says of it: a line for each element,
+with its role, its name, its value, and whether it is off, selected or open.
+Nothing inside an element is reported, as VoiceOver reaches nothing there:
+words missing from a recording are words the screen never says aloud. Ages,
+keys, durations and the phone's own name are masked. Where things stand is
+not recorded; a story that is about that, such as large text fitting the
+screen, checks it itself. Both phones record through one module
+(`crates/testnet/src/journey/golden.rs`).
+
+A story finds things by the same names, whole or up to the first comma: an
+agent's row, "work, Working, desk", is "work", and something that can be
+pressed comes before words that say the same.
 Each compared screen is photographed too, into
-`target/journeys/phone/<story>/actual/` beside its geometry, for a person to
+`target/journeys/phone/<story>/actual/` beside its words, for a person to
 look at; the picture is never compared. `UPDATE_JOURNEY_GOLDENS=1` rewrites
-the geometry that differs; review it before committing. Every launch starts
+the ones that differ; review them before committing. Every launch starts
 with the local-network line answered (`-localNetworkExplained YES`), as a
 person past their first run would; a story that is a first run asks for it.
 

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::session::{Folder, Outcome, alive, show_code};
+use crate::journey::Drawn;
 
 const BUNDLE_ID: &str = "sh.amux.app";
 
@@ -33,42 +34,36 @@ pub enum PhoneCommand {
         #[arg(long)]
         relay: bool,
     },
-    /// Tap the element with this identifier (see `phone query`), as a
-    /// finger does once it is there to tap.
+    /// Tap what a screen reader calls this, or what it says up to the first
+    /// comma (see `phone query`), as a finger does once it is there to tap.
     ///
     /// Waits up to ten seconds for the element to be on screen and enabled
     /// first, taps it again while the app has not yet drawn it able to take
     /// a tap, then waits for the screen to change and the app to settle, so
     /// the next command sees what the tap did.
-    Tap { id: String },
+    Tap { name: String },
     /// Run the element's named accessibility action, as VoiceOver offers
-    /// it: a review line is selected by its "Select line", not a tap.
-    Perform { id: String, action: String },
+    /// it: an agent's row offers "Pin", "Rename" and "Settle".
+    Perform { name: String, action: String },
     /// Choose the item with this label in the dialog or menu that is open:
-    /// their items are drawn by the system and carry no identifier (`phone
-    /// shot` shows them).
+    /// their items are drawn by the system (`phone shot` shows them).
     Choose { label: String },
     /// Go back a page, as the navigation bar's back button does: a chat
     /// back to the fleet, or to the Settled page it was opened from.
     Back,
-    /// Type text into the element with this identifier.
+    /// Type text into the field a screen reader calls this.
     Type {
         text: String,
-        /// The text field's identifier (see `phone query`).
+        /// What the field is called (see `phone query`): "Reply".
         #[arg(long = "into")]
         into: String,
     },
-    /// Make the screen's search field hold this text ("" empties it): the
-    /// system's search field has no identifier to type into.
+    /// Make the screen's search field hold this text ("" empties it).
     Search { text: String },
-    /// Scroll: up, down, top or bottom; in one element, or the screen.
-    Scroll {
-        direction: String,
-        #[arg(long = "in")]
-        within: Option<String>,
-    },
-    /// What is on screen: the screen's name and every element with its
-    /// identifier, label, value and whether it is enabled.
+    /// Scroll the screen: up, down, top or bottom.
+    Scroll { direction: String },
+    /// What is on screen, as a screen reader finds it: the page's name, then
+    /// what each element is, what it is called and what else is said of it.
     Query,
     /// A picture of the simulator's display, written to shots/.
     Shot,
@@ -243,14 +238,11 @@ pub(crate) fn run(folder: &Folder, command: PhoneCommand) -> Result<Outcome, Str
             }
             Ok(outcome)
         }
-        PhoneCommand::Tap { id } => tap(folder, &id),
-        PhoneCommand::Perform { id, action } => {
-            request(
-                folder,
-                json!({"kind": "perform", "identifier": id, "action": action}),
-            )?;
+        PhoneCommand::Tap { name } => tap(folder, &name),
+        PhoneCommand::Perform { name, action } => {
+            ask_of(folder, &name, json!({"kind": "perform", "action": action}))?;
             request(folder, json!({"kind": "settle"}))
-                .map(|reply| Outcome::new(format!("{action} on {id}"), reply))
+                .map(|reply| Outcome::new(format!("{action} on {name}"), reply))
         }
         PhoneCommand::Choose { label } => {
             request(folder, json!({"kind": "choose", "label": label}))
@@ -269,19 +261,13 @@ pub(crate) fn run(folder: &Folder, command: PhoneCommand) -> Result<Outcome, Str
         // enables (a Use or Send button) is enabled in the app's model a
         // frame before it is drawn able to take a tap.
         PhoneCommand::Type { text, into } => {
-            request(
-                folder,
-                json!({"kind": "type", "identifier": into, "text": text}),
-            )?;
+            ask_of(folder, &into, json!({"kind": "type", "text": text}))?;
             request(folder, json!({"kind": "settle"}))
                 .map(|reply| Outcome::new(format!("typed into {into}"), reply))
         }
-        PhoneCommand::Scroll { direction, within } => {
-            let mut asked = json!({"kind": "scroll", "direction": direction});
-            if let Some(within) = within {
-                asked["identifier"] = json!(within);
-            }
-            request(folder, asked).map(|reply| Outcome::new(format!("scrolled {direction}"), reply))
+        PhoneCommand::Scroll { direction } => {
+            request(folder, json!({"kind": "scroll", "direction": direction}))
+                .map(|reply| Outcome::new(format!("scrolled {direction}"), reply))
         }
         PhoneCommand::Query => {
             let reply = request(folder, json!({"kind": "query"}))?;
@@ -353,36 +339,36 @@ const TAP_PATIENCE: Duration = Duration::from_secs(10);
 /// How long a tap waits for the screen to change after it.
 const TAP_ANSWER: Duration = Duration::from_secs(3);
 
-/// The element a query's state lists under `id`.
-fn element<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
-    state["elements"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|element| element["identifier"] == id)
+/// `asked` of what is called `name` on screen now.
+fn ask_of(folder: &Folder, name: &str, mut asked: Value) -> Result<Value, String> {
+    let drawn = Drawn::new(&request(folder, json!({"kind": "query"}))?["state"]);
+    let found = drawn
+        .get(name)
+        .ok_or_else(|| format!("nothing on screen is called {name}:\n{}", drawn.record()))?;
+    let (said, nth) = drawn.place(found);
+    asked["name"] = json!(said);
+    asked["nth"] = json!(nth);
+    request(folder, asked)
 }
 
 /// A tap as a person makes one: on a control that is there and enabled,
 /// and over once the screen has answered it. The app enables a control
 /// in its model a frame or more before it draws it enabled, and a control
 /// drawn disabled does not take the tap.
-fn tap(folder: &Folder, id: &str) -> Result<Outcome, String> {
+fn tap(folder: &Folder, name: &str) -> Result<Outcome, String> {
     let deadline = Instant::now() + TAP_PATIENCE;
     let before = loop {
         let state = request(folder, json!({"kind": "query"}))?["state"].take();
-        let found = element(&state, id);
-        if found.is_some_and(|element| element["enabled"] != false) {
+        let drawn = Drawn::new(&state);
+        if drawn.enabled(name) {
             break state;
         }
         if Instant::now() > deadline {
-            return Err(match found {
-                Some(_) => format!(
-                    "{id} stayed disabled for {} seconds",
-                    TAP_PATIENCE.as_secs()
-                ),
-                None => format!(
-                    "no element {id} on screen within {} seconds; on screen:\n{}",
-                    TAP_PATIENCE.as_secs(),
+            let patience = TAP_PATIENCE.as_secs();
+            return Err(match drawn.has(name) {
+                true => format!("{name} stayed off for {patience} seconds"),
+                false => format!(
+                    "nothing called {name} on screen within {patience} seconds; on screen:\n{}",
                     describe(&state)
                 ),
             });
@@ -390,7 +376,7 @@ fn tap(folder: &Folder, id: &str) -> Result<Outcome, String> {
         std::thread::sleep(Duration::from_millis(150));
     };
     let reply = loop {
-        match request(folder, json!({"kind": "tap", "identifier": id})) {
+        match ask_of(folder, name, json!({"kind": "tap"})) {
             Ok(reply) => break reply,
             Err(error) if error.contains(" did not activate") && Instant::now() < deadline => {
                 request(folder, json!({"kind": "settle"}))?;
@@ -407,7 +393,7 @@ fn tap(folder: &Folder, id: &str) -> Result<Outcome, String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     request(folder, json!({"kind": "settle"}))?;
-    Ok(Outcome::new(format!("tapped {id}"), reply))
+    Ok(Outcome::new(format!("tapped {name}"), reply))
 }
 
 /// `simctl launch`'s arguments for the app on `udid`, its door announcing
@@ -423,7 +409,6 @@ fn launch_args(udid: &str, ready: &str, scope: &str) -> Vec<String> {
         scope.into(),
         "-amux-lan-bind".into(),
         "127.0.0.1:0".into(),
-        "-amux-element-geometry".into(),
         // The local-network line answered, as by a person past their first
         // run: until it is, the app does not look for computers, and
         // lists none to pair with.
@@ -556,26 +541,14 @@ fn request(folder: &Folder, asked: Value) -> Result<Value, String> {
 }
 
 fn describe(state: &Value) -> String {
-    let mut out = format!(
-        "screen {}  text size {}\n",
-        state["screen"].as_str().unwrap_or("?"),
-        state["typeSize"].as_str().unwrap_or("?")
-    );
-    for element in state["elements"].as_array().into_iter().flatten() {
-        let mut line = format!("  {}", element["identifier"].as_str().unwrap_or("?"));
-        if let Some(label) = element["label"].as_str().filter(|label| !label.is_empty()) {
-            line.push_str(&format!("  {label:?}"));
-        }
-        if let Some(value) = element["value"].as_str().filter(|value| !value.is_empty()) {
-            line.push_str(&format!("  = {value:?}"));
-        }
-        if element["enabled"] == false {
-            line.push_str("  (disabled)");
-        }
-        out.push_str(&line);
-        out.push('\n');
-    }
-    out
+    let said = |key: &str| state[key].as_str().unwrap_or("?").to_owned();
+    let drawn = Drawn::new(state);
+    format!(
+        "screen {}  text size {}\n{}",
+        said("screen"),
+        said("typeSize"),
+        drawn.record()
+    )
 }
 
 /// A picture of the simulator's whole display, as a person sees it, once
@@ -649,14 +622,7 @@ pub(crate) fn dump(folder: &Folder, into: &Path) -> Result<PathBuf, String> {
     // Its manifest is written last, so the dump is whole once it shows.
     let dest = into.join(made.file_name().unwrap_or_default());
     copy_dir(&made, &dest)?;
-    let _ = request(
-        folder,
-        json!({"kind": "tap", "identifier": "report.prompt"}),
-    );
-    let _ = request(
-        folder,
-        json!({"kind": "tap", "identifier": "report.cancel"}),
-    );
+    let _ = tap(folder, "Not Now");
     Ok(dest)
 }
 

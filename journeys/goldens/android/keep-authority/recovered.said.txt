@@ -1,0 +1,17 @@
+button Back
+button guarded, work
+button More
+text hello
+text Worked for <t>
+text Ready.
+text Are you there?
+text Worked for <t>
+text Only this account reaches me.
+text Still there?
+text Worked for <t>
+text The relay carries us again.
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)
+field Reply

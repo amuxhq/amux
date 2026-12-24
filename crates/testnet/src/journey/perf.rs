@@ -39,6 +39,7 @@ use super::phone::{
     Launch, Launcher, PhoneJourney, SCRATCH_DIR, Setup, Target, ask, device_app_name,
     device_bundle_id, golden_device,
 };
+use super::phone_stories::{back_to_row, composes, open_agent};
 use super::root;
 
 const APP: &str = "target/ios/Measured-iphonesimulator/Amux.app";
@@ -840,7 +841,6 @@ impl Run {
     /// it, and the relay launches would measure that ungated path.
     fn launching(&self) -> Launch {
         Launch {
-            geometry: false,
             relay_quic: self.relay_gate.clone(),
             ..Launch::default()
         }
@@ -866,14 +866,7 @@ impl Run {
             self.notes
                 .push("every surface drawn flat (reduce transparency)".to_owned());
         }
-        let row = format!("home.row.{}", self.journey.agent_id(STREAM_AGENT));
-        // Frames only while tapping: the app is measured as it ships.
-        self.journey.geometry(true)?;
-        self.journey.tab(Tab::Agents)?;
-        self.reveal_home_row(&row)?;
-        self.journey.tap(&row)?;
-        self.journey.wait_for(&["chat.field"])?;
-        self.journey.geometry(false)?;
+        open_agent(&mut self.journey, STREAM_AGENT)?;
         let deadline = Instant::now() + Duration::from_secs(120);
         while self.newest_order()?.is_none() {
             if Instant::now() > deadline {
@@ -966,53 +959,16 @@ impl Run {
     /// sees the app's answer to the press and none of the driver's search.
     /// One opening first is not measured: the first press of a process
     /// starts UIKit's accessibility machinery, which a person's finger never
-    /// does. Element frames are reported throughout, since a page only
-    /// reports what it was built reporting and the driver needs the chat's
-    /// back button; that cost is in every sample alike.
-    fn reveal_home_row(&mut self, row: &str) -> Result<(), String> {
-        let has_id = |drawn: &Value, id: &str| {
-            drawn["elements"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|el| el["identifier"].as_str() == Some(id))
-        };
-        let mut unfolded = false;
-        for _ in 0..25 {
-            let drawn = self.journey.query()?;
-            if has_id(&drawn, row) {
-                return Ok(());
-            }
-            if !unfolded && has_id(&drawn, "home.working") {
-                unfolded = true;
-                let _ = self.journey.tap("home.working");
-                std::thread::sleep(Duration::from_millis(300));
-                if has_id(&self.journey.query()?, row) {
-                    return Ok(());
-                }
-            }
-            let _ = self.journey.app(json!({
-                "kind": "scroll",
-                "direction": "down",
-                "identifier": "home"
-            }));
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        self.journey.wait_for(&[row])?;
-        Ok(())
-    }
-
+    /// does.
     fn openings(&mut self) -> Result<(), String> {
         const PRESS_AFTER: f64 = 0.6;
-        let row = format!("home.row.{}", self.journey.agent_id(STREAM_AGENT));
-        self.journey.geometry(true)?;
         self.journey.tab(Tab::Agents)?;
         for attempt in 0..=SAMPLES {
-            self.reveal_home_row(&row)?;
+            back_to_row(&mut self.journey, STREAM_AGENT)?;
             std::thread::sleep(Duration::from_secs(2));
             if attempt == 0 {
-                self.journey.tap(&row)?;
-                self.journey.wait_for(&["chat.field"])?;
+                self.journey.tap(STREAM_AGENT)?;
+                self.journey.wait(composes, "the chat")?;
                 self.journey.back()?;
                 continue;
             }
@@ -1022,7 +978,10 @@ impl Run {
                 None
             };
             let door = self.journey.door();
-            let press = json!({"kind": "tap", "identifier": row, "after": PRESS_AFTER});
+            let drawn = self.journey.elements()?;
+            let row = drawn.get(STREAM_AGENT).ok_or("the agent's row went")?;
+            let (name, nth) = drawn.place(row);
+            let press = json!({"kind": "tap", "name": name, "nth": nth, "after": PRESS_AFTER});
             let pressing = std::thread::spawn(move || ask(door, &press, Duration::from_secs(30)));
             // The door's search is done well inside this, and the press is
             // still to come.
@@ -1034,7 +993,7 @@ impl Run {
             if let Some(profiler) = profiler {
                 self.finish_profiler(profiler)?;
             }
-            self.journey.wait_for(&["chat.field"])?;
+            self.journey.wait(composes, "the chat")?;
             self.journey.back()?;
             let hitch = measurement["hitchMsPerS"].as_f64().unwrap_or_default();
             let cpu = measurement["mainThreadCpuPercent"]

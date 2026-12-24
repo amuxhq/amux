@@ -1,0 +1,5 @@
+heading Devices
+text 1 offline
+button desk, macOS · Offline · sign in to reach it
+button Agents
+button Devices (selected)

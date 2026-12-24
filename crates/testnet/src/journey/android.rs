@@ -1,17 +1,17 @@
 //! The Android journey driver: starts a served topology with `testnet serve`,
 //! installs the debug APK fresh on the pinned Android emulator (`amux-android-1`),
 //! forwards the debug door over `adb forward`, launches `MainActivity` with the
-//! served network's configuration, drives the real app through its Compose
-//! semantics tree via the NDJSON door, checks host/agent/provider records, and
-//! compares element geometry against `journeys/goldens/android/<story>/<label>.elements.txt`.
+//! served network's configuration, drives the real app by what TalkBack finds
+//! in it via the NDJSON door, checks host/agent/provider records, and
+//! compares what is said with `journeys/goldens/android/<story>/<label>.said.txt`.
 //!
 //! The stories are the phone's shared ones (`phone_stories::shared`), told
 //! through this driver's [`Driver`] impl; which of the iPhone's own stories
 //! Android leaves out, and why, is said there.
 //!
 //! Each compared screen is also photographed into `target/journeys/android/<story>/actual/`
-//! beside its geometry for human inspection; `UPDATE_JOURNEY_GOLDENS=1` rewrites
-//! geometry goldens that differ (refused in CI).
+//! for human inspection; `UPDATE_JOURNEY_GOLDENS=1` rewrites goldens that differ
+//! (refused in CI).
 
 use std::fs::File;
 use std::io::{BufRead as _, BufReader};
@@ -21,14 +21,13 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use net_harness::Binaries;
 use net_harness::door::{Control, Readiness};
 use serde_json::{Value, json};
 
 use super::driver::{Client, Driver, Tab};
-use super::golden::{Goldens, enabled};
-use super::phone::{AppError, Launch, ask, run_within};
+use super::golden::Goldens;
+use super::phone::{ACCOUNTS, AppError, Drawn, Launch, ask, run_within};
 use super::phone_stories::{Tell, shared};
 use super::{Record, door, root};
 
@@ -41,12 +40,9 @@ const SCRATCH_DIR: &str = "/tmp/amux-android-journey";
 const SCRATCH_LOCK: &str = "/tmp/amux-android-journey.lock";
 const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability=debug,link_layer::routing=debug,node::sources=debug,link_layer::dispatcher=debug,node::edge::peer=debug";
 
-/// The stories the Android app tells: every shared phone story, then its
-/// own.
+/// The stories the Android app tells: every shared phone story.
 fn stories() -> Vec<(&'static str, Tell<AndroidJourney>)> {
-    let mut stories = shared::<AndroidJourney>();
-    stories.push(("fold-turns", super::phone_turns::fold_turns));
-    stories
+    shared()
 }
 
 /// Runs the named Android journey stories, or every shared one.
@@ -664,29 +660,14 @@ impl AndroidJourney {
         SocketAddr::from(([127, 0, 0, 1], self.host_port))
     }
 
-    // --- screens & geometry goldens --------------------------------------
+    // --- screens ----------------------------------------------------------
 
-    /// Everything drawn, once the app holds still, photographed as `label`.
-    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
+    /// What the app draws once it holds still, photographed as `label`.
+    fn look(&mut self, label: &str) -> Result<Drawn, String> {
         self.app(json!({"kind": "settle"}))?;
-        let mut state = self.query()?;
-        let Value::Array(elements) = state["elements"].take() else {
-            return Ok(Vec::new());
-        };
-        validate_element_frames(&elements)?;
-        self.capture_png(&self.goldens.picture(label)?)?;
-        Ok(elements)
-    }
-
-    fn capture_png(&self, path: &Path) -> Result<(), String> {
-        if let Ok(reply) = self.app(json!({"kind": "capture"}))
-            && let Some(encoded) = reply["base64"].as_str()
-            && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(encoded)
-            && !bytes.is_empty()
-        {
-            return std::fs::write(path, bytes).map_err(|error| error.to_string());
-        }
-        self.adb_screencap(path)
+        let state = self.query()?;
+        self.adb_screencap(&self.goldens.picture(label)?)?;
+        Ok(Drawn::new(&state))
     }
 
     fn adb_screencap(&self, path: &Path) -> Result<(), String> {
@@ -813,25 +794,6 @@ fn build_start_config(
     obj
 }
 
-fn validate_element_frames(elements: &[Value]) -> Result<(), String> {
-    for element in elements {
-        let name = element["identifier"].as_str().unwrap_or_default();
-        let frame = &element["frame"];
-        for key in ["x", "y", "width", "height"] {
-            let Some(val) = frame[key].as_f64() else {
-                return Err(format!("element {name:?} missing numeric frame.{key}"));
-            };
-            if !val.is_finite() {
-                return Err(format!("element {name:?} has non-finite frame.{key}={val}"));
-            }
-            if (key == "width" || key == "height") && val < 0.0 {
-                return Err(format!("element {name:?} has negative frame.{key}={val}"));
-            }
-        }
-    }
-    Ok(())
-}
-
 impl Driver for AndroidJourney {
     const CLIENT: Client = Client::Android;
 
@@ -862,33 +824,22 @@ impl Driver for AndroidJourney {
     /// emulator. What a launch tells an iPhone about its browser and its
     /// first run has no Android counterpart: the emulator finds only what
     /// `found` says.
-    /// Home, as a person switching away presses it, and back through the
-    /// launcher's own intent: the activity is `singleTask`, so its one
-    /// instance comes to the front in the same process, which has stopped
+    /// Home and back by the app's icon: the activity is `singleTask`, so its
+    /// one instance comes to the front in the same process, which has stopped
     /// in between.
     fn away(&mut self, pause: Duration) -> Result<(), String> {
-        self.adb(
-            &["shell", "input", "keyevent", "KEYCODE_HOME"],
-            Duration::from_secs(30),
-        )?;
+        // Not by the key: after one, Android gives a page's first field the
+        // focus as it opens, and the keyboard comes up with it.
+        let home = "am start -a android.intent.action.MAIN -c android.intent.category.HOME";
+        self.adb(&["shell", home], Duration::from_secs(30))?;
         std::thread::sleep(pause);
-        self.adb(
-            &[
-                "shell",
-                "am",
-                "start",
-                "-a",
-                "android.intent.action.MAIN",
-                "-c",
-                "android.intent.category.LAUNCHER",
-                "-n",
-                ACTIVITY,
-            ],
-            Duration::from_secs(30),
-        )?;
+        let icon = format!(
+            "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {ACTIVITY}"
+        );
+        self.adb(&["shell", &icon], Duration::from_secs(60))?;
         self.record
             .actions
-            .push(format!("away for {} s", pause.as_secs()));
+            .push(format!("{pause:?} behind the home screen"));
         Ok(())
     }
     fn launch(&mut self, _launch: Launch) -> Result<(), String> {
@@ -899,20 +850,6 @@ impl Driver for AndroidJourney {
     }
     fn quit(&mut self) -> Result<(), String> {
         AndroidJourney::quit(self)
-    }
-    /// Home, then the app's icon, which brings its task back as it was.
-    fn leave_and_return(&mut self, while_away: Duration) -> Result<(), String> {
-        let home = ["shell", "input", "keyevent", "KEYCODE_HOME"];
-        self.adb(&home, Duration::from_secs(30))?;
-        std::thread::sleep(while_away);
-        let icon = format!(
-            "am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {ACTIVITY}"
-        );
-        self.adb(&["shell", &icon], Duration::from_secs(60))?;
-        self.record
-            .actions
-            .push(format!("{while_away:?} behind the home screen"));
-        Ok(())
     }
     /// Every request carries the launch's door token, which the door
     /// refuses to answer without; it never appears in an error.
@@ -929,60 +866,22 @@ impl Driver for AndroidJourney {
     fn goldens(&self) -> &Goldens {
         &self.goldens
     }
-    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
+    fn look(&mut self, label: &str) -> Result<Drawn, String> {
         AndroidJourney::look(self, label)
-    }
-    fn tap(&mut self, name: &str) -> Result<(), String> {
-        self.wait_within(
-            |drawn| drawn.get(name).is_some_and(enabled),
-            &format!("{name} there to tap"),
-            Duration::from_secs(15),
-        )?;
-        self.app(json!({"kind": "tap", "identifier": name}))?;
-        self.record.actions.push(format!("tap {name}"));
-        Ok(())
-    }
-    fn type_text(&mut self, name: &str, text: &str) -> Result<(), String> {
-        self.wait_for(&[name])?;
-        self.app(json!({"kind": "type", "identifier": name, "text": text}))?;
-        self.record
-            .actions
-            .push(format!("type {text:?} into {name}"));
-        Ok(())
-    }
-    /// The navigation bar's items carry tags of their own.
-    fn tab(&mut self, tab: Tab) -> Result<(), String> {
-        self.tap(match tab {
-            Tab::Agents => "tab.agents",
-            Tab::Devices => "tab.hosts",
-        })
     }
     /// The account disc on the agent list, then Settings in the sheet it
     /// raises. Settings is a page of its own over the tabs.
     fn settings(&mut self) -> Result<(), String> {
         self.tab(Tab::Agents)?;
-        self.tap("home.accounts")?;
+        self.tap(ACCOUNTS)?;
         self.choose("Settings")?;
-        self.wait_for(&["you"])?;
-        Ok(())
-    }
-    /// The page's own back, as the iPhone's back leaves a page: the top
-    /// bar's arrow where the page draws one, else the system's back. The
-    /// system's back is not the page's on every page: on a chat whose ask
-    /// is past its first question it steps the ask back a question instead.
-    fn back(&mut self) -> Result<(), String> {
-        if self.elements()?.has("nav.back") {
-            self.tap("nav.back")?;
-        } else {
-            self.app(json!({"kind": "back"}))?;
-            self.record().actions.push("back".to_owned());
-        }
+        self.wait(|drawn| drawn.on("settings"), "Settings")?;
         Ok(())
     }
     /// Settings is left by the system's back, as every Android page is.
     fn close_settings(&mut self) -> Result<(), String> {
         self.back()?;
-        self.wait(|drawn| !drawn.has("you"), "Settings put away")?;
+        self.wait(|drawn| !drawn.on("settings"), "Settings put away")?;
         Ok(())
     }
     /// What the phone's look for machines found: the served machine at its

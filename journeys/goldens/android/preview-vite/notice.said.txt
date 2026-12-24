@@ -1,0 +1,11 @@
+button Back
+heading notes
+text desk
+button More
+text This page is calling localhost:41875 directly, which means this phone, not desk, so amux blocked it. Learn more
+button Learn more
+button Dismiss
+button Back | No page before this one (off)
+button Forward | No page after this one (off)
+button Reload
+field Address | localhost:41874/direct.html

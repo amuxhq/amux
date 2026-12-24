@@ -33,12 +33,12 @@ final class DoorHost {
     private(set) var reduceTransparency = false
     let store = ScriptedPhoneStore()
     let signIn = ScriptedSignIn()
-    @ObservationIgnored private var pendingMismatchSubject: String?
     @ObservationIgnored private(set) weak var host: PhoneHost?
     @ObservationIgnored private weak var delegate: AppDelegate?
     @ObservationIgnored private var held: UIBackgroundTaskIdentifier = .invalid
 
     func adopt(_ delegate: AppDelegate) {
+        DoorHeard.begin()
         self.delegate = delegate
         host = delegate.host
     }
@@ -80,9 +80,7 @@ final class DoorHost {
             options.store = store
             options.signInOverride = { [weak self] hint in
                 guard let self else { return .cancelled }
-                return await self.signIn.signIn(hint: hint) { mismatch in
-                    self.pendingMismatchSubject = mismatch
-                }
+                return await self.signIn.signIn(hint: hint)
             }
         }
         return options
@@ -137,8 +135,6 @@ final class DoorHost {
             AmuxEnvironment.current.reducesMotionOverride = motion ? true : nil
             AmuxEnvironment.current.reducesTransparencyOverride = transparency ? true : nil
             return .ack
-        case .geometry:
-            return .ack
         case .screenshot:
             NotificationCenter.default.post(
                 name: UIApplication.userDidTakeScreenshotNotification, object: nil)
@@ -150,42 +146,38 @@ final class DoorHost {
             return query()
         case .capture(let path):
             return await capture(to: path)
-        case .tap(let identifier, let after):
+        case .tap(let name, let nth, let after):
             await still()
-            await reveal(identifier)
-            return await tap(identifier, after: after)
+            return await tap(name, nth: nth, after: after)
         case .choose(let label):
             await still()
             return choose(label)
         case .back:
             await still()
             return back()
-        case .tapLink(let text):
-            await still()
-            guard let window = DoorWindow.current else { return .error("no window on screen") }
-            guard VisibleTree.link(saying: text, in: window)?.accessibilityActivate() == true
-            else { return .error("no link reads \(text)") }
-            return .ack
         case .web(let script):
             return await web(script)
-        case .perform(let identifier, let action):
+        case .perform(let name, let nth, let action):
             await still()
-            return perform(action, on: identifier)
-        case .type(let identifier, let text):
+            return perform(action, on: name, nth: nth)
+        case .type(let name, let nth, let text):
             await still()
-            return type(text, into: identifier)
-        case .clear(let identifier):
+            return onField(name, nth: nth) { $0.insertText(text) }
+        case .clear(let name, let nth):
             await still()
-            return clear(identifier)
+            return onField(name, nth: nth, does: Self.empty)
         case .search(let text):
             await still()
             return search(text)
-        case .scroll(let direction, let identifier):
+        case .scroll(let direction):
             await still()
-            return scroll(direction, holding: identifier)
-        case .paste(let identifier, let text):
+            return await scroll(direction)
+        case .paste(let name, let nth, let text):
             await still()
-            return paste(text, into: identifier)
+            return onField(name, nth: nth) { input in
+                UIPasteboard.general.string = text
+                input.paste(nil)
+            }
         case .pair(let qr):
             return await pair(link: qr)
         case .localNetwork(let permission):
@@ -294,7 +286,7 @@ final class DoorHost {
             }
             if mirror.frame.tab != .devices { phone.send(.tab(.devices)) }
             phone.send(.tab(.devices))
-        case "you", "settings":
+        case "settings":
             phone.send(.open(.settings))
         case "new-agent":
             phone.send(.open(.newAgent))
@@ -396,7 +388,6 @@ final class DoorHost {
         else { return .error("no agent named \(agent)") }
         return .conversation(ConversationReading(
             agent: agent,
-            frame: nil,
             rows: chat.rows,
             ask: chat.parts.asks?.card
         ))
@@ -511,20 +502,14 @@ final class DoorHost {
         for _ in 0..<2 { await DoorFrames.next() }
     }
 
-    private func frame(of node: NSObject, in window: UIWindow) -> CGRect {
-        if let view = node as? UIView {
-            return view.convert(view.bounds, to: window)
-        }
-        return window.convert(node.accessibilityFrame, from: nil)
-    }
-
     private func currentScreenName() -> String {
         guard let mirror else { return "none" }
         if mirror.shared.pages.devices?.pairing != nil { return "pair" }
         if let sheet = mirror.frame.sheet {
             switch sheet.kind {
             case .newAgent: return "new-agent"
-            case .settings, .accounts: return "you"
+            case .settings: return "settings"
+            case .accounts: return "accounts"
             }
         }
         if let top = mirror.frame.stack.last?.page {
@@ -541,7 +526,7 @@ final class DoorHost {
                 }
             case .deviceFiles: return "folder"
             case .settled: return "settled"
-            case .settings: return "you"
+            case .settings: return "settings"
             case .usage, .usageAccount: return "usage"
             case .newAgent: return "new-agent"
             case .pro: return "paywall"
@@ -555,13 +540,12 @@ final class DoorHost {
 
     private func query() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        let windows = [window] + DoorWindow.others
-        let elements = windows.flatMap(VisibleTree.elements(of:)) + windows.flatMap(TabSource.tabs(in:))
         return .state(VisibleState(
             screen: currentScreenName(),
+            width: window.bounds.width,
             typeSize: typeSize.doorName,
             voiceOver: UIAccessibility.isVoiceOverRunning,
-            elements: elements,
+            elements: DoorHeard.all().map(\.said),
             reconciled: mirror?.shared.pages.fleet != nil,
             unconfirmed: 0))
     }
@@ -588,59 +572,27 @@ final class DoorHost {
         return last
     }
 
-    private func reveal(_ identifier: String) async {
-        guard let window = DoorWindow.current, let node = element(named: identifier, in: window) else { return }
-        let rect = frame(of: node, in: window)
-        let middle = CGPoint(x: rect.midX, y: rect.midY)
-        guard let list = VisibleTree.scroller(holding: middle, in: window) else { return }
-        let clear = list.bounds.inset(by: list.adjustedContentInset)
-        let wanted = list.convert(rect, from: window)
-        guard !clear.contains(wanted) else { return }
-        let inset = list.adjustedContentInset
-        func moved(_ at: CGFloat, low: CGFloat, high: CGFloat, from: CGFloat, to: CGFloat,
-                   least: CGFloat, most: CGFloat) -> CGFloat {
-            var at = at
-            if high > to { at += high - to } else if low < from { at -= from - low }
-            return min(max(at, least), most)
-        }
-        let offset = CGPoint(
-            x: moved(list.contentOffset.x, low: wanted.minX, high: wanted.maxX, from: clear.minX, to: clear.maxX,
-                     least: -inset.left, most: max(-inset.left, list.contentSize.width + inset.right - list.bounds.width)),
-            y: moved(list.contentOffset.y, low: wanted.minY, high: wanted.maxY, from: clear.minY, to: clear.maxY,
-                     least: -inset.top, most: max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height)))
-        list.setContentOffset(offset, animated: false)
-        for _ in 0..<3 { await DoorFrames.next() }
-    }
-
-    private func tap(_ identifier: String, after: Double? = nil) async -> DoorReply {
-        guard let window = DoorWindow.current else { return .error("no window on screen") }
-        let target = element(named: identifier, in: window)
-        let barItem = barButtonItem(named: identifier, in: window)
-        guard target != nil || barItem != nil else {
-            return .error("no element named \(identifier)")
-        }
+    private func tap(_ name: String, nth: Int, after: Double?) async -> DoorReply {
+        guard let one = DoorHeard.named(name, nth: nth) else { return .error("nothing on screen is called \(name)") }
+        guard one.said.enabled else { return .error("\(name) is disabled") }
+        let barItem = barItem(holding: one.node, called: name, in: one.window)
         if let after { try? await Task.sleep(for: .seconds(after)) }
-        if let barItem, barItem.menu != nil, barItem.isEnabled, presentMenu(of: barItem) { return .ack }
-        if target?.accessibilityActivate() == true { return .ack }
+        if let dialog = DialogSource.shown(in: one.window), DialogSource.press(name, in: dialog) { return .ack }
+        if let barItem, barItem.menu != nil, presentMenu(of: barItem) { return .ack }
+        if one.node.accessibilityActivate() { return .ack }
         if let barItem, activateBarItem(barItem) { return .ack }
-        if let view = target as? UIView, activateView(view, in: window) { return .ack }
-        if let target {
-            let rect = frame(of: target, in: window)
-            let mid = CGPoint(x: rect.midX, y: rect.midY)
-            if let under = VisibleTree.element(at: mid, in: window, saying: target.accessibilityLabel),
-               under.accessibilityActivate() {
-                return .ack
-            }
-            if let hit = window.hitTest(mid, with: nil), activateView(hit, in: window) {
-                return .ack
-            }
-            let hitDesc = window.hitTest(mid, with: nil).map { view in
-                sequence(first: view, next: \.superview).prefix(6)
-                    .map { String(describing: Swift.type(of: $0)) }.joined(separator: " in ")
-            }
-            return .error("\(identifier) did not activate (aimed at \(Int(mid.x)),\(Int(mid.y)), which reaches \(hitDesc ?? "nothing"))")
+        if let view = one.node as? UIView, activateView(view, in: one.window) { return .ack }
+        let middle = CGPoint(
+            x: one.said.frame.x + one.said.frame.width / 2, y: one.said.frame.y + one.said.frame.height / 2)
+        let hit = one.window.hitTest(middle, with: nil)
+        if let hit, activateView(hit, in: one.window) { return .ack }
+        let reached = hit.map { view in
+            sequence(first: view, next: \.superview).prefix(6)
+                .map { String(describing: Swift.type(of: $0)) }.joined(separator: " in ")
         }
-        return .error("\(identifier) did not activate")
+        return .error(
+            "\(name) did not activate (aimed at \(Int(middle.x)),\(Int(middle.y)), "
+                + "which reaches \(reached ?? "nothing"))")
     }
 
     /// Opens a bar button's menu as a finger on it does. Activating the
@@ -693,15 +645,6 @@ final class DoorHost {
         if let control = sequence(first: view, next: \.superview).lazy
             .compactMap({ $0 as? UIControl }).first {
             guard control.isEnabled else { return false }
-            if let sw = control as? UISwitch {
-                sw.setOn(!sw.isOn, animated: true)
-                sw.sendActions(for: .valueChanged)
-                return true
-            }
-            if let seg = control as? UISegmentedControl {
-                seg.sendActions(for: .valueChanged)
-                return true
-            }
             if let button = control as? UIButton, button.showsMenuAsPrimaryAction, button.menu != nil {
                 button.performPrimaryAction()
                 return true
@@ -709,36 +652,20 @@ final class DoorHost {
             control.sendActions(for: .touchUpInside)
             return true
         }
-        if let cell = sequence(first: view, next: \.superview).lazy
-            .compactMap({ $0 as? UICollectionViewCell }).first,
-           let parent = cell.superview,
-           let collection = sequence(first: parent, next: \.superview).lazy
-            .compactMap({ $0 as? UICollectionView }).first,
-           let indexPath = collection.indexPath(for: cell) {
-            collection.delegate?.collectionView?(collection, didSelectItemAt: indexPath)
-            return true
-        }
         return false
     }
 
-    private func barButtonItem(named identifier: String, in window: UIWindow) -> UIBarButtonItem? {
-        var queue: [UIView] = [window] + DoorWindow.others
-        while let view = queue.popLast() {
-            if view.isHidden || view.alpha == 0 { continue }
-            if let navBar = view as? UINavigationBar, let top = navBar.topItem {
-                let items = (top.leftBarButtonItems ?? []) + (top.rightBarButtonItems ?? [])
-                    + (top.leadingItemGroups + top.centerItemGroups + top.trailingItemGroups)
-                        .flatMap(\.barButtonItems)
-                if let found = items.first(where: {
-                    $0.accessibilityIdentifier == identifier
-                        || $0.customView?.accessibilityIdentifier == identifier
-                }) {
-                    return found
-                }
-            }
-            queue.append(contentsOf: view.subviews)
-        }
-        return nil
+    /// The bar button a view in a navigation bar was drawn for.
+    private func barItem(holding node: NSObject, called name: String, in window: UIWindow) -> UIBarButtonItem? {
+        guard let view = node as? UIView,
+              let bar = sequence(first: view, next: \.superview).lazy.compactMap({ $0 as? UINavigationBar }).first,
+              let top = bar.topItem
+        else { return nil }
+        let items = MenuSource.barItems(of: top)
+        return items.first { item in
+            let drawn = item.customView ?? item.value(forKey: "view") as? UIView
+            return drawn.map(view.isDescendant(of:)) ?? false
+        } ?? items.first { $0.accessibilityLabel == name }
     }
 
     private func web(_ script: String) async -> DoorReply {
@@ -761,8 +688,11 @@ final class DoorHost {
 
     private func back() -> DoorReply {
         guard let window = DoorWindow.current else { return .error("no window on screen") }
-        if let button = VisibleTree.find("BackButton", in: window),
-           let control = sequence(first: button as? UIView, next: { $0?.superview }).lazy
+        // VoiceOver's two-finger scrub is its Back, and puts away a card that
+        // stands over the page.
+        if DoorHeard.modal(in: window)?.accessibilityPerformEscape() == true { return .ack }
+        if let button = DoorHeard.all().first(where: { $0.said.name == "Back" }),
+           let control = sequence(first: button.node as? UIView, next: { $0?.superview }).lazy
             .compactMap({ $0 as? UIControl }).first {
             control.sendActions(for: .touchUpInside)
             return .ack
@@ -797,16 +727,6 @@ final class DoorHost {
 
     private func choose(_ label: String) -> DoorReply {
         let windows = [DoorWindow.current].compactMap { $0 } + DoorWindow.others
-        for window in windows {
-            guard let dialog = DialogSource.shown(in: window) else { continue }
-            if DialogSource.press(label, in: dialog) {
-                if label == "Cancel", pendingMismatchSubject != nil {
-                    pendingMismatchSubject = nil
-                }
-                return .ack
-            }
-            return .error("the dialog on screen offers no \(label)")
-        }
         for window in windows where TabSource.press(label, in: window) {
             return .ack
         }
@@ -815,98 +735,56 @@ final class DoorHost {
             MenuSource.run(action, from: sender)
             return .ack
         }
-        return .error("no dialog, tab or menu offers \(label)")
+        return .error("no tab or menu offers \(label)")
     }
 
-    private func perform(_ action: String, on identifier: String) -> DoorReply {
-        guard let window = DoorWindow.current else { return .error("no window on screen") }
-        var candidates = [element(named: identifier, in: window)].compactMap { $0 }
-        if let first = candidates.first {
-            let rect = frame(of: first, in: window)
-            if let under = VisibleTree.element(
-                at: CGPoint(x: rect.midX, y: rect.midY), in: window,
-                saying: first.accessibilityLabel) {
-                candidates.append(under)
-            }
+    private func perform(_ action: String, on name: String, nth: Int) -> DoorReply {
+        guard let one = DoorHeard.named(name, nth: nth) else { return .error("nothing on screen is called \(name)") }
+        guard let custom = one.node.accessibilityCustomActions?.first(where: { $0.name == action }) else {
+            return .error("\(name) offers no action named \(action)")
         }
-        for candidate in candidates {
-            guard let custom = candidate.accessibilityCustomActions?
-                .first(where: { $0.name == action }) else { continue }
-            if let handler = custom.actionHandler {
-                if handler(custom) { return .ack }
-            } else if let target = custom.target as? NSObject {
-                _ = target.perform(custom.selector, with: custom)
-                return .ack
-            }
+        if let handler = custom.actionHandler {
+            return handler(custom) ? .ack : .error("\(name) did not do \(action)")
         }
-        return .error("\(identifier) offers no action named \(action)")
-    }
-
-    private func type(_ text: String, into identifier: String) -> DoorReply {
-        guard let window = DoorWindow.current else { return .error("no window on screen") }
-        guard let element = element(named: identifier, in: window) else {
-            return .error("no element named \(identifier)")
-        }
-        if let input = writable(named: identifier, in: window) {
-            if !input.isFirstResponder { _ = input.becomeFirstResponder() }
-            input.insertText(text)
-            return .ack
-        }
-        guard let input = element as? UIKeyInput else {
-            return .error("\(identifier) does not take text")
-        }
-        input.insertText(text)
+        _ = (custom.target as? NSObject)?.perform(custom.selector, with: custom)
         return .ack
     }
 
-    private func scroll(_ direction: String, holding identifier: String?) -> DoorReply {
-        guard let window = DoorWindow.current else { return .error("no window on screen") }
-        let found: UIScrollView?
-        if let identifier {
-            guard let node = element(named: identifier, in: window) else {
-                return .error("no element named \(identifier)")
-            }
-            let rect = frame(of: node, in: window)
-            found = VisibleTree.list(holding: CGPoint(x: rect.midX, y: rect.midY), in: window)
-        } else {
-            found = VisibleTree.list(in: window)
+    /// Hands `does` what takes the keyboard for the field called `name`: the
+    /// field, or, for what takes keys without being one, such as a terminal's
+    /// grid, what has the keyboard once it is pressed.
+    private func onField(_ name: String, nth: Int, does: (any UIKeyInput & UIResponder) -> Void) -> DoorReply {
+        guard let one = DoorHeard.named(name, nth: nth) else { return .error("nothing on screen is called \(name)") }
+        guard one.said.enabled else { return .error("\(name) is disabled") }
+        var input = (one.node as? UIView).flatMap(DoorWindow.textInput(in:))
+        if input == nil, one.said.role != "field" {
+            if DoorWindow.focused(in: one.window) == nil { _ = one.node.accessibilityActivate() }
+            input = DoorWindow.focused(in: one.window)
         }
-        guard let list = found else { return .error("nothing scrolls there") }
-        let inset = list.adjustedContentInset
-        let top = -inset.top
-        let bottom = max(top, list.contentSize.height + inset.bottom - list.bounds.height)
-        let page = list.bounds.height * 0.8
-        let y: CGFloat
+        guard let input else { return .error("\(name) does not take text") }
+        if !input.isFirstResponder { _ = input.becomeFirstResponder() }
+        does(input)
+        return .ack
+    }
+
+    private static func empty(_ field: any UIKeyInput & UIResponder) {
+        guard let field = field as? any UITextInput & UIResponder, field.hasText else { return }
+        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        field.deleteBackward()
+    }
+
+    private func scroll(_ direction: String) async -> DoorReply {
+        let way: UIAccessibilityScrollDirection
         switch direction {
-        case "up": y = max(top, list.contentOffset.y - page)
-        case "down": y = min(bottom, list.contentOffset.y + page)
-        case "top": y = top
-        case "bottom": y = bottom
+        case "up", "top": way = .up
+        case "down", "bottom": way = .down
         default: return .error("scroll goes up, down, top or bottom, not \(direction)")
         }
-        if y < list.contentOffset.y, let shown = shownChat {
-            phone?.send(.act(.feed(shown.id, .reading(newest: false, at: nil))))
+        let pages = ["top", "bottom"].contains(direction) ? 50 : 1
+        for _ in 0..<pages {
+            guard let window = DoorWindow.current, DoorHeard.turn(way, in: window) else { break }
+            await still()
         }
-        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: true)
-        return .ack
-    }
-
-    private func clear(_ identifier: String) -> DoorReply {
-        guard let window = DoorWindow.current else { return .error("no window on screen") }
-        guard element(named: identifier, in: window) != nil else {
-            return .error("no element named \(identifier)")
-        }
-        guard let input = writable(named: identifier, in: window) as? (any UITextInput & UIResponder)
-        else { return .error("\(identifier) does not take text") }
-        if !input.isFirstResponder { _ = input.becomeFirstResponder() }
-        if input.hasText {
-            guard let all = input.textRange(
-                from: input.beginningOfDocument, to: input.endOfDocument)
-            else { return .error("\(identifier) could not select its text") }
-            input.selectedTextRange = all
-            input.deleteBackward()
-        }
-        guard !input.hasText else { return .error("\(identifier) would not empty") }
         return .ack
     }
 
@@ -916,51 +794,11 @@ final class DoorHost {
             return .error("no search field on screen")
         }
         if !field.isFirstResponder { _ = field.becomeFirstResponder() }
-        if field.hasText,
-           let all = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument) {
-            field.selectedTextRange = all
-            field.deleteBackward()
-        }
+        Self.empty(field)
         if !text.isEmpty { field.insertText(text) }
         return .ack
     }
 
-    private func paste(_ text: String, into identifier: String) -> DoorReply {
-        guard let window = DoorWindow.current else { return .error("no window on screen") }
-        guard element(named: identifier, in: window) != nil else {
-            return .error("no element named \(identifier)")
-        }
-        guard let input = writable(named: identifier, in: window) else {
-            return .error("\(identifier) does not take a paste")
-        }
-        if !input.isFirstResponder { _ = input.becomeFirstResponder() }
-        UIPasteboard.general.string = text
-        input.paste(nil)
-        return .ack
-    }
-
-    private func writable(
-        named identifier: String, in window: UIWindow
-    ) -> (any UIKeyInput & UIResponder)? {
-        if let view = element(named: identifier, in: window) as? UIView,
-           let input = DoorWindow.textInput(in: view) {
-            return input
-        }
-        if let focused = DoorWindow.focused(in: window) { return focused }
-        let inputs = DoorWindow.allTextViews(in: window)
-        if inputs.count == 1, let sole = inputs.first as? (any UIKeyInput & UIResponder) {
-            return sole
-        }
-        return nil
-    }
-
-    private func element(named identifier: String, in window: UIWindow) -> NSObject? {
-        if let found = VisibleTree.find(identifier, in: window) { return found }
-        for other in DoorWindow.others {
-            if let found = VisibleTree.find(identifier, in: other) { return found }
-        }
-        return nil
-    }
 }
 
 private extension UUID {

@@ -1,0 +1,16 @@
+button Back
+button builder, work
+button 2 files changed, 4 added, 1 removed
+button More
+text $ sh ./check.sh
+text exit 3 · <t>
+text case one ok
+text case two FAILED
+text Why does this fail?
+text Worked for <t>
+text The check fails on its second case: the fixture is out of date.
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)
+field Reply

@@ -97,7 +97,6 @@ fn measure(runs: usize) -> Result<(), String> {
 
 fn one_run(journey: &mut PhoneJourney) -> Result<Vec<Sample>, String> {
     journey.launch(Launch {
-        geometry: false,
         ..Launch::default()
     })?;
     let (pairing, link) = journey.pairing_link(HOST)?;

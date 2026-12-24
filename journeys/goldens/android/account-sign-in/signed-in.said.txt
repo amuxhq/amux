@@ -1,0 +1,22 @@
+button Back
+heading Settings
+heading Accounts
+radio ada, 0 devices (selected)
+button Actions for ada, 0 devices
+button Add Account
+heading ada
+button Pro, Subscribed
+button Sign Out
+button Remove from This Phone
+button Delete Account
+heading This phone
+text Appearance
+radio Light
+radio Dark
+radio System (selected)
+switch Share Usage | On, Counts and choices. Never your chats, code, or file names. (selected)
+switch Send Automatic Reports | Off, When amux catches its own bug or quits. Never your chats, code, or file names.
+text Name
+text <device>
+button Fingerprint, <key> | Copies it
+heading Help

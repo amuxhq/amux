@@ -1,0 +1,12 @@
+button Back
+button reviewer, work
+button 1 file changed, 2 added, 1 removed
+button More
+text Nothing here yet. Write to the agent below to start.
+button Review · 1 comment
+button Discard Drafts
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send
+field Reply, Pasted text · 12 lines | Please check⁠⁠against

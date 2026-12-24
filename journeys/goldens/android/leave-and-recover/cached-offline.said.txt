@@ -1,0 +1,11 @@
+button Back
+button keeper, desk · away
+button More
+text Remember this recovery turn.
+text Worked for <t>
+text The recovery state is safely stored.
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Not following the agent (off)
+field desk is out of reach · your draft is kept | Pick up where we left off.

@@ -9,13 +9,14 @@
 //! the name "Fake ACP Agent"; each host's script plays one story.
 
 use net_harness::FAKE_ACP_AGENT;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::common::*;
 use super::driver::{Driver, Tab};
-use super::phone::{Drawn, Launch, PhoneJourney, at_work, labelled};
+use super::phone::{Drawn, Launch, at_work};
 use super::phone_stories::{
-    choice, open_settled, pair_by_asking, photograph_running, queued, reopen, replies, send,
+    can_send, clear_draft, composes, draft, ended, new_agent, open_settled, pair_by_asking,
+    photograph_running, queued, reopen, replies, send, take_back,
 };
 use super::{Proved, negative_control, never_sent, phase, quoted, reflected_once};
 
@@ -50,43 +51,14 @@ const SIGNED_IN_REPLY: &str = "Signed in and ready.";
 /// the directory the sheet offers under the name `name` (left unnamed, the
 /// host would pick a random one, which no reviewed screen could hold): the
 /// agent the host lists that it did not before, with its chat open.
-fn create(journey: &mut PhoneJourney, host: &str, name: &str) -> Result<String, String> {
+fn create<D: Driver>(journey: &mut D, host: &str, name: &str) -> Result<String, String> {
     let before = ids(&journey.wait_inventory(host, |_| true, "inventory-before")?);
     journey.tab(Tab::Agents)?;
-    journey.tap("home.newAgent")?;
-    let drawn = journey.wait_for(&["new-agent"])?;
-    if drawn.value("new-agent.host") != host {
-        journey.tap("new-agent.host")?;
-        journey.choose(host)?;
-    }
-    // The agents are the host's to list; until it has, the sheet says it is
-    // asking.
-    let drawn = journey.wait(
-        |drawn| {
-            drawn.value("new-agent.host") == host
-                && drawn.has("new-agent.provider")
-                && !drawn.has("new-agent.agents.asking")
-        },
-        "the host's agents",
-    )?;
-    if drawn.value("new-agent.provider") != FAKE_ACP_AGENT {
-        journey.tap("new-agent.provider")?;
-        journey.choose(AGENT_NAME)?;
-    }
-    journey.wait(
-        |drawn| {
-            drawn.value("new-agent.provider") == FAKE_ACP_AGENT
-                && drawn.label("new-agent.provider") == format!("Agent, {AGENT_NAME}")
-                && !drawn.value("new-agent.directory").is_empty()
-        },
-        "the agent picked by its name, and a directory",
-    )?;
-    journey.type_text("new-agent.name", name)?;
-    journey.wait(
-        |drawn| drawn.value("new-agent.name") == name,
-        "the name typed",
-    )?;
-    journey.tap("new-agent.start")?;
+    journey.tap("New Agent")?;
+    new_agent(journey, host, AGENT_NAME)?;
+    journey.type_text("Name", name)?;
+    journey.wait(|drawn| drawn.value("Name") == name, "the name typed")?;
+    journey.tap(&format!("Start on {host}"))?;
     let created = journey.wait_inventory(
         host,
         |agents| ids(agents).difference(&before).count() == 1,
@@ -103,31 +75,32 @@ fn create(journey: &mut PhoneJourney, host: &str, name: &str) -> Result<String, 
             "New Agent made something other than the fake ACP agent: {agent}"
         ));
     }
-    journey.wait_for(&["chat.field"])?;
+    journey.wait(composes, "the chat")?;
     Ok(id)
 }
 
 /// The permission card for the command `subject`, once it offers exactly
 /// `labels`: the agent's options, each as a button or a row, with its
 /// one-time refusal behind Deny…, where the person may say why instead.
-fn permission_card(
-    journey: &mut PhoneJourney,
+fn permission_card<D: Driver>(
+    journey: &mut D,
     subject: &str,
     labels: &[&str],
-) -> Result<Drawn, String> {
+) -> Result<(), String> {
     let offered = |drawn: &Drawn| -> Vec<String> {
+        let answers = ["Allow", "Always allow", "Deny"];
         let mut choices: Vec<String> = drawn
             .iter()
-            .filter(|(name, _)| name.starts_with("ask.choice.") || *name == "ask.deny")
-            .map(|(_, element)| element["label"].as_str().unwrap_or_default().to_owned())
+            .filter(|element| element["role"] == "button")
+            .filter_map(|element| element["name"].as_str())
+            .filter(|name| answers.iter().any(|answer| name.starts_with(answer)))
+            .map(str::to_owned)
             .collect();
         choices.sort();
         choices
     };
     let card = journey.wait(
-        |drawn| {
-            drawn.has("ask") && drawn.label("ask.subject") == subject && !offered(drawn).is_empty()
-        },
+        |drawn| drawn.says(subject) && drawn.enabled("Allow"),
         "the permission card",
     )?;
     let got = offered(&card);
@@ -138,12 +111,12 @@ fn permission_card(
             "the card for {subject:?} offers {got:?}, not the agent's {wanted:?}"
         ));
     }
-    Ok(card)
+    Ok(())
 }
 
 /// The answers the agent read to its permission requests, by the option
 /// each picked, in order.
-fn permission_answers(journey: &mut PhoneJourney, host: &str) -> Result<Vec<String>, String> {
+fn permission_answers<D: Driver>(journey: &mut D, host: &str) -> Result<Vec<String>, String> {
     let lines = journey.provider_input(host, "agent-input")?;
     Ok(lines
         .iter()
@@ -160,7 +133,7 @@ fn permission_answers(journey: &mut PhoneJourney, host: &str) -> Result<Vec<Stri
 }
 
 /// The methods the agent was sent, in order.
-fn methods(journey: &mut PhoneJourney, host: &str) -> Result<Vec<String>, String> {
+fn methods<D: Driver>(journey: &mut D, host: &str) -> Result<Vec<String>, String> {
     let lines = journey.provider_input(host, "agent-methods")?;
     Ok(lines
         .iter()
@@ -169,39 +142,39 @@ fn methods(journey: &mut PhoneJourney, host: &str) -> Result<Vec<String>, String
         .collect())
 }
 
-pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
+pub(super) fn conversation<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let id = create(journey, "desk", "tester")?;
+    let name = "tester";
+    let id = create(journey, "desk", name)?;
 
     send(journey, HELLO_ACP)?;
     journey.wait(
-        |drawn| replies(drawn, HELLO_REPLY) == 1 && drawn.has("chat.row.turn-line"),
+        |drawn| replies(drawn, HELLO_REPLY) == 1 && ended(drawn),
         "the first reply",
     )?;
-    reopen(journey, &id, |drawn| replies(drawn, HELLO_REPLY) == 1)?;
-    journey.screen("replied", &["chat.row.turn-line"])?;
+    reopen(journey, name, |drawn| replies(drawn, HELLO_REPLY) == 1)?;
+    journey.screen("replied")?;
 
     // Antigravity's two choices: allow once or deny.
     send(journey, RUN_SUITE)?;
-    let card = permission_card(journey, "cargo test", &["Allow", "Deny…"])?;
-    journey.screen("asked-once", &[])?;
-    journey.tap(&choice(&card, "Allow")?)?;
+    permission_card(journey, "cargo test", &["Allow", "Deny…"])?;
+    journey.screen("asked-once")?;
+    journey.tap("Allow")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, SUITE_PASSED),
+        |drawn| composes(drawn) && drawn.says(SUITE_PASSED),
         "the turn after Allow",
     )?;
 
     // OpenCode's three: allow once, always allow, or reject.
     send(journey, CLEAN)?;
     permission_card(journey, "rm -rf build", &["Allow", "Always allow", "Deny…"])?;
-    journey.screen("asked-three", &[])?;
+    journey.screen("asked-three")?;
     // Denied with nothing said: the agent's own refusal.
-    journey.tap("ask.deny")?;
-    let noting = journey.wait_for(&["ask.note"])?;
-    journey.tap(&choice(&noting, "Deny")?)?;
+    journey.tap("Deny…")?;
+    journey.tap("Deny")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, LEFT_ALONE),
+        |drawn| composes(drawn) && drawn.says(LEFT_ALONE),
         "the turn after Reject",
     )?;
 
@@ -226,10 +199,10 @@ pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
             "the agent was told {answers:?}, not allow then reject"
         ));
     }
-    reopen(journey, &id, |drawn| {
-        labelled(drawn, LEFT_ALONE) && drawn.has("chat.row.turn-line")
+    reopen(journey, name, |drawn| {
+        drawn.says(LEFT_ALONE) && ended(drawn)
     })?;
-    journey.screen("answered", &["chat.row.turn-line"])?;
+    journey.screen("answered")?;
     Ok(vec![
         format!("New Agent listed the host's added agent as {AGENT_NAME:?}; picked by that name, it made an ACP agent the desk lists, and its chat opened"),
         format!("{} was answered {}", quoted(HELLO_ACP), quoted(HELLO_REPLY)),
@@ -240,21 +213,22 @@ pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
     ])
 }
 
-pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
+pub(super) fn interrupt_and_queue<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "cabin")?;
-    let id = create(journey, "cabin", "soaker")?;
+    let name = "soaker";
+    let id = create(journey, "cabin", name)?;
 
     // Interrupted: the turn ends, and what it would have said next never
     // comes.
     send(journey, LONG_JOB)?;
     journey.wait(
-        |drawn| labelled(drawn, LONG_STARTED) && drawn.has("chat.stop"),
+        |drawn| drawn.says(LONG_STARTED) && drawn.has("Interrupt"),
         "the long job under way",
     )?;
-    journey.tap("chat.stop")?;
+    journey.tap("Interrupt")?;
     journey.wait(
-        |drawn| labelled(drawn, "Stopped after") && !at_work(drawn),
+        |drawn| drawn.says("Stopped after") && !at_work(drawn),
         "the turn stopped",
     )?;
     let stopped = journey.wait_chat("cabin", &id, |chat| phase(chat) == "IDLE", "stopped")?;
@@ -264,56 +238,51 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
     if !methods(journey, "cabin")?.contains(&"session/cancel".to_owned()) {
         return Err("the agent was never sent session/cancel".to_owned());
     }
-    reopen(journey, &id, |drawn| labelled(drawn, "Stopped after"))?;
-    journey.screen("interrupted", &[])?;
+    reopen(journey, name, |drawn| drawn.says("Stopped after"))?;
+    journey.screen("interrupted")?;
 
     // Queued while it works: Withdraw, and no Send now, since this agent
     // cannot take a prompt into a running turn.
     send(journey, SOAK)?;
     journey.wait(
-        |drawn| labelled(drawn, SOAK_RUNNING) && at_work(drawn),
+        |drawn| drawn.says(SOAK_RUNNING) && at_work(drawn),
         "the soak under way",
     )?;
     send(journey, CHECK_LOGS)?;
     send(journey, WITHDRAWN_ACP)?;
+    // Each can be taken back once the host has it, a moment after it shows.
     let both = |drawn: &Drawn| {
         queued(drawn)
             == [
                 (CHECK_LOGS.to_owned(), "queued".to_owned()),
                 (WITHDRAWN_ACP.to_owned(), "queued".to_owned()),
             ]
+            && drawn.all("Take Back").count() == 2
     };
-    let drawn = journey.wait(both, "two queued")?;
-    let offered_now: Vec<&str> = drawn
-        .names()
-        .filter(|name| name.starts_with("chat.queued.") && name.ends_with(".sendNow"))
-        .collect();
-    if !offered_now.is_empty() || !drawn.has("chat.queued.1.withdraw") {
+    let drawn = journey.wait(both, "two queued, each to be taken back")?;
+    if drawn.has("Send Now") {
         return Err(format!(
-            "the queued prompts offer {offered_now:?} to send now, or no Withdraw"
+            "the queued prompts offer Send Now:\n{}",
+            drawn.record()
         ));
     }
-    reopen(journey, &id, both)?;
+    reopen(journey, name, both)?;
     photograph_running(journey, "queued")?;
-    journey.tap("chat.queued.1.withdraw")?;
+    take_back(journey, 1)?;
     journey.wait(
         |drawn| {
-            drawn.value("chat.field") == WITHDRAWN_ACP
+            draft(drawn) == WITHDRAWN_ACP
                 && queued(drawn) == [(CHECK_LOGS.to_owned(), "queued".to_owned())]
         },
         "the withdrawn prompt back in the composer",
     )?;
-    journey.app(json!({"kind": "clear", "identifier": "chat.field"}))?;
-    journey.wait(
-        |drawn| drawn.value("chat.field").is_empty(),
-        "the draft cleared",
-    )?;
+    clear_draft(journey)?;
     journey.request(open_gate("soak-done"), None)?;
     journey.wait(
         |drawn| {
             queued(drawn).is_empty()
-                && labelled(drawn, SOAK_DONE)
-                && labelled(drawn, NOTED)
+                && drawn.says(SOAK_DONE)
+                && drawn.says(NOTED)
                 && !at_work(drawn)
         },
         "both turns' ends",
@@ -339,10 +308,8 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
             "the agent was sent {prompts_sent} prompts, not the long job, the soak and the queued one"
         ));
     }
-    reopen(journey, &id, |drawn| {
-        labelled(drawn, NOTED) && drawn.has("chat.row.turn-line")
-    })?;
-    journey.screen("finished", &["chat.row.turn-line"])?;
+    reopen(journey, name, |drawn| drawn.says(NOTED) && ended(drawn))?;
+    journey.screen("finished")?;
     Ok(vec![
         "Interrupt ended the running turn: the agent was sent session/cancel, the chat shows it stopped and the host never holds what came after".to_owned(),
         "two prompts sent while the agent worked queued under the feed with Withdraw and without Send now".to_owned(),
@@ -362,30 +329,27 @@ const ENDS_FOR_GOOD: &str =
     "Fake ACP Agent can’t reopen this conversation, so settling ends it for good.";
 const ENDED: &str = "Ended · Fake ACP Agent can’t reopen this conversation";
 
-pub(super) fn unresumable(journey: &mut PhoneJourney) -> Proved {
+pub(super) fn unresumable<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "shed")?;
-    let id = create(journey, "shed", "oneshot")?;
     let name = "oneshot";
+    let id = create(journey, "shed", name)?;
     send(journey, ONE_THING)?;
     journey.wait(
-        |drawn| replies(drawn, DONE_HERE) == 1 && drawn.has("chat.row.turn-line"),
+        |drawn| replies(drawn, DONE_HERE) == 1 && ended(drawn),
         "the reply",
     )?;
     // Settling it ends the conversation for good, so the chat asks first,
     // in those words, even with nothing under way to cut short.
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Settle")?;
-    let card = journey.wait_for(&["chat.settle.card"])?;
-    let asked = card.label("chat.settle.card").to_owned();
-    if !asked.contains(ENDS_FOR_GOOD) {
-        return Err(format!(
-            "the settle card said {asked:?}, not that it ends for good"
-        ));
-    }
-    journey.screen("settle-asked", &[])?;
-    journey.tap("chat.settle.confirm")?;
-    journey.wait(|drawn| !drawn.has("chat"), "the chat closed")?;
+    journey.wait(
+        |drawn| drawn.says(ENDS_FOR_GOOD),
+        "being asked, since it ends for good",
+    )?;
+    journey.screen("settle-asked")?;
+    journey.tap("Settle")?;
+    journey.wait(|drawn| !drawn.on("conversation"), "the chat closed")?;
     let settled = journey.wait_inventory(
         "shed",
         |agents| {
@@ -396,24 +360,18 @@ pub(super) fn unresumable(journey: &mut PhoneJourney) -> Proved {
     )?;
     lifecycle(&settled, &id, name, EXITED)?;
     let control = negative_control(lifecycle(&settled, &id, name, LIVE))?;
-    open_settled(journey, &id)?;
-    journey.tap(&format!("home.row.{id}"))?;
+    open_settled(journey, name)?;
+    journey.tap(name)?;
     let drawn = journey.wait(
-        |drawn| drawn.has("chat.ended") && replies(drawn, DONE_HERE) == 1,
+        |drawn| drawn.says(ENDED) && replies(drawn, DONE_HERE) == 1,
         "the ended chat",
     )?;
-    if drawn.label("chat.ended") != ENDED {
-        return Err(format!(
-            "the ended chat said {:?}",
-            drawn.label("chat.ended")
-        ));
-    }
-    if drawn.has("chat.field") || drawn.has("chat.send") {
+    if composes(&drawn) || can_send(&drawn) {
         return Err("the ended chat still offers a composer".to_owned());
     }
     let kept = journey.chat("shed", &id, "history-kept")?;
     reflected_once(&kept, ONE_THING)?;
-    journey.screen("ended", &[])?;
+    journey.screen("ended")?;
     leave_chat_from_settled(journey)?;
     Ok(vec![
         format!("an agent that cannot reopen a conversation answered {}", quoted(ONE_THING)),
@@ -424,25 +382,26 @@ pub(super) fn unresumable(journey: &mut PhoneJourney) -> Proved {
 }
 
 /// Back from a chat opened on the Settled page.
-fn leave_chat_from_settled(journey: &mut PhoneJourney) -> Result<(), String> {
+fn leave_chat_from_settled<D: Driver>(journey: &mut D) -> Result<(), String> {
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat"), "the Settled page")?;
+    journey.wait(|drawn| !drawn.on("conversation"), "the Settled page")?;
     Ok(())
 }
 
-pub(super) fn signed_out(journey: &mut PhoneJourney) -> Proved {
+pub(super) fn signed_out<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "attic")?;
-    let id = create(journey, "attic", "signer")?;
+    let name = "signer";
+    let id = create(journey, "attic", name)?;
     // Its conversation could not open: the chat says why, in the agent's
     // words for signing in, on the computer it runs on.
     let hint = "fake-acp login";
     journey.wait(
-        |drawn| labelled(drawn, "needs you to sign in") && labelled(drawn, hint),
+        |drawn| drawn.says("needs you to sign in") && drawn.says(hint),
         "the sign-in notice",
     )?;
-    reopen(journey, &id, |drawn| labelled(drawn, hint))?;
-    journey.screen("signed-out", &[])?;
+    reopen(journey, name, |drawn| drawn.says(hint))?;
+    journey.screen("signed-out")?;
     let inventory = journey.wait_inventory("attic", |_| true, "signed-out")?;
     let agent = listed(&inventory, &id).cloned().unwrap_or_default();
 
@@ -450,7 +409,7 @@ pub(super) fn signed_out(journey: &mut PhoneJourney) -> Proved {
     journey.request(open_gate("attic-signed-in"), None)?;
     send(journey, ARE_YOU_THERE)?;
     journey.wait(
-        |drawn| replies(drawn, SIGNED_IN_REPLY) == 1 && !labelled(drawn, "needs you to sign in"),
+        |drawn| replies(drawn, SIGNED_IN_REPLY) == 1 && !drawn.says("needs you to sign in"),
         "the reply once signed in",
     )?;
     let answered = journey.wait_chat(
@@ -469,8 +428,8 @@ pub(super) fn signed_out(journey: &mut PhoneJourney) -> Proved {
             "the agent was asked to open a session {opened} times, not once signed out and again signed in"
         ));
     }
-    reopen(journey, &id, |drawn| replies(drawn, SIGNED_IN_REPLY) == 1)?;
-    journey.screen("signed-in", &["chat.row.turn-line"])?;
+    reopen(journey, name, |drawn| replies(drawn, SIGNED_IN_REPLY) == 1)?;
+    journey.screen("signed-in")?;
     Ok(vec![
         format!(
             "created signed out, the chat said {AGENT_NAME} needs signing in, with its own words {:?}, and the host kept it {}",

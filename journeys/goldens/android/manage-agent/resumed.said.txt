@@ -1,0 +1,14 @@
+button Back
+button helper, work
+button More
+text Say hello.
+text Worked for <t>
+text Ready when you are.
+text Welcome back.
+text Worked for <t>
+text Ready when you are.
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)
+field Reply

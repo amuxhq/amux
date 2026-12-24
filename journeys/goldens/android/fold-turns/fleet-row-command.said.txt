@@ -1,0 +1,12 @@
+heading Agents
+text Nothing needs you
+button Search
+button Switch Account
+button quiet, Every README is read; checking their links now., work
+button Actions for quiet, Every README is read; checking their links now., work
+button Working, 1
+button tour, Working, Lint the store crate, work
+button Actions for tour, Working, Lint the store crate, work
+button New Agent
+button Agents (selected)
+button Devices

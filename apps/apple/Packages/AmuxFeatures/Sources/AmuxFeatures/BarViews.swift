@@ -190,7 +190,6 @@ final class ChatTitleButton: AmuxView {
         dashedIcon.isHidden = !dashed
         placeLabel.text = placeLine
         button.accessibilityLabel = "\(agentName), \(placeLine)"
-        button.accessibilityValue = agentName
         button.accessibilityHint = overviewOpen
             ? String(localized: "Back to the chat")
             : String(localized: "Opens the overview")

@@ -1,0 +1,27 @@
+button Back
+button quiet, work
+button More
+text Read every crate's README and check their links.
+button Earlier work (open)
+text Starting with the journal and the store.
+button Read 5 files (folded)
+text Now the views every client shares.
+button Read 5 files (folded)
+text Next, the daemon and what it runs.
+button Read 5 files (folded)
+text Then the clients.
+button Read 5 files (folded)
+text The test harnesses come last.
+button Read 5 files (folded)
+text And the odds and ends.
+button Read 5 files (folded)
+text Every README is read; checking their links now.
+text Check every README's links
+text <t>
+text $ scripts/check-links crates/*/README.md
+button Go to newest
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Interrupt
+field Queue a message

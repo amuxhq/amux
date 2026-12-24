@@ -13,9 +13,9 @@ class DoorTest {
             DoorRequest.Ping,
             DoorRequest.Ready,
             DoorRequest.Query,
-            DoorRequest.Tap(identifier = "tab.hosts"),
-            DoorRequest.Tap(identifier = "pair.match", after = 0.25),
-            DoorRequest.Type(identifier = "newAgent.prompt", text = "123456"),
+            DoorRequest.Tap(name = "Devices"),
+            DoorRequest.Tap(name = "They Match", nth = 1, after = 0.25),
+            DoorRequest.Type(name = "Name", text = "123456"),
             DoorRequest.Back,
             DoorRequest.Pair(qr = "https://amux.sh/p#abc"),
             DoorRequest.Discovered(
@@ -32,8 +32,6 @@ class DoorTest {
             DoorRequest.Open(screen = "hosts"),
             DoorRequest.Open(screen = "conversation", fixture = "desk-work"),
             DoorRequest.Settle,
-            DoorRequest.Capture(),
-            DoorRequest.Capture(path = "screen.png"),
             DoorRequest.Connect(
                 relay = "http://10.0.2.2:53212",
                 token = "refresh-ada",
@@ -67,14 +65,6 @@ class DoorTest {
     @Test
     fun acceptsShortAliasesInRequests() {
         assertEquals(
-            DoorRequest.Tap(identifier = "hosts.row.desk"),
-            DoorCodec.decodeRequest("""{"kind":"tap","id":"hosts.row.desk"}"""),
-        )
-        assertEquals(
-            DoorRequest.Type(identifier = "newAgent.prompt", text = "654321"),
-            DoorCodec.decodeRequest("""{"kind":"type","id":"newAgent.prompt","text":"654321"}"""),
-        )
-        assertEquals(
             DoorRequest.Pair(qr = "https://amux.sh/p#xyz"),
             DoorCodec.decodeRequest("""{"kind":"pair","link":"https://amux.sh/p#xyz"}"""),
         )
@@ -92,34 +82,24 @@ class DoorTest {
             DoorReply.State(
                 VisibleState(
                     screen = "hosts",
+                    width = 411.0,
                     fontScale = 1.0f,
                     appearance = "light",
                     elements = listOf(
                         VisibleElement(
-                            identifier = "hosts.row.desk",
-                            label = "desk, macOS · Local",
+                            name = "desk, macOS · Local",
                             value = null,
+                            role = "button",
                             frame = VisibleFrame(x = 16.0, y = 120.0, width = 380.0, height = 56.0),
                             enabled = true,
                             selected = false,
+                            open = false,
+                            actions = listOf("Unpair"),
                         ),
                     ),
                     reconciled = true,
                     unconfirmed = 0,
                 ),
-            ),
-            DoorReply.Captured(
-                path = "/data/user/0/sh.amux.android/cache/door/screen.png",
-                width = 1080,
-                height = 2424,
-                scale = 2.625f,
-            ),
-            DoorReply.Captured(
-                path = null,
-                width = 1080,
-                height = 2424,
-                scale = 2.625f,
-                base64 = "iVBORw0KGgo=",
             ),
             DoorReply.Paired(host = "desk"),
             DoorReply.Error(message = "no element named missing"),

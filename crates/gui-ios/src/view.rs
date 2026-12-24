@@ -360,6 +360,11 @@ impl View {
         self.setNeedsLayout();
     }
 
+    /// The page has no place of this number any more.
+    pub fn unhost(&self, number: u64) {
+        self.ivars().stack.unhost(number);
+    }
+
     /// How tall, in points, a hosted view wants to be at the width it has.
     pub fn tall(&self, number: u64, height: f64) {
         let height = (height * self.scale()).ceil() as f32;

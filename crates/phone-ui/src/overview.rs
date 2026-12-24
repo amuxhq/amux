@@ -241,12 +241,7 @@ fn head(look: &Look, chat: &ChatPane, at: &WorksIn) -> El<Do> {
             place(None, "", on),
         ),
     };
-    let copies = |name: &str, what: &str| Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(Do::Copy(what.to_owned())),
-        ticked: false,
-        shortcut: None,
-    };
+    let copies = |name: &str, what: &str| Item::new(name, Offer::Ready(Do::Copy(what.to_owned())));
     let branch = at.branch.as_ref().filter(|_| at.repository);
     let branch = branch.map(|branch| copies("Copy Branch", branch));
     let folder = Some(&at.folder).filter(|it| !it.is_empty());

@@ -221,6 +221,12 @@ fn add_items(env: &mut JNIEnv, menu: &JObject, items: &[MenuItem]) -> jni::error
     for item in items {
         env.with_local_frame(8, |env| match item {
             MenuItem::Line => env.call_method(menu, "line", "()V", &[]).map(|_| ()),
+            MenuItem::Title(said) => {
+                let said = env.new_string(said)?;
+                let of = "(Ljava/lang/String;)V";
+                env.call_method(menu, "title", of, &[(&said).into()])
+                    .map(|_| ())
+            }
             MenuItem::Under { name, items } => {
                 let name = env.new_string(name)?;
                 let of = "(Ljava/lang/String;)Lsh/amux/drawn/PageMenu;";
@@ -232,16 +238,22 @@ fn add_items(env: &mut JNIEnv, menu: &JObject, items: &[MenuItem]) -> jni::error
                 name,
                 off,
                 ticked,
+                more,
+                warns,
                 ..
             } => {
                 let name = env.new_string(name)?;
-                let off = match off {
-                    Some(why) => env.new_string(why)?.into(),
+                let under = off.as_ref().filter(|why| !why.is_empty()).or(more.as_ref());
+                let under = match under {
+                    Some(said) => env.new_string(said)?.into(),
                     None => JObject::null(),
                 };
-                let of = "(ILjava/lang/String;Ljava/lang/String;Z)V";
+                let of = "(ILjava/lang/String;Ljava/lang/String;ZZZ)V";
                 let number = JValue::from(*number as jint);
-                let with = [number, (&name).into(), (&off).into(), (*ticked).into()];
+                let (off, ticked, warns) = (off.is_some(), *ticked, *warns);
+                let how = [off, ticked, warns].map(JValue::from);
+                let [off, ticked, warns] = how;
+                let with = [number, (&name).into(), (&under).into(), off, ticked, warns];
                 env.call_method(menu, "item", of, &with).map(|_| ())
             }
         })?;

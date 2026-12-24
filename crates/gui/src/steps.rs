@@ -6,7 +6,8 @@ use std::fmt::Debug;
 use crate::geom::{Point, Rect, Size, point, size};
 use crate::ui::Ui;
 use crate::window::{
-    Button, Input, Key, KeyPress, Modifiers, Press, Scroll, Scrolling, Time, Touch, Touching,
+    Button, Input, Key, KeyPress, MenuItem, Modifiers, Press, Scroll, Scrolling, Time, Touch,
+    Touching,
 };
 
 /// The steps every such program takes, for what it says of itself.
@@ -285,7 +286,8 @@ pub trait Player {
         self.passes(RESTS_MS);
         // The system's own to open, which takes the finger for it.
         if let Some(menu) = self.look(|ui| ui.menu_held(at)) {
-            println!("opens a menu:\n{:#?}", menu.items);
+            println!("opens a menu:");
+            say_menu(&menu.items, 1);
             self.touch(Touching::Taken, at);
             return;
         }
@@ -408,6 +410,39 @@ pub fn key(text: &str) -> Result<KeyPress, String> {
         modifiers: held(with)?,
         repeat: false,
     })
+}
+
+/// What a menu has, an item to a line.
+pub fn say_menu(menu: &[MenuItem], within: usize) {
+    let room = "  ".repeat(within);
+    for item in menu {
+        match item {
+            MenuItem::Line => println!("{room}-"),
+            MenuItem::Title(said) => println!("{room}{said}:"),
+            MenuItem::Under { name, items } => {
+                println!("{room}{name}");
+                say_menu(items, within + 1);
+            }
+            MenuItem::Item {
+                name,
+                off,
+                ticked,
+                shortcut,
+                more,
+                warns,
+                ..
+            } => {
+                let warns = if *warns { " (red)" } else { "" };
+                let more = more.as_ref().map(|more| format!(": {more}"));
+                let more = more.unwrap_or_default();
+                let ticked = if *ticked { " (ticked)" } else { "" };
+                let off = off.as_ref().map(|why| format!(" off: {why}"));
+                let keys = shortcut.map(|it| format!(" ({})", keys(it.modifiers, it.key)));
+                let (off, keys) = (off.unwrap_or_default(), keys.unwrap_or_default());
+                println!("{room}{name}{more}{ticked}{warns}{keys}{off}");
+            }
+        }
+    }
 }
 
 /// The same, as a script writes them.

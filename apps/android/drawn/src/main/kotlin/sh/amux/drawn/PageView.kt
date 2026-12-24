@@ -434,7 +434,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
         override fun onCreateActionMode(mode: ActionMode, into: Menu): Boolean {
             for (item in menu?.entries.orEmpty()) {
-                if (item is PageMenu.Item) into.add(Menu.NONE, item.number, Menu.NONE, item.name).isEnabled = item.off == null
+                if (item is PageMenu.Item) into.add(Menu.NONE, item.number, Menu.NONE, item.name).isEnabled = !item.off
             }
             return into.size() > 0
         }

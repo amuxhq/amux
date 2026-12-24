@@ -359,6 +359,8 @@ pub enum Ask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuItem {
     Line,
+    /// What the items after it are, up to the next line or title.
+    Title(String),
     Item {
         /// Given back in [`Input::Chosen`].
         number: u32,
@@ -367,6 +369,10 @@ pub enum MenuItem {
         off: Option<String>,
         ticked: bool,
         shortcut: Option<Shortcut>,
+        /// A line under the name.
+        more: Option<String>,
+        /// It deletes something, or is to be chosen with care.
+        warns: bool,
         /// It is one of the system's own commands, which go to whatever has
         /// the keyboard, a page or a panel of the system's too. Told as
         /// chosen only while that is the content.

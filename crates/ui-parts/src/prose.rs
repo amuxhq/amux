@@ -103,12 +103,7 @@ impl Leads {
     }
 
     fn to_web<A: Does>(&self, url: &str) -> Link<A> {
-        let item = |name: String, does: A| Item::Do {
-            name,
-            offer: Offer::Ready(does),
-            ticked: false,
-            shortcut: None,
-        };
+        let item = |name: String, does: A| Item::new(name, Offer::Ready(does));
         let mut menu = vec![item("Open Link".to_owned(), self.web(url))];
         let is_page = !scheme(url).eq_ignore_ascii_case("mailto");
         if let (Some(chat), Some(device), true) = (&self.chat, &self.preview, is_page) {
@@ -715,12 +710,7 @@ fn push<A: Does>(
 
 /// What a menu over a file's path has.
 pub fn file_menu<A: Does>(path: &str, opens: A) -> Vec<Item<A>> {
-    let item = |name: &str, does: A| Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(does),
-        ticked: false,
-        shortcut: None,
-    };
+    let item = |name: &str, does: A| Item::new(name, Offer::Ready(does));
     vec![
         item("Open File", opens),
         item("Copy Path", A::copy(path.to_owned())),

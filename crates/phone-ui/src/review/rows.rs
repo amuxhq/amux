@@ -276,12 +276,7 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
         head.comments,
         head.read,
     );
-    let item = |name: &str, offer| Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut: None,
-    };
+    let item = |name: &str, offer| Item::new(name, offer);
     let fold = if head.folded { "Show Changes" } else { "Fold" };
     let mut menu = vec![
         item("Comment on the File", comments),
@@ -461,20 +456,10 @@ fn comment_card(
         (false, edit) => card.held(HELD).press(edit),
     };
     let menu = offers.map(|offers| {
-        let item = |name: &str, does: &app_core::Offer| Item::Do {
-            name: name.to_owned(),
-            offer: offer(does),
-            ticked: false,
-            shortcut: None,
-        };
+        let item = |name: &str, does: &app_core::Offer| Item::new(name, offer(does));
         let edit = (offers.edit != app_core::Offer::Hidden).then(|| item("Edit", &offers.edit));
-        let copy = Item::Do {
-            name: "Copy".to_owned(),
-            offer: Offer::Ready(Do::Copy(comment.text.clone())),
-            ticked: false,
-            shortcut: None,
-        };
-        let delete = item("Delete", &offers.delete);
+        let copy = Item::new("Copy", Offer::Ready(Do::Copy(comment.text.clone())));
+        let delete = item("Delete", &offers.delete).warns(true);
         edit.into_iter().chain([copy, delete]).collect()
     });
     let card = match menu {

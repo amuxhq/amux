@@ -1122,12 +1122,7 @@ fn words(line: &TerminalLine) -> String {
 }
 
 fn plain<A: Does>(name: &str, offer: Offer<A>) -> Item<A> {
-    Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut: None,
-    }
+    Item::new(name, offer)
 }
 
 fn named(key: Key) -> Option<TerminalNamedKey> {

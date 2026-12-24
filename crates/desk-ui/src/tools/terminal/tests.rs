@@ -443,15 +443,12 @@ fn what_is_typed_goes_once_and_in_order_and_what_is_composed_when_it_is_finished
 }
 
 fn with_shortcut(key: Key, held: Modifiers) -> Shell {
-    let menus = vec![Item::Do {
-        name: "Close".to_owned(),
-        offer: Offered::Ready(Do::Report),
-        ticked: false,
-        shortcut: Some(Shortcut {
+    let menus = vec![
+        Item::new("Close", Offered::Ready(Do::Report)).keys(Some(Shortcut {
             key,
             modifiers: held,
-        }),
-    }];
+        })),
+    ];
     Shell { menus, ..shell() }
 }
 

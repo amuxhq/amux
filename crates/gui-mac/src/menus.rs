@@ -132,7 +132,7 @@ pub fn find(items: &[MenuItem], wanted: u32) -> Option<&MenuItem> {
     items.iter().find_map(|item| match item {
         MenuItem::Item { number, .. } => (*number == wanted).then_some(item),
         MenuItem::Under { items, .. } => find(items, wanted),
-        MenuItem::Line => None,
+        MenuItem::Line | MenuItem::Title(_) => None,
     })
 }
 
@@ -140,6 +140,10 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
     for described in items {
         match described {
             MenuItem::Line => into.addItem(&NSMenuItem::separatorItem(mtm)),
+            MenuItem::Title(said) => {
+                let flags = NSEventModifierFlags::empty();
+                into.addItem(&item(said, None, "", flags, mtm));
+            }
             MenuItem::Under { name, items } => {
                 let under = menu(name, mtm);
                 fill(&under, items, target, mtm);
@@ -152,6 +156,7 @@ fn fill(into: &NSMenu, items: &[MenuItem], target: &AnyObject, mtm: MainThreadMa
                 ticked,
                 shortcut,
                 edit,
+                ..
             } => {
                 let (key, flags) = match shortcut {
                     Some(shortcut) => keys::equivalent(*shortcut),

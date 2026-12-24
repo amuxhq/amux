@@ -156,12 +156,7 @@ pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
     let ignore = offer(&row_of.ignore);
     match ignore {
         Offer::Hidden => whole,
-        ignore => whole.second_menu(vec![Item::Do {
-            name: "Ignore".to_owned(),
-            offer: ignore,
-            ticked: false,
-            shortcut: None,
-        }]),
+        ignore => whole.second_menu(vec![Item::new("Ignore", ignore)]),
     }
 }
 

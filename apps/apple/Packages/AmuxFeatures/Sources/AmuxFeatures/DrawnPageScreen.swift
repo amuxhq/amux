@@ -87,6 +87,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     public func pick(photos: Bool) { owner?.pick(photos: photos) }
     public func clear(_ field: FieldId) { fields.clear(field) }
     public func finishWriting() { fields.finish() }
+    public func beginReport() { phone.beginReport() }
     public func leaveField() { view.endEditing(true) }
 
     public func endSearch() {

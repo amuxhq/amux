@@ -1593,6 +1593,8 @@ extension ChatScreenController: DrawnPageHost {
     public func clear(_ field: FieldId) { pageFields.clear(field) }
     public func endSearch() {}
 
+    public func beginReport() { phone.beginReport() }
+
     public func finishWriting() { pageFields.finish() }
 
     public func leaveField() { dismissKeyboard() }

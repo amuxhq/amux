@@ -50,6 +50,10 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
         MainActor.assumeIsolated { screen?.finishWriting() }
     }
 
+    func reports() {
+        MainActor.assumeIsolated { screen?.beginReport() }
+    }
+
     func leavesField() {
         MainActor.assumeIsolated { screen?.leaveField() }
     }

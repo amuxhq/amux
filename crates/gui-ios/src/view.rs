@@ -193,7 +193,17 @@ define_class!(
         }
 
         #[unsafe(method(touchesBegan:withEvent:))]
-        fn touches_began(&self, touches: &NSSet<UITouch>, _: Option<&UIEvent>) {
+        fn touches_began(&self, touches: &NSSet<UITouch>, event: Option<&UIEvent>) {
+            let down = event.and_then(|it| it.touchesForView(self));
+            // Two are the app's, which hears of them where it asked to
+            // (`multipleTouchEnabled`). What the first was about to do is
+            // not done, and neither is the page's until both have gone.
+            if down.is_some_and(|down| down.len() > 1) {
+                if let Some(at) = self.ivars().finger.take() {
+                    self.felt(at, now(), Touching::Taken);
+                }
+                return;
+            }
             if let Some(touch) = touches.anyObject() {
                 let at = touch.locationInView(Some(self));
                 self.ivars().finger.set(Some(at));
@@ -203,6 +213,9 @@ define_class!(
 
         #[unsafe(method(touchesMoved:withEvent:))]
         fn touches_moved(&self, touches: &NSSet<UITouch>, event: Option<&UIEvent>) {
+            if self.ivars().finger.get().is_none() {
+                return;
+            }
             let Some(touch) = touches.anyObject() else {
                 return;
             };
@@ -220,18 +233,20 @@ define_class!(
 
         #[unsafe(method(touchesEnded:withEvent:))]
         fn touches_ended(&self, touches: &NSSet<UITouch>, _: Option<&UIEvent>) {
-            if let Some(touch) = touches.anyObject() {
+            if self.ivars().finger.take().is_some()
+                && let Some(touch) = touches.anyObject()
+            {
                 self.touched(&touch, Touching::Up);
             }
-            self.ivars().finger.set(None);
         }
 
         #[unsafe(method(touchesCancelled:withEvent:))]
         fn touches_cancelled(&self, touches: &NSSet<UITouch>, _: Option<&UIEvent>) {
-            if let Some(touch) = touches.anyObject() {
+            if self.ivars().finger.take().is_some()
+                && let Some(touch) = touches.anyObject()
+            {
                 self.touched(&touch, Touching::Taken);
             }
-            self.ivars().finger.set(None);
         }
 
         // A drag that began on a hosted view. UIKit gave that view the touch,

@@ -46,9 +46,11 @@ impl Held {
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
+        let two = phone_ui::takes_pinch(&place);
         let hugs = matches!(place, PhonePlace::Sheet(_) | PhonePlace::Card(_));
         let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
+            view.setMultipleTouchEnabled(two);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
             if hugs {

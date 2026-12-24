@@ -277,7 +277,7 @@ private final class PhoneHost {
         return DrawnPage(
             view: view, froze: { _ in }, onScreen: { _ in }, fieldPlace: { _ in place }, fieldGone: { _ in },
             overviewPlace: { edge }, messageBox: { nil }, attachClosed: {}, barTried: { _ in }, underBar: { _ in },
-            hosts: { nil }, webStands: { _ in }, attached: { _ in }, fieldTall: { _, _ in }, fieldHasKeyboard: { _, _ in })
+            hosts: { nil }, webStands: { _ in }, attached: { _ in }, pinched: nil, fieldTall: { _, _ in }, fieldHasKeyboard: { _, _ in })
     }
 
     func tabs() throws -> UITabBarController {

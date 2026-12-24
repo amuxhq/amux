@@ -80,6 +80,12 @@ pub struct Look {
     pub parts: ui_parts::Look,
 }
 
+/// How large code is when two fingers leave it at `size`: in half points, and
+/// neither too small to see nor too large to read by.
+pub fn code_at(size: f32) -> f32 {
+    (size.clamp(8.0, 28.0) * 2.0).round() / 2.0
+}
+
 impl Look {
     pub fn iphone(text: f32) -> Self {
         Self::of(System::Iphone, text)

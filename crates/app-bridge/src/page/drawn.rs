@@ -57,6 +57,8 @@ struct From {
     /// The person looks for something on it.
     searching: Cell<bool>,
     attached: Cell<bool>,
+    /// How large code was as two fingers came down to size it.
+    pinched_from: Cell<Option<f32>>,
     web: Cell<WebNow>,
     /// What goes with the message is being picked.
     attaching: Cell<bool>,
@@ -84,6 +86,7 @@ impl From {
                 attaching: self.attaching.get(),
                 unfolded: &self.unfolded.borrow(),
                 attached: self.attached.get(),
+                pinching: self.pinched_from.get().is_some(),
                 web: self.web.get(),
             };
             phone_ui::page(&self.screen.borrow(), &self.place, &app)
@@ -135,9 +138,17 @@ impl From {
         self.changed.set(true);
         self.halves.set(system::halves());
         if self.look.borrow().text != around.phone.text {
-            self.look.replace(Rc::new(system::look(around.phone.text)));
+            self.look.replace(look(around.phone.text));
         }
     }
+}
+
+fn look(text: f32) -> Rc<Look> {
+    let mut look = system::look(text);
+    if let Some(size) = CODE_SIZE.get() {
+        look.code_size = size;
+    }
+    Rc::new(look)
 }
 
 pub fn sheet(screen: &PhoneScreen) -> Option<DrawnSheet> {
@@ -175,6 +186,8 @@ thread_local! {
     /// What was made for them all: two that show one picture have it once.
     static DRAWN: RefCell<Drawn> = RefCell::default();
     static NEWEST: Newest<Arc<PhoneScreen>> = Newest::default();
+    /// How large two fingers last left code, on every page of it.
+    static CODE_SIZE: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 static WORKERS: Workers = Workers::new();
@@ -256,11 +269,12 @@ impl Page {
             kept: Kept::default(),
             changed: Cell::new(true),
             around: Cell::default(),
-            look: RefCell::new(Rc::new(system::look(1.0))),
+            look: RefCell::new(look(1.0)),
             halves: Cell::new(system::halves()),
             unfolded: RefCell::default(),
             searching: Cell::default(),
             attached: Cell::default(),
+            pinched_from: Cell::default(),
             web: Cell::default(),
             attaching: Cell::default(),
         });
@@ -331,6 +345,22 @@ impl Page {
         }
     }
 
+    pub fn takes_pinch(&self) -> bool {
+        phone_ui::takes_pinch(&self.from.place)
+    }
+
+    /// Two fingers have code `scale` times as large as it was when they came
+    /// down. Says how large that is.
+    pub fn pinched(&self, scale: f32, lifted: bool) -> f32 {
+        let from = self.from.pinched_from.get();
+        let from = from.unwrap_or_else(|| self.from.look.borrow().code_size);
+        self.from.pinched_from.set((!lifted).then_some(from));
+        let size = phone_ui::code_at(from * scale);
+        code_is(size);
+        self.news();
+        size
+    }
+
     /// What was picked from is put away.
     pub fn attach_closed(&self) {
         if self.from.attaching.replace(false) {
@@ -365,6 +395,18 @@ impl Page {
         self.from.halves.set(system::halves());
         self.turns.raise(|_| Vec::new(), system::now());
         self.view.look();
+    }
+}
+
+/// Has every page draw code this large.
+pub fn code_is(size: f32) {
+    if CODE_SIZE.replace(Some(size)) == Some(size) {
+        return;
+    }
+    for page in pages() {
+        let text = page.from.look.borrow().text;
+        page.from.look.replace(look(text));
+        page.news();
     }
 }
 

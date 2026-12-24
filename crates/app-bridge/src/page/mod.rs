@@ -237,6 +237,37 @@ impl DrawnPage {
         let _ = on;
     }
 
+    /// Whether two fingers set how large the code on it is.
+    pub fn takes_pinch(&self) -> bool {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        return self.held.get_on_main(|it| it.page.takes_pinch());
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        false
+    }
+
+    /// Two fingers have the code `scale` times as large as it was when they
+    /// came down, here and on every other page. Says how large that is, for
+    /// the app to keep once they have lifted.
+    pub fn pinched(&self, scale: f32, lifted: bool) -> f32 {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        return self
+            .held
+            .get_on_main(move |it| it.page.pinched(scale, lifted));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            let _ = lifted;
+            scale
+        }
+    }
+
+    /// How large fingers left the code, as the app has kept it.
+    pub fn code_is(&self, size: f32) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |_| drawn::code_is(size));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = size;
+    }
+
     /// The screen as it froze for the report the page is of, as a picture's
     /// file.
     pub fn froze(&self, picture: Vec<u8>) {

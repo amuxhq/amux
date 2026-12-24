@@ -43,6 +43,7 @@ pub fn terminal(screen: &PhoneScreen, id: &ChatId, view: u64, app: &FromApp) -> 
             screen: shown.clone(),
             lines: chat.terminal.clone(),
             size: look.code_size,
+            resizes: !app.pinching,
             gutter: 10.0,
             ground: GROUND,
             dark: app.around.dark,

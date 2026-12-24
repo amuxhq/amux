@@ -84,9 +84,20 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         refresh.sync(on: drawn.view)
         setContentScrollView(drawn.view, for: .top)
         if case .tab(.agents) = place { drawn.view.keyboardDismissMode = .onDrag }
+        if drawn.pinched != nil {
+            drawn.view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
+        }
         if talks {
             drawn.overviewPlace()?.addSubview(overviewStands)
             slide = OverviewSlide(over: self, phone: phone, design: design)
+        }
+    }
+
+    @objc private func pinched(_ fingers: UIPinchGestureRecognizer) {
+        switch fingers.state {
+        case .began, .changed: drawn.pinched?(fingers.scale, false)
+        case .ended, .cancelled: drawn.pinched?(fingers.scale, true)
+        default: break
         }
     }
 

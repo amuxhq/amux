@@ -135,6 +135,7 @@ fn every_page_can_be_shown_and_pressed() {
                         attaching: false,
                         unfolded: &unfolded,
                         attached: false,
+                        pinching: false,
                         web: WebNow::default(),
                     };
                     let phone = On {

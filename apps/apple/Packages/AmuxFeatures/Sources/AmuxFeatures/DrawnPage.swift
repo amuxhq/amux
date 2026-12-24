@@ -39,6 +39,9 @@ public struct DrawnPage {
     public let webStands: (PageWebStands) -> Void
     /// Whether a keyboard of keys is connected.
     public let attached: (Bool) -> Void
+    /// Two fingers have code so many times as large as when they came down, and
+    /// have lifted or not. Nil where there is no code to size.
+    public let pinched: ((CGFloat, Bool) -> Void)?
     /// How tall that view wants to be at the width it has.
     public let fieldTall: (UInt64, CGFloat) -> Void
     /// That view took the keyboard, or let it go.
@@ -58,6 +61,7 @@ public struct DrawnPage {
         hosts: @escaping () -> PageHosts?,
         webStands: @escaping (PageWebStands) -> Void,
         attached: @escaping (Bool) -> Void,
+        pinched: ((CGFloat, Bool) -> Void)?,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
@@ -74,6 +78,7 @@ public struct DrawnPage {
         self.hosts = hosts
         self.webStands = webStands
         self.attached = attached
+        self.pinched = pinched
         self.fieldTall = fieldTall
         self.fieldHasKeyboard = fieldHasKeyboard
     }

@@ -5,6 +5,9 @@ import AmuxPhone
 import AmuxWords
 import UIKit
 
+/// How large two fingers last left code.
+private let codeSizeKey = "codeTextSize"
+
 /// Does what the person did on a page the core's toolkit drew.
 private final class DrawnPageAround: PageHost, @unchecked Sendable {
     private weak let phone: Phone?
@@ -82,6 +85,7 @@ extension Phone {
         guard let page = app.page(place: place, host: DrawnPageAround(self, screen)),
               let pointer = UnsafeRawPointer(bitPattern: UInt(page.view()))
         else { return nil }
+        if let size = UserDefaults.standard.object(forKey: codeSizeKey) as? Double { page.codeIs(size: Float(size)) }
         // The closures hold the page, and it holds its view.
         return AmuxFeatures.DrawnPage(
             view: Unmanaged<UIScrollView>.fromOpaque(pointer).takeUnretainedValue(),
@@ -117,6 +121,10 @@ extension Phone {
                 page.webStands(now: .init(back: $0.back, forward: $0.forward, loading: $0.loading.map(Float.init)))
             },
             attached: { page.attached(on: $0) },
+            pinched: page.takesPinch() ? { scale, lifted in
+                let size = page.pinched(scale: Float(scale), lifted: lifted)
+                if lifted { UserDefaults.standard.set(Double(size), forKey: codeSizeKey) }
+            } : nil,
             fieldTall: { page.fieldTall(number: $0, height: Double($1)) },
             fieldHasKeyboard: { page.fieldHasKeyboard(number: $0, has: $1) })
     }

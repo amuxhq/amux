@@ -121,6 +121,7 @@ fn cells(
             screen: screen.clone(),
             lines: look.lines.clone(),
             size: look.code_size * OF_CODE,
+            resizes: true,
             gutter: GUTTER,
             ground: CONTENT,
             dark: look.dark,

@@ -129,7 +129,7 @@ pub use drawn::{Drawn, Film, Kept, Made, Still, Work, read_picture};
 pub use fields::{Hosts, OVERVIEW_TAB, Written, number, written};
 use gui::el::{El, Offer, layers};
 use gui::window::Around;
-pub use look::{Look, System, theme};
+pub use look::{Look, System, code_at, theme};
 pub use ui_parts::said::Now;
 use ui_parts::said::offer;
 pub use web::WebNow;
@@ -152,6 +152,8 @@ pub struct FromApp<'a> {
     /// A keyboard of keys is connected, which types where the phone's own
     /// would.
     pub attached: bool,
+    /// Two fingers are setting how large code is ([`takes_pinch`]).
+    pub pinching: bool,
     /// The web page in this place, where it is one ([`Hosts::Web`]).
     pub web: WebNow,
 }
@@ -341,6 +343,17 @@ pub fn hosts(place: &PhonePlace) -> Option<Hosts> {
         }
         _ => None,
     }
+}
+
+/// Whether two fingers set how large the code on it is.
+pub fn takes_pinch(place: &PhonePlace) -> bool {
+    matches!(
+        place,
+        PhonePlace::Page(
+            PhonePage::Tool(_, Tool::Terminal(_) | Tool::File(_) | Tool::Review)
+                | PhonePage::DeviceFiles(_, Tool::File(_))
+        )
+    )
 }
 
 /// What a sheet can hold.

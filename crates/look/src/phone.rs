@@ -191,6 +191,7 @@ impl Handset<'_> {
             searching: false,
             unfolded: &self.unfolded,
             attached: false,
+            pinching: false,
             attaching: false,
             web: WebNow::default(),
         };

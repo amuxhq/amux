@@ -53,6 +53,9 @@ pub struct Grid {
     pub lines: TerminalLines,
     /// Of its letters, in points.
     pub size: f32,
+    /// The shell is made as large as its room. Not while two fingers change
+    /// how large the letters are: it would draw itself again at each step.
+    pub resizes: bool,
     /// The room beside the cells, where commands are marked.
     pub gutter: f32,
     /// What the cells lie on.
@@ -889,7 +892,7 @@ impl<A: Does> Kept<A> for GridKept {
         let cells = *self
             .cells
             .get_or_insert_with(|| Cells::of(&mut shop.fonts, self.said.size, self.said.ground));
-        if at.width > 1.0 && at.height > 1.0 {
+        if self.said.resizes && at.width > 1.0 && at.height > 1.0 {
             let fits = |room: f32, one: f32| ((room / one).floor() as u32).max(1);
             let cols = fits(at.width - 2.0 * self.said.gutter, cells.wide);
             let rows = fits(at.height - self.said.gutter, cells.tall);

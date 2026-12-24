@@ -37,6 +37,8 @@ struct Shell {
     lines: Vec<TerminalLine>,
     menus: Vec<Item<Do>>,
     typed: Typing,
+    size: f32,
+    resizes: bool,
     heard: Vec<TerminalsAct>,
     did: Vec<Do>,
 }
@@ -134,6 +136,8 @@ fn shell() -> Shell {
         lines,
         menus: Vec::new(),
         typed: Typing::Here,
+        size: 12.0,
+        resizes: true,
         heard: Vec::new(),
         did: Vec::new(),
     }
@@ -157,7 +161,8 @@ impl App for Shell {
             chat: chat(),
             screen: self.screen.clone(),
             lines: Shared::new(lines.collect()),
-            size: 12.0,
+            size: self.size,
+            resizes: self.resizes,
             gutter: GUTTER,
             ground: CONTENT,
             dark: around.dark,
@@ -409,6 +414,31 @@ fn the_shell_is_as_large_as_the_room_and_is_told_who_has_the_keys() {
     assert_eq!(here.heard(), []);
     here.sized(400, 5 * 17 + 16);
     assert_eq!(here.heard(), [sized(51, 5)]);
+}
+
+#[test]
+fn a_shell_is_resized_once_the_fingers_that_size_its_letters_lift() {
+    let mut here = open(shell(), false);
+    here.heard();
+    for size in [14.0, 18.0, 24.0] {
+        here.change(move |shell| (shell.size, shell.resizes) = (size, false));
+        here.sized(400, 10 * 17 + 16);
+        assert_eq!(here.heard(), []);
+    }
+    here.change(|shell| shell.resizes = true);
+    here.sized(400, 10 * 17 + 16);
+    let heard = here.heard();
+    assert!(
+        matches!(
+            heard[..],
+            [TerminalsAct::Sized {
+                cols: 25,
+                rows: 5,
+                ..
+            }]
+        ),
+        "{heard:?}"
+    );
 }
 
 #[test]

@@ -94,12 +94,17 @@ impl Ask<'_> {
             AskBody::Plan { .. } => icons::LIST_CHECKS,
             _ => icons::SHIELD,
         };
-        let interrupt = Item::Do {
-            name: "Interrupt".to_owned(),
-            offer: offer(stop),
+        let item = |name: &str, does| Item::Do {
+            name: name.to_owned(),
+            offer: offer(does),
             ticked: false,
             shortcut: None,
         };
+        let items = [("Reply Instead", &self.view.reply), ("Interrupt", stop)];
+        let items = items
+            .into_iter()
+            .filter(|(_, does)| **does != Offered::Hidden);
+        let items: Vec<_> = items.map(|(name, does)| item(name, does)).collect();
         row([
             middle(mark(icon, 16.0, ON_ACCENT))
                 .size(24.0, 24.0)
@@ -115,14 +120,16 @@ impl Ask<'_> {
             maybe(says::position(card), |at| {
                 words(span(at, look.small_mono, MUTED)).lines(1).stiff()
             }),
-            middle(mark(icons::ELLIPSIS, 17.0, MUTED))
-                .size(28.0, 28.0)
-                .round(14.0)
-                .border(1.0, LINE)
-                .held(HELD)
-                .stiff()
-                .name("More")
-                .menu(vec![interrupt]),
+            maybe((!items.is_empty()).then_some(items), |items| {
+                middle(mark(icons::ELLIPSIS, 17.0, MUTED))
+                    .size(28.0, 28.0)
+                    .round(14.0)
+                    .border(1.0, LINE)
+                    .held(HELD)
+                    .stiff()
+                    .name("More")
+                    .menu(items)
+            }),
         ])
         .gap(10.0)
     }
@@ -213,7 +220,7 @@ impl Ask<'_> {
                 let there = there.map(|there| {
                     format!("This page is on {there}. Open the link in a browser there.")
                 });
-                let url = words(span(url.clone(), look.mono, INK)).lines(2);
+                let url = words(span(url.clone(), look.mono, INK)).lines(2).selects();
                 vec![
                     self.why(message),
                     well(url),
@@ -331,11 +338,13 @@ impl Ask<'_> {
         let all = |first: El<Do>| buttons(look, [first].into_iter().chain(refuses()).collect());
         match (&view.card.body, &view.link) {
             (AskBody::Unknown, _) => self.answer("Interrupt", Tone::Beside, stop),
-            (AskBody::Link { .. }, Some(link)) if !link.opened => column([
-                self.answer("Open Link", Tone::First, &link.open),
-                all(main(Tone::Beside)),
-            ])
-            .gap(8.0),
+            (AskBody::Link { .. }, Some(link)) if !link.opened && link.open != Offered::Hidden => {
+                column([
+                    self.answer("Open Link", Tone::First, &link.open),
+                    all(main(Tone::Beside)),
+                ])
+                .gap(8.0)
+            }
             _ => all(main(Tone::First)),
         }
     }
@@ -373,7 +382,7 @@ impl Ask<'_> {
     /// sight to the side: a line too long goes on under itself.
     fn given(&self, text: &str) -> El<Do> {
         let shown = code(text.to_owned(), self.look.mono, INK);
-        well(shown.leading(3.0).wraps().el("given"))
+        well(shown.leading(3.0).wraps().el("given")).selects()
     }
 
     /// Something else to press than the buttons, on a line of its own.
@@ -741,7 +750,9 @@ impl Ask<'_> {
                 true => format!("{next} · {picked} selected"),
                 false => next.to_owned(),
             };
-            let goes_on = !offers.picking_answers || own.other.is_some();
+            // Where a pick answers, one still picked was refused, or is gone
+            // back to.
+            let goes_on = !offers.picking_answers || own.other.is_some() || picked > 0;
             let next = maybe(goes_on.then_some(next), |next| {
                 self.answer(&next, Tone::First, &own.next)
             });

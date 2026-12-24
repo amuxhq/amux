@@ -700,12 +700,26 @@ fn push<A: Does>(
             (Some(leads), Some(file), _) => links.push(Link {
                 press: Offer::Ready(leads.file(file)),
                 help: where_in(file),
-                menu: Vec::new(),
+                menu: file_menu(&file.path, leads.file(file)),
             }),
             (Some(leads), None, Some(url)) => links.push(leads.to_web(url)),
             _ => {}
         }
     }
+}
+
+/// What a menu over a file's path has.
+pub fn file_menu<A: Does>(path: &str, opens: A) -> Vec<Item<A>> {
+    let item = |name: &str, does: A| Item::Do {
+        name: name.to_owned(),
+        offer: Offer::Ready(does),
+        ticked: false,
+        shortcut: None,
+    };
+    vec![
+        item("Open File", opens),
+        item("Copy Path", A::copy(path.to_owned())),
+    ]
 }
 
 /// A file and the lines of it that are meant.

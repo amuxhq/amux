@@ -14,7 +14,7 @@ use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::{Drawn, FromApp, Look, Now, on_show, theme};
+use crate::{Drawn, FromApp, Look, Now, draws, on_show, theme};
 
 /// How wide and tall a phone is, how large its person reads, and how much of
 /// it the keyboard covers.
@@ -79,6 +79,8 @@ fn every_page_can_be_shown_and_pressed() {
                     let Some((page, fields)) = on_show(screen, &from_app) else {
                         return Vec::new();
                     };
+                    let top = screen.frame.stack.last();
+                    assert!(top.is_some_and(|top| draws(&top.page)), "the app is told");
                     let mut ui = Ui::new(theme());
                     ui.around(around);
                     ui.show(page, Time::ZERO);

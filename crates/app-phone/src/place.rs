@@ -645,6 +645,16 @@ impl Place {
         Some((chat, body.chats.get(chat)?.card.over_chat()?))
     }
 
+    /// The chat whose card is still pulled in under a page opened over it.
+    /// Going back from that page returns to the chat, not to the card.
+    pub(crate) fn card_left(&self, body: &Body) -> Option<ChatId> {
+        let PhonePage::Tool(chat, _) = &self.top()?.page else {
+            return None;
+        };
+        let card = &body.chats.get(chat)?.card;
+        matches!(card.over_chat(), Some(CardAct::Close)).then(|| chat.clone())
+    }
+
     /// An account offer waits for what the person is busy with: a sheet, or
     /// New Agent or Settings where they are pages.
     fn offer_up(&self) -> bool {
@@ -703,6 +713,11 @@ impl Place {
         // Only the offer's own buttons answer it.
         if self.offer_up() {
             return Offer::Disabled(());
+        }
+        let choosing = body.accounts.current().filter(|_| self.on_new_agent());
+        let choosing = choosing.and_then(|id| body.profiles.get(id)?.new_agent.back(id, told));
+        if let Some(act) = choosing {
+            return Offer::Ready(PhoneIntent::Act(act));
         }
         if let Some(sheet) = &self.sheet {
             return Offer::Ready(PhoneIntent::Leave(sheet.id));

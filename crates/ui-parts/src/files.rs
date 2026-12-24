@@ -3,7 +3,7 @@
 use app_core::files::LineRange;
 use app_core::{FilesProblem, FolderRowOf};
 
-use super::bytes;
+use crate::said::bytes;
 
 pub const SEARCH: &str = "Search files and text";
 pub const FILTER: &str = "Filter these folders";

@@ -194,7 +194,7 @@ pub fn choices(desk: &DeskScreen, it: &AddChoices, profile: &ByteKey, mac: bool)
     let title = format!("Add {}", it.target);
     let detail = format!(
         "Connects over SSH, installs amux if it isn’t there, and pairs with {}.",
-        said::here(mac)
+        crate::words::here(mac)
     );
     let fields = [
         (
@@ -386,7 +386,7 @@ pub fn unpairs(it: &UnpairQuestion, mac: bool) -> El<Do> {
         }),
     ])
     .gap(10.0);
-    let losing = said::unpairing(&it.name, it.platform, mac);
+    let losing = said::unpairing(&it.name, it.platform, crate::words::here(mac));
     sheet(
         &title,
         column([

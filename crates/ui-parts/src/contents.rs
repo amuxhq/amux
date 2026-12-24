@@ -6,14 +6,13 @@ use std::sync::Arc;
 
 use app_core::ByteKey;
 use app_core::files::{FileContent, FileShows, FileView};
-use app_desk::DeskScreen;
 use gui::code::Inks;
 use gui::paint::Pixels;
 use ui_format::{CodeScope, FoundPlace, HighlightedCode, ProseBlock, TokenKind};
 
 use crate::code::shade;
+use crate::look::Look;
 use crate::pictures;
-use crate::theme::LOOK;
 
 /// A text shorter than this is coloured before it is first shown, which
 /// nobody notices; a longer one is shown plain until its colours come.
@@ -131,18 +130,17 @@ impl Work {
 }
 
 impl Contents {
-    /// What there is to make for the files on this screen, each thing said
-    /// once. What is of files no longer on it is let go.
-    pub(crate) fn work(
+    /// What there is to make for the files `open` on a screen, each thing
+    /// said once. What is of files no longer on it is let go.
+    pub fn work<'a>(
         &mut self,
-        desk: &DeskScreen,
+        open: impl Iterator<Item = &'a FileView> + Clone,
         read: impl Fn(&ByteKey) -> Option<Arc<FileContent>>,
     ) -> Vec<Work> {
-        let open = || desk.files.values().flat_map(|pane| &pane.open);
         self.0
-            .retain(|key, _| open().any(|file| key_of(file) == Some(key)));
+            .retain(|key, _| open.clone().any(|file| key_of(file) == Some(key)));
         let mut all = Vec::new();
-        for file in open() {
+        for file in open {
             let Some(key) = key_of(file) else { continue };
             if !self.0.contains_key(key) {
                 let Some(content) = read(key) else { continue };
@@ -187,7 +185,7 @@ impl Contents {
         all
     }
 
-    pub(crate) fn take(&mut self, Made(key, made): Made) {
+    pub fn take(&mut self, Made(key, made): Made) {
         // It may have been closed meanwhile.
         let Some(held) = self.0.get_mut(&key) else {
             return;
@@ -263,11 +261,11 @@ impl Code {
     }
 
     /// The colours of a line.
-    pub fn inks(&self, line: Line) -> Inks {
+    pub fn inks(&self, look: &Look, line: Line) -> Inks {
         let spans = self.colours.lines.get(line.number as usize - 1);
         let spans = spans.map_or(&[][..], |spans| spans.as_chunks::<3>().0);
         let ink = |&[from, to, tag]: &[u32; 3]| {
-            let ink = shade(&LOOK, TokenKind::from_tag(tag));
+            let ink = shade(look, TokenKind::from_tag(tag));
             (from as usize..to as usize, ink)
         };
         Arc::new(spans.iter().map(ink).collect())

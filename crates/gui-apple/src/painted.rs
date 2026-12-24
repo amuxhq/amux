@@ -159,8 +159,8 @@ fn fade(layer: &CALayer, over: Duration) {
         return;
     }
     let strong = |step: u8| {
-        let wave = (f32::from(step) / f32::from(STEPS) * std::f32::consts::PI).sin();
-        NSNumber::new_f32(FAINTEST + (1.0 - FAINTEST) * wave)
+        let wave = (f32::from(step) / f32::from(STEPS) * std::f32::consts::TAU).cos();
+        NSNumber::new_f32(FAINTEST + (1.0 - FAINTEST) * (0.5 + 0.5 * wave))
     };
     let steps: Vec<_> = (0..=STEPS).map(strong).collect();
     let breath = CAKeyframeAnimation::animationWithKeyPath(Some(ns_string!("opacity")));

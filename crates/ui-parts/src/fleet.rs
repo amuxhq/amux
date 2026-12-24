@@ -4,13 +4,11 @@ use app_core::fleet::NotDone;
 use app_core::kit::Ms;
 use app_core::{ExitCause, FleetCard, FleetRow, RowState, SecondLine, SettleCuts, SettleWarning};
 use gui::brush::Drawing;
-use gui::color::Shade;
 use ui_state::{DeleteWarning, WorkspaceGoes};
 use wire::{Said, Wants};
 
-use super::{capital, count_of, device, first_line};
 use crate::icons;
-use crate::theme::*;
+use crate::said::{capital, count_of, device, first_line};
 
 /// "4s", "3m", "2h", "5d": as long ago as a row has room for.
 pub fn age(ms: i64) -> String {
@@ -52,33 +50,56 @@ pub fn called(name: &str) -> &str {
     }
 }
 
-const UNSENT: &str = "Unsent message";
-
-/// How an agent stands, as the mark at the end of its row; none for one at
-/// rest with nothing new and nothing half written to it.
-pub struct Status {
-    pub icon: Drawing,
-    pub word: &'static str,
-    pub ink: Shade,
-    pub needs_you: bool,
+/// How an agent stands, where its row has a mark for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stands {
+    NeedsYou,
+    Working,
+    Starting,
+    Failed,
+    Offline,
+    Done,
+    /// Something is written to it and not sent.
+    Draft,
 }
 
-pub fn status(card: &FleetCard) -> Option<Status> {
-    let (icon, word, ink) = match &card.state {
-        RowState::NeedsYou => (icons::NEEDS_YOU, "Needs you", YOU),
-        RowState::Working => (icons::WORKING, "Working", TERTIARY),
-        RowState::Starting => (icons::WORKING, "Starting", TERTIARY),
-        RowState::Exited(ExitCause::Failed(_)) => (icons::FAILED, "Failed", FAILURE),
-        RowState::HostOffline | RowState::HostAway => (icons::OFFLINE, "Offline", TERTIARY),
-        _ if card.done => (icons::DONE, "Done", TEXT),
-        _ if card.draft => (icons::DRAFT, UNSENT, TERTIARY),
+impl Stands {
+    pub fn icon(self) -> Drawing {
+        match self {
+            Stands::NeedsYou => icons::NEEDS_YOU,
+            Stands::Working | Stands::Starting => icons::WORKING,
+            Stands::Failed => icons::FAILED,
+            Stands::Offline => icons::OFFLINE,
+            Stands::Done => icons::DONE,
+            Stands::Draft => icons::DRAFT,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Stands::NeedsYou => "Needs you",
+            Stands::Working => "Working",
+            Stands::Starting => "Starting",
+            Stands::Failed => "Failed",
+            Stands::Offline => "Offline",
+            Stands::Done => "Done",
+            Stands::Draft => "Unsent message",
+        }
+    }
+}
+
+/// How an agent stands; none for one at rest with nothing new and nothing half
+/// written to it.
+pub fn stands(card: &FleetCard) -> Option<Stands> {
+    Some(match &card.state {
+        RowState::NeedsYou => Stands::NeedsYou,
+        RowState::Working => Stands::Working,
+        RowState::Starting => Stands::Starting,
+        RowState::Exited(ExitCause::Failed(_)) => Stands::Failed,
+        RowState::HostOffline | RowState::HostAway => Stands::Offline,
+        _ if card.done => Stands::Done,
+        _ if card.draft => Stands::Draft,
         _ => return None,
-    };
-    Some(Status {
-        icon,
-        word,
-        ink,
-        needs_you: card.state == RowState::NeedsYou,
     })
 }
 
@@ -156,18 +177,18 @@ pub fn about(row: &FleetRow, now_ms: Ms) -> String {
     let card = &row.card;
     let since = age(now_ms - card.phase_since_ms);
     let place = format!("{} · {}", device(&card.host), folder(&card.folder));
-    let stands = match card.state {
+    let since = match card.state {
         RowState::Working => format!("Working for {since}"),
         _ => format!("{since} ago"),
     };
     let words = line(row).map(|(words, _)| words);
-    let draft = status(card).filter(|status| status.word == UNSENT);
+    let draft = stands(card).filter(|stands| *stands == Stands::Draft);
     let said = [
         Some(name(card).to_owned()),
         words,
-        draft.map(|status| status.word.to_owned()),
+        draft.map(|draft| draft.word().to_owned()),
         Some(place),
-        Some(stands),
+        Some(since),
     ];
     said.into_iter().flatten().collect::<Vec<_>>().join("\n")
 }

@@ -2,10 +2,10 @@
 //! around and over them: its bars, its keyboard, and the field one writes in.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use app_phone::{PhoneCore, PhonePage};
+use app_phone::{PhoneCore, PhonePage, PhoneScreen};
 use app_test::TestApp;
 use app_world::World;
 use gui::color::Shade;
@@ -36,6 +36,7 @@ pub struct Handset<'a> {
     look: Rc<Look>,
     halves: bool,
     drawn: Drawn,
+    unfolded: BTreeSet<String>,
     around: Around,
     /// The fields drawn so far, by the numbers of their places.
     fields: RefCell<HashMap<u64, Turns<Field>>>,
@@ -112,6 +113,7 @@ pub fn show<'a>(
         look,
         halves: args.halves,
         drawn: Drawn::default(),
+        unfolded: BTreeSet::new(),
         around,
         fields: RefCell::default(),
         told: RefCell::default(),
@@ -142,19 +144,34 @@ impl Handset<'_> {
     }
 
     fn page(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
+        self.with(around, |screen, app| phone_ui::on_show(screen, app))
+    }
+
+    /// What is in the sheet over the page, which keeps clear of the sheet's
+    /// own head and of the screen's foot.
+    fn sheet(&self, around: &Around) -> Option<(El<Do>, Vec<Written>)> {
+        let mut around = *around;
+        around.phone.edges[0] = 0.0;
+        self.with(&around, |screen, app| phone_ui::on_sheet(screen, app))
+    }
+
+    fn with<T>(&self, around: &Around, then: impl FnOnce(&PhoneScreen, &FromApp) -> T) -> T {
         let app = FromApp {
             around,
             look: &self.look,
             now: &self.now(),
             drawn: &self.drawn,
+            searching: false,
+            unfolded: &self.unfolded,
         };
-        phone_ui::on_show(self.app.screen(), &app)
+        then(self.app.screen(), &app)
     }
 
     /// The page's fields, of which none says where it stands.
     fn fields(&self) -> Vec<Written> {
-        self.page(&self.around)
-            .map_or_else(Vec::new, |(_, fields)| fields)
+        let shown = [self.page(&self.around), self.sheet(&self.around)];
+        let shown = shown.into_iter().flatten();
+        shown.flat_map(|(_, fields)| fields).collect()
     }
 
     /// What the system's bar would have for a title, or near enough.
@@ -163,7 +180,9 @@ impl Handset<'_> {
         let page = screen.frame.stack.last().map(|page| &page.page);
         match page.and_then(PhonePage::chat) {
             Some(chat) => screen.chats[chat].agent.name.clone(),
-            None => page.map_or(String::new(), |page| format!("{page:?}")),
+            None => page.map_or(format!("{:?}", screen.frame.tab), |page| {
+                format!("{page:?}")
+            }),
         }
     }
 }
@@ -174,8 +193,22 @@ impl App for Handset<'_> {
 
     fn step(&mut self, action: Do) -> Vec<String> {
         println!("does {action:?}");
-        let Do::Core(action) = action else {
-            return vec![format!("{action:?}")];
+        let action = match action {
+            Do::Core(action) => action,
+            Do::EndSearch(Some(then)) => return self.step(*then),
+            Do::Clear(field) => {
+                self.app.write_over(&field, "");
+                self.w.settle();
+                self.draw_all();
+                return Vec::new();
+            }
+            Do::Fold(name) => {
+                if !self.unfolded.remove(&name) {
+                    self.unfolded.insert(name);
+                }
+                return Vec::new();
+            }
+            action => return vec![format!("{action:?}")],
         };
         self.app.press_stale(action);
         self.w.settle();
@@ -187,7 +220,8 @@ impl App for Handset<'_> {
     fn screen(&self, around: &Around) -> El<Do> {
         let page = self.page(around);
         let page = maybe(page, |(page, _)| page);
-        layers([page, self.bar(around), keyboard(around)])
+        let sheet = maybe(self.sheet(around), |(what, _)| sheet(what, around));
+        layers([page, self.bar(around), sheet, keyboard(around)])
     }
 
     fn carry_out(&mut self, effect: String, _: &dyn Window) {
@@ -236,6 +270,21 @@ impl Handset<'_> {
             }
         }
     }
+}
+
+/// A sheet at the foot of the screen, as tall as what is in it.
+fn sheet(what: El<Do>, around: &Around) -> El<Do> {
+    let [top, ..] = around.clear();
+    let ground = Shade::hex(0xFFFFFF, 0x1C1C1E);
+    let handle = column([]).size(36.0, 5.0).round(2.5).fill(QUIET);
+    let head = middle(handle).height(24.0);
+    let tall = around.height as f32 / around.scale - top;
+    let sheet = column([head, what])
+        .fill(ground)
+        .rounds([26.0, 26.0, 0.0, 0.0]);
+    let sheet = sheet.clip().most_height(tall).level(Align::End);
+    let dim = column([]).fill(Shade::hex(0, 0).alpha(64, 115));
+    layers([dim, sheet])
 }
 
 fn keyboard(around: &Around) -> El<Do> {

@@ -23,9 +23,11 @@ use gui::window::{
 };
 use ui_state::AgentKey;
 
-use super::grid::{GUTTER, Grid};
+use ui_parts::grid::Grid;
+
+use super::GUTTER;
 use crate::Do;
-use crate::theme::theme;
+use crate::theme::{CONTENT, theme};
 
 const VIEW: u64 = 7;
 
@@ -154,6 +156,8 @@ impl App for Shell {
             screen: self.screen.clone(),
             lines: Shared::new(lines.collect()),
             size: 12.0,
+            gutter: GUTTER,
+            ground: CONTENT,
             dark: around.dark,
         };
         slot("terminal", grid).name("Terminal").takes_keys(Some(1))
@@ -627,6 +631,28 @@ fn a_double_click_selects_the_word_the_core_finds() {
         end: at(100, 39),
     };
     assert_eq!(here.copies(), Some(line));
+}
+
+#[test]
+fn a_drag_from_a_double_click_keeps_the_word_whole_either_way() {
+    let menus = edits();
+    let mut here = open(Shell { menus, ..shell() }, true);
+    here.down(cell(4, 0), 2, Modifiers::default());
+    let word = TerminalSelection {
+        start: at(100, 2),
+        end: at(100, 6),
+    };
+    here.change(move |shell| {
+        shell.screen.held = Some(TerminalHeld {
+            at: at(100, 4),
+            word: Some(word),
+        });
+    });
+    for (to, start, end) in [(9, 2, 9), (5, 2, 6), (0, 6, 0)] {
+        here.turns.input(Input::Moved(cell(to, 0)), here.now);
+        let (start, end) = (at(100, start), at(100, end));
+        assert_eq!(here.copies(), Some(TerminalSelection { start, end }));
+    }
 }
 
 #[test]

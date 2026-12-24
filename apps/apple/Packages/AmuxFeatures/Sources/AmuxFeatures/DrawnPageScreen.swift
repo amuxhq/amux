@@ -2,6 +2,14 @@ import AmuxAppCore
 import AmuxDesign
 import UIKit
 
+/// What a screen of this package lends the page drawn in its stead.
+@MainActor
+protocol DrawnPageOwner {
+    /// Its own field, where a plain one would not do.
+    func pageField(_ field: FieldId) -> (any PageField)?
+    func pick(photos: Bool)
+}
+
 /// The screen of a page the core's toolkit draws, where this package has one
 /// of its own for it. That one stays behind it unseen, for the bar it fills
 /// and what it presents.
@@ -9,19 +17,25 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     private let own: UIViewController
     private var drawn: DrawnPage!
     private let fields: PageFields
+    private lazy var search = makeNavIconButton(
+        icon: .search, identifier: "page.search", label: String(localized: "Search"), design: design
+    ) { [weak self] in self?.search(true) }
+    private var searching = false
 
     private init(over own: UIViewController, phone: PhoneDoing, design: Design) {
         self.own = own
-        fields = PageFields { PlainPageField($0, phone: phone, design: design) }
+        fields = PageFields {
+            (own as? any DrawnPageOwner)?.pageField($0.field) ?? PlainPageField($0, phone: phone, design: design)
+        }
         super.init(design: design)
     }
 
     /// The page drawn, or this package's own where it is not.
     public static func over(
-        _ own: UIViewController, page: PhonePage, phone: PhoneDoing, design: Design = .app
+        _ own: UIViewController, place: DrawnPagePlace, phone: PhoneDoing, design: Design = .app
     ) -> UIViewController {
         let screen = DrawnPageScreen(over: own, phone: phone, design: design)
-        guard let drawn = phone.drawnPage(page, screen) else { return own }
+        guard let drawn = phone.drawnPage(place, screen) else { return own }
         screen.drawn = drawn
         screen.fields.page = drawn
         return screen
@@ -40,11 +54,37 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
 
     public override func updateProperties() {
         super.updateProperties()
+        fillBar()
+    }
+
+    private func fillBar() {
         copyBar(from: own)
+        let shown = own.navigationItem
+        // A large title shrinks with a scroll view the system can follow.
+        navigationItem.largeTitleDisplayMode = .never
+        if navigationItem.leftBarButtonItems != shown.leftBarButtonItems {
+            navigationItem.leftBarButtonItems = shown.leftBarButtonItems
+        }
+        // The page has a search of its own, and only the way in is the bar's.
+        if shown.searchController != nil, !searching {
+            navigationItem.rightBarButtonItems = [search] + (shown.rightBarButtonItems ?? [])
+        }
+    }
+
+    private func search(_ on: Bool) {
+        searching = on
+        setNeedsUpdateProperties()
+        drawn.searches(on)
     }
 
     public func writes(in fields: [DrawnPageField]) { self.fields.show(fields) }
-    public func pick(photos: Bool) { (own as? any DrawnPageHost)?.pick(photos: photos) }
+    public func pick(photos: Bool) { (own as? any DrawnPageOwner)?.pick(photos: photos) }
+    public func clear(_ field: FieldId) { fields.clear(field) }
     public func finishWriting() { fields.finish() }
     public func leaveField() { view.endEditing(true) }
+
+    public func endSearch() {
+        searching = false
+        setNeedsUpdateProperties()
+    }
 }

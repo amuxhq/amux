@@ -718,6 +718,7 @@ public final class AgentsHomeController: AmuxViewController {
             navigationItem.hidesSearchBarWhenScrolling = !searchController.isActive && !narrowed
             if navigationItem.searchController !== searchController {
                 navigationItem.searchController = searchController
+                (parent as? DrawnPageScreen)?.setNeedsUpdateProperties()
             }
 
             if let list {
@@ -754,6 +755,7 @@ public final class AgentsHomeController: AmuxViewController {
         } else {
             if navigationItem.searchController != nil, !searchController.isActive {
                 navigationItem.searchController = nil
+                (parent as? DrawnPageScreen)?.setNeedsUpdateProperties()
             }
             currentScopes = []
             lastScopeTitles = []

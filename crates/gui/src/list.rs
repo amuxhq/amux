@@ -747,6 +747,14 @@ impl Held {
         }
     }
 
+    /// Whether the innermost element it is in is still there.
+    fn is_in<A>(&self, mut node: &Node<A>) -> bool {
+        self.path.iter().skip(1).all(|(id, _)| {
+            let kid = node.kids.iter().find(|kid| kid.id == *id);
+            kid.inspect(|kid| node = kid).is_some()
+        })
+    }
+
     /// Where the row starts now that the line in it stands where it did.
     fn top<A>(&self, node: &Node<A>, shop: &mut Shop, mut room: Size, scale: f32) -> i32 {
         let (mut node, mut down) = (node, 0.0);
@@ -1500,7 +1508,7 @@ impl<A: 'static> Roll<A> {
         let y = self.view.height - self.view.pad[1] - self.measure(ui, last);
         self.lay(ui, last, y);
         self.blank = 0;
-        self.keep_within(ui);
+        self.keep_within(ui, 0);
     }
 
     fn lay_held(&mut self, ui: &mut Ui<A>, held: &Held)
@@ -1547,8 +1555,10 @@ impl<A: 'static> Roll<A> {
 
     /// Leaves no more room under the last row than there may be, nor any
     /// above the first but for what may be there. Where all of them fit they stand from the top,
-    /// whatever was pressed. Says how far that moved everything.
-    fn keep_within(&mut self, ui: &mut Ui<A>) -> i32
+    /// whatever was pressed. `grown` is how much more room there is under what
+    /// is held than there was, which no row left. Says how far that moved
+    /// everything.
+    fn keep_within(&mut self, ui: &mut Ui<A>, grown: i32) -> i32
     where
         A: Clone,
     {
@@ -1565,7 +1575,7 @@ impl<A: 'static> Roll<A> {
                 // Room left here would put its start out of sight.
                 _ if fits => 0,
                 Latched::No => room.min(self.blank).max(0),
-                Latched::Now | Latched::Long => room.max(0),
+                Latched::Now | Latched::Long => (room - grown).max(0),
             };
             let over = i64::from(all) - self.tall.above(self.tall.len());
             let left = if over >= 0 {
@@ -1618,7 +1628,7 @@ impl<A: 'static> Roll<A> {
             self.look(now);
             return;
         }
-        self.come_from(was);
+        let grown = self.come_from(was);
         self.ask(ui);
         self.run_glide(now);
         self.run_coast(now);
@@ -1645,7 +1655,11 @@ impl<A: 'static> Roll<A> {
             }
             (None, Some(held)) if !keeps || self.blank > 0 => {
                 self.lay_held(ui, &held);
-                let moved = self.keep_within(ui);
+                if self.only.is_some() && self.node(held.at).is_some_and(|it| !held.is_in(&it)) {
+                    // Nothing is left to stay under the finger.
+                    (self.latched, self.blank) = (Latched::No, 0);
+                }
+                let moved = self.keep_within(ui, grown);
                 self.pull_past(pushed, -moved, now);
                 anew |= moved != 0;
                 if keeps && self.beyond()[1] > 0 {
@@ -1689,8 +1703,10 @@ impl<A: 'static> Roll<A> {
     }
 
     /// What was counted in other pixels, or from another top, is brought to
-    /// these.
-    fn come_from(&mut self, was: View) {
+    /// these. Says how much more room there is now under what is held.
+    fn come_from(&mut self, was: View) -> i32 {
+        let foot = |view: &View| view.height - view.pad[1];
+        let stood = self.held.as_ref().map(|held| held.y);
         if was.scale != self.view.scale && was.scale > 0.0 {
             let by = |px: &mut i32| *px = whole(*px as f32 / was.scale * self.view.scale);
             self.tall.change_all(by);
@@ -1726,6 +1742,12 @@ impl<A: 'static> Roll<A> {
                 held.y += by;
             }
         }
+        let moved = self.held.as_ref().zip(stood);
+        let moved = moved.map_or(0, |(held, stood)| held.y - stood);
+        match was.scale == self.view.scale {
+            true => (foot(&self.view) - foot(&was) - moved).max(0),
+            false => 0,
+        }
     }
 
     fn lay_aim(&mut self, ui: &mut Ui<A>, aim: Aim)
@@ -1742,7 +1764,7 @@ impl<A: 'static> Roll<A> {
             }
         }
         self.blank = 0;
-        self.keep_within(ui);
+        self.keep_within(ui, 0);
     }
 
     /// Finds the head whose rows are at the top of the view, and where it

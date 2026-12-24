@@ -21,7 +21,7 @@ final class PhoneShellTests: XCTestCase {
         let host = PhoneHost(mirror)
         let newAgent = try XCTUnwrap(mirror.frame.offers.newAgent.intent)
         let button = try XCTUnwrap(
-            host.views().compactMap { $0 as? AmuxButton }.first { $0.accessibilityIdentifier == "home.newAgent" })
+            host.views().compactMap { $0 as? AmuxButton }.first { $0.accessibilityLabel == String(localized: "New Agent") })
         button.sendActions(for: .touchUpInside)
         XCTAssertEqual(host.sent, [newAgent])
 
@@ -151,7 +151,7 @@ final class PhoneShellTests: XCTestCase {
             return layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer)
         }
         func all(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(all) }
-        func cards() -> UIView? { all(window).first { $0.amuxReport?.identifier == "chat.plus" } }
+        func cards() -> UIView? { all(window).first { $0 is AttachCards }?.subviews.last }
         func watch(until holds: () -> Bool) {
             let end = Date(timeIntervalSinceNow: 2)
             while !holds(), Date() < end {
@@ -168,7 +168,7 @@ final class PhoneShellTests: XCTestCase {
 
         for choice in [AttachChoice.photo, .file] {
             picked = []
-            let tile = all(show()).first { $0.accessibilityIdentifier == "chat.attach.\(choice.rawValue)" }
+            let tile = all(show()).first { $0.accessibilityLabel == (choice == .photo ? "Photo" : "File") }
             try XCTUnwrap(tile as? UIControl).sendActions(for: .touchUpInside)
             watch { !picked.isEmpty }
             XCTAssertEqual(picked, [choice])

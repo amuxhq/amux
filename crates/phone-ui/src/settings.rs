@@ -221,10 +221,7 @@ fn chosen(look: &Look, line: &ProfileLine) -> El<Do> {
         || line.standing != Standing::Free && line.seen.as_ref().is_some_and(|seen| seen.pro);
     let value = if pro { "Subscribed" } else { "Not subscribed" };
     let open = Offer::Ready(Do::Core(PhoneIntent::Open(PhonePage::Pro)));
-    let pro = field(look, "Pro", value, true)
-        .held(HELD)
-        .name(format!("Pro, {value}"))
-        .press(open);
+    let pro = field(look, "Pro", value).press(open);
     let does = |said: &str, ink, does: Offer<Do>| match does {
         Offer::Hidden => nothing(),
         does => action(look, None, said, ink)
@@ -260,7 +257,7 @@ fn phone(look: &Look, view: &Settings) -> El<Do> {
     rows.extend(view.notifications.map(|it| notified(look, it)));
     let name = lines.map_or_else(String::new, |lines| lines.name.words.text.clone());
     if !name.is_empty() {
-        rows.push(field(look, "Name", &name, false));
+        rows.push(fact(look, "Name", &name, look.body));
     }
     if !fingerprint.is_empty() {
         rows.push(key(look, fingerprint));
@@ -328,13 +325,9 @@ fn notified(look: &Look, view: &NotificationsView) -> El<Do> {
         true => "On",
         false => "Off",
     };
-    let whole = field(look, "Notifications", value, true);
     match offer(&view.turn_on) {
-        Offer::Hidden => whole,
-        turn_on => whole
-            .held(HELD)
-            .name(format!("Notifications, {value}"))
-            .press(turn_on),
+        Offer::Hidden => fact(look, "Notifications", value, look.body),
+        turn_on => field(look, "Notifications", value).press(turn_on),
     }
 }
 

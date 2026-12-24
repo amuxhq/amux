@@ -62,7 +62,6 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
     private let handleCapsule = UIView()
     private let iconView: AmuxIconView
     private let wordsLabel: AmuxLabel
-    private let wordsReportView = UIView()
 
     private var work: LiveWork?
     private var slim: Bool = true
@@ -106,14 +105,8 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
         wordsLabel.maximumContentSizeCategory = .extraExtraLarge
         contentClip.addSubview(wordsLabel)
 
-        wordsReportView.isHidden = false
-        wordsReportView.isUserInteractionEnabled = false
-        wordsReportView.backgroundColor = .clear
-        addSubview(wordsReportView)
-
         isAccessibilityElement = true
         accessibilityTraits = [.button]
-        accessibilityIdentifier = "chat.tab"
         accessibilityLabel = String(localized: "Overview")
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
@@ -137,11 +130,6 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
         iconView.icon = work.icon
         wordsLabel.text = work.words
         accessibilityValue = work.words
-        if !slim {
-            wordsReportView.setAmuxReport("chat.tab.words", label: work.words)
-        } else {
-            wordsReportView.amuxReport = nil
-        }
 
         // Measure the full width of the tab with words capped at 250 pt.
         let iconSide: CGFloat = 16
@@ -197,7 +185,6 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
         CATransaction.commit()
 
         contentClip.frame = rect
-        wordsReportView.frame = rect
         handleCapsule.frame = CGRect(x: 6, y: (rect.height - 16) / 2, width: 3, height: 16)
         let iconSide: CGFloat = 16
         iconView.frame = CGRect(x: 22, y: (rect.height - iconSide) / 2, width: iconSide, height: iconSide)

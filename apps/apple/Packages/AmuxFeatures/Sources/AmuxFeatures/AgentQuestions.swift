@@ -209,12 +209,8 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             let name = cardName(fleetCard)
             let cuts = ChatWords.closeCuts(name: name, warning)
             let endsForGood = ChatWords.settleEndsForGood(provider: fleetCard.providerName, warning)
-            let said = [cuts, endsForGood].compactMap { $0 }.joined(separator: " ")
 
             card.isAccessibilityElement = false
-            card.accessibilityIdentifier = "chat.settle.card"
-            card.accessibilityLabel = said
-            card.setAmuxReport("chat.settle.card", label: said)
 
             let title = AmuxLabel(
                 String(localized: "Settle \(name)?"),
@@ -227,7 +223,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             if let cuts {
                 let cutsLabel = AmuxLabel(cuts, role: .detail, ink: design.ink, design: design)
                 cutsLabel.isAccessibilityElement = true
-                cutsLabel.accessibilityIdentifier = "chat.settle.cuts"
                 cutsLabel.accessibilityLabel = cuts
                 contentStack.addArrangedSubview(cutsLabel)
             }
@@ -254,8 +249,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
                 String(localized: "Cancel"),
                 kind: .outline,
                 fill: true,
-                identifier: "chat.settle.cancel",
-                accessibilityLabel: String(localized: "Cancel"),
                 design: design
             ) { [weak self] in
                 self?.phone.press(cancelOffer)
@@ -264,8 +257,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
                 String(localized: "Settle"),
                 kind: .destructive,
                 fill: true,
-                identifier: "chat.settle.confirm",
-                accessibilityLabel: String(localized: "Settle"),
                 design: design
             ) { [weak self] in
                 self?.phone.press(settle)
@@ -278,9 +269,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             let message = DeleteWords.message(descendants: fleetCard.descendants, warning: warning)
 
             card.isAccessibilityElement = false
-            card.accessibilityIdentifier = "chat.delete.card"
-            card.accessibilityLabel = message
-            card.setAmuxReport("chat.delete.card", label: message)
 
             let title = AmuxLabel(
                 String(localized: "Delete \(name)?"),
@@ -294,8 +282,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
                 String(localized: "Cancel"),
                 kind: .outline,
                 fill: true,
-                identifier: "chat.delete.cancel",
-                accessibilityLabel: String(localized: "Cancel"),
                 design: design
             ) { [weak self] in
                 self?.phone.press(cancelOffer)
@@ -304,8 +290,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
                 String(localized: "Delete"),
                 kind: .destructive,
                 fill: true,
-                identifier: "chat.delete.confirm",
-                accessibilityLabel: String(localized: "Delete"),
                 design: design
             ) { [weak self] in
                 self?.phone.press(delete)
@@ -327,9 +311,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
     ) {
         clearContentStack()
         card.isAccessibilityElement = false
-        card.accessibilityIdentifier = nil
-        card.accessibilityLabel = nil
-        card.amuxReport = nil
 
         let current = cardName(fleetCard)
         let title = AmuxLabel(
@@ -348,7 +329,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
         field.autocapitalizationType = .none
         field.returnKeyType = .done
         field.delegate = self
-        field.accessibilityIdentifier = "chat.rename.field"
         field.accessibilityLabel = String(localized: "Name")
         field.addAction(UIAction { [weak self] _ in
             self?.renameTextChanged()
@@ -369,16 +349,12 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             String(localized: "Cancel"),
             kind: .outline,
             fill: true,
-            identifier: "chat.rename.cancel",
-            accessibilityLabel: String(localized: "Cancel"),
             design: design
         )
         let confirmBtn = ActionButton(
             String(localized: "Rename"),
             kind: .primary,
             fill: true,
-            identifier: "chat.rename.confirm",
-            accessibilityLabel: String(localized: "Rename"),
             design: design
         )
 
@@ -417,7 +393,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
             renameField?.text = name.words.text
         }
         let textNow = renameField?.text ?? ""
-        renameField?.accessibilityValue = textNow
 
         let trimmed = textNow.trimmingCharacters(in: .whitespacesAndNewlines)
         let problem: AgentNameProblem? = if case .disabled(.notAName(let p)) = rename { p } else { nil }
@@ -425,19 +400,12 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
         if let problem, !trimmed.isEmpty {
             renameProblemLabel?.isHidden = false
             renameProblemLabel?.text = ChatWords.nameProblem(problem)
-            renameProblemLabel?.isAccessibilityElement = true
-            renameProblemLabel?.accessibilityIdentifier = "chat.rename.problem"
-            renameProblemLabel?.accessibilityValue = "\(problem)"
         } else if let refused {
             renameProblemLabel?.isHidden = false
             renameProblemLabel?.text = PhoneNoticeWords.notDone(refused)
-            renameProblemLabel?.accessibilityIdentifier = nil
-            renameProblemLabel?.accessibilityValue = nil
         } else {
             renameProblemLabel?.isHidden = true
             renameProblemLabel?.text = nil
-            renameProblemLabel?.accessibilityIdentifier = nil
-            renameProblemLabel?.accessibilityValue = nil
         }
 
         renameCancelButton?.button.onTap = { [weak self] in
@@ -452,7 +420,6 @@ private final class AgentQuestionSheetController: AmuxViewController, UITextFiel
     private func renameTextChanged() {
         guard case .rename(let card, _, _, _, _) = question else { return }
         let now = renameField?.text ?? ""
-        renameField?.accessibilityValue = now
         let chat = ChatId(profile: profile, agent: card.agent)
         if let act = renameHeld?.typed(now, in: .agentName(chat)) { phone.act(act) }
     }

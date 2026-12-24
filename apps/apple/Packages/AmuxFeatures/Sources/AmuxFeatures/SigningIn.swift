@@ -51,13 +51,11 @@ public final class SignInAlertCoordinator {
                 let retry = UIAlertAction(title: String(localized: "Try Again"), style: .default) { _ in
                     phone.press(tryAgain)
                 }
-                retry.accessibilityIdentifier = "sign-in.retry"
                 alert.addAction(retry)
             }
             let cancel = UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
                 phone.press(putAway)
             }
-            cancel.accessibilityIdentifier = "sign-in.dismiss"
             alert.addAction(cancel)
         case .somebodyElse(let wanted, let came, let keep, let letGo):
             alert = UIAlertController(
@@ -68,12 +66,10 @@ public final class SignInAlertCoordinator {
             let keepAction = UIAlertAction(title: String(localized: "Continue as \(came)"), style: .default) { _ in
                 phone.press(keep)
             }
-            keepAction.accessibilityIdentifier = "sign-in.keep"
             alert.addAction(keepAction)
             let cancel = UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
                 phone.press(letGo)
             }
-            cancel.accessibilityIdentifier = "sign-in.discard"
             alert.addAction(cancel)
         }
         presentedAlert = alert

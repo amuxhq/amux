@@ -3,7 +3,7 @@ import XCTest
 @testable import AmuxDesign
 
 /// Verifies the UIKit primitive kit in a mounted window: minimum 44 pt touch
-/// targets, accessibility identifiers/labels, Reduce Transparency / Dark Mode
+/// targets, accessibility labels, Reduce Transparency / Dark Mode
 /// transitions, accessibility Dynamic Type axis flipping, and unambiguous Auto
 /// Layout constraints.
 @MainActor
@@ -20,7 +20,7 @@ final class UIKitPrimitivesTests: XCTestCase {
         let receiver = Receiver()
         let icon = UIView()
         icon.constrainSize(width: 20, height: 20)
-        let button = AmuxButton(identifier: "test.small", label: "Close", content: icon)
+        let button = AmuxButton(label: "Close", content: icon)
         button.onTap(owner: receiver) { $0.taps += 1 }
 
         let vc = AmuxViewController()
@@ -32,7 +32,6 @@ final class UIKitPrimitivesTests: XCTestCase {
         window.makeKeyAndVisible()
         vc.view.layoutIfNeeded()
 
-        XCTAssertEqual(button.accessibilityIdentifier, "test.small")
         XCTAssertEqual(button.accessibilityLabel, "Close")
         XCTAssertEqual(button.bounds.size, CGSize(width: 20, height: 20))
         // Touch 10 pt outside the 20x20 visual frame still hits the 44x44 target.
@@ -49,9 +48,8 @@ final class UIKitPrimitivesTests: XCTestCase {
         window.isHidden = true
     }
 
-    func testAmuxMenuButtonCarriesAccessibilityIdentity() {
-        let menuButton = AmuxMenuButton(identifier: "chat.more", label: "More")
-        XCTAssertEqual(menuButton.accessibilityIdentifier, "chat.more")
+    func testAmuxMenuButtonCarriesItsNameAndShowsItsMenu() {
+        let menuButton = AmuxMenuButton(label: "More")
         XCTAssertEqual(menuButton.accessibilityLabel, "More")
         XCTAssertTrue(menuButton.showsMenuAsPrimaryAction)
     }

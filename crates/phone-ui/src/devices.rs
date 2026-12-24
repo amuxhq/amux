@@ -349,8 +349,7 @@ fn known(look: &Look, row_of: &DeviceRow, now: &Now) -> Vec<El<Do>> {
         .into_iter()
         .map(|(name, value, mono)| {
             let set = if mono { look.small_mono } else { look.body };
-            let (what, value) = valued(look, &name, &value, set);
-            line(look, nothing(), what, value)
+            fact(look, &name, &value, set)
         })
         .collect();
     if !row_of.addresses.is_empty() {

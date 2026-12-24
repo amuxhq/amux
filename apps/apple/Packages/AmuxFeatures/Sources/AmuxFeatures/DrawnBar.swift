@@ -115,13 +115,13 @@ final class DrawnBarItem {
     /// Goes before anything the bar does.
     private let before: () -> Void
     private var bar: DrawnBar?
-    private lazy var under = LargeSubtitleView(identifier: "page.under", design: design)
-    private lazy var title = NavTitleView(identifier: "page.title", design: design)
+    private lazy var under = LargeSubtitleView(design: design)
+    private lazy var title = NavTitleView(design: design)
     private lazy var opener = ChatTitleButton(design: design)
     private lazy var disc = InitialsDiscView(
         name: "", pictureURL: nil, signedIn: true, filled: true, size: AccountDisc.size, design: design)
     private lazy var account = customItem(AmuxMenuButton(
-        identifier: "page.account", label: "", design: design, content: disc), size: AccountDisc.size)
+        label: "", design: design, content: disc), size: AccountDisc.size)
     private lazy var changes = ChatChangesButton(design: design)
     private lazy var changesItem = UIBarButtonItem(customView: changes)
     private var icons: [AmuxIcon: UIBarButtonItem] = [:]
@@ -225,7 +225,6 @@ final class DrawnBarItem {
 
     private func named(_ item: UIBarButtonItem, _ name: String) {
         item.accessibilityLabel = name
-        item.accessibilityIdentifier = "page.\(name)"
     }
 
     private func customItem(_ view: UIView, size: CGFloat) -> UIBarButtonItem {
@@ -258,7 +257,6 @@ final class DrawnBarItem {
         if choice.warns { action.attributes.insert(.destructive) }
         // The one in front is there to be seen, though a press changes nothing.
         if choice.act == nil, !choice.ticked { action.attributes.insert(.disabled) }
-        action.accessibilityIdentifier = "page.\(choice.name)"
         return action
     }
 

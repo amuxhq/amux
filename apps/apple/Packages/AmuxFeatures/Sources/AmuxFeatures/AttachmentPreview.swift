@@ -167,13 +167,12 @@ public final class AttachmentViewer: UIViewController, UIGestureRecognizerDelega
     private func makeBar() -> UIView {
         let title = AmuxLabel(url.lastPathComponent, role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
         title.lineBreakMode = .byTruncatingMiddle
-        title.accessibilityIdentifier = "attachment.name"
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let share = barButton(.share, label: String(localized: "Share"), id: "attachment.share") { [weak self] in
+        let share = barButton(.share, label: String(localized: "Share")) { [weak self] in
             self?.share($0)
         }
-        let close = barButton(.x, label: String(localized: "Close"), id: "attachment.close") { [weak self] _ in
+        let close = barButton(.x, label: String(localized: "Close")) { [weak self] _ in
             self?.dismiss(animated: !AmuxEnvironment.current.motionDisabled) { self?.closed() }
         }
         let row = HStackView(
@@ -186,7 +185,7 @@ public final class AttachmentViewer: UIViewController, UIGestureRecognizerDelega
     }
 
     private func barButton(
-        _ icon: AmuxIcon, label: String, id: String, action: @escaping @MainActor (UIView) -> Void
+        _ icon: AmuxIcon, label: String, action: @escaping @MainActor (UIView) -> Void
     ) -> UIButton {
         var look = UIButton.Configuration.plain()
         look.image = icon.uiImage(size: 22)
@@ -194,7 +193,6 @@ public final class AttachmentViewer: UIViewController, UIGestureRecognizerDelega
         let button = UIButton(configuration: look)
         button.addAction(UIAction { [weak button] _ in if let button { action(button) } }, for: .primaryActionTriggered)
         button.accessibilityLabel = label
-        button.accessibilityIdentifier = id
         button.constrainSize(width: 44, height: 44)
         return button
     }
@@ -220,7 +218,6 @@ public final class AttachmentViewer: UIViewController, UIGestureRecognizerDelega
         pictureView.contentMode = .scaleAspectFit
         pictureView.isAccessibilityElement = true
         pictureView.accessibilityLabel = url.lastPathComponent
-        pictureView.accessibilityIdentifier = "attachment.picture"
         zoom.addSubview(pictureView)
         body.addSubview(zoom)
         let twice = UITapGestureRecognizer(target: self, action: #selector(doubleTapped))

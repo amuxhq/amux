@@ -890,6 +890,29 @@ fn what_is_selected_ends_at_the_finger_as_soon_as_it_is_there() {
 }
 
 #[test]
+fn a_finger_that_selects_is_not_the_systems_to_go_back_with() {
+    let mut hand = hand(prose);
+    hand.uses(Fingers::Apple);
+    let y = hand.at("alpha2 beta2 gamma2").y + 8.0;
+    let sideways = |hand: &Hand, x: f32| hand.turns.sideways(point(x, y));
+    hand.down(75.0, y);
+    assert_eq!(sideways(&hand, 75.0), [false; 2], "it may be anything yet");
+    hand.up(75.0, y);
+    hand.passes(1000);
+
+    hand.rests(75.0, y);
+    assert_eq!(sideways(&hand, 75.0), [true; 2], "it selects");
+    hand.to(200.0, y);
+    assert_eq!(sideways(&hand, 75.0), [true; 2]);
+    hand.up(200.0, y);
+    assert_eq!(sideways(&hand, 75.0), [false; 2], "it has let go");
+
+    let (_, of) = hand.menu().unwrap();
+    hand.down(of.right(), of.bottom() + 6.0);
+    assert_eq!(sideways(&hand, of.right()), [true; 2], "it has a handle");
+}
+
+#[test]
 fn the_menu_beside_selected_words_is_of_what_they_are_now() {
     fn view(_: &Around, made: &Made) -> El<&'static str> {
         let said = format!("alpha {}", made.said.len());

@@ -1010,7 +1010,25 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// Whether what is here goes to its left and to its right under a finger.
+    /// One that has taken something is that thing's both ways until it lifts.
     pub(crate) fn goes_sideways(&self, at: Point) -> [bool; 2] {
+        let taken = self
+            .finger
+            .as_ref()
+            .is_some_and(|finger| match finger.does {
+                // It may stray, and which way it goes then is still open.
+                Does::Waits(_) | Does::Scrolls { down: true, .. } => false,
+                Does::Scrolls { down: false, .. }
+                | Does::Swipes(_)
+                | Does::Pulls(..)
+                | Does::Picks(_)
+                | Does::Holds(_)
+                | Does::Draws(_)
+                | Does::Repeats(_) => true,
+            });
+        if taken {
+            return [true; 2];
+        }
         let geometry = &self.geometry;
         let hit = geometry.hit(at, self.ways().least);
         // Something within a row that goes sideways has the finger first.
@@ -1021,7 +1039,8 @@ impl<A: Clone + 'static> Ui<A> {
         if of_row != [false; 2] {
             return of_row;
         }
-        if hit.is_some_and(|it| geometry.places[it].node.says.drags.is_some()) {
+        let hit = hit.map(|it| &geometry.places[it].node);
+        if hit.is_some_and(|node| node.says.drags.is_some() || takes_drags(node)) {
             return [true; 2];
         }
         let place = geometry.scrolled(at, point(1.0, 0.0));

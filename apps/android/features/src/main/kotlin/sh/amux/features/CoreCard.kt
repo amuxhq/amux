@@ -36,22 +36,20 @@ import sh.amux.appcore.LiveWork as CoreLiveWork
 import sh.amux.appcore.TerminalItem as CoreTerminalItem
 
 /**
- * The chat's card, pulled in over the chat by its tab: open where the core
+ * The chat's [card], pulled in over the chat by its tab: open where the core
  * says it is, and a finger that opens or closes it tells the core so. The
  * core says when the tab speaks and when the card leans in to teach it.
- * [insets] and [dock] are as [OverviewLayer] has them; [open] opens a tool
- * of the chat over it, the card put away first.
+ * [insets] and [dock] are as [OverviewLayer] has them.
  */
 @Composable
 internal fun ChatCardLayer(
-    chat: ChatMirror,
+    card: CardView,
     reveal: OverviewReveal,
     insets: PaddingValues,
-    dock: Dp,
+    dock: () -> Dp,
     press: (Offer) -> Unit,
-    open: (Tool) -> Unit,
+    content: @Composable (room: Dp) -> Unit,
 ) {
-    val card = chat.card.value ?: return
     val now by rememberUpdatedState(card)
     LaunchedEffect(card.open) {
         if (card.open != reveal.open) if (card.open) reveal.open() else reveal.close()
@@ -67,22 +65,8 @@ internal fun ChatCardLayer(
         insets = insets,
         dock = dock,
         onOpen = reveal::open,
-    ) { room ->
-        CoreOverviewCard(
-            chat = chat,
-            card = card,
-            room = room,
-            press = press,
-            go = { offer ->
-                reveal.close()
-                press(offer)
-            },
-            open = { tool ->
-                reveal.close()
-                open(tool)
-            },
-        )
-    }
+        card = content,
+    )
 }
 
 /** The card's rows, each from the core's card and pressing its offers. */

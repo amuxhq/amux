@@ -93,12 +93,12 @@ private interface Writes {
  * A page drawn by the core's own toolkit. The fields on it are this app's,
  * standing where the page has room for them, and so are the menus it opens.
  * One that is not [live] takes in nothing new, and stays as it was.
- * In a sheet it is as tall as what is in it, and a finger that pulls down at
- * its top moves the sheet.
+ * One that [hugs] is as tall as what is in it. In a sheet it does, and a finger
+ * that pulls down at its top moves the sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, inSheet: Boolean = false, live: Boolean = true) {
+internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, inSheet: Boolean = false, hugs: Boolean = inSheet, live: Boolean = true) {
     val view = drawn.view
     val focus = LocalFocusManager.current
     val browser = LocalUriHandler.current
@@ -178,7 +178,7 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
         AndroidView(
             factory = {
                 (view.parent as? ViewGroup)?.removeView(view)
-                view.hugs = inSheet
+                view.hugs = hugs
                 if (inSheet) {
                     view.sheet = object : PageView.Pulled {
                         override fun by(down: Float) {

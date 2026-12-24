@@ -226,7 +226,7 @@ class OverviewLesson(private val prefs: SharedPreferences) {
  * goes back. Back with the card open puts the card away.
  *
  * [insets] is what the system and the top bar keep of the screen, and
- * [dock] how tall what stands under the transcript is. [live] is what the tab
+ * [dock] how tall what stands under the transcript is, asked as the tab is placed. [live] is what the tab
  * says; with nothing live there is no tab, unless a finger holds it.
  */
 @Composable
@@ -235,7 +235,7 @@ fun OverviewLayer(
     live: LiveWork?,
     agent: AgentKey?,
     insets: PaddingValues,
-    dock: Dp,
+    dock: () -> Dp,
     onOpen: () -> Unit,
     lesson: OverviewLesson? = null,
     card: @Composable (room: Dp) -> Unit,
@@ -251,7 +251,7 @@ fun OverviewLayer(
     live: LiveWork?,
     speaks: Boolean,
     insets: PaddingValues,
-    dock: Dp,
+    dock: () -> Dp,
     onOpen: () -> Unit,
     card: @Composable (room: Dp) -> Unit,
 ) {
@@ -328,7 +328,7 @@ fun OverviewLayer(
                 .padding(bottom = insets.calculateBottomPadding())
                 .offset {
                     val x = reveal.shown.value * reveal.wayPx
-                    val rest = (dock + TabLift).toPx()
+                    val rest = (dock() + TabLift).toPx()
                     // On the card's straight edge even beside a card shorter
                     // than what stands at the chat's foot.
                     val most = (CardFoot - TabHeight - CardRound).toPx() + cardPx

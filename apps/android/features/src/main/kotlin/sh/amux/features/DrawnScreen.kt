@@ -1,29 +1,31 @@
 package sh.amux.features
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -31,6 +33,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import sh.amux.appcore.CardView
 import sh.amux.appcore.ChatId
 import sh.amux.appcore.ReviewQuestion
 import sh.amux.appcore.Tool
@@ -39,6 +42,7 @@ import sh.amux.appphone.PhonePage
 import sh.amux.appphone.PhonePlace
 import sh.amux.appphone.Tab
 import sh.amux.core.mirror.ChatMirror
+import sh.amux.design.AmuxChrome
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
@@ -57,9 +61,15 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
     val bar = drawn.bar
     val chat = ((place as? PhonePlace.Page)?.v1).chat()?.let(with.mirror.shared.chats::get)
     BackHandler(enabled = live && bar?.leaves != null) { bar?.leaves?.act() }
+    val overview = chat?.card?.value?.takeIf { ((place as? PhonePlace.Page)?.v1) !is PhonePage.Tool }
+    val card = overview?.let { pages.card(name, PhonePlace.Card(chat.id)) }
+    val reveal = rememberOverviewReveal()
+    var barTall by remember { mutableIntStateOf(0) }
     AmuxGround(modifier = modifier) {
-        Column(Modifier.fillMaxSize()) {
-            Box {
+        // TalkBack stays on the card while that is open.
+        val under = if (card != null && reveal.open) Modifier.clearAndSetSemantics {} else Modifier
+        Column(under.fillMaxSize()) {
+            Box(Modifier.onSizeChanged { barTall = it.height }) {
                 // A tab's own page has nowhere to go back to. The core's Back
                 // is that of the page the person is on.
                 val back = with.mirror.frame.back.value as? PhoneOfferView.Ready
@@ -69,10 +79,10 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
                     else -> ({})
                 }
                 bar?.let { PlaceBar(it, drawn.scrolled, goBack) }
-                chat?.card?.value?.let { Dimmed(it.open, Modifier.matchParentSize()) { with.press(it.turn) } }
             }
             DrawnPlace(drawn, with, Modifier.weight(1f), live = live)
         }
+        if (overview != null && card != null) Overview(drawn, card, overview, reveal, with, live, top = barTall)
         // It is said under the title how the agents are once there are any.
         if (place == PhonePlace.Tab(Tab.AGENTS) && bar?.under != null) {
             NewAgent(with, wide = !drawn.scrolled, Modifier.align(Alignment.BottomEnd))
@@ -89,19 +99,32 @@ private fun PhonePage?.chat(): ChatId? = when (this) {
     else -> null
 }
 
-/** Over the bar as the page dims what is under a chat's card, which a tap here puts away too. */
+/**
+ * The overview of the chat on [page], in the drawer that brings it in over
+ * page and bar. The page knows where the drawer's edge is to stand.
+ */
 @Composable
-private fun Dimmed(on: Boolean, modifier: Modifier, away: () -> Unit) {
-    val dim = if (AmuxTheme.colors.dark) 115 else 64
-    val fades = tween<Float>(durationMillis = 220)
-    AnimatedVisibility(visible = on, enter = fadeIn(fades), exit = fadeOut(fades), modifier = modifier) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = dim / 255f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = away)
-                .clearAndSetSemantics {},
-        )
+private fun Overview(page: Drawn, card: Drawn, view: CardView, reveal: OverviewReveal, with: DrawnWith, live: Boolean, top: Int) {
+    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val inHand = reveal.open || reveal.dragging
+    LaunchedEffect(inHand) { if (inHand) focus.clearFocus() }
+    val covered = WindowInsets.navigationBars.union(WindowInsets.ime)
+    val below = covered.getBottom(density)
+    with(density) {
+        ChatCardLayer(
+            card = view,
+            reveal = reveal,
+            insets = PaddingValues(top = top.toDp(), bottom = below.toDp()),
+            // The place is over what stands at the foot already.
+            dock = { (page.view.height - page.tabEnds - below).toDp() - Space.s },
+            press = with.press,
+        ) { room ->
+            AmuxChrome(Modifier.testTag(AskReviewTags.OVERVIEW)) {
+                // Nothing of the screen's edges reaches it.
+                DrawnPlace(card, with, Modifier.heightIn(max = room).consumeWindowInsets(covered), hugs = true, live = live)
+            }
+        }
     }
 }
 

@@ -6,8 +6,10 @@ import android.os.Looper
 import android.view.View
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import sh.amux.appcore.FieldId
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePlace
@@ -38,8 +40,18 @@ class DrawnPages(
     /** Whether the toolkit draws what stands in a place. */
     fun draws(name: String, place: PhonePlace) = of(name, place) != null
 
+    /** The overview over a chat's page of this name: there as long as that is, or until the chat has none. */
+    internal fun card(name: String, place: PhonePlace.Card) = of(cardOf(name), place)
+
+    private fun cardOf(name: String) = "$name card"
+
     /** Its place is there no more. */
     fun forget(name: String) {
+        letGo(cardOf(name))
+        letGo(name)
+    }
+
+    private fun letGo(name: String) {
         val gone = kept.remove(name) ?: return
         // Whoever shows it still speaks to it while its view is taken off.
         val destroy = { Handler(Looper.getMainLooper()).post(gone.page::destroy) }
@@ -56,9 +68,6 @@ class DrawnPages(
             }
         })
     }
-
-    /** Lets go of those whose name is none of these. */
-    internal fun keep(names: Set<String>) = (kept.keys - names).forEach(::forget)
 }
 
 /** One such page, and what it has its app do. */
@@ -82,6 +91,10 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
         private set
 
     var menu by mutableStateOf<PageMenu?>(null)
+
+    /** How far down a chat's page the edge of its overview ends, in pixels. */
+    var tabEnds by mutableIntStateOf(0)
+        private set
 
     /** What is around it, while it is on screen. */
     var around: Around? = null
@@ -108,6 +121,18 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
         view = PageView(context, page.view().toLong(), page).also {
             it.openMenu = { menu = it }
             it.scrolled = { scrolled = it }
+            // Only its place counts: the drawer stands the edge there.
+            val tab = View(context)
+            tab.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            tab.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ ->
+                if (tabEnds != bottom) {
+                    tabEnds = bottom
+                    // The page is laid out just before the window is drawn: it
+                    // is told at once, or the edge comes a frame behind.
+                    Snapshot.sendApplyNotifications()
+                }
+            }
+            it.host(page.overviewPlace().toLong(), tab) {}
         }
         return true
     }

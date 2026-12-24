@@ -892,7 +892,7 @@ private fun ChatScreenContent(
             live = LiveWork.of(card, state.frame?.phase),
             agent = state.subject.key,
             insets = PaddingValues(top = above, bottom = below),
-            dock = dock,
+            dock = { dock },
             onOpen = overview::open,
             lesson = lesson,
         ) { room ->

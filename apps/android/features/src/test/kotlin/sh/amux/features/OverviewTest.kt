@@ -183,7 +183,7 @@ class OverviewTest {
             AmuxTheme(appearance = Appearance.Light) {
                 reveal = rememberOverviewReveal()
                 OverviewLayer(
-                    reveal = reveal, live = live, agent = agent(1), insets = PaddingValues(), dock = 100.dp,
+                    reveal = reveal, live = live, agent = agent(1), insets = PaddingValues(), dock = { 100.dp },
                     onOpen = { reveal.open() },
                 ) { Box(Modifier.size(300.dp, 400.dp).testTag("card")) }
             }

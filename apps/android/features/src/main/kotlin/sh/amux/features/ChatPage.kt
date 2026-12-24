@@ -189,14 +189,30 @@ fun ChatPage(
             }
         }
         val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
-        ChatCardLayer(
-            chat = chat,
-            reveal = reveal,
-            insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
-            dock = with(density) { dockPx.toDp() },
-            press = press,
-            open = open,
-        )
+        chat.card.value?.let { card ->
+            ChatCardLayer(
+                card = card,
+                reveal = reveal,
+                insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
+                dock = { with(density) { dockPx.toDp() } },
+                press = press,
+            ) { room ->
+                CoreOverviewCard(
+                    chat = chat,
+                    card = card,
+                    room = room,
+                    press = press,
+                    go = { offer ->
+                        reveal.close()
+                        press(offer)
+                    },
+                    open = { tool ->
+                        reveal.close()
+                        open(tool)
+                    },
+                )
+            }
+        }
         chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press) }
         ChatQuestions(chat, press)
     }

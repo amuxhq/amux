@@ -176,13 +176,16 @@ impl DrawnPage {
         }
     }
 
-    /// The `UIView` that stands where a chat's page has the edge its overview
-    /// is pulled in by. A view the app puts in it is laid out each time the
-    /// page moves it.
+    /// Where a chat's page has the edge its overview is pulled in by: on an
+    /// iPhone the `UIView` that stands there, on Android the number its
+    /// `PageView` has for the place. A view the app puts in it is laid out
+    /// each time the page moves it.
     pub fn overview_place(&self) -> u64 {
         #[cfg(target_os = "ios")]
         return self.held.get_on_main(|it| it.overview_place());
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(target_os = "android")]
+        return phone_ui::OVERVIEW_TAB;
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         0
     }
 

@@ -1,9 +1,9 @@
 //! Outbound REAPI v2 gRPC client used by `proxy` mode to forward Linux actions
 //! and sync missing blobs with an upstream `forge server` (e.g. `nova:50051`).
 
-use std::collections::HashSet;
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::stream;
@@ -30,7 +30,19 @@ pub struct UpstreamClient {
     instance_name: String,
     os_family: String,
     sem: Arc<Semaphore>,
+    outputs: Mutex<Outputs>,
 }
+
+/// The outputs Buck2 was told of that upstream holds.
+struct Outputs {
+    /// When Buck2 last asked or was told about each.
+    last: HashMap<DigestKey, Instant>,
+    pruned: Instant,
+}
+
+/// How long an output nobody asks about is remembered. A running Buck2 asks
+/// about each blob it relies on many times a day (docs/BUILD.md).
+const OUTPUT_MEMORY: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl UpstreamClient {
     pub fn connect_lazy(
@@ -52,6 +64,10 @@ impl UpstreamClient {
             instance_name,
             os_family,
             sem: Arc::new(Semaphore::new(max_concurrency.max(1))),
+            outputs: Mutex::new(Outputs {
+                last: HashMap::new(),
+                pruned: Instant::now(),
+            }),
         }))
     }
 
@@ -130,6 +146,48 @@ impl UpstreamClient {
             }
         }
         Ok(missing)
+    }
+
+    /// Remembers that Buck2 is being told upstream holds `digests`.
+    pub fn announce(&self, digests: Vec<DigestKey>) {
+        let now = Instant::now();
+        let mut outputs = self.outputs.lock().expect("upstream outputs lock");
+        if now.duration_since(outputs.pruned) > OUTPUT_MEMORY / 24 {
+            outputs
+                .last
+                .retain(|_, last| now.duration_since(*last) < OUTPUT_MEMORY);
+            outputs.pruned = now;
+        }
+        outputs
+            .last
+            .extend(digests.into_iter().map(|digest| (digest, now)));
+    }
+
+    /// Which of `digests`, absent here, Buck2 has to upload: all but the
+    /// outputs it was told upstream holds, as long as upstream still does.
+    /// Only those are asked about, so a build that needs nothing of
+    /// upstream's neither waits for it nor needs it reachable, and asking
+    /// keeps them from being evicted there.
+    pub async fn absent(&self, digests: Vec<DigestKey>) -> Result<Vec<DigestKey>, tonic::Status> {
+        let (announced, mut absent): (Vec<_>, Vec<_>) = {
+            let outputs = self.outputs.lock().expect("upstream outputs lock");
+            digests.into_iter().partition(|d| outputs.last.contains_key(d))
+        };
+        if announced.is_empty() {
+            return Ok(absent);
+        }
+        let lost = self.find_missing_blobs(&announced).await?;
+        let now = Instant::now();
+        let mut outputs = self.outputs.lock().expect("upstream outputs lock");
+        for digest in announced {
+            if lost.contains(&digest) {
+                outputs.last.remove(&digest);
+                absent.push(digest);
+            } else {
+                outputs.last.insert(digest, now);
+            }
+        }
+        Ok(absent)
     }
 
     /// Downloads a blob from upstream CAS and stores it in `local_cas`.

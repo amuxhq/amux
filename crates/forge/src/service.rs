@@ -107,52 +107,19 @@ impl ReBackend {
                     return true;
                 }
                 // In proxy mode, an output blob may live on upstream (`nova`) until materialized.
-                let mut digests = direct_result_digests(result);
-                // Expand any output directory trees (fetching the Tree proto if needed).
-                for dir in &result.output_directories {
-                    if let Some(td) = dir.tree_digest.as_ref()
-                        && let Ok(tree_key) = DigestKey::from_proto(td)
-                        && !tree_key.is_empty()
-                    {
-                        if self.ensure_local_blob(&tree_key).await.is_err() {
-                            return false;
-                        }
-                        if let Ok(Some(bytes)) = self.cas.get_bytes(&tree_key)
-                            && let Ok(tree) = re::Tree::decode(bytes.as_ref())
-                        {
-                            for d in tree.root.iter().chain(tree.children.iter()) {
-                                for f in &d.files {
-                                    if let Some(fd) = f.digest.as_ref()
-                                        && let Ok(fk) = DigestKey::from_proto(fd)
-                                        && !fk.is_empty()
-                                    {
-                                        digests.push(fk);
-                                    }
-                                }
-                                for sub in &d.directories {
-                                    if let Some(sd) = sub.digest.as_ref()
-                                        && let Ok(sk) = DigestKey::from_proto(sd)
-                                        && !sk.is_empty()
-                                    {
-                                        digests.push(sk);
-                                    }
-                                }
-                            }
-                        } else {
-                            return false;
-                        }
-                    }
-                }
+                let Some(digests) = self.result_digests(result).await else {
+                    return false;
+                };
                 let missing_locally: Vec<DigestKey> = digests
                     .into_iter()
                     .filter(|d| !self.cas.contains(d))
                     .collect();
-                if missing_locally.is_empty() {
-                    return true;
-                }
                 match up.find_missing_blobs(&missing_locally).await {
-                    Ok(still_missing) => still_missing.is_empty(),
-                    Err(_) => false,
+                    Ok(still_missing) if still_missing.is_empty() => {
+                        up.announce(missing_locally);
+                        true
+                    }
+                    _ => false,
                 }
             }
             RemoteBacking::S3(s3) => {
@@ -180,6 +147,18 @@ impl ReBackend {
                     .all(|present| present)
             }
         }
+    }
+
+    /// Every blob `result` refers to, its output directories' `Tree`s fetched
+    /// to list what they hold. `None` if one of those can't be read.
+    async fn result_digests(&self, result: &re::ActionResult) -> Option<Vec<DigestKey>> {
+        for dir in &result.output_directories {
+            if let Some(tree) = &dir.tree_digest {
+                let tree = DigestKey::from_proto(tree).ok()?;
+                self.ensure_local_blob(&tree).await.ok()?;
+            }
+        }
+        collect_all_result_digests_local(result, &self.cas)
     }
 
     /// Looks up an `ActionResult` in local AC (and S3 / upstream on local miss),
@@ -227,7 +206,14 @@ impl ReBackend {
                 // If upstream is offline/unreachable, gracefully treat as AC miss so
                 // local host actions continue uninterrupted.
                 match up.get_action_result(action_digest).await {
-                    Ok(Some(result)) => Ok(Some(result)),
+                    Ok(Some(result)) => match self.result_digests(&result).await {
+                        Some(digests) => {
+                            up.announce(digests);
+                            Ok(Some(result))
+                        }
+                        // Evicted there since it answered: a miss.
+                        None => Ok(None),
+                    },
                     Ok(None) => Ok(None),
                     Err(err) => {
                         tracing::debug!(
@@ -408,12 +394,15 @@ impl re::content_addressable_storage_server::ContentAddressableStorage for ReSer
             }
         }
 
-        // Report strictly against `LocalCas` in all modes (`server`, `proxy`, and
-        // `ci`). In `ci` mode Buck2 runs on loopback right beside `forge ci` and
-        // only calls `FindMissingBlobs` for local inputs it is about to upload:
-        // taking them over loopback takes microseconds, whereas querying S3 HEAD
-        // per input adds minutes of latency and forces the local worker to
-        // download local checkout files back from S3.
+        // Buck2 asks about its own inputs, which it uploads over loopback in
+        // microseconds, and about outputs of earlier actions, which it often
+        // can't upload. So upstream answers for the outputs it made. S3 isn't
+        // asked: a HEAD per input would add minutes to a CI job and have the
+        // worker download the runner's own checkout, and an output Buck2 hears
+        // is missing within its first hours it downloads and uploads instead.
+        if let RemoteBacking::Upstream(up) = &self.backend.remote {
+            missing_local = up.absent(missing_local).await?;
+        }
         Ok(Response::new(re::FindMissingBlobsResponse {
             missing_blob_digests: missing_local.iter().map(DigestKey::to_proto).collect(),
         }))
@@ -1179,10 +1168,26 @@ async fn forward_execute_to_upstream(
         }
     };
     while let Some(item) = upstream_stream.message().await.transpose() {
+        if let Ok(operation) = &item
+            && let Some(result) = finished_result(operation)
+            && let Some(digests) = backend.result_digests(&result).await
+        {
+            up.announce(digests);
+        }
         if tx.send(item).await.is_err() {
             return;
         }
     }
+}
+
+/// The action's result, once `operation` is done and has one.
+fn finished_result(operation: &longrunning::Operation) -> Option<re::ActionResult> {
+    let Some(longrunning::operation::Result::Response(response)) = &operation.result else {
+        return None;
+    };
+    re::ExecuteResponse::decode(response.value.as_slice())
+        .ok()?
+        .result
 }
 
 async fn load_proto<M: prost::Message + Default>(

@@ -19,6 +19,7 @@ unsafe extern "C" {
         attributes: *mut libc::posix_spawnattr_t,
         class: u32,
     ) -> c_int;
+    fn qos_class_main() -> u32;
 }
 
 /// Strings as C takes them: pointers, ending in a null one.
@@ -148,6 +149,14 @@ impl Utility {
             };
         }
     }
+}
+
+/// Whether this process is held to the utility class or a lower one, as one
+/// started to give way is, and all it starts.
+pub(in crate::process) fn gives_way() -> bool {
+    // SAFETY: takes nothing and reads this process's own class. 0 is none.
+    let class = unsafe { qos_class_main() };
+    class != 0 && class <= UTILITY
 }
 
 pub(in crate::process) fn give_way(cmd: &mut std::process::Command) {

@@ -28,32 +28,33 @@ pub(in crate::process) fn give_way(cmd: &mut std::process::Command) {
     }
 }
 
-pub(in crate::process) fn set_apart(pid: Pid) -> io::Result<()> {
-    let scope = format!("app-amuxagents-{pid}.scope");
-    let pid = pid.to_string();
-    // systemd before 253 knows no such policy for a scope, and does what
-    // it asks for.
-    move_to_scope(&scope, &pid, &["OOMPolicy", "s", "continue"])
-        .or_else(|_| move_to_scope(&scope, &pid, &[]))
+/// Whether this process was started to give way, or by something that was.
+pub(in crate::process) fn gives_way() -> bool {
+    // SAFETY: a system call on constants. An error is -1, no lowered value.
+    unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) > 0 }
 }
 
-/// `policy` is one more property of the scope, its name, type and value, or
-/// nothing.
-fn move_to_scope(scope: &str, pid: &str, policy: &[&str]) -> io::Result<()> {
-    let properties = if policy.is_empty() { "3" } else { "4" };
+pub(in crate::process) fn set_apart(pid: Pid) -> io::Result<()> {
     let output = std::process::Command::new("busctl")
         .args(["--user", "--quiet", "call"])
         .args(["org.freedesktop.systemd1", "/org/freedesktop/systemd1"])
         .args(["org.freedesktop.systemd1.Manager", "StartTransientUnit"])
-        .args(["ssa(sv)a(sa(sv))", scope, "fail"])
-        // A slice of its own beside amux.service: however many agents run,
-        // together they weigh what amux does.
-        .args([properties, "PIDs", "au", "1", pid])
+        .arg("ssa(sv)a(sa(sv))")
+        .args([&format!("app-amuxagents-{pid}.scope"), "fail"])
+        .args(["5", "PIDs", "au", "1", &pid.to_string()])
         .args(["Slice", "s", "app-amuxagents.slice"])
+        // The usual weight, but named: systemd shares the processor out by
+        // group only where some unit asks it to. The slice then weighs what
+        // amux.service beside it does, however many agents run in it.
+        .args(["CPUWeight", "t", "100"])
+        // One command killed for memory leaves the agent running. systemd
+        // before 253 has no such policy for a scope and refuses the call,
+        // which is wanted: it would kill all of a scope that lost one
+        // process, and amux.service, where the provider then stays, has
+        // the policy.
+        .args(["OOMPolicy", "s", "continue"])
         // A scope that failed is forgotten, not kept to be read about.
         .args(["CollectMode", "s", "inactive-or-failed"])
-        // One command killed for memory leaves the agent running.
-        .args(policy)
         .arg("0")
         .stdin(Stdio::null())
         .output()?;

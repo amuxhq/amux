@@ -34,9 +34,10 @@ use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
 use windows_sys::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP,
     CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetExitCodeProcess, GetProcessId,
-    GetProcessTimes, INFINITE, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
-    OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
+    EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess, GetExitCodeProcess, GetPriorityClass,
+    GetProcessId, GetProcessTimes, IDLE_PRIORITY_CLASS, INFINITE,
+    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, PROCESS_NAME_WIN32,
     PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
     PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
     PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, ProcessPowerThrottling, QueryFullProcessImageNameW,
@@ -68,6 +69,12 @@ pub(super) fn own_group(_cmd: &mut std::process::Command) {}
 /// any set before.
 pub(super) fn give_way(cmd: &mut std::process::Command) {
     cmd.creation_flags(BELOW_NORMAL_PRIORITY_CLASS);
+}
+
+pub(super) fn gives_way() -> bool {
+    // SAFETY: this process's own handle, which needs no closing.
+    let class = unsafe { GetPriorityClass(GetCurrentProcess()) };
+    matches!(class, BELOW_NORMAL_PRIORITY_CLASS | IDLE_PRIORITY_CLASS)
 }
 
 pub(super) fn answer_promptly() {

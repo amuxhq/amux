@@ -136,6 +136,15 @@ pub fn run_daemon(
     if let Err(error) = os::system::raise_open_files(OPEN_FILES) {
         tracing::warn!(%error, "the limit on open files stays as it was");
     }
+    // An agent's command that finds no amux running starts one, which
+    // inherits the agent's priority for as long as it runs.
+    if os::process::gives_way() {
+        tracing::warn!(
+            "amux runs at a lowered priority, so a busy machine is slow to answer its devices: \
+             it was started by something at that priority, such as an agent; \
+             `amux server stop`, then `amux server start` from a terminal, restores it"
+        );
+    }
     // The children of the daemon this one replaced by exec, if it did
     // (crate::relaunch): nothing else waits for them.
     match os::process::reap_inherited() {

@@ -70,15 +70,19 @@ pub(super) fn own_session(cmd: &mut std::process::Command) {
 #[cfg(target_os = "macos")]
 mod utility;
 #[cfg(target_os = "macos")]
-pub(super) use utility::give_way;
+pub(super) use utility::{give_way, gives_way};
 
 #[cfg(target_os = "linux")]
 mod apart;
 #[cfg(target_os = "linux")]
-pub(super) use apart::{give_way, set_apart};
+pub(super) use apart::{give_way, gives_way, set_apart};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) fn give_way(_cmd: &mut std::process::Command) {}
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(super) fn gives_way() -> bool {
+    false
+}
 
 /// A child leading a process group of its own, pinned so the group is
 /// reached while it is unreaped.

@@ -274,7 +274,7 @@ pub fn own_session<C: Spawnable>(cmd: &mut C) {
 
 /// Readies `cmd` to give way to other programs when the machine is busy,
 /// and everything it starts with it. Call it last, once `cmd` has its
-/// arguments and environment; an `env_clear` is not seen.
+/// arguments and environment; an `env_clear` or an `arg0` is not seen.
 ///
 /// macOS: utility quality of service, the class below ordinary programs'. A
 /// nice value of 10 leaves a process in the ordinary class, sharing it with
@@ -286,14 +286,22 @@ pub fn give_way<C: Spawnable>(cmd: &mut C) {
     imp::give_way(cmd.std_command());
 }
 
+/// Whether this process runs at a lowered priority: started to give way
+/// ([`give_way`]), or by a process that was. macOS and Linux don't let a
+/// process without privileges take that back.
+pub fn gives_way() -> bool {
+    imp::gives_way()
+}
+
 /// Moves the process `pid`, started just now, and what it starts from here
 /// on, into a resource group of its own, so a kill for memory takes that
-/// group and not its starter's, and all such groups share the processor
-/// with their starter as one. It is moved on a thread of its own, which
+/// group and not its starter's, and all such groups together get the share
+/// of the processor their starter's group does. It is moved on a thread of its own, which
 /// tells `failed` when it could not be: the process runs on where it was.
 ///
 /// Linux with systemd: a transient scope in the user's `app-amuxagents`
-/// slice; a failure where there is no systemd to ask. Elsewhere: nothing.
+/// slice; a failure where there is no systemd to ask, or one before 253.
+/// Elsewhere: nothing.
 pub fn set_apart(pid: Pid, failed: impl FnOnce(io::Error) + Send + 'static) {
     #[cfg(target_os = "linux")]
     std::thread::spawn(move || {

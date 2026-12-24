@@ -115,7 +115,7 @@ pub struct Params {
     /// The binary a daemon runs may be renamed over while it runs (not on
     /// Windows, where the daemon stops before the swap).
     pub replace_while_running: bool,
-    /// How long one step may take before it asks for a dump.
+    /// How long one step may work before it is logged as slow.
     pub step_budget: StepBudget,
 }
 

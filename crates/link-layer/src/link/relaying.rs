@@ -244,10 +244,11 @@ impl Relaying {
 
     /// Reports what the core asked to be reported, unless one like it was
     /// this interval. A slow step is logged, and one over its budget
-    /// counted. A broken invariant is a dump too: the reason, the core's state when the window began,
-    /// every input stepped since and the state now. The relay core sees
-    /// ids, prefaces and tiers, never a token (tokens are checked before a
-    /// link is admitted), so the file holds no secret.
+    /// counted. A broken invariant is a dump too: the reason, the core's
+    /// state when the window began, every input stepped since and the state
+    /// now. The relay core sees ids, prefaces and tiers, never a token
+    /// (tokens are checked before a link is admitted), so the file holds no
+    /// secret.
     ///
     /// The file is written on a thread of its own. The core is stepped
     /// under the lock every link registers under, and as the link socket

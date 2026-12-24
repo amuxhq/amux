@@ -198,7 +198,7 @@ A kind that keeps the turn contract is also judged on its turns: whatever opened
 (`agent.turn_opener_first`), and an item of a finished turn never changes after the turn ends
 (`agent.turn_item_after_end`).
 Every check has a stable id, its core's name and its own (`daemon.generation_fell`, `agent.taken_still_pending`,
-`transcript.window`; a step over budget is `<core>.over_budget`), which is the manifest's `trigger`. The relay, the
+`transcript.window`), which is the manifest's `trigger`. The relay, the
 path machine and the supervisor log the same kind of reason (`the relay core: `, `the supervisor core: `), and the
 relay and the supervisor write a JSON file beside it: the reason, the core's state when the driver's window began,
 every input stepped since (at least the last 256) and the state now. The supervisor writes
@@ -206,7 +206,7 @@ every input stepped since (at least the last 256) and the state now. The supervi
 `state_dir` (see [running the relay](CLOUD.md#running-the-relay)), and a daemon's own relay core into the
 installation's `reports/`, on a thread of its own, since no device could connect while that core waited for it.
 `just repro` replays either ([reproducing a report](#reproducing-a-report)). Each process
-reports one per kind of reason (one per broken invariant, one for steps over budget) every ten minutes, and the
+reports each broken invariant once every ten minutes, and the
 daemon writes one agent-asked report per broken invariant in the same interval, however many agents ask; the next
 one of that kind says how many were held back since.
 
@@ -214,7 +214,7 @@ A slow step is logged and never makes a report: the core's state and inputs don'
 them takes the drive from a machine that may be short of it. Every core times its steps against a budget of its
 own: the daemon's 100 ms, the relay's and the path machine's 1 ms, and the agent's and the supervisor's 10 ms. A
 budget is of time running on a processor, so a step over it is slow by its own work (`a Retain step took 412000 µs,
-305000 µs of it working, over its budget of 100000 µs`) and is counted (below). A step within its budget that took a
+305000 µs of it working, over its budget of 100000 µs`) and is counted (below, as `<core>.over_budget`). A step within its budget that took a
 second or longer waited for the processor or the drive; the log says so with both numbers (`a Retain step took
 1305000 µs, 3000 µs of it working`), and nothing is counted. Windows measures a thread's work too coarsely to
 judge, so only the second kind is seen there. A step during which the machine slept, or suspended the process,

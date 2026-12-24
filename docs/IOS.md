@@ -1261,6 +1261,13 @@ chip, where the text view says it stands: VoiceOver reads a chip by its name
 and offers Remove on a target of at least 44 points, and the door finds a chip
 as `chat.attachment`.
 
+The + beside the message box puts up two cards, Photo and File (`AttachCards`).
+They are a view over the screen's own, told only where the box stands, so any
+screen can put them up, whoever draws its box. They are no part of the
+screen's layout: the box and the keyboard stay as they are, the cards appear
+and go in place above the box, and the system's picker comes up once they are
+gone.
+
 A chip names the file cut in its middle, so the extension stays, with its
 size beside it in a fainter face. What it sends is a `Draft`: the words and
 attachments as ordered parts. The parts become text with one placeholder

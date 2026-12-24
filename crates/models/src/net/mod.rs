@@ -127,14 +127,18 @@ pub fn create(name: &str, spec: wire::AgentSpec) -> ClientRequest {
 
 /// A person's prompt to a Claude agent.
 pub fn prompt(input_id: &[u8], text: &str) -> wire::Input {
+    let prompt = wire::PromptInput {
+        text: text.to_owned(),
+        ..Default::default()
+    };
+    prompt_with(input_id, prompt)
+}
+
+pub fn prompt_with(input_id: &[u8], prompt: wire::PromptInput) -> wire::Input {
     wire::Input::new(
         input_id.to_vec(),
         wire::KindInput::Claude(wire::ClaudeInput {
-            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
-                text: text.to_owned(),
-                attachments: Vec::new(),
-                experimental: Default::default(),
-            })),
+            of: Some(wire::claude_input::Of::Prompt(prompt)),
         }),
     )
 }

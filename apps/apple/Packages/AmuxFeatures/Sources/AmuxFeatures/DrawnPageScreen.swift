@@ -14,28 +14,34 @@ protocol DrawnPageOwner {
 /// of its own for it. That one stays behind it unseen, for the bar it fills
 /// and what it presents.
 public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
-    private let own: UIViewController
+    private var own: UIViewController!
     private var drawn: DrawnPage!
-    private let fields: PageFields
+    private lazy var fields = PageFields { [unowned self] in
+        owner?.pageField($0.field) ?? PlainPageField($0, phone: phone, design: design)
+    }
+    private let phone: PhoneDoing
     private lazy var search = makeNavIconButton(
         icon: .search, identifier: "page.search", label: String(localized: "Search"), design: design
     ) { [weak self] in self?.search(true) }
     private var searching = false
 
-    private init(over own: UIViewController, phone: PhoneDoing, design: Design) {
-        self.own = own
-        fields = PageFields {
-            (own as? any DrawnPageOwner)?.pageField($0.field) ?? PlainPageField($0, phone: phone, design: design)
-        }
+    private var owner: (any DrawnPageOwner)? { own as? any DrawnPageOwner }
+
+    private init(phone: PhoneDoing, design: Design) {
+        self.phone = phone
         super.init(design: design)
     }
 
-    /// The page drawn, or this package's own where it is not.
-    public static func over(
-        _ own: UIViewController, place: DrawnPagePlace, phone: PhoneDoing, design: Design = .app
-    ) -> UIViewController {
-        let screen = DrawnPageScreen(over: own, phone: phone, design: design)
-        guard let drawn = phone.drawnPage(place, screen) else { return own }
+    /// The page drawn, over this package's own; none where it is not drawn.
+    public static func drawing(
+        _ place: PhonePlace, phone: PhoneDoing, design: Design, over own: () -> UIViewController
+    ) -> DrawnPageScreen? {
+        let screen = DrawnPageScreen(phone: phone, design: design)
+        guard let drawn = phone.drawnPage(place, screen) else { return nil }
+        screen.own = own()
+        // It puts its fields where it wants them as it loads, so before they
+        // are lent.
+        screen.own.loadViewIfNeeded()
         screen.drawn = drawn
         screen.fields.page = drawn
         return screen
@@ -78,7 +84,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     }
 
     public func writes(in fields: [DrawnPageField]) { self.fields.show(fields) }
-    public func pick(photos: Bool) { (own as? any DrawnPageOwner)?.pick(photos: photos) }
+    public func pick(photos: Bool) { owner?.pick(photos: photos) }
     public func clear(_ field: FieldId) { fields.clear(field) }
     public func finishWriting() { fields.finish() }
     public func leaveField() { view.endEditing(true) }

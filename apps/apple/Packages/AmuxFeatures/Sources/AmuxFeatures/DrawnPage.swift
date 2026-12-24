@@ -3,16 +3,6 @@ import AmuxDesign
 import AmuxMirror
 import UIKit
 
-/// Where on the phone a page stands.
-public enum DrawnPagePlace {
-    /// At the foot of a tab.
-    case tab(Tab)
-    /// On the stack: the very page the core has there.
-    case page(PhonePage)
-    /// In the sheet over all of it.
-    case sheet
-}
-
 /// A page drawn by the core's own toolkit rather than by views of this
 /// package, with the app's bar around it and the fields one writes in as the
 /// only native views on it.

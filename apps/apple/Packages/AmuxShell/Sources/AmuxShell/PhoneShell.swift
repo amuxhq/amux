@@ -254,7 +254,7 @@ public final class PhoneShellController: AmuxViewController,
         return switch item.page {
         // It has more around its page than a bar, and draws it itself.
         case .chat, .message, .tool(_, .card): own
-        default: DrawnPageScreen.over(own, place: .page(item.page), phone: phone, design: design)
+        default: DrawnPageScreen.drawing(.page(item.page), phone: phone, design: design) { own } ?? own
         }
     }
 
@@ -399,7 +399,7 @@ public final class PhoneShellController: AmuxViewController,
             case .settings, .accounts:
                 YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
             }
-            rootVC = DrawnPageScreen.over(own, place: .sheet, phone: phone, design: design)
+            rootVC = DrawnPageScreen.drawing(.sheet, phone: phone, design: design) { own } ?? own
 
         case .pairing:
             rootVC = PairScreenController(mirror: mirror, phone: phone, close: { [weak self] in
@@ -591,14 +591,12 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         self.design = design
 
         let agentsVC = AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
-        self.agentsNav = UINavigationController(
-            rootViewController: DrawnPageScreen.over(agentsVC, place: .tab(.agents), phone: phone, design: design))
+        self.agentsNav = UINavigationController(rootViewController: agentsVC)
         agentsNav.navigationBar.prefersLargeTitles = true
         agentsNav.view.tintColor = design.accent.uiColor
 
         let hostsVC = HostsTabController(mirror: mirror, phone: phone, design: design)
-        self.devicesNav = UINavigationController(
-            rootViewController: DrawnPageScreen.over(hostsVC, place: .tab(.devices), phone: phone, design: design))
+        self.devicesNav = UINavigationController(rootViewController: hostsVC)
         devicesNav.navigationBar.prefersLargeTitles = true
         devicesNav.view.tintColor = design.accent.uiColor
 
@@ -674,7 +672,24 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         ])
     }
 
+    /// The tabs are here before there is a core to draw them.
+    private func drawTabs() {
+        for (tab, nav) in [(AmuxAppCore.Tab.agents, agentsNav), (.devices, devicesNav)]
+        where !(nav.viewControllers.first is DrawnPageScreen) {
+            let drawn = DrawnPageScreen.drawing(.tab(tab), phone: phone, design: design) { [self] in own(tab) }
+            if let drawn { nav.viewControllers = [drawn] }
+        }
+    }
+
+    private func own(_ tab: AmuxAppCore.Tab) -> UIViewController {
+        switch tab {
+        case .agents: AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
+        case .devices: HostsTabController(mirror: mirror, phone: phone, design: design)
+        }
+    }
+
     func syncFromMirror() {
+        drawTabs()
         let frame = mirror.frame
         let pages = mirror.shared.pages
         let tab = frame.tab

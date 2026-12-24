@@ -15,7 +15,7 @@ use crate::brush::{Brush, Stretch};
 use crate::color::Shade;
 use crate::el::{
     Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
-    Node, Offer, Opens, Stands, Until, Words,
+    Node, Offer, Opens, Picks, Stands, Until, Words,
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
@@ -243,6 +243,8 @@ pub struct Ui<A> {
     files_over: Option<Id>,
     /// What opened the menu that is open.
     pub(crate) opener: Option<Id>,
+    /// What asked for the clipboard, until that comes.
+    pastes: Option<Id>,
     modifiers: Modifiers,
     /// What the items of the menus are, by their number.
     menu_bar: (Rc<Vec<MenuItem>>, Vec<Item<A>>),
@@ -343,6 +345,8 @@ const BESIDE: u32 = 1 << 17;
 
 struct WordsMenu<A> {
     of: [(Id, usize); 2],
+    /// What says what is in it. Another says it of words that have changed.
+    says: Option<Picks<A>>,
     items: Vec<MenuItem>,
     does: Vec<ItemDoes<A>>,
 }
@@ -421,6 +425,7 @@ impl<A: Clone + 'static> Ui<A> {
             drops_on: None,
             files_over: None,
             opener: None,
+            pastes: None,
             modifiers: Modifiers::default(),
             menu_bar: (Rc::default(), Vec::new()),
             opened: Vec::new(),
@@ -1483,8 +1488,8 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             Input::Pasted(clip) => {
-                if let Some(slot) = self.edited() {
-                    self.tell(slot, Input::Pasted(clip), &mut came);
+                if let Some(of) = self.pastes.take().or(self.focus) {
+                    self.tell(of, Input::Pasted(clip), &mut came);
                 }
             }
             Input::Chosen(number) if number >= BESIDE => {
@@ -1493,7 +1498,7 @@ impl<A: Clone + 'static> Ui<A> {
                 if let Some(does) = does.cloned() {
                     // They are done with, unless it was to select more.
                     let more = matches!(does, ItemDoes::Edit(Edit::SelectAll));
-                    self.does(does, &mut came);
+                    self.does(does, self.focus, &mut came);
                     if !more {
                         self.unpick();
                     }
@@ -1504,13 +1509,15 @@ impl<A: Clone + 'static> Ui<A> {
                     Some(at) => self.opened.get(at as usize),
                     None => self.barred.get(number as usize),
                 };
-                if number >= OPENED
-                    && let Some(opener) = self.opener
-                {
+                // A menu is of what it opened over, though the keyboard be
+                // elsewhere, and the bar's is of what has that.
+                let opener = self.opener.filter(|_| number >= OPENED);
+                if let Some(opener) = opener {
                     self.hold_still(opener);
                 }
                 if let Some(does) = does.cloned() {
-                    self.does(does, &mut came);
+                    let of = opener.filter(|id| self.is_slot(*id)).or(self.focus);
+                    self.does(does, of, &mut came);
                 }
             }
             Input::MenuClosed => self.held = None,
@@ -1676,18 +1683,8 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    /// One of the system's own commands for words.
-    /// What an edit is of: what has the keyboard, or where a view of the
-    /// app's own has that, what it types for, whose menu was open.
-    fn edited(&self) -> Option<Id> {
-        let slot = |id: &Id| {
-            let place = self.geometry.find(*id);
-            place.is_some_and(|place| matches!(place.node.is, Is::Slot(_)))
-        };
-        self.focus.filter(slot).or(self.opener.filter(slot))
-    }
-
-    fn edit(&mut self, edit: Edit, came: &mut Came<A>) {
+    /// One of the system's own commands for words, for what has them.
+    fn edit(&mut self, edit: Edit, of: Option<Id>, came: &mut Came<A>) {
         match edit {
             Edit::Copy => {
                 if let Some(copy) = self.copy_picked() {
@@ -1702,11 +1699,14 @@ impl<A: Clone + 'static> Ui<A> {
             _ => {}
         }
         let geometry = self.geometry.clone();
-        let place = self.edited().and_then(|id| geometry.find(id));
+        let place = of.and_then(|id| geometry.find(id));
         if let Some(Is::Slot(kept)) = place.map(|place| &place.node.is) {
             let more = kept.borrow_mut().edit(edit);
             if edit == Edit::SelectAll {
                 self.unpick();
+            }
+            if more.asks.contains(&Ask::Paste) {
+                self.pastes = of;
             }
             self.add(more, came);
             self.shop.round += 1;
@@ -1714,13 +1714,13 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    fn does(&mut self, does: ItemDoes<A>, came: &mut Came<A>) {
+    fn does(&mut self, does: ItemDoes<A>, of: Option<Id>, came: &mut Came<A>) {
         self.finish_composing();
         came.actions.extend(self.drain());
         match does {
             ItemDoes::Nothing => {}
             ItemDoes::Act(action) => came.actions.push(action),
-            ItemDoes::Edit(edit) => self.edit(edit, came),
+            ItemDoes::Edit(edit) => self.edit(edit, of, came),
         }
     }
 
@@ -1867,11 +1867,20 @@ impl<A: Clone + 'static> Ui<A> {
         self.level(now);
         let of = self.picked_shows().filter(|_| !self.finger_moves())?;
         let marks = self.picked_marks()?;
-        if self.beside.as_ref().is_none_or(|menu| menu.of != marks) {
+        let says = self.picked_says();
+        let same = |menu: &WordsMenu<A>| {
+            let one = match (&menu.says, &says) {
+                (Some(was), Some(says)) => Rc::ptr_eq(was, says),
+                (was, says) => was.is_none() && says.is_none(),
+            };
+            menu.of == marks && one
+        };
+        if !self.beside.as_ref().is_some_and(same) {
             let mut does = Vec::new();
             let items = numbered(&self.picked_items()?, BESIDE, &mut does);
             self.beside = Some(WordsMenu {
                 of: marks,
+                says,
                 items,
                 does,
             });
@@ -1933,7 +1942,7 @@ impl<A: Clone + 'static> Ui<A> {
             _ => false,
         });
         if let Some(does) = self.shortcut(&press).filter(|_| !keeps) {
-            self.does(does, came);
+            self.does(does, self.focus, came);
             return;
         }
         // The way out of what keeps Tab for itself.
@@ -1979,7 +1988,7 @@ impl<A: Clone + 'static> Ui<A> {
         }
         // With no field to have them, the commands are for what is selected.
         if let Some(crate::keys::Does::Edit(edit)) = does {
-            self.edit(edit, came);
+            self.edit(edit, self.focus, came);
             return;
         }
         if press.key == Key::Tab && plain {

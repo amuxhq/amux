@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::edit::{paragraph_around, word_around};
-use crate::el::{Came, Id, Is, Item, Link, Node, Words};
+use crate::el::{Came, Id, Is, Item, Link, Node, Picks, Words};
 use crate::geom::{Point, Rect, point, rect};
 use crate::text::{Fonts, HOLE};
 use crate::touch::EDGE;
@@ -623,13 +623,16 @@ impl<A: Clone + 'static> Ui<A> {
         boxes.reduce(|a, b| a.around(b))
     }
 
+    /// What says what a menu over the selected words has of its own.
+    pub(crate) fn picked_says(&self) -> Option<Picks<A>> {
+        let scope = self.geometry.find(self.picked.as_ref()?.scope)?;
+        scope.node.says.selects.clone()?
+    }
+
     /// What the menu beside a finger's selection has, made once for each.
     pub(crate) fn picked_items(&mut self) -> Option<Vec<Item<A>>> {
-        let scope = self.picked.as_ref()?.scope;
         let words = self.picked_words()?;
-        let place = self.geometry.find(scope);
-        let own = place.and_then(|scope| scope.node.says.selects.clone()?);
-        let mut items = own.map_or(Vec::new(), |menu| menu(&words));
+        let mut items = self.picked_says().map_or(Vec::new(), |menu| menu(&words));
         for (name, edit) in [("Copy", Edit::Copy), ("Select All", Edit::SelectAll)] {
             items.push(Item::Edit {
                 name: name.to_owned(),

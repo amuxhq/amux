@@ -403,6 +403,8 @@ pub struct SheetNow {
     pub shuts: Offer<Do>,
     /// It takes the whole screen.
     pub whole: bool,
+    /// It has no height of its own, and takes what there is.
+    pub tall: bool,
 }
 
 /// The sheet there is to be over everything, if there is one.
@@ -421,6 +423,7 @@ pub fn sheet_now(screen: &PhoneScreen) -> Option<SheetNow> {
         id: id.finish(),
         shuts: shuts(screen, &what),
         whole: matches!(what, InSheet::Report(..)),
+        tall: matches!(what, InSheet::Map(..)),
     })
 }
 

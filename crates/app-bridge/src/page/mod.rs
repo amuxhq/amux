@@ -56,6 +56,8 @@ pub struct DrawnSheet {
     pub shuts: Option<PhoneIntent>,
     /// It takes the whole screen.
     pub whole: bool,
+    /// It has no height of its own, and takes what there is.
+    pub tall: bool,
 }
 
 impl DrawnSheet {
@@ -89,8 +91,6 @@ pub trait PageHost: Send + Sync {
     /// This is the bar over the page from now on. First told as the page is
     /// made.
     fn bar(&self, bar: DrawnBar);
-    /// Shows the files of the review on the page, to go to one of them.
-    fn shows_review_map(&self);
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);

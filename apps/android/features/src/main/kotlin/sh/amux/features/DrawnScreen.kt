@@ -19,11 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,12 +31,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import kotlinx.coroutines.flow.first
-import sh.amux.appcore.Act
 import sh.amux.appcore.ChatId
-import sh.amux.appcore.ReviewAct
 import sh.amux.appcore.ReviewQuestion
-import sh.amux.appcore.ReviewRowOf
 import sh.amux.appcore.Tool
 import sh.amux.appphone.PhoneOfferView
 import sh.amux.appphone.PhonePage
@@ -62,9 +54,7 @@ import sh.amux.design.Space
 fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnWith, modifier: Modifier = Modifier): Boolean {
     val drawn = pages.of(name, place) ?: return false
     val bar = drawn.bar
-    var map by remember(drawn) { mutableStateOf(false) }
     val chat = ((place as? PhonePlace.Page)?.v1).chat()?.let(with.mirror.shared.chats::get)
-    if (map && chat != null && ReviewMap(chat, with) { map = false }) return true
     BackHandler(enabled = bar?.leaves != null) { bar?.leaves?.act() }
     AmuxGround(modifier = modifier) {
         Column(Modifier.fillMaxSize()) {
@@ -75,7 +65,7 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
                 bar?.let { PlaceBar(it, drawn.scrolled, goBack) }
                 chat?.card?.value?.let { Dimmed(it.open, Modifier.matchParentSize()) { with.press(it.turn) } }
             }
-            DrawnPlace(drawn, with, Modifier.weight(1f), reviewMap = { map = true })
+            DrawnPlace(drawn, with, Modifier.weight(1f))
         }
         // It is said under the title how the agents are once there are any.
         if (place == PhonePlace.Tab(Tab.AGENTS) && bar?.under != null) {
@@ -154,29 +144,4 @@ private fun NewAgent(with: DrawnWith, wide: Boolean, modifier: Modifier) {
                 }
             },
     )
-}
-
-/** The review's files and what is in them, in its place; false where there is none. */
-@Composable
-private fun ReviewMap(chat: ChatMirror, with: DrawnWith, close: () -> Unit): Boolean {
-    val page = chat.review.value?.page ?: return false
-    val header = page.header ?: return false
-    BackHandler(onBack = close)
-    val act = { it: ReviewAct -> with.act(Act.Review(chat.id, it)) }
-    val search = rememberHeldWords(page.search)
-    ReviewMapScreen(
-        header = header,
-        heads = chat.reviewRows.mapNotNull { (it.of as? ReviewRowOf.File)?.v1 },
-        reading = page.here?.path,
-        find = { words ->
-            search.typed(words)?.let { act(ReviewAct.Search(it)) }
-            snapshotFlow { chat.review.value?.page }.first { it == null || it.search.words.text == words }?.found
-        },
-        onGoTo = { path, key ->
-            act(ReviewAct.GoTo(path, key))
-            close()
-        },
-        onClose = close,
-    )
-    return true
 }

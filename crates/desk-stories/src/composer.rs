@@ -8,7 +8,7 @@ use crate::desk::{Desk, PICTURE, Scene, Screens};
 pub const SCENES: &[Scene] = &[write];
 
 fn write(screens: &Screens) {
-    let write = |name: &str, desk: &mut Desk| desk.write(screens, name);
+    let write = |name: &str, desk: &mut Desk| desk.show(screens, name);
     let mut desk = Desk::open("fix-login");
     write("composer.empty", &mut desk);
     desk.type_words("Keep the **old cookie** until the new one is checked.\nThen run `just test`.");

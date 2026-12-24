@@ -1,16 +1,16 @@
 use app_core::files::FilesOf;
 use app_core::fleet::AgentMenu;
-use app_core::kit::{ChatId, Effect, Offer, Shared};
+use app_core::kit::{ChatId, Offer, Shared};
 use app_core::new_agent::NotMade;
 use app_core::usage::UsageView;
-use app_core::{AgentKey, Pages, ScreenMoved, SharedMoved, Why, parts};
+use app_core::{AgentKey, Why, parts};
 
 use crate::DeskIntent;
 use crate::picker::PickerView;
 use crate::place::Rail;
 use crate::tools::Shows;
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeviceFilesView {
     pub of: FilesOf,
     /// The name of the device they are on; empty until it is known.
@@ -26,28 +26,6 @@ pub struct DeviceFilesView {
 
 /// Something a person can do in the window, or that it cannot be done.
 pub type DeskOffer = Offer<DeskIntent, Why>;
-
-/// [`DeskOffer`] as Swift and Kotlin see it.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
-pub enum DeskOfferView {
-    Hidden,
-    Disabled(Why),
-    Ready(DeskIntent),
-}
-
-uniffi::custom_type!(DeskOffer, DeskOfferView, {
-    remote,
-    lower: |offer| match offer {
-        Offer::Hidden => DeskOfferView::Hidden,
-        Offer::Disabled(why) => DeskOfferView::Disabled(why),
-        Offer::Ready(intent) => DeskOfferView::Ready(intent),
-    },
-    try_lift: |view| Ok(match view {
-        DeskOfferView::Hidden => Offer::Hidden,
-        DeskOfferView::Disabled(why) => Offer::Disabled(why),
-        DeskOfferView::Ready(intent) => Offer::Ready(intent),
-    }),
-});
 
 parts! {
     /// The window.
@@ -87,27 +65,27 @@ parts! {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeskNotice {
     pub ask: app_core::devices::AskView,
     /// Opens the device's page, with its question.
     pub open: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UsageAt {
     pub account: app_core::ByteKey,
     pub open: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NotMadeNotice {
     pub not_made: NotMade,
     /// What was written stays on the New Agent page.
     pub put_away: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Windows {
     pub main: bool,
     pub settings: bool,
@@ -124,7 +102,7 @@ impl Default for Windows {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SidebarView {
     /// The person wants it; the window shows it where it fits.
     pub on: bool,
@@ -168,7 +146,7 @@ impl Default for SidebarView {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ToolsView {
     pub chat: ChatId,
     /// The name of the device the agent works on, whose files and
@@ -191,7 +169,7 @@ pub struct ToolsView {
     pub previews: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TabView {
     pub id: u64,
     pub shows: Shows,
@@ -208,7 +186,7 @@ pub struct TabView {
 
 /// What the menus offer, each item about where the person is now. The
 /// chat's own items, its stop and its messages, are in its parts.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MenuView {
     pub new_agent: DeskOffer,
     /// Searches the tool in front where it has a search, else the agents.
@@ -290,43 +268,5 @@ impl Default for MenuView {
             previous_agent: off(),
             agent: None,
         }
-    }
-}
-
-/// The window when it opens, its chats following on their own.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
-pub struct DeskOpened {
-    pub frame: DeskFrame,
-    pub pages: Pages,
-}
-
-/// Everything the native window does to be level with the core: first its
-/// copy of the screen, then what only the platform can do, in order.
-#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
-pub struct DeskChanges {
-    /// In the first alone, which starts the copy.
-    pub opened: Option<DeskOpened>,
-    /// These and what moved in `shared` never speak of each other.
-    pub frame: Vec<DeskPart>,
-    pub shared: Vec<SharedMoved>,
-    pub effects: Vec<Effect>,
-}
-
-impl DeskChanges {
-    pub fn new(moved: Vec<ScreenMoved<DeskFrame, DeskPart>>, effects: Vec<Effect>) -> Self {
-        let mut changes = Self {
-            effects,
-            ..Self::default()
-        };
-        for one in moved {
-            match one {
-                ScreenMoved::Whole(frame, pages) => {
-                    changes.opened = Some(DeskOpened { frame, pages });
-                }
-                ScreenMoved::Frame(part) => changes.frame.push(part),
-                ScreenMoved::Shared(moved) => changes.shared.push(moved),
-            }
-        }
-        changes
     }
 }

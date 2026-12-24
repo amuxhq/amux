@@ -62,7 +62,7 @@ c_module(
 )
 
 # What the apps' Rust cores show and take (wire, ui-state, ui-format,
-# app-core, app-desk, app-phone), compiled below legacy AmuxValues so
+# app-core, app-phone), compiled below legacy AmuxValues so
 # AmuxValues can reference shared core types without a module cycle.
 package_library(
     name = "AmuxAppCore",

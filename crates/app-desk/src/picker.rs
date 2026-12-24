@@ -18,7 +18,7 @@ use crate::DeskIntent;
 use crate::place::Place;
 use crate::screen::DeskOffer;
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PickerAct {
     /// What models are searched for.
     Typed(Edit),
@@ -33,7 +33,7 @@ pub enum PickerAct {
     Close,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickerWay {
     Up,
     Down,
@@ -41,7 +41,7 @@ pub enum PickerWay {
     Right,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PickerRow {
     /// An agent a new one could be, by its provider's id.
     Agent(String),
@@ -54,14 +54,14 @@ pub enum PickerRow {
 }
 
 /// Whose settings are picked.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum PickerFor {
     Chat(ChatId),
     /// The New Agent page of this profile.
     NewAgent(ByteKey),
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerView {
     pub whose: PickerFor,
     pub words: Given,
@@ -80,7 +80,7 @@ pub struct PickerView {
     pub close: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerAgent {
     pub agent: String,
     pub name: String,
@@ -91,7 +91,7 @@ pub struct PickerAgent {
 }
 
 /// `pick` is there for what the agent lets be changed.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerModel {
     pub choice: ModelChoice,
     pub chosen: bool,
@@ -99,7 +99,7 @@ pub struct PickerModel {
     pub pick: DeskOffer,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoModels {
     /// They are still being asked for.
     Loading,
@@ -108,7 +108,7 @@ pub enum NoModels {
     NoneFound,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerOlder {
     pub count: u32,
     pub open: bool,
@@ -116,7 +116,7 @@ pub struct PickerOlder {
     pub turn: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerBeside {
     pub what: Beside,
     pub chosen: bool,
@@ -124,7 +124,7 @@ pub struct PickerBeside {
     pub pick: DeskOffer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Beside {
     Effort(EffortChoice),
     Permission(PermissionChoice),

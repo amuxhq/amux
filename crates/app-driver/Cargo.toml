@@ -17,16 +17,20 @@ tonic = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 
 [dev-dependencies]
+app-desk = { workspace = true }
+app-world = { workspace = true }
 bytes = { workspace = true }
 http-body = { workspace = true }
 http-body-util = { workspace = true }
 net-harness = { workspace = true }
 node = { workspace = true }
+os = { workspace = true }
 patience = { workspace = true }
 prost = { workspace = true }
 provider-fakes = { workspace = true }
 settings = { workspace = true }
 tower = { workspace = true }
+ui-format = { workspace = true }
 ui-state = { workspace = true }
 uuid = { workspace = true }
 

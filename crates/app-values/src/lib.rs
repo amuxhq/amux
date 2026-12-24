@@ -3,9 +3,7 @@
 //! as JSON and their Swift mirrors are generated from these definitions.
 
 uniffi::setup_scaffolding!("amux_values");
-// What the desktop and phone apps' cores show is drawn with no core
-// running too.
-app_desk::uniffi_reexport_scaffolding!();
+// What the phone apps' core shows is drawn with no core running too.
 app_phone::uniffi_reexport_scaffolding!();
 
 mod bridge;
@@ -76,60 +74,6 @@ pub struct StartConfig {
     #[serde(default)]
     #[uniffi(default = false)]
     pub auto_reports: bool,
-}
-
-/// How a desktop app attaches to amux on this machine, which it does not
-/// host: the daemon's profiles and agents, reached over its sockets.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct AttachConfig {
-    /// The installation's config file; none is the default one, which is
-    /// what every app uses outside tests.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub config: Option<String>,
-}
-
-/// What a desktop app asks of the installer before it attaches.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct InstallOptions {
-    /// The installation's config file; none is the default one.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub config: Option<String>,
-}
-
-/// What the installer found or did.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-pub enum Installed {
-    /// amux was already answering; nothing was touched.
-    Running,
-    /// amux was installed but stopped, and is now started.
-    Started,
-    /// amux was downloaded from the stable channel, set up and started.
-    Installed { version: String },
-}
-
-/// What a desktop app asks when it looks for a newer version of itself.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct UpdateCheck {
-    /// The installation config whose `releases_url` and `channel` name the
-    /// app's feed; none is the default one.
-    #[serde(default)]
-    #[uniffi(default = None)]
-    pub config: Option<String>,
-    /// The running app's version.
-    pub current: String,
-    /// Where updates are staged; a directory the app keeps for nothing else.
-    pub dir: String,
-}
-
-/// A newer version of the app, unpacked and ready to replace the running
-/// one when it quits.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct AppUpdate {
-    pub version: String,
-    /// The staged app bundle.
-    pub app: String,
 }
 
 impl StartConfig {

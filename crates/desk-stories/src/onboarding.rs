@@ -45,12 +45,12 @@ fn welcome(screens: &Screens) {
         state("Codex"),
         Some(SetupAgentState::NotInstalled { .. })
     ));
-    s.write(screens, "onboarding.welcome");
+    s.show(screens, "onboarding.welcome");
 
     let field = FieldId::SetupName(s.profile());
     s.desk.write_over(&field, "Ada's Studio Mac");
     assert_eq!(s.desk.written(&field).text, "Ada's Studio Mac");
-    s.write(screens, "onboarding.welcome-rename");
+    s.show(screens, "onboarding.welcome-rename");
 }
 
 /// The phone scans the code, and the steps after it: staying reachable and
@@ -61,19 +61,19 @@ fn pairing(screens: &Screens) {
     let code = pairing_of(&s.desk);
     assert!(code.code.is_some() && code.ask.is_none() && !code.way_round);
     assert_eq!(code.way, SetupPairingWay::Code);
-    s.write(screens, "onboarding.pair");
+    s.show(screens, "onboarding.pair");
 
     let help = pairing_of(&s.desk).show_way_round.clone();
     s.press(&help);
     assert!(pairing_of(&s.desk).way_round);
-    s.write(screens, "onboarding.pair-help");
+    s.show(screens, "onboarding.pair-help");
     let back = pairing_of(&s.desk).show_way_round.clone();
     s.press(&back);
 
     let link = pairing_of(&s.desk).code.clone().expect("a code is up");
     s.phone_does(DevicesAct::PairByLink(link));
     assert_eq!(pairing_of(&s.desk).joining.as_deref(), Some(PHONE));
-    s.write(screens, "onboarding.pairing");
+    s.show(screens, "onboarding.pairing");
 
     s.phone_says_yes();
     s.w.settle();
@@ -83,7 +83,7 @@ fn pairing(screens: &Screens) {
         panic!("staying reachable is on show: {reachable:?}");
     };
     assert!(choices.keep_awake.on);
-    s.write(screens, "onboarding.paired");
+    s.show(screens, "onboarding.paired");
 
     s.next();
     let also = signing_in(&s.desk)
@@ -91,13 +91,13 @@ fn pairing(screens: &Screens) {
         .clone()
         .expect("the phone is named");
     assert_eq!((also.name.as_str(), also.tick.on), (PHONE, true));
-    s.write(screens, "onboarding.sign-in");
+    s.show(screens, "onboarding.sign-in");
 
     let sign_in = signing_in(&s.desk).sign_in.clone();
     s.press(&sign_in);
     let signing = account(&s.desk).signing_in.clone().expect("under way");
     assert!(signing.code.is_some_and(|code| !code.code.is_empty()));
-    s.write(screens, "onboarding.sign-in-waiting");
+    s.show(screens, "onboarding.sign-in-waiting");
 }
 
 /// The phone asks from its app instead of scanning, and this person says
@@ -109,7 +109,7 @@ fn asked(screens: &Screens) {
     let ask = pairing_of(&s.desk).ask.clone().expect("the phone asks");
     assert_eq!(ask.name, PHONE);
     assert!(!ask.number.is_empty() && !ask.waiting);
-    s.write(screens, "onboarding.pair-asked");
+    s.show(screens, "onboarding.pair-asked");
 
     s.press(&ask.yes);
     let ask = pairing_of(&s.desk)
@@ -117,7 +117,7 @@ fn asked(screens: &Screens) {
         .clone()
         .expect("the phone still asks");
     assert!(ask.waiting);
-    s.write(screens, "onboarding.pair-answered");
+    s.show(screens, "onboarding.pair-answered");
 }
 
 /// Pairing through the account: signing in first, then the phone signs in
@@ -130,13 +130,13 @@ fn through_account(screens: &Screens) {
     let sign_in = signing_in(&s.desk);
     assert!(!sign_in.signed_in && sign_in.also.is_none() && sign_in.offer.is_none());
     assert_eq!(step(&s.desk).paired, None);
-    s.write(screens, "onboarding.sign-in-account-first");
+    s.show(screens, "onboarding.sign-in-account-first");
 
     s.w.at_account(ADA, |account| account.pays = true);
     s.signs_in();
     let after = pairing_of(&s.desk);
     assert_eq!(after.way, SetupPairingWay::ThroughAccount { free: false });
-    s.write(screens, "onboarding.pair-through-account");
+    s.show(screens, "onboarding.pair-through-account");
 }
 
 /// The account offered across: the phone's to this Mac, and this Mac's to
@@ -155,7 +155,7 @@ fn offered(screens: &Screens) {
         matches!(&offer, Some(SignInOfferView::Received { email, .. }) if email == ADA),
         "{offer:?}"
     );
-    s.write(screens, "onboarding.sign-in-offer");
+    s.show(screens, "onboarding.sign-in-offer");
 
     // On a Mac signed in, the step names the phone just paired until the
     // phone says whether it is signed in too, which decides what comes
@@ -170,7 +170,7 @@ fn offered(screens: &Screens) {
         let step = step(desk);
         step.step == SetupStep::PairPhone && step.paired.is_some()
     });
-    s.write(screens, "onboarding.paired-phone");
+    s.show(screens, "onboarding.paired-phone");
     s.w.settle();
     s.next();
     let sign_in = signing_in(&s.desk);
@@ -180,7 +180,7 @@ fn offered(screens: &Screens) {
         matches!(&offer, Some(SignInOfferView::MayMake { device_name, .. }) if device_name == PHONE),
         "{offer:?}"
     );
-    s.write(screens, "onboarding.sign-in-phone");
+    s.show(screens, "onboarding.sign-in-phone");
 }
 
 /// The folders agents ran in outside amux, one unticked.
@@ -208,7 +208,7 @@ fn repositories(screens: &Screens) {
         ticked,
         [(false, true), (false, true), (false, true), (true, false)]
     );
-    s.write(screens, "onboarding.repositories");
+    s.show(screens, "onboarding.repositories");
 }
 
 /// Home after every step was done, suggesting starting an agent from the
@@ -227,7 +227,7 @@ fn home_cards(screens: &Screens) {
         HomeCard::Trial { .. } => None,
     });
     assert_eq!(phone, Some(PHONE));
-    s.write(screens, "onboarding.home-cards");
+    s.show(screens, "onboarding.home-cards");
 }
 
 /// The Pro trial on the free plan, once the first agent finished a turn,
@@ -259,7 +259,7 @@ fn trial(screens: &Screens) {
         HomeCard::TryFromPhone { .. } => None,
     });
     assert_eq!(days, Some(7));
-    s.write(screens, "onboarding.trial");
+    s.show(screens, "onboarding.trial");
 }
 
 /// A Mac nobody has set up, with the app just opened on it, and a phone on
@@ -320,8 +320,8 @@ impl Setting {
         ByteKey(self.mac.profile())
     }
 
-    fn write(&mut self, screens: &Screens, name: &str) {
-        screens.write(name, &mut self.w, &mut self.desk);
+    fn show(&mut self, screens: &Screens, name: &str) {
+        screens.show(name, &mut self.w, &mut self.desk);
     }
 
     fn does(&mut self, act: SetupAct) {

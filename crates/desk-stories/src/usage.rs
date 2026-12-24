@@ -208,14 +208,14 @@ fn nearly_out(screens: &Screens) {
     let activity = u.page().shown_activity().expect("it was answered");
     assert_eq!(activity.missing, ["build-box"]);
     assert!(activity.used.unpriced);
-    u.window.write(screens, "usage.overview");
+    u.window.show(screens, "usage.overview");
 
     u.window.go(DeskIntent::OpenPage(Page::Fleet));
     let frame = &u.window.app.screen().frame;
     assert_eq!(frame.rail, Rail::Agents);
     let left = frame.usage.as_ref().expect("what is left is known");
     assert_eq!(left.nearest().expect("one has limits").provider, "codex");
-    u.window.write(screens, "usage.glance");
+    u.window.show(screens, "usage.glance");
 
     u.window.w.release(held);
     u.window.w.release(again);
@@ -228,7 +228,7 @@ fn nearly_out(screens: &Screens) {
     let activity = u.page().shown_activity().expect("it was answered");
     assert_eq!(activity.range, ActivityRange::Month);
     assert!(activity.agents.iter().any(|line| line.used.deleted));
-    u.window.write(screens, "usage.account");
+    u.window.show(screens, "usage.account");
 }
 
 /// Accounts well within their limits, and a working day's use by the hour.
@@ -272,7 +272,7 @@ fn today(screens: &Screens) {
         (activity.range, activity.summed),
         (ActivityRange::Today, Summed::Some)
     );
-    u.window.write(screens, "usage.today");
+    u.window.show(screens, "usage.today");
 }
 
 /// Accounts paid by use, which have no limits.
@@ -313,7 +313,7 @@ fn no_limits(screens: &Screens) {
     let accounts = &u.page().accounts;
     assert_eq!(accounts.len(), 2);
     assert!(accounts.iter().all(|line| line.account.limits.is_empty()));
-    u.window.write(screens, "usage.no-limits");
+    u.window.show(screens, "usage.no-limits");
 }
 
 /// Claude's five hours used up, so it refuses work until they reset.
@@ -343,5 +343,5 @@ fn blocked(screens: &Screens) {
         .find(|line| line.account.provider == "claude");
     let limit = &claude.expect("Claude is listed").account.limits[0];
     assert_eq!(limit.standing, LimitStanding::Blocked);
-    u.window.write(screens, "usage.blocked");
+    u.window.show(screens, "usage.blocked");
 }

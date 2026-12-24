@@ -1,30 +1,21 @@
-//! An app's core, as its native side reaches it: the desk's over amux on
-//! this machine, the phone's over the installation the app hosts.
+//! The phone app's core, as its native side reaches it, over the
+//! installation the app hosts.
 //!
-//! The main thread does what the person does ([`DeskApp::send`]) and has
+//! The main thread does what the person does ([`PhoneApp::send`]) and has
 //! what that changed in the same turn. One other thread, the native side's
-//! own, waits ([`DeskApp::wait_wake`]) and steps what the daemon says
-//! ([`DeskApp::pump`]); when that says there is something to show, the main
-//! thread takes it ([`DeskApp::take`]). Nothing here calls into the app.
+//! own, waits ([`PhoneApp::wait_wake`]) and steps what the daemon says
+//! ([`PhoneApp::pump`]); when that says there is something to show, the main
+//! thread takes it ([`PhoneApp::take`]). Nothing here calls into the app.
 //!
-//! [`app_driver::Runner`] holds the two threads apart, and is the same for
-//! every app. UniFFI exports no generic type, so each app has its own object
-//! of the same few calls.
+//! [`app_driver::Runner`] holds the two threads apart. UniFFI exports no
+//! generic type, so [`PhoneApp`] is an object of the same few calls.
 
-use std::path::Path;
 use std::sync::Arc;
 
-use app_core::ScreenMoved;
 use app_core::files::FileContent;
-use app_core::kit::{FileBytes, HostNews, Seed};
-use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPart};
-use app_driver::{Changes, Driver, Runner, Wake, Woken};
-use app_values::{AttachConfig, BridgeError};
-use client::{Installation, Surface, SystemClock};
+use app_core::kit::{FileBytes, Seed};
+use app_driver::Woken;
 use ui_format::{CodeScope, FoundInFile, HighlightedCode, Markdown};
-use wire::ByteKey;
-
-use crate::{front_door, shared_runtime};
 
 /// Why a wait for the daemon ended.
 #[uniffi::remote(Enum)]
@@ -98,122 +89,6 @@ fn seed() -> Result<Seed, String> {
     let mut seed = Seed::default();
     aws_lc_rs::rand::fill(&mut seed).map_err(|_| "this device gives no random numbers")?;
     Ok(seed)
-}
-
-/// The desktop app, running against amux on this machine.
-#[derive(uniffi::Object)]
-pub struct DeskApp {
-    runner: Runner<DeskCore>,
-}
-
-impl Drop for DeskApp {
-    fn drop(&mut self) {
-        self.runner.stop();
-    }
-}
-
-/// Starts the desktop app on amux on this machine. `opened_for_ask` says
-/// it was opened only to tell the person a device asks to pair.
-#[uniffi::export]
-pub fn desk_start(config: AttachConfig, opened_for_ask: bool) -> Result<Arc<DeskApp>, BridgeError> {
-    let desk = DeskConfig {
-        opened_for_ask,
-        ..DeskConfig::default()
-    };
-    let started = front_door(config).and_then(|door| attach_desk(&door, desk));
-    started.map(Arc::new).map_err(BridgeError::from)
-}
-
-/// Starts the desktop app on the daemon answering at `door`.
-pub fn attach_desk(door: &Path, desk: DeskConfig) -> Result<DeskApp, String> {
-    let runtime = shared_runtime()?;
-    let installation = runtime
-        .block_on(Installation::connect(door, Surface::Mac))
-        .map_err(|error| format!("amux is not answering on {}: {error}", door.display()))?;
-    let driver = Driver::new(
-        installation,
-        runtime.handle().clone(),
-        Arc::new(SystemClock),
-        Wake::new(),
-    );
-    Ok(DeskApp {
-        runner: Runner::start(seed()?, desk, driver),
-    })
-}
-
-fn desk_changes(changes: Changes<ScreenMoved<DeskFrame, DeskPart>>) -> DeskChanges {
-    DeskChanges::new(changes.screen, changes.effects)
-}
-
-#[uniffi::export]
-impl DeskApp {
-    // --- the main thread ---------------------------------------------------
-
-    /// The person did something. Everything that changed and was not handed
-    /// over yet comes back, to be shown in the same turn.
-    pub fn send(&self, intent: DeskIntent) -> DeskChanges {
-        desk_changes(self.runner.send(intent))
-    }
-
-    /// The platform said something only it knows.
-    pub fn host(&self, news: HostNews) -> DeskChanges {
-        desk_changes(self.runner.host(news))
-    }
-
-    /// The app is ending: waits a short while for what was written to be
-    /// kept. The core thread is to go on meanwhile.
-    pub fn quit(&self) -> DeskChanges {
-        desk_changes(self.runner.quit())
-    }
-
-    /// What [`DeskApp::pump`] made ready. The first has the whole screen.
-    pub fn take(&self) -> DeskChanges {
-        desk_changes(self.runner.take())
-    }
-
-    // --- the core thread ---------------------------------------------------
-
-    /// Steps the app with everything that came back. Says whether there is
-    /// something to take.
-    pub fn pump(&self) -> bool {
-        self.runner.pump()
-    }
-
-    /// Waits until there is something to pump, for at most `timeout_ms`, or
-    /// for as long as it takes when that is negative.
-    pub fn wait_wake(&self, timeout_ms: i32) -> Woken {
-        self.runner.wait_wake(timeout_ms)
-    }
-
-    // --- any thread --------------------------------------------------------
-
-    /// What became of the file asked for as `source`. Its bytes are hashed
-    /// here, so call it off the main thread.
-    pub fn file_read(&self, source: u64, read: FileRead) {
-        self.runner.file_read(source, read.into());
-    }
-
-    /// What is kept under a name the app asked after, if anything is.
-    pub fn kept(&self, name: String, bytes: Option<Vec<u8>>) {
-        self.runner.kept(name, bytes);
-    }
-
-    /// A picture's or an attachment's bytes, once they are here.
-    pub fn blob(&self, hash: ByteKey) -> Option<Vec<u8>> {
-        let bytes = self.runner.with(|core| core.blob(&hash))?;
-        Some(bytes.to_vec())
-    }
-
-    /// What was read of a file a screen names by `content`.
-    pub fn file(&self, content: ByteKey) -> Option<Arc<ReadFile>> {
-        let file = self.runner.with(|core| core.file(&content))?;
-        Some(Arc::new(ReadFile(file)))
-    }
-
-    /// Lets every call go, and ends the core thread's wait.
-    pub fn stop(&self) {
-        self.runner.stop();
-    }
 }
 
 /// The phone's half is Unix's alone, as the iPhone and Android are: the

@@ -1,5 +1,5 @@
-//! The UniFFI bridge over the shared app cores (`DeskApp`, `PhoneApp`) and
-//! the few platform/stateless calls that sit beside them.
+//! The UniFFI bridge over the phone apps' core (`PhoneApp`) and the few
+//! platform/stateless calls that sit beside it.
 
 uniffi::setup_scaffolding!("amux_bridge");
 
@@ -10,25 +10,20 @@ mod installed;
 #[cfg(unix)]
 mod unix;
 
-pub use core::{DeskApp, FileRead, ReadFile, attach_desk, desk_start};
+pub use core::{FileRead, ReadFile};
 #[cfg(unix)]
 pub use core::{PhoneApp, phone_start};
 use std::sync::OnceLock;
 
 use app_embedded::Phone;
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
-use app_values::{
-    AccountReply, AccountRequest, AppUpdate, AttachConfig, BridgeError, InstallOptions, Installed,
-    Lifecycle, UpdateCheck,
-};
-pub use client::Surface;
+use app_values::{AccountReply, AccountRequest, BridgeError, Lifecycle};
 
 /// What a stopped runtime answers.
 const STOPPED: &str = "the runtime has stopped";
 
-/// Shared Tokio runtime for stateless blocking calls (account service,
-/// desktop install, desktop update check), avoiding per-call runtime
-/// creation.
+/// Shared Tokio runtime for stateless blocking calls (the account service's),
+/// avoiding per-call runtime creation.
 pub(crate) fn shared_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
     static RUNTIME: OnceLock<Result<tokio::runtime::Runtime, String>> = OnceLock::new();
     RUNTIME
@@ -88,77 +83,11 @@ pub fn page_path(url_path: String) -> Option<String> {
 }
 
 #[uniffi::export]
-pub fn install(options: InstallOptions) -> Result<Installed, BridgeError> {
-    install_impl(options).map_err(BridgeError::from)
-}
-
-#[uniffi::export]
-pub fn check_for_update(check: UpdateCheck) -> Result<Option<AppUpdate>, BridgeError> {
-    check_for_update_impl(check).map_err(BridgeError::from)
-}
-
-#[uniffi::export]
 pub fn account_request(request: AccountRequest) -> AccountReply {
     account::answer(request)
 }
 
-// --- desktop & embedded helpers --------------------------------------------
-
-/// Where amux on this machine answers.
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn front_door(config: AttachConfig) -> Result<std::path::PathBuf, String> {
-    let path = config.config.as_deref().map(std::path::Path::new);
-    installer::front_door(path).map_err(|error| error.to_string())
-}
-
-#[cfg(any(target_os = "ios", target_os = "android"))]
-fn front_door(_: AttachConfig) -> Result<std::path::PathBuf, String> {
-    Err("only a desktop app attaches to amux".to_owned())
-}
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn install_impl(options: InstallOptions) -> Result<Installed, String> {
-    let runtime = shared_runtime()?;
-    let options = installer::Options {
-        config: options.config.map(std::path::PathBuf::from),
-        ..installer::Options::default()
-    };
-    let outcome = runtime
-        .block_on(installer::ensure(&options, |_| {}))
-        .map_err(|error| error.to_string())?;
-    Ok(match outcome {
-        installer::Outcome::Running => Installed::Running,
-        installer::Outcome::Started => Installed::Started,
-        installer::Outcome::Installed { version } => Installed::Installed { version },
-    })
-}
-
-#[cfg(any(target_os = "ios", target_os = "android"))]
-fn install_impl(_: InstallOptions) -> Result<Installed, String> {
-    Err("only a desktop app installs amux".to_owned())
-}
-
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
-fn check_for_update_impl(check: UpdateCheck) -> Result<Option<AppUpdate>, String> {
-    let runtime = shared_runtime()?;
-    let options = installer::update::Options {
-        config: check.config.map(std::path::PathBuf::from),
-        current: check.current,
-        dir: std::path::PathBuf::from(check.dir),
-    };
-    let staged = runtime
-        .block_on(installer::update::check(&options))
-        .map_err(|error| error.to_string())?;
-    Ok(staged.map(|staged| AppUpdate {
-        version: staged.version,
-        app: staged.app.to_string_lossy().into_owned(),
-    }))
-}
-
-#[cfg(any(target_os = "ios", target_os = "android"))]
-fn check_for_update_impl(_: UpdateCheck) -> Result<Option<AppUpdate>, String> {
-    Err("only the Mac app updates itself".to_owned())
-}
+// --- embedded helpers ------------------------------------------------------
 
 /// Has the installation hosted on `phone` follow the app's life; blocks,
 /// stepping the cores, until carried out.

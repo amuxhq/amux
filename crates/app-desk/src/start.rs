@@ -19,7 +19,7 @@ pub const CODE_USUAL: u32 = 14;
 const CODE_LEAST: u32 = 8;
 const CODE_MOST: u32 = 28;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodeStep {
     Larger,
     Smaller,

@@ -67,8 +67,8 @@ pub enum Tool {
 
 parts! {
     /// The pages on screen. One that is absent is not.
-    #[derive(Default)]
-    Pages by PagePart {
+    #[derive(Default, uniffi::Record)]
+    Pages by #[derive(uniffi::Enum)] PagePart {
         /// The list of agents but its rows, which follow on their own.
         fleet: Fleet(Option<AgentListView>),
         new_agent: NewAgent(Option<NewAgentView>),
@@ -112,7 +112,8 @@ parts! {
 
 parts! {
     /// A chat but its rows, which follow on their own.
-    ChatParts by ChatPart {
+    #[derive(uniffi::Record)]
+    ChatParts by #[derive(uniffi::Enum)] ChatPart {
         feed: Feed(FeedView),
         ruler: Ruler(RulerView),
         agent: Agent(AgentView),

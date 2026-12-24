@@ -300,30 +300,23 @@ name = "app-bridge"
 version = "0.2.0"
 dependencies = [
  "app-core",
- "app-desk",
  "app-driver",
  "app-embedded",
  "app-phone",
  "app-values",
- "app-world",
  "aws-lc-rs",
  "base64 0.22.1",
  "client",
  "futures-util",
- "installer",
  "jiff",
  "libc",
- "net-harness",
  "node",
- "os",
- "provider-fakes",
  "reqwest",
  "serde",
  "serde_json",
  "tls",
  "tokio",
  "ui-format",
- "ui-state",
  "uniffi",
  "wire",
 ]
@@ -360,7 +353,6 @@ dependencies = [
  "serde_json",
  "ui-format",
  "ui-state",
- "uniffi",
  "wire",
 ]
 
@@ -369,6 +361,8 @@ name = "app-driver"
 version = "0.1.0"
 dependencies = [
  "app-core",
+ "app-desk",
+ "app-world",
  "bytes",
  "client",
  "futures-util",
@@ -376,6 +370,7 @@ dependencies = [
  "http-body-util",
  "net-harness",
  "node",
+ "os",
  "patience",
  "prost",
  "provider-fakes",
@@ -384,6 +379,7 @@ dependencies = [
  "tokio-util",
  "tonic",
  "tower",
+ "ui-format",
  "ui-state",
  "uuid",
  "wire",
@@ -457,7 +453,6 @@ name = "app-values"
 version = "0.1.0"
 dependencies = [
  "app-core",
- "app-desk",
  "app-phone",
  "serde",
  "thiserror 2.0.20",
@@ -1487,7 +1482,6 @@ dependencies = [
  "serde_json",
  "ui-format",
  "ui-state",
- "uniffi",
  "wire",
 ]
 

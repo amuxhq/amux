@@ -58,8 +58,8 @@ impl Window {
         ByteKey(self.here.profile())
     }
 
-    pub fn write(&mut self, screens: &Screens, name: &str) {
-        screens.write(name, &mut self.w, &mut self.app);
+    pub fn show(&mut self, screens: &Screens, name: &str) {
+        screens.show(name, &mut self.w, &mut self.app);
     }
 
     fn fleet(&mut self, act: FleetAct) {
@@ -321,7 +321,7 @@ pub const SCENES: &[Scene] = &[
 
 fn a_busy_day(screens: &Screens) {
     let mut window = busy(&[]);
-    window.write(screens, "fleet.busy");
+    window.show(screens, "fleet.busy");
     window.go(DeskIntent::Sidebar(SidebarAct::Settled(true)));
     assert!(window.app.screen().frame.sidebar.settled);
     let settled = [
@@ -330,7 +330,7 @@ fn a_busy_day(screens: &Screens) {
         "Rename the crates",
     ];
     assert_eq!(window.settled(), settled);
-    window.write(screens, "fleet.settled");
+    window.show(screens, "fleet.settled");
 }
 
 /// Messages begun to three agents and left there for a fourth's chat. The
@@ -354,7 +354,7 @@ fn unsent(screens: &Screens) {
     let rows = window.app.screen().agents.iter();
     let drafts = rows.filter(|row| row.row.card.draft).count();
     assert_eq!(drafts, begun.len());
-    window.write(screens, "fleet.unsent");
+    window.show(screens, "fleet.unsent");
 }
 
 /// A Mac paired with a build box, neither running anything.
@@ -367,7 +367,7 @@ fn no_agents(screens: &Screens) {
     let list = window.app.screen().pages.fleet.as_ref();
     let list = list.expect("the list is on screen");
     assert_eq!(list.nothing, Some(NoAgents::None { paired: true }));
-    window.write(screens, "fleet.no-agents");
+    window.show(screens, "fleet.no-agents");
 }
 
 /// Nearly everyone at work, more of them than the section's share of the
@@ -390,7 +390,7 @@ fn at_work(screens: &Screens) {
         .iter()
         .find(|section| section.kind == SectionKind::Working);
     assert!(working.expect("some are at work").count >= 11);
-    window.write(screens, "fleet.working");
+    window.show(screens, "fleet.working");
 }
 
 /// The list after setting up was gone through putting every step off, with
@@ -427,7 +427,7 @@ fn finish_setup(screens: &Screens) {
     let setup = window.app.screen().pages.setup.as_ref();
     let finish = setup.and_then(|setup| setup.home.finish.as_ref());
     assert_eq!(finish.expect("it offers to finish").steps.len(), 3);
-    window.write(screens, "fleet.finish-setup");
+    window.show(screens, "fleet.finish-setup");
 }
 
 /// The code an agent was fixing, as its repository has it.
@@ -577,7 +577,7 @@ fn deleting(screens: &Screens) {
         panic!("it says what goes: {:?}", window.delete_warning());
     };
     assert!(goes.uncommitted.is_some() && goes.branch_commits == Some(3));
-    window.write(screens, "fleet.delete-changes");
+    window.show(screens, "fleet.delete-changes");
 
     let (mut window, agent, _) = settled_in_a_workspace();
     window.fleet(FleetAct::Delete(agent));
@@ -585,7 +585,7 @@ fn deleting(screens: &Screens) {
         panic!("it says what goes: {:?}", window.delete_warning());
     };
     assert!(goes.uncommitted.is_none() && goes.branch_commits == Some(0));
-    window.write(screens, "fleet.delete-clean");
+    window.show(screens, "fleet.delete-clean");
 
     let (mut window, agent, _) = settled_in_a_workspace();
     let _looking = window
@@ -593,7 +593,7 @@ fn deleting(screens: &Screens) {
         .hold_request(&window.app, Kind::PreviewDelete, &agent);
     window.fleet(FleetAct::Delete(agent));
     assert_eq!(window.delete_warning(), Some(DeleteWarning::Checking));
-    window.write(screens, "fleet.delete-checking");
+    window.show(screens, "fleet.delete-checking");
 }
 
 /// The New Agent page on the Mac, a build box beside it and a studio out
@@ -696,8 +696,8 @@ fn new_agent(screens: &Screens) {
         Some("amux")
     );
     let anywhere = page.choose_folder_anywhere.clone();
-    window.write(screens, "new-agent.claude");
-    window.write(screens, "new-agent.picker");
+    window.show(screens, "new-agent.claude");
+    window.show(screens, "new-agent.picker");
 
     window.press(&anywhere);
     let page = window
@@ -709,7 +709,7 @@ fn new_agent(screens: &Screens) {
         .expect("the page is open");
     assert!(page.folders.is_some(), "the chooser is open");
     let here = page.choose_folder.clone();
-    window.write(screens, "new-agent.browsing");
+    window.show(screens, "new-agent.browsing");
 
     window.press(&here);
     let typed = FieldId::NewAgentFolder(profile);
@@ -724,7 +724,7 @@ fn new_agent(screens: &Screens) {
         .expect("the page is open");
     let folders = page.folders.as_ref().expect("the chooser is open");
     assert!(folders.groups.iter().any(|group| !group.rows.is_empty()));
-    window.write(screens, "new-agent.path");
+    window.show(screens, "new-agent.path");
 
     let chat = window.here.chat(&flaky);
     window.go(DeskIntent::OpenChat(chat.clone()));
@@ -736,7 +736,7 @@ fn new_agent(screens: &Screens) {
             .as_deref()
             .is_some_and(|waiting| waiting.starts_with("The relay"))
     );
-    window.write(screens, "new-agent.draft");
+    window.show(screens, "new-agent.draft");
 }
 
 /// A first message with two pictures and a long paste among its words.
@@ -788,5 +788,5 @@ fn new_agent_attachments(screens: &Screens) {
         .as_ref()
         .expect("the page is open");
     assert_eq!(page.chips.len(), 3);
-    window.write(screens, "new-agent.attachments");
+    window.show(screens, "new-agent.attachments");
 }

@@ -1,147 +1,33 @@
-//! Real-node seam checks: each of the six design-§10 scenarios runs the same
-//! sequence of user actions through `app-world` (`TestApp<DeskCore>`) and
-//! through real `net-harness` daemons via `attach_desk` (`DeskApp`), then
-//! asserts both produce the exact same observable outcome.
+//! A world in memory answers as real daemons do: each test runs the same
+//! sequence of a person's actions through `app-world` (`TestApp<DeskCore>`)
+//! and, by a [`Window`], through `net-harness` daemons, and both must come to
+//! the same thing on screen.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
-use std::thread::JoinHandle;
 
-use app_bridge::{DeskApp, FileRead, attach_desk};
 use app_core::accounts::{AccountNews, AccountsAct, SignInWent, SignedIn, Standing};
 use app_core::composer::{ComposerAct, Notice};
-use app_core::kit::{ChatId, Effect, FileBytes, Handed as _, HostNews, Input, Words};
+use app_core::kit::{ChatId, FileBytes, HostNews, Input, Words};
 use app_core::message::{MessageAct, NotAttached, NotAttachedWhy, Picked};
 use app_core::new_agent::{NewAgentAct, WhyNot};
 use app_core::review::ReviewAct;
 use app_core::terminals::{TerminalKeyPress, TerminalRunState, TerminalState, TerminalsAct};
 use app_core::{
     Act, ChatPane, DeviceLine, DevicePlace, FieldId, Offer, Page, ReviewBanner, ReviewCommentAt,
-    ReviewCommentState, ReviewRowOf, ScreenMoved, Why,
+    ReviewCommentState, ReviewRowOf, Why,
 };
-use app_desk::{DeskChanges, DeskConfig, DeskCore, DeskIntent, DeskScreen};
-use app_driver::Woken;
+use app_desk::{DeskCore, DeskIntent};
 use app_world::{Machine, World};
-use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Relay, Topology};
+use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Relay, Topology};
 use provider_fakes::script::Step;
 use ui_format::LineKind;
 use ui_state::AgentKey;
 use wire::ByteKey;
 
+use crate::window::Window;
+
 const ADA: &str = "ada@example.com";
-
-// --- wake-driven real-node window harness -----------------------------------
-
-struct Window {
-    app: Arc<DeskApp>,
-    copy: Option<DeskScreen>,
-    effects: Vec<Effect>,
-    kept: HashMap<String, Option<Vec<u8>>>,
-    /// Signals that the core thread pumped new changes to take.
-    moved: Receiver<()>,
-    core: Option<JoinHandle<()>>,
-}
-
-impl Window {
-    fn open(app: DeskApp) -> Self {
-        let app = Arc::new(app);
-        let (say, moved) = channel();
-        let stepped = app.clone();
-        let core = std::thread::spawn(move || {
-            while stepped.wait_wake(-1) != Woken::Stopped {
-                if stepped.pump() && say.send(()).is_err() {
-                    return;
-                }
-            }
-        });
-        let mut window = Self {
-            app,
-            copy: None,
-            effects: Vec::new(),
-            kept: HashMap::new(),
-            moved,
-            core: Some(core),
-        };
-        window.apply(window.app.take());
-        window
-    }
-
-    fn apply(&mut self, changes: DeskChanges) {
-        let whole = changes.opened.into_iter();
-        let whole = whole.map(|opened| ScreenMoved::Whole(opened.frame, opened.pages));
-        let frame = changes.frame.into_iter().map(ScreenMoved::Frame);
-        let shared = changes.shared.into_iter().map(ScreenMoved::Shared);
-        self.copy = DeskScreen::apply(self.copy.take(), whole.chain(frame).chain(shared).collect());
-        for effect in changes.effects {
-            match effect {
-                Effect::Keep { name, bytes } => {
-                    self.kept.insert(name, bytes);
-                }
-                Effect::ReadKept { name } => {
-                    let bytes = self.kept.get(&name).cloned().flatten();
-                    self.app.kept(name, bytes);
-                }
-                effect => self.effects.push(effect),
-            }
-        }
-    }
-
-    fn send(&mut self, intent: impl Into<DeskIntent>) {
-        self.apply(self.app.send(intent.into()));
-    }
-
-    fn press(&mut self, offer: &Offer) {
-        let act = offer
-            .ready()
-            .unwrap_or_else(|| panic!("expected ready offer, got {offer:?}"))
-            .clone();
-        self.send(act);
-    }
-
-    fn screen(&self) -> &DeskScreen {
-        self.copy.as_ref().expect("screen has been taken")
-    }
-
-    fn pane(&self) -> Option<&ChatPane> {
-        let screen = self.copy.as_ref()?;
-        screen.chats.get(screen.frame.chat.as_ref()?)
-    }
-
-    fn until_screen(&mut self, what: &str, shows: impl Fn(&DeskScreen) -> bool) {
-        while !self.copy.as_ref().is_some_and(&shows) {
-            let said = self.moved.recv_timeout(PATIENCE);
-            assert!(
-                said.is_ok(),
-                "timed out waiting for {what}: {:?}",
-                self.copy
-            );
-            self.apply(self.app.take());
-        }
-    }
-
-    fn until_pane(&mut self, what: &str, shows: impl Fn(&ChatPane) -> bool) {
-        while !self.pane().is_some_and(&shows) {
-            let said = self.moved.recv_timeout(PATIENCE);
-            assert!(
-                said.is_ok(),
-                "timed out waiting for {what}: {:?}",
-                self.copy
-            );
-            self.apply(self.app.take());
-        }
-    }
-}
-
-impl Drop for Window {
-    fn drop(&mut self) {
-        self.app.stop();
-        if let Some(core) = self.core.take() {
-            let _ = core.join();
-        }
-    }
-}
 
 /// Ensures no real terminal processes outlive a test, even on panic.
 struct TerminalReaper(PathBuf);
@@ -327,8 +213,7 @@ fn folder_removed_before_start() {
         let folder = desk.work.join("vanish");
         std::fs::create_dir_all(&folder).unwrap();
 
-        let mut window =
-            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window = Window::open(&tokio, &desk.front_door);
         let profile = ByteKey(desk.profile.as_bytes().to_vec());
         window.send(DeskIntent::OpenPage(Page::NewAgent));
         window.until_screen("new agent page loads device and agents", |screen| {
@@ -562,8 +447,7 @@ fn line_added_above_reviewed_line() {
         let file = desk.dir.join("repositories").join("code").join("b.txt");
         std::fs::write(&file, "one\nTWO\n").unwrap();
 
-        let mut window =
-            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window = Window::open(&tokio, &desk.front_door);
         let chat = chat_id(
             desk.profile.as_bytes(),
             worker.host_id.as_bytes(),
@@ -839,8 +723,7 @@ fn last_view_closed_at_prompt_and_during_job() {
         let worker = net.agent("worker").unwrap();
         let _reaper = TerminalReaper(node::profile_dir(&desk.data_dir, desk.profile));
 
-        let mut window =
-            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window = Window::open(&tokio, &desk.front_door);
         let chat = chat_id(
             desk.profile.as_bytes(),
             worker.host_id.as_bytes(),
@@ -1129,8 +1012,7 @@ fn two_devices_paired_and_restarted() {
             agent: worker.id.as_bytes().to_vec(),
         };
 
-        let mut window =
-            Window::open(attach_desk(&laptop.front_door, DeskConfig::default()).unwrap());
+        let mut window = Window::open(&tokio, &laptop.front_door);
         window.send(DeskIntent::OpenPage(Page::Devices));
         window.until_screen("paired peer online", |screen| {
             screen.pages.devices.as_ref().is_some_and(|devices| {
@@ -1339,8 +1221,7 @@ fn blob_write_failing() {
         let blobs_path = net.agent_dir("worker").unwrap().join("blobs");
         block_path_with_file(&blobs_path);
 
-        let mut window =
-            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window = Window::open(&tokio, &desk.front_door);
         let chat = chat_id(
             desk.profile.as_bytes(),
             worker.host_id.as_bytes(),
@@ -1372,12 +1253,15 @@ fn blob_write_failing() {
             && composer.send == Offer::Disabled(Why::StillAttaching);
 
         let (app, read) = (window.app.clone(), bytes.clone());
-        std::thread::spawn(move || app.file_read(9, FileRead::Read(read)));
+        std::thread::spawn(move || app.file_read(9, Ok(FileBytes::of(read))));
         window.until_pane("blob write failure surfaced", |pane| {
             pane.composer.notice.is_some() && pane.composer.chips.is_empty()
         });
 
-        assert_eq!(window.app.blob(hash.into()), None);
+        assert_eq!(
+            window.app.with(|core| core.blob(&ByteKey(hash.clone()))),
+            None
+        );
         let composer = &window.pane().expect("pane").composer;
         let (not_attached_name, not_attached_failed) = match &composer.notice {
             Some(Notice::NotAttached(NotAttached { name, why })) => {
@@ -1522,8 +1406,7 @@ fn sign_out_and_return() {
         tokio.block_on(net.set_up("desk", None)).unwrap();
         let desk = net.host("desk").unwrap();
 
-        let mut window =
-            Window::open(attach_desk(&desk.front_door, DeskConfig::default()).unwrap());
+        let mut window = Window::open(&tokio, &desk.front_door);
         window.send(DeskIntent::OpenPage(Page::Accounts));
         window.until_screen("profile signed in with agent listed", |screen| {
             screen

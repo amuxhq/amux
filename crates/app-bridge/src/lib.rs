@@ -26,7 +26,7 @@ use app_values::{
 pub use client::Surface;
 #[cfg(unix)]
 pub use page::{
-    BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar, DrawnField, DrawnPage,
+    BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar, DrawnField, DrawnPage,
     DrawnSheet, PageHost,
 };
 

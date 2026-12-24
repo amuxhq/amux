@@ -1578,6 +1578,34 @@ fn a_page_rests_with_all_or_none_of_what_folds_over_its_beginning() {
     assert!(far < 0.0 && far > -100.0, "{far}");
 }
 
+fn read_again(around: &Around, made: &Made) -> El<&'static str> {
+    match made.did.last() {
+        Some(&"reads") => scroll("note", button("reading", 40.0)),
+        _ => under_title(around, made),
+    }
+}
+
+#[test]
+fn a_page_pulled_to_read_it_again_goes_back_though_it_came_anew_under_the_finger() {
+    let mut hand = hand(read_again);
+    let rests = hand.at("a").y;
+    hand.down(50.0, 100.0);
+    for y in 1..=10 {
+        hand.passes(16);
+        hand.to(50.0, 100.0 + 10.0 * y as f32);
+    }
+    for step in ["reads", "was read"] {
+        hand.turns.raise(|made| made.step(step), hand.now);
+        hand.passes(16);
+    }
+    hand.to(50.0, 260.0);
+    hand.passes(200);
+    assert!(hand.at("a").y > rests, "it goes on with the finger");
+    hand.up(50.0, 260.0);
+    hand.passes(2000);
+    assert_eq!(hand.at("a").y, rests);
+}
+
 #[test]
 fn a_flick_to_the_beginning_brings_in_what_is_over_it() {
     let mut hand = hand(under_title);
@@ -1589,7 +1617,8 @@ fn a_flick_to_the_beginning_brings_in_what_is_over_it() {
     for _ in 0..120 {
         hand.passes(16);
         let at = point(50.0, 200.0);
-        most = most.max(-hand.turns.gone_under(at));
+        let [_, gone] = hand.turns.gone_under(at).expect("the list is there");
+        most = most.max(-gone);
     }
     assert_eq!(hand.at("a").y, 170.0);
     assert!(most > 60.0, "it goes past the end and comes back: {most}");

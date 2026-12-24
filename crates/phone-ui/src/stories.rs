@@ -113,6 +113,8 @@ fn every_page_can_be_shown_and_pressed() {
                         edges: [64.0, 0.0, 34.0, 0.0],
                         title: 0.0,
                         above: 0.0,
+                        kept: 0.0,
+                        free: 0.0,
                         keyboard,
                         text,
                         fingers,

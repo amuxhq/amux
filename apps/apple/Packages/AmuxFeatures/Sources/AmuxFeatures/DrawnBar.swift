@@ -12,6 +12,8 @@ public struct DrawnBar {
     public let large: Bool
     /// The system's own search field is in it, for the list of agents.
     public let searches: Bool
+    /// What the page does when it is pulled down from its beginning.
+    public let pulls: DrawnBarPull?
     /// What a press on the title does.
     public let opens: (() -> Void)?
     public let start: [DrawnBarButton]
@@ -19,7 +21,7 @@ public struct DrawnBar {
 
     public init(
         title: String, under: String?, changed: DrawnChange?, large: Bool, searches: Bool,
-        opens: (() -> Void)?,
+        pulls: DrawnBarPull?, opens: (() -> Void)?,
         start: [DrawnBarButton], end: [DrawnBarButton]
     ) {
         self.title = title
@@ -27,9 +29,22 @@ public struct DrawnBar {
         self.changed = changed
         self.large = large
         self.searches = searches
+        self.pulls = pulls
         self.opens = opens
         self.start = start
         self.end = end
+    }
+}
+
+/// What is on the page is read again.
+public struct DrawnBarPull {
+    public let act: () -> Void
+    /// It is being read, whoever asked for it.
+    public let going: Bool
+
+    public init(act: @escaping () -> Void, going: Bool) {
+        self.act = act
+        self.going = going
     }
 }
 

@@ -382,9 +382,14 @@ impl<M: App> Content for Turns<M> {
         })
     }
 
-    fn gone_under(&self, at: Point) -> f32 {
+    fn gone_under(&self, at: Point) -> Option<[f32; 2]> {
+        let inside = self.inside.try_borrow().ok()?;
+        inside.ui.gone_under(inside.ui.in_points(at))
+    }
+
+    fn moves_with_its_room(&self, at: Point, by: f32) -> bool {
         let inside = self.inside.try_borrow();
-        inside.map_or(0.0, |inside| inside.ui.gone_under(inside.ui.in_points(at)))
+        inside.is_ok_and(|inside| inside.ui.moves_with_its_room(inside.ui.in_points(at), by))
     }
 
     fn tall(&self) -> f32 {

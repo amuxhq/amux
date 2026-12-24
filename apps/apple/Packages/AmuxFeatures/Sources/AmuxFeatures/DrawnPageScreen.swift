@@ -19,6 +19,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     }
     private var shown: DrawnBar?
     private lazy var search = AgentSearch(navigationItem, phone: phone) { [weak self] in self?.measureAgain() }
+    private lazy var refresh = PagePull { [weak self] in self?.shown?.pulls }
     /// What the bar was last measured for.
     private var measured: BarMeasure?
     /// What came of it, which the bar is again after a search.
@@ -78,6 +79,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         definesPresentationContext = true
         view.addPinnedSubview(drawn.view)
         drawn.view.topEdgeEffect.style = .soft
+        refresh.sync(on: drawn.view)
         setContentScrollView(drawn.view, for: .top)
         if case .tab(.agents) = place { drawn.view.keyboardDismissMode = .onDrag }
         if talks {
@@ -200,6 +202,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     public func show(_ bar: DrawnBar) {
         shown = bar
         self.bar.show(bar, traits: traitCollection)
+        refresh.sync(on: drawn?.view)
         showSearch()
         measureBar()
     }
@@ -383,6 +386,43 @@ final class DrawnPageQuestions {
         asks.addAction(UIAlertAction(title: name, style: .cancel) { _ in answer(does) })
         alert = asks
         screen.present(asks, animated: animated)
+    }
+}
+
+/// The system's own pull to refresh on a page that can be read again.
+@MainActor
+final class PagePull: NSObject {
+    private let pulls: () -> DrawnBarPull?
+    private let control = UIRefreshControl()
+    /// It has not been seen for long enough to go yet.
+    private var new: Task<Void, Never>?
+
+    init(_ pulls: @escaping () -> DrawnBarPull?) {
+        self.pulls = pulls
+        super.init()
+        control.addTarget(self, action: #selector(pulled), for: .valueChanged)
+        // The page itself fills all that the scroll view shows.
+        control.layer.zPosition = 1
+    }
+
+    func sync(on view: UIScrollView?) {
+        guard let view else { return }
+        let wants = pulls() == nil ? nil : control
+        if view.refreshControl !== wants { view.refreshControl = wants }
+        // Only a pull shows it, and not a refresh asked for in another way.
+        if new == nil, control.isRefreshing, pulls()?.going != true { control.endRefreshing() }
+    }
+
+    @objc private func pulled() {
+        pulls()?.act()
+        // The page says a moment later that it is being read, or never where
+        // that took no time.
+        new = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self else { return }
+            new = nil
+            sync(on: control.superview as? UIScrollView)
+        }
     }
 }
 

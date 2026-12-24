@@ -100,6 +100,11 @@ impl Around {
         } = self.phone;
         [top, right, bottom.max(keyboard), left].map(|px| px / self.scale)
     }
+
+    /// [`Phone::kept`] in points.
+    pub fn kept(&self) -> f32 {
+        self.phone.kept / self.scale
+    }
 }
 
 /// What only a page on a phone has around it.
@@ -114,6 +119,12 @@ pub struct Phone {
     /// Room over the page's beginning that is out of sight until it is pulled
     /// in, for what the system shows there: its search field.
     pub above: f32,
+    /// Room to leave over what scrolls and can be read again by a pull, now:
+    /// the system shows there that this goes on.
+    pub kept: f32,
+    /// How far that is pulled past its beginning before it gives way: UIKit
+    /// lets go of a list as far as its spinner is tall.
+    pub free: f32,
     /// How far up from the bottom the keyboard covers it, now: it is told
     /// anew for every frame while the keyboard moves.
     pub keyboard: f32,
@@ -128,6 +139,8 @@ impl Phone {
         edges: [0.0; 4],
         title: 0.0,
         above: 0.0,
+        kept: 0.0,
+        free: 0.0,
         keyboard: 0.0,
         text: 1.0,
         fingers: Fingers::Apple,
@@ -567,10 +580,16 @@ pub trait Content {
     fn sideways(&self, _at: Point) -> [bool; 2] {
         [false; 2]
     }
-    /// How much of what goes up and down here has gone past its upper edge:
-    /// a system fades what is under its bar, and only once something is.
-    fn gone_under(&self, _at: Point) -> f32 {
-        0.0
+    /// Where what goes up and down here begins, from the top, and how much of
+    /// it has gone past that: a system fades what is under its bar, and only
+    /// once something is. None where nothing here does.
+    fn gone_under(&self, _at: Point) -> Option<[f32; 2]> {
+        None
+    }
+    /// Whether what goes up and down here moves by all of it as the room under
+    /// it shrinks, or grows by up to `by` pixels.
+    fn moves_with_its_room(&self, _at: Point, _by: f32) -> bool {
+        false
     }
     /// How tall all of it would be at the width it has, with room for what it
     /// scrolls: a sheet is no taller than what is in it.

@@ -75,7 +75,14 @@ pub fn file(screen: &PhoneScreen, of: &FilesOf, id: u64, app: &FromApp) -> El<Do
         ];
         column([
             column(above).pads([top, right, 0.0, left]),
-            body(&open, device, screen, app, [0.0, right, bottom, left]).grow_down(),
+            body(
+                &open,
+                device,
+                screen,
+                app,
+                [app.around.kept(), right, bottom, left],
+            )
+            .grow_down(),
         ])
     })
 }

@@ -62,6 +62,20 @@ impl Bends {
     }
 }
 
+/// What gives way at its ends.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Room {
+    pub long: f32,
+    /// How far it follows the finger past its beginning before it does.
+    pub free: f32,
+}
+
+impl From<f32> for Room {
+    fn from(long: f32) -> Self {
+        Self { long, free: 0.0 }
+    }
+}
+
 /// How far past its end something has been pulled, and its way back.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Pull {
@@ -76,14 +90,17 @@ pub(crate) struct Pull {
 impl Pull {
     /// How far everything is drawn from its place. On Android nothing moves:
     /// it [stretches](Self::stretch).
-    pub fn shows(&self, now: Time, bends: Bends, long: f32) -> f32 {
+    pub fn shows(&self, now: Time, bends: Bends, room: impl Into<Room>) -> f32 {
         if bends == Bends::Android {
             return 0.0;
         }
+        let Room { long, free } = room.into();
         let ([gives, most, stiff], lasts) = bends.numbers(long);
         let Some((since, from, fast)) = self.back else {
-            let shows = most - most / (self.fingers.abs() * gives / most + 1.0);
-            return shows.copysign(self.fingers);
+            let free = self.fingers.clamp(0.0, free);
+            let more = self.fingers - free;
+            let shows = most - most / (more.abs() * gives / most + 1.0);
+            return free + shows.copysign(more);
         };
         let gone = now.saturating_sub(since);
         if gone > lasts {
@@ -107,10 +124,10 @@ impl Pull {
     }
 
     /// Let go where it is, while it went so fast.
-    pub fn let_go(&self, now: Time, fast: f32, bends: Bends, long: f32) -> Self {
+    pub fn let_go(&self, now: Time, fast: f32, bends: Bends, room: impl Into<Room>) -> Self {
         let from = match bends {
             Bends::Android => self.fingers,
-            _ => self.shows(now, bends, long),
+            _ => self.shows(now, bends, room),
         };
         // An edge effect that is let go only comes back.
         let fast = if bends == Bends::Android { 0.0 } else { fast };
@@ -121,17 +138,20 @@ impl Pull {
     }
 
     /// Taken again by the fingers, where it is.
-    pub fn caught(&mut self, now: Time, bends: Bends, long: f32) {
+    pub fn caught(&mut self, now: Time, bends: Bends, room: impl Into<Room>) {
         if self.back.is_none() {
             return;
         }
         let fingers = match bends {
             Bends::Android => self.drawn_out(now),
             _ => {
+                let Room { long, free } = room.into();
                 let ([gives, most, _], _) = bends.numbers(long);
                 let shows = self.shows(now, bends, long);
-                let left = (1.0 - shows.abs() / most).max(0.01);
-                ((1.0 / left - 1.0) * most / gives).copysign(shows)
+                let free = shows.clamp(0.0, free);
+                let more = shows - free;
+                let left = (1.0 - more.abs() / most).max(0.01);
+                free + ((1.0 / left - 1.0) * most / gives).copysign(more)
             }
         };
         *self = Self {
@@ -517,6 +537,33 @@ mod tests {
             track.speed(ms(56), Fingers::Android).y,
             2.0 * 10_000.0 * 0.056,
         );
+    }
+
+    #[test]
+    fn what_can_be_read_again_gives_way_only_past_the_spinner() {
+        let room = Room {
+            long: 700.0,
+            free: 60.0,
+        };
+        let shows = |fingers| {
+            let pull = Pull {
+                fingers,
+                back: None,
+            };
+            pull.shows(ms(0), Bends::Apple, room)
+        };
+        assert_eq!(shows(50.0), 50.0);
+        // As far as UIKit's own list went.
+        assert!((shows(130.0) - 96.0).abs() < 1.5, "{}", shows(130.0));
+        assert!((shows(190.0) - 124.0).abs() < 1.5, "{}", shows(190.0));
+        assert!((shows(-70.0) + 36.5).abs() < 1.0, "only at its beginning");
+        // Caught on its way back it is where the finger would have had it.
+        let mut pull = Pull {
+            fingers: 0.0,
+            back: Some((ms(0), 96.0, 0.0)),
+        };
+        pull.caught(ms(0), Bends::Apple, room);
+        assert!((pull.shows(ms(0), Bends::Apple, room) - 96.0).abs() < 0.1);
     }
 
     #[test]

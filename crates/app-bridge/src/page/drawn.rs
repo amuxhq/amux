@@ -23,8 +23,8 @@ use phone_ui::{Do, Drawn, FromApp, Kept, Look, Made, Now, WebNow, Written};
 use super::newest::Newest;
 use super::workers::Workers;
 use super::{
-    BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar, DrawnField, DrawnSheet, PageHost,
-    system,
+    BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar, DrawnField, DrawnSheet,
+    PageHost, system,
 };
 use crate::PhoneApp;
 
@@ -382,6 +382,10 @@ impl DrawnBar {
             changed: bar.changed.map(BarChanged::from),
             large: bar.large,
             searches: bar.searches,
+            pulls: bar.pulls.map(|it| BarPull {
+                act: act(it.does),
+                going: it.going,
+            }),
             opens: bar.opens.map(act),
             leaves: bar.leaves.map(act),
             start: bar.start.into_iter().map(button).collect(),

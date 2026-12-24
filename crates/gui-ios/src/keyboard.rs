@@ -13,9 +13,10 @@ use gui::window::Time;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, Message as _, msg_send};
 use objc2_core_foundation::CGPoint;
-use objc2_foundation::{NSArray, NSString, NSValue};
+use objc2_foundation::{NSArray, NSNumber, NSString, NSValue};
 use objc2_quartz_core::{
-    CAAnimation, CABasicAnimation, CAMediaTiming as _, CAPropertyAnimation, CASpringAnimation,
+    CAAnimation, CABasicAnimation, CAKeyframeAnimation, CAMediaTiming as _, CAPropertyAnimation,
+    CASpringAnimation, kCAFillModeBoth,
 };
 use objc2_ui_kit::{NSLayoutConstraint, NSValueUIGeometryExtensions as _, UIView};
 
@@ -75,6 +76,78 @@ impl Keyboard {
         let by = (on.bounds().size.height - top).max(0.0);
         Covers { by, moving }
     }
+}
+
+/// How often the page's way beside the keyboard is worked out, in seconds.
+const STEP: f64 = 1.0 / 120.0;
+const EARLY: Time = Time::from_millis(50);
+
+impl Keyboard {
+    /// It is on its way up, by an animation that has begun: all of the way is
+    /// known.
+    pub fn is_rising(&self, now: Time) -> bool {
+        let layer = self.tied.layer();
+        let keys = layer.animationKeys();
+        let moves = keys.iter().flatten();
+        let mut moves = moves.filter_map(|key| animation(&layer, &key));
+        left_to_go(&layer, now).is_some_and(|left| left > 0.0)
+            && moves.all(|it| it.beginTime() != 0.0)
+    }
+
+    /// The way a page laid out for the moment `laid` has yet to go to stay on the
+    /// keyboard: Core Animation takes it there, as it does the keyboard, for
+    /// as long as no later frame of the page is up. The keyboard leaves `foot`
+    /// uncovered before it is all gone.
+    pub fn goes_on(
+        &self,
+        on: &UIView,
+        foot: f64,
+        laid: Time,
+        now: Time,
+    ) -> Option<Retained<CAAnimation>> {
+        let layer = self.tied.layer();
+        let tall = on.bounds().size.height;
+        let place = layer.position().y;
+        let covers = |at: Time| {
+            let left = left_to_go(&layer, at);
+            left.map(|left| (tall - place - left).max(foot))
+        };
+        let is = covers(laid)?;
+        let ends = left_for(&layer, now)?;
+        // This may be up some time before the moment it is laid out for.
+        let from = now.saturating_sub(EARLY);
+        let steps = ((ends + EARLY.as_secs_f64()) / STEP).ceil().max(1.0);
+        let way = (0..=steps as u32).map(|step| {
+            let at = from + Time::from_secs_f64(f64::from(step) * STEP);
+            let goes = is - covers(at).unwrap_or((tall - place).max(foot));
+            NSNumber::new_f64(goes)
+        });
+        let way: Vec<_> = way.collect();
+        let path = NSString::from_str("position.y");
+        let goes = CAKeyframeAnimation::animationWithKeyPath(Some(&path));
+        // SAFETY: a place across one axis is animated by numbers.
+        unsafe { goes.setValues(Some(&NSArray::from_retained_slice(&way).cast_unchecked())) };
+        goes.setAdditive(true);
+        goes.setDuration(steps * STEP);
+        goes.setBeginTime(layer.convertTime_fromLayer(from.as_secs_f64(), None));
+        // Until the next frame takes it away, however late that is.
+        goes.setRemovedOnCompletion(false);
+        goes.setFillMode(unsafe { kCAFillModeBoth });
+        Some(Retained::into_super(Retained::into_super(goes)))
+    }
+}
+
+/// How long a layer is still on its way, in seconds.
+fn left_for(layer: &objc2_quartz_core::CALayer, now: Time) -> Option<f64> {
+    let keys = layer.animationKeys();
+    let moves = keys.iter().flatten();
+    let moves = moves.filter_map(|key| animation(layer, &key));
+    let now = layer.convertTime_fromLayer(now.as_secs_f64(), None);
+    let ends = moves.map(|it| match it.beginTime() {
+        0.0 => it.duration(),
+        began => began + it.duration() - now,
+    });
+    ends.reduce(f64::max).filter(|left| *left > 0.0)
 }
 
 /// How far down a layer still is from where it is to end up, at a moment, or

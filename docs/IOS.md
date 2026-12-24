@@ -381,7 +381,8 @@ page's own would, or nothing. `DrawnPages.swift` in the app turns that into the
   puts that into the navigation item.
 - **The core says which sheet is up.** `PhoneApp.sheet()` is asked after every
   change, since a sheet can come from any page, and `PhoneShell` follows it. It
-  is as tall as its page, which `Scroll` gives as its own size.
+  is as tall as its page, which `Scroll` gives as its own size. One with a list
+  in it takes the whole height (`SheetNow::tall`): a list has none of its own.
 - **Fields are native.** The page says which it has and where; `PageFields`
   makes a view for each and gives it back its height. A message keeps the
   composer's own field, and any other is a `PlainPageField`.
@@ -405,6 +406,18 @@ page's own would, or nothing. `DrawnPages.swift` in the app turns that into the
   narrows the list as its scopes. While it is open the bar does not fold, and
   the page begins at whatever height it has. Its navigation item is left alone
   while the field opens or closes: UIKit leaves the bar half way if it changes.
+- **Pull to refresh is the system's too** (`PagePull`). The bar's description
+  says what a pull does and whether it is under way (`DrawnBar.pulls`), and the
+  scroll view then has a `UIRefreshControl`. It keeps room open over what
+  scrolls, which the page is told as `Phone.kept`. The page also follows a
+  finger freely as far as the spinner is tall (`Phone.free`), as UIKit's own
+  lists do once they have one.
+- **A page stays on the keyboard between its frames.** Where all of a page moves
+  as the keyboard does, Core Animation carries its view along the keyboard's own
+  curve from where the last frame was laid out (`Keyboard::goes_on`). The
+  keyboard waits for no frame of ours, and the first ones are late while the
+  system brings it up. Under a finger the page is laid out after UIKit has moved
+  the keyboard, in the same frame.
 - **The + of a drawn message box puts up `AttachCards`** over the screen. The
   page says where the box stands and turns the + into a cross until they go.
 

@@ -869,6 +869,13 @@ impl<A: Clone + 'static> Ui<A> {
             aside.borrow_mut().drag(by.x);
             (self.stale, self.dirty) = (true, true);
         } else {
+            // What it took may have given way to another in the same place, as
+            // when a pull has a file read again.
+            if let Some(Is::List(roll)) = place.map(|place| &place.node.is)
+                && !roll.borrow().is_held()
+            {
+                self.take_hold(id);
+            }
             self.tell_scroll(id, at, by, Scrolling::Fingers, came);
         }
     }
@@ -1050,11 +1057,19 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// In pixels, as a list counts. Below zero is what was pulled past its
     /// beginning.
-    pub(crate) fn gone_under(&self, at: Point) -> f32 {
+    pub(crate) fn gone_under(&self, at: Point) -> Option<[f32; 2]> {
+        let place = self.geometry.scrolled(at, point(0.0, 1.0))?;
+        let Is::List(roll) = &place.node.is else {
+            return None;
+        };
+        Some([place.at.y * self.around.scale, roll.borrow().gone() as f32])
+    }
+
+    pub(crate) fn moves_with_its_room(&self, at: Point, by: f32) -> bool {
         let place = self.geometry.scrolled(at, point(0.0, 1.0));
         match place.map(|place| &place.node.is) {
-            Some(Is::List(roll)) => roll.borrow().gone() as f32,
-            _ => 0.0,
+            Some(Is::List(roll)) => roll.borrow().moves_with_its_room(self.now, by),
+            _ => false,
         }
     }
 }

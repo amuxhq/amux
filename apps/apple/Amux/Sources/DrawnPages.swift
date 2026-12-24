@@ -109,6 +109,7 @@ private extension AmuxFeatures.DrawnBar {
         self.init(
             title: bar.title, under: bar.under, changed: bar.changed.map(DrawnChange.init), large: bar.large,
             searches: bar.searches,
+            pulls: bar.pulls.map { pull in .init(act: { pull.act.act() }, going: pull.going) },
             opens: bar.opens.map { act in { act.act() } },
             start: bar.start.map(DrawnBarButton.init), end: bar.end.map(DrawnBarButton.init))
     }

@@ -281,6 +281,8 @@ fn code_rows(
     if let Some(jump) = jump {
         list = list.starts(move |_| jump.to);
     }
+    let [top, right, bottom, left] = clear;
+    let clear = [top + app.around.kept(), right, bottom, left];
     list.el().pads(clear).name("The changes")
 }
 

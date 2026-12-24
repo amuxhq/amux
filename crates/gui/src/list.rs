@@ -24,7 +24,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::coast::{Bends, Coast, Pull};
+use crate::coast::{Bends, Coast, Pull, Room};
 use crate::color::Shade;
 use crate::el::{Align, AnyPart, El, Id, Is, Kind, Node, Part};
 use crate::geom::{Point, Rect, Round, Size, rect, size};
@@ -667,6 +667,8 @@ pub(crate) struct View {
     /// How far it goes on past its beginning, to what is over that, and how
     /// far down a title has gone under what covers its top.
     pub start: [i32; 2],
+    /// How far it follows a finger past its beginning before that gives way.
+    pub free: f32,
     /// How its ends give way. Until fingers have been on it, as the window's
     /// do.
     pub bends: Bends,
@@ -682,12 +684,20 @@ impl Default for View {
             width: 0.0,
             scale: 0.0,
             start: [0; 2],
+            free: 0.0,
             bends: Bends::Mac,
         }
     }
 }
 
 impl View {
+    fn room(&self) -> Room {
+        Room {
+            long: self.height as f32,
+            free: self.free,
+        }
+    }
+
     fn px(&self, points: f32) -> i32 {
         whole(points * self.scale)
     }
@@ -2202,7 +2212,7 @@ impl<A: 'static> Roll<A> {
 
     // The reader's own moves.
 
-    fn is_held(&self) -> bool {
+    pub fn is_held(&self) -> bool {
         self.finger.is_some_and(|(_, holds)| holds)
     }
 
@@ -2215,7 +2225,7 @@ impl<A: 'static> Roll<A> {
     /// from past an end is too slow and short for anybody to mean to stop it.
     pub fn is_caught(&self, now: Time) -> bool {
         let bends = self.view.bends;
-        let long = self.view.height as f32;
+        let long = self.view.room();
         self.coast.is_some()
             || !self.pull.is_back(now, bends)
                 && (bends == Bends::Android
@@ -2246,7 +2256,7 @@ impl<A: 'static> Roll<A> {
             self.coast = Coast::new(when, fast, *fingers, scale);
             self.stop_well();
         } else {
-            let long = self.view.height as f32;
+            let long = self.view.room();
             self.pull = self.pull.let_go(when, fast, bends, long);
         }
     }
@@ -2356,7 +2366,7 @@ impl<A: 'static> Roll<A> {
         let since = self.moved.map_or(LOST, |moved| now.saturating_sub(moved));
         self.taken_over(now);
         self.fingers = how == Scrolling::Fingers;
-        let (bends, long) = (self.view.bends, self.view.height as f32);
+        let (bends, long) = (self.view.bends, self.view.room());
         let mut by = by;
         match how {
             Scrolling::Wheel => self.pull = Pull::default(),
@@ -2816,8 +2826,16 @@ impl<A: 'static> Roll<A> {
 
     /// How far everything is drawn from its place, past an end.
     pub fn pulled(&self, now: Time) -> i32 {
-        let long = self.view.height as f32;
+        let long = self.view.room();
         whole(self.pull.shows(now, self.view.bends, long))
+    }
+
+    /// Whether all of it moves as the room under it shrinks, or grows by up to
+    /// this much: what comes down then has to be there.
+    pub fn moves_with_its_room(&self, now: Time, by: f32) -> bool {
+        let [above, below] = self.beyond();
+        let lifts = self.list.how().lifts && !self.is_held() && below > 0;
+        (below == 0 || lifts) && above as f32 >= by && self.pulled(now) == 0
     }
 
     /// How far its beginning is drawn above where it would be at rest there, or
@@ -2912,6 +2930,7 @@ impl<A: Clone + 'static> Ui<A> {
                 0 => [self.around.phone.above, self.around.phone.title].map(whole),
                 _ => [0; 2],
             },
+            free: self.around.phone.free,
             bends: self.around.bounce.into(),
         };
         if view.height <= 0 || view.width <= 0.0 {

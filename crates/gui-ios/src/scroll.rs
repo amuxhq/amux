@@ -62,6 +62,12 @@ define_class!(
             self.ivars().page.setNeedsLayout();
         }
 
+        #[unsafe(method(adjustedContentInsetDidChange))]
+        fn adjusted_inset_changed(&self) {
+            let _: () = unsafe { msg_send![super(self), adjustedContentInsetDidChange] };
+            self.ivars().page.setNeedsLayout();
+        }
+
         // Only the page moves it: fingers, a field that takes the keyboard,
         // and a bar that changes would too.
         #[unsafe(method(setContentOffset:))]
@@ -105,8 +111,17 @@ define_class!(
 
 impl Scroll {
     /// Stands where the page does: `gone` past where it begins, which is `top`
-    /// down the screen. Up to a screenful, which is as far as a bar looks.
-    pub(crate) fn goes_to(&self, gone: f64, top: f64) {
+    /// down the screen. Up to a screenful, which is as far as a bar looks. What
+    /// scrolls begins `under` that by as much as stands still over it.
+    pub(crate) fn goes_to(&self, gone: f64, top: f64, under: f64) {
+        if let Some(refresh) = self.refresh() {
+            // It places itself, at the very top.
+            let mut shows = refresh.bounds();
+            if shows.origin.y != -under {
+                shows.origin.y = -under;
+                refresh.setBounds(shows);
+            }
+        }
         let stands = gone.min(self.bounds().size.height) - top;
         // The page leaves the room under a bar itself, which the system takes
         // for something under the bar: it would fade a page at rest.
@@ -147,6 +162,21 @@ impl Scroll {
     pub fn tries(&self, offset: Option<f64>) {
         self.ivars().tries.set(offset);
         self.goes();
+    }
+
+    fn refresh(&self) -> Option<Retained<UIView>> {
+        unsafe { msg_send![self, refreshControl] }
+    }
+
+    /// How tall the system's spinner is, where the page can be pulled for it.
+    pub(crate) fn refresh_tall(&self) -> f64 {
+        self.refresh().map_or(0.0, |it| it.bounds().size.height)
+    }
+
+    /// How much room the system keeps over the page for what it shows while the
+    /// page is read again.
+    pub(crate) fn kept_free(&self) -> f64 {
+        self.adjustedContentInset().top - self.safeAreaInsets().top
     }
 
     pub(crate) fn is_trying(&self) -> bool {

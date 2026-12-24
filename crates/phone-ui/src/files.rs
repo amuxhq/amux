@@ -78,7 +78,7 @@ pub fn folder(screen: &PhoneScreen, of: &FilesOf, path: &str, app: &FromApp) -> 
     };
     let writes = find.is_some();
     over_foot(app, [Some(foot)], writes, |[top, right, bottom, left]| {
-        let clear = [0.0, right, bottom, left];
+        let clear = [app.around.kept(), right, bottom, left];
         let listed = match (find, rows) {
             (Some(find), _) => found::found(look, of, device, find, clear),
             (None, None) => note(look, say::LOADING).pads(clear),

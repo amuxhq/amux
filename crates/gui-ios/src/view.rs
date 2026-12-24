@@ -76,8 +76,14 @@ pub struct Inner {
     /// A view nobody sees, at the bar's foot: UIKit moves it there in whatever
     /// animation it changes the bar in, and the page's top goes along.
     foot: OnceCell<Retained<UIView>>,
-    /// It is on its way.
+    /// Another, as far down as the room kept over a page read again is tall.
+    kept: OnceCell<Retained<UIView>>,
+    /// One of them is on its way.
     folds: Cell<bool>,
+    /// The moment it was last laid out for.
+    laid: Cell<Time>,
+    /// Core Animation takes it all the way the keyboard goes up.
+    carried: Cell<bool>,
 }
 
 /// The bar over a page that does not always have one height, in points.
@@ -151,8 +157,21 @@ define_class!(
         fn refresh(&self, link: &CADisplayLink) {
             // The moment this frame will be seen.
             let now = Time::from_secs_f64(link.targetTimestamp());
+            // A finger that drags the keyboard has moved it by now, and what
+            // is tied to it goes there with the next layout: that is not to be
+            // the one after this frame.
+            let covers = self.ivars().covers.get();
+            if covers.by > 0.0
+                && !covers.moving
+                && let Some(window) = UIView::window(self)
+            {
+                self.ivars().drew.set(true);
+                window.layoutIfNeeded();
+            }
             self.ivars().drew.set(false);
-            self.stand(now);
+            if !self.is_carried(now) {
+                self.stand(now);
+            }
             if self.ivars().stale.get() || self.wanted().is_some_and(|it| it <= now) {
                 self.draw(now);
             }
@@ -369,7 +388,10 @@ impl View {
             owed_keys: Cell::new(None),
             bar: Cell::default(),
             foot: OnceCell::new(),
+            kept: OnceCell::new(),
             folds: Cell::default(),
+            laid: Cell::default(),
+            carried: Cell::default(),
         });
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         view.setMultipleTouchEnabled(false);
@@ -498,14 +520,23 @@ impl View {
             return;
         }
         let covers = keyboard.covers(self, now);
+        ivars.laid.set(now);
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
         let traits = self.traitCollection();
+        let kept = scroll.as_ref().map_or(0.0, |it| it.kept_free());
+        let free = scroll.as_ref().map_or(0.0, |it| it.refresh_tall());
         let mut edges = scroll.map_or_else(|| self.safeAreaInsets(), |it| it.safeAreaInsets());
         // The page goes under a bar that folds by its own scrolling: were its
         // beginning to follow the bar as well, it would go twice as far.
         let bar = ivars.bar.get();
-        edges.top = self.top(bar.map_or(edges.top, |bar| bar.foot), now);
+        let top = bar.map_or(edges.top, |bar| bar.foot);
+        let (top, folds) = self.goes_down(&ivars.foot, top, now, false);
+        edges.top = top;
+        // UIKit makes that room at one stroke, and only what it scrolls itself
+        // goes there slowly.
+        let (kept, opens) = self.goes_down(&ivars.kept, kept, now, true);
+        ivars.folds.set(folds || opens);
         let whole = |it: f64| (it * scale).round() as f32;
         // How much larger than usual the system sets the words of a page.
         let body = UIFontMetrics::metricsForTextStyle(unsafe { UIFontTextStyleBody });
@@ -526,6 +557,8 @@ impl View {
                 edges: [edges.top, edges.right, edges.bottom, edges.left].map(whole),
                 title: bar.map_or(0.0, |bar| whole(bar.title)),
                 above: bar.map_or(0.0, |bar| whole(bar.above)),
+                kept: whole(kept),
+                free: whole(free),
                 keyboard: whole(covers.by),
                 text: (text / 100.0) as f32,
                 fingers: Fingers::Apple,
@@ -539,30 +572,40 @@ impl View {
         ivars.stale.set(true);
     }
 
-    /// Where the page begins at a moment, on the way to where it is to.
-    fn top(&self, to: f64, now: Time) -> f64 {
-        let foot = self.ivars().foot.get_or_init(|| {
-            let foot = UIView::new(self.mtm());
-            foot.setHidden(true);
-            self.addSubview(&foot);
-            foot
+    /// Where a view nobody sees, which is moved down to somewhere, is at a
+    /// moment, and whether it is still on its way: in the animation this is
+    /// called in, or in one of its own.
+    fn goes_down(
+        &self,
+        view: &OnceCell<Retained<UIView>>,
+        to: f64,
+        now: Time,
+        own: bool,
+    ) -> (f64, bool) {
+        let goes = view.get_or_init(|| {
+            let goes = UIView::new(self.mtm());
+            goes.setHidden(true);
+            self.addSubview(&goes);
+            goes
         });
-        let layer = foot.layer();
-        if foot.center().y != to {
-            let at = CGPoint::new(0.0, to);
-            // It comes on the screen with the bar as it is.
+        if goes.center().y != to {
+            let moves = goes.clone();
+            let moves = RcBlock::new(move || moves.setCenter(CGPoint::new(0.0, to)));
+            let mtm = self.mtm();
+            // It comes on the screen as it is.
             match self.ivars().around.get() {
-                Some(_) => foot.setCenter(at),
-                None => {
-                    let foot = foot.clone();
-                    let puts = RcBlock::new(move || foot.setCenter(at));
-                    UIView::performWithoutAnimation(&puts, self.mtm());
+                None => UIView::performWithoutAnimation(&moves, mtm),
+                Some(_) if own => {
+                    let options = UIViewAnimationOptions::empty();
+                    UIView::animateWithSpringDuration_bounce_initialSpringVelocity_delay_options_animations_completion(
+                        0.3, 0.0, 0.0, 0.0, options, &moves, None, mtm,
+                    );
                 }
+                Some(_) => moves.call(()),
             }
         }
-        let left = left_to_go(&layer, now);
-        self.ivars().folds.set(left.is_some());
-        to + left.unwrap_or(0.0)
+        let left = left_to_go(&goes.layer(), now);
+        (to + left.unwrap_or(0.0), left.is_some())
     }
 
     /// The bar over the page has these heights now, or only the one.
@@ -614,7 +657,49 @@ impl View {
         }
         ivars.shown.replace(Some(frame));
         ivars.untold.set(true);
+        self.go_on(now);
         self.tell_scroll();
+    }
+
+    /// Has the whole page go on beside the keyboard until its next frame, where
+    /// all of it moves alike. A frame may be late, as the first are while the
+    /// system brings the keyboard up, and the keyboard waits for none.
+    fn go_on(&self, now: Time) {
+        let key = NSString::from_str("beside the keyboard");
+        let layer = self.layer();
+        layer.removeAnimationForKey(&key);
+        let ivars = self.ivars();
+        ivars.carried.set(false);
+        let (Some(around), Some(keyboard)) = (ivars.around.get(), ivars.keyboard.get()) else {
+            return;
+        };
+        if !ivars.covers.get().moving {
+            return;
+        }
+        let Phone {
+            edges,
+            keyboard: covers,
+            ..
+        } = around.phone;
+        let at = point(around.width as f32 / 2.0, edges[0] + 1.0);
+        if !ivars
+            .content
+            .moves_with_its_room(at, (covers - edges[2]).max(0.0))
+        {
+            return;
+        }
+        let foot = f64::from(edges[2]) / self.scale();
+        if let Some(goes) = keyboard.goes_on(self, foot, ivars.laid.get(), now) {
+            layer.addAnimation_forKey(&goes, Some(&key));
+            ivars.carried.set(keyboard.is_rising(now));
+        }
+    }
+
+    /// Whether nothing has to be laid out anew for where the keyboard is now:
+    /// what comes in sight as the page goes up is behind the keyboard.
+    fn is_carried(&self, now: Time) -> bool {
+        let keyboard = self.ivars().keyboard.get();
+        self.ivars().carried.get() && keyboard.is_some_and(|it| it.is_rising(now))
     }
 
     /// Has the scroll view around the page stand where the page is.
@@ -623,9 +708,19 @@ impl View {
             return;
         };
         let (scale, top) = (self.scale(), around.phone.edges[0]);
-        let at = point(around.width as f32 / 2.0, top + 1.0);
-        let gone = f64::from(self.content().gone_under(at));
-        scroll.goes_to(gone / scale, f64::from(top) / scale);
+        let middle = around.width as f32 / 2.0;
+        let gone_at = |y: f32| self.content().gone_under(point(middle, y));
+        // Where a line stands still under the bar only what is below it can be
+        // pulled, and nothing goes under the bar.
+        let pulled =
+            || gone_at(around.height as f32 / 2.0).map(|[from, gone]| [from, gone.min(0.0)]);
+        let [from, gone] = gone_at(top + 1.0).or_else(pulled).unwrap_or_default();
+        let points = |px: f32| f64::from(px) / scale;
+        scroll.goes_to(
+            points(gone),
+            points(top + around.phone.kept),
+            points((from - top).max(0.0)),
+        );
         scroll.fits(self);
     }
 

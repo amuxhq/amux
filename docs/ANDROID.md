@@ -168,6 +168,10 @@ before changing it:
 - **`DrawnPages` keeps a page as long as its place is there**, so one come back
   to stands where it was left. A page is destroyed only once its view is off
   the window: Compose still speaks to it until then.
+- **`MovingPages` slides one page over another** (`:shell`). The core says at
+  once where the person is, so the page that is left stays, asleep, until it is
+  out of sight. A finger pulling Back from the edge shows what it goes back to.
+  The tabs' bar belongs to the page a stack stands on, and goes under with it.
 - **What breathes** is a small view of its own whose alpha changes, so the page
   is not drawn again for it.
 - **Fields are the app's.** `PageHost.writesIn` lists those on the page, and

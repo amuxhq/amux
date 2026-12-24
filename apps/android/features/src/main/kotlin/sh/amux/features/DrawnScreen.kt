@@ -48,31 +48,37 @@ import sh.amux.design.Space
 /**
  * A place whose page the core's toolkit draws, under this app's bar, which
  * says and does what the core has for it. Whether the place is drawn there:
- * this app shows a page of its own where not.
+ * this app shows a page of its own where not. One that is not [live] is on its
+ * way out of sight, and stays as it is.
  */
 @Composable
-fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnWith, modifier: Modifier = Modifier): Boolean {
+fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnWith, live: Boolean = true, modifier: Modifier = Modifier): Boolean {
     val drawn = pages.of(name, place) ?: return false
     val bar = drawn.bar
     val chat = ((place as? PhonePlace.Page)?.v1).chat()?.let(with.mirror.shared.chats::get)
-    BackHandler(enabled = bar?.leaves != null) { bar?.leaves?.act() }
+    BackHandler(enabled = live && bar?.leaves != null) { bar?.leaves?.act() }
     AmuxGround(modifier = modifier) {
         Column(Modifier.fillMaxSize()) {
             Box {
-                // A tab's own page has nowhere to go back to.
+                // A tab's own page has nowhere to go back to. The core's Back
+                // is that of the page the person is on.
                 val back = with.mirror.frame.back.value as? PhoneOfferView.Ready
-                val goBack = back?.takeIf { bar?.large != true }?.let { offer -> { with.send(offer.v1) } }
+                val goBack = when {
+                    bar?.large == true -> null
+                    live -> back?.let { offer -> { with.send(offer.v1) } }
+                    else -> ({})
+                }
                 bar?.let { PlaceBar(it, drawn.scrolled, goBack) }
                 chat?.card?.value?.let { Dimmed(it.open, Modifier.matchParentSize()) { with.press(it.turn) } }
             }
-            DrawnPlace(drawn, with, Modifier.weight(1f))
+            DrawnPlace(drawn, with, Modifier.weight(1f), live = live)
         }
         // It is said under the title how the agents are once there are any.
         if (place == PhonePlace.Tab(Tab.AGENTS) && bar?.under != null) {
             NewAgent(with, wide = !drawn.scrolled, Modifier.align(Alignment.BottomEnd))
         }
     }
-    Questions(place, with, chat)
+    if (live) Questions(place, with, chat)
     return true
 }
 

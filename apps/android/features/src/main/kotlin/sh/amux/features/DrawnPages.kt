@@ -35,6 +35,9 @@ class DrawnPages(
     internal fun of(name: String, place: PhonePlace): Drawn? =
         kept[name] ?: Drawn(send).takeIf { it.begins(context) { host -> make(place, host) } }?.also { kept[name] = it }
 
+    /** Whether the toolkit draws what stands in a place. */
+    fun draws(name: String, place: PhonePlace) = of(name, place) != null
+
     /** Its place is there no more. */
     fun forget(name: String) {
         val gone = kept.remove(name) ?: return

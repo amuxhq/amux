@@ -150,11 +150,15 @@ impl View {
     }
 
     /// The page for TalkBack, but for the app's own views in it, which speak
-    /// for themselves.
+    /// for themselves, and for the row past each edge: a finger would find it
+    /// under the bars. TalkBack scrolls to it.
     fn told(&self) -> TreeUpdate {
         let mut told = self.content.access();
+        let tall = self.around.get().map_or(f64::MAX, |it| it.height.into());
         for (_, node) in &mut told.nodes {
-            if node.role() == Role::WebView {
+            let at = node.bounds();
+            let away = at.is_some_and(|at| at.y1 <= 0.0 || at.y0 >= tall);
+            if node.role() == Role::WebView || away {
                 node.set_hidden();
             }
         }

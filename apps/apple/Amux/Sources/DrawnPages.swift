@@ -2,6 +2,7 @@ import AmuxAppCore
 import AmuxBridge
 import AmuxFeatures
 import AmuxPhone
+import AmuxWords
 import UIKit
 
 /// Does what the person did on a page the core's toolkit drew.
@@ -25,7 +26,15 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
     }
 
     func picks(photos: Bool, field: FieldId) {
-        MainActor.assumeIsolated { screen?.pick(photos: photos) }
+        MainActor.assumeIsolated { screen?.pick(photos: photos, for: field) }
+    }
+
+    func bar(bar: AmuxBridge.DrawnBar) {
+        MainActor.assumeIsolated { screen?.show(.init(bar)) }
+    }
+
+    func showsReviewMap() {
+        MainActor.assumeIsolated { screen?.showReviewMap() }
     }
 
     func writesIn(fields: [DrawnField]) {
@@ -40,10 +49,6 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
 
     func clears(field: FieldId) {
         MainActor.assumeIsolated { screen?.clear(field) }
-    }
-
-    func searchEnded() {
-        MainActor.assumeIsolated { screen?.endSearch() }
     }
 
     func finishesWriting() {
@@ -68,13 +73,60 @@ extension Phone {
         // The closures hold the page, and it holds its view.
         return AmuxFeatures.DrawnPage(
             view: Unmanaged<UIScrollView>.fromOpaque(pointer).takeUnretainedValue(),
-            searches: { page.searches(on: $0) },
-            hasField: { number, view in
-                let view = UInt64(UInt(bitPattern: Unmanaged.passUnretained(view).toOpaque()))
-                page.hasField(number: number, view: view)
+            froze: { page.froze(picture: $0) },
+            onScreen: { page.onScreen(on: $0) },
+            fieldPlace: { number in
+                UnsafeRawPointer(bitPattern: UInt(page.fieldPlace(number: number)))
+                    .map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() }
             },
             fieldGone: { page.fieldGone(number: $0) },
             fieldTall: { page.fieldTall(number: $0, height: Double($1)) },
             fieldHasKeyboard: { page.fieldHasKeyboard(number: $0, has: $1) })
+    }
+
+    /// The sheet the core's toolkit has something to be in, if there is one.
+    func drawnSheet() -> DrawnSheetNow? {
+        app.sheet().map { DrawnSheetNow(id: $0.id, shuts: $0.shuts, whole: $0.whole) }
+    }
+}
+
+private extension AmuxFeatures.DrawnBar {
+    init(_ bar: AmuxBridge.DrawnBar) {
+        self.init(
+            title: bar.title, under: bar.under, changed: bar.changed.map(DrawnChange.init), large: bar.large,
+            opens: bar.opens.map { act in { act.act() } },
+            start: bar.start.map(DrawnBarButton.init), end: bar.end.map(DrawnBarButton.init))
+    }
+}
+
+private extension DrawnChange {
+    init(_ of: BarChanged) { self.init(added: of.added, removed: of.removed) }
+}
+
+private extension DrawnBarButton {
+    init(_ button: BarButton) {
+        self.init(
+            shows: .init(button.shows), name: button.name, act: button.act.map { act in { act.act() } },
+            choices: button.choices.map { $0.map(DrawnBarChoice.init) })
+    }
+}
+
+private extension DrawnBarChoice {
+    init(_ choice: BarChoice) {
+        self.init(
+            shows: .init(choice.shows), name: choice.name, more: choice.more, ticked: choice.ticked,
+            warns: choice.warns, act: choice.act.map { act in { act.act() } })
+    }
+}
+
+private extension DrawnBarShows {
+    init(_ shows: BarShows) {
+        self = switch shows {
+        // Both sides are made from the same names.
+        case .icon(let name): .icon(AmuxIcon(rawValue: name) ?? .circleHelp)
+        case .account(let name, let picture, let signedIn):
+            .account(name: name, picture: URL(string: picture), signedIn: signedIn)
+        case .changed(let of): .changed(DrawnChange(of))
+        }
     }
 }

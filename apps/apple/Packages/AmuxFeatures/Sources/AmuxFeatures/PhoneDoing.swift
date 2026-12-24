@@ -26,6 +26,9 @@ public struct PhoneDoing {
     /// A page drawn by the core's own toolkit; none where it is this
     /// package's to draw.
     public var drawnPage: @MainActor (PhonePlace, any DrawnPageHost) -> DrawnPage?
+    /// What the core's toolkit has to be in a sheet over everything. The outer
+    /// is none where the sheets are this package's.
+    public var drawnSheet: @MainActor () -> DrawnSheetNow??
 
     public init(
         send: @escaping @MainActor (PhoneIntent) -> Void = { _ in },
@@ -36,7 +39,8 @@ public struct PhoneDoing {
         picked: PickedFiles = PickedFiles(),
         copy: @escaping @MainActor (String) -> Void = { _ in },
         beginReport: @escaping @MainActor () -> Void = {},
-        drawnPage: @escaping @MainActor (PhonePlace, any DrawnPageHost) -> DrawnPage? = { _, _ in nil }
+        drawnPage: @escaping @MainActor (PhonePlace, any DrawnPageHost) -> DrawnPage? = { _, _ in nil },
+        drawnSheet: @escaping @MainActor () -> DrawnSheetNow?? = { nil }
     ) {
         self.send = send
         self.host = host
@@ -47,6 +51,7 @@ public struct PhoneDoing {
         self.copy = copy
         self.beginReport = beginReport
         self.drawnPage = drawnPage
+        self.drawnSheet = drawnSheet
     }
 
     @MainActor public func act(_ act: Act) { send(.act(act)) }

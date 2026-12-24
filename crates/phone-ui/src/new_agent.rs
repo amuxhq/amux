@@ -14,6 +14,7 @@ use gui::el::{
     Align, El, Item, Offer, column, hosted, mark, maybe, nothing, rich, row, scroll, words,
 };
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::fleet::{self, Stands};
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{device, offer};
@@ -344,13 +345,22 @@ fn opens(
     };
     let end = if opens { chevron(look) } else { nothing() };
     let row = line(look, nothing(), what, end).name(format!("{name}, {now}"));
-    if opens { row.held(HELD) } else { row }
+    if opens {
+        row.held(HELD)
+    } else {
+        // Read whole, as the rows that open are.
+        row.role(Role::Label)
+    }
 }
 
 fn name(look: &Look, view: &NewAgentView) -> El<Do> {
     let field = FieldId::NewAgentName(view.profile.clone());
     let field = hosted(number(&field)).least(0.0, look.grown(22.0));
-    let label = words(span("Name", look.body, INK)).lines(1).stiff();
+    // The field says it.
+    let label = words(span("Name", look.body, INK))
+        .lines(1)
+        .stiff()
+        .unsaid();
     let what = row([label, field.grow()]).gap(14.0);
     line(look, nothing(), what, nothing()).leads_to_field()
 }

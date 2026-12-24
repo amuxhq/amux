@@ -110,20 +110,22 @@ fn titled(title: &str, set: Type, ink: Shade, under: Option<&str>, less: Type) -
     .gap(2.0)
 }
 
-/// A row that names something and says what it is, with a chevron where it
-/// opens something.
+/// A row that opens something, and says what it is now.
 #[track_caller]
-pub fn field(look: &Look, name: &str, value: &str, opens: bool) -> El<Do> {
-    let (what, value) = valued(look, name, value, look.body);
-    let end = row([
-        value,
-        match opens {
-            true => chevron(look),
-            false => nothing(),
-        },
-    ])
-    .gap(6.0);
+pub fn field(look: &Look, name: &str, value: &str) -> El<Do> {
+    let (what, end) = valued(look, name, value, look.body);
+    line(look, nothing(), what, row([end, chevron(look)]).gap(6.0))
+        .held(HELD)
+        .name(format!("{name}, {value}"))
+}
+
+/// A row that only says what something is. A screen reader reads it whole.
+#[track_caller]
+pub fn fact(look: &Look, name: &str, value: &str, set: Type) -> El<Do> {
+    let (what, end) = valued(look, name, value, set);
     line(look, nothing(), what, end)
+        .role(Role::Label)
+        .name(format!("{name}, {value}"))
 }
 
 /// A row with a switch at its end, which `under` says more of.
@@ -162,7 +164,7 @@ pub fn choice(
 
 /// A value at a row's end, or under its name where the person reads so large
 /// that the two would not stand side by side.
-pub fn valued(look: &Look, name: &str, value: &str, set: Type) -> (El<Do>, El<Do>) {
+fn valued(look: &Look, name: &str, value: &str, set: Type) -> (El<Do>, El<Do>) {
     let label = words(span(name.to_owned(), look.body, INK));
     let value = words(span(value.to_owned(), set, MUTED));
     match look.stacks() {

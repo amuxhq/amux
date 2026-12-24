@@ -152,6 +152,7 @@ const STEP: f32 = 40.0;
 /// How near an edge a drag that picks makes the list run, and how fast, in
 /// points a second.
 const EDGE: f32 = 36.0;
+const FINGERS_EDGE: f32 = 56.0;
 const RUNS: Range<f32> = 120.0..1200.0;
 /// No row is put further from the view than this: pixels past it are no longer
 /// whole ones once they are counted in points.
@@ -171,6 +172,7 @@ pub(crate) struct How {
     steps: bool,
     about: f32,
     go: Option<Go>,
+    in_sight: Option<RowId>,
     fades: Option<(f32, Shade)>,
 }
 
@@ -182,6 +184,7 @@ const PLAIN: How = How {
     steps: false,
     about: 60.0,
     go: None,
+    in_sight: None,
     fades: None,
 };
 
@@ -347,6 +350,14 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// This row comes into sight as it is named, and again whenever the list
+    /// is another height after that: a keyboard that comes up does not cover
+    /// what one writes about.
+    pub fn in_sight(mut self, row: Option<RowId>) -> Self {
+        self.how.in_sight = row;
+        self
+    }
+
     /// It has no scroll bar: an end with more past it fades over this much
     /// into what is behind the list.
     pub fn fades(mut self, over: f32, into: Shade) -> Self {
@@ -354,8 +365,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
-    /// Rows that stand at the top for as long as what is under them does, up
-    /// to the next.
+    /// Rows that stand at the top, below any [padding](El::pads) there, for as
+    /// long as what is under them does, up to the next.
     pub fn heads(mut self, head: fn(&T) -> bool) -> Self {
         self.head = Some(head);
         self
@@ -852,6 +863,7 @@ struct Picking {
     /// The pointer, below the top of the view.
     y: f32,
     dragged: bool,
+    by_finger: bool,
     modifiers: Modifiers,
     ran: Time,
 }
@@ -922,6 +934,8 @@ pub(crate) struct Roll<A> {
     aim: Option<Aim>,
     opened: bool,
     went: Option<Id>,
+    /// The row last brought into sight, and how tall the view was then.
+    brought: Option<(RowId, i32)>,
     following: bool,
     /// The row pressed, and in which screen the answer to that is due.
     pressed: Option<(u64, Held)>,
@@ -997,6 +1011,7 @@ impl<A: 'static> Roll<A> {
             held: None,
             aim: None,
             opened: false,
+            brought: None,
             went: how.go.map(|go| go.cause),
             following: how.follows,
             pressed: None,
@@ -1025,6 +1040,10 @@ impl<A: 'static> Roll<A> {
 
     pub fn only(&mut self, only: Option<&Rc<Node<A>>>) {
         self.only = only.cloned();
+    }
+
+    pub fn picks(&self) -> bool {
+        self.list.picks()
     }
 
     pub fn takes_presses(&self) -> bool {
@@ -1230,7 +1249,7 @@ impl<A: 'static> Roll<A> {
         });
         let within = under.clone().take_while(|(at, ..)| !old.is_head(*at));
         let within = within.map(|(at, y, _)| (*at, *y));
-        let stuck = self.stuck.map(|(at, ..)| (at, 0));
+        let stuck = self.stuck.map(|(at, ..)| (at, self.clear()));
         let under = under.map(|(at, y, _)| (*at, *y));
         let over = placed.iter().rev().filter(|(at, ..)| *at < from);
         let over = over.map(|(at, y, _)| (*at, *y));
@@ -1296,7 +1315,17 @@ impl<A: 'static> Roll<A> {
 
     /// Where what is read starts: under the head that stands at the top.
     fn readable(&self) -> i32 {
-        self.stuck.map_or(0, |(_, y, tall)| (y + tall).max(0))
+        let clear = self.clear();
+        self.stuck
+            .map_or(clear, |(_, y, tall)| (y + tall).max(clear))
+    }
+
+    /// Where a head stays: below what covers the top.
+    fn clear(&self) -> i32 {
+        match self.list.has_heads() {
+            true => self.view.pad[0],
+            false => 0,
+        }
     }
 
     #[cfg(test)]
@@ -1579,6 +1608,7 @@ impl<A: 'static> Roll<A> {
                 self.lay_end(ui);
             }
         }
+        anew |= self.bring(ui);
         self.stick(ui);
         self.follow(pushed.is_some(), picks);
         if anew {
@@ -1661,21 +1691,22 @@ impl<A: 'static> Roll<A> {
         if !self.list.has_heads() {
             return;
         }
+        let clear = self.clear();
         let placed: Vec<_> = self.placed().collect();
-        let Some((first, ..)) = placed.iter().find(|(_, y, tall)| y + tall > 0) else {
+        let Some((first, ..)) = placed.iter().find(|(_, y, tall)| y + tall > clear) else {
             return;
         };
         let Some(head) = (0..=*first).rev().find(|at| self.list.is_head(*at)) else {
             return;
         };
-        if self.start_of(head) >= 0 {
+        if self.start_of(head) >= i64::from(clear) {
             return;
         }
         let tall = self.measure(ui, head);
         let next = placed
             .iter()
             .find(|(at, ..)| *at > head && self.list.is_head(*at));
-        let y = next.map_or(0, |(_, y, _)| (y - tall).min(0));
+        let y = next.map_or(clear, |(_, y, _)| (y - tall).min(clear));
         self.stuck = Some((head, y, tall));
     }
 
@@ -2000,6 +2031,26 @@ impl<A: 'static> Roll<A> {
         self.went = Some(go.cause);
     }
 
+    /// Brings the row into sight that is to stay there, where the view has
+    /// changed about it. Says whether that moved the rows.
+    fn bring(&mut self, ui: &mut Ui<A>) -> bool
+    where
+        A: Clone,
+    {
+        let named = self.list.how().in_sight;
+        let brings = named.map(|row| (row, self.view.height));
+        if self.brought == brings {
+            return false;
+        }
+        self.brought = brings;
+        let at = named.and_then(|row| self.find(row));
+        let to = at.and_then(|at| Some((at, self.spot(ui, at, Spot::Near)?)));
+        if let Some((at, y)) = to {
+            self.lay_aim(ui, Aim::Row(at, y));
+        }
+        to.is_some()
+    }
+
     fn find(&self, row: RowId) -> Option<usize> {
         (0..self.tall.len()).find(|at| self.list.id(*at) == row)
     }
@@ -2013,7 +2064,7 @@ impl<A: 'static> Roll<A> {
             true => (0..at).rev().find(|it| self.list.is_head(*it)),
             false => None,
         };
-        let line = head.map_or(0, |head| self.measure(ui, head));
+        let line = self.clear() + head.map_or(0, |head| self.measure(ui, head));
         match spot {
             Spot::Line(below) => Some(line + self.view.px(below)),
             Spot::Third => Some(line.max(self.view.height / 3)),
@@ -2024,7 +2075,7 @@ impl<A: 'static> Roll<A> {
             Spot::Near => {
                 let tall = self.measure(ui, at);
                 let y = self.start_of(at);
-                let last = (self.view.height - tall).max(line);
+                let last = (self.view.height - self.view.pad[1] - tall).max(line);
                 if y >= i64::from(line) && y <= i64::from(last) {
                     return None;
                 }
@@ -2480,17 +2531,38 @@ impl<A: 'static> Roll<A> {
                 rows: [at, at],
                 y,
                 dragged: false,
+                by_finger: false,
                 modifiers,
                 ran: now,
             });
         }
     }
 
-    pub fn drag_rows(&mut self, y: f32, now: Time) {
-        if let Some(picking) = &mut self.picking {
-            (picking.y, picking.ran) = (y, now);
-            self.reach();
+    /// Says whether it came to another row.
+    pub fn drag_rows(&mut self, y: f32, now: Time) -> bool {
+        let Some(picking) = &mut self.picking else {
+            return false;
+        };
+        (picking.y, picking.ran) = (y, now);
+        let was = picking.rows;
+        self.reach();
+        self.picking.is_some_and(|it| it.rows != was)
+    }
+
+    /// A finger that has stayed picks the row under it, and from then on
+    /// drags. Says whether there was one to pick.
+    pub fn hold_row(&mut self, y: f32, now: Time) -> bool {
+        self.take_rows(y, Modifiers::default(), now);
+        let first = self.picking.as_mut().and_then(|picking| {
+            (picking.dragged, picking.by_finger) = (true, true);
+            let [at, _] = picking.rows;
+            self.list.pick(at, at, true, picking.modifiers)
+        });
+        if first.is_none() {
+            self.picking = None;
         }
+        self.said.extend(first);
+        self.picking.is_some()
     }
 
     /// Picks up every row between where the drag was and where it is.
@@ -2537,13 +2609,20 @@ impl<A: 'static> Roll<A> {
             return 0.0;
         };
         let height = self.view.height as f32 / self.view.scale;
+        // A finger cannot go past the edge of a screen, and what lies over
+        // the ends of the rows hides them.
+        let pad = self.view.pad.map(|px| px as f32 / self.view.scale);
+        let (edge, [top, end]) = match picking.by_finger {
+            true => (FINGERS_EDGE, pad),
+            false => (EDGE, [0.0; 2]),
+        };
         let into = |far: f32| match far {
-            far if far < EDGE => {
-                RUNS.start + (RUNS.end - RUNS.start) * ((EDGE - far) / EDGE).min(1.0)
+            far if far < edge => {
+                RUNS.start + (RUNS.end - RUNS.start) * ((edge - far) / edge).min(1.0)
             }
             _ => 0.0,
         };
-        (into(picking.y) - into(height - picking.y)) * self.view.scale
+        (into(picking.y - top) - into(height - end - picking.y)) * self.view.scale
     }
 
     fn run_edge(&mut self, now: Time) {
@@ -2899,28 +2978,45 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The pointer goes down, moves while held, or lets go, on a list or its
     /// bar. The place is in points.
-    pub(crate) fn drag_list(&mut self, id: Id, at: Point, step: Dragged) {
+    /// Says whether a drag that picks rows came to another.
+    pub(crate) fn drag_list(&mut self, id: Id, at: Point, step: Dragged) -> bool {
         let geometry = self.geometry.clone();
         let Some(place) = geometry.find(id) else {
-            return;
+            return false;
         };
         let (roll, bar) = match &place.node.is {
             Is::Bar(roll) => (roll, true),
             Is::List(roll) => (roll, false),
-            _ => return,
+            _ => return false,
         };
         let (y, now, still) = (at.y - place.at.y, self.now, self.still());
         let mut roll = roll.borrow_mut();
+        let mut came = false;
         match (step, bar) {
             (Dragged::Down(_), true) => roll.take_bar(y, still, now),
             (Dragged::Down(held), false) => roll.take_rows(y, held, now),
             (Dragged::Moved, true) => {
                 roll.drag_bar(y, now);
             }
-            (Dragged::Moved, false) => roll.drag_rows(y, now),
+            (Dragged::Moved, false) => came = roll.drag_rows(y, now),
             (Dragged::Up, _) => roll.release(now),
         }
         (self.stale, self.dirty) = (true, true);
+        came
+    }
+
+    /// A finger rests on a list whose rows can be picked. Says whether it
+    /// took one.
+    pub(crate) fn hold_row(&mut self, id: Id, at: Point) -> bool {
+        let geometry = self.geometry.clone();
+        let Some(place) = geometry.find(id) else {
+            return false;
+        };
+        let Is::List(roll) = &place.node.is else {
+            return false;
+        };
+        (self.stale, self.dirty) = (true, true);
+        roll.borrow_mut().hold_row(at.y - place.at.y, self.now)
     }
 
     /// A key nothing nearer the keyboard took: for the list it is in, or the

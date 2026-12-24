@@ -81,9 +81,11 @@ mod does;
 mod drawn;
 mod feed;
 mod fields;
+mod foot;
 pub mod look;
 mod new_agent;
 mod overview;
+mod review;
 pub mod rows;
 mod step;
 #[cfg(test)]
@@ -93,6 +95,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
+use app_core::Tool;
 pub use agents::agent_menu;
 use app_phone::{PhonePage, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
@@ -134,6 +137,9 @@ pub fn page(
             new_agent::new_agent(screen, app),
             new_agent::written(screen),
         )),
+        PhonePage::Tool(id, Tool::Review) => {
+            Some((review::review(screen, id, app), review::written(screen, id)))
+        }
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         _ => None,
     }
@@ -143,7 +149,11 @@ pub fn page(
 pub fn draws(page: &PhonePage) -> bool {
     matches!(
         page,
-        PhonePage::Chat(_) | PhonePage::Message(_) | PhonePage::Settled
+        PhonePage::Chat(_)
+            | PhonePage::Message(_)
+            | PhonePage::NewAgent
+            | PhonePage::Tool(_, Tool::Review)
+            | PhonePage::Settled
     )
 }
 

@@ -1323,6 +1323,12 @@ pub trait Kept<A> {
     fn takes_presses(&self) -> bool {
         self.takes_keys()
     }
+    /// Whether a finger that rests on it takes what is there, as a double
+    /// press does, and more as it goes on. It is asked for its menu as the
+    /// finger lifts.
+    fn takes_holds(&self) -> bool {
+        false
+    }
     /// Whether a key is its own while it has the keyboard, rather than for
     /// what is around it.
     fn takes_key(&self, press: &KeyPress) -> bool {

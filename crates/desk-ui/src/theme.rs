@@ -9,6 +9,7 @@ use gui::el::{El, Shadow, column, words};
 use gui::text::{Type, span};
 use gui::ui::Theme;
 pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
+use ui_parts::lines::Numbers;
 use ui_parts::look::{Chip, Fence, Look, Pictures};
 
 const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);
@@ -149,6 +150,7 @@ pub static LOOK: Look = Look {
     secondary: SECONDARY,
     tertiary: TERTIARY,
     link: None,
+    accent: ACCENT,
     added: ADDED,
     removed: REMOVED,
     well: WELL,
@@ -164,6 +166,15 @@ pub static LOOK: Look = Look {
     caption: CAPTION,
     round: CONTROL,
     small_round: TAG,
+    numbers: Numbers {
+        smaller: 0.86,
+        leading: 0.26,
+        before: 8.0,
+        after: 14.0,
+        end: 16.0,
+        digits: 4,
+        least: [2.6, 16.0],
+    },
     fence: Fence {
         names: SMALL,
         head: 26.0,

@@ -1,6 +1,0 @@
-shell |  |  | 0,0,411,923
-chat |  |  | 0,0,411,923
-chat.overview |  |  | 53,717,346,172
-chat.overview.branch | work on desk | main | 53,725,346,60
-chat.overview.changes | 1 file changed | +2 −1 | 53,786,346,48
-chat.overview.files | Files |  | 53,834,346,48

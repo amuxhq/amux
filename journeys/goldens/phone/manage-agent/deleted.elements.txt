@@ -1,8 +1,0 @@
-shell |  | agents | 0,0,402,874
-settled |  | signed-out | 0,0,402,874
-settled.empty | Nothing settled |  | 0,116,402,117
-Settled |  |  | 0,62,402,54
-BackButton | Back |  | 16,62,44,44
- | Settled |  | 171,73,60,23
-BackButton |  |  | 16,62,44,44
-Toolbar | Toolbar |  | 0,0,402,874

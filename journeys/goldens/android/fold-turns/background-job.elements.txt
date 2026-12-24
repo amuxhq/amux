@@ -1,8 +1,0 @@
-shell |  |  | 0,0,411,923
-chat |  |  | 0,0,411,923
-chat.overview | Background, 1 |  | 53,675,346,214
-chat.overview.branch | On desk | work | 53,683,346,60
-chat.overview.files | Files |  | 53,744,346,48
-chat.overview.job.0 | scripts/nightly |  | 53,834,346,48
-chat.overview.job.0.age.volatile | <volatile>
-chat.overview.job.0.stop | Stop scripts/nightly? |  | 341,834,48,48

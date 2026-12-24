@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -355,7 +356,11 @@ fun OverviewLayer(
                         // a tab too slight to press on its own.
                         .padding(start = ThumbTarget.MinSize - TabHandle, top = Space.l, bottom = Space.s),
                 ) {
-                    OverviewTab(work = work, speaks = speaks && !reveal.dragging, riding = reveal.showing)
+                    OverviewTab(
+                        work = work, speaks = speaks && !reveal.dragging, riding = reveal.showing,
+                        // The button says them.
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
                 }
             }
         }

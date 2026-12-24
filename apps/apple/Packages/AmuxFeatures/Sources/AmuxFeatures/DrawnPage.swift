@@ -9,13 +9,18 @@ import UIKit
 @MainActor
 public struct DrawnPage {
     /// It scrolls by itself: to the system it is always amid what it could
-    /// show, for a bar over it to fade it.
+    /// show, for a bar over it to fade it. In a sheet its own height is that of
+    /// all there is on the page.
     public let view: UIScrollView
-    /// The person asked in the bar to look for something on it, or ended that
-    /// there.
-    public let searches: (Bool) -> Void
-    /// Has a view stand where the page has a place of this number.
-    public let hasField: (UInt64, UIView) -> Void
+    /// The screen as it froze for the report the page is of, as a picture's
+    /// file.
+    public let froze: (Data) -> Void
+    /// Whether it is on screen: one that is not takes in nothing new until it
+    /// is again.
+    public let onScreen: (Bool) -> Void
+    /// The view that stands where the page has a place of this number, for a
+    /// field to be put in.
+    public let fieldPlace: (UInt64) -> UIView?
     /// The page has no such place any more.
     public let fieldGone: (UInt64) -> Void
     /// How tall that view wants to be at the width it has.
@@ -25,18 +30,36 @@ public struct DrawnPage {
 
     public init(
         view: UIScrollView,
-        searches: @escaping (Bool) -> Void,
-        hasField: @escaping (UInt64, UIView) -> Void,
+        froze: @escaping (Data) -> Void,
+        onScreen: @escaping (Bool) -> Void,
+        fieldPlace: @escaping (UInt64) -> UIView?,
         fieldGone: @escaping (UInt64) -> Void,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
         self.view = view
-        self.searches = searches
-        self.hasField = hasField
+        self.froze = froze
+        self.onScreen = onScreen
+        self.fieldPlace = fieldPlace
         self.fieldGone = fieldGone
         self.fieldTall = fieldTall
         self.fieldHasKeyboard = fieldHasKeyboard
+    }
+}
+
+/// A sheet to be up, with a drawn page in it.
+public struct DrawnSheetNow {
+    /// Another's is another sheet, which comes up as this one goes.
+    public let id: UInt64
+    /// What pulling it down does; none where only what is on it answers it.
+    public let shuts: PhoneIntent?
+    /// It takes the whole screen.
+    public let whole: Bool
+
+    public init(id: UInt64, shuts: PhoneIntent?, whole: Bool) {
+        self.id = id
+        self.shuts = shuts
+        self.whole = whole
     }
 }
 
@@ -69,12 +92,14 @@ public protocol DrawnPageHost: AnyObject {
     /// These are the fields it has from now on. First told as the page is
     /// made, before its maker has it.
     func writes(in fields: [DrawnPageField])
-    /// Asks which photos, or else which files, go with what is written.
-    func pick(photos: Bool)
+    /// This is the bar over it from now on. First told as the page is made.
+    func show(_ bar: DrawnBar)
+    /// Asks which photos, or else which files, go with what is written there.
+    func pick(photos: Bool, for field: FieldId)
+    /// Shows the files of the review on it, to go to one of them.
+    func showReviewMap()
     /// Empties a field as the person would.
     func clear(_ field: FieldId)
-    /// The search the bar asked for is over.
-    func endSearch()
     /// Takes what is half written as it is.
     func finishWriting()
     func beginReport()
@@ -93,6 +118,15 @@ protocol PageField: UIView {
     func clear()
     func finish()
     func leave()
+    /// Takes the core's words though they are of the edit it has: another field
+    /// may have been written in meanwhile that is of the same words.
+    func takeWords()
+    /// Where the caret is, for what is put in there.
+    var caret: UInt32? { get }
+}
+
+extension PageField {
+    var caret: UInt32? { nil }
 }
 
 /// The fields of one drawn page, each made as the page first has it.
@@ -123,21 +157,28 @@ final class PageFields {
     }
 
     func finish() { views.values.forEach { $0.finish() } }
-    func leave() { views.values.forEach { $0.leave() } }
+    func takeWords() { views.values.filter { !$0.isFirstResponder }.forEach { $0.takeWords() } }
+    func caret(in field: FieldId) -> UInt32? {
+        told.first { $0.field == field }.flatMap { views[$0.number]?.caret }
+    }
 
     private func stand(_ field: DrawnPageField) {
         guard let page else { return }
         if let view = views[field.number] { return view.show(field) }
+        guard let place = page.fieldPlace(field.number) else { return }
         let view = make(field)
         let number = field.number
         views[number] = view
-        view.measureChanged = { [weak view] in
+        // The page holds the field, and so the field not the page.
+        view.measureChanged = { [weak self, weak view] in
             guard let view, view.bounds.width > 1 else { return }
-            page.fieldTall(number, view.height(forWidth: view.bounds.width))
+            self?.page?.fieldTall(number, view.height(forWidth: view.bounds.width))
         }
-        view.focusChanged = { page.fieldHasKeyboard(number, $0) }
+        view.focusChanged = { [weak self] in self?.page?.fieldHasKeyboard(number, $0) }
         view.show(field)
-        page.hasField(number, view)
+        // Placed by its frame, by the page.
+        view.translatesAutoresizingMaskIntoConstraints = true
+        place.addSubview(view)
     }
 }
 
@@ -278,6 +319,12 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
 
     func finish() { core?.finish() }
     func leave() { _ = resignFirstResponder() }
+
+    func takeWords() {
+        held = nil
+        core?.reset()
+        show(field)
+    }
 
     func textViewDidBeginEditing(_ textView: UITextView) { focusChanged?(true) }
     func textViewDidEndEditing(_ textView: UITextView) { focusChanged?(false) }

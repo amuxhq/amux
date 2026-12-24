@@ -57,6 +57,8 @@ pub struct Inner {
     /// The hosted view that is to have the keyboard and could not take it yet,
     /// not being in the window.
     owed_keys: Cell<Option<u64>>,
+    /// The bar's foot as the page began to scroll, and how wide the view was.
+    began_under: Cell<(f64, f64)>,
 }
 
 define_class!(
@@ -330,6 +332,7 @@ impl View {
             access: Access::default(),
             menus: Menus::default(),
             owed_keys: Cell::new(None),
+            began_under: Cell::default(),
         });
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         view.setMultipleTouchEnabled(false);
@@ -457,7 +460,8 @@ impl View {
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
         let traits = self.traitCollection();
-        let edges = self.safeAreaInsets();
+        let mut edges = self.safeAreaInsets();
+        edges.top = self.top(edges.top, size.width);
         let whole = |it: f64| (it * scale).round() as f32;
         // How much larger than usual the system sets the words of a page.
         let body = UIFontMetrics::metricsForTextStyle(unsafe { UIFontTextStyleBody });
@@ -487,6 +491,24 @@ impl View {
         ivars.around.set(Some(around));
         ivars.content.around(around, now);
         ivars.stale.set(true);
+    }
+
+    /// How far down the page begins. A large title shrinks as the page goes
+    /// under it, and what is on the page goes up by its own scrolling: were
+    /// its beginning to follow the bar as well, it would go twice as far.
+    fn top(&self, bar: f64, width: f64) -> f64 {
+        let scrolled = self.scroll().is_some_and(|it| it.is_down());
+        let began = &self.ivars().began_under;
+        let top = match began.get() {
+            (top, was) if scrolled && was == width => top.max(bar),
+            _ => bar,
+        };
+        began.set((top, width));
+        top
+    }
+
+    fn scroll(&self) -> Option<Retained<Scroll>> {
+        self.superview()?.downcast::<Scroll>().ok()
     }
 
     // Drawing.
@@ -520,14 +542,12 @@ impl View {
 
     /// Has the scroll view around the page stand where the page has scrolled.
     fn tell_scroll(&self) {
-        let around = self.superview();
-        let Some(scroll) = around.and_then(|it| it.downcast::<Scroll>().ok()) else {
-            return;
-        };
+        let Some(scroll) = self.scroll() else { return };
         let (scale, bounds) = (self.scale(), self.bounds().size);
         let at = CGPoint::new(bounds.width / 2.0, self.safeAreaInsets().top + 1.0);
         let gone = self.content().gone_under(self.pixels(at));
         scroll.goes_to(f64::from(gone) / scale);
+        scroll.fits(self);
     }
 
     /// Takes in what the content wants now.

@@ -4,9 +4,7 @@ import AmuxMirror
 import AmuxValues
 import AmuxWords
 import Foundation
-import PhotosUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Starting an agent: one machine, one directory, one agent.
 ///
@@ -23,13 +21,12 @@ import UniformTypeIdentifiers
 /// something is started somewhere else, and "Start" alone would leave that
 /// unstated on the one control where it matters.
 public final class NewAgentController: AmuxViewController,
-    UITextFieldDelegate,
-    PHPickerViewControllerDelegate,
-    UIDocumentPickerDelegate
+    UITextFieldDelegate
 {
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
     private let close: @MainActor () -> Void
+    private lazy var picker = AttachmentPicker(phone.picked)
 
     private let scrollView = UIScrollView()
     private let contentStack = VStackView(spacing: 22)
@@ -239,13 +236,13 @@ public final class NewAgentController: AmuxViewController,
                 title: String(localized: "Photo"),
                 image: AmuxIcon.image.uiImage(size: 16)
             ) { [weak self] in
-                self?.presentPhotoPicker()
+                self?.pick(photos: true)
             },
             AmuxMenuItem(
                 title: String(localized: "File"),
                 image: AmuxIcon.file.uiImage(size: 16)
             ) { [weak self] in
-                self?.presentFilePicker()
+                self?.pick(photos: false)
             },
         ])
 
@@ -847,74 +844,13 @@ public final class NewAgentController: AmuxViewController,
         navigationController?.pushViewController(picker, animated: !AmuxEnvironment.current.motionDisabled)
     }
 
-    // MARK: - Attachments (native PHPicker & UIDocumentPicker)
+    // MARK: - Attachments
 
-    private func presentPhotoPicker() {
-        var config = PHPickerConfiguration()
-        config.selectionLimit = 5
-        config.filter = .images
-        let picker = PHPickerViewController(configuration: config)
-        picker.delegate = self
-        present(picker, animated: !AmuxEnvironment.current.motionDisabled)
-    }
-
-    private func presentFilePicker() {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
-        picker.allowsMultipleSelection = true
-        picker.delegate = self
-        present(picker, animated: !AmuxEnvironment.current.motionDisabled)
-    }
-
-    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: !AmuxEnvironment.current.motionDisabled)
-        guard !results.isEmpty, let profile = currentPage?.profile else { return }
+    private func pick(photos: Bool) {
+        guard let profile = currentPage?.profile else { return }
         let caret = messageTextView.caret
-        let phone = phone
-        Task { @MainActor in
-            var picked: [Picked] = []
-            for (index, result) in results.enumerated() {
-                let provider = result.itemProvider
-                let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-                let preferredType = types.first(where: { $0.conforms(to: .image) }) ?? types.first ?? .image
-                guard let data = await Self.loadData(from: provider, typeIdentifier: preferredType.identifier) else {
-                    continue
-                }
-                let attachment = PickedAttachment.photo(data, types: types, index: index + 1)
-                picked.append(phone.picked.bytes(attachment.data, name: attachment.name, mime: attachment.mime))
-            }
-            if !picked.isEmpty {
-                phone.act(.newAgent(profile, .write(.attach(files: picked, at: caret))))
-            }
-        }
-    }
-
-    public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard !urls.isEmpty, let profile = currentPage?.profile else { return }
-        let caret = messageTextView.caret
-        let phone = phone
-        Task { @MainActor in
-            var picked: [Picked] = []
-            for url in urls {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url) {
-                    let attachment = PickedAttachment.file(data, name: url.lastPathComponent)
-                    picked.append(phone.picked.bytes(attachment.data, name: attachment.name, mime: attachment.mime))
-                } else {
-                    picked.append(phone.picked.file(url))
-                }
-            }
-            if !picked.isEmpty {
-                phone.act(.newAgent(profile, .write(.attach(files: picked, at: caret))))
-            }
-        }
-    }
-
-    private static func loadData(from provider: NSItemProvider, typeIdentifier: String) async -> Data? {
-        await withCheckedContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
-                continuation.resume(returning: data)
-            }
+        picker.ask(photos: photos, over: self) { [phone] picked in
+            phone.act(.newAgent(profile, .write(.attach(files: picked, at: caret))))
         }
     }
 
@@ -1085,6 +1021,7 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
     }
 
     func finish() { coreField?.finish() }
+    func takeWords() { coreField?.reset() }
 
     var caret: UInt32? { coreField?.caret }
 
@@ -1127,25 +1064,22 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
     func textViewDidEndEditing(_ textView: UITextView) { focusChanged(false) }
 }
 
-extension NewAgentController: DrawnPageOwner {
-    func pageField(_ field: FieldId) -> (any PageField)? {
-        if case .newAgent = field { NewAgentPageField(messageTextView) } else { nil }
-    }
-
-    func pick(photos: Bool) { if photos { presentPhotoPicker() } else { presentFilePicker() } }
-}
-
-/// The first message's field on a page that is drawn. The controller goes on
-/// keeping its words.
-private final class NewAgentPageField: UIView, PageField {
+/// The first message's field on a page that is drawn.
+@MainActor
+final class NewAgentPageField: UIView, PageField {
     var measureChanged: (() -> Void)?
     var focusChanged: ((Bool) -> Void)?
+    private let mirror: PhoneMirror
+    private let phone: PhoneDoing
     private let words: CoreMessageTextView
 
-    init(_ words: CoreMessageTextView) {
-        self.words = words
+    init(mirror: PhoneMirror, phone: PhoneDoing, design: Design) {
+        self.mirror = mirror
+        self.phone = phone
+        words = CoreMessageTextView(design: design)
         super.init(frame: .zero)
         words.textContainerInset = .zero
+        words.accessibilityLabel = String(localized: "First message")
         addPinnedSubview(words)
         words.focusChanged = { [weak self] in self?.focusChanged?($0) }
         words.measured = { [weak self] in self?.measureChanged?() }
@@ -1154,7 +1088,21 @@ private final class NewAgentPageField: UIView, PageField {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
 
-    func show(_ field: DrawnPageField) { words.placeholder = field.hint }
+    func show(_ field: DrawnPageField) {
+        words.placeholder = field.hint
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        guard let page = mirror.shared.pages.newAgent else { return }
+        words.sync(given: page.field, chips: page.chips) { [phone, profile = page.profile] edit in
+            phone.act(.newAgent(profile, .write(.typed(edit))))
+        }
+    }
+
+    func takeWords() { words.takeWords() }
+    var caret: UInt32? { words.caret }
     func height(forWidth width: CGFloat) -> CGFloat {
         ceil(words.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }

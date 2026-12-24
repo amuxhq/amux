@@ -1133,10 +1133,15 @@ final class ComposerFieldView: UIView, PageField {
     var focusChanged: ((Bool) -> Void)?
 
     private var width: CGFloat = 0
+    /// What it says while empty, where a drawn page has it say so and it keeps
+    /// itself level with the chat.
+    private var hint: String?
+    private let chat: ChatMirror
     private let textView: CoreComposerTextView
     private let chipOverlay: DraftChipOverlayView
 
     init(chat: ChatMirror, phone: PhoneDoing, design: Design) {
+        self.chat = chat
         textView = CoreComposerTextView(chat: chat, phone: phone, design: design)
         chipOverlay = DraftChipOverlayView(design: design)
         super.init(frame: .zero)
@@ -1161,9 +1166,19 @@ final class ComposerFieldView: UIView, PageField {
         textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
     }
 
-    /// The screen it is of keeps it level with the chat.
-    func show(_ field: DrawnPageField) {}
+    func show(_ field: DrawnPageField) {
+        hint = field.hint
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        if let hint { update(chat: chat, placeholder: hint) }
+    }
+
     func finish() { handle.finish() }
+    func takeWords() { textView.takeWords() }
+    var caret: UInt32? { textView.caret() }
     func clear() { textView.clear() }
 
     /// Its first eight lines at most; the rest it scrolls.
@@ -1461,6 +1476,12 @@ final class CoreComposerTextView: UITextView, UITextViewDelegate {
     }
 
     func finish() { coreField.finish() }
+
+    func takeWords() {
+        coreField.reset()
+        restyle()
+        resized()
+    }
 
     func caret() -> UInt32 {
         coreField.finish()

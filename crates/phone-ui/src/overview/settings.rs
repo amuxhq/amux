@@ -8,10 +8,10 @@ use ui_parts::said::offer;
 use ui_parts::writing;
 
 use crate::FromApp;
-use crate::controls::segmented;
+use crate::controls::pills;
 use crate::does::Do;
 use crate::look::*;
-use crate::rows::{AFTER_LEAD, action, choice, group, margin, page, said, section};
+use crate::rows::{AFTER_LEAD, action, choice, group_on, margin, page, said, section};
 
 /// What an agent says of something no list of its provider's has.
 const REPORTED: &str = "Reported by the agent";
@@ -100,7 +100,7 @@ fn list(app: &FromApp, title: &str, all: Vec<Choice>) -> El<Do> {
     let rows = rows.chain(fold).chain(older.map(|it| one(look, it)));
     column([
         section(look, title, None),
-        group(look, AFTER_LEAD, rows.collect::<Vec<_>>()),
+        group_on(look, SUNKEN, AFTER_LEAD, rows.collect::<Vec<_>>()),
     ])
     .gap(8.0)
 }
@@ -130,7 +130,7 @@ fn effort(look: &Look, app: &FromApp, all: Vec<Choice>) -> El<Do> {
     let each = each.map(|it| (&*it.name, it.picked, stays(it.does.clone())));
     column([
         section(look, "Effort", None),
-        margin([segmented(look, "Effort", each)]),
+        margin([pills(look, "Effort", each)]),
     ])
     .gap(8.0)
 }

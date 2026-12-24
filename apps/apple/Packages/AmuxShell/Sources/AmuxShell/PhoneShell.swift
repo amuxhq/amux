@@ -43,6 +43,8 @@ public final class PhoneShellController: AmuxViewController,
         case coreSheet(UInt64)
         case pairing
         case signInOffer
+        /// One that the core's toolkit draws.
+        case drawn(UInt64)
     }
     private var presentedSheetKind: PresentedSheetKind?
     private weak var presentedSheetNav: UINavigationController?
@@ -154,8 +156,10 @@ public final class PhoneShellController: AmuxViewController,
         }
 
         // 5. Full-screen overlays.
-        deleteAccountOverlay.update(question: pages.accounts?.question)
-        reportOverlay.update(report: pages.report)
+        // The core's toolkit asks these on its own pages where it draws them.
+        let drawsSheets = phone.drawnSheet() != nil
+        deleteAccountOverlay.update(question: drawsSheets ? nil : pages.accounts?.question)
+        reportOverlay.update(report: drawsSheets ? nil : pages.report)
 
         // 6. Keep WKWebView cache in sync with listed pages.
         let listed = openPageIds()
@@ -250,12 +254,8 @@ public final class PhoneShellController: AmuxViewController,
     }
 
     private func makeStackController(for item: StackPage) -> UIViewController {
-        let own = makeOwnController(for: item)
-        return switch item.page {
-        // It has more around its page than a bar, and draws it itself.
-        case .chat, .message, .tool(_, .card): own
-        default: DrawnPageScreen.drawing(.page(item.page), phone: phone, design: design) { own } ?? own
-        }
+        DrawnPageScreen.drawing(.page(item.page), mirror: mirror, phone: phone, design: design)
+            ?? makeOwnController(for: item)
     }
 
     private func makeOwnController(for item: StackPage) -> UIViewController {
@@ -265,7 +265,7 @@ public final class PhoneShellController: AmuxViewController,
         switch item.page {
         case .chat(let chatId), .message(let chatId):
             return CoreChatHostController(
-                mirror: mirror, id: chatId, page: item.page, phone: phone, back: leave, design: design)
+                mirror: mirror, id: chatId, phone: phone, back: leave, design: design)
         case .tool(let chatId, let tool):
             return makeToolController(chatId: chatId, tool: tool, back: leave)
         case .deviceFiles(let of, let tool):
@@ -295,7 +295,7 @@ public final class PhoneShellController: AmuxViewController,
         switch tool {
         case .card:
             return CoreChatHostController(
-                mirror: mirror, id: chatId, page: .tool(chatId, tool), phone: phone, back: back, design: design)
+                mirror: mirror, id: chatId, phone: phone, back: back, design: design)
         case .review:
             return CoreReviewHostController(mirror: mirror, id: chatId, phone: phone, back: back, design: design)
         case .files:
@@ -336,7 +336,10 @@ public final class PhoneShellController: AmuxViewController,
 
     private func reconcileSheets(frame: Parts<PhoneFrame>, pages: Parts<Pages>) {
         let wantedKind: PresentedSheetKind?
-        if let sheet = frame.sheet {
+        let drawn = phone.drawnSheet()
+        if let drawn {
+            wantedKind = drawn.map { .drawn($0.id) }
+        } else if let sheet = frame.sheet {
             wantedKind = .coreSheet(sheet.id)
         } else if pages.devices?.pairing != nil {
             wantedKind = .pairing
@@ -406,6 +409,13 @@ public final class PhoneShellController: AmuxViewController,
                 self.phone.press(pairing.putAway)
             }, design: design)
 
+        case .drawn:
+            guard let sheet = drawn ?? nil,
+                  let screen = DrawnPageScreen.drawing(.sheet, mirror: mirror, phone: phone, design: design)
+            else { return }
+            rootVC = screen
+            disableInteractiveDismiss = sheet.shuts == nil
+
         case .signInOffer:
             guard let offer = pages.account?.offer else { return }
             let vc = SignInOfferController(offer: offer, phone: phone, design: design)
@@ -415,13 +425,16 @@ public final class PhoneShellController: AmuxViewController,
             disableInteractiveDismiss = true
         }
 
-        let shown = DrawnPageScreen.drawing(.sheet, phone: phone, design: design) { rootVC } ?? rootVC
-        let nav = UINavigationController(rootViewController: shown)
+        let nav = UINavigationController(rootViewController: rootVC)
         nav.view.tintColor = design.accent.uiColor
         nav.presentationController?.delegate = self
         nav.isModalInPresentation = disableInteractiveDismiss
-        if mediumDetent, let sheetPresentation = nav.sheetPresentationController {
-            sheetPresentation.detents = [.medium()]
+        if (drawn ?? nil)?.whole == true {
+            nav.modalPresentationStyle = .fullScreen
+        } else if let screen = rootVC as? DrawnPageScreen {
+            nav.sheetPresentationController?.detents = [.custom { screen.tall(within: $0.maximumDetentValue) }]
+        } else if mediumDetent {
+            nav.sheetPresentationController?.detents = [.medium()]
         }
         presentedSheetKind = wantedKind
         presentedSheetNav = nav
@@ -438,6 +451,8 @@ public final class PhoneShellController: AmuxViewController,
             if let sheet = mirror.frame.sheet { phone.press(sheet.putAway) }
         case .pairing:
             if let pairing = mirror.shared.pages.devices?.pairing { phone.press(pairing.putAway) }
+        case .drawn(let id):
+            if let sheet = phone.drawnSheet() ?? nil, sheet.id == id, let shuts = sheet.shuts { phone.send(shuts) }
         case .signInOffer, nil:
             break
         }
@@ -572,13 +587,17 @@ private final class StackBar: UINavigationBar {
 // MARK: - PhoneTabsController
 
 @MainActor
-private final class PhoneTabsController: UITabBarController, UITabBarControllerDelegate {
+private final class PhoneTabsController: UITabBarController, UITabBarControllerDelegate,
+    UINavigationControllerDelegate
+{
     private let mirror: PhoneMirror
     private let phone: PhoneDoing
     private let design: Design
 
     private let agentsNav: UINavigationController
     private let devicesNav: UINavigationController
+    /// The device whose drawn page is over the list, or on its way there.
+    private var device: (host: ByteKey, page: UIViewController)?
 
     // Floating New Agent glass button
     private let newAgentGlass: FrostedView
@@ -676,16 +695,37 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
     private func drawTabs() {
         for (tab, nav) in [(AmuxAppCore.Tab.agents, agentsNav), (.devices, devicesNav)]
         where !(nav.viewControllers.first is DrawnPageScreen) {
-            let drawn = DrawnPageScreen.drawing(.tab(tab), phone: phone, design: design) { [self] in own(tab) }
-            if let drawn { nav.viewControllers = [drawn] }
+            guard let drawn = DrawnPageScreen.drawing(.tab(tab), mirror: mirror, phone: phone, design: design)
+            else { return }
+            nav.viewControllers = [drawn]
+            nav.delegate = self
+        }
+        slideDevice()
+    }
+
+    /// The page of the device that is open slides over the list of them.
+    private func slideDevice() {
+        let open = mirror.shared.pages.devices?.open
+        guard open != device?.host else { return }
+        let animated = !AmuxEnvironment.current.motionDisabled && devicesNav.view.window != nil
+        if let open, let page = DrawnPageScreen.drawing(
+            .device(open), mirror: mirror, phone: phone, design: design)
+        {
+            device = (open, page)
+            devicesNav.setViewControllers([devicesNav.viewControllers[0], page], animated: animated)
+        } else {
+            device = nil
+            devicesNav.popToRootViewController(animated: animated)
         }
     }
 
-    private func own(_ tab: AmuxAppCore.Tab) -> UIViewController {
-        switch tab {
-        case .agents: AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
-        case .devices: HostsTabController(mirror: mirror, phone: phone, design: design)
-        }
+    /// The person went back from it.
+    func navigationController(
+        _ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool
+    ) {
+        guard navigationController === devicesNav, let device, viewController !== device.page else { return }
+        self.device = nil
+        if let devices = mirror.shared.pages.devices, devices.open == device.host { phone.press(devices.addDevice) }
     }
 
     func syncFromMirror() {
@@ -791,7 +831,6 @@ private final class CoreChatHostController: AmuxViewController,
 {
     private let mirror: PhoneMirror
     private let chatId: ChatId
-    private let page: PhonePage
     private let phone: PhoneDoing
     private let back: @MainActor () -> Void
 
@@ -803,14 +842,12 @@ private final class CoreChatHostController: AmuxViewController,
     init(
         mirror: PhoneMirror,
         id: ChatId,
-        page: PhonePage,
         phone: PhoneDoing,
         back: @escaping @MainActor () -> Void,
         design: Design
     ) {
         self.mirror = mirror
         self.chatId = id
-        self.page = page
         self.phone = phone
         self.back = back
         super.init(design: design)
@@ -840,7 +877,6 @@ private final class CoreChatHostController: AmuxViewController,
             let child = ChatScreenController(
                 chat: chat,
                 id: chatId,
-                page: page,
                 mirror: mirror,
                 phone: phone,
                 back: back,

@@ -19,6 +19,8 @@ pub struct Inner {
     page: Retained<View>,
     /// How far the page has scrolled, in points.
     gone: Cell<f64>,
+    /// How tall all of the page would be, in points, where that is asked for.
+    tall: Cell<Option<f64>>,
 }
 
 define_class!(
@@ -57,6 +59,12 @@ define_class!(
             }
         }
 
+        #[unsafe(method(intrinsicContentSize))]
+        fn intrinsic_size(&self) -> CGSize {
+            let none = unsafe { UIViewNoIntrinsicMetric };
+            CGSize::new(none, self.ivars().tall.get().unwrap_or(none))
+        }
+
         #[unsafe(method(setContentOffset:animated:))]
         fn set_content_offset_animated(&self, at: CGPoint, _: bool) {
             self.setContentOffset(at);
@@ -84,10 +92,37 @@ impl Scroll {
         }
     }
 
+    /// Whether the page is anywhere but at its beginning.
+    pub(crate) fn is_down(&self) -> bool {
+        self.ivars().gone.get() > 0.0
+    }
+
+    /// From now on its own size is as tall as all of the page, for a sheet to
+    /// be no taller.
+    pub fn hugs(&self) {
+        self.ivars().tall.set(Some(0.0));
+    }
+
+    /// Takes in how tall the page is now.
+    pub(crate) fn fits(&self, page: &View) {
+        let Some(was) = self.ivars().tall.get() else {
+            return;
+        };
+        let tall = f64::from(page.content().tall()) / page.scale();
+        if was != tall {
+            self.ivars().tall.set(Some(tall));
+            self.invalidateIntrinsicContentSize();
+            if let Some(around) = unsafe { self.superview() } {
+                around.setNeedsLayout();
+            }
+        }
+    }
+
     pub fn around(page: &Retained<View>) -> Retained<Self> {
         let made = Self::alloc(page.mtm()).set_ivars(Inner {
             page: page.clone(),
             gone: Cell::default(),
+            tall: Cell::default(),
         });
         let made: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         made.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);

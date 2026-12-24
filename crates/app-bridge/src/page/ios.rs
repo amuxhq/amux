@@ -45,10 +45,14 @@ impl Held {
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
+        let sheet = place == PhonePlace::Sheet;
         let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
+            if sheet {
+                scroll.hugs();
+            }
             (Shown { view, scroll }, window)
         })?;
         Some(OnMain::new(Self { page }, mtm))

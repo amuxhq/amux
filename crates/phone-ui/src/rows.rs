@@ -45,6 +45,17 @@ pub fn margin(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 /// Rows one under another with a line between them, which starts `from` in,
 /// where their words do.
 pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    group_on(look, RAISED, from, rows)
+}
+
+/// [`group`], its card of this colour where there is one. A card raised from
+/// the ground has an edge.
+pub fn group_on(
+    look: &Look,
+    card: Shade,
+    from: f32,
+    rows: impl IntoIterator<Item = El<Do>>,
+) -> El<Do> {
     let rows: Vec<_> = rows.into_iter().filter(|one| !one.is_nothing()).collect();
     if rows.is_empty() {
         return nothing();
@@ -67,7 +78,10 @@ pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> 
     }
     let rows = column(all);
     let rows = match look.system {
-        System::Android => rows.fill(RAISED).border(look.hair, LINE).round(CARD).clip(),
+        System::Android => {
+            let edge = if card == RAISED { look.hair } else { 0.0 };
+            rows.fill(card).border(edge, LINE).round(CARD).clip()
+        }
         System::Iphone => rows,
     };
     column([rows]).pad_xy(MARGIN, 0.0)
@@ -158,7 +172,11 @@ pub fn choice(
     picked: bool,
     does: Offer<Do>,
 ) -> El<Do> {
-    let what = said(look, name, look.body, ink, under);
+    let set = match look.system {
+        System::Android if picked => look.body.weight(SEMIBOLD),
+        _ => look.body,
+    };
+    let what = said(look, name, set, ink, under);
     line(look, radio(look, picked), what, nothing())
         .held(HELD)
         .name(name.to_owned())

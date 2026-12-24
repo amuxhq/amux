@@ -16,8 +16,6 @@ object Space {
     val m: Dp = 12.dp
     val l: Dp = 16.dp
     val xl: Dp = 24.dp
-    val xxl: Dp = 32.dp
-
     /** Leading and trailing screen margin, aligned with app bar content. */
     val margin: Dp = l
 }

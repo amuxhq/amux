@@ -55,21 +55,6 @@ object AmuxFonts {
      * characters in the file. Every run set in [Mono] carries it.
      */
     const val MonoFeatures: String = "'calt' 0, 'liga' 0"
-
-    /**
-     * How tall each face's lowercase stands, as a share of its size: what
-     * sits a mark on the middle of a line's lowercase at any text size.
-     * Read from each font's `OS/2` table.
-     */
-    const val SansXHeight: Float = 0.53f
-    const val MonoXHeight: Float = 0.55f
-
-    val bundledFontResources: List<Int> = listOf(
-        R.font.geist,
-        R.font.geist_italic,
-        R.font.jetbrains_mono,
-        R.font.jetbrains_mono_italic,
-    )
 }
 
 /**
@@ -93,16 +78,16 @@ data class Faces(
 /**
  * Semantic type roles matching the shared amux design table.
  */
-enum class TextRole(val tokenName: String) {
-    ScreenTitle("screenTitle"),
-    SectionTitle("sectionTitle"),
-    Identifier("identifier"),
-    Body("body"),
-    BodyEmphasis("bodyEmphasis"),
-    Detail("detail"),
-    Caption("caption"),
-    Mono("mono"),
-    MonoSmall("monoSmall"),
+enum class TextRole {
+    ScreenTitle,
+    SectionTitle,
+    Identifier,
+    Body,
+    BodyEmphasis,
+    Detail,
+    Caption,
+    Mono,
+    MonoSmall,
 }
 
 /**
@@ -145,10 +130,6 @@ data class AmuxTypography(
     val monoSmall: TextStyle,
     val badge: TextStyle,
 ) {
-    /** Alias for [identifier] when styling agent or host list row titles. */
-    val rowTitle: TextStyle
-        get() = identifier
-
     /**
      * Maps amux's bundled type scale onto Material 3 [Typography] so standard
      * Material components inherit Geist and never leak system Roboto.

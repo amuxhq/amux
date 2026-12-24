@@ -81,7 +81,17 @@ struct Drag {
     lets_go: bool,
     /// It began on this word, which stays selected whole.
     word: Option<TerminalSelection>,
+    /// A finger has the first or the last end of what is selected.
+    end: Option<bool>,
     pulled: Time,
+}
+
+/// What opening it is called.
+fn opens(link: &TerminalLink) -> &'static str {
+    match link.kind {
+        TerminalLinkKind::Url => "Open Link",
+        TerminalLinkKind::Path => "Open File",
+    }
 }
 
 pub struct GridKept {
@@ -484,18 +494,24 @@ impl GridKept {
                     selects: false,
                     lets_go,
                     word: None,
+                    end: None,
                     pulled: now,
                 });
             }
             // What a word is on the screen is the core's to say.
             2 => {
                 self.asked_word = true;
+                // Asked of the same place again it has nothing new to say.
+                let held = self.said.screen.held.filter(|held| held.at == at);
+                let word = held.and_then(|held| held.word);
+                self.selection = word;
                 self.drag = Some(Drag {
                     from: at,
                     selects: false,
                     // It is no click, however it ends.
                     lets_go: true,
-                    word: None,
+                    word,
+                    end: None,
                     pulled: now,
                 });
                 came.actions
@@ -514,7 +530,13 @@ impl GridKept {
     }
 
     fn drag_on(&mut self) {
-        let end = self.cell_at(self.pointer);
+        // An end stands between two cells: the nearest such place is meant.
+        let aside = match self.drag.and_then(|drag| drag.end) {
+            Some(true) => -self.cells().wide / 2.0,
+            Some(false) => self.cells().wide / 2.0,
+            None => 0.0,
+        };
+        let end = self.cell_at(self.pointer + point(aside, 0.0));
         if let Some(drag) = &mut self.drag
             && (drag.selects || drag.from != end)
         {
@@ -641,10 +663,7 @@ impl GridKept {
     fn menu<A: Does>(&self, at: TerminalPoint) -> Vec<Item<A>> {
         let mut menu = Vec::new();
         if let Some(link) = self.link(at) {
-            let name = match link.kind {
-                TerminalLinkKind::Url => "Open Link",
-                TerminalLinkKind::Path => "Open File",
-            };
+            let name = opens(link);
             let (view, link) = (self.view(), link.clone());
             menu.push(self.item(name, TerminalsAct::OpenLink { view, link }));
             menu.push(Item::Line);
@@ -724,14 +743,19 @@ impl GridKept {
 
     // Drawing.
 
-    /// What is selected on a row, from which column to which.
-    fn washed(&self, row: u64) -> Option<Range<u32>> {
+    /// The first and the last cell that is selected.
+    fn picked(&self) -> Option<(TerminalPoint, TerminalPoint)> {
         let it = self.selection?;
         let place = |at: TerminalPoint| (at.row, at.column);
-        let (start, end) = match place(it.start) <= place(it.end) {
+        Some(match place(it.start) <= place(it.end) {
             true => (it.start, it.end),
             false => (it.end, it.start),
-        };
+        })
+    }
+
+    /// What is selected on a row, from which column to which.
+    fn washed(&self, row: u64) -> Option<Range<u32>> {
+        let (start, end) = self.picked()?;
         if !(start.row..=end.row).contains(&row) {
             return None;
         }
@@ -1050,6 +1074,64 @@ impl<A: Does> Kept<A> for GridKept {
 
     fn takes_holds(&self) -> bool {
         true
+    }
+
+    fn ends(&self) -> Option<[Rect; 2]> {
+        if self.said.typed == Typing::Here || self.cells.is_none() {
+            return None;
+        }
+        let (start, end) = self.picked()?;
+        let caret = |at: TerminalPoint, column: u32| {
+            let cells = self.cells();
+            let down = at.row as f32 - self.top() as f32;
+            let cell = self.place(column, 0);
+            rect(cell.x, cell.y + down * cells.tall, 0.0, cells.tall)
+        };
+        Some([caret(start, start.column), caret(end, end.column + 1)])
+    }
+
+    fn take_end(&mut self, last: bool) {
+        let Some((start, end)) = self.picked() else {
+            return;
+        };
+        self.drag = Some(Drag {
+            from: if last { start } else { end },
+            selects: true,
+            lets_go: false,
+            word: None,
+            end: Some(last),
+            pulled: self.stands.now,
+        });
+    }
+
+    fn unpick(&mut self) {
+        (self.selection, self.drag, self.other) = (None, None, true);
+    }
+
+    fn does_with_picked(&self) -> Vec<Item<A>> {
+        let Some((start, end)) = self.picked() else {
+            return Vec::new();
+        };
+        let selection = TerminalSelection { start, end };
+        let copy = TerminalsAct::Copy {
+            view: self.view(),
+            of: TerminalCopyOf::Selection { selection },
+        };
+        let rows = TerminalCaptureOf::Rows {
+            first: start.row,
+            last: end.row,
+        };
+        let link = self.link(start).map(|link| {
+            let open = TerminalsAct::OpenLink {
+                view: self.view(),
+                link: link.clone(),
+            };
+            self.item(opens(link), open)
+        });
+        link.into_iter()
+            .chain([self.item("Copy", copy)])
+            .chain(self.sending("Send to Chat", rows))
+            .collect()
     }
 
     fn takes_key(&self, press: &KeyPress) -> bool {

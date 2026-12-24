@@ -74,10 +74,7 @@ fn one_run(recorder: &mut Recorder, apk: &Path, adb: &Path, serial: &str) -> Res
     let stream = Chat {
         name: "stream".to_owned(),
         seed: test_chats::SEED,
-        turns: vec![
-            test_chats::stream(),
-            test_chats::stream_ending("The still stream ends here."),
-        ],
+        turns: vec![test_chats::stream()],
     };
     let dir = root().join("target/bench/android");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -263,27 +260,14 @@ fn measure(
         "count",
     );
 
-    // Streaming: the long chat open at its newest row while the streaming
-    // turn arrives; then the same stream again with the marks at work held
-    // still, so what their breath costs and what the stream costs are told
-    // apart.
+    // Streaming: the long chat open at its newest row while a turn arrives.
     stream_into(
         journey,
         recorder,
         &long_mark,
         &stream.turns[0],
         "stream into long",
-    )?;
-    bench(journey, json!({"op": "breathe", "on": false}), 30)?;
-    let still = stream_into(
-        journey,
-        recorder,
-        &stream.turns[0].mark,
-        &stream.turns[1],
-        "stream into long, marks still",
-    );
-    bench(journey, json!({"op": "breathe", "on": true}), 30)?;
-    still
+    )
 }
 
 /// One streaming turn into the long chat, opened at the turn that is its

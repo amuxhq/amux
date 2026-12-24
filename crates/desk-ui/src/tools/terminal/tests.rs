@@ -753,12 +753,27 @@ fn a_finger_takes_a_word_opens_a_link_and_leaves_the_typing_to_another_view() {
     touch(&here, Touching::Up, on);
     assert!(matches!(here.heard()[..], [TerminalsAct::OpenLink { .. }]));
 
+    let holds = |here: &mut Here, on| {
+        touch(here, Touching::Down, on);
+        here.now += Time::from_millis(600);
+        here.turns.frame(here.now);
+        here.now += Time::from_millis(16);
+        here.turns.frame(here.now);
+    };
+    let found = |here: &Here, at, word| {
+        here.change(move |shell| shell.screen.held = Some(TerminalHeld { at, word }));
+    };
+    let choose = |here: &Here, items: &[MenuItem], wanted: &str| {
+        let number = items.iter().find_map(|item| match item {
+            MenuItem::Item { number, name, .. } if name == wanted => Some(*number),
+            _ => None,
+        });
+        let number = number.expect("it is in the menu");
+        here.turns.input(Input::Chosen(number), here.now);
+    };
+
     let on = cell(4, 0);
-    touch(&here, Touching::Down, on);
-    here.now += Time::from_millis(600);
-    here.turns.frame(here.now);
-    here.now += Time::from_millis(16);
-    here.turns.frame(here.now);
+    holds(&mut here, on);
     let hold = TerminalsAct::Hold {
         view: VIEW,
         at: at(100, 4),
@@ -768,29 +783,50 @@ fn a_finger_takes_a_word_opens_a_link_and_leaves_the_typing_to_another_view() {
         start: at(100, 2),
         end: at(100, 6),
     };
-    here.change(move |shell| {
-        shell.screen.held = Some(TerminalHeld {
-            at: at(100, 4),
-            word: Some(word),
-        });
-    });
+    found(&here, at(100, 4), Some(word));
+    touch(&here, Touching::Up, on);
+    assert!(here.asked.0.borrow().is_empty(), "it is beside the words");
+    assert!(here.turns.wants().over_words.is_some());
+
+    // Its last end goes three cells on, whatever part of a cell that is short.
+    let grips = here.turns.wants().grips;
+    let from = grips[1].centre();
+    let by = cell(9, 0) - cell(6, 0);
+    touch(&here, Touching::Down, from);
+    touch(&here, Touching::Moved, from + by * 0.5);
+    touch(&here, Touching::Moved, from + by * 0.9);
+    touch(&here, Touching::Up, from + by * 0.9);
+    let menu = here.turns.wants().over_words.expect("it was let go");
+    choose(&here, &menu.items, "Copy");
+    let of = TerminalCopyOf::Selection {
+        selection: TerminalSelection {
+            end: at(100, 9),
+            ..word
+        },
+    };
+    assert_eq!(here.heard(), [TerminalsAct::Copy { view: VIEW, of }]);
+    assert!(here.turns.wants().over_words.is_none());
+
+    // The same word again, of which the core has no news.
+    holds(&mut here, on);
+    touch(&here, Touching::Up, on);
+    let menu = here.turns.wants().over_words.expect("it is selected");
+    choose(&here, &menu.items, "Copy");
+    let of = TerminalCopyOf::Selection { selection: word };
+    let copy = TerminalsAct::Copy { view: VIEW, of };
+    assert_eq!(here.heard().last(), Some(&copy));
+
+    // Where there is no word it is what can be done with the terminal.
+    let on = cell(5, 0);
+    holds(&mut here, on);
+    here.heard();
+    found(&here, at(100, 5), None);
     touch(&here, Touching::Up, on);
     let asked = here.asked.0.borrow_mut().pop();
     let Some(Ask::Menu { items, .. }) = asked else {
         panic!("no menu: {asked:?}");
     };
-    let choose = |wanted: &str| {
-        let number = items.iter().find_map(|item| match item {
-            MenuItem::Item { number, name, .. } if name == wanted => Some(*number),
-            _ => None,
-        });
-        let number = number.expect("it is in the menu");
-        here.turns.input(Input::Chosen(number), here.now);
-    };
-    choose("Copy");
-    let of = TerminalCopyOf::Selection { selection: word };
-    assert_eq!(here.heard(), [TerminalsAct::Copy { view: VIEW, of }]);
-    choose("Paste");
+    choose(&here, &items, "Paste");
     assert_eq!(here.asked.0.borrow_mut().pop(), Some(Ask::Paste));
     let clip = Clip {
         text: Some("make".to_owned()),

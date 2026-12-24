@@ -1,8 +1,10 @@
 package sh.amux.features
 
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
@@ -31,6 +34,19 @@ import sh.amux.design.Icon
 import sh.amux.design.IconSize
 import sh.amux.design.Space
 import sh.amux.drawn.PageMenu
+
+/**
+ * A menu over a page. The keyboard stays with what types: one that took it
+ * would move the page behind it, and again as it closed.
+ */
+@Composable
+internal fun PlaceMenu(open: Boolean, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) = DropdownMenu(
+    expanded = open,
+    onDismissRequest = close,
+    properties = PopupProperties(flags = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM),
+    containerColor = AmuxTheme.colors.raised,
+    content = content,
+)
 
 /** The menu a [page] so wide asked for, beside what it is of. A menu within it takes its place. */
 @Composable
@@ -57,7 +73,7 @@ internal fun DrawnMenu(menu: PageMenu, page: Int, chosen: (Int) -> Unit, close: 
                 layout(placed.width, placed.height) { placed.place(0, 0) }
             },
     ) {
-        DropdownMenu(expanded = true, onDismissRequest = close) {
+        PlaceMenu(open = true, close) {
             for (entry in shown.entries) {
                 when (entry) {
                     PageMenu.Line -> HorizontalDivider(color = AmuxTheme.colors.hairline)

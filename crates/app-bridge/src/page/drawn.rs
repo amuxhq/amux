@@ -7,24 +7,25 @@ use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use app_core::Act;
 use app_core::composer::ComposerAct;
 use app_core::feed::FeedAct;
+use app_core::kit::HostNews;
 use app_core::review::ReviewAct;
-use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
+use app_core::{Act, Tool};
+use app_phone::{PhoneIntent, PhonePage, PhonePlace, PhoneScreen};
 use gui::el::{El, Offer, nothing};
 use gui::geom::Rect;
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
 use phone_ui::bar::{Bar, Button, Choice, Does, On, Shows as Seen, bar};
-use phone_ui::{Do, Drawn, FromApp, Kept, Look, Made, Now, WebNow, Written};
+use phone_ui::{Do, Drawn, FromApp, Hosts, Kept, Look, Made, Now, WebNow, Written};
 
 use super::newest::Newest;
 use super::workers::Workers;
 use super::{
-    BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar, DrawnField, DrawnSheet, PageHost,
-    system,
+    BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar, DrawnField, DrawnHosts,
+    DrawnSheet, PageHost, WebStands, system,
 };
 use crate::PhoneApp;
 
@@ -55,6 +56,8 @@ struct From {
     unfolded: RefCell<BTreeSet<String>>,
     /// The person looks for something on it.
     searching: Cell<bool>,
+    attached: Cell<bool>,
+    web: Cell<WebNow>,
     /// What goes with the message is being picked.
     attaching: Cell<bool>,
 }
@@ -80,8 +83,8 @@ impl From {
                 searching: self.searching.get(),
                 attaching: self.attaching.get(),
                 unfolded: &self.unfolded.borrow(),
-                attached: false,
-                web: WebNow::default(),
+                attached: self.attached.get(),
+                web: self.web.get(),
             };
             phone_ui::page(&self.screen.borrow(), &self.place, &app)
         });
@@ -116,6 +119,7 @@ impl From {
             look: &self.look.borrow(),
             now: &self.now(),
             searching: self.searching.get(),
+            web: self.web.get(),
         };
         let bar = bar(&self.screen.borrow(), &self.place, &phone);
         if self.bar.borrow().as_ref() != Some(&bar) {
@@ -238,9 +242,7 @@ impl Page {
         host: Arc<dyn PageHost>,
         shows: impl FnOnce(Rc<Turns<Shows>>) -> (system::Shown, Rc<dyn Window>),
     ) -> Option<Rc<Self>> {
-        // No app gives a page a view to put in it yet: a terminal could not be
-        // typed at, and a web page would be blank.
-        if phone_ui::hosts(&place).is_some() || !phone_ui::draws(&screen, &place) {
+        if !phone_ui::draws(&screen, &place) {
             return None;
         }
         let number = MADE.replace(MADE.get() + 1);
@@ -259,6 +261,8 @@ impl Page {
             halves: Cell::new(system::halves()),
             unfolded: RefCell::default(),
             searching: Cell::default(),
+            attached: Cell::default(),
+            web: Cell::default(),
             attaching: Cell::default(),
         });
         let turns = Rc::new(Turns::new(Shows(from.clone()), phone_ui::theme()));
@@ -293,6 +297,37 @@ impl Page {
             self.turns.leave(system::now());
             self.view.look();
         } else if self.behind.take() {
+            self.news();
+        }
+    }
+
+    pub fn hosts(&self) -> Option<DrawnHosts> {
+        let hosts = phone_ui::hosts(&self.from.place)?;
+        let number = hosts.number();
+        Some(match hosts {
+            Hosts::Keys(chat, view) => DrawnHosts::Keys { number, chat, view },
+            Hosts::Web(chat, page) => DrawnHosts::Web { number, chat, page },
+        })
+    }
+
+    pub fn web_stands(&self, now: WebStands) {
+        let WebStands {
+            back,
+            forward,
+            loading,
+        } = now;
+        let now = WebNow {
+            back,
+            forward,
+            loading,
+        };
+        if self.from.web.replace(now) != now {
+            self.news();
+        }
+    }
+
+    pub fn attached(&self, on: bool) {
+        if self.from.attached.replace(on) != on {
             self.news();
         }
     }
@@ -379,9 +414,14 @@ impl DrawnBar {
         Self {
             title: bar.title,
             under: bar.under,
+            path: bar.path,
             changed: bar.changed.map(BarChanged::from),
             large: bar.large,
             searches: bar.searches,
+            pulls: bar.pulls.map(|it| BarPull {
+                act: act(it.does),
+                going: it.going,
+            }),
             opens: bar.opens.map(act),
             leaves: bar.leaves.map(act),
             start: bar.start.into_iter().map(button).collect(),
@@ -469,6 +509,15 @@ impl App for Shows {
         !self.0.changed.get()
     }
 
+    /// Only the address of a web page is asked after so far.
+    fn keys_go(&self, _: bool) -> Option<Do> {
+        let web = matches!(
+            self.0.place,
+            PhonePlace::Page(PhonePage::Tool(_, Tool::Page(_)))
+        );
+        web.then_some(Do::KeysAt(None))
+    }
+
     fn screen(&self, _: &Around) -> El<Do> {
         self.0.describe().unwrap_or_else(nothing)
     }
@@ -532,7 +581,10 @@ impl Shows {
                     self.does(*then, window);
                 }
             }
-            Do::Fold(_) | Do::Search | Do::Web { .. } => {}
+            Do::Web { forward } => host.turns_web(forward),
+            Do::Paste => host.pastes(),
+            Do::KeysAt(at) => host.hears(HostNews::Keys { at, asked: None }),
+            Do::Fold(_) | Do::Search => {}
         }
     }
 }

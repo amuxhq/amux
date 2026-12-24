@@ -11,7 +11,7 @@ use gui::el::{Align, El, Offer, by_hand, column, hosted, layers, mark, nothing, 
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
-use ui_parts::look::{MEDIUM, REGULAR, SEMIBOLD};
+use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::{icons, middle};
 
 use crate::does::Do;
@@ -246,18 +246,14 @@ pub fn segmented<'a>(
     picker(look, name, choices, (THUMB, INK))
 }
 
-/// [`segmented`] for the end of a row, where the iPhone marks the one picked
-/// in ink: a white thumb that small is lost among the rows around it.
+/// [`segmented`] for the end of a row, the one picked marked in ink: a white
+/// thumb that small is lost among the rows around it.
 pub fn pills<'a>(
     look: &Look,
     name: &str,
     choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
 ) -> El<Do> {
-    let on = match look.system {
-        System::Iphone => (INK, GROUND),
-        System::Android => (THUMB, INK),
-    };
-    picker(look, name, choices, on)
+    picker(look, name, choices, (INK, GROUND))
 }
 
 fn picker<'a>(
@@ -266,38 +262,20 @@ fn picker<'a>(
     choices: impl IntoIterator<Item = (&'a str, bool, Offer<Do>)>,
     (thumb, on_thumb): (Shade, Shade),
 ) -> El<Do> {
-    let (tall, inside) = match look.system {
-        System::Iphone => (36.0, 2.0),
-        System::Android => (36.0, 2.0),
-    };
-    let tall = look.grown(tall);
-    let round = match look.system {
-        System::Iphone => tall / 2.0,
-        System::Android => 9.0,
-    };
+    const INSIDE: f32 = 2.0;
+    let tall = look.grown(36.0);
+    let round = tall / 2.0;
     let stacks = look.stacks();
     let choices = choices.into_iter().map(|(said, picked, does)| {
-        let (ink, weight) = match (look.system, picked) {
-            (System::Iphone, true) => (on_thumb, MEDIUM),
-            (System::Iphone, false) => (INK, MEDIUM),
-            (System::Android, true) => (on_thumb, SEMIBOLD),
-            (System::Android, false) => (MUTED, REGULAR),
-        };
-        let word = span(said.to_owned(), look.detail.weight(weight), ink);
+        let ink = if picked { on_thumb } else { INK };
+        let word = span(said.to_owned(), look.detail.weight(MEDIUM), ink);
         let one = middle(words(word).lines(2).lines_stand(Align::Middle))
-            .least(0.0, tall - 2.0 * inside)
-            .round(round - inside)
+            .least(0.0, tall - 2.0 * INSIDE)
+            .round(round - INSIDE)
             .name(said)
             .role(Role::RadioButton)
             .on(picked);
-        let one = match look.system {
-            _ if !picked => one,
-            System::Iphone => one.fill(thumb),
-            System::Android => {
-                let edged = one.fill(thumb).border(look.hair, THUMB_EDGE);
-                edged.shadow(THUMB_SHADOW)
-            }
-        };
+        let one = if picked { one.fill(thumb) } else { one };
         one.press(does).grow()
     });
     let choices: Vec<_> = choices.collect();
@@ -307,7 +285,7 @@ fn picker<'a>(
         row(choices)
     };
     choices
-        .pad(inside)
+        .pad(INSIDE)
         .fill(SUNKEN)
         .round(round)
         .role(Role::RadioGroup)

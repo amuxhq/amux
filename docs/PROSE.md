@@ -74,8 +74,7 @@ it into `markdown-fixtures.json` for clients that draw without the bridge. Each 
 - the Mac: the `chat.markdown` story (`just mac storybook capture --only
   chat.markdown`), in a window tall enough for the whole feed;
 - the terminal: the `chat.markdown` story (`just storybook capture`);
-- Android: the `chat.markdown` storybook story (`just android storybook
-  chat.markdown`).
+- Android: `just look chat.markdown --android`.
 
 A change to how prose is set is judged on the gallery on every client.
 

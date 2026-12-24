@@ -41,7 +41,7 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
         tile(&look.parts, card.repository.as_ref(), card.native, TILE),
         words(span(card.place_and_device.clone(), look.caption, MUTED)).cut_middle(),
         maybe(pinned.then_some(()), |()| {
-            mark(icons::PIN, marks(look, 12.0), FAINT).stiff()
+            mark(icons::PIN, look.grown(12.0), FAINT).stiff()
         }),
         space(),
         maybe(stands, |stands| badge(look, stands)),
@@ -50,15 +50,14 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
     .least(0.0, 22.0);
     let called = span(name(card).to_owned(), look.name, ink);
     let called = words(called).lines(if large { 2 } else { 1 });
-    let provider = match card.native {
-        // Its parent's row names it.
-        true => nothing(),
-        false => {
-            provider_mark(&card.provider, marks(look, 13.0).min(20.0), INK).unwrap_or_else(|| {
-                words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1)
-            })
-        }
-    };
+    let provider =
+        match card.native {
+            // Its parent's row names it.
+            true => nothing(),
+            false => provider_mark(&card.provider, look.grown(13.0).min(20.0), INK).unwrap_or_else(
+                || words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1),
+            ),
+        };
     let said = maybe(line(fleet), |(said, caution)| {
         let ink = if caution { ACCENT } else { MUTED };
         own_words(look, &fleet.second_line, &said, ink).lines(if needs || large { 2 } else { 1 })
@@ -69,7 +68,7 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
     let shown = column([place, called, below]).gap(3.0);
     let shown = shown.pad_xy(MARGIN, 12.0).least(0.0, 64.0);
     column([
-        pressed(look, it, shown),
+        pressed(it, shown),
         maybe(ruled.then_some(()), |()| {
             column([rule(look)]).pad_xy(MARGIN, 0.0)
         }),
@@ -85,20 +84,16 @@ pub fn at_work(look: &Look, it: &AgentRow) -> El<Do> {
     .gap(LEADS)
     .least(0.0, look.grown(48.0))
     .pad_xy(MARGIN, 0.0);
-    pressed(look, it, shown)
+    pressed(it, shown)
 }
 
 /// A row is pressed as a whole, and held or swiped for the rest.
-fn pressed(look: &Look, it: &AgentRow, shown: El<Do>) -> El<Do> {
+fn pressed(it: &AgentRow, shown: El<Do>) -> El<Do> {
     let row_of = shown
         .held(SUNKEN)
         .name(spoken(it))
         .second_menu(agent_menu(&it.menu))
         .press(offer(&it.menu.open));
-    // Android's list has the menu alone.
-    if look.system == System::Android {
-        return row_of;
-    }
     let menu = &it.menu;
     let beside = |name, icon, fill, does| Beside {
         name,
@@ -116,16 +111,7 @@ fn pressed(look: &Look, it: &AgentRow, shown: El<Do>) -> El<Do> {
         beside("Cancel Settle", icons::UNDO_2, MUTED, &menu.cancel_settle),
         beside("Settle", icons::SETTLED, ACCENT, &menu.settle),
     ];
-    swipes(look, row_of, before, after)
-}
-
-/// How large a mark on a row of the list is: on Android as it is for everybody,
-/// which leaves large words more of the line.
-fn marks(look: &Look, side: f32) -> f32 {
-    match look.system {
-        System::Iphone => look.grown(side),
-        System::Android => side,
-    }
+    swipes(row_of, before, after)
 }
 
 fn badge(look: &Look, stands: Stands) -> El<Do> {
@@ -136,7 +122,7 @@ fn badge(look: &Look, stands: Stands) -> El<Do> {
         Stands::Working | Stands::Starting | Stands::Offline | Stands::Draft => FAINT,
     };
     let needs = stands == Stands::NeedsYou;
-    let side = marks(look, 22.0).min(36.0);
+    let side = look.grown(22.0).min(36.0);
     middle(mark(stands.icon(), side * 0.64, ink))
         .size(side, side)
         .round(side / 2.0)
@@ -208,7 +194,7 @@ pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<Do>> {
 pub fn heads(look: &Look, icon: Drawing, said: &str, count: u32) -> El<Do> {
     let count = span(count.to_string(), look.caption.even_digits(), MUTED);
     row([
-        mark(icon, marks(look, TILE), MUTED).stiff(),
+        mark(icon, look.grown(TILE), MUTED).stiff(),
         words(span(said.to_owned(), look.body, MUTED)).lines(1),
         space(),
         words(count).stiff(),
@@ -263,9 +249,5 @@ pub fn note(
 }
 
 pub fn rule(look: &Look) -> El<Do> {
-    let ink = match look.system {
-        System::Iphone => LINE.faded(0.6),
-        System::Android => LINE,
-    };
-    column([]).height(look.hair).fill(ink)
+    column([]).height(look.hair).fill(LINE.faded(0.6))
 }

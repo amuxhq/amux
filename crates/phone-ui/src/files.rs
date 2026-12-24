@@ -217,11 +217,7 @@ fn trail(look: &Look, of: &FilesOf, crumbs: &[FileCrumb]) -> El<Do> {
         } else {
             &crumb.name
         };
-        let ink = match (at == last, look.system) {
-            (false, _) => MUTED,
-            (true, System::Iphone) => FAINT,
-            (true, System::Android) => INK,
-        };
+        let ink = if at == last { FAINT } else { MUTED };
         let name = words(span(name.to_owned(), look.detail, ink)).lines(1);
         let height = look.grown(40.0);
         if at == last {

@@ -373,12 +373,15 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
     let offer = pages.account.as_ref().and_then(|it| it.offer.as_ref());
     let devices = pages.devices.as_ref();
     let (accounts, usage) = (pages.accounts.as_ref(), pages.usage.as_ref());
-    let asked = (offer.filter(|_| screen.frame.offer).map(InSheet::Offer))
-        .or_else(|| pages.devices_around.asks.first().map(InSheet::Ask))
+    let asked = (pages.devices_around.asks.first().map(InSheet::Ask))
         .or_else(|| Some(InSheet::Pairing(devices?.pairing.as_ref()?)))
         .or_else(|| Some(InSheet::Unpair(devices?.unpair.as_ref()?)))
         .or_else(|| Some(InSheet::Leaving(accounts?.question.as_ref()?)))
-        .or_else(|| Some(InSheet::Redeem(usage?.question.as_ref()?)));
+        .or_else(|| Some(InSheet::Redeem(usage?.question.as_ref()?)))
+        // An offer waits for what the person is in the middle of. A device
+        // just paired is taken to have no account until it says it has one,
+        // so one ahead of the pairing would come and go again.
+        .or_else(|| offer.filter(|_| screen.frame.offer).map(InSheet::Offer));
     if asked.is_some() {
         return asked;
     }

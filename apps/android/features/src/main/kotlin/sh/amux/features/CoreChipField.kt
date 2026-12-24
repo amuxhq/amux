@@ -23,7 +23,7 @@ import sh.amux.uiformat.pastesAsAttachment
  * The core's words in a field that draws each of their files as a chip.
  *
  * Each file the core lists among the words has a character of its own in
- * the field, from the private use area as [DraftField]'s are, so a
+ * the field, from Unicode's private use area, which no keyboard types, so a
  * deletion, a cut or an undo moves or takes it as it would a letter; it
  * goes to the core as [FILE_PLACE], the files in the order their characters
  * stand. Otherwise it is a [CoreField]: the field owns what is being
@@ -42,7 +42,7 @@ internal class CoreChipField(
     private val pasted: (text: String, at: UInt) -> Unit,
     private val composing: (TextFieldState) -> TextRange? = { it.composition },
     private val caretAway: CaretAway? = null,
-) : ChipField {
+) {
     /**
      * For a core that does otherwise while the words are being changed rather than gone on with:
      * whether the caret is away from their end, or something in them is selected. [known] is what
@@ -52,25 +52,27 @@ internal class CoreChipField(
 
     private var toldAway = caretAway?.known?.invoke() ?: false
 
-    override val state = TextFieldState()
+    val state = TextFieldState()
 
     private val marks = mutableMapOf<UInt, Char>()
     private val files = mutableMapOf<Char, UInt>()
-    private var next = DraftField.FIRST_MARK
+    private var next = FIRST_MARK
 
     private val held = HeldWords()
 
-    override fun isMark(c: Char): Boolean = c in files
+    /** Whether [c] stands for a file here, rather than for itself. */
+    fun isMark(c: Char): Boolean = c in files
 
-    override fun viewAt(c: Char): AttachmentView? = files[c]?.let { file -> chips().firstOrNull { it.file == file }?.view }
+    fun viewAt(c: Char): AttachmentView? = files[c]?.let { file -> chips().firstOrNull { it.file == file }?.view }
 
-    override fun remove(index: Int) {
+    /** Takes out the file whose character is at [index], as a deletion would. */
+    fun remove(index: Int) {
         if (index !in 0 until state.text.length || !isMark(state.text[index])) return
         state.edit { delete(index, index + 1) }
     }
 
     @OptIn(ExperimentalFoundationApi::class)
-    override val typing = InputTransformation {
+    val typing = InputTransformation {
         if (changes.changeCount != 1) return@InputTransformation
         val range = changes.getRange(0)
         val words = asCharSequence().substring(range.min, range.max)
@@ -155,10 +157,20 @@ internal class CoreChipField(
 
     private fun mark(file: UInt): Char = marks.getOrPut(file) {
         var mark = next
-        while (mark in files) mark = if (mark == DraftField.LAST_MARK) DraftField.FIRST_MARK else mark + 1
-        next = if (mark == DraftField.LAST_MARK) DraftField.FIRST_MARK else mark + 1
+        while (mark in files) mark = if (mark == LAST_MARK) FIRST_MARK else mark + 1
+        next = if (mark == LAST_MARK) FIRST_MARK else mark + 1
         files[mark] = file
         mark
+    }
+
+    private companion object {
+        /**
+         * The characters files are given, in Unicode's private use area: from
+         * past its first page, which icon fonts fill first, to short of its
+         * last character, which Apple's logo takes.
+         */
+        const val FIRST_MARK: Char = '\ue100'
+        const val LAST_MARK: Char = '\uf8fe'
     }
 }
 

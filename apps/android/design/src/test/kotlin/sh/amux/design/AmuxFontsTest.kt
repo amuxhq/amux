@@ -33,7 +33,7 @@ class AmuxFontsTest {
         val expectedTrueTypeSfnt = 0x00010000
         val expectedOpenTypeCffSfnt = 0x4F54544F // 'OTTO'
 
-        for (resId in AmuxFonts.bundledFontResources) {
+        for (resId in listOf(R.font.geist, R.font.geist_italic, R.font.jetbrains_mono, R.font.jetbrains_mono_italic)) {
             val bytes = resources.openRawResource(resId).use { it.readBytes() }
             assertTrue("Font resource $resId must be non-empty", bytes.size > 10_000)
 
@@ -60,14 +60,6 @@ class AmuxFontsTest {
     }
 
     @Test
-    fun lowercaseHeightsAreTheFontsOwn() {
-        assertEquals(AmuxFonts.SansXHeight, xHeight(R.font.geist), 0.001f)
-        assertEquals(AmuxFonts.SansXHeight, xHeight(R.font.geist_italic), 0.001f)
-        assertEquals(AmuxFonts.MonoXHeight, xHeight(R.font.jetbrains_mono), 0.001f)
-        assertEquals(AmuxFonts.MonoXHeight, xHeight(R.font.jetbrains_mono_italic), 0.001f)
-    }
-
-    @Test
     fun codeIsSetWithoutLigatures() {
         val typography = AmuxDesign.App.typography
         for (style in listOf(typography.mono, typography.monoSmall)) {
@@ -75,20 +67,6 @@ class AmuxFontsTest {
             assertEquals(AmuxFonts.MonoFeatures, style.fontFeatureSettings)
         }
         assertEquals(null, typography.body.fontFeatureSettings)
-    }
-
-    /** The font's `sxHeight` over its `unitsPerEm`, read from its tables. */
-    private fun xHeight(resId: Int): Float {
-        val resources = ApplicationProvider.getApplicationContext<android.content.Context>().resources
-        val bytes = resources.openRawResource(resId).use { it.readBytes() }
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        val tables = buffer.getShort(4).toInt() and 0xFFFF
-        fun offset(tag: String): Int = (0 until tables).first { i ->
-            String(bytes, 12 + i * 16, 4, Charsets.US_ASCII) == tag
-        }.let { i -> buffer.getInt(12 + i * 16 + 8) }
-        val unitsPerEm = buffer.getShort(offset("head") + 18).toInt() and 0xFFFF
-        val sxHeight = buffer.getShort(offset("OS/2") + 86).toInt()
-        return sxHeight.toFloat() / unitsPerEm
     }
 
     @Test
@@ -110,7 +88,6 @@ class AmuxFontsTest {
                     Column {
                         AmuxPanel { Text("Panel light") }
                         AmuxChrome { Text("Chrome light") }
-                        AmuxSurface(always = true) { Text("Surface light") }
                         AmuxHairline()
                     }
                 }
@@ -119,7 +96,6 @@ class AmuxFontsTest {
 
         composeRule.onNodeWithText("Panel light").assertIsDisplayed()
         composeRule.onNodeWithText("Chrome light").assertIsDisplayed()
-        composeRule.onNodeWithText("Surface light").assertIsDisplayed()
 
         assertEquals(AmuxDesign.App, capturedDesign)
         assertEquals(Appearance.Light, capturedAppearance)

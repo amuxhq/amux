@@ -24,7 +24,7 @@ class AmuxApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // Avoid spawning live NsdManager / ConnectivityManager / JNI runtime
-        // threads during pure Robolectric JVM UI and storybook tests.
+        // threads during pure Robolectric JVM UI tests.
         if (!isRobolectric()) {
             phone
         }

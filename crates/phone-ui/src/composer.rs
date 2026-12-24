@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use app_core::composer::{CommandOffer, ComposerView, Dictation, SendOrStop};
+use app_core::composer::{CommandOffer, ComposerAct, ComposerView, Dictation, SendOrStop};
 use app_core::kit::{ChatId, Offer as Offered};
 use app_core::review::ReviewAct;
 use app_core::{Act, ChatPane, ControlsSummary, FieldId, Lands, ReviewChip, Why};
@@ -251,7 +251,7 @@ fn written(app: &FromApp, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most:
         maybe(heard(&view.dictation), |said| {
             words(span(said, look.caption, MUTED))
         }),
-        maybe(allows(look, &view.dictation), |allows| allows),
+        maybe(allows(look, id, &view.dictation), |allows| allows),
         maybe(view.comments.as_ref(), |chip| {
             comments(look, id, chat, chip)
         }),
@@ -316,12 +316,11 @@ fn heard(dictation: &Dictation) -> Option<&'static str> {
     }
 }
 
-/// The way to where an iPhone's person allows what dictation was refused.
-fn allows(look: &Look, dictation: &Dictation) -> Option<El<Do>> {
-    let refused = *dictation == Dictation::Denied && look.system == System::Iphone;
-    refused.then(|| {
-        // The system's name for this app's own page of its Settings.
-        let opens = Offer::Ready(Do::Open("app-settings:".to_owned()));
+/// The way to where the person allows what dictation was refused.
+fn allows(look: &Look, id: &ChatId, dictation: &Dictation) -> Option<El<Do>> {
+    (*dictation == Dictation::Denied).then(|| {
+        let opens = Act::Composer(id.clone(), ComposerAct::OpenSettings);
+        let opens = Offer::Ready(opens.into());
         row([link("Open Settings", look.caption).press(opens), space()])
     })
 }

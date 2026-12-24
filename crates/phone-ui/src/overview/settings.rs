@@ -11,7 +11,7 @@ use crate::FromApp;
 use crate::controls::pills;
 use crate::does::Do;
 use crate::look::*;
-use crate::rows::{AFTER_LEAD, action, choice, group_on, margin, page, said, section};
+use crate::rows::{AFTER_LEAD, action, choice, group, margin, page, said, section};
 
 /// What an agent says of something no list of its provider's has.
 const REPORTED: &str = "Reported by the agent";
@@ -98,11 +98,7 @@ fn list(app: &FromApp, title: &str, all: Vec<Choice>) -> El<Do> {
     let older = older.into_iter().filter(|_| open);
     let rows = newest.into_iter().map(|it| one(look, it));
     let rows = rows.chain(fold).chain(older.map(|it| one(look, it)));
-    column([
-        section(look, title, None),
-        group_on(look, SUNKEN, AFTER_LEAD, rows.collect::<Vec<_>>()),
-    ])
-    .gap(8.0)
+    column([section(look, title, None), group(look, AFTER_LEAD, rows)]).gap(8.0)
 }
 
 fn one(look: &Look, it: Choice) -> El<Do> {

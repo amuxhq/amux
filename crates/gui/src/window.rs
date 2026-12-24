@@ -478,6 +478,9 @@ pub struct Wants {
     /// Moves each time a finger is to feel a tick, as when it takes a word by
     /// resting on it.
     pub ticks: u32,
+    /// There is more above what shows at its top, for a bar of the system's
+    /// that looks otherwise over what goes under it.
+    pub scrolled: bool,
     pub title: String,
     /// The least size the content works at.
     pub least: Size,

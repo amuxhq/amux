@@ -64,6 +64,10 @@ internal fun DrawnChat(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     platform: ComposerPlatform,
+    /** Begins a report of a problem, of the screen as it is. */
+    report: () -> Unit,
+    /** Rows go under the bar over the page, or none do. */
+    scrolled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val id = chat.id
@@ -111,6 +115,8 @@ internal fun DrawnChat(
 
                 override fun finishesWriting() = field.handOver()
 
+                override fun reports() = report()
+
                 override fun leavesField() = focus.clearFocus()
             },
         )
@@ -131,6 +137,7 @@ internal fun DrawnChat(
                     made.keyboard = { keyboard.getBottom(density) }
                     made.foot = { foot.getBottom(density) }
                     made.openMenu = { menu = it }
+                    made.scrolled = scrolled
                     val hosted = HashMap<ULong, FieldId>()
                     // Before the page is drawn with a place for it.
                     val host = { now: List<DrawnField> ->

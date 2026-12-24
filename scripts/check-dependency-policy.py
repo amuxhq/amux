@@ -102,6 +102,7 @@ OS_FFI_HOMES = {
     "agent-dir",
     "app-bridge",
     "dev-only",
+    "gui-android",
     "gui-mac",
     "link-layer",
     "node",

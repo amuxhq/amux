@@ -826,6 +826,19 @@ fn a_finger_that_selects_makes_the_list_run_near_its_end_and_over_the_keyboard()
     );
 }
 
+#[test]
+fn a_finger_that_rests_on_a_word_near_an_end_has_that_word() {
+    let mut hand = hand(prose);
+    hand.keyboard(100.0);
+    hand.rests(10.0, 190.0);
+    let word = hand.picked();
+    for _ in 0..60 {
+        hand.passes(16);
+    }
+    assert_eq!(hand.at("alpha0 beta0 gamma0").y, 0.0);
+    assert!(word.is_some_and(|word| !word.contains(' ')));
+}
+
 /// Rows to pick, but for the first.
 fn lines(_: &Around, made: &Made) -> El<&'static str> {
     let row = |at: &u32| layers([say(&format!("row {at}"))]).height(20.0);

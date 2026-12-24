@@ -112,6 +112,7 @@ fun ChatPage(
     /** Makes its page of the core's own drawing; none where it is made here. */
     drawn: ((PageHost) -> DrawnPage?)? = null,
     send: (PhoneIntent) -> Unit = {},
+    report: () -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     // Start at the saved reading position or the newest row when rows are
@@ -139,6 +140,7 @@ fun ChatPage(
     LaunchedEffect(overviewInHand) { if (overviewInHand) focus.clearFocus() }
     var barPx by remember { mutableIntStateOf(0) }
     var dockPx by remember { mutableIntStateOf(0) }
+    var drawnScrolled by remember(chat.id) { mutableStateOf(false) }
     AmuxGround(modifier = modifier.testTag(TestTags.SCREEN_CHAT)) {
         Scaffold(
             // Modal: TalkBack stays on the card.
@@ -146,7 +148,7 @@ fun ChatPage(
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             topBar = {
-                val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
+                val scrolled by remember { derivedStateOf { drawnScrolled || listState.canScrollBackward } }
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
                     ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, open = open)
                 }
@@ -160,6 +162,8 @@ fun ChatPage(
                     act = act,
                     blob = blob,
                     platform = platform,
+                    report = report,
+                    scrolled = { drawnScrolled = it },
                     modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
                 )
                 return@Scaffold

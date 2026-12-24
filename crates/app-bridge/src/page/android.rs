@@ -6,7 +6,7 @@ use std::sync::Arc;
 use app_phone::{PhonePlace, PhoneScreen};
 use gui_android::View;
 pub use gui_android::{Installed, OnMain, halves, now, on_main};
-use phone_ui::Look;
+use phone_ui::{Look, Still};
 
 use super::PageHost;
 use super::drawn::Page;
@@ -51,6 +51,11 @@ impl Held {
 
 pub fn look(text: f32) -> Look {
     Look::android(text)
+}
+
+pub fn still(bytes: &[u8], _: &str, longest: u32) -> Option<Still> {
+    let (pixels, seconds) = gui_android::still(bytes, longest)?;
+    Some(Still { pixels, seconds })
 }
 
 pub fn elsewhere(does: impl FnOnce() + Send + 'static) {

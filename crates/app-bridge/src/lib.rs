@@ -25,7 +25,7 @@ use app_values::{
 };
 pub use client::Surface;
 #[cfg(unix)]
-pub use page::{DrawnField, DrawnPage, PageHost};
+pub use page::{DrawnField, DrawnPage, DrawnSheet, PageHost};
 
 /// What a stopped runtime answers.
 const STOPPED: &str = "the runtime has stopped";

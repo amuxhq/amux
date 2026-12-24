@@ -238,7 +238,7 @@ mod phone {
 
     use super::{FileRead, ReadFile, seed};
     use crate::installed::Installed;
-    use crate::page::{self, DrawnPage, PageHost};
+    use crate::page::{self, DrawnPage, DrawnSheet, PageHost};
     use crate::unix::StopLatch;
 
     /// The phone app, over the installation it hosts.
@@ -352,6 +352,12 @@ mod phone {
             if let Some(screen) = self.runner.shown() {
                 page::moved(&screen);
             }
+        }
+
+        /// The sheet there is to be over everything, if there is one and it is
+        /// drawn by us.
+        pub fn sheet(&self) -> Option<DrawnSheet> {
+            DrawnSheet::now(&*self.runner.shown()?)
         }
 
         /// What stands in a place, drawn by us, for the app to put where its own

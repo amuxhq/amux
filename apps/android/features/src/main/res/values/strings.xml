@@ -26,6 +26,8 @@
     <string name="agent_settle_title">Settle %1$s?</string>
     <string name="agent_settle_stops_now">Settling stops it now.</string>
     <string name="agent_settle_keeps">Its chat and edits stay, and a message resumes it.</string>
+    <string name="agent_settle_keeps_chat">Its chat and edits stay.</string>
+    <string name="agent_settle_ends">%1$s can’t reopen this conversation, so settling ends it for good.</string>
     <string name="agent_settle_confirm">Settle</string>
     <string name="agent_delete_title">Delete %1$s?</string>
     <string name="agent_delete_edits_stay">Its edits stay. Nothing is reverted.</string>

@@ -42,7 +42,10 @@ fun AgentQuestionDialog(
             AgentDialog(onDismiss = { press(question.cancel) }) {
                 SettleAgentCard(
                     agentName = name,
-                    cuts = ChatWords.closeCuts(name, question.warning) ?: "",
+                    cuts = ChatWords.closeCuts(name, question.warning),
+                    // A provider's own subagent takes no messages, so it is not said to lose any.
+                    endsForGood = question.card.providerName
+                        .takeUnless { question.warning.resumable || question.warning.providerSubagent },
                     onDismiss = { press(question.cancel) },
                     onConfirm = { press(question.settle) },
                 )

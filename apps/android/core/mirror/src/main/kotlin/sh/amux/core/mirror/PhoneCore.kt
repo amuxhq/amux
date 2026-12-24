@@ -1,5 +1,8 @@
 package sh.amux.core.mirror
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.util.concurrent.atomic.AtomicBoolean
 import sh.amux.appcore.Effect
 import sh.amux.appcore.HostNews
@@ -7,6 +10,7 @@ import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePlace
 import sh.amux.bridge.DrawnPage
+import sh.amux.bridge.DrawnSheet
 import sh.amux.bridge.FileRead
 import sh.amux.bridge.PageHost
 import sh.amux.bridge.PhoneAppInterface
@@ -32,6 +36,10 @@ class PhoneCore(
     private val onShow: (PhoneMirror) -> Unit = {},
 ) {
     val mirror: PhoneMirror
+
+    /** The sheet there is to be with a page of the toolkit's in it. */
+    var sheet: DrawnSheet? by mutableStateOf(null)
+        private set
 
     init {
         val first = app.take()
@@ -70,6 +78,7 @@ class PhoneCore(
         mirror.apply(changes)
         onShow(mirror)
         changes.effects.forEach(run)
+        sheet = app.sheet()
         app.levelPages()
     }
 

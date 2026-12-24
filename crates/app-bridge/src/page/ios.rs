@@ -12,7 +12,7 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
 use objc2_ui_kit::UIView;
-use phone_ui::Look;
+use phone_ui::{Look, Still};
 
 use super::PageHost;
 use super::drawn::Page;
@@ -90,6 +90,11 @@ pub fn elsewhere(does: impl FnOnce() + Send + 'static) {
 
 pub fn on_main(does: impl FnOnce() + Send + 'static) {
     DispatchQueue::main().exec_async(does);
+}
+
+/// None of a video's frames is read here yet: it stands as a file.
+pub fn still(_: &[u8], _: &str, _: u32) -> Option<Still> {
+    None
 }
 
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".

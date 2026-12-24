@@ -490,32 +490,37 @@ fun ReviewScreen(
         )
     }
 
-    when (val asking = state.asking) {
+    state.asking?.let { ReviewAsked(it) { yes -> onAction(ReviewAction.Answer(yes)) } }
+}
+
+/** What the review asks before it deletes comments. */
+@Composable
+internal fun ReviewAsked(asking: ReviewAsking, answer: (Boolean) -> Unit) {
+    when (asking) {
         is ReviewAsking.Discard -> ReviewConfirm(
             question = ChatWords.discardDrafts(asking.comments),
             detail = ChatWords.DISCARD_DRAFTS_DETAIL,
             confirm = stringResource(R.string.review_discard_drafts),
             confirmTag = ReviewTags.DISCARD_CONFIRM,
-            onConfirm = { onAction(ReviewAction.Answer(true)) },
-            onDismiss = { onAction(ReviewAction.Answer(false)) },
+            onConfirm = { answer(true) },
+            onDismiss = { answer(false) },
         )
         ReviewAsking.StartOver -> ReviewConfirm(
             question = ChatWords.START_OVER_QUESTION,
             detail = ChatWords.START_OVER_DETAIL,
             confirm = stringResource(R.string.review_start_over),
             confirmTag = ReviewTags.START_OVER_CONFIRM,
-            onConfirm = { onAction(ReviewAction.Answer(true)) },
-            onDismiss = { onAction(ReviewAction.Answer(false)) },
+            onConfirm = { answer(true) },
+            onDismiss = { answer(false) },
         )
         ReviewAsking.Delete -> ReviewConfirm(
             question = ChatWords.DELETE_COMMENT_QUESTION,
             detail = ChatWords.DELETE_COMMENT_DETAIL,
             confirm = stringResource(R.string.review_delete),
             confirmTag = ReviewTags.DELETE_CONFIRM,
-            onConfirm = { onAction(ReviewAction.Answer(true)) },
-            onDismiss = { onAction(ReviewAction.Answer(false)) },
+            onConfirm = { answer(true) },
+            onDismiss = { answer(false) },
         )
-        null -> Unit
     }
 }
 
@@ -527,7 +532,7 @@ fun ReviewScreen(
  * refreshes and deletes.
  */
 @Composable
-private fun ReviewTopBar(
+internal fun ReviewTopBar(
     header: ReviewHeader?,
     scrolled: Boolean,
     onBack: () -> Unit,

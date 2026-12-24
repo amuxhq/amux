@@ -383,7 +383,7 @@ fn scope(look: &Look, it: &AgentScope, need_you: u32) -> El<Do> {
         .press(offer(&it.pick))
 }
 
-fn from_frame(does: &PhoneOffer) -> Offer<Do> {
+pub fn from_frame(does: &PhoneOffer) -> Offer<Do> {
     match does {
         kit::Offer::Ready(intent) => Offer::Ready(intent.clone().into()),
         _ => Offer::Hidden,

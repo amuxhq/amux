@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -43,6 +44,7 @@ import sh.amux.core.runtime.HostId
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
 import sh.amux.design.AppearanceMode
+import sh.amux.features.DrawnPages
 import sh.amux.features.AttachChoice
 import sh.amux.features.ComposerPlatform
 import sh.amux.features.LocalCodeHighlighting
@@ -151,6 +153,9 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                                         }
                                     }
                                 }
+                                val drawn = remember(state.core) {
+                                    if (drawnPages) DrawnPages(this, state.core::page, state.core::send) else null
+                                }
                                 PhoneShell(
                                     mirror = state.core.mirror,
                                     send = state.core::send,
@@ -161,7 +166,8 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                                     webs = host.platform.webs,
                                     composer = composer,
                                     picture = host.platform.picked::picture,
-                                    drawn = if (drawnPages) state.core::page else null,
+                                    drawn = drawn,
+                                    sheet = state.core.sheet,
                                 )
                             }
                         }

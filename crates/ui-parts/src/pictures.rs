@@ -12,7 +12,10 @@ use app_core::kit::ChatId;
 use app_core::{Act, ByteKey, Screen};
 use gui::brush::{Drawing, Step};
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, picture, row, words};
+use gui::el::{
+    Align, El, Offer, by_hand_wide, column, layers, mark, maybe, nothing, picture, row, words,
+};
+use gui::geom::rect;
 use gui::paint::{Data, Pixels};
 use gui::text::span;
 use image::{DynamicImage, ImageDecoder, ImageReader};
@@ -298,23 +301,43 @@ pub struct Of {
     pub here: Here,
 }
 
-/// All of a picture in a box no larger than this. One smaller stands at its
-/// own size, two of its pixels to a point as a screenshot has them.
+/// All of a picture in a box no larger than this, and no wider than the room
+/// it has, its shape kept. One smaller stands at its own size, two of its
+/// pixels to a point as a screenshot has them.
 pub fn whole<A: Does>(look: &Look, of: &Of, file: &BlobRef, [width, height]: [f32; 2]) -> El<A> {
     let Some((wide, tall)) = of.here.size(file) else {
-        return framed(look, of, file, [width, height], look.round);
+        return fitted(look, of, file, [width, height]);
     };
     let (wide, tall) = (wide / 2.0, tall / 2.0);
     let scale = (width / wide).min(height / tall).min(1.0);
     // A sliver keeps enough of a side to be pressed.
     let side = |length: f32, most: f32| (length * scale).round().max(40.0).min(most);
-    framed(
-        look,
-        of,
-        file,
-        [side(wide, width), side(tall, height)],
-        look.round,
-    )
+    fitted(look, of, file, [side(wide, width), side(tall, height)])
+}
+
+/// A frame of this size where there is room for it, and smaller in the same
+/// shape where there is not.
+fn fitted<A: Does>(look: &Look, of: &Of, file: &BlobRef, [width, height]: [f32; 2]) -> El<A> {
+    let pixels = of.here.pixels(file);
+    let image = maybe(pixels, |pixels| picture(pixels.clone()));
+    let size = pixels.map(|pixels| (pixels.width as f32, pixels.height as f32));
+    let room = by_hand_wide(
+        [image],
+        move |_| (width.min(40.0), width),
+        move |room| {
+            let wide = room.width.min(width);
+            let tall = (wide * height / width).round();
+            if let Some((across, down)) = size {
+                // Filling the frame, its middle in the middle.
+                let scale = (wide / across).max(tall / down);
+                let (across, down) = (across * scale, down * scale);
+                let at = [(wide - across) / 2.0, (tall - down) / 2.0];
+                room.put(0, rect(at[0], at[1], across, down));
+            }
+            tall
+        },
+    );
+    frame(look, of, file, room, width.min(height), look.round).most_width(width)
 }
 
 /// A picture that fills this room, its middle in the middle.
@@ -325,22 +348,40 @@ pub fn framed<A: Does>(
     [width, height]: [f32; 2],
     round: f32,
 ) -> El<A> {
-    let pixels = of.here.pixels(file);
-    let video = file.mime.starts_with("video/");
-    let middle = |what: El<A>| what.side(Align::Middle).level(Align::Middle);
-    let image = maybe(pixels, |pixels| {
+    let image = maybe(of.here.pixels(file), |pixels| {
         let (wide, tall) = (pixels.width as f32, pixels.height as f32);
         let scale = (width / wide).max(height / tall);
         middle(picture(pixels.clone()).size(wide * scale, tall * scale))
     });
+    frame(look, of, file, image, width.min(height), round)
+        .size(width, height)
+        .stiff()
+}
+
+fn middle<A>(what: El<A>) -> El<A> {
+    what.side(Align::Middle).level(Align::Middle)
+}
+
+/// `image` as the picture of `file`: what stands in for it until it is here,
+/// and what pressing it does. `short` is the frame's shorter side.
+fn frame<A: Does>(
+    look: &Look,
+    of: &Of,
+    file: &BlobRef,
+    image: El<A>,
+    short: f32,
+    round: f32,
+) -> El<A> {
+    let pixels = of.here.pixels(file);
+    let video = file.mime.starts_with("video/");
     let sign = match (video, pixels) {
-        (true, _) => middle(plays(width.min(height))),
+        (true, _) => middle(plays(short)),
         (false, None) => middle(mark(icons::IMAGE, 18.0, look.tertiary)),
         (false, Some(_)) => nothing(),
     };
     let seconds = match of.here.get(file) {
         // Where there is room to read it.
-        Some(Read::Video(still)) if width.min(height) >= 80.0 => Some(still.seconds),
+        Some(Read::Video(still)) if short >= 80.0 => Some(still.seconds),
         _ => None,
     };
     let lasts = maybe(seconds, |seconds| {
@@ -352,8 +393,6 @@ pub fn framed<A: Does>(
     let act = |act| A::from(Act::Feed(of.chat.clone(), act));
     let (name, detail) = chip_words(&AttachmentView::Image(file.clone()));
     let frame = layers([image, sign, lasts])
-        .size(width, height)
-        .stiff()
         .fill(look.waiting)
         .border(1.0, look.line)
         .round(round)

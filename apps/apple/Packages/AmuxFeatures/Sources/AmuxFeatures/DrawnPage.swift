@@ -3,6 +3,16 @@ import AmuxDesign
 import AmuxMirror
 import UIKit
 
+/// Where on the phone a page stands.
+public enum DrawnPagePlace {
+    /// At the foot of a tab.
+    case tab(Tab)
+    /// On the stack: the very page the core has there.
+    case page(PhonePage)
+    /// In the sheet over all of it.
+    case sheet
+}
+
 /// A page drawn by the core's own toolkit rather than by views of this
 /// package, with the app's bar around it and the fields one writes in as the
 /// only native views on it.
@@ -11,6 +21,9 @@ public struct DrawnPage {
     /// It scrolls by itself: to the system it is always amid what it could
     /// show, for a bar over it to fade it.
     public let view: UIScrollView
+    /// The person asked in the bar to look for something on it, or ended that
+    /// there.
+    public let searches: (Bool) -> Void
     /// Has a view stand where the page has a place of this number.
     public let hasField: (UInt64, UIView) -> Void
     /// The page has no such place any more.
@@ -22,12 +35,14 @@ public struct DrawnPage {
 
     public init(
         view: UIScrollView,
+        searches: @escaping (Bool) -> Void,
         hasField: @escaping (UInt64, UIView) -> Void,
         fieldGone: @escaping (UInt64) -> Void,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
         self.view = view
+        self.searches = searches
         self.hasField = hasField
         self.fieldGone = fieldGone
         self.fieldTall = fieldTall
@@ -66,6 +81,10 @@ public protocol DrawnPageHost: AnyObject {
     func writes(in fields: [DrawnPageField])
     /// Asks which photos, or else which files, go with what is written.
     func pick(photos: Bool)
+    /// Empties a field as the person would.
+    func clear(_ field: FieldId)
+    /// The search the bar asked for is over.
+    func endSearch()
     /// Takes what is half written as it is.
     func finishWriting()
     func leaveField()
@@ -80,6 +99,7 @@ protocol PageField: UIView {
     var focusChanged: ((Bool) -> Void)? { get set }
     func show(_ field: DrawnPageField)
     func height(forWidth width: CGFloat) -> CGFloat
+    func clear()
     func finish()
     func leave()
 }
@@ -104,6 +124,11 @@ final class PageFields {
             views[number] = nil
         }
         fields.forEach(stand)
+    }
+
+    func clear(_ field: FieldId) {
+        guard let number = told.first(where: { $0.field == field })?.number else { return }
+        views[number]?.clear()
     }
 
     func finish() { views.values.forEach { $0.finish() } }
@@ -248,6 +273,16 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         guard bounds.width != width else { return }
         width = bounds.width
         measureChanged?()
+    }
+
+    func clear() {
+        if oneLine {
+            line.text = ""
+            lineEdited()
+        } else {
+            words.text = ""
+            textViewDidChange(words)
+        }
     }
 
     func finish() { core?.finish() }

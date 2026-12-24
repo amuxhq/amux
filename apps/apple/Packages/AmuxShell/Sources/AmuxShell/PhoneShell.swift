@@ -254,7 +254,7 @@ public final class PhoneShellController: AmuxViewController,
         return switch item.page {
         // It has more around its page than a bar, and draws it itself.
         case .chat, .message, .tool(_, .card): own
-        default: DrawnPageScreen.over(own, page: item.page, phone: phone, design: design)
+        default: DrawnPageScreen.over(own, place: .page(item.page), phone: phone, design: design)
         }
     }
 
@@ -393,12 +393,13 @@ public final class PhoneShellController: AmuxViewController,
                 guard let self, let current = self.mirror.frame.sheet else { return }
                 self.phone.press(current.putAway)
             }
-            switch sheet.kind {
+            let own: UIViewController = switch sheet.kind {
             case .newAgent:
-                rootVC = NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
+                NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
             case .settings, .accounts:
-                rootVC = YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
+                YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
             }
+            rootVC = DrawnPageScreen.over(own, place: .sheet, phone: phone, design: design)
 
         case .pairing:
             rootVC = PairScreenController(mirror: mirror, phone: phone, close: { [weak self] in
@@ -590,12 +591,14 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         self.design = design
 
         let agentsVC = AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
-        self.agentsNav = UINavigationController(rootViewController: agentsVC)
+        self.agentsNav = UINavigationController(
+            rootViewController: DrawnPageScreen.over(agentsVC, place: .tab(.agents), phone: phone, design: design))
         agentsNav.navigationBar.prefersLargeTitles = true
         agentsNav.view.tintColor = design.accent.uiColor
 
         let hostsVC = HostsTabController(mirror: mirror, phone: phone, design: design)
-        self.devicesNav = UINavigationController(rootViewController: hostsVC)
+        self.devicesNav = UINavigationController(
+            rootViewController: DrawnPageScreen.over(hostsVC, place: .tab(.devices), phone: phone, design: design))
         devicesNav.navigationBar.prefersLargeTitles = true
         devicesNav.view.tintColor = design.accent.uiColor
 

@@ -1164,6 +1164,7 @@ final class ComposerFieldView: UIView, PageField {
     /// The screen it is of keeps it level with the chat.
     func show(_ field: DrawnPageField) {}
     func finish() { handle.finish() }
+    func clear() { textView.clear() }
 
     /// Its first eight lines at most; the rest it scrolls.
     func height(forWidth width: CGFloat) -> CGFloat { textView.height(forWidth: width, lines: 1...8) }
@@ -1469,6 +1470,11 @@ final class CoreComposerTextView: UITextView, UITextViewDelegate {
 
     private func write(_ what: MessageAct) {
         phone.act(.composer(chat.id, .write(what)))
+    }
+
+    func clear() {
+        text = ""
+        changed()
     }
 
     func textViewDidChange(_ textView: UITextView) { changed() }

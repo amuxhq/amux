@@ -42,6 +42,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import sh.amux.appcore.Act
+import sh.amux.appcore.CardAct
 import sh.amux.appcore.CardView
 import sh.amux.appcore.ChatId
 import sh.amux.appcore.ReviewQuestion
@@ -93,7 +95,7 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
                 DrawnPlace(drawn, with, Modifier.fillMaxSize(), gives = bar?.pulls != null, live = live)
             }
         }
-        if (overview != null && card != null) Overview(drawn, card, overview, reveal, with, live, top = barTall)
+        if (overview != null && card != null) Overview(chat.id, drawn, card, overview, reveal, with, live, top = barTall)
         // It is said under the title how the agents are once there are any.
         if (place == PhonePlace.Tab(Tab.AGENTS) && bar?.under != null) {
             NewAgent(with, wide = !drawn.scrolled, Modifier.align(Alignment.BottomEnd))
@@ -143,7 +145,7 @@ private fun PhonePage?.chat(): ChatId? = when (this) {
  * page and bar. The page knows where the drawer's edge is to stand.
  */
 @Composable
-private fun Overview(page: Drawn, card: Drawn, view: CardView, reveal: OverviewReveal, with: DrawnWith, live: Boolean, top: Int) {
+private fun Overview(chat: ChatId, page: Drawn, card: Drawn, view: CardView, reveal: OverviewReveal, with: DrawnWith, live: Boolean, top: Int) {
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
     val inHand = reveal.open || reveal.dragging
@@ -158,6 +160,7 @@ private fun Overview(page: Drawn, card: Drawn, view: CardView, reveal: OverviewR
             // The place is over what stands at the foot already.
             dock = { (page.view.height - page.tabEnds - below).toDp() - Space.s },
             press = with.press,
+            goneOn = { with.act(Act.Card(chat, CardAct.GoneOn)) },
         ) { room ->
             AmuxChrome(Modifier.testTag(TestTags.OVERVIEW)) {
                 // Nothing of the screen's edges reaches it.

@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -53,7 +52,6 @@ internal fun PlaceBar(bar: DrawnBar, scrolled: Boolean, back: (() -> Unit)?) = A
     onNavigate = back ?: bar.start.firstOrNull()?.act?.let { { it.act() } },
     navigationIcon = if (back == null) bar.start.firstOrNull().icon() ?: AmuxIcon.ArrowLeft else AmuxIcon.ArrowLeft,
     navigationLabel = if (back == null) bar.start.firstOrNull()?.name else null,
-    navigationModifier = Modifier.testTag(TestTags.NAV_BACK),
     onTitle = bar.opens?.let { { it.act() } },
     subtitle = bar.under,
     subtitleContent = if (bar.changed == null && !bar.path) null else {
@@ -86,15 +84,14 @@ private fun Pressed(button: BarButton) {
     Box {
         when (val shows = button.shows) {
             // Nobody's account.
-            BarShows.Icon("user") -> AmuxAccountAvatar(account = null, onClick = press)
+            BarShows.Icon("user") -> AmuxAccountAvatar(initials = null, signedIn = false, onClick = press)
             is BarShows.Icon -> IconButton(onClick = press, enabled = button.act != null || button.choices.isNotEmpty()) {
                 Icon(icon = named(shows.name), contentDescription = button.name, tint = AmuxTheme.colors.ink)
             }
             is BarShows.Account -> {
-                val email = shows.name.takeIf { '@' in it }.orEmpty()
-                val name = if (email.isEmpty()) shows.name else ""
                 AmuxAccountAvatar(
-                    account = AccountUi(id = "", name, email, line = "", shows.signedIn, selected = true),
+                    initials = initials(shows.name),
+                    signedIn = shows.signedIn,
                     onClick = press,
                     modifier = Modifier.semantics { stateDescription = shows.name },
                 )

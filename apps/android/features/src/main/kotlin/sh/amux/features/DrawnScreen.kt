@@ -51,13 +51,12 @@ import sh.amux.design.Space
 
 /**
  * A place whose page the core's toolkit draws, under this app's bar, which
- * says and does what the core has for it. Whether the place is drawn there:
- * this app shows a page of its own where not. One that is not [live] is on its
+ * says and does what the core has for it. One that is not [live] is on its
  * way out of sight, and stays as it is.
  */
 @Composable
-fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnWith, live: Boolean = true, modifier: Modifier = Modifier): Boolean {
-    val drawn = pages.of(name, place) ?: return false
+fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnWith, live: Boolean = true, modifier: Modifier = Modifier) {
+    val drawn = pages.of(name, place) ?: return
     val bar = drawn.bar
     val chat = ((place as? PhonePlace.Page)?.v1).chat()?.let(with.mirror.shared.chats::get)
     BackHandler(enabled = live && bar?.leaves != null) { bar?.leaves?.act() }
@@ -89,7 +88,6 @@ fun DrawnScreen(pages: DrawnPages, name: String, place: PhonePlace, with: DrawnW
         }
     }
     if (live) Questions(place, with, chat)
-    return true
 }
 
 private fun PhonePage?.chat(): ChatId? = when (this) {
@@ -120,7 +118,7 @@ private fun Overview(page: Drawn, card: Drawn, view: CardView, reveal: OverviewR
             dock = { (page.view.height - page.tabEnds - below).toDp() - Space.s },
             press = with.press,
         ) { room ->
-            AmuxChrome(Modifier.testTag(AskReviewTags.OVERVIEW)) {
+            AmuxChrome(Modifier.testTag(TestTags.OVERVIEW)) {
                 // Nothing of the screen's edges reaches it.
                 DrawnPlace(card, with, Modifier.heightIn(max = room).consumeWindowInsets(covered), hugs = true, live = live)
             }
@@ -165,7 +163,6 @@ private fun NewAgent(with: DrawnWith, wide: Boolean, modifier: Modifier) {
         text = { Text(text = label, style = AmuxTheme.typography.bodyEmphasis) },
         modifier = modifier
             .padding(Space.l)
-            .testTag(TestTags.HOME_NEW_AGENT)
             .clearAndSetSemantics {
                 contentDescription = label
                 role = Role.Button

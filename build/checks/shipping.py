@@ -105,7 +105,7 @@ PRODUCTS = {
         "//crates/app-bridge:app-bridge", "android-arm64-shipping-phone-dev", phone=True, allowed={"debug-tools"}
     ),
     # The Kotlin the Play bundle is made of: the release library and the
-    # release bridge, never the door, the storybook or the scripted doubles.
+    # release bridge, never the door or the scripted doubles.
     # `uniffi-kotlin` runs on Linux at build time to emit `.kt` files; its host
     # `.so` never enters the bundle.
     "the Android bundle": Product(

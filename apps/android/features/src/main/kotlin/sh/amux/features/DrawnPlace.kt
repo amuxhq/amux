@@ -54,10 +54,10 @@ import kotlinx.coroutines.launch
 import sh.amux.appcore.Act
 import sh.amux.appcore.AskField
 import sh.amux.appcore.ChatId
+import sh.amux.appcore.Chip
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.FieldId
 import sh.amux.appcore.MessageAct
-import sh.amux.appcore.NewAgentAct
 import sh.amux.appcore.Offer
 import sh.amux.appcore.fieldTyped
 import sh.amux.appphone.PhoneIntent
@@ -253,30 +253,25 @@ private fun Written(drawn: DrawnField, among: MutableMap<FieldId, Writes>, with:
                 known = { composer.value.caretAway },
                 says = { with.act(Act.Composer(field.v1, ComposerAct.CaretAway(it))) },
             )
-            MessageField(drawn, among, with, chips = { composer.value.chips }, modifier, caretAway) {
-                Act.Composer(field.v1, ComposerAct.Write(it))
-            }
-        }
-        is FieldId.NewAgent -> MessageField(drawn, among, with, { pages.pages.newAgent.value?.chips.orEmpty() }, modifier) {
-            Act.NewAgent(field.v1, NewAgentAct.Write(it))
+            MessageField(drawn, field.v1, among, with, chips = { composer.value.chips }, caretAway, modifier)
         }
         else -> PlainField(drawn, among, with, modifier)
     }
 }
 
-/** A field whose words have files among them. */
+/** The message being written in a chat, with its files among its words. */
 @Composable
 private fun MessageField(
     drawn: DrawnField,
+    chat: ChatId,
     among: MutableMap<FieldId, Writes>,
     with: DrawnWith,
-    chips: () -> List<sh.amux.appcore.Chip>,
+    chips: () -> List<Chip>,
+    caretAway: CoreChipField.CaretAway,
     modifier: Modifier,
-    caretAway: CoreChipField.CaretAway? = null,
-    act: (MessageAct) -> Act,
 ) {
     val now by rememberUpdatedState(drawn)
-    val write = { what: MessageAct -> with.act(act(what)) }
+    val write = { what: MessageAct -> with.act(Act.Composer(chat, ComposerAct.Write(what))) }
     val field = rememberCoreChipField(
         given = { now.given },
         chips = chips,
@@ -311,7 +306,7 @@ private fun MessageField(
             modifier = modifier
                 .fillMaxWidth()
                 .semantics { contentDescription = drawn.hint }
-                .testTag(ChatComposerTags.INPUT_FIELD),
+                .testTag(TestTags.CHAT_FIELD),
         )
     }
 }

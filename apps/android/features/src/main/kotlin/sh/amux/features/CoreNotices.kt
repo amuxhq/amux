@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -18,15 +20,12 @@ import sh.amux.appcore.AccountChange
 import sh.amux.appcore.AccountView
 import sh.amux.appcore.Change
 import sh.amux.appcore.CrashesView
+import sh.amux.appcore.DevicesProblem
 import sh.amux.appcore.Gone
 import sh.amux.appcore.NotMade
+import sh.amux.appcore.NotTaken
 import sh.amux.appcore.Offer
-import sh.amux.appcore.OfferFailure
-import sh.amux.appcore.OfferView
-import sh.amux.appcore.SignInEnd
-import sh.amux.appcore.SignInOfferView
 import sh.amux.appcore.TroubleView
-import sh.amux.appcore.Why
 import sh.amux.appcore.WhyNot
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxPanel
@@ -36,10 +35,6 @@ import sh.amux.design.IconSize
 import sh.amux.design.Space
 
 object NoticeTags {
-    const val DIALOG: String = "notice"
-    const val TITLE: String = "notice.title"
-    const val BODY: String = "notice.body"
-    const val NOT_MADE: String = "notice.not-made"
     const val NOT_MADE_OPEN: String = "notice.not-made.open"
 }
 
@@ -134,7 +129,6 @@ fun NoticeDialog(notice: Notice) {
     AgentDialog(onDismiss = notice.putAway) {
         AgentDialogCard(
             title = notice.title,
-            modifier = Modifier.testTag(NoticeTags.DIALOG),
             buttons = {
                 for (button in notice.buttons) {
                     DialogTextButton(label = button.label, onClick = button.onClick, emphasis = button.emphasis)
@@ -146,41 +140,10 @@ fun NoticeDialog(notice: Notice) {
                     text = body,
                     style = AmuxTheme.typography.detail,
                     color = AmuxTheme.colors.inkMuted,
-                    modifier = Modifier.testTag(NoticeTags.BODY),
                 )
             }
         }
     }
-}
-
-/**
- * The account a paired device offers this phone, or this phone's to offer
- * one it just paired, in the sheet signing in across devices has always
- * had. Each button presses the core's offer; one being pressed shows as
- * working until the core has its answer.
- */
-@Composable
-fun CoreSignInOfferSheet(offer: SignInOfferView, press: (Offer) -> Unit) {
-    val (prompt, yes, no) = when (offer) {
-        is SignInOfferView.Received -> Triple(SignInOfferPromptUi.Offered(offer.deviceName, offer.email), offer.accept, offer.decline)
-        is SignInOfferView.MayMake -> Triple(SignInOfferPromptUi.Offering(offer.deviceName, offer.email), offer.make, offer.notNow)
-    }
-    val failure = (offer as? SignInOfferView.Received)?.failed?.let { failed ->
-        when (failed) {
-            OfferFailure.OutOfReach -> SignInOfferFailureUi.Unreachable(offer.deviceName)
-            is OfferFailure.Other -> SignInOfferFailureUi.Refused(notTaken(failed.v1))
-        }
-    }
-    val working = (yes as? OfferView.Disabled)?.v1 == Why.Working
-    SignInOfferSheet(
-        state = SignInOfferSheetState(prompt = prompt, working = working, failure = failure),
-        onAction = { action ->
-            when (action) {
-                SignInOfferAction.Accept -> press(yes)
-                SignInOfferAction.Decline -> press(no)
-            }
-        },
-    )
 }
 
 /**
@@ -190,7 +153,7 @@ fun CoreSignInOfferSheet(offer: SignInOfferView, press: (Offer) -> Unit) {
 @Composable
 fun NotMadeBanner(notMade: NotMade, open: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = AmuxTheme.colors
-    AmuxPanel(modifier = modifier.fillMaxWidth().testTag(NoticeTags.NOT_MADE)) {
+    AmuxPanel(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
             verticalAlignment = Alignment.CenterVertically,
@@ -233,4 +196,31 @@ private fun notStarted(why: WhyNot): String = when (why) {
     )
     WhyNot.Lost -> stringResource(R.string.notice_not_started_lost)
     WhyNot.NotKnown -> stringResource(R.string.notice_not_started_not_known)
+}
+
+/** A change to the list that was not made, until it is put away. */
+@Composable
+internal fun DevicesProblemDialog(problem: DevicesProblem, press: (Offer) -> Unit) {
+    val colors = AmuxTheme.colors
+    AlertDialog(
+        onDismissRequest = { press(problem.putAway) },
+        containerColor = colors.raised,
+        titleContentColor = colors.ink,
+        textContentColor = colors.inkMuted,
+        title = { Text(problem.name, style = AmuxTheme.typography.identifier) },
+        text = { Text(notTaken(problem.why), style = AmuxTheme.typography.detail, color = colors.inkMuted) },
+        confirmButton = {
+            TextButton(onClick = { press(problem.putAway) }) {
+                Text(stringResource(R.string.action_ok), style = AmuxTheme.typography.bodyEmphasis, color = colors.ink)
+            }
+        },
+    )
+}
+
+/** Why something asked of the core's device was not done. */
+@Composable
+fun notTaken(why: NotTaken): String = when (why) {
+    NotTaken.NotRunning -> stringResource(R.string.agent_not_done_unreachable)
+    NotTaken.Lost -> stringResource(R.string.agent_not_done_unsure)
+    is NotTaken.Said -> why.v1
 }

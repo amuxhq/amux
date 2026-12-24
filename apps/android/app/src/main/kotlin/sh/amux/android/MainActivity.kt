@@ -17,7 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,12 +48,8 @@ import sh.amux.design.AppearanceMode
 import sh.amux.features.DrawnPages
 import sh.amux.features.AttachChoice
 import sh.amux.features.ComposerPlatform
-import sh.amux.features.LocalCodeHighlighting
-import sh.amux.features.SettingsAction
 import sh.amux.features.ShownPictureDialog
 import sh.amux.features.StoreFailureScreen
-import sh.amux.shell.BridgeCodeHighlighting
-import sh.amux.shell.PhoneLocal
 import sh.amux.shell.PhoneShell
 import sh.amux.shell.ShellPlatform
 import sh.amux.uistate.AgentKey
@@ -106,7 +101,6 @@ class MainActivity : ComponentActivity(), PhoneScreen {
         enableEdgeToEdge()
         DebugHooks.onActivityCreated(this)
         host.platform.screen = this
-        drawnPages = intent.getBooleanExtra(DRAWN_PAGES, drawnPages)
         if (savedInstanceState == null) opened(intent)
         val composer = ComposerPlatform(
             pick = { choice, then ->
@@ -135,59 +129,55 @@ class MainActivity : ComponentActivity(), PhoneScreen {
             }
             DebugHooks.ContentWrapper {
                 AmuxTheme(appearanceMode = appearance) {
-                    CompositionLocalProvider(LocalCodeHighlighting provides BridgeCodeHighlighting) {
-                        when (val state = host.state) {
-                            PhoneHost.State.Starting -> AmuxGround(Modifier.fillMaxSize()) {}
-                            is PhoneHost.State.Failed -> StoreFailureScreen(message = state.why, onRelaunch = { host.start() })
-                            is PhoneHost.State.Running -> {
-                                val profile = activeProfile(state.core)
-                                LaunchedEffect(state.core, profile, waitingLink, waitingPush) {
-                                    waitingLink?.let { link -> pair(state.core, link) }
-                                    waitingPush?.let { (h, a, t) -> openPush(state.core, h, a, t) }
-                                }
-                                val reading = state.core.mirror.shared.pages.agents.value?.notices?.reading
-                                LaunchedEffect(reading) {
-                                    if (reading != null) {
-                                        val h = HostId.fromBytes(reading.agent.host)?.toString()
-                                        val a = HostId.fromBytes(reading.agent.agent)?.toString()
-                                        if (h != null && a != null) {
-                                            PushNotificationDelivery.clearForChat(this@MainActivity, h, a)
-                                        }
+                    when (val state = host.state) {
+                        PhoneHost.State.Starting -> AmuxGround(Modifier.fillMaxSize()) {}
+                        is PhoneHost.State.Failed -> StoreFailureScreen(message = state.why, onRelaunch = { host.start() })
+                        is PhoneHost.State.Running -> {
+                            val profile = activeProfile(state.core)
+                            LaunchedEffect(state.core, profile, waitingLink, waitingPush) {
+                                waitingLink?.let { link -> pair(state.core, link) }
+                                waitingPush?.let { (h, a, t) -> openPush(state.core, h, a, t) }
+                            }
+                            val reading = state.core.mirror.shared.pages.agents.value?.notices?.reading
+                            LaunchedEffect(reading) {
+                                if (reading != null) {
+                                    val h = HostId.fromBytes(reading.agent.host)?.toString()
+                                    val a = HostId.fromBytes(reading.agent.agent)?.toString()
+                                    if (h != null && a != null) {
+                                        PushNotificationDelivery.clearForChat(this@MainActivity, h, a)
                                     }
                                 }
-                                val drawn = remember(state.core) {
-                                    if (drawnPages) DrawnPages(this, state.core::page, state.core::send, state.core::host) else null
-                                }
-                                // Compose draws the window again for what is taken off
-                                // a layer, but not for what is taken off its root: a
-                                // report put away by Back stayed on screen till a touch.
-                                Box(Modifier.graphicsLayer {}) {
-                                    PhoneShell(
-                                        mirror = state.core.mirror,
-                                        send = state.core::send,
-                                        blob = state.core::blob,
-                                        file = state.core::file,
-                                        local = PhoneLocal(appVersion = BuildConfig.VERSION_NAME),
-                                        onLocal = ::local,
-                                        webs = host.platform.webs,
-                                        composer = composer,
-                                        picture = host.platform.picked::picture,
-                                        drawn = drawn,
-                                        sheet = state.core.sheet,
-                                    )
-                                }
+                            }
+                            val drawn = remember(state.core) {
+                                DrawnPages(this, state.core::page, state.core::send, state.core::host)
+                            }
+                            // Compose draws the window again for what is taken off
+                            // a layer, but not for what is taken off its root: a
+                            // report put away by Back stayed on screen till a touch.
+                            Box(Modifier.graphicsLayer {}) {
+                                PhoneShell(
+                                    mirror = state.core.mirror,
+                                    send = state.core::send,
+                                    blob = state.core::blob,
+                                    report = { report(offer = false) },
+                                    webs = host.platform.webs,
+                                    composer = composer,
+                                    picture = host.platform.picked::picture,
+                                    drawn = drawn,
+                                    sheet = state.core.sheet,
+                                )
                             }
                         }
-                        host.platform.shown?.let { shown ->
-                            ShownPictureDialog(
-                                name = shown.name,
-                                bytes = shown.bytes,
-                                file = shown.file,
-                                onOpenExternally = { ShellPlatform.openOrShareFile(this, it) },
-                                onShare = { ShellPlatform.shareFile(this, it) },
-                                onDismiss = { host.platform.shown = null },
-                            )
-                        }
+                    }
+                    host.platform.shown?.let { shown ->
+                        ShownPictureDialog(
+                            name = shown.name,
+                            bytes = shown.bytes,
+                            file = shown.file,
+                            onOpenExternally = { ShellPlatform.openOrShareFile(this, it) },
+                            onShare = { ShellPlatform.shareFile(this, it) },
+                            onDismiss = { host.platform.shown = null },
+                        )
                     }
                 }
             }
@@ -302,16 +292,6 @@ class MainActivity : ComponentActivity(), PhoneScreen {
         core.send(PhoneIntent.Act(Act.Devices(profile, DevicesAct.PairByLink(link))))
     }
 
-    /** What Settings leaves to the app. */
-    private fun local(action: SettingsAction) {
-        when (action) {
-            SettingsAction.ReportProblem -> report(offer = false)
-            SettingsAction.ContactSupport -> ShellPlatform.openExternalUrl(this, SUPPORT)
-            is SettingsAction.CopyFingerprint -> ShellPlatform.copyToClipboard(this, action.fingerprint)
-            else -> Unit
-        }
-    }
-
     /**
      * The screen frozen as it is, for a report: offered after a screenshot,
      * begun when the person asks for one.
@@ -339,15 +319,5 @@ class MainActivity : ComponentActivity(), PhoneScreen {
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-    }
-
-    private companion object {
-        /**
-         * Pages are drawn by the core's own toolkit, where there are such.
-         * The launch says so, for as long as the process lives.
-         */
-        var drawnPages = false
-        const val DRAWN_PAGES = "drawn_pages"
-        const val SUPPORT = "https://amux.sh/support"
     }
 }

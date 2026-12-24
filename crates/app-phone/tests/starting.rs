@@ -100,8 +100,7 @@ fn words_typed_while_a_refused_start_was_on_its_way_wait_for_the_next_agent() {
         p.new_agent();
         p.start();
         let chat = started(&p);
-        p.app
-            .type_into(&FieldId::Message(chat), "fix the login");
+        p.app.type_into(&FieldId::Message(chat), "fix the login");
         p.w.settle();
         p.tap_notice(&p.chat(&other), None);
         p.w.release(made);

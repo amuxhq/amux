@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -23,8 +22,6 @@ import sh.amux.appcore.GivenView
 import sh.amux.appcore.NotDone
 import sh.amux.appcore.Offer
 import sh.amux.design.AmuxTheme
-import sh.amux.design.LocalAmuxPhotographed
-import sh.amux.words.ChatWords
 
 /**
  * What the core asks before it does something to an agent, wherever the
@@ -38,7 +35,6 @@ fun AgentQuestionDialog(
     profile: sh.amux.wire.ByteKey,
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
-    tags: AgentDialogTags = AgentDialogTags.Home,
 ) {
     when (question) {
         is AgentQuestion.Settle -> {
@@ -49,7 +45,6 @@ fun AgentQuestionDialog(
                     cuts = ChatWords.closeCuts(name, question.warning) ?: "",
                     onDismiss = { press(question.cancel) },
                     onConfirm = { press(question.settle) },
-                    tags = tags,
                 )
             }
         }
@@ -63,12 +58,11 @@ fun AgentQuestionDialog(
                     onDismiss = { press(question.cancel) },
                     // What is discarded was settled by the question as it was read.
                     onConfirm = { press(question.delete) },
-                    tags = tags,
                 )
             }
         }
         is AgentQuestion.Rename -> AgentDialog(onDismiss = { press(question.cancel) }) {
-            RenameQuestionCard(question, profile, press, act, tags)
+            RenameQuestionCard(question, profile, press, act)
         }
     }
 }
@@ -79,7 +73,6 @@ private fun RenameQuestionCard(
     profile: sh.amux.wire.ByteKey,
     press: (Offer) -> Unit,
     act: (Act) -> Unit,
-    tags: AgentDialogTags,
 ) {
     val name = question.card.name.ifEmpty { stringResource(R.string.overview_new_agent) }
     NameCard(
@@ -89,7 +82,6 @@ private fun RenameQuestionCard(
         rename = question.rename,
         cancel = question.cancel,
         press = press,
-        tags = tags,
         problem = question.refused?.let { notDone(it) },
     )
 }
@@ -103,17 +95,14 @@ internal fun NameCard(
     rename: Offer,
     cancel: Offer,
     press: (Offer) -> Unit,
-    tags: AgentDialogTags,
     problem: String? = null,
 ) {
     val colors = AmuxTheme.colors
     val field = rememberCoreField(given = given, typed = typed)
     val focus = remember { FocusRequester() }
-    val photographed = LocalAmuxPhotographed.current
-    LaunchedEffect(focus) { if (!photographed) focus.requestFocus() }
+    LaunchedEffect(focus) { focus.requestFocus() }
     AgentDialogCard(
         title = title,
-        modifier = Modifier.testTag(tags.renameDialog),
         buttons = {
             DialogTextButton(label = stringResource(R.string.action_cancel), onClick = { press(cancel) })
             DialogTextButton(
@@ -121,7 +110,6 @@ internal fun NameCard(
                 emphasis = true,
                 enabled = rename.act != null,
                 onClick = { press(rename) },
-                modifier = Modifier.testTag(tags.renameConfirm),
             )
         },
     ) {
@@ -140,15 +128,13 @@ internal fun NameCard(
             colors = amuxTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
-                .focusRequester(focus)
-                .testTag(tags.renameField),
+                .focusRequester(focus),
         )
         problem?.let { why ->
             Text(
                 text = why,
                 style = AmuxTheme.typography.detail,
                 color = colors.accent,
-                modifier = Modifier.testTag(tags.renameProblem),
             )
         }
     }

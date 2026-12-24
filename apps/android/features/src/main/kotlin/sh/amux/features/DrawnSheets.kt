@@ -9,7 +9,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
@@ -51,7 +50,7 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
                 if (!there) LaunchedEffect(Unit) { gone() }
                 BackHandler(onBack = away)
                 Froze(drawn, with, picture)
-                AmuxGround(Modifier.fillMaxSize().testTag(TestTags.DRAWN_SHEET)) {
+                AmuxGround(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize()) {
                         drawn.bar?.let { PlaceBar(it, drawn.scrolled, back = null) }
                         DrawnPlace(drawn, with, Modifier.weight(1f))
@@ -65,7 +64,6 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
                     ground = AmuxTheme.colors.ground,
                     open = there,
                     onGone = gone,
-                    modifier = Modifier.testTag(TestTags.DRAWN_SHEET),
                 ) {
                     drawn.bar?.takeIf { it.title.isNotEmpty() }?.let { Head(it, drawn.scrolled) }
                     DrawnPlace(drawn, with, inSheet = true)

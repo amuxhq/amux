@@ -8,7 +8,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import sh.amux.design.LocalBreathing
 import sh.amux.testsupport.TestSupport
 
 internal object DebugHooks {
@@ -30,11 +29,9 @@ internal object DebugHooks {
     @Composable
     fun ContentWrapper(content: @Composable () -> Unit) {
         val fontScale by DoorHost.fontScaleOverride.collectAsState()
-        val breathing by BenchDoor.breathing.collectAsState()
         val baseDensity = LocalDensity.current
         CompositionLocalProvider(
             LocalDensity provides (fontScale?.let { Density(density = baseDensity.density, fontScale = it) } ?: baseDensity),
-            LocalBreathing provides breathing,
         ) {
             content()
         }

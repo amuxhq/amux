@@ -9,21 +9,12 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.FileProvider
-import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import sh.amux.words.OpenableLink
 
 /**
  * Android platform helpers owned by `:shell` so `:features` stays pure Compose.
  */
 object ShellPlatform {
-    internal const val EXPORT_RETENTION_MS: Long = 3_600_000L
-
     private val UNSAFE_VIEW_EXTENSIONS = setOf(
         "apk",
         "sh",
@@ -37,17 +28,6 @@ object ShellPlatform {
     fun copyToClipboard(context: Context, text: String, label: String = "amux") {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         manager.setPrimaryClip(ClipData.newPlainText(label, text))
-    }
-
-    /** The words on the clipboard; null with none, or with something that is not words. */
-    fun clipboardText(context: Context): String? {
-        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
-        val clip = manager.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-        return clip.getItemAt(0).coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }
-    }
-
-    fun openExternalLink(context: Context, link: OpenableLink) {
-        openExternalUrl(context, link.url)
     }
 
     /**
@@ -72,61 +52,6 @@ object ShellPlatform {
             }
             "mailto" -> launchViewIntent(context, uri)
         }
-    }
-
-    /**
-     * Prepares a diagnostic dump file or directory for sharing via [FileProvider]
-     * by pruning expired export zips and copying a single file or zipping a dump
-     * bundle directory into `cacheDir/exports/`.
-     */
-    suspend fun prepareShareableExport(
-        context: Context,
-        source: File,
-        nowMs: Long = System.currentTimeMillis(),
-    ): File = withContext(Dispatchers.IO) {
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        pruneStaleExports(exportsDir, nowMs = nowMs)
-        val baseName = source.name.ifBlank { "amux-diagnostics" }
-        if (source.isDirectory) {
-            val zipName = if (baseName.endsWith(".zip", ignoreCase = true)) baseName else "$baseName.zip"
-            val target = File(exportsDir, zipName)
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(target))).use { zos ->
-                val rootPath = source.canonicalFile.toPath()
-                source.walkTopDown().filter { it.isFile }.forEach { entryFile ->
-                    val rel = rootPath.relativize(entryFile.canonicalFile.toPath()).toString()
-                        .replace(File.separatorChar, '/')
-                    zos.putNextEntry(ZipEntry(rel))
-                    entryFile.inputStream().use { input -> input.copyTo(zos) }
-                    zos.closeEntry()
-                }
-            }
-            target
-        } else {
-            val canonicalExports = exportsDir.canonicalFile
-            val canonicalSource = source.canonicalFile
-            if (canonicalSource.path.startsWith("${canonicalExports.path}${File.separator}")) {
-                canonicalSource
-            } else {
-                val target = File(exportsDir, baseName)
-                source.copyTo(target, overwrite = true)
-                target
-            }
-        }
-    }
-
-    internal fun pruneStaleExports(
-        exportsDir: File,
-        nowMs: Long = System.currentTimeMillis(),
-        retentionMs: Long = EXPORT_RETENTION_MS,
-    ) {
-        val cutoffMs = nowMs - retentionMs
-        exportsDir.listFiles()
-            ?.filter { file ->
-                file.isFile &&
-                    file.extension.equals("zip", ignoreCase = true) &&
-                    file.lastModified() < cutoffMs
-            }
-            ?.forEach { it.delete() }
     }
 
     /**
@@ -165,14 +90,6 @@ object ShellPlatform {
             ?: return Result.failure(IllegalStateException("Could not create share URI for ${file.name}"))
         val chooser = buildShareIntent(context, file, uri, mime)
         return runCatching { context.startActivity(chooser) }
-    }
-
-    /** Where in [cacheDir] a file named [name] goes to be shared, in place of the one shared before it. */
-    internal fun sharedFile(cacheDir: File, name: String): File {
-        val folder = File(cacheDir, "exports/file")
-        folder.deleteRecursively()
-        folder.mkdirs()
-        return File(folder, name)
     }
 
     internal fun buildShareIntent(

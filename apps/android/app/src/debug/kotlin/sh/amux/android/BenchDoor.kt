@@ -20,9 +20,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -59,14 +56,10 @@ internal interface BenchApp {
  * app's uid received. Whether the screen shows a turn's words is read from
  * the Compose semantics tree once a frame, so a benchmark needs no
  * knowledge of how the conversation is built; that reading runs on the
- * main thread and is counted with the rest. Marks at work can be held
- * still, to tell what their breath costs from what the rest does.
+ * main thread and is counted with the rest.
  */
 internal object BenchDoor {
     private var probe: Probe? = null
-
-    private val _breathing = MutableStateFlow(true)
-    val breathing: StateFlow<Boolean> = _breathing.asStateFlow()
 
     suspend fun handle(obj: JsonObject): String {
         val op = obj.string("op") ?: return error("bench requires 'op'")
@@ -97,11 +90,6 @@ internal object BenchDoor {
             "newest" -> newest(obj)
             "scroll" -> scroll(obj.int("pages") ?: 30)
             "fold" -> fold(obj)
-            "breathe" -> {
-                _breathing.value = obj.boolean("on") ?: true
-                awaitFrame()
-                reply { put("breathing", _breathing.value) }
-            }
             else -> error("no bench op $op")
         }
     }

@@ -35,12 +35,9 @@ class DrawnPages(
 ) {
     private val kept = HashMap<String, Drawn>()
 
-    /** What stands in a place, which is this page's [name]'s alone; none where this app draws it itself. */
+    /** What stands in a place, which is this page's [name]'s alone; none where the core no longer has what it is of. */
     internal fun of(name: String, place: PhonePlace): Drawn? =
         kept[name] ?: Drawn(send, host).takeIf { it.begins(context) { host -> make(place, host) } }?.also { kept[name] = it }
-
-    /** Whether the toolkit draws what stands in a place. */
-    fun draws(name: String, place: PhonePlace) = of(name, place) != null
 
     /** The overview over a chat's page of this name: there as long as that is, or until the chat has none. */
     internal fun card(name: String, place: PhonePlace.Card) = of(cardOf(name), place)

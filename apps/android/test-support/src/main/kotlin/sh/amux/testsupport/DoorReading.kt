@@ -3,9 +3,6 @@ package sh.amux.testsupport
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import sh.amux.features.ReportedLabel
-import sh.amux.features.ReportedValue
-import sh.amux.features.asWritten
 
 /**
  * How the debug app's driving door reads a tagged element's label and value
@@ -14,11 +11,10 @@ import sh.amux.features.asWritten
  */
 object DoorReading {
     /**
-     * What the screen declared for the door, else the element's own
-     * description and text, else the words of its untagged descendants.
+     * The element's own description and text, else the words of its untagged
+     * descendants.
      */
     fun label(node: SemanticsNode): String? {
-        node.config.getOrNull(ReportedLabel)?.let { return it }
         val direct = parts(node)
         if (direct.isNotEmpty()) {
             return direct.joinToString(", ")
@@ -29,12 +25,11 @@ object DoorReading {
     }
 
     /**
-     * What the screen declared for the door, else the text in a field, else
-     * the element's spoken state, else "selected" for a chosen tab or option
-     * that says nothing more, as the iPhone door reports one.
+     * The text in a field, else the element's spoken state, else "selected"
+     * for a chosen tab or option that says nothing more, as the iPhone door
+     * reports one.
      */
     fun value(node: SemanticsNode): String? {
-        node.config.getOrNull(ReportedValue)?.let { return it }
         val editable = node.config.getOrNull(SemanticsProperties.EditableText)?.text
         if (editable != null) return editable
         node.config.getOrNull(SemanticsProperties.StateDescription)?.let { return it }
@@ -44,7 +39,7 @@ object DoorReading {
     /** Every word the element holds, its description and its text alike. */
     fun words(node: SemanticsNode): List<String> =
         node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { asWritten(it.text) }
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
 
     /**
      * What TalkBack says for the element: its description where it has one,
@@ -57,7 +52,7 @@ object DoorReading {
             .orEmpty()
         if (described.isNotEmpty()) return described.distinct()
         return node.config.getOrNull(SemanticsProperties.Text)
-            ?.map { asWritten(it.text) }
+            ?.map { it.text }
             ?.filter { it.isNotBlank() }
             .orEmpty()
             .distinct()

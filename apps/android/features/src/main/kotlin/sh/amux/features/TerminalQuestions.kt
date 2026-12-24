@@ -46,7 +46,6 @@ internal fun TerminalQuestions(terminals: TerminalsView, chat: ChatId, with: Dra
                 rename = asked.rename,
                 cancel = asked.cancel,
                 press = with.press,
-                tags = AgentDialogTags.Chat,
             )
         }
     }

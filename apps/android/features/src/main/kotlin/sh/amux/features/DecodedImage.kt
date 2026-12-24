@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import sh.amux.design.LocalAmuxPhotographed
 
 /** Where an image being drawn from bytes has got to. */
 @Immutable
@@ -71,9 +70,6 @@ fun rememberDecodedImage(
  * An image drawn [crop]ped fills its box and is cut to it, so it is
  * decoded with its shorter side covering [maxPx]; a wide panorama in a square
  * chip would otherwise be stretched up from a few pixels and blur.
- *
- * Under deterministic capture ([LocalAmuxPhotographed]) the image is decoded
- * in place, so a picture or a test sees it in its first frame.
  */
 @Composable
 fun rememberDecodedImage(
@@ -83,20 +79,10 @@ fun rememberDecodedImage(
     crop: Boolean = false,
     load: () -> ByteArray?,
 ): DecodedImage {
-    val photographed = LocalAmuxPhotographed.current
     val currentLoad by rememberUpdatedState(load)
     val cacheKey = key?.let { DecodedImageKey(it, maxPx, crop) }
     val state = remember(cacheKey, maxPx, crop, revision) {
-        val cached = cacheKey?.let(DecodedImages::get)
-        mutableStateOf(
-            when {
-                cached != null -> cached
-                photographed -> DecodedImages.decode(load(), maxPx, crop).also { decoded ->
-                    if (cacheKey != null && decoded is DecodedImage.Ready) DecodedImages.put(cacheKey, decoded)
-                }
-                else -> DecodedImage.Pending
-            },
-        )
+        mutableStateOf(cacheKey?.let(DecodedImages::get) ?: DecodedImage.Pending)
     }
     LaunchedEffect(state) {
         if (state.value != DecodedImage.Pending) return@LaunchedEffect
@@ -141,8 +127,6 @@ internal object DecodedImages {
     fun put(key: DecodedImageKey, image: DecodedImage.Ready) {
         cache.put(key, image)
     }
-
-    internal fun clear() = cache.evictAll()
 
     fun decode(bytes: ByteArray?, maxPx: Int, crop: Boolean = false): DecodedImage {
         if (bytes == null) return DecodedImage.Pending

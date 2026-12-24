@@ -147,9 +147,7 @@ fn titled(title: &str, set: Type, ink: Shade, under: Option<&str>, less: Type) -
     let under = under.filter(|under| !under.is_empty());
     column([
         words(span(title.to_owned(), set, ink)),
-        under.map_or_else(nothing, |under| {
-            words(span(under.to_owned(), less, MUTED))
-        }),
+        under.map_or_else(nothing, |under| words(span(under.to_owned(), less, MUTED))),
     ])
     .gap(2.0)
 }

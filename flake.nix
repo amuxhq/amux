@@ -59,6 +59,14 @@
             config = { allowUnfree = true; microsoftVisualStudioLicenseAccepted = true; };
           };
         };
+        # What Rust and C for Apple's systems compile with on a Linux worker
+        # (nix/apple.nix).
+        x86_64-linux.apple = import ./nix/apple.nix {
+          pkgs = import nixpkgs {
+            system = "x86_64-linux";
+            overlays = [ rust-overlay.overlays.default ];
+          };
+        };
         # Portable x86_64 Linux release toolchain (nix/linux-release.nix):
         # pinned Rust + Zig's Clang/LLD targeting glibc 2.31, so Linux release
         # binaries run on standard Linux distros without Nix's store glibc.

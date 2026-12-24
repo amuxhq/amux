@@ -36,7 +36,7 @@ pub enum RemoteBacking {
     None,
     /// `proxy` mode (dev Mac / Windows): local host execution + outbound gRPC forwarding to `nova`.
     Upstream(Arc<UpstreamClient>),
-    /// `ci` mode (Blacksmith macOS / `windows-latest`): local ephemeral CAS + AC backed by S3.
+    /// `ci` mode (macOS runners / `windows-latest`): local ephemeral CAS + AC backed by S3.
     S3(Arc<S3Store>),
 }
 

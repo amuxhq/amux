@@ -7,7 +7,7 @@ chat.row.prose | The deploy check passed. | final | 16,236,370,33
 chat.prose.render |  | rendered | 16,236,370,21
  | The deploy check passed. |  | 16,236,370,21
 chat.field | <bar> | 
-chat.attach | <bar> | closed
+chat.attach | <bar> | 
 chat.model | <bar> | 
 chat.dictate | <bar> | idle
 chat.send | <bar> |  (disabled)

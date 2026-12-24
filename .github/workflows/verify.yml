@@ -10,17 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       scheduled:
-        description: "Treat this run as scheduled (use Blacksmith flex scheduling)"
+        description: "Skip the lanes this commit has already passed"
         type: boolean
         default: false
       jobs:
         description: "Lanes to run: all, or comma-separated subset of mac, iphone, windows"
         type: string
         default: all
-      mac_runner:
-        description: "Runner for the mac and iphone lanes instead of Blacksmith's, such as GitHub's own xcode-27"
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -81,7 +77,7 @@ jobs:
     name: macOS
     needs: plan
     if: needs.plan.outputs.mac == 'true'
-    runs-on: ${{ format('{0}{1}', inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       AMUX_TEST_THREADS: "1"
@@ -162,13 +158,59 @@ jobs:
           scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
           pkill -9 -x buck2 || true
 
-  iphone:
-    name: iPhone
+  # What the iPhone app's Rust and C compile to, for the iPhone lane to link
+  # (docs/BUILD.md, "Apple builds"). No Mac in CI can reach nova, so it goes
+  # through the shared cache.
+  iphone-nova:
+    name: Compile for the iPhone (nova)
     needs: plan
     if: needs.plan.outputs.iphone == 'true'
-    runs-on: ${{ format('{0}{1}', inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 45
+    env:
+      FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
+      FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
+      FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
+      FORGE_S3_ACCESS_KEY: ${{ secrets.S3_PUSH_ACCESS_KEY }}
+      FORGE_S3_SECRET_KEY: ${{ secrets.S3_PUSH_SECRET_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Compile, and push it to the shared cache
+        run: |
+          nix develop .#ci --command sh -eu -c '
+            compile() {
+              for platform in ios-sim-shipping-dev ios-sim-shipping-phone-dev; do
+                scripts/buck2 build --materializations none \
+                  --target-platforms "root//build/platforms:$platform" \
+                  //apps/apple/Packages/AmuxCore:AmuxBridgeArchive //apps/apple/Packages/AmuxCore:AmuxValuesArchive \
+                  //apps/apple/Packages/AmuxCore:uniffi-swift
+              done
+            }
+            compile
+            forge=$(scripts/built //crates/forge:forge-bin)
+            T0=$(date +%s)
+            scripts/buck2 kill
+            compile
+            "$forge" push-s3 \
+              --data-dir "${FORGE_DATA_DIR:-/var/lib/forge/store}" \
+              --s3-concurrency 16 \
+              --since "$T0"
+          '
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
+
+  iphone:
+    name: iPhone
+    needs: iphone-nova
+    if: needs.iphone-nova.result == 'success'
+    runs-on: xcode-27
     timeout-minutes: 100
     env:
+      # What only Linux compiles is in the shared cache already (iphone-nova).
+      FORGE_LINUX: "1"
       FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
       FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
       FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}

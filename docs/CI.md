@@ -2,17 +2,17 @@
 
 *For developers who need to know what CI runs on a push, how nightly and stable releases are gated, how platform verification works, and how to reproduce any job locally.*
 
-CI is GitHub Actions across four single-purpose workflows, backed by [`forge`](../crates/forge) (our lightweight REAPI v2 cache and execution daemon), a self-hosted `nova` Linux runner, Blacksmith `eu-central` macOS runners backed by Hetzner Object Storage, and `windows-latest`. Every job runs `just` recipes — the same recipes a developer runs locally, so a job's log names the command to reproduce it. [Build](BUILD.md) describes the recipes and `forge`; [Testing](TESTING.md) describes the suites they run.
+CI is GitHub Actions across four single-purpose workflows, backed by [`forge`](../crates/forge) (our lightweight REAPI v2 cache and execution daemon), a self-hosted `nova` Linux runner, GitHub's own macOS runners (`xcode-27`) and `windows-latest` backed by Hetzner Object Storage. Every job runs `just` recipes — the same recipes a developer runs locally, so a job's log names the command to reproduce it. [Build](BUILD.md) describes the recipes and `forge`; [Testing](TESTING.md) describes the suites they run.
 
 ## Workflows
 
 | Workflow | File | When | What |
 | --- | --- | --- | --- |
 | CI | [`ci.yml`](../.github/workflows/ci.yml) | Pushes to `main` and repo-branch pull requests | Single `Linux gate` job running `just premerge` directly on `nova` ([The Linux gate](#the-linux-gate)) |
-| Nightly release | [`nightly-release.yml`](../.github/workflows/nightly-release.yml) | Twice daily on `main` (04:00 and 16:00 UTC); by hand | Linux-gated nightly builds (`nightly-nova` on `nova`, `nightly-macos` on Blacksmith + Hetzner S3) and prerelease publishing ([Nightly builds](#nightly-builds)) |
+| Nightly release | [`nightly-release.yml`](../.github/workflows/nightly-release.yml) | Twice daily on `main` (04:00 and 16:00 UTC); by hand | Linux-gated nightly builds (`nightly-nova` on `nova`, `nightly-macos` on `xcode-27` + Hetzner S3) and prerelease publishing ([Nightly builds](#nightly-builds)) |
 | Platform verify | [`verify.yml`](../.github/workflows/verify.yml) | Daily at 02:00 UTC on `main`; by hand before stable releases | Slim OS-seam `platform` tests + Apple apps + iPhone smoke journeys + Windows tests ([Platform verify](#platform-verify)) |
 | Deep checks | [`deep.yml`](../.github/workflows/deep.yml) | Every night at 01:00 UTC; by hand | Protocol models, ASan, TSan, fuzz smoke, and quarantine probe on `nova` at low priority ([Deep checks](#deep-checks)) |
-| iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | Full 28-story iPhone interaction journeys, simulator store suite, and accessibility audit on Blacksmith + Hetzner S3 ([iOS captures](#ios-captures)) |
+| iOS captures | [`ios-captures.yml`](../.github/workflows/ios-captures.yml) | By hand | Full 28-story iPhone interaction journeys, simulator store suite, and accessibility audit on `xcode-27` + Hetzner S3 ([iOS captures](#ios-captures)) |
 | rustls bump | [`rustls-bump.yml`](../.github/workflows/rustls-bump.yml) | Every day at 06:30 UTC; by hand | Moves the rustls patch to the newest release the fork carries it onto, on a branch with a pull request ([the rustls patch](ARCHITECTURE.md#the-rustls-patch)) |
 
 Every workflow that builds Rust sets `CARGO_INCREMENTAL=0`, and every job has a `timeout-minutes` bound. Every action from outside this repository is pinned to a full commit SHA with its version in a comment beside it. Every workflow's token may only read the repository unless a job explicitly requests more (`publish-nightly` needs `contents: write`; `rustls-bump` opens a pull request). Scheduled runs (`nightly-release.yml`, `verify.yml`, `deep.yml`, and `rustls-bump.yml`) are dispatched on exact UTC schedules by systemd timers on `nova` via `workflow_dispatch` rather than GitHub's `on: schedule:` cron (which can drift by hours).
@@ -33,9 +33,12 @@ The Linux gate runs `just premerge` — every shared Rust core suite (`app-core`
 
 1. **`plan` (`scripts/ci_green.py plan-nightly`)** on `nova` checks whether a scheduled run's commit already carries a `v*` or `nightly-v*` tag or a completed `Publish the nightly` job; if so, it exits cleanly without spinning up macOS runners. Otherwise it chooses the next patch version above the highest tag (or the manually requested `version`).
 2. **`linux`** runs `just premerge` on `nova`. Nightlies are gated by the Linux gate plus macOS compilation/signing/smoke check — daily macOS/Windows/iPhone test suites run in `verify.yml` and gate stable releases rather than holding up nightlies.
-3. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova` from the cache `land_queue` already warmed.
-4. **`nightly-macos`** runs on a Blacksmith `eu-central` macOS runner (`vars.MACOS_RUNNER`, defaulting to `blacksmith-6vcpu-macos-27`, with `;scheduling=flex` on scheduled runs) backed by Hetzner Object Storage via `forge ci`. It builds `xtask`, `amux-macos-release`, and `//crates/desk-app:mac-app` *before* importing the Developer ID certificate from the `nightly` environment, then signs them and runs a `codesign --verify` + `--help` smoke check.
-5. **`publish-nightly`** (`environment: nightly`) runs `xtask release publish-nightly`, which compares `unstamped.txt` against the latest release and skips publishing if no shipped binary changed; otherwise it tags `nightly-v<version>`, creates a prerelease, and signs `nightly.json`.
+3. **`apple-nova`** compiles all the Rust and C in the Mac's and the iPhone's programs on `nova` ([Apple builds](BUILD.md#apple-builds)) and pushes it one way to Hetzner S3 with `forge push-s3`, as the Windows tests get theirs. No Mac in CI can reach `nova`.
+4. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova`, beside the Mac's job.
+5. **`nightly-macos`** runs on GitHub's own macOS runner (`xcode-27`). It takes `nova`'s results from S3 through `forge ci`, with `FORGE_LINUX=1` since they are there though it has no Linux worker, and links the Mac app and `amux` *before* importing the Developer ID certificate from the `nightly` environment. Then it signs them and runs a `codesign --verify` + `--help` smoke check.
+6. **`publish-nightly`** (`environment: nightly`) runs `xtask release publish-nightly`, which compares `unstamped.txt` against the latest release and skips publishing if no shipped binary changed; otherwise it tags `nightly-v<version>`, creates a prerelease, and signs `nightly.json`.
+
+`-f rehearse=true` runs all of it on any branch, builds the iPhone app unsigned too, and signs and publishes nothing.
 
 See [Release](RELEASE.md#nightly-builds) for manifest signing and distribution.
 
@@ -45,19 +48,20 @@ See [Release](RELEASE.md#nightly-builds) for manifest signing and distribution.
 
 | Job | Runner | Runs |
 | --- | --- | --- |
-| `macOS` (`mac`) | Blacksmith macOS (`eu-central`, `;scheduling=flex` on schedule) + Hetzner S3 | `just test //crates/... --include platform`, then a build of the Mac app (`//crates/desk-app:mac-app`) |
-| `iPhone` (`iphone`) | Blacksmith macOS (`eu-central`, `;scheduling=flex` on schedule) + Hetzner S3 | Build `ios-sim` targets & smoke tools, boot golden simulator, set `AMUX_SIMULATOR_UDID` dynamically via `forge.py set-env`, run Swift package suites + `AmuxAppTests` + `just ios smoke` (fast 5-story smoke journeys) |
+| `macOS` (`mac`) | `xcode-27` + Hetzner S3 | `just test //crates/... --include platform`, then a build of the Mac app (`//crates/desk-app:mac-app`) |
+| `Compile for the iPhone (nova)` (`iphone-nova`) | `nova` self-hosted runner | Compile the simulator app's Rust and C ([Apple builds](BUILD.md#apple-builds)) and push it one way to Hetzner S3 |
+| `iPhone` (`iphone`) | `xcode-27` + Hetzner S3 | Build `ios-sim` targets & smoke tools, boot golden simulator, set `AMUX_SIMULATOR_UDID` dynamically via `forge.py set-env`, run Swift package suites + `AmuxAppTests` + `just ios smoke` (fast 5-story smoke journeys) |
 | `Windows (build)` (`windows-build`) | `nova` self-hosted runner | `just check-windows`, refresh `platform` target AC mtimes after `buck2 kill`, push the `platform` closure one-way to Hetzner S3 via `forge push-s3 --since`, and upload cross-compiled `forge.exe` |
 | `Windows` (`windows-test`) | `windows-latest` + Hetzner S3 | Download `forge.exe`, start `forge.py ci-windows`, and run `FORGE_ENDPOINT=grpc://127.0.0.1:$port just test-windows --include platform` with zero local compiles and zero Tailscale |
 
-Stable releases check coverage via `scripts/ci_green.py covered REV JOB...`: `just amux release` requires passing `linux` (`ci.yml`), `mac` (`verify.yml`), and `windows` (`verify.yml`); `just ios release` requires passing `iphone` (`verify.yml`). Targeted reruns of individual lanes (`gh workflow run verify.yml --ref main -f jobs=windows`) combine on the same commit SHA. Blacksmith bills every run: to try something on a clean Mac, add `-f mac_runner=xcode-27`, GitHub's own image, which is slower and free for this repository.
+Stable releases check coverage via `scripts/ci_green.py covered REV JOB...`: `just amux release` requires passing `linux` (`ci.yml`), `mac` (`verify.yml`), and `windows` (`verify.yml`); `just ios release` requires passing `iphone` (`verify.yml`). Targeted reruns of individual lanes (`gh workflow run verify.yml --ref main -f jobs=windows`) combine on the same commit SHA.
 
 ### The macOS jobs
 
-The Blacksmith macOS jobs (`mac`, `iphone`, `nightly-macos`, and `ios-captures`) share a single Hetzner Object Storage bucket (`vars.S3_CACHE_ENDPOINT`, `vars.S3_CACHE_BUCKET`, `vars.S3_CACHE_REGION`, and `secrets.S3_CACHE_ACCESS_KEY` / `secrets.S3_CACHE_SECRET_KEY`) through `forge ci`.
+The macOS jobs (`mac`, `iphone`, `nightly-macos`, and `ios-captures`) share a single Hetzner Object Storage bucket (`vars.S3_CACHE_ENDPOINT`, `vars.S3_CACHE_BUCKET`, `vars.S3_CACHE_REGION`, and `secrets.S3_CACHE_ACCESS_KEY` / `secrets.S3_CACHE_SECRET_KEY`) through `forge ci`.
 
 - `.github/actions/setup-forge` restores the ~12 MB `forge` binary from `actions/cache` (building it with Cargo only when `crates/forge`, `crates/os`, `crates/tls`, or `Cargo.lock` changes).
-- `forge ci` runs an ephemeral local disk CAS/AC backed by zstd-compressed `cas/<sha256>` and `ac/<sha256>` objects in Hetzner Object Storage (Frankfurt/Falkenstein, single-digit millisecond latency from Blacksmith `eu-central`), with generous HTTP timeouts and APFS `clonefile` staging.
+- `forge ci` runs an ephemeral local disk CAS/AC backed by zstd-compressed `cas/<sha256>` and `ac/<sha256>` objects in Hetzner Object Storage, with generous HTTP timeouts and APFS `clonefile` staging.
 - All macOS jobs share cached third-party and workspace crates automatically in the same bucket — no per-job store tarballs, no 25 GB GitHub cache eviction thrash, and no `AMUX_BUILD_HERE` / `built_in: buck2` split.
 - In `iphone`, `apps/apple` targets and smoke-journey tools are built before booting the golden simulator (`just ios simulator golden`) so compilation does not contend with CoreSimulator. Once booted, `scripts/forge.py set-env` atomically writes `AMUX_SIMULATOR_UDID` into `forge`'s `--env-file`, which `forge` re-reads per action without restarting `forge` or Buck2.
 - `mac` forwards `AMUX_TEST_THREADS=1` outside Buck2 action keys to prevent test-runner thread oversubscription. Spotlight is disabled on runners, and Buck2 + `forge` logs are uploaded as `buck2-logs-*` artifacts.
@@ -92,7 +96,7 @@ The Android app is verified in the Linux gate (`ci.yml`): `just premerge` runs `
 
 ### iOS captures
 
-[`ios-captures.yml`](../.github/workflows/ios-captures.yml) is dispatched by hand before mobile releases. It runs on Blacksmith macOS backed by Hetzner S3 (`forge ci`), boots the golden simulator, writes `AMUX_SIMULATOR_UDID` via `scripts/forge.py set-env`, runs `just ios captures` (the simulator store suite, all 28 phone interaction journeys, and the accessibility sweep), and uploads the journey evidence and audit results. [The iPhone app](IOS.md) explains what those verify.
+[`ios-captures.yml`](../.github/workflows/ios-captures.yml) is dispatched by hand before mobile releases. It runs on `xcode-27` backed by Hetzner S3 (`forge ci`), boots the golden simulator, writes `AMUX_SIMULATOR_UDID` via `scripts/forge.py set-env`, runs `just ios captures` (the simulator store suite, all 28 phone interaction journeys, and the accessibility sweep), and uploads the journey evidence and audit results. [The iPhone app](IOS.md) explains what those verify.
 
 ### Bounds
 

@@ -104,7 +104,11 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         true => working(),
         false => mark(line.icon, look.grown(14.0).min(ICONS), shade(line.tint)),
     };
-    let ink = if line.failed { REMOVED } else { INK };
+    let ink = match (line.failed, line.quiet) {
+        (true, _) => REMOVED,
+        (false, true) => MUTED,
+        (false, false) => INK,
+    };
     let stacks = look.stacks();
     let subject = maybe(some(line.subject), |subject| {
         let set = if line.plain {

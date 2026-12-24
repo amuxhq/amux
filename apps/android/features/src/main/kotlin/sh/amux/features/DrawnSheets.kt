@@ -2,7 +2,6 @@ package sh.amux.features
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import sh.amux.appcore.ReportView
 import sh.amux.appphone.PhonePlace
@@ -37,7 +37,7 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
     for (one in up) {
         key(one.id) {
             val name = "sheet ${one.id}"
-            val drawn = pages.of(name, PhonePlace.Sheet)
+            val drawn = pages.of(name, PhonePlace.Sheet(one.id))
             val gone = {
                 up -= one
                 pages.forget(name)
@@ -46,12 +46,15 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
             val away = { one.shuts?.let(with.send) ?: Unit }
             if (drawn == null) {
                 LaunchedEffect(Unit) { gone() }
-            } else if (one.whole) {
+            } else if (one.whole || one.tall) {
                 if (!there) LaunchedEffect(Unit) { gone() }
                 BackHandler(onBack = away)
                 Froze(drawn, with, picture)
                 AmuxGround(Modifier.fillMaxSize().testTag(TestTags.DRAWN_SHEET)) {
-                    DrawnPlace(drawn, with, Modifier.fillMaxSize().statusBarsPadding())
+                    Column(Modifier.fillMaxSize()) {
+                        drawn.bar?.let { PlaceBar(it, drawn.scrolled, back = null) }
+                        DrawnPlace(drawn, with, Modifier.weight(1f))
+                    }
                 }
             } else {
                 AmuxSheet(

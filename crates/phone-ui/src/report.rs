@@ -147,10 +147,15 @@ fn screen(open: &OpenReport, app: &FromApp) -> El<Do> {
     let [width, height] = [around.width, around.height].map(|it| it as f32 / around.scale);
     let [top, right, bottom, left] = around.clear();
     let frame = extent(&open.size);
-    let room = size(
-        width - left - right - 2.0 * MARGIN,
-        ((height - top - bottom) * 0.6).max(160.0),
-    );
+    let tall = height - top - bottom;
+    // The note, the words round it and the button stand under the picture, and
+    // a sheet is shorter than the screen. Where the text is large enough that
+    // they scroll along with it, there is nothing to leave room for.
+    let tall = match look.stacks() {
+        true => tall * 0.6,
+        false => tall - look.grown(400.0),
+    };
+    let room = size(width - left - right - 2.0 * MARGIN, tall.max(160.0));
     let scale = (room.width / frame.width).min(room.height / frame.height);
     let shown: El<Do> = match app.drawn.frozen() {
         Some(pixels) => marked(open, pixels, scale, &marks_of(look)),

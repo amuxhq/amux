@@ -325,6 +325,11 @@ impl Files {
         Some(self.look.folders.name(path))
     }
 
+    /// Whether an open file has a search over it.
+    pub fn searches(&self, id: u64) -> bool {
+        self.open.get(&id).is_some_and(|file| file.search.is_some())
+    }
+
     /// Lets a file go that is no longer on screen anywhere.
     pub fn close(&mut self, id: u64) {
         self.open.remove(&id);

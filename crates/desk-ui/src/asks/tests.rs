@@ -3,7 +3,7 @@
 use app_core::asks::{AnswerOffer, QuestionsView};
 use app_core::files::FilesOf;
 use app_core::kit::{Field, Shared, Words};
-use app_core::{AskCard, FilePatch, QuestionAnswerSummary};
+use app_core::{AskCard, QuestionAnswerSummary};
 use gui::geom::Rect;
 use gui::turns::{App, Turns};
 use gui::window::{

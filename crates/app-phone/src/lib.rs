@@ -162,8 +162,9 @@ pub enum PhonePlace {
     /// that. The core has no page for it: it is the one the list has open.
     Device(ByteKey),
     Page(PhonePage),
-    /// Over the tabs and their pages.
-    Sheet,
+    /// Over the tabs and their pages. One sheet can come up as another goes
+    /// down, so each has its own number.
+    Sheet(u64),
 }
 
 /// What is shown over the tabs.

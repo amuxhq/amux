@@ -31,7 +31,12 @@ pub fn still(bytes: &[u8], longest: u32) -> Option<(Arc<Pixels>, f64)> {
     read
 }
 
-fn read(env: &mut JNIEnv, class: &GlobalRef, bytes: &[u8], longest: u32) -> Option<(Arc<Pixels>, f64)> {
+fn read(
+    env: &mut JNIEnv,
+    class: &GlobalRef,
+    bytes: &[u8],
+    longest: u32,
+) -> Option<(Arc<Pixels>, f64)> {
     let bytes = env.byte_array_from_slice(bytes).ok()?;
     let size = env.new_int_array(3).ok()?;
     let with = [(&bytes).into(), (longest as i32).into(), (&size).into()];

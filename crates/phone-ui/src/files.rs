@@ -25,6 +25,7 @@ use ui_parts::said::offer;
 use ui_parts::{files as say, icons, middle};
 
 pub use self::file::{file, written as file_written};
+pub use self::found::{heading, lit};
 use crate::FromApp;
 use crate::composer::device;
 use crate::controls::{Tone, button, cross, panel};
@@ -137,8 +138,9 @@ fn finding(look: &Look, of: &FilesOf, find: &FindView) -> El<Do> {
 }
 
 /// A field at the foot to search with: what clears it, what else there is to
-/// do with what it finds, and what shuts it.
-fn searches(
+/// do with what it finds, and what shuts it, where it was opened to be typed
+/// in at once.
+pub fn searches(
     look: &Look,
     field: &FieldId,
     clears: Option<Do>,
@@ -146,9 +148,10 @@ fn searches(
     shut: Offer<Do>,
 ) -> El<Do> {
     let number = number(field);
+    let opened = !matches!(shut, Offer::Hidden);
     let field = hosted(number)
         .least(0.0, look.grown(22.0))
-        .takes_keys(Some(number))
+        .takes_keys(opened.then_some(number))
         .name("Search")
         .grow();
     let clears = clears.map_or(Offer::Hidden, Offer::Ready);
@@ -173,7 +176,7 @@ fn searches(
 }
 
 /// Something said where rows would be.
-fn note(look: &Look, said: &str) -> El<Do> {
+pub fn note(look: &Look, said: &str) -> El<Do> {
     let said = words(span(said.to_owned(), look.body, MUTED));
     column([said.pad_xy(MARGIN, 14.0)])
 }
@@ -352,7 +355,10 @@ fn entry(shown: &Row) -> El<Do> {
         },
     ];
     let quiet = if row.ignored { FAINT } else { MUTED };
-    let name = said(&row.name, "", row.changed);
+    let mut name = said(&row.name, "", row.changed);
+    if row.changed_inside {
+        name += ", changed inside";
+    }
     listed(look, Some((icon, quiet)), what, shown.first)
         .name(name)
         .second_menu(menu)
@@ -381,7 +387,7 @@ fn listed(
 }
 
 /// What the agent changed in a file.
-fn changes(look: &Look, changed: Option<LinesChanged>) -> El<Do> {
+pub fn changes(look: &Look, changed: Option<LinesChanged>) -> El<Do> {
     let (added, removed) = counted(changed);
     let one = |said: String, ink| words(span(said, look.detail.even_digits(), ink)).lines(1);
     let all = [

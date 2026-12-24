@@ -5,8 +5,9 @@ use app_core::accounts::{ProfileLine, Standing};
 use app_core::devices::DeviceRow;
 use app_core::files::{FileView, FilesOf, FolderView, Listing};
 use app_core::fleet::{AgentMenu, NoAgents};
-use app_core::review::ReviewShown;
-use app_core::{ChatPane, DeviceLine, DevicePlace, Offline, Reach, Tool, kit};
+use app_core::review::{ReviewAct, ReviewShown};
+use app_core::kit::{self, ChatId};
+use app_core::{Act, ChatPane, DeviceLine, DevicePlace, Offline, Reach, Tool};
 use app_phone::{PhoneIntent, PhonePage, PhonePlace, PhoneScreen, Tab};
 use gui::el::Offer;
 use ui_parts::said::{count_of, device, facts, offer, plural};
@@ -146,7 +147,7 @@ pub fn bar(screen: &PhoneScreen, place: &PhonePlace, on: &On) -> Bar {
                 .map_or_else(Bar::default, |row| one_device(row, on))
         }
         PhonePlace::Page(page) => on_stack(screen, page),
-        PhonePlace::Sheet => {
+        PhonePlace::Sheet(_) => {
             in_sheet(screen).map_or_else(Bar::default, |what| sheet(screen, &what))
         }
     }
@@ -304,7 +305,7 @@ fn reachable(rows: &[DeviceRow]) -> Option<String> {
     let reached = paired().filter(there).count();
     let away = paired().filter(|row| row.line == DeviceLine::Away).count();
     let lost = paired().count().saturating_sub(reached + away);
-    let some = |count: usize, said: String| Some(said).filter(|_| count > 0);
+    let some = |count: usize, said: String| (count > 0).then_some(said);
     let parts = [
         some(reached, format!("{reached} reachable")),
         some(away, plural(away, "needs Pro", "need Pro")),
@@ -334,7 +335,7 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage) -> Bar {
         }
         PhonePage::Tool(id, Tool::Review) => {
             let shown = screen.chats.get(id).and_then(|it| it.parts.review.as_ref());
-            shown.map_or_else(|| titled("Review"), review)
+            shown.map_or_else(|| titled("Review"), |shown| review(id, shown))
         }
         PhonePage::Tool(id, tool) => files(screen, &FilesOf::Agent(id.clone()), tool),
         PhonePage::DeviceFiles(of, tool) => files(screen, of, tool),
@@ -416,7 +417,7 @@ fn of_agent(menu: &AgentMenu) -> [Choice; 7] {
     ]
 }
 
-fn review(shown: &ReviewShown) -> Bar {
+fn review(id: &ChatId, shown: &ReviewShown) -> Bar {
     if let Some(round) = &shown.round {
         return titled(of_review::round(round.number));
     }
@@ -431,7 +432,8 @@ fn review(shown: &ReviewShown) -> Bar {
         choice("trash", "Discard Drafts", offer(&shown.discard)).warns(),
         choice("rotate-ccw", "Start Over", offer(&page.start_over)).warns(),
     ];
-    let map = button("list", "Changes", Offer::Ready(Do::ReviewMap));
+    let map = Act::Review(id.clone(), ReviewAct::Map(true));
+    let map = button("list", "Changes", Offer::Ready(map.into()));
     Bar {
         under: Some(facts([of_review::against(header), of_review::read(header)])),
         end: map.into_iter().chain(more(choices)).collect(),
@@ -541,12 +543,19 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
             ..titled("Settings")
         },
         InSheet::Accounts(_) => titled("Accounts"),
+        InSheet::Map(..) => Bar {
+            end: shut("Close").into_iter().collect(),
+            ..titled("Files")
+        },
         InSheet::Pairing(_) => Bar {
             start: shut("Cancel").into_iter().collect(),
             ..titled("Pair a Device")
         },
-        InSheet::Report(..)
-        | InSheet::Offer(_)
+        InSheet::Report(..) => Bar {
+            start: shut("Cancel").into_iter().collect(),
+            ..titled("Report a Problem")
+        },
+        InSheet::Offer(_)
         | InSheet::Ask(_)
         | InSheet::Unpair(_)
         | InSheet::Leaving(_)

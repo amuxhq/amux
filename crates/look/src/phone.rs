@@ -9,7 +9,7 @@ use app_phone::{PhoneCore, PhonePlace, PhoneScreen};
 use app_test::TestApp;
 use app_world::World;
 use gui::color::Shade;
-use gui::el::{Align, El, by_hand, column, layers, mark, maybe, nothing, row, words};
+use gui::el::{Align, El, Offer, by_hand, column, layers, mark, maybe, nothing, row, words};
 use gui::geom::{Rect, rect, size};
 use gui::paint::{Frame, Layer, PagePlace};
 use gui::text::span;
@@ -19,7 +19,7 @@ use gui::window::{Around, Bounce, Content as _, Fingers, Input, Phone, ScrollBar
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use phone_ui::bar::{On, bar};
-use phone_ui::{Do, Drawn, FromApp, Look, Now, System, WebNow, Written};
+use phone_ui::{Do, Drawn, FromApp, Kept, Look, Now, System, WebNow, Written};
 use ui_parts::{icons, middle};
 
 use crate::play::{Shown, Shows};
@@ -37,6 +37,7 @@ pub struct Handset<'a> {
     look: Rc<Look>,
     halves: bool,
     drawn: Drawn,
+    kept: Kept,
     unfolded: BTreeSet<String>,
     around: Around,
     /// The fields drawn so far, by the numbers of their places.
@@ -104,16 +105,13 @@ pub fn show<'a>(
             fingers,
         },
     };
-    let look = Rc::new(match system {
-        System::Iphone => Look::iphone(args.text),
-        System::Android => Look::android(args.text),
-    });
     let mut handset = Handset {
         w,
         app,
-        look,
+        look: look(system, args.text),
         halves: args.halves,
         drawn: Drawn::default(),
+        kept: Kept::default(),
         unfolded: BTreeSet::new(),
         around,
         fields: RefCell::default(),
@@ -128,6 +126,13 @@ pub fn show<'a>(
     let [width, height] = case.size;
     gui::steps::Player::resize(&mut shown, args.size.unwrap_or(size(width, height)));
     Ok(shown)
+}
+
+fn look(system: System, text: f32) -> Rc<Look> {
+    Rc::new(match system {
+        System::Iphone => Look::iphone(text),
+        System::Android => Look::android(text),
+    })
 }
 
 impl Handset<'_> {
@@ -156,7 +161,8 @@ impl Handset<'_> {
         let mut around = *around;
         around.phone.edges[0] = 0.0;
         self.with(&around, |screen, app| {
-            phone_ui::page(screen, &PhonePlace::Sheet, app)
+            let sheet = phone_ui::sheet_now(screen)?;
+            phone_ui::page(screen, &PhonePlace::Sheet(sheet.id), app)
         })
     }
 
@@ -166,6 +172,7 @@ impl Handset<'_> {
             look: &self.look,
             now: &self.now(),
             drawn: &self.drawn,
+            kept: &self.kept,
             searching: false,
             unfolded: &self.unfolded,
             attached: false,
@@ -247,6 +254,11 @@ impl Handset<'_> {
         let [top, ..] = around.clear();
         let name = span(self.title(), self.look.body.sized(17.0).weight(600), INK);
         let name = words(name).lines(1);
+        let back = |what: El<Do>| {
+            let back = self.app.screen().frame.back.ready().cloned();
+            let back = back.map_or(Offer::Hidden, |back| Offer::Ready(Do::Core(back)));
+            what.name("Back").press(back)
+        };
         match self.look.system {
             System::Iphone => {
                 let round = |icon| {
@@ -257,7 +269,7 @@ impl Handset<'_> {
                         .border(0.5, QUIET.alpha(120, 120))
                 };
                 let bar = row([
-                    round(icons::CHEVRON_LEFT),
+                    back(round(icons::CHEVRON_LEFT)),
                     middle(name).grow(),
                     round(icons::ELLIPSIS),
                 ]);
@@ -270,7 +282,7 @@ impl Handset<'_> {
             }
             System::Android => {
                 let bar = row([
-                    mark(icons::ARROW_LEFT, 22.0, INK),
+                    back(middle(mark(icons::ARROW_LEFT, 22.0, INK))),
                     name.grow(),
                     mark(icons::ELLIPSIS_VERTICAL, 22.0, INK),
                 ]);
@@ -284,19 +296,29 @@ impl Handset<'_> {
     }
 }
 
-/// A sheet at the foot of the screen, as tall as what is in it.
+/// How tall a sheet's own head is.
+const HEAD: f32 = 24.0;
+
+/// A sheet at the foot of the screen, as tall as what is in it, or as it can
+/// be where that has no height of its own.
 fn sheet(what: El<Do>, around: &Around) -> El<Do> {
     let [top, ..] = around.clear();
     let ground = Shade::hex(0xFFFFFF, 0x1C1C1E);
     let handle = column([]).size(36.0, 5.0).round(2.5).fill(QUIET);
-    let head = middle(handle).height(24.0);
+    let head = middle(handle).height(HEAD);
     let tall = around.height as f32 / around.scale - top;
-    let sheet = column([head, what])
+    let sheet = column([head, what.grow_down()])
         .fill(ground)
         .rounds([26.0, 26.0, 0.0, 0.0]);
-    let sheet = sheet.clip().most_height(tall).level(Align::End);
     let dim = column([]).fill(Shade::hex(0, 0).alpha(64, 115));
-    layers([dim, sheet])
+    by_hand([dim, sheet.clip()], move |room| {
+        let height = room.height.unwrap_or(tall);
+        let own = room.height_at(1, room.width);
+        let sheet = if own > HEAD { own.min(tall) } else { tall };
+        room.put(0, rect(0.0, 0.0, room.width, height));
+        room.put(1, rect(0.0, height - sheet, room.width, sheet));
+        height
+    })
 }
 
 fn keyboard(around: &Around) -> El<Do> {
@@ -312,6 +334,11 @@ fn keyboard(around: &Around) -> El<Do> {
 impl Shows for Handset<'_> {
     fn passes(&mut self, ms: i64) {
         self.w.advance(ms);
+    }
+
+    fn reads_at(&mut self, text: f32) {
+        self.look = look(self.look.system, text);
+        self.around.phone.text = text;
     }
 
     /// The system draws the fields, where the page left them room, and says

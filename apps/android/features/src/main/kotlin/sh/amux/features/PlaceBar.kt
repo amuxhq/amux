@@ -40,13 +40,18 @@ import sh.amux.design.Icon
 import sh.amux.design.Space
 import sh.amux.design.thumbTarget
 
-/** The bar over a page the core's toolkit draws. [back] goes where the core says it does. */
+/**
+ * The bar over a page the core's toolkit draws. [back] goes where the core
+ * says it does; without one, what the core has before the title stands there.
+ */
 @Composable
 internal fun PlaceBar(bar: DrawnBar, scrolled: Boolean, back: (() -> Unit)?) = AmuxTopBar(
     title = bar.title,
     large = bar.large,
     scrolled = scrolled,
-    onNavigate = back,
+    onNavigate = back ?: bar.start.firstOrNull()?.act?.let { { it.act() } },
+    navigationIcon = if (back == null) bar.start.firstOrNull().icon() ?: AmuxIcon.ArrowLeft else AmuxIcon.ArrowLeft,
+    navigationLabel = if (back == null) bar.start.firstOrNull()?.name else null,
     navigationModifier = Modifier.testTag(TestTags.NAV_BACK),
     onTitle = bar.opens?.let { { it.act() } },
     subtitle = bar.under,
@@ -131,6 +136,8 @@ private fun Chosen(choice: BarChoice, choose: (BarAct) -> Unit) {
         modifier = if (choice.ticked) Modifier.semantics { selected = true } else Modifier,
     )
 }
+
+private fun BarButton?.icon() = (this?.shows as? BarShows.Icon)?.let { named(it.name) }
 
 private val icons = AmuxIcon.entries.associateBy { it.id }
 

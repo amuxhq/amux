@@ -37,6 +37,7 @@ pub fn feed(id: &ChatId, chat: &ChatPane, app: &FromApp, clear: [f32; 4]) -> El<
         now_ms: app.now.ms(),
         lands: clear[0] + LANDS,
         run_line: crate::step::run_line_height(look),
+        shows_plans: true,
     };
     let takes_words = chat.composer.field.is_some() && chat.gone.is_none();
     let with = (look.clone(), id.clone(), takes_words);

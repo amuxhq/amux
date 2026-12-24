@@ -38,6 +38,7 @@ pub fn feed(id: &ChatId, chat: &ChatPane, card: bool, now_ms: i64, drawn: &Drawn
         now_ms,
         lands: LANDS,
         run_line: RUN_LINE,
+        shows_plans: false,
     };
     let list = ui_parts::feed::feed(feed, card, |card, what| in_column(*card, entry(what)));
     let list = list.el().pads([24.0, 0.0, 12.0, 0.0]);

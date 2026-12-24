@@ -339,6 +339,15 @@ fn over_window(panel: &NSSavePanel, mtm: MainThreadMarker, said: impl FnOnce(boo
     }
 }
 
+/// The person puts it in its place.
+pub fn begin() {}
+
+/// A newer app in the place of this one that this one did not put there: the
+/// Finder replaces no app that is open.
+pub fn newer_in_place() -> Option<String> {
+    None
+}
+
 /// Whether this copy of the app is one a newer can take the place of: not one
 /// run from its disk image, nor from where the system moved what a browser
 /// fetched, nor a program on its own.
@@ -370,9 +379,9 @@ fn replace(app: &NSURL, newer: &NSURL) -> Result<(), String> {
     replaced.map_err(|error| error.localizedDescription().to_string())
 }
 
-/// Quits, and opens this app again once it has gone, on the same amux.
-/// `quietly`, it opens behind the app in front.
-pub fn restart(quietly: bool) {
+/// Opens what is in the place of this app once this one has gone, on the same
+/// amux. `quietly`, it opens behind the app in front.
+pub fn open_again(quietly: bool) {
     const AGAIN: &str = r#"pid=$1; app=$2; shift 2; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$@" "$app""#;
     let mut again = Command::new("/bin/sh");
     let bundle = NSBundle::mainBundle().bundlePath().to_string();
@@ -392,7 +401,6 @@ pub fn restart(quietly: bool) {
     if let Err(error) = again.spawn() {
         eprintln!("could not start again: {error}");
     }
-    quit();
 }
 
 /// Has `tell` called, from any thread, with each crash of this app's the

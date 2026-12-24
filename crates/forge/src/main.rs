@@ -231,10 +231,9 @@ async fn main() -> Result<()> {
             let store = S3Store::new(s3.into_config())?;
             let stats = push_to_s3(data_dir, filter, store).await?;
             println!(
-                "push-s3: AC {}/{} uploaded ({} already in S3, {} incomplete), CAS {}/{} uploaded ({} already in S3), {:.2} MiB compressed",
+                "push-s3: AC {}/{} uploaded ({} incomplete), CAS {}/{} uploaded ({} already in S3), {:.2} MiB compressed",
                 stats.ac_uploaded,
                 stats.ac_considered,
-                stats.ac_already_in_s3,
                 stats.ac_skipped_incomplete,
                 stats.cas_uploaded,
                 stats.cas_total_referenced,

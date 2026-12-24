@@ -62,8 +62,10 @@ pub trait Reach {
     /// Whether a newer app can take this one's place, so that it is worth
     /// looking for one.
     fn replaceable(&self) -> bool;
-    fn quit(&self);
-    fn restart(&self, quietly: bool);
+    /// Says whether the app is ending: the system may refuse.
+    fn quit(&self) -> bool;
+    /// Opens the app again once this one, which is quitting, has gone.
+    fn open_again(&self, quietly: bool);
 }
 
 pub struct Real;
@@ -148,11 +150,11 @@ impl Reach for Real {
         system::replaceable()
     }
 
-    fn quit(&self) {
-        system::quit();
+    fn quit(&self) -> bool {
+        system::quit()
     }
 
-    fn restart(&self, quietly: bool) {
-        system::restart(quietly);
+    fn open_again(&self, quietly: bool) {
+        system::open_again(quietly);
     }
 }

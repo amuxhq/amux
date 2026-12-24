@@ -181,7 +181,7 @@ pub fn theme<A>() -> Theme<A> {
     Theme {
         ground: GROUND,
         ring: ACCENT,
-        dim: Shade::hex(0x000000, 0x000000).alpha(51, 115),
+        dim: Shade::hex(0x000000, 0x000000).alpha(64, 115),
         scroll_bar: INK.alpha(64, 72),
         wash: ACCENT.alpha(64, 96),
         idle_wash: ACCENT.alpha(64, 96),

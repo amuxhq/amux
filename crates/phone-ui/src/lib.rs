@@ -81,11 +81,13 @@ mod drawn;
 mod feed;
 mod fields;
 pub mod look;
+mod overview;
 pub mod rows;
 mod step;
 #[cfg(test)]
 mod stories;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 pub use agents::agent_menu;
@@ -108,6 +110,9 @@ pub struct FromApp<'a> {
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,
+    /// What the person has unfolded on the page on show, by its name there
+    /// ([`Do::Fold`]). It is forgotten with the page.
+    pub unfolded: &'a BTreeSet<String>,
 }
 
 /// The page the phone shows now, and its fields; nothing where that page is
@@ -121,11 +126,24 @@ pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Writt
     };
     match &page.page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
-            Some((chat(screen, id, app), written(screen, id, app.now)))
+            let page = overview::over(chat(screen, id, app), screen, id, app);
+            Some((page, written(screen, id, app.now)))
         }
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         _ => None,
     }
+}
+
+/// What stands in the sheet over that page, and its fields, where there is
+/// one drawn here. Its `around` is the sheet's.
+pub fn on_sheet(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
+    let page = screen.frame.stack.last()?;
+    let (PhonePage::Chat(id) | PhonePage::Message(id)) = &page.page else {
+        return None;
+    };
+    let chat = screen.chats.get(id)?;
+    let card = chat.card.as_ref().filter(|it| it.picking.is_some())?;
+    Some((overview::settings(chat, card, app), Vec::new()))
 }
 
 /// What the device the person holds is called.

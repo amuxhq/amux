@@ -16,6 +16,8 @@ pub enum Do {
     /// message.
     PickPhotos(ChatId),
     PickFiles(ChatId),
+    /// Unfolds what a page has folded under this name, or folds it again.
+    Fold(String),
     /// The person is done looking for an agent. The app no longer says that
     /// they are, and does this where the list is still narrowed.
     EndSearch(Option<Box<Do>>),

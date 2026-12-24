@@ -4,17 +4,22 @@
 //! name.
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
+use gui::el::El;
 use gui::paint::Layer;
 use gui::ui::Ui;
 use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::{Drawn, FromApp, Look, Now, on_show, theme};
+use crate::{Do, Drawn, FromApp, Look, Now, Written, on_sheet, on_show, theme};
+
+/// What a page can have folded, by its names there.
+const FOLDS: [&str; 4] = ["done", "finished", "older models", "server sentry"];
 
 /// How wide and tall a phone is, how large its person reads, and how much of
 /// it the keyboard covers.
@@ -28,6 +33,23 @@ fn said(panicked: &dyn Any) -> String {
     let whole = panicked.downcast_ref::<String>().map(String::as_str);
     let whole = whole.or_else(|| panicked.downcast_ref::<&str>().copied());
     format!("it panicked: {}", whole.unwrap_or("saying nothing"))
+}
+
+/// What is wrong with a page as this phone lays it out.
+fn faults(around: Around, page: El<Do>, fields: &[Written]) -> Vec<String> {
+    let mut ui = Ui::new(theme());
+    ui.around(around);
+    ui.show(page, Time::ZERO);
+    let mut faults = ui.faults();
+    let frame = ui.frame(Time::ZERO);
+    let holes = frame.layers.iter().filter_map(|layer| match layer {
+        Layer::Page(place) => Some(place.page),
+        Layer::Paint(_) => None,
+    });
+    // An app would have nothing to put there.
+    let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));
+    faults.extend(holes.map(|_| "a field nobody said of what is in it".to_owned()));
+    faults
 }
 
 #[test]
@@ -69,6 +91,9 @@ fn every_page_can_be_shown_and_pressed() {
                     },
                 };
                 let look = Rc::new(look);
+                // On a small phone all that a page folds is unfolded.
+                let folds = FOLDS.map(str::to_owned).into_iter();
+                let unfolded: BTreeSet<_> = folds.filter(|_| width < 400).collect();
                 let laid_out = AssertUnwindSafe(|| {
                     let from_app = FromApp {
                         around: &around,
@@ -76,23 +101,12 @@ fn every_page_can_be_shown_and_pressed() {
                         now: &now,
                         drawn: &drawn,
                         searching: false,
+                        unfolded: &unfolded,
                     };
-                    let Some((page, fields)) = on_show(screen, &from_app) else {
-                        return Vec::new();
-                    };
-                    let mut ui = Ui::new(theme());
-                    ui.around(around);
-                    ui.show(page, Time::ZERO);
-                    let mut faults = ui.faults();
-                    let frame = ui.frame(Time::ZERO);
-                    let holes = frame.layers.iter().filter_map(|layer| match layer {
-                        Layer::Page(place) => Some(place.page),
-                        Layer::Paint(_) => None,
-                    });
-                    // An app would have nothing to put there.
-                    let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));
-                    faults.extend(holes.map(|_| "a field nobody said of what is in it".to_owned()));
-                    faults
+                    let shown = [on_show(screen, &from_app), on_sheet(screen, &from_app)];
+                    let shown = shown.into_iter().flatten();
+                    let shown = shown.flat_map(|(page, fields)| faults(around, page, &fields));
+                    shown.collect::<Vec<_>>()
                 });
                 let faults = catch_unwind(laid_out).unwrap_or_else(|why| vec![said(&*why)]);
                 let system = look.system;

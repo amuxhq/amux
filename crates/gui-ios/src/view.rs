@@ -44,6 +44,10 @@ pub struct Inner {
     shown: RefCell<Option<Rc<Frame>>>,
     /// The view changed since it was drawn, whatever the content says.
     stale: Cell<bool>,
+    /// It drew since the display last asked. Of two pictures handed over
+    /// before that, Core Animation may show the first and drop the second, so
+    /// a layout that comes in between leaves the drawing to the next refresh.
+    drew: Cell<bool>,
     stack: Stack,
     keyboard: OnceCell<Keyboard>,
     covers: Cell<Covers>,
@@ -76,7 +80,7 @@ define_class!(
             // Within the same step as whatever moved it, so its edge and what
             // is in it move as one.
             self.stand(now());
-            if self.ivars().stale.get() {
+            if self.ivars().stale.get() && !self.ivars().drew.get() {
                 self.draw(now());
             }
             self.follow();
@@ -121,6 +125,7 @@ define_class!(
         fn refresh(&self, link: &CADisplayLink) {
             // The moment this frame will be seen.
             let now = Time::from_secs_f64(link.targetTimestamp());
+            self.ivars().drew.set(false);
             self.stand(now);
             if self.ivars().stale.get() || self.wanted().is_some_and(|it| it <= now) {
                 self.draw(now);
@@ -323,6 +328,7 @@ impl View {
             done: RefCell::default(),
             shown: RefCell::default(),
             stale: Cell::new(true),
+            drew: Cell::new(false),
             stack: Stack::default(),
             keyboard: OnceCell::new(),
             covers: Cell::default(),
@@ -541,6 +547,7 @@ impl View {
         // Tried again at the next refresh where the display had nothing to
         // draw into.
         ivars.stale.set(!whole);
+        ivars.drew.set(true);
         ivars.shown.replace(Some(frame));
         ivars.access.update(&ivars.content);
         self.tell_scroll();
@@ -605,7 +612,7 @@ impl View {
         let link = ivars.link.borrow().clone();
         let Some(link) = link else { return };
         self.stop_waiting();
-        let at = match ivars.stale.get() {
+        let at = match ivars.stale.get() || ivars.drew.get() {
             true => Some(Time::ZERO),
             false => at,
         };

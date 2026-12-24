@@ -85,7 +85,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     /** When the frame being made will be seen. */
     private var seen = 0L
-    private val wants = LongArray(6)
+    private val wants = LongArray(7)
     private val sizes = FloatArray(9)
 
     init {
@@ -182,6 +182,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         if (wants[5] != under) scrolled(wants[5] != 0L)
         if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         overWords(wants[4] != 0L)
+        grips(wants[6] != 0L)
         if (hugs && !stale && whole() != whole) requestLayout()
         removeCallbacks(later)
         if (stale) return refresh()
@@ -474,6 +475,17 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     private fun touch(event: MotionEvent, at: Int, how: Int) =
         Native.touch(page, event.getX(at), event.getY(at), event.eventTimeNanos, how)
+
+    /**
+     * Back does not begin where a finger comes down to drag an end of selected
+     * words, or to draw. The system asks as the finger lands, so it has to be
+     * told of the places before; it heeds 200 dp of each edge at the most.
+     */
+    private fun grips(some: Boolean) {
+        val sides = if (some) Native.grips(page).asList() else emptyList()
+        val places = sides.chunked(4) { (left, top, right, bottom) -> Rect(left, top, right, bottom) }
+        if (places != systemGestureExclusionRects) systemGestureExclusionRects = places
+    }
 
     // Selected words.
 

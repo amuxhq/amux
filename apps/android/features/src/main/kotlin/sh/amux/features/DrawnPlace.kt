@@ -92,12 +92,13 @@ private interface Writes {
 /**
  * A page drawn by the core's own toolkit. The fields on it are this app's,
  * standing where the page has room for them, and so are the menus it opens.
+ * One that is not [live] takes in nothing new, and stays as it was.
  * In a sheet it is as tall as what is in it, and a finger that pulls down at
  * its top moves the sheet.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, inSheet: Boolean = false) {
+internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modifier, inSheet: Boolean = false, live: Boolean = true) {
     val view = drawn.view
     val focus = LocalFocusManager.current
     val browser = LocalUriHandler.current
@@ -159,15 +160,18 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
         }
         drawn.around = around
         around.writesIn(drawn.fields)
-        drawn.page.onScreen(true)
         onDispose {
             drawn.around = null
             drawn.menu = null
             for (number in hosted.keys) view.unhost(number.toLong())
             // Another place may have it by now.
             if (view.sheet != null) view.sheet = null
-            drawn.page.onScreen(false)
         }
+    }
+    DisposableEffect(drawn, live) {
+        if (!live && view.hasFocus()) focus.clearFocus()
+        drawn.page.onScreen(live)
+        onDispose { drawn.page.onScreen(false) }
     }
 
     Box(modifier.onConsumedWindowInsetsChanged { consumed = it }) {
@@ -227,7 +231,11 @@ private fun Written(drawn: DrawnField, among: MutableMap<FieldId, Writes>, with:
     val pages = with.mirror.shared
     when (val field = drawn.field) {
         is FieldId.Message -> {
-            val composer = pages.chats[field.v1]?.composer ?: return
+            val there = pages.chats[field.v1]?.composer
+            // The chat is gone before its page is out of sight.
+            var last by remember { mutableStateOf(there) }
+            if (there != null && there !== last) last = there
+            val composer = last ?: return
             // Its commands are offered only while the caret is at its end.
             val caretAway = CoreChipField.CaretAway(
                 known = { composer.value.caretAway },

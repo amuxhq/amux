@@ -76,13 +76,17 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
         search(look, view, app.searching)
     });
     let entries = entries(screen, view, app.unfolded);
-    let clear = [8.0, right, bottom + UNDER, left];
+    let clear = |above| [above, right, bottom + UNDER, left];
     // What is found has a place of its own to be scrolled to, so that the
     // list is where it was once the search is over.
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
     let key = if narrowed { "found" } else { "agents" };
+    let list = shown(look, key, entries);
+    if look.system == System::Iphone {
+        return list.pads(clear(top)).grow();
+    }
     let kids = [
-        shown(look, key, entries).pads(clear),
+        list.pads(clear(8.0)),
         // The rows go under the bar where nothing else does.
         column([search]).pads([top, right, 0.0, left]).fill(GROUND),
     ];
@@ -98,9 +102,11 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     .grow()
 }
 
-/// The person looks for an agent: they asked to, or the list is narrowed.
+/// The person looks for an agent: they asked to, or the list is narrowed. On an
+/// iPhone the field and what narrows the list are the system's, in its bar.
 fn searches(view: &AgentListView, app: &FromApp) -> bool {
-    app.searching || offer::<_, Do>(&view.show_all).ready().is_some()
+    let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
+    app.look.system == System::Android && (app.searching || narrowed)
 }
 
 pub fn written(screen: &PhoneScreen, app: &FromApp) -> Vec<Written> {

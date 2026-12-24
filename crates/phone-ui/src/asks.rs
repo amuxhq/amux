@@ -520,7 +520,10 @@ impl Ask<'_> {
             .press(offer(&self.view.back));
         let said = words(span(said.to_owned(), look.small_mono, MUTED)).grow();
         let field = maybe(field, |field| self.written(field, 2.0, 6.0));
-        column([row([said, back.stiff()]).gap(6.0), field]).gap(10.0)
+        // By name: what else may stand here holds no place for what is in this.
+        column([row([said, back.stiff()]).gap(6.0), field])
+            .gap(10.0)
+            .id("step")
     }
 
     /// The place of a field on the card, from so many lines to so many.

@@ -401,6 +401,59 @@ fn what_fits_whole_shows_from_its_start_whatever_a_press_in_it_did() {
     assert_eq!(place(&turns, "top").y, 0.0);
 }
 
+/// Scrolled to its end, where `button` is pressed: how far down what is last
+/// then stands.
+fn ends_after_a_press(view: fn(&Made) -> El<Do>, button: &str) -> f32 {
+    let turns = shown(view);
+    let scroll = Scroll {
+        at: point(50.0, 250.0),
+        by: point(0.0, -5000.0),
+        how: Scrolling::Wheel,
+    };
+    turns.input(Input::Moved(scroll.at), Time::ZERO);
+    turns.input(Input::Scroll(scroll), Time::ZERO);
+    press_at(&turns, place(&turns, button).centre());
+    turns.frame(after(100));
+    place(&turns, "last").bottom()
+}
+
+#[test]
+fn a_scroll_that_grows_as_something_in_it_is_pressed_shows_no_room_after_its_end() {
+    fn view(made: &Made) -> El<Do> {
+        let (over, more) = if made.hidden {
+            (0.0, 400.0)
+        } else {
+            (150.0, 100.0)
+        };
+        let parts = [
+            layers([]).height(more),
+            button("More", Do::Hide).height(30.0),
+            layers([]).height(20.0).name("last"),
+        ];
+        column([
+            layers([]).height(over).stiff(),
+            scroll("list", column(parts)),
+        ])
+    }
+    assert_eq!(ends_after_a_press(view, "More"), 300.0);
+}
+
+#[test]
+fn a_scroll_keeps_no_room_after_its_end_for_a_button_that_is_gone() {
+    fn view(made: &Made) -> El<Do> {
+        let last = layers([]).height(20.0).name("last");
+        let tall = |tall: f32| layers([]).height(tall);
+        scroll(
+            "list",
+            match made.hidden {
+                true => column([tall(400.0), last]),
+                false => column([tall(600.0), button("Gone", Do::Hide).id("gone"), last]),
+            },
+        )
+    }
+    assert_eq!(ends_after_a_press(view, "Gone"), 300.0);
+}
+
 #[test]
 fn a_scroll_keeps_its_place_and_stops_at_its_ends() {
     fn view(made: &Made) -> El<Do> {

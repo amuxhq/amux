@@ -555,6 +555,11 @@ pub trait Content {
     fn sideways(&self, _at: Point) -> [bool; 2] {
         [false; 2]
     }
+    /// How much of what goes up and down here has gone past its upper edge:
+    /// a system fades what is under its bar, and only once something is.
+    fn gone_under(&self, _at: Point) -> f32 {
+        0.0
+    }
     /// The field with the keyboard, while [`Wants::keyboard`] says there is
     /// one.
     fn typing(&self) -> Option<Rc<dyn Typing>>;

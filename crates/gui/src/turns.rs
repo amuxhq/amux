@@ -366,6 +366,11 @@ impl<M: App> Content for Turns<M> {
         })
     }
 
+    fn gone_under(&self, at: Point) -> f32 {
+        let inside = self.inside.try_borrow();
+        inside.map_or(0.0, |inside| inside.ui.gone_under(inside.ui.in_points(at)))
+    }
+
     fn typing(&self) -> Option<Rc<dyn Typing>> {
         self.finished.borrow().typing.clone()
     }

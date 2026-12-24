@@ -184,10 +184,17 @@ fn attachments(screens: &Screens) {
 
 fn asks(screens: &Screens) {
     let edit = wire::EditInput {
-        replacements: vec![wire::Replacement {
-            old: "    sleep(Duration::from_millis(50)).await;".to_owned(),
-            new: "    // The hello takes longer than any sleep on a slow runner.\n    link.settled().await;".to_owned(),
-        }],
+        replacements: vec![
+            wire::Replacement {
+                old: "    sleep(Duration::from_millis(50)).await;".to_owned(),
+                new: "    // The hello takes longer than any sleep on a slow runner.\n    link.settled().await;".to_owned(),
+            },
+            // More than shows at first.
+            wire::Replacement {
+                old: String::new(),
+                new: (1..=14).map(|at| format!("    link.cut({at}).await;\n")).collect(),
+            },
+        ],
         ..Default::default()
     };
     let edit = wire::ClaudePermissionAsk {

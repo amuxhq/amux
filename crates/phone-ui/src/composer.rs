@@ -112,7 +112,7 @@ fn waiting(look: &Look, chat: &ChatPane) -> El<Do> {
     let underway = underway.map(|one| {
         let (said, state) = writing::underway(one, device(chat));
         let does = [
-            (icons::REFRESH_CW, "Send Again", &one.resend),
+            (icons::REFRESH_CW, "Resend", &one.resend),
             (icons::X, "Discard", &one.discard),
         ];
         waits(look, said, state, writing::is_lost(one), does)

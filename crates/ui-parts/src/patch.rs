@@ -116,6 +116,15 @@ impl Patches {
         }
     }
 
+    /// Its first lines, which scroll with what is around them, and whether
+    /// there are more.
+    pub fn start<A: Does>(&self, look: &Look, most: usize) -> (El<A>, bool) {
+        let rows = self.now.as_ref().map_or(&[][..], |patch| &patch.rows);
+        let shown = column(rows.iter().take(most).map(|row| drawn(look, row)));
+        let shown = shown.read_by_key().fill(look.inset).round(look.round);
+        (shown.clip().selects(), rows.len() > most)
+    }
+
     pub fn shown<A: Does>(&self, look: &Rc<Look>) -> El<A> {
         let Some(Patch { number, rows, .. }) = &self.now else {
             return column([]);

@@ -554,9 +554,8 @@ mod tests {
                 }
                 cas.put_bytes(&[n; 300]).unwrap();
                 std::thread::sleep(Duration::from_millis(1));
-                lost += usize::from(
-                    indexed(&digest.hash) && !cas.blob_path(&digest.hash).is_file(),
-                );
+                lost +=
+                    usize::from(indexed(&digest.hash) && !cas.blob_path(&digest.hash).is_file());
             }
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
             assert_eq!(lost, 0, "uploads deleted by an eviction under way");

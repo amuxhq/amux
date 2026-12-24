@@ -171,7 +171,9 @@ impl UpstreamClient {
     pub async fn absent(&self, digests: Vec<DigestKey>) -> Result<Vec<DigestKey>, tonic::Status> {
         let (announced, mut absent): (Vec<_>, Vec<_>) = {
             let outputs = self.outputs.lock().expect("upstream outputs lock");
-            digests.into_iter().partition(|d| outputs.last.contains_key(d))
+            digests
+                .into_iter()
+                .partition(|d| outputs.last.contains_key(d))
         };
         if announced.is_empty() {
             return Ok(absent);

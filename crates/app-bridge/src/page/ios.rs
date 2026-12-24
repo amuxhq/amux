@@ -45,7 +45,7 @@ impl Held {
         host: Arc<dyn PageHost>,
     ) -> Option<OnMain<Self>> {
         let mtm = MainThreadMarker::new()?;
-        let sheet = place == PhonePlace::Sheet;
+        let sheet = matches!(place, PhonePlace::Sheet(_));
         let page = Page::new(place, screen, app, host, |turns| {
             let view = View::new(turns, mtm);
             let window = View::window(&view);

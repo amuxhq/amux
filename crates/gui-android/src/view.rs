@@ -11,7 +11,7 @@ use gui::geom::{Round, point};
 use gui::paint::{Data, Font, Frame, Layer, Paint, Pixels, What, new_id};
 use gui::window::accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Role,
-    TreeId, TreeUpdate,
+    Toggled, TreeId, TreeUpdate,
 };
 use gui::window::{
     Around, Ask, Bounce, Clip, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone,
@@ -228,13 +228,19 @@ impl View {
             env.call_method(info, "setHeading", "(Z)V", &[true.into()])?;
         }
         if let Some(why) = node.description() {
+            // It is said in place of whether a switch is on.
+            let why = match node.toggled() {
+                Some(Toggled::True) => format!("On, {why}"),
+                Some(_) => format!("Off, {why}"),
+                None => why.to_owned(),
+            };
             let why = env.new_string(why)?;
             let kind = "(Ljava/lang/CharSequence;)V";
             env.call_method(info, "setStateDescription", kind, &[(&why).into()])?;
         }
         for action in node.custom_actions() {
             let name = env.new_string(&action.description)?;
-            let number = OWN + action.id;
+            let number = own(action.id);
             let with = [number.into(), (&name).into()];
             let action = env.new_object(ACTION, "(ILjava/lang/CharSequence;)V", &with)?;
             let kind = format!("(L{ACTION};)V");
@@ -304,6 +310,12 @@ const COLLAPSE: jint = 1 << 19;
 /// The numbers of our own actions start here: Android keeps those without any
 /// of the topmost eight bits for itself, and those of its own resources.
 const OWN: jint = 0x7E00_0000;
+
+/// An action's number as Android has it. A page may number its own by what
+/// they do, so any number has to fit under ours.
+fn own(id: i32) -> jint {
+    OWN | (id & 0x00FF_FFFF)
+}
 
 fn menu_in_kotlin<'a>(env: &mut JNIEnv<'a>, menu: &MenuOf) -> jni::errors::Result<JObject<'a>> {
     let Round { rect, radii } = menu.of;
@@ -671,11 +683,18 @@ native! {
             let Some(target_node) = view.meant(&mut env, id) else {
                 return false.into();
             };
+            let found = view.more.borrow().get(&target_node).and_then(|node| {
+                let mut actions = node.custom_actions().iter();
+                actions.find(|it| own(it.id) == action).map(|it| it.id)
+            });
+            let Some(id) = found else {
+                return false.into();
+            };
             view.tell(Input::Access(ActionRequest {
                 action: Action::CustomAction,
                 target_tree: TreeId::ROOT,
                 target_node,
-                data: Some(ActionData::CustomAction(action - OWN)),
+                data: Some(ActionData::CustomAction(id)),
             }));
             return true.into();
         }

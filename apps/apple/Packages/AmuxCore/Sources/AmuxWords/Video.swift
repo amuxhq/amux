@@ -125,46 +125,4 @@ public enum VideoStill {
         }
         return nil
     }
-
-    /// Draws the play button in the middle of `box`, and the video's length
-    /// in its corner where there is room to read it.
-    @MainActor
-    public static func mark(_ box: CGRect, in context: CGContext, length: String?) {
-        let side = min(52, max(18, min(box.width, box.height) * 0.36)).rounded()
-        let disc = CGRect(x: box.midX - side / 2, y: box.midY - side / 2, width: side, height: side)
-        context.saveGState()
-        defer { context.restoreGState() }
-        // Dark enough to show the white on any frame.
-        let shade = CGColor(gray: 0, alpha: 0.55)
-        context.setFillColor(shade)
-        context.fillEllipse(in: disc)
-        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        // Its corners are round by the line drawn about it, and it sits a
-        // little right of the middle, where its weight looks centred.
-        let (wide, tall) = (side * 0.28, side * 0.34)
-        let left = disc.midX - wide * 0.40
-        context.setLineWidth(side * 0.07)
-        context.setLineJoin(.round)
-        context.move(to: CGPoint(x: left, y: disc.midY - tall / 2))
-        context.addLine(to: CGPoint(x: left + wide, y: disc.midY))
-        context.addLine(to: CGPoint(x: left, y: disc.midY + tall / 2))
-        context.closePath()
-        context.drawPath(using: .fillStroke)
-
-        guard let length, box.height >= 80, box.width >= 80 else { return }
-        let words = NSAttributedString(string: length, attributes: [
-            .font: NativeFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NativeColor.white,
-        ])
-        let size = words.size()
-        let tag = CGRect(
-            x: box.maxX - size.width - 18, y: box.maxY - size.height - 12, width: size.width + 12, height: size.height + 6)
-        context.setFillColor(shade)
-        context.addPath(CGPath(
-            roundedRect: tag, cornerWidth: tag.height / 2, cornerHeight: tag.height / 2, transform: nil))
-        context.fillPath()
-        words.draw(at: CGPoint(x: tag.minX + 6, y: tag.minY + 3))
-    }
 }
-

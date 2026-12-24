@@ -1,6 +1,7 @@
-import AmuxPreview
 import Foundation
 import XCTest
+
+@testable import AmuxFeatures
 
 /// Previews' web data is the app's, shared by every account signed in, so
 /// each account removes only the stores it made.

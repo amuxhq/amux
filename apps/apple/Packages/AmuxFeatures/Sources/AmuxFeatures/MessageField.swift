@@ -710,7 +710,7 @@ final class CoreComposerTextView: UITextView, UITextViewDelegate {
                 out += (text.string as NSString).substring(with: range)
             }
         }
-        return NativeText.asWritten(out)
+        return out
     }
 }
 

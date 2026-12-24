@@ -46,8 +46,6 @@ swift_library(
         _PACKAGES + "AmuxCore:AmuxAppCore",
         _PACKAGES + "AmuxCore:AmuxBridge",
         _PACKAGES + "AmuxCore:AmuxCore",
-        _PACKAGES + "AmuxCore:AmuxPreview",
-        _PACKAGES + "AmuxCore:AmuxTerminal",
         _PACKAGES + "AmuxCore:AmuxValues",
         _PACKAGES + "AmuxCore:AmuxWords",
         _PACKAGES + "AmuxDesign:AmuxDesign",

@@ -15,10 +15,7 @@ amux_rust_library(
         "//:journeys/manifest.json": "journeys/manifest.json",
         "//:justfile": "justfile",
     },
-    test_resources = [
-        "//apps/apple/Packages/AmuxCore:mirrors",
-        "//:scripts",
-    ],
+    test_resources = ["//:scripts"],
 )
 
 amux_rust_binary(

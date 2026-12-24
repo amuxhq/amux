@@ -44,7 +44,6 @@ PLATFORMS = {
 # `just ios unit` runs, and the UI tests the accessibility journey runs.
 TESTS = [
     "//apps/apple/Packages/AmuxCore:AmuxCoreTests",
-    "//apps/apple/Packages/AmuxCore:AmuxTerminalTests",
     "//apps/apple/Packages/AmuxDesign:AmuxDesignTests",
     "//apps/apple/Packages/AmuxFeatures:AmuxFeaturesTests",
     "//apps/apple/Packages/AmuxMirror:AmuxMirrorTests",

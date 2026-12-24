@@ -91,11 +91,4 @@ public enum DeleteWords {
             : String(localized: "Its chat is deleted on every device.")
         return [chat, lines.workspace, lines.branch].compactMap { $0 }.joined(separator: " ")
     }
-
-    /// Whether confirming agrees to lose uncommitted changes: only when the
-    /// confirmation drew them from the host's answer. A delete without that
-    /// consent keeps such a workspace on disk.
-    public static func discards(_ warning: DeleteWarning?) -> Bool {
-        if case .goes(let goes)? = warning { goes.uncommitted != nil } else { false }
-    }
 }

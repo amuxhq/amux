@@ -1,9 +1,7 @@
 import AmuxAppCore
 import AmuxCore
 import AmuxDesign
-import AmuxFeed
 import AmuxMirror
-import AmuxReview
 import AmuxValues
 import AmuxWords
 import UIKit
@@ -294,7 +292,15 @@ final class DeltaView: AmuxView {
     ) -> NSAttributedString {
         let out = NSMutableAttributedString()
         let baseFont = design.uiFont(role, traits: traits)
-        let font = NativeProseTheme.tabularDigits(baseFont)
+        // Every digit one width.
+        let font = UIFont(
+            descriptor: baseFont.fontDescriptor.addingAttributes([
+                .featureSettings: [[
+                    UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                    UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector,
+                ]],
+            ]),
+            size: baseFont.pointSize)
         if added > 0 {
             out.append(NSAttributedString(
                 string: "+\(added)",

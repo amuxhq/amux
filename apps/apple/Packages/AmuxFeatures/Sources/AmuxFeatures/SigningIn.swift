@@ -5,11 +5,6 @@ import AmuxValues
 import AmuxWords
 import UIKit
 
-/// What a Sign In shows in its own place while its sign-in is under way.
-enum SigningIn {
-    static let title = String(localized: "Signing in…")
-}
-
 /// Presents native `UIAlertController` alerts/action sheets for finished
 /// sign-in errors and account mismatches on the topmost view controller.
 @MainActor

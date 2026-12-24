@@ -3,27 +3,6 @@ import CryptoKit
 import Foundation
 import WebKit
 
-/// Why a preview shows no page, in the words its pane says.
-public struct PreviewFailure: Error, Equatable, Sendable {
-    public var kind: PreviewProblemKind
-    public var title: String
-    public var detail: String
-
-    public init(kind: PreviewProblemKind, title: String, detail: String) {
-        self.kind = kind
-        self.title = title
-        self.detail = detail
-    }
-}
-
-/// The notice over a page that called a literal loopback address.
-public func previewNotice(address: String, device: String) -> String {
-    "This page is calling \(address) directly, which reaches this iPhone, not \(device)."
-}
-
-/// Where the notice's "Learn more" goes.
-public let previewGuide = URL(string: "https://amux.sh/docs/use/previews")!
-
 /// Previews' web data, kept per account and workspace. WebKit's stores are
 /// the app's, shared by every account signed in, so each account records
 /// the stores it made and removes only those.

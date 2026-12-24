@@ -93,6 +93,12 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         })]),
         column([maybe(chat.card.as_ref(), |card| edge(look, card))]),
     ];
+    // Large words leave so little of what is asked that Android gives it all
+    // there is.
+    let glimpse = match look.system {
+        System::Android if look.stacks() => FOOT,
+        _ => GLIMPSE,
+    };
     by_hand(kids, move |room| {
         let Some(height) = room.height else {
             return 0.0;
@@ -100,7 +106,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         let (across, wide) = (room.width, room.width - left - right);
         let floats = wide - 2.0 * FLOATS_IN;
         let ends = height - bottom - FOOT;
-        let foot = room.height_at(4, floats).min(ends - head - GLIMPSE);
+        let foot = room.height_at(4, floats).min(ends - head - glimpse);
         let rows = ends - foot;
         room.put(0, rect(0.0, 0.0, across, rows));
         room.put(

@@ -161,15 +161,16 @@ fn top(
     };
     let view = match &header.views[..] {
         views if views.len() > 1 => {
-            let views = views.iter().map(|tab| Item::Do {
-                name: format!(
-                    "{}  ({})",
-                    say::view(tab.view),
-                    crate::words::count_of(tab.files, "file")
-                ),
-                offer: does(of.id, ReviewAct::View(tab.view)),
-                ticked: tab.view == header.view,
-                shortcut: None,
+            let views = views.iter().map(|tab| {
+                Item::new(
+                    format!(
+                        "{}  ({})",
+                        say::view(tab.view),
+                        crate::words::count_of(tab.files, "file")
+                    ),
+                    does(of.id, ReviewAct::View(tab.view)),
+                )
+                .ticked(tab.view == header.view)
             });
             titled(say::view(header.view))
                 .name(format!("Shown: {}", say::view(header.view)))
@@ -214,15 +215,7 @@ fn top(
     ];
     more.extend(discard.map(|it| item("Discard Drafts…", offer(it))));
     more.push(item("Start Over…", offer(&page.start_over)));
-    let hidden = |it: &Item<Do>| {
-        matches!(
-            it,
-            Item::Do {
-                offer: Offer::Hidden,
-                ..
-            }
-        )
-    };
+    let hidden = |it: &Item<Do>| matches!(it, Item::Do(it) if it.offer == Offer::Hidden);
     more.retain(|it| !hidden(it));
     if let Some(Item::Line) = more.last() {
         more.pop();
@@ -260,12 +253,7 @@ fn titled(name: &str) -> El<Do> {
 }
 
 fn item(name: &str, offer: Offer<Do>) -> Item<Do> {
-    Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut: None,
-    }
+    Item::new(name, offer)
 }
 
 fn banner_icon(banner: &ReviewBanner) -> Drawing {

@@ -98,12 +98,10 @@ fn message(made: &Made) -> El<Do> {
     )
     .gap(10.0)
     .selects_with(|words| {
-        vec![Item::Do {
-            name: "Reply".into(),
-            offer: Offer::Ready(Do::Reply(words.to_owned())),
-            ticked: false,
-            shortcut: None,
-        }]
+        vec![Item::new(
+            "Reply",
+            Offer::Ready(Do::Reply(words.to_owned())),
+        )]
     })
 }
 

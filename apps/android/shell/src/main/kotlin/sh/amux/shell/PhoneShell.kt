@@ -278,8 +278,12 @@ private fun PhonePages(
             }
             // The chat over one of its files or its review is drawn as the
             // chat is; the core puts the keys in its field.
-            is PhonePage.Chat -> ChatOnTop(mirror, page, page.v1, send, go, press, act, blob, composer, drawn)
-            is PhonePage.Message -> ChatOnTop(mirror, page, page.v1, send, go, press, act, blob, composer, drawn)
+            is PhonePage.Chat -> ChatOnTop(mirror, page, page.v1, send, go, press, act, blob, composer, drawn) {
+                onLocal(SettingsAction.ReportProblem)
+            }
+            is PhonePage.Message -> ChatOnTop(mirror, page, page.v1, send, go, press, act, blob, composer, drawn) {
+                onLocal(SettingsAction.ReportProblem)
+            }
             is PhonePage.Tool -> when (page.v2) {
                 Tool.Review -> mirror.shared.chats[page.v1]?.let { chat ->
                     CoreReview(chat = chat, id = page.v1, press = press, act = act, back = goBack)
@@ -330,6 +334,7 @@ private fun ChatOnTop(
     blob: (ByteKey) -> ByteArray?,
     composer: ComposerPlatform,
     drawn: ((PhonePlace, PageHost) -> DrawnPage?)?,
+    report: () -> Unit,
 ) {
     val chat = mirror.shared.chats[id] ?: return
     val back = mirror.frame.back.value
@@ -343,6 +348,7 @@ private fun ChatOnTop(
         platform = composer,
         drawn = drawn?.let { make -> { host -> make(PhonePlace.Page(page), host) } },
         send = send,
+        report = report,
     )
 }
 

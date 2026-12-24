@@ -14,9 +14,10 @@ use gui::el::{
     Align, El, Item, Offer, column, hosted, mark, maybe, nothing, rich, row, scroll, words,
 };
 use gui::text::span;
+use ui_parts::fleet::{self, Stands};
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{device, offer};
-use ui_parts::{fleet, icons, middle, new_agent as says, notices, writing};
+use ui_parts::{icons, middle, new_agent as says, notices, writing};
 
 use crate::controls::{Tone, button, cross};
 use crate::does::Do;
@@ -222,7 +223,9 @@ fn place(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
     let devices = view.devices.iter();
     let devices = devices.map(|it| {
         let name = if it.here { HERE } else { device(&it.name) };
+        let away = !it.here && !it.reach.online();
         item(name.to_owned(), it.chosen, offer(&it.pick))
+            .more(away.then(|| Stands::Offline.word().to_owned()))
     });
     let now = on(view).unwrap_or(CHOOSE);
     let folder = view.folder.as_ref();
@@ -237,7 +240,12 @@ fn place(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
 fn runs_on(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
     let agent = view.agents.iter().find(|it| it.chosen);
     let agents = view.agents.iter();
-    let agents = agents.map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)));
+    let device = on(view).unwrap_or("the device");
+    let agents = agents.map(|it| {
+        let signed_out = it.signed_out.is_some();
+        let signed_out = signed_out.then(|| format!("Not signed in on {device}"));
+        item(it.name.clone(), it.chosen, offer(&it.pick)).more(signed_out)
+    });
     let provider = agent.and_then(|it| provider_mark(&it.agent, look.grown(16.0).min(26.0), INK));
     let now = agent.map_or(CHOOSE, |it| &it.name);
     let mut rows = vec![chooses(
@@ -304,12 +312,11 @@ fn picked(
     let permissions = permissions.filter(|it| it.settable || it.current);
     let permissions = permissions.map(|it| {
         let pick = NewAgentPick::Permission(Some(it.value.clone()));
-        one(
-            writing::permission(it).to_owned(),
-            it.current,
-            it.settable,
-            pick,
-        )
+        let means = Some(writing::permission_detail(it)).filter(|it| !it.is_empty());
+        let name = writing::permission(it).to_owned();
+        one(name, it.current, it.settable, pick)
+            .more(means.map(str::to_owned))
+            .warns(it.never_asks)
     });
     let modes = settings.modes.iter().filter(|_| can.mode);
     let modes = modes.filter(|it| !it.unlisted || it.current);
@@ -353,12 +360,7 @@ fn picked(
 }
 
 fn item(name: String, ticked: bool, offer: Offer<Do>) -> Item<Do> {
-    Item::Do {
-        name,
-        offer,
-        ticked,
-        shortcut: None,
-    }
+    Item::new(name, offer).ticked(ticked)
 }
 
 /// A row that says what is chosen, with the system's own menu of what else

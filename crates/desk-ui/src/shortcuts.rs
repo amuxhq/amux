@@ -63,12 +63,10 @@ pub fn shortcuts(desk: &DeskScreen, app: &FromApp) -> Option<(Option<Do>, El<Do>
 
 fn groups(bar: Vec<Item<Do>>) -> Vec<Group> {
     let keyed = |item| match item {
-        Item::Do {
-            name,
-            shortcut: Some(keys),
-            ..
-        }
-        | Item::Edit {
+        Item::Do(it) => it
+            .shortcut
+            .map(|keys| (it.name.trim_end_matches('…').to_owned(), keys)),
+        Item::Edit {
             name,
             shortcut: Some(keys),
             ..

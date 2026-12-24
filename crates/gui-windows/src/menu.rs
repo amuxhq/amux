@@ -22,6 +22,10 @@ fn filled(items: &[MenuItem]) -> Result<Menu> {
         for item in items {
             match item {
                 MenuItem::Line => AppendMenuW(menu.0, MF_SEPARATOR, 0, None)?,
+                MenuItem::Title(said) => {
+                    let said = HSTRING::from(shown(said));
+                    AppendMenuW(menu.0, MF_STRING | MF_GRAYED, 0, &said)?;
+                }
                 MenuItem::Item {
                     number,
                     name,

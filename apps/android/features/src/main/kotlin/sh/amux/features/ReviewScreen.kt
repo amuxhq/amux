@@ -532,7 +532,7 @@ internal fun ReviewAsked(asking: ReviewAsking, answer: (Boolean) -> Unit) {
  * refreshes and deletes.
  */
 @Composable
-internal fun ReviewTopBar(
+private fun ReviewTopBar(
     header: ReviewHeader?,
     scrolled: Boolean,
     onBack: () -> Unit,

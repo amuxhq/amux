@@ -9,7 +9,15 @@ use ui_format::{AttachmentView, LineKind, ProsePart};
 
 use crate::pocket::{ChatPocket, PHONE, PICTURE, Scene, Screens, said};
 
-pub const SCENES: &[Scene] = &[page, since_last, drafts_stale, drafts_kept, empty, round];
+pub const SCENES: &[Scene] = &[
+    page,
+    map,
+    since_last,
+    drafts_stale,
+    drafts_kept,
+    empty,
+    round,
+];
 
 const TEST: &str = "crates/relay/tests/reconnect.rs";
 const LINK: &str = "crates/relay/src/link.rs";
@@ -37,6 +45,33 @@ fn page(screens: &Screens) {
     assert_eq!(notes(&cp), [TIMEOUT_ASKED]);
     assert!(review_page(&cp).writing.is_some());
     cp.write(screens, "review.page");
+}
+
+fn map(screens: &Screens) {
+    let mut cp = relay_fix();
+    open(&mut cp);
+    mark_read(&mut cp, WORDS);
+    comment(&mut cp, SETTLED, TIMEOUT_ASKED);
+    let review = |cp: &ChatPocket, act| Act::Review(cp.chat.clone(), act);
+    cp.go(review(&cp, ReviewAct::Map(true)));
+    assert!(review_page(&cp).map);
+    cp.write(screens, "review.map");
+
+    let field = FieldId::ReviewSearch(cp.chat.clone());
+    cp.p.app.type_into(&field, "link");
+    let found = review_page(&cp).found.clone();
+    assert!(!found.files.is_empty() && !found.lines.is_empty());
+    cp.write(screens, "review.found");
+
+    let line = found.lines[0].clone();
+    let to = ReviewAct::GoTo {
+        path: line.path,
+        row: Some(line.target.clone()),
+    };
+    cp.go(review(&cp, to));
+    let page = review_page(&cp);
+    assert!(!page.map, "it is put away");
+    assert_eq!(page.jump.as_ref().map(|it| &it.row), Some(&line.target));
 }
 
 fn since_last(screens: &Screens) {

@@ -284,6 +284,22 @@ fn asks(screens: &Screens) {
     chat.studio.agent_asks_the_unknown(&chat.agent, "ask");
     chat.p.w.settle();
     chat.write(screens, "ask.unknown");
+
+    let mut chat = ChatPocket::open_of("codex", "relay-flake");
+    chat.say("Fix the flaky relay test.");
+    let access = wire::AccessGrant {
+        reason: "The test’s crates come from the registry, and what is built goes beside the \
+                 repository."
+            .to_owned(),
+        read: vec!["/Users/ada/.cargo/registry".to_owned()],
+        write: vec!["/Users/ada/src/amux-target".to_owned()],
+        network: true,
+        network_hosts: vec!["index.crates.io".to_owned(), "static.crates.io".to_owned()],
+    };
+    let access = wire::codex_ask::Body::Access(access);
+    chat.studio.codex_asks(&chat.agent, "ask", access);
+    chat.p.w.settle();
+    chat.write(screens, "ask.access");
 }
 
 /// One white pixel.

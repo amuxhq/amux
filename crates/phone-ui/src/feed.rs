@@ -32,7 +32,7 @@ pub fn feed(id: &ChatId, chat: &ChatPane, app: &FromApp, clear: [f32; 4]) -> El<
     let feed = Feed {
         id,
         chat,
-        entries: &app.drawn.entries,
+        entries: &app.kept.entries,
         pictures: app.drawn.pictures.all(),
         now_ms: app.now.ms(),
         lands: clear[0] + LANDS,

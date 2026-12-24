@@ -244,7 +244,8 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
             note(look, icon, MUTED, said.clone(), (action, does.clone()))
         }
         Entry::NotMade(it, open) => {
-            let title = format!("“{}…” wasn’t started", it.begins);
+            let begins = it.begins.trim_end_matches(['.', '…']);
+            let title = format!("“{begins}…” wasn’t started");
             let said = [title, notices::not_started(&it.why)];
             note(
                 look,

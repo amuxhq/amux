@@ -13,6 +13,8 @@ pub struct DrawnBar {
     pub large: bool,
     /// What a press on the title does.
     pub opens: Option<Arc<BarAct>>,
+    /// What the way back leaves before the place itself.
+    pub leaves: Option<Arc<BarAct>>,
     pub start: Vec<BarButton>,
     pub end: Vec<BarButton>,
 }

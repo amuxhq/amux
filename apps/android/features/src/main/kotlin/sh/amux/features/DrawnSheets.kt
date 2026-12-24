@@ -37,7 +37,7 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
     for (one in up) {
         key(one.id) {
             val name = "sheet ${one.id}"
-            val drawn = pages.of(name, PhonePlace.Sheet)
+            val drawn = pages.of(name, PhonePlace.Sheet(one.id))
             val gone = {
                 up -= one
                 pages.forget(name)

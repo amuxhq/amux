@@ -41,7 +41,7 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
         tile(&look.parts, card.repository.as_ref(), card.native, TILE),
         words(span(card.place_and_device.clone(), look.caption, MUTED)).cut_middle(),
         maybe(pinned.then_some(()), |()| {
-            mark(icons::PIN, look.grown(12.0), FAINT).stiff()
+            mark(icons::PIN, marks(look, 12.0), FAINT).stiff()
         }),
         space(),
         maybe(stands, |stands| badge(look, stands)),
@@ -50,14 +50,15 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
     .least(0.0, 22.0);
     let called = span(name(card).to_owned(), look.name, ink);
     let called = words(called).lines(if large { 2 } else { 1 });
-    let provider =
-        match card.native {
-            // Its parent's row names it.
-            true => nothing(),
-            false => provider_mark(&card.provider, look.grown(13.0).min(20.0), INK).unwrap_or_else(
-                || words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1),
-            ),
-        };
+    let provider = match card.native {
+        // Its parent's row names it.
+        true => nothing(),
+        false => {
+            provider_mark(&card.provider, marks(look, 13.0).min(20.0), INK).unwrap_or_else(|| {
+                words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1)
+            })
+        }
+    };
     let said = maybe(line(fleet), |(said, caution)| {
         let ink = if caution { ACCENT } else { MUTED };
         own_words(look, &fleet.second_line, &said, ink).lines(if needs || large { 2 } else { 1 })
@@ -118,6 +119,15 @@ fn pressed(look: &Look, it: &AgentRow, shown: El<Do>) -> El<Do> {
     swipes(look, row_of, before, after)
 }
 
+/// How large a mark on a row of the list is: on Android as it is for everybody,
+/// which leaves large words more of the line.
+fn marks(look: &Look, side: f32) -> f32 {
+    match look.system {
+        System::Iphone => look.grown(side),
+        System::Android => side,
+    }
+}
+
 fn badge(look: &Look, stands: Stands) -> El<Do> {
     let ink = match stands {
         Stands::NeedsYou => ACCENT,
@@ -126,7 +136,7 @@ fn badge(look: &Look, stands: Stands) -> El<Do> {
         Stands::Working | Stands::Starting | Stands::Offline | Stands::Draft => FAINT,
     };
     let needs = stands == Stands::NeedsYou;
-    let side = look.grown(22.0).min(36.0);
+    let side = marks(look, 22.0).min(36.0);
     middle(mark(stands.icon(), side * 0.64, ink))
         .size(side, side)
         .round(side / 2.0)
@@ -198,7 +208,7 @@ pub fn agent_menu(menu: &AgentMenu) -> Vec<Item<Do>> {
 pub fn heads(look: &Look, icon: Drawing, said: &str, count: u32) -> El<Do> {
     let count = span(count.to_string(), look.caption.even_digits(), MUTED);
     row([
-        mark(icon, look.grown(TILE), MUTED).stiff(),
+        mark(icon, marks(look, TILE), MUTED).stiff(),
         words(span(said.to_owned(), look.body, MUTED)).lines(1),
         space(),
         words(count).stiff(),
@@ -234,17 +244,19 @@ pub fn note(
         words(span(detail, look.caption, MUTED)),
     ])
     .gap(2.0);
-    let card = row([
-        mark(icon, look.grown(22.0), ink).stiff(),
-        said.grow(),
-        act.stiff(),
-    ])
-    .gap(12.0)
-    .cross(Align::Middle)
-    .pad_xy(12.0, 8.0)
-    .least(0.0, 60.0)
-    .fill(SUNKEN)
-    .round(CONTROL);
+    let icon = mark(icon, look.grown(22.0), ink).stiff();
+    let card = match look.stacks() {
+        true => row([
+            icon,
+            column([said, act]).gap(8.0).cross(Align::Start).grow(),
+        ])
+        .cross(Align::Start),
+        false => row([icon, said.grow(), act.stiff()]).cross(Align::Middle),
+    };
+    let card = (card.gap(12.0).pad_xy(12.0, 8.0))
+        .least(0.0, 60.0)
+        .fill(SUNKEN)
+        .round(CONTROL);
     column([card]).pad_xy(MARGIN, 4.0)
 }
 

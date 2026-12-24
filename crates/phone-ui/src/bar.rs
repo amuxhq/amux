@@ -29,6 +29,8 @@ pub struct Bar {
     pub large: bool,
     /// What a press on the title does.
     pub opens: Option<Do>,
+    /// What the way back leaves before the place itself.
+    pub leaves: Option<Do>,
     /// Before the title, where there is no way back.
     pub start: Vec<Button>,
     pub end: Vec<Button>,
@@ -144,7 +146,7 @@ pub fn bar(screen: &PhoneScreen, place: &PhonePlace, on: &On) -> Bar {
                 .map_or_else(Bar::default, |row| one_device(row, on))
         }
         PhonePlace::Page(page) => on_stack(screen, page),
-        PhonePlace::Sheet => {
+        PhonePlace::Sheet(_) => {
             in_sheet(screen).map_or_else(Bar::default, |what| sheet(screen, &what))
         }
     }
@@ -159,6 +161,8 @@ fn agents(screen: &PhoneScreen, on: &On) -> Bar {
         0 => "Nothing needs you".to_owned(),
         count => plural(count as usize, "needs you", "need you"),
     });
+    // The core knows of a search once something is looked for.
+    let leaves = (on.searching && !narrowed).then_some(Do::EndSearch(None));
     let search = match any && !on.searching && !narrowed {
         true => Offer::Ready(Do::Search),
         false => Offer::Hidden,
@@ -172,6 +176,7 @@ fn agents(screen: &PhoneScreen, on: &On) -> Bar {
     Bar {
         under,
         large: true,
+        leaves,
         start: start.into_iter().collect(),
         end,
         ..titled("Agents")
@@ -299,7 +304,7 @@ fn reachable(rows: &[DeviceRow]) -> Option<String> {
     let reached = paired().filter(there).count();
     let away = paired().filter(|row| row.line == DeviceLine::Away).count();
     let lost = paired().count().saturating_sub(reached + away);
-    let some = |count: usize, said: String| Some(said).filter(|_| count > 0);
+    let some = |count: usize, said: String| (count > 0).then_some(said);
     let parts = [
         some(reached, format!("{reached} reachable")),
         some(away, plural(away, "needs Pro", "need Pro")),
@@ -536,6 +541,10 @@ fn sheet(screen: &PhoneScreen, what: &InSheet) -> Bar {
             ..titled("Settings")
         },
         InSheet::Accounts(_) => titled("Accounts"),
+        InSheet::Map(..) => Bar {
+            end: shut("Close").into_iter().collect(),
+            ..titled("Files")
+        },
         InSheet::Pairing(_) => Bar {
             start: shut("Cancel").into_iter().collect(),
             ..titled("Pair a Device")

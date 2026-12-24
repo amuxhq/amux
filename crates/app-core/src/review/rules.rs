@@ -314,6 +314,7 @@ impl Review {
             act,
             ReviewAct::Reading { .. }
                 | ReviewAct::Passing(_)
+                | ReviewAct::Map(_)
                 | ReviewAct::Search(_)
                 | ReviewAct::ClearSearch
         );
@@ -342,6 +343,7 @@ impl Review {
             }
             ReviewAct::Reading { at, files, jump } => self.reading(at, files, jump),
             ReviewAct::Passing(row) => self.passing(row),
+            ReviewAct::Map(open) => self.show_map(open),
             ReviewAct::Outline { path, open } => {
                 self.page.outlines.insert(path, open);
             }
@@ -378,7 +380,10 @@ impl Review {
                 }
                 self.page.stale = true;
             }
-            ReviewAct::GoTo { path, row } => self.page.go(path, row.map_or(To::Head, To::Row)),
+            ReviewAct::GoTo { path, row } => {
+                self.map = false;
+                self.page.go(path, row.map_or(To::Head, To::Row));
+            }
             ReviewAct::NextChange => self.change(true),
             ReviewAct::NextFile => self.file(true),
             ReviewAct::PreviousFile => self.file(false),
@@ -411,6 +416,7 @@ impl Review {
                 let mut all = files.chain(definitions).chain(lines);
                 if let Some((path, row)) = all.nth(self.chosen.unwrap_or(0)) {
                     let to = row.map_or(To::Head, |row| To::Row(row.clone()));
+                    self.map = false;
                     self.page.go(path.clone(), to);
                 }
             }
@@ -1178,6 +1184,7 @@ impl Review {
             self.leave_round(cx);
         }
         self.up = on;
+        self.map &= on;
         let shown = on && self.round.is_none();
         if shown == self.page.shown {
             return;
@@ -1202,6 +1209,23 @@ impl Review {
         if let Some(sheet) = &mut self.page.sheet {
             sheet.stop();
         }
+    }
+
+    /// It comes up whole, whatever was searched for the last time.
+    fn show_map(&mut self, open: bool) {
+        self.map = open && self.page.sheet.is_some();
+        self.search.clear();
+        self.chosen = None;
+    }
+
+    /// Whether the map is over the page.
+    pub fn map_over(&self) -> bool {
+        self.map
+    }
+
+    /// Whether rows are picked, and nothing being written of them.
+    pub fn picks(&self) -> bool {
+        self.page.picked_rows.is_some() && self.writing.is_none()
     }
 
     fn leave_round(&mut self, cx: &mut Cx<'_>) {

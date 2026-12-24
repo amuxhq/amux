@@ -773,7 +773,9 @@ fn a_screen_reader_is_offered_what_a_hold_or_a_selection_would_find() {
         let off = Item::new("Never", Offer::Off("Not now".to_owned()));
         column([
             button("fold", Do::Count).folds(made.count == 0),
-            button("row", Do::Count).second_menu(vec![off, does("Once", Do::Count), under]),
+            button("row", Do::Count)
+                .by_reader(vec![does("Pick", Do::Late)])
+                .second_menu(vec![off, does("Once", Do::Count), under]),
             column([say("Two"), say("lines")]).selects_with(reply),
         ])
     }
@@ -791,7 +793,7 @@ fn a_screen_reader_is_offered_what_a_hold_or_a_selection_would_find() {
         let actions = node.custom_actions().iter();
         actions.map(|it| it.description.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(offered(Role::Button, 0), ["Once", "Again"]);
+    assert_eq!(offered(Role::Button, 0), ["Pick", "Once", "Again"]);
     assert_eq!(offered(Role::Label, 0), ["Two\nlines"], "of all of it");
     assert_eq!(offered(Role::Label, 1), ["Two\nlines"]);
     let does = |target_node, number| {
@@ -804,7 +806,7 @@ fn a_screen_reader_is_offered_what_a_hold_or_a_selection_would_find() {
         turns.input(Input::Access(request), Time::ZERO);
         turns.look(|made, _| made.count)
     };
-    assert_eq!(does(told(Role::Button)[0].0, 1), 1);
+    assert_eq!(does(told(Role::Button)[0].0, 2), 1);
     assert_eq!(fold().is_expanded(), Some(false));
     assert_eq!(does(told(Role::Label)[1].0, 0), 11);
 }

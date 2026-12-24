@@ -69,6 +69,8 @@ internal fun DrawnChat(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     platform: ComposerPlatform,
+    /** Begins a report of a problem, of the screen as it is. */
+    report: () -> Unit,
     /** Rows go under the bar over the page, or none do. */
     scrolled: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -117,6 +119,8 @@ internal fun DrawnChat(
                 }
 
                 override fun finishesWriting() = field.handOver()
+
+                override fun reports() = report()
 
                 override fun leavesField() = focus.clearFocus()
             },

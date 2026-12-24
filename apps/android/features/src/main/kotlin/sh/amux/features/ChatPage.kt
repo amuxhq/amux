@@ -112,6 +112,7 @@ fun ChatPage(
     /** Makes its page of the core's own drawing; none where it is made here. */
     drawn: ((PageHost) -> DrawnPage?)? = null,
     send: (PhoneIntent) -> Unit = {},
+    report: () -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     // Start at the saved reading position or the newest row when rows are
@@ -161,6 +162,7 @@ fun ChatPage(
                     act = act,
                     blob = blob,
                     platform = platform,
+                    report = report,
                     scrolled = { drawnScrolled = it },
                     modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
                 )

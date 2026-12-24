@@ -120,7 +120,7 @@ use app_core::kit::ChatId;
 use app_core::reports::{OpenReport, ReportView};
 use app_core::review::{ReviewAct, ReviewPageView};
 use app_core::usage::RedeemQuestion;
-use app_core::{Act, ChatPane, Tool};
+use app_core::{Act, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
@@ -247,7 +247,13 @@ fn on_stack(
 ) -> Option<(El<Do>, Vec<Written>)> {
     match page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
-            let page = overview::over(chat(screen, id, app), screen, id, app);
+            let keys = screen.frame.keys.as_ref().filter(|keys| {
+                let top = screen.frame.stack.last();
+                let here = top.is_some_and(|top| top.id == keys.page && top.page == *page);
+                here && keys.field == FieldId::Message(id.clone())
+            });
+            let keys = keys.map(|keys| keys.ask);
+            let page = overview::over(chat(screen, id, keys, app), screen, id, app);
             Some((page, written(screen, id, app.now)))
         }
         PhonePage::NewAgent => Some((

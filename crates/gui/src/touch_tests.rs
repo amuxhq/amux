@@ -4,9 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, rect};
+use crate::layout::Shop;
 use crate::list::{RowId, list};
 use crate::paint::{Frame, Layer, What};
 use crate::steps;
@@ -228,6 +230,73 @@ fn what_the_system_takes_is_not_done() {
     assert!(!hand.is_lit());
     hand.up(50.0, 150.0);
     assert!(hand.did().is_empty());
+}
+
+/// Drawn on, among rows that scroll. It says how far what was drawn goes.
+struct Paper;
+struct Stroke(Option<[Point; 2]>);
+
+impl Filling<&'static str> for Paper {
+    type Kept = Stroke;
+    fn make(&self) -> Stroke {
+        Stroke(None)
+    }
+    fn update(&self, _: &mut Stroke) {}
+}
+
+impl Kept<&'static str> for Stroke {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (0.0, 100.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        100.0
+    }
+    fn paint(&mut self, _: &mut Shop, _: Rect, _: &mut Brush) {}
+    fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<&'static str> {
+        let mut came = Came::default();
+        match (input, &mut self.0) {
+            (Input::Down(press), drawn) => *drawn = Some([press.at; 2]),
+            (Input::Moved(to), Some(drawn)) => drawn[1] = *to,
+            (Input::Up(_), drawn) => {
+                came.actions.extend(match drawn.take() {
+                    Some([from, to]) if to - from == point(0.0, 60.0) => Some("drew"),
+                    Some([from, to]) if to != from => Some("drew something else"),
+                    _ => None,
+                });
+            }
+            _ => {}
+        }
+        came
+    }
+    fn takes_presses(&self) -> bool {
+        true
+    }
+    fn takes_drags(&self) -> bool {
+        true
+    }
+    fn said(&self) -> String {
+        "paper".to_owned()
+    }
+}
+
+#[test]
+fn a_finger_draws_from_where_it_came_down_on_what_takes_that_and_scrolls_nothing() {
+    let page = |_: &Around, _: &Made| {
+        let paper = slot("paper", Paper);
+        scroll("page", column([paper, button("under", 400.0)]))
+    };
+    let mut hand = hand(page);
+    for how in [Touching::Taken, Touching::Up] {
+        hand.down(50.0, 20.0);
+        for y in [30.0, 50.0, 80.0] {
+            hand.passes(16);
+            hand.to(50.0, y);
+        }
+        assert!(hand.did().is_empty());
+        hand.touch(how, 50.0, 80.0);
+    }
+    assert_eq!(hand.did(), ["drew"]);
+    assert_eq!(hand.at("under").y, 100.0);
 }
 
 #[test]
@@ -775,6 +844,39 @@ fn a_finger_that_rests_on_words_takes_one_and_has_a_menu_as_it_lifts() {
     };
     assert_eq!(clip.text.as_deref(), Some("alpha1 beta1"));
     assert_eq!((hand.picked(), hand.menu()), (None, None));
+}
+
+#[test]
+fn what_is_selected_ends_at_the_finger_as_soon_as_it_is_there() {
+    let mut hand = hand(prose);
+    let y = hand.at("alpha1 beta1 gamma1").y + 8.0;
+    hand.rests(10.0, y);
+    // Nothing else lays the screen out anew by then.
+    (0..90).for_each(|_| drop(hand.passes(16)));
+    let ends = |hand: &Hand| hand.turns.look(|_, ui| ui.picked_marks());
+    let word = ends(&hand);
+    hand.to(60.0, y);
+    assert_ne!(ends(&hand), word);
+}
+
+#[test]
+fn the_menu_beside_selected_words_is_of_what_they_are_now() {
+    fn view(_: &Around, made: &Made) -> El<&'static str> {
+        let said = format!("alpha {}", made.said.len());
+        let whole: &'static str = said.clone().leak();
+        let own = move |_: &str| vec![Item::new("Copy Message", Offer::Ready(whole))];
+        column([say(&said)]).selects_with(own)
+    }
+    let mut hand = hand(view);
+    hand.rests(10.0, 8.0);
+    hand.up(10.0, 8.0);
+    assert!(hand.menu().is_some());
+    hand.arrives(100);
+    hand.passes(16);
+    let now = hand.turns.look(|made, _| made.said.len());
+    assert!(hand.menu().is_some(), "the word is still selected");
+    hand.choose("Copy Message");
+    assert_eq!(hand.did(), [format!("alpha {now}")]);
 }
 
 #[test]

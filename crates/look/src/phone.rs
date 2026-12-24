@@ -441,7 +441,8 @@ impl Handset<'_> {
         });
         let mut paint: Vec<_> = paint.flatten().collect();
         for one in &mut paint {
-            one.clip = place.clip;
+            // The system's view cuts what does not fit in it.
+            one.clip = place.clip.both(place.at.into());
         }
         Layer::Paint(paint)
     }

@@ -182,6 +182,8 @@ enum Does<A> {
     /// It goes on as a pointer does that is held down: over the rows of a
     /// list, or in something kept.
     Holds(Rc<Node<A>>),
+    /// It draws on something kept, as a pointer held down does.
+    Draws(Rc<Node<A>>),
     /// It does what it pressed again and again.
     Repeats(Rc<Node<A>>),
 }
@@ -263,6 +265,10 @@ impl<A: 'static> Geometry<A> {
                 && !self.within(over).any(|up| up == it)
         })
     }
+}
+
+fn takes_drags<A: 'static>(node: &Node<A>) -> bool {
+    matches!(&node.is, Is::Slot(kept) if kept.borrow().takes_drags())
 }
 
 /// Whether a finger that rests on this takes something there.
@@ -578,8 +584,16 @@ impl<A: Clone + 'static> Ui<A> {
                             Does::Swipes(row) => self.take_row(*row),
                             _ => self.put_back(),
                         }
-                        if let Does::Scrolls { what, .. } = &does {
-                            self.take_hold(*what);
+                        match &does {
+                            Does::Scrolls { what, .. } => {
+                                self.take_hold(*what);
+                            }
+                            Does::Draws(node) => {
+                                let press = self.finger_press(finger.from, Button::Main, 1);
+                                self.tell(node.id, Input::Down(press), came);
+                                self.tell(node.id, Input::Moved(at * self.around.scale), came);
+                            }
+                            _ => {}
                         }
                         finger.does = does;
                     }
@@ -607,13 +621,17 @@ impl<A: Clone + 'static> Ui<A> {
                 let does = node.says.drags.as_ref();
                 came.actions.extend(does.map(|does| does(at - *grip)));
             }
-            Does::Picks(_) => self.pick_on(),
+            Does::Picks(_) => {
+                // It is selected to where the finger is.
+                self.finger = Some(finger);
+                return self.pick_on();
+            }
             Does::Holds(node) if matches!(node.is, Is::List(_)) => {
                 if self.drag_list(node.id, at, Dragged::Moved) {
                     self.ticks += 1;
                 }
             }
-            Does::Holds(node) => {
+            Does::Holds(node) | Does::Draws(node) => {
                 let to = at * self.around.scale;
                 self.tell(node.id, Input::Moved(to), came);
             }
@@ -631,6 +649,11 @@ impl<A: Clone + 'static> Ui<A> {
             && let Some(place) = self.geometry.find(node.id)
         {
             return Some(Does::Pulls(node.clone(), from - place.at.at()));
+        }
+        if let On::This(node) = on
+            && takes_drags(node)
+        {
+            return Some(Does::Draws(node.clone()));
         }
         let place = self.geometry.scrolled(from, gone)?;
         if matches!(place.node.is, Is::Swiped(_)) {
@@ -701,6 +724,10 @@ impl<A: Clone + 'static> Ui<A> {
                 self.stale = true;
             }
             Does::Pulls(..) | Does::Repeats(_) => {}
+            Does::Draws(node) => {
+                let press = self.finger_press(finger.at, Button::Main, 1);
+                self.tell(node.id, Input::Up(press), came);
+            }
             Does::Picks(_) => self.pick_done(),
             Does::Holds(node) => {
                 self.lets_be_held(&node, finger.at, came);
@@ -733,6 +760,12 @@ impl<A: Clone + 'static> Ui<A> {
                 self.lets_go(what, finger.at, down, 0.0, self.now, came);
             }
             Does::Holds(node) => self.lets_be_held(&node, finger.at, came),
+            // It ends where it began, which draws nothing.
+            Does::Draws(node) => {
+                let press = self.finger_press(finger.from, Button::Main, 1);
+                self.tell(node.id, Input::Moved(press.at), came);
+                self.tell(node.id, Input::Up(press), came);
+            }
             Does::Swipes(_) => self.put_back(),
             _ => {}
         }

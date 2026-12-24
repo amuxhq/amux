@@ -44,6 +44,8 @@ pub struct Look {
     // Type.
     /// What the agent says, and what is written to it.
     pub reading: Type,
+    /// Between two lines of it, over what its letters take.
+    pub leading: f32,
     pub code: Type,
     pub small_code: Type,
     pub small: Type,
@@ -83,6 +85,8 @@ pub struct Fence {
     /// Over and under the code; over it where it has its language above it.
     pub around: f32,
     pub under_head: f32,
+    /// A line parts the name of its language from the code.
+    pub ruled: bool,
     /// How far in its language starts, and what copies it ends.
     pub starts: f32,
     pub edge: f32,
@@ -131,6 +135,7 @@ pub mod tests {
             rule: quiet,
             hair: 1.0,
             reading: Type::words(15.0),
+            leading: 5.0,
             code: Type::code(13.0),
             small_code: Type::code(12.0),
             small: Type::words(12.0),
@@ -152,6 +157,7 @@ pub mod tests {
                 leading: 5.0,
                 around: 10.0,
                 under_head: 2.0,
+                ruled: false,
                 starts: 14.0,
                 edge: 12.0,
                 cut: 12.0,

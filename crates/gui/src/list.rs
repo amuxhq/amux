@@ -17,7 +17,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::ops::{Deref, Range};
 use std::panic::Location;
@@ -157,6 +157,10 @@ const RUNS: Range<f32> = 120.0..1200.0;
 /// No row is put further from the view than this: pixels past it are no longer
 /// whole ones once they are counted in points.
 const FAR: i64 = 1 << 20;
+/// So many rows with something kept in them are as they were left when a
+/// reader is back at them. What code keeps to be drawn is most of a long
+/// chat's size, and all that is kept is gone through at every input.
+const RESTS_MOST: usize = 64;
 /// Over how much an end of a scroll with more past it fades.
 const FADE: f32 = 28.0;
 /// The room at the right that is the scroll bar's.
@@ -929,7 +933,7 @@ pub(crate) struct Roll<A> {
     near: HashMap<RowId, Near<A>>,
     /// What is kept by id in rows that are no longer near, so that a row come
     /// back to is as it was left.
-    resting: HashMap<RowId, Vec<Id>>,
+    resting: VecDeque<(RowId, Vec<Id>)>,
     /// The one row of what only scrolls.
     only: Option<Rc<Node<A>>>,
     view: View,
@@ -1012,7 +1016,7 @@ impl<A: 'static> Roll<A> {
             id,
             tall: Heights::default(),
             near: HashMap::new(),
-            resting: HashMap::new(),
+            resting: VecDeque::new(),
             only: None,
             view: View::default(),
             round: 0,
@@ -1135,7 +1139,7 @@ impl<A: 'static> Roll<A> {
             })
             .collect();
         for row in gone.keys() {
-            self.resting.remove(row);
+            self.resting.retain(|(it, _)| it != row);
         }
         let goes = |at: usize| match at {
             _ if at < head => Some(at),
@@ -1365,7 +1369,7 @@ impl<A: 'static> Roll<A> {
         let node = match self.near.get(&row) {
             Some(near) if near.level => near.node.clone(),
             _ => {
-                self.resting.remove(&row);
+                self.resting.retain(|(it, _)| *it != row);
                 match self.list.part(at) {
                     Some(part) => ui.part(part, self.row_id(row)),
                     None => self.only.clone(),
@@ -1673,7 +1677,7 @@ impl<A: 'static> Roll<A> {
             {
                 held.y -= self.view.base - was.base;
             }
-        } else if self.list.how().lifts && self.finger.is_none() {
+        } else if self.list.how().lifts && !self.is_held() {
             let by = self.view.height - was.height;
             if let Some(held) = &mut self.held {
                 held.y += by;
@@ -1792,8 +1796,11 @@ impl<A: 'static> Roll<A> {
         for (row, near) in gone.collect::<Vec<_>>() {
             let kept = near.node.map(|node| ui.kept_in(&node)).unwrap_or_default();
             if !kept.is_empty() {
-                self.resting.insert(row, kept);
+                self.resting.push_back((row, kept));
             }
+        }
+        while self.resting.len() > RESTS_MOST {
+            self.resting.pop_front();
         }
     }
 
@@ -1917,7 +1924,7 @@ impl<A: 'static> Roll<A> {
         for node in self.near.values().filter_map(|near| near.node.as_ref()) {
             all(node, here);
         }
-        here.extend(self.resting.values().flatten());
+        here.extend(self.resting.iter().flat_map(|(_, kept)| kept));
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = Rc<Node<A>>> + use<A> {
@@ -1941,6 +1948,27 @@ impl<A: 'static> Roll<A> {
         if !self.list.tells() {
             return;
         }
+        let told = self.reads(now);
+        let news = match &self.told {
+            None => true,
+            Some(was) if told.rests => !was.is(&told),
+            Some(was) => !was.nearly(&told),
+        };
+        self.now_at = news.then_some(told);
+    }
+
+    /// Its last word as it goes from the screen: where the reader had come
+    /// to, which one still moving has not said.
+    pub(crate) fn leave(&mut self) -> Vec<A> {
+        if self.list.tells() {
+            let told = self.reads(self.settled);
+            let moved = |was: &Told| !was.nearly(&told) || was.below != told.below;
+            self.now_at = self.told.as_ref().is_some_and(moved).then_some(told);
+        }
+        self.drain()
+    }
+
+    fn reads(&self, now: Time) -> Told {
         let line = self.readable();
         let height = self.view.height;
         let placed: Vec<_> = self.placed().filter(|(.., tall)| *tall > 0).collect();
@@ -1963,7 +1991,7 @@ impl<A: 'static> Roll<A> {
             below <= 0
         };
         let rests = self.glide.is_none() && !self.is_moving(now);
-        let told = Told {
+        Told {
             at_end,
             row: row.map(|(at, ..)| (*at, self.list.id(*at))),
             below: row.map_or(0.0, |(_, y, _)| (y - line) as f32 / self.view.scale),
@@ -1978,13 +2006,7 @@ impl<A: 'static> Roll<A> {
             went: self.went,
             rests,
             by_reader: self.moved.is_some(),
-        };
-        let news = match &self.told {
-            None => true,
-            Some(was) if rests => !was.is(&told),
-            Some(was) => !was.nearly(&told),
-        };
-        self.now_at = news.then_some(told);
+        }
     }
 
     /// What it has to say since it was last asked.

@@ -170,6 +170,13 @@ impl<M: App> Turns<M> {
         self.take(Turn::News(Box::new(step)), now);
     }
 
+    /// All of it goes off screen, and may never be back: takes to the app
+    /// where its lists had come to, though they still move.
+    pub fn leave(&self, now: Time) {
+        self.inside.borrow_mut().ui.leave();
+        self.take(Turn::Typed, now);
+    }
+
     fn take(&self, turn: Turn<M>, now: Time) {
         self.waiting.borrow_mut().push_back((turn, now));
         if self.busy.replace(true) {

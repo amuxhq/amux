@@ -97,6 +97,8 @@ pub struct GoneAgent {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeysTo {
     pub field: FieldId,
+    /// The page it is asked of: the same chat opened again is another.
+    pub page: u64,
     pub ask: u64,
 }
 

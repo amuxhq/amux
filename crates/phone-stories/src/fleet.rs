@@ -428,15 +428,6 @@ fn not_started(screens: &Screens) {
     p.w.settle();
 
     p.go(PhoneIntent::Open(PhonePage::NewAgent));
-    let field = FieldId::NewAgent(p.profile());
-    p.app
-        .type_into(&field, "Find out why the first frame takes so long.");
-    p.w.settle();
-    p.back();
-    assert!(p.app.screen().frame.waiting.is_some());
-    p.write(screens, "fleet.draft-in-new-agent");
-
-    p.go(PhoneIntent::Open(PhonePage::NewAgent));
     let page = p.app.screen().pages.new_agent.as_ref();
     let page = page.expect("New Agent is open");
     let folder = page.folder.as_ref().expect("one is chosen").path.clone();
@@ -444,6 +435,13 @@ fn not_started(screens: &Screens) {
     let start = page.start.clone();
     let made = p.w.hold_request(&p.app, Kind::CreateAgent, mac);
     p.press(&start);
+    // Written to the new agent while it was on its way.
+    let top = p.app.screen().frame.stack.last();
+    let chat = top.and_then(|at| at.page.chat()).expect("its chat is on top");
+    let field = FieldId::Message(chat.clone());
+    p.app
+        .type_into(&field, "Find out why the first frame takes so long.");
+    p.w.settle();
     p.back();
     p.w.release(made);
     p.w.settle();
@@ -452,4 +450,8 @@ fn not_started(screens: &Screens) {
 
     p.go(PhoneIntent::Open(PhonePage::NewAgent));
     p.write(screens, "new-agent.not-started");
+
+    p.back();
+    assert!(p.app.screen().frame.waiting.is_some());
+    p.write(screens, "fleet.draft-in-new-agent");
 }

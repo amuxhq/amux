@@ -6,8 +6,8 @@ use gui::color::Shade;
 use gui::el::{El, Shadow, column, words};
 use gui::text::{Type, span};
 use gui::ui::Theme;
-pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
 use ui_parts::lines::Numbers;
+pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
 use ui_parts::look::{Chip, Fence, Look, Pictures};
 
 const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);

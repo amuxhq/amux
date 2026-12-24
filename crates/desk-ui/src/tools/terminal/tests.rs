@@ -21,9 +21,8 @@ use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem,
     Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
 };
-use ui_state::AgentKey;
-
 use ui_parts::grid::Grid;
+use ui_state::AgentKey;
 
 use super::GUTTER;
 use crate::Do;
@@ -636,7 +635,7 @@ fn a_double_click_selects_the_word_the_core_finds() {
 #[test]
 fn a_drag_from_a_double_click_keeps_the_word_whole_either_way() {
     let menus = edits();
-    let mut here = open(Shell { menus, ..shell() }, true);
+    let here = open(Shell { menus, ..shell() }, true);
     here.down(cell(4, 0), 2, Modifiers::default());
     let word = TerminalSelection {
         start: at(100, 2),

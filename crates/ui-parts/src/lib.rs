@@ -13,8 +13,10 @@ pub mod contents;
 pub mod devices;
 mod does;
 pub mod feed;
+pub mod file;
 pub mod files;
 pub mod fleet;
+pub mod found;
 pub mod grid;
 #[rustfmt::skip]
 pub mod icons;

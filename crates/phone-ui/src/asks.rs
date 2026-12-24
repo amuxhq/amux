@@ -33,6 +33,9 @@ use crate::look::*;
 /// in the review.
 const DIFF_START: usize = 12;
 const DIFF_MOST: usize = 400;
+/// The shared sentence names the desktop's button. A phone's says Interrupt.
+const UNKNOWN: &str = "The agent is asking something this version of amux can’t read. \
+                       Interrupt the turn to move on.";
 
 /// What an answer's button says.
 fn answer(outcome: &ChoiceOutcome) -> String {
@@ -118,8 +121,12 @@ impl Ask<'_> {
         let look = self.look;
         let card = &self.view.card;
         let icon = match &card.body {
-            AskBody::Question(_) | AskBody::Form { .. } => icons::CIRCLE_HELP,
-            AskBody::Plan { .. } => icons::LIST_CHECKS,
+            AskBody::Question(_) => icons::CIRCLE_HELP,
+            AskBody::Form { .. } => icons::LIST_CHECKS,
+            AskBody::Plan { .. } => icons::LIST,
+            AskBody::Link { .. } => icons::LINK,
+            AskBody::Access { .. } => icons::LOCK,
+            AskBody::Unknown => icons::CIRCLE_ALERT,
             _ => icons::SHIELD,
         };
         let item = |name: &str, does| Item::new(name, offer(does));
@@ -272,7 +279,7 @@ impl Ask<'_> {
                 });
                 vec![self.why(reason), well(column(facts).gap(16.0))]
             }
-            AskBody::Unknown => vec![self.why(says::UNKNOWN)],
+            AskBody::Unknown => vec![self.why(UNKNOWN)],
         };
         parts.extend(self.answers());
         parts
@@ -386,12 +393,8 @@ impl Ask<'_> {
             true => "Show less",
             false => "Show the whole diff",
         };
-        let turn = middle(words(span(said, look.detail.weight(MEDIUM), INK)))
-            .least(0.0, 32.0)
-            .round(CONTROL)
-            .held(HELD)
-            .press(Offer::Ready(Do::Fold(name)));
-        column([lines, maybe((more || all).then_some(turn), |turn| turn)]).gap(4.0)
+        let turn = self.leads(said, Offer::Ready(Do::Fold(name)));
+        column([lines, maybe((more || all).then_some(turn), |turn| turn)]).gap(8.0)
     }
 
     /// An answer as its button has it: one that asks for a note first says
@@ -428,10 +431,15 @@ impl Ask<'_> {
 
     /// Something else to press than the buttons, on a line of its own.
     fn more(&self, said: &str, does: &Offered<Act, Why>) -> El<Do> {
-        let look = self.look;
         if *does == Offered::Hidden {
             return nothing();
         }
+        self.leads(said, offer(does))
+    }
+
+    /// Words at the start of a line that go somewhere when pressed.
+    fn leads(&self, said: &str, does: Offer<Do>) -> El<Do> {
+        let look = self.look;
         let said = span(said.to_owned(), look.body.weight(SEMIBOLD), INK);
         let shown = row([
             words(said).lines(1),
@@ -439,7 +447,7 @@ impl Ask<'_> {
         ])
         .gap(5.0)
         .round(6.0)
-        .press(offer(does));
+        .press(does);
         row([shown, space()])
     }
 

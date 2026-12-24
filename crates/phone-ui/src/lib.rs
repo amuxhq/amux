@@ -253,6 +253,7 @@ fn on_stack(
             web::web(screen, id, *page, app),
             web::written(screen, id, *page),
         )),
+        PhonePage::Tool(_, Tool::Card | Tool::Files) => None,
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         PhonePage::Settings => Some((settings_of(screen, app), Vec::new())),
         PhonePage::Usage => Some((usage::usage(screen.pages.usage.as_ref()?, app), Vec::new())),
@@ -264,7 +265,6 @@ fn on_stack(
             paywall::paywall(screen.pages.pro.as_ref()?, app),
             Vec::new(),
         )),
-        PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => None,
     }
 }
 

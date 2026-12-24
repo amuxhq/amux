@@ -503,8 +503,10 @@ impl Ask<'_> {
                 words(span("As the work starts", look.small_mono, MUTED)),
             ])
             .gap(1.0)
+            // The switch says both.
+            .unsaid()
             .grow(),
-            switch(look, &said, turns.on, offer(&turns.turn)),
+            switch(look, &said, turns.on, offer(&turns.turn)).help("As the work starts"),
         ])
         .gap(10.0)
     }
@@ -555,7 +557,8 @@ impl Ask<'_> {
         };
         let over = |named: String| words(span(named, look.detail, MUTED));
         let turns = |name: &str, on, does| {
-            let said = words(span(name.to_owned(), look.body, INK)).grow();
+            let said = words(span(name.to_owned(), look.body, INK));
+            let said = said.unsaid().grow();
             row([said, switch(look, name, on, offer(does))]).gap(10.0)
         };
         let mut parts = match &view.entry {
@@ -575,7 +578,7 @@ impl Ask<'_> {
                 .round(6.0)
                 .name(format!("{named}: {shown}"))
                 .menu(items);
-                let said = words(span(named, look.body, INK)).grow();
+                let said = words(span(named, look.body, INK)).unsaid().grow();
                 vec![row([said, opens]).gap(8.0)]
             }
             FormEntry::AnyOf { options } => {

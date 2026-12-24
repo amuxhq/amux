@@ -5,6 +5,7 @@
 
 mod chat;
 mod devices;
+mod files;
 mod fleet;
 mod new_agent;
 mod pocket;
@@ -25,13 +26,14 @@ use app_world::World;
 use pocket::{Scene, Screens};
 
 /// Each module by its name.
-const PARTS: [(&str, &[Scene]); 8] = [
+const PARTS: [(&str, &[Scene]); 9] = [
     ("fleet", fleet::SCENES),
     ("devices", devices::SCENES),
     ("usage", usage::SCENES),
     ("new_agent", new_agent::SCENES),
     ("chat", chat::SCENES),
     ("turns", turns::SCENES),
+    ("files", files::SCENES),
     ("review", review::SCENES),
     ("settings", settings::SCENES),
 ];

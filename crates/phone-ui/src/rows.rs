@@ -65,11 +65,7 @@ pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> 
     }
     let rows = column(all);
     let rows = match look.system {
-        System::Android => rows
-            .fill(RAISED)
-            .border(look.hair, LINE)
-            .round(CARD)
-            .clip(),
+        System::Android => rows.fill(RAISED).border(look.hair, LINE).round(CARD).clip(),
         System::Iphone => rows,
     };
     column([rows]).pad_xy(MARGIN, 0.0)
@@ -129,13 +125,7 @@ pub fn field(look: &Look, name: &str, value: &str, opens: bool) -> El<Do> {
 
 /// A row with a switch at its end, which `under` says more of.
 #[track_caller]
-pub fn switched(
-    look: &Look,
-    name: &str,
-    under: Option<&str>,
-    on: bool,
-    does: Offer<Do>,
-) -> El<Do> {
+pub fn switched(look: &Look, name: &str, under: Option<&str>, on: bool, does: Offer<Do>) -> El<Do> {
     let what = said(look, name, look.body, INK, under);
     line(look, nothing(), what, switch(look, name, on, does))
 }

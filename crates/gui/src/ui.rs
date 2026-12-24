@@ -497,8 +497,9 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
             Kind::Scroll(what) => (Is::List(self.rolled(Rc::new(One), id)), vec![*what]),
-            Kind::Sideways(what) => {
-                let aside = self.sideways.entry(id).or_default().clone();
+            Kind::Sideways(what, end) => {
+                let opens = || Rc::new(RefCell::new(Sideways::opens(end)));
+                let aside = self.sideways.entry(id).or_insert_with(opens).clone();
                 (Is::Sideways(aside), vec![*what])
             }
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),

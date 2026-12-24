@@ -80,6 +80,7 @@ mod does;
 mod drawn;
 mod feed;
 mod fields;
+mod files;
 mod foot;
 pub mod look;
 mod review;
@@ -90,8 +91,9 @@ mod stories;
 
 use std::rc::Rc;
 
-use app_core::Tool;
 pub use agents::agent_menu;
+use app_core::Tool;
+use app_core::files::FilesOf;
 use app_phone::{PhonePage, PhoneScreen, Tab};
 pub use chat::chat;
 pub use does::Do;
@@ -126,10 +128,33 @@ pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Writt
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             Some((chat(screen, id, app), written(screen, id, app.now)))
         }
+        PhonePage::Tool(id, tool @ (Tool::Folder(_) | Tool::File(_))) => {
+            of_files(screen, &FilesOf::Agent(id.clone()), tool, app)
+        }
+        PhonePage::DeviceFiles(of, tool) => of_files(screen, of, tool, app),
         PhonePage::Tool(id, Tool::Review) => {
             Some((review::review(screen, id, app), review::written(screen, id)))
         }
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
+        _ => None,
+    }
+}
+
+fn of_files(
+    screen: &PhoneScreen,
+    of: &FilesOf,
+    tool: &Tool,
+    app: &FromApp,
+) -> Option<(El<Do>, Vec<Written>)> {
+    match tool {
+        Tool::Folder(path) => {
+            let written = files::written(screen, of, path);
+            Some((files::folder(screen, of, path, app), written))
+        }
+        Tool::File(id) => {
+            let written = files::file_written(screen, of, *id);
+            Some((files::file(screen, of, *id, app), written))
+        }
         _ => None,
     }
 }

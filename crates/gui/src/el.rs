@@ -409,7 +409,8 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
-    Sideways(Box<El<A>>),
+    /// What is in it, and whether it opens on its end.
+    Sideways(Box<El<A>>, bool),
     List(Rc<dyn Listed<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -643,7 +644,7 @@ impl<A> El<A> {
                 Kind::Words(words, all(kids))
             }
             Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
-            Kind::Sideways(kid) => Kind::Sideways(Box::new(kid.scaled(by))),
+            Kind::Sideways(kid, end) => Kind::Sideways(Box::new(kid.scaled(by)), end),
             kind => kind,
         };
         self
@@ -1200,7 +1201,15 @@ pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
 /// around it. Where it is scrolled to is kept by its key.
 #[track_caller]
 pub fn sideways<A>(key: impl Hash, what: El<A>) -> El<A> {
-    let el = El::new(Kind::Sideways(Box::new(what)));
+    let el = El::new(Kind::Sideways(Box::new(what), false));
+    el.id(key).clip()
+}
+
+/// The same, opened on its end: the last of it is what it is about, and the
+/// rest leads there.
+#[track_caller]
+pub fn sideways_from_end<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Sideways(Box::new(what), true));
     el.id(key).clip()
 }
 

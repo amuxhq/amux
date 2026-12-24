@@ -51,6 +51,7 @@
         <item quantity="one">The program in this terminal may run the %1$d line as it arrives.</item>
         <item quantity="other">The program in this terminal may run each of the %1$d lines as it arrives.</item>
     </plurals>
+    <string name="terminal_rename_title">Rename terminal</string>
     <string name="terminal_end_title">End this terminal?</string>
     <string name="terminal_end_detail">%1$s is still running and will be stopped.</string>
 

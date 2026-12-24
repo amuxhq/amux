@@ -17,7 +17,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import sh.amux.appcore.Act
 import sh.amux.appcore.AgentQuestion
+import sh.amux.appcore.Edit
 import sh.amux.appcore.FleetAct
+import sh.amux.appcore.GivenView
 import sh.amux.appcore.NotDone
 import sh.amux.appcore.Offer
 import sh.amux.design.AmuxTheme
@@ -79,24 +81,46 @@ private fun RenameQuestionCard(
     act: (Act) -> Unit,
     tags: AgentDialogTags,
 ) {
+    val name = question.card.name.ifEmpty { stringResource(R.string.overview_new_agent) }
+    NameCard(
+        title = stringResource(R.string.agent_rename_title, name),
+        given = { question.name },
+        typed = { act(Act.Fleet(profile, FleetAct.Name(it))) },
+        rename = question.rename,
+        cancel = question.cancel,
+        press = press,
+        tags = tags,
+        problem = question.refused?.let { notDone(it) },
+    )
+}
+
+/** Asks for a new name for something: what is written goes to the core as it is typed. */
+@Composable
+internal fun NameCard(
+    title: String,
+    given: () -> GivenView?,
+    typed: (Edit) -> Unit,
+    rename: Offer,
+    cancel: Offer,
+    press: (Offer) -> Unit,
+    tags: AgentDialogTags,
+    problem: String? = null,
+) {
     val colors = AmuxTheme.colors
-    val field = rememberCoreField(given = { question.name }) {
-        act(Act.Fleet(profile, FleetAct.Name(it)))
-    }
+    val field = rememberCoreField(given = given, typed = typed)
     val focus = remember { FocusRequester() }
     val photographed = LocalAmuxPhotographed.current
     LaunchedEffect(focus) { if (!photographed) focus.requestFocus() }
-    val name = question.card.name.ifEmpty { stringResource(R.string.overview_new_agent) }
     AgentDialogCard(
-        title = stringResource(R.string.agent_rename_title, name),
+        title = title,
         modifier = Modifier.testTag(tags.renameDialog),
         buttons = {
-            DialogTextButton(label = stringResource(R.string.action_cancel), onClick = { press(question.cancel) })
+            DialogTextButton(label = stringResource(R.string.action_cancel), onClick = { press(cancel) })
             DialogTextButton(
                 label = stringResource(R.string.agent_rename_confirm),
                 emphasis = true,
-                enabled = question.rename.act != null,
-                onClick = { press(question.rename) },
+                enabled = rename.act != null,
+                onClick = { press(rename) },
                 modifier = Modifier.testTag(tags.renameConfirm),
             )
         },
@@ -112,16 +136,16 @@ private fun RenameQuestionCard(
                 autoCorrectEnabled = false,
                 imeAction = ImeAction.Done,
             ),
-            keyboardActions = KeyboardActions(onDone = { press(question.rename) }),
+            keyboardActions = KeyboardActions(onDone = { press(rename) }),
             colors = amuxTextFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
                 .testTag(tags.renameField),
         )
-        question.refused?.let { why ->
+        problem?.let { why ->
             Text(
-                text = notDone(why),
+                text = why,
                 style = AmuxTheme.typography.detail,
                 color = colors.accent,
                 modifier = Modifier.testTag(tags.renameProblem),

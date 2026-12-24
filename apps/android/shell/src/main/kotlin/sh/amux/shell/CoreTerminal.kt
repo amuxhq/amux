@@ -25,12 +25,10 @@ import sh.amux.appcore.TerminalCaptureOf as CoreCaptureOf
 import sh.amux.appcore.TerminalCopyOf as CoreCopyOf
 import sh.amux.appcore.TerminalCursorView as CoreCursorView
 import sh.amux.appcore.TerminalItem as CoreItem
-import sh.amux.appcore.TerminalKeyPress as CoreKeyPress
 import sh.amux.appcore.TerminalLine as CoreLine
 import sh.amux.appcore.TerminalLink as CoreLink
 import sh.amux.appcore.TerminalLinkKind as CoreLinkKind
 import sh.amux.appcore.TerminalMarkView as CoreMark
-import sh.amux.appcore.TerminalNamedKey as CoreNamedKey
 import sh.amux.appcore.TerminalPoint as CorePoint
 import sh.amux.appcore.TerminalRowKey as CoreRowKey
 import sh.amux.appcore.TerminalSelection as CoreSelection
@@ -39,12 +37,10 @@ import sh.amux.appvalues.TerminalControlKey
 import sh.amux.appvalues.TerminalCursorShape
 import sh.amux.appvalues.TerminalCursorView
 import sh.amux.appvalues.TerminalItem
-import sh.amux.appvalues.TerminalKeyPress
 import sh.amux.appvalues.TerminalLine
 import sh.amux.appvalues.TerminalLink
 import sh.amux.appvalues.TerminalLinkKind
 import sh.amux.appvalues.TerminalMarkView
-import sh.amux.appvalues.TerminalNamedKey
 import sh.amux.appvalues.TerminalPoint
 import sh.amux.appvalues.TerminalRowKey
 import sh.amux.appvalues.TerminalRunState
@@ -88,7 +84,7 @@ internal fun CoreTerminal(
         callbacks = TerminalCallbacks(
             onBack = back,
             onSize = { cols, rows -> terminal(TerminalsAct.Sized(view, cols.toUInt(), rows.toUInt())) },
-            onPress = { terminal(TerminalsAct.Key(view, it.core())) },
+            onPress = { terminal(TerminalsAct.Key(view, it)) },
             onRowKey = { terminal(TerminalsAct.RowKey(view, CoreRowKey.valueOf(it.name))) },
             onControl = { twice -> terminal(TerminalsAct.Control(view, twice)) },
             onPaste = { terminal(TerminalsAct.Paste(view, it)) },
@@ -180,10 +176,4 @@ private fun TerminalCaptureOf.core(): CoreCaptureOf = when (this) {
     is TerminalCaptureOf.Command -> CoreCaptureOf.Command(row)
     is TerminalCaptureOf.Rows -> CoreCaptureOf.Rows(first, last)
     TerminalCaptureOf.Screen -> CoreCaptureOf.Screen
-}
-
-private fun TerminalKeyPress.core(): CoreKeyPress = when (this) {
-    is TerminalKeyPress.Text -> CoreKeyPress.Text(text)
-    is TerminalKeyPress.Named -> CoreKeyPress.Named(CoreNamedKey.valueOf(key.name), shift, control, alt, command)
-    is TerminalKeyPress.Chord -> CoreKeyPress.Chord(character, shift, control, alt, command)
 }

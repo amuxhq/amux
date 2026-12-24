@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -57,18 +56,23 @@ internal fun PlaceBar(bar: DrawnBar, scrolled: Boolean, back: (() -> Unit)?) = A
     navigationModifier = Modifier.testTag(TestTags.NAV_BACK),
     onTitle = bar.opens?.let { { it.act() } },
     subtitle = bar.under,
-    subtitleContent = bar.changed?.let { changed ->
-        {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                Counts(changed)
-                bar.under?.let {
-                    Text(text = it, color = AmuxTheme.colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+    subtitleContent = if (bar.changed == null && !bar.path) null else {
+        { Under(bar) }
     },
 ) {
     for (button in bar.end) Pressed(button)
+}
+
+@Composable
+private fun Under(bar: DrawnBar) = Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Space.s),
+) {
+    bar.changed?.let { Counts(it) }
+    bar.under?.let {
+        val cut = if (bar.path) TextOverflow.StartEllipsis else TextOverflow.Ellipsis
+        Text(text = it, color = AmuxTheme.colors.inkMuted, maxLines = 1, overflow = cut)
+    }
 }
 
 @Composable
@@ -111,7 +115,7 @@ private fun Pressed(button: BarButton) {
                 }
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = AmuxTheme.colors.raised) {
+        PlaceMenu(open, close = { open = false }) {
             button.choices.forEachIndexed { at, part ->
                 if (at > 0) HorizontalDivider(color = AmuxTheme.colors.hairline)
                 for (choice in part) {

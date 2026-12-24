@@ -143,6 +143,8 @@ private fun Questions(place: PhonePlace, with: DrawnWith, chat: ChatMirror?) {
             }
             ReviewAsked(asking) { with.press(if (it) yes else no) }
         }
+        ((place as? PhonePlace.Page)?.v1 as? PhonePage.Tool)?.v2 is Tool.Terminal ->
+            chat.terminals.value?.let { TerminalQuestions(it, chat.id, with) }
         else -> ChatQuestions(chat, with.press)
     }
 }

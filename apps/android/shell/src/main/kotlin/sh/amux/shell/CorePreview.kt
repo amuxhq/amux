@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -49,6 +50,7 @@ import sh.amux.appcore.PageProblem
 import sh.amux.appcore.PageTo
 import sh.amux.appcore.PageView
 import sh.amux.appcore.PreviewsAct
+import sh.amux.bridge.WebStands
 import sh.amux.bridge.pageMayGo
 import sh.amux.bridge.pagePath
 import sh.amux.bridge.pageUrl
@@ -58,6 +60,7 @@ import sh.amux.features.BrowserNotice
 import sh.amux.features.BrowserProblem
 import sh.amux.features.BrowserScreen
 import sh.amux.features.BrowserScreenState
+import sh.amux.features.DrawnWeb
 
 /**
  * The reserved host `.html` files from the chat are served under: `.invalid`
@@ -328,6 +331,25 @@ class PageWebs(private val context: Context) {
 
 private fun notFound(): WebResourceResponse =
     WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+/** The web view of a page as a drawn page stands it, with the [page] as the core last had it. */
+internal class HostedWeb(private val web: PageWebs.PageWeb, private val page: PageView) : DrawnWeb {
+    override val view: View get() = web.view
+
+    override val stands get() = WebStands(back = web.canGoBack, forward = web.canGoForward, loading = web.progress)
+
+    override fun turns(forward: Boolean) = if (forward) web.view.goForward() else web.view.goBack()
+
+    @Composable
+    override fun Here(live: Boolean) {
+        LaunchedEffect(web, page.go, page.kind) { web.follow(page.go, page.kind) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            web.files.picked(it.data)
+        }
+        SideEffect { web.openPicker = picker::launch }
+        BackHandler(enabled = live && web.canGoBack) { web.view.goBack() }
+    }
+}
 
 /** One of a chat's pages, on a page over it, as the core shows it. */
 @Composable

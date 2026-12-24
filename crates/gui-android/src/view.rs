@@ -14,8 +14,8 @@ use gui::window::accesskit::{
     TreeId, TreeUpdate,
 };
 use gui::window::{
-    Around, Ask, Bounce, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone, ScrollBars,
-    Time, Touch, Touching, Under, Window,
+    Around, Ask, Bounce, Clip, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone,
+    ScrollBars, Time, Touch, Touching, Under, Window,
 };
 use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray, JObject, JString, JValue, WeakRef};
 use jni::sys::{jboolean, jfloat, jint, jlong};
@@ -94,9 +94,23 @@ impl Window for Asks {
                 env.call_method(host, "opens", "(Lsh/amux/drawn/PageMenu;)V", &[menu])?;
                 Ok(())
             }),
-            // Only a field drawn by the toolkit pastes, and only a window is
-            // dragged.
-            Ask::Paste | Ask::DragWindow => {}
+            Ask::Paste => {
+                let mut text = None;
+                view.host(|env, host| {
+                    let said = env.call_method(host, "pasted", "()Ljava/lang/String;", &[])?;
+                    let said = JString::from(said.l()?);
+                    if !said.is_null() {
+                        text = Some(env.get_string(&said)?.into());
+                    }
+                    Ok(())
+                });
+                view.tell(Input::Pasted(Clip {
+                    text,
+                    ..Clip::default()
+                }));
+            }
+            // Only a window is dragged.
+            Ask::DragWindow => {}
         }
     }
 }

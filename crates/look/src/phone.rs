@@ -208,6 +208,7 @@ impl Handset<'_> {
             look: &self.look,
             now: &self.now(),
             searching: false,
+            web: phone_ui::WebNow::default(),
         };
         let screen = self.app.screen();
         let bar = bar(screen, &phone_ui::on_top(screen), &phone);

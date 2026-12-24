@@ -58,6 +58,14 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
     func leavesField() {
         MainActor.assumeIsolated { screen?.leaveField() }
     }
+
+    func turnsWeb(forward: Bool) {}
+
+    func pastes() {}
+
+    func hears(news: HostNews) {
+        MainActor.assumeIsolated { phone?.host(news) }
+    }
 }
 
 extension Phone {

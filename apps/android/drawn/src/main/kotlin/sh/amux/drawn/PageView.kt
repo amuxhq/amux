@@ -102,7 +102,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     // The app's own views.
 
-    private class Hosted(val view: View, val giveKeys: (Boolean) -> Unit) {
+    private class Hosted(val view: View, val saysHowTall: Boolean, val giveKeys: (Boolean) -> Unit) {
         var tall = -1
         val shows = Rect()
     }
@@ -110,10 +110,12 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     /**
      * Has a view of the app's stand where the page has a place of this number,
      * for as long as it has one. [giveKeys] gives it the keyboard, or takes it.
+     * One that is not to say how tall it wants to be ([saysHowTall]) takes what
+     * the page has for it.
      */
-    fun host(number: Long, view: View, giveKeys: (Boolean) -> Unit) {
+    fun host(number: Long, view: View, saysHowTall: Boolean = true, giveKeys: (Boolean) -> Unit) {
         view.visibility = INVISIBLE
-        views[number] = Hosted(view, giveKeys)
+        views[number] = Hosted(view, saysHowTall, giveKeys)
         addView(view)
         stale = true
         refresh()
@@ -177,7 +179,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         val (frame, has, view, ticked) = wants
         if (had != has || before != view) {
             if (had != 0L) views[before]?.giveKeys?.invoke(false)
-            if (has != 0L) views[view]?.giveKeys?.invoke(true)
+            if (has != 0L) views[view]?.takeIf { it.view.visibility == VISIBLE }?.giveKeys?.invoke(true)
         }
         if (wants[5] != under) scrolled(wants[5] != 0L)
         if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -247,7 +249,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     private fun measured(): Boolean {
         var changed = false
         for (place in painter.hosted) {
-            val hosted = views[place.number] ?: continue
+            val hosted = views[place.number]?.takeIf { it.saysHowTall } ?: continue
             hosted.view.measure(exactly(place.at.width()), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
             val tall = hosted.view.measuredHeight
             if (tall == hosted.tall) continue
@@ -265,7 +267,11 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             view.measure(exactly(at.width()), exactly(at.height()))
             view.layout(at.left.roundToInt(), at.top.roundToInt(), at.right.roundToInt(), at.bottom.roundToInt())
             place.clip.round(hosted.shows)
+            if (view.visibility == VISIBLE) continue
             view.visibility = VISIBLE
+            // What cannot be seen takes no keyboard: the page may have given
+            // it to this one before it stood anywhere.
+            if (wants[1] != 0L && wants[2] == place.number) post { hosted.giveKeys(true) }
         }
         for ((number, hosted) in views) {
             if (painter.hosted.none { it.number == number }) hosted.view.visibility = INVISIBLE
@@ -544,6 +550,12 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     fun copy(text: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+    }
+
+    /** The words on the clipboard, if there are any. */
+    fun pasted(): String? {
+        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip ?: return null
+        return clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
     }
 
     fun opens(menu: PageMenu) = openMenu(menu)

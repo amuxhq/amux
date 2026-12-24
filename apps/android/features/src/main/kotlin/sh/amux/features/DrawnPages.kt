@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import sh.amux.appcore.FieldId
+import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhonePlace
 import sh.amux.bridge.DrawnBar
@@ -30,12 +31,13 @@ class DrawnPages(
     private val context: Context,
     private val make: (PhonePlace, PageHost) -> DrawnPage?,
     private val send: (PhoneIntent) -> Unit,
+    private val host: (HostNews) -> Unit,
 ) {
     private val kept = HashMap<String, Drawn>()
 
     /** What stands in a place, which is this page's [name]'s alone; none where this app draws it itself. */
     internal fun of(name: String, place: PhonePlace): Drawn? =
-        kept[name] ?: Drawn(send).takeIf { it.begins(context) { host -> make(place, host) } }?.also { kept[name] = it }
+        kept[name] ?: Drawn(send, host).takeIf { it.begins(context) { host -> make(place, host) } }?.also { kept[name] = it }
 
     /** Whether the toolkit draws what stands in a place. */
     fun draws(name: String, place: PhonePlace) = of(name, place) != null
@@ -72,7 +74,7 @@ class DrawnPages(
 
 /** One such page, and what it has its app do. */
 @Stable
-internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
+internal class Drawn(private val send: (PhoneIntent) -> Unit, private val host: (HostNews) -> Unit) : PageHost {
     lateinit var page: DrawnPage
         private set
     lateinit var view: PageView
@@ -114,6 +116,10 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
         fun reports()
 
         fun leavesField()
+
+        fun turnsWeb(forward: Boolean)
+
+        fun pastes()
     }
 
     fun begins(context: Context, make: (PageHost) -> DrawnPage?): Boolean {
@@ -159,4 +165,10 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit) : PageHost {
     override fun reports() = around?.reports() ?: Unit
 
     override fun leavesField() = around?.leavesField() ?: Unit
+
+    override fun turnsWeb(forward: Boolean) = around?.turnsWeb(forward) ?: Unit
+
+    override fun pastes() = around?.pastes() ?: Unit
+
+    override fun hears(news: HostNews) = host(news)
 }

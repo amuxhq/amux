@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,6 +53,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import sh.amux.appcore.Act
 import sh.amux.appcore.AskField
+import sh.amux.appcore.ChatId
 import sh.amux.appcore.ComposerAct
 import sh.amux.appcore.FieldId
 import sh.amux.appcore.MessageAct
@@ -70,6 +73,8 @@ class DrawnWith(
     val send: (PhoneIntent) -> Unit,
     val blob: (ByteKey) -> ByteArray?,
     val platform: ComposerPlatform,
+    /** The web view of one of a chat's pages, while the chat has the page. */
+    val web: (ChatId, ULong) -> DrawnWeb? = { _, _ -> null },
     /** Begins a report of a problem, of the screen as it is. */
     val report: () -> Unit,
 ) {
@@ -112,6 +117,9 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
     var consumed by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
     val keyboard = WindowInsets.ime.exclude(consumed)
     val foot = WindowInsets.navigationBars.exclude(consumed)
+
+    val here = remember(drawn) { DrawnHosted(drawn) }
+    here.Stands(with, live)
 
     val scrolls = remember { NestedScrollDispatcher() }
     val scope = rememberCoroutineScope()
@@ -157,6 +165,10 @@ internal fun DrawnPlace(drawn: Drawn, with: DrawnWith, modifier: Modifier = Modi
             override fun reports() = with.report()
 
             override fun leavesField() = focus.clearFocus()
+
+            override fun turnsWeb(forward: Boolean) = here.web?.turns(forward) ?: Unit
+
+            override fun pastes() = here.typing?.let { typing -> view.pasted()?.let(typing.onPaste) } ?: Unit
         }
         drawn.around = around
         around.writesIn(drawn.fields)
@@ -248,7 +260,7 @@ private fun Written(drawn: DrawnField, among: MutableMap<FieldId, Writes>, with:
         is FieldId.NewAgent -> MessageField(drawn, among, with, { pages.pages.newAgent.value?.chips.orEmpty() }, modifier) {
             Act.NewAgent(field.v1, NewAgentAct.Write(it))
         }
-        else -> PlainField(drawn, among, with.act, modifier)
+        else -> PlainField(drawn, among, with, modifier)
     }
 }
 
@@ -304,12 +316,22 @@ private fun MessageField(
     }
 }
 
+/** Goes to the address written in a web page's field. Whether it was one. */
+private fun DrawnWith.visits(address: FieldId.Address): Boolean {
+    val page = { mirror.shared.chats[address.v1]?.previews?.value?.pages.orEmpty().firstOrNull { it.id == address.v2 } }
+    page()?.let { press(it.visit) }
+    return page()?.mistyped == null
+}
+
 /** A field that holds words alone, in the frame the page draws. */
 @Composable
-private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, act: (Act) -> Unit, modifier: Modifier) {
+private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, with: DrawnWith, modifier: Modifier) {
+    val act = with.act
+    val focus = LocalFocusManager.current
     val colors = AmuxTheme.colors
     val now by rememberUpdatedState(drawn)
     val field = rememberCoreField(given = { now.given }, typed = { act(fieldTyped(now.field, it)) })
+    var had by remember { mutableStateOf(false) }
     Among(drawn.field, among, field) {
         object : Writes {
             override fun clears() = field.edited(TextFieldValue())
@@ -325,7 +347,22 @@ private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, ac
         singleLine = drawn.isOneLine(),
         visualTransformation = if (drawn.secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = drawn.keyboard(),
-        modifier = modifier.fillMaxWidth().semantics { contentDescription = drawn.hint },
+        keyboardActions = KeyboardActions(
+            onGo = {
+                val address = now.field as? FieldId.Address
+                if (address == null || with.visits(address)) focus.clearFocus()
+            },
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .onFocusChanged {
+                // Another address is written over the one that stands there.
+                if (it.isFocused && !had && now.field is FieldId.Address) {
+                    field.edited(field.value.copy(selection = TextRange(0, field.value.text.length)))
+                }
+                had = it.isFocused
+            }
+            .semantics { contentDescription = drawn.hint },
     ) { written ->
         if (field.value.text.isEmpty()) Text(text = drawn.hint, style = style, color = colors.inkFaint)
         written()
@@ -355,6 +392,7 @@ private fun DrawnField.isSearch() = when (field) {
 private fun DrawnField.keyboard() = when {
     secret -> KeyboardOptions(keyboardType = KeyboardType.Password)
     numberWanted -> KeyboardOptions(keyboardType = KeyboardType.Decimal)
+    field is FieldId.Address -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go)
     field == FieldId.AccountEmail -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email)
     isSearch() -> KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
     isOneLine() -> KeyboardOptions.Default

@@ -22,14 +22,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import sh.amux.appcore.TerminalKeyPress
+import sh.amux.appcore.TerminalNamedKey
 import sh.amux.appvalues.TerminalCaptureOf
 import sh.amux.appvalues.TerminalControlKey
 import sh.amux.appvalues.TerminalHeader
 import sh.amux.appvalues.TerminalItem
-import sh.amux.appvalues.TerminalKeyPress
 import sh.amux.appvalues.TerminalLine
 import sh.amux.appvalues.TerminalMarkView
-import sh.amux.appvalues.TerminalNamedKey
 import sh.amux.appvalues.TerminalPoint
 import sh.amux.appvalues.TerminalRowKey
 import sh.amux.appvalues.TerminalRunState

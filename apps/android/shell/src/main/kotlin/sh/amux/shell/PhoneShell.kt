@@ -127,8 +127,12 @@ fun PhoneShell(
     val go = remember(send) { { offer: PhoneOfferView -> offer.intent?.let(send) ?: Unit } }
     val press = remember(send) { { offer: Offer -> offer.act?.let { send(PhoneIntent.Act(it)) } ?: Unit } }
     val act = remember(send) { { act: Act -> send(PhoneIntent.Act(act)) } }
-    val with = remember(mirror, send) {
-        DrawnWith(mirror, send, blob, composer) { onLocal(SettingsAction.ReportProblem) }
+    val with = remember(mirror, send, webs) {
+        val web = { chat: ChatId, page: ULong ->
+            val pages = mirror.shared.chats[chat]?.previews?.value?.pages.orEmpty()
+            pages.firstOrNull { it.id == page }?.let { HostedWeb(webs.of(chat, it), it) }
+        }
+        DrawnWith(mirror, send, blob, composer, web) { onLocal(SettingsAction.ReportProblem) }
     }
     // Whether the toolkit draws what is on top now.
     var drawnOnTop by remember { mutableStateOf(false) }

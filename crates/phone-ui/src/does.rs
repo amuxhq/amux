@@ -1,5 +1,6 @@
 use app_core::feed::FeedAct;
 use app_core::files::{FileAct, FilesAct};
+use app_core::kit::KeysTarget;
 use app_core::review::ReviewAct;
 use app_core::terminals::TerminalsAct;
 use app_core::{Act, FieldId};
@@ -31,6 +32,11 @@ pub enum Do {
     Web {
         forward: bool,
     },
+    /// What is on the clipboard is typed where the page has the app's
+    /// keyboard ([`Hosts::Keys`](crate::Hosts::Keys)).
+    Paste,
+    /// The keyboard has come to this, or gone from everywhere: the core is told.
+    KeysAt(Option<KeysTarget>),
     /// The person is to look for an agent ([`FromApp::searching`]).
     ///
     /// [`FromApp::searching`]: crate::FromApp::searching

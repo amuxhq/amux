@@ -67,7 +67,7 @@ import androidx.compose.ui.window.PopupProperties
 import sh.amux.appvalues.TerminalCaptureOf
 import sh.amux.appvalues.TerminalHeader
 import sh.amux.appvalues.TerminalItem
-import sh.amux.appvalues.TerminalKeyPress
+import sh.amux.appcore.TerminalKeyPress
 import sh.amux.appvalues.TerminalLine
 import sh.amux.appvalues.TerminalLink
 import sh.amux.appvalues.TerminalMarkView

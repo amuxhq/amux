@@ -156,7 +156,7 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                                     }
                                 }
                                 val drawn = remember(state.core) {
-                                    if (drawnPages) DrawnPages(this, state.core::page, state.core::send) else null
+                                    if (drawnPages) DrawnPages(this, state.core::page, state.core::send, state.core::host) else null
                                 }
                                 // Compose draws the window again for what is taken off
                                 // a layer, but not for what is taken off its root: a

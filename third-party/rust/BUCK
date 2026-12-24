@@ -11669,6 +11669,7 @@ third_party_rust_library(
         "NSLayoutAnchor",
         "NSLayoutConstraint",
         "UIAccessibility",
+        "UIAccessibilityConstants",
         "UIAccessibilityCustomAction",
         "UIAccessibilityIdentification",
         "UIAction",

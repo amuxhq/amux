@@ -837,6 +837,105 @@ fn a_finger_that_selects_makes_the_list_run_near_its_end_and_over_the_keyboard()
     );
 }
 
+/// Rows to pick, but for the first.
+fn lines(_: &Around, made: &Made) -> El<&'static str> {
+    let row = |at: &u32| layers([say(&format!("row {at}"))]).height(20.0);
+    let rows = list("lines", made.said.clone(), |at| RowId::of(at), row);
+    let rows = rows.picks(|pick| {
+        let how = if pick.dragged { "to" } else { "tap" };
+        let said = format!("{} {how} {}", pick.from, pick.to);
+        (*pick.from > 0).then(|| &*said.leak())
+    });
+    rows.el()
+}
+
+#[test]
+fn a_finger_that_rests_on_a_row_picks_it_and_draws_the_rest_after_it() {
+    for fingers in [Fingers::Apple, Fingers::Android] {
+        let mut hand = hand(lines);
+        hand.uses(fingers);
+        hand.tap(50.0, 30.0);
+        assert_eq!(hand.did(), ["1 tap 1"]);
+        hand.rests(50.0, 50.0);
+        hand.to(50.0, 95.0);
+        assert_eq!(hand.did()[1..], ["2 to 2", "2 to 3", "2 to 4"]);
+        assert_eq!(hand.at("row 0").y, 0.0, "it scrolls nothing");
+        assert_eq!(hand.turns.wants().ticks, 2, "as it takes, and goes on");
+        // The rows come to a finger near the end.
+        hand.to(50.0, 290.0);
+        for _ in 0..60 {
+            hand.passes(16);
+        }
+        assert_eq!(hand.at("row 39").y, 280.0);
+        hand.up(50.0, 290.0);
+        let far = hand.did().len();
+        hand.passes(500);
+        assert_eq!(hand.did().len(), far);
+    }
+}
+
+/// Every tenth row stays while those after it are read, below a bar that
+/// covers the top.
+fn headed(_: &Around, made: &Made) -> El<&'static str> {
+    let row = |at: &u32| layers([say(&format!("row {at}"))]).height(20.0);
+    let rows = list("headed", made.said.clone(), |at| RowId::of(at), row);
+    rows.heads(|at| at % 10 == 0)
+        .el()
+        .pads([40.0, 0.0, 0.0, 0.0])
+}
+
+#[test]
+fn a_head_stays_below_what_covers_the_top() {
+    let mut hand = hand(headed);
+    let mut to = |y: f32| {
+        hand.down(50.0, 250.0);
+        hand.to(50.0, 250.0 + y / 2.0);
+        hand.to(50.0, 250.0 + y);
+        hand.passes(200);
+        hand.up(50.0, 250.0 + y);
+        hand.passes(1000);
+        [hand.at("row 0").y, hand.at("row 1").y]
+    };
+    let [head, first] = to(-60.0);
+    assert_eq!(head, 40.0);
+    assert!(first < 40.0, "{first}");
+    assert_eq!(to(300.0), [40.0, 60.0]);
+}
+
+#[test]
+fn a_row_somebody_writes_about_is_not_left_under_the_keyboard() {
+    fn about(around: &Around, made: &Made) -> El<&'static str> {
+        let [.., bottom, _] = around.clear();
+        let row = |at: &u32| layers([say(&format!("row {at}"))]).height(20.0);
+        let rows = list("about", made.said.clone(), |at| RowId::of(at), row);
+        let list = rows.in_sight(Some(RowId::of(12))).el();
+        column([list.grow_down(), column([]).height(bottom)])
+    }
+    let mut hand = hand(about);
+    assert_eq!(hand.at("row 12").y, 240.0);
+    hand.keyboard(120.0);
+    hand.passes(16);
+    assert_eq!(hand.at("row 12").y, 160.0);
+    // Where the reader takes it from there is theirs to say.
+    hand.down(50.0, 150.0);
+    hand.to(50.0, 60.0);
+    hand.to(50.0, 20.0);
+    hand.passes(200);
+    hand.up(50.0, 20.0);
+    hand.passes(1000);
+    assert!(hand.at("row 12").y < 140.0);
+}
+
+#[test]
+fn a_finger_that_rests_where_there_is_no_row_to_pick_may_still_scroll() {
+    let mut hand = hand(lines);
+    hand.rests(50.0, 10.0);
+    hand.to(50.0, 0.0);
+    hand.to(50.0, -40.0);
+    assert!(hand.did().is_empty());
+    assert!(hand.at("row 2").y < 40.0);
+}
+
 #[test]
 fn handles_are_over_the_words_and_under_what_is_over_the_list() {
     let mut hand = hand(prose);

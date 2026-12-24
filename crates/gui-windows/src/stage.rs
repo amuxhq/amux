@@ -377,7 +377,8 @@ fn fade(
         let breath = device.CreateAnimation()?;
         // As if all had begun when the clock did, so they are level.
         breath.SetAbsoluteBeginTime(now - now % (over * second as f64) as i64)?;
-        breath.AddSinusoidal(0.0, FAINTEST, 1.0 - FAINTEST, (0.5 / over) as f32, 0.0)?;
+        let swing = (1.0 - FAINTEST) / 2.0;
+        breath.AddSinusoidal(0.0, FAINTEST + swing, swing, (1.0 / over) as f32, 90.0)?;
         breath.AddRepeat(over, over)?;
         visual.cast::<IDCompositionVisual3>()?.SetOpacity(&breath)
     }

@@ -225,7 +225,7 @@ impl Desk {
                     }
                 }
                 // Opened with no window, it has nothing to say so in.
-                Err(_) if self.for_ask.get() => self.start.reach.quit(),
+                Err(_) if self.for_ask.get() => _ = self.start.reach.quit(),
                 Err(why) => self.launch_says(Launch::Failed(why)),
             }
         }
@@ -248,7 +248,7 @@ impl Desk {
         self.follow_windows(running);
         running.follow_notices(self);
         match running.outside.leaving.take() {
-            Some(Leaving::Quit) => self.start.reach.quit(),
+            Some(Leaving::Quit) => _ = self.start.reach.quit(),
             Some(Leaving::Restart { quietly }) => {
                 running.outside.files.finish();
                 self.restart(quietly);
@@ -258,10 +258,13 @@ impl Desk {
     }
 
     /// Quits, and has the app opened again as the last thing of that: by then
-    /// a newer one is in place of this.
+    /// a newer one is in place of this. Where the system refuses, the person
+    /// may quit later, and then nothing is to be opened.
     fn restart(&self, quietly: bool) {
         self.again.set(Some(quietly));
-        self.start.reach.quit();
+        if !self.start.reach.quit() {
+            self.again.set(None);
+        }
     }
 
     /// Shows and hides the windows as the core says they are.

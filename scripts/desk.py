@@ -48,7 +48,7 @@ def built(target: str, *options: str) -> Path:
     return Path(done.stdout.strip())
 
 
-def ask(control: str, request: dict[str, object]) -> None:
+def ask(control: str, request: dict[str, object] | str) -> None:
     host, port = control.rsplit(":", 1)
     with socket.create_connection((host, int(port)), timeout=20) as door:
         door.sendall(json.dumps(request).encode() + b"\n")
@@ -70,6 +70,7 @@ def net(world: Path, new: bool) -> Iterator[tuple[str, str]]:
             [str(testnet), "serve", str(world)],
             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, text=True,
         )
+        ready = None
         try:
             line = serving.stdout.readline()
             if not line:
@@ -82,7 +83,14 @@ def net(world: Path, new: bool) -> Iterator[tuple[str, str]]:
                 ask(ready["control"], {"SetUp": {"host": host["name"]}})
             yield host["config"], ready["control"]
         finally:
-            serving.terminate()
+            if ready is None:
+                serving.terminate()
+            else:
+                # Asked, since Windows ends what it terminates on the spot, and
+                # an amux that the net has supervised would go on without it.
+                # One that ends by itself already may not answer.
+                with contextlib.suppress(OSError, ValueError):
+                    ask(ready["control"], "Shutdown")
             try:
                 serving.wait(timeout=20)
             except subprocess.TimeoutExpired:

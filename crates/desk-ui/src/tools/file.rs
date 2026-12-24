@@ -24,11 +24,11 @@ use gui::window::{Key, Modifiers};
 use ui_format::ProseBlock;
 
 use super::files::{Look, problem_note};
-use super::lines::{Set, line, picked};
 use super::{centre, foot_bar};
 use crate::contents::{Code, Found, Line, Lines, Prose, Shown};
 use crate::controls::{Tone, icon_button, line_across, small_button, typed_in, waiting};
 use crate::fields::{line_field, search_box};
+use crate::lines::{Set, line, picked};
 use crate::prose::{Leads, part};
 use crate::theme::*;
 use crate::words::{files as say, offer};
@@ -126,7 +126,7 @@ fn id(line: &Line) -> RowId {
 
 fn code_lines(look: &Look<'_>, file: &FileView, key: &ByteKey, lines: &Arc<Lines>) -> El<Do> {
     let last = lines.all.last().map_or(0, |line| line.number);
-    let set = Set::of(look.desk.frame.code_size as f32, last);
+    let set = Set::of(LOOK.numbers, look.desk.frame.code_size as f32, last);
     let searched = found(look, file, key);
     let code = look.drawn.files.code(key).cloned();
     let value = {
@@ -196,7 +196,7 @@ fn code_lines(look: &Look<'_>, file: &FileView, key: &ByteKey, lines: &Arc<Lines
 
 fn one(row: &Row) -> El<Do> {
     let text = row.lines.text(row.line);
-    let inks = row.code.as_ref().map(|code| code.inks(row.line));
+    let inks = row.code.as_ref().map(|code| code.inks(&LOOK, row.line));
     let marks = row.found.iter().map(|(place, gone_to)| {
         let shade = if *gone_to { GONE_TO } else { FOUND };
         (place.clone(), shade)
@@ -204,9 +204,17 @@ fn one(row: &Row) -> El<Do> {
     let marks: Inks = Arc::new(marks.collect());
     let ink = if row.picked { ACCENT } else { TERTIARY };
     let number = Some((row.line.number, ink));
-    let shown = line(row.set, number, None, text, inks.unwrap_or_default(), marks);
+    let shown = line(
+        &LOOK,
+        row.set,
+        number,
+        None,
+        text,
+        inks.unwrap_or_default(),
+        marks,
+    );
     let shown = match row.picked {
-        true => picked(shown),
+        true => picked(&LOOK, shown),
         false => shown,
     };
     let edge = |from: f32, height: Option<f32>, shade| {

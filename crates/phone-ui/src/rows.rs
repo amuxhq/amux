@@ -1,0 +1,261 @@
+//! What the pages that are lists and questions are made of: a page that
+//! scrolls, rows that stand together, their headings, and a sheet's inside
+//! with its buttons at the foot. Android stands a group of rows on a card; the
+//! iPhone leaves it on the page.
+
+use gui::brush::Drawing;
+use gui::color::Shade;
+use gui::el::{Align, El, Offer, column, layers, mark, nothing, row, scroll, words};
+use gui::text::{Type, span};
+use gui::window::accesskit::Role;
+use ui_parts::look::{MEDIUM, SEMIBOLD};
+use ui_parts::{icons, middle};
+
+use crate::FromApp;
+use crate::controls::{radio, switch};
+use crate::does::Do;
+use crate::look::*;
+
+/// How wide what leads a row is, and between it and the words.
+pub const LEAD: f32 = 20.0;
+const BETWEEN: f32 = 14.0;
+/// Between a row's ends and what is in it.
+const PAD: f32 = 16.0;
+/// Between one part of a page and the next.
+pub const APART: f32 = 16.0;
+
+/// A page of parts one under another, scrolled. Each part keeps its own
+/// margin: a group and a paragraph do not stand alike.
+#[track_caller]
+pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let [top, right, bottom, left] = app.around.clear();
+    let parts = column(parts)
+        .gap(APART)
+        .pads([top + 8.0, right, bottom + 24.0, left]);
+    scroll(key, parts).fades(GROUND)
+}
+
+/// What a page says in words alone, in from the edge.
+pub fn margin(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    column(what).gap(8.0).pad_xy(MARGIN, 0.0)
+}
+
+/// Rows one under another with a line between them, which starts `from` in,
+/// where their words do.
+pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let rows: Vec<_> = rows.into_iter().filter(|one| !one.is_nothing()).collect();
+    if rows.is_empty() {
+        return nothing();
+    }
+    let ends = match look.system {
+        System::Android => PAD,
+        System::Iphone => 0.0,
+    };
+    let mut all = Vec::with_capacity(rows.len() * 2);
+    for (at, one) in rows.into_iter().enumerate() {
+        if at > 0 {
+            let line = column([]).height(look.hair).fill(LINE).grow();
+            all.push(row([
+                column([]).width(from).stiff(),
+                line,
+                column([]).width(ends).stiff(),
+            ]));
+        }
+        all.push(one);
+    }
+    let rows = column(all);
+    let rows = match look.system {
+        System::Android => rows.fill(RAISED).border(look.hair, LINE).round(CARD).clip(),
+        System::Iphone => rows,
+    };
+    column([rows]).pad_xy(MARGIN, 0.0)
+}
+
+/// How far in the line between rows starts, under rows that are led by an
+/// icon, and under those that are not.
+pub const AFTER_LEAD: f32 = PAD + LEAD + BETWEEN;
+pub const PLAIN: f32 = PAD;
+
+/// A row of a group: what leads it, what it says, and what stands at its end.
+/// Any of the three may be nothing.
+#[track_caller]
+pub fn line(look: &Look, lead: El<Do>, what: El<Do>, trail: El<Do>) -> El<Do> {
+    let lead = match lead.is_nothing() {
+        true => lead,
+        false => middle(lead).width(LEAD).stiff(),
+    };
+    let trail = if trail.is_nothing() {
+        trail
+    } else {
+        trail.stiff()
+    };
+    row([lead, what.grow(), trail])
+        .gap(BETWEEN)
+        .pad_xy(PAD, 12.0)
+        .least(0.0, look.grown(48.0))
+}
+
+/// A title, with a quieter line or two under it.
+pub fn said(look: &Look, title: &str, set: Type, ink: Shade, under: Option<&str>) -> El<Do> {
+    let under = under.filter(|under| !under.is_empty());
+    column([
+        words(span(title.to_owned(), set, ink)),
+        under.map_or_else(nothing, |under| {
+            words(span(under.to_owned(), look.detail, MUTED))
+        }),
+    ])
+    .gap(2.0)
+}
+
+/// A row that names something and says what it is, with a chevron where it
+/// opens something.
+#[track_caller]
+pub fn field(look: &Look, name: &str, value: &str, opens: bool) -> El<Do> {
+    let (what, value) = valued(look, name, value, look.body);
+    let end = row([
+        value,
+        match opens {
+            true => chevron(look),
+            false => nothing(),
+        },
+    ])
+    .gap(6.0);
+    line(look, nothing(), what, end)
+}
+
+/// A row with a switch at its end, which `under` says more of.
+#[track_caller]
+pub fn switched(look: &Look, name: &str, under: Option<&str>, on: bool, does: Offer<Do>) -> El<Do> {
+    let what = said(look, name, look.body, INK, under);
+    line(look, nothing(), what, switch(look, name, on, does))
+}
+
+/// One row of which one of several is picked, the whole of it pressed. `ink`
+/// colours its name, which `under` says more of.
+#[track_caller]
+pub fn choice(
+    look: &Look,
+    name: &str,
+    under: Option<&str>,
+    ink: Shade,
+    picked: bool,
+    does: Offer<Do>,
+) -> El<Do> {
+    let what = said(look, name, look.body, ink, under);
+    line(look, radio(look, picked), what, nothing())
+        .held(HELD)
+        .name(name.to_owned())
+        .role(Role::RadioButton)
+        .on(picked)
+        .press(does)
+}
+
+/// A value at a row's end, or under its name where the person reads so large
+/// that the two would not stand side by side.
+pub fn valued(look: &Look, name: &str, value: &str, set: Type) -> (El<Do>, El<Do>) {
+    let label = words(span(name.to_owned(), look.body, INK));
+    let value = words(span(value.to_owned(), set, MUTED));
+    match look.stacks() {
+        true => (column([label, value]).gap(2.0), nothing()),
+        false => (label, value.lines(1)),
+    }
+}
+
+/// Says that a row opens something.
+pub fn chevron(look: &Look) -> El<Do> {
+    mark(icons::CHEVRON_RIGHT, look.grown(16.0), FAINT)
+}
+
+/// A row that does one thing, said in the colour of what it does.
+#[track_caller]
+pub fn action(look: &Look, icon: Option<Drawing>, said: &str, ink: Shade) -> El<Do> {
+    let lead = icon.map_or_else(nothing, |icon| mark(icon, look.grown(LEAD), ink));
+    line(
+        look,
+        lead,
+        words(span(said.to_owned(), look.body, ink)),
+        nothing(),
+    )
+}
+
+/// What the rows under it are, in capitals.
+pub fn caps(look: &Look, said: &str) -> El<Do> {
+    let set = look.caption.weight(SEMIBOLD);
+    words(span(said.to_uppercase(), set, FAINT)).name(said.to_owned())
+}
+
+/// The same with something quieter at its other end, over a group.
+pub fn section(look: &Look, said: &str, beside: Option<String>) -> El<Do> {
+    let beside = beside.map_or_else(nothing, |beside| {
+        words(span(beside, look.caption, FAINT)).lines(1).stiff()
+    });
+    row([caps(look, said).grow(), beside])
+        .gap(8.0)
+        .pad_xy(MARGIN, 0.0)
+}
+
+/// What the rows under it are, in a phrase: "Ready to pair".
+pub fn header(look: &Look, said: &str) -> El<Do> {
+    let inset = match look.system {
+        System::Iphone => MARGIN + 4.0,
+        System::Android => MARGIN + PAD,
+    };
+    let set = look.detail.weight(SEMIBOLD);
+    column([words(span(said.to_owned(), set, MUTED))]).pads([4.0, MARGIN, 0.0, inset])
+}
+
+/// A small word on a ground of its own at a row's end, to be pressed.
+pub fn pill(look: &Look, said: &str) -> El<Do> {
+    let word = words(span(said.to_owned(), look.detail.weight(SEMIBOLD), INK)).lines(1);
+    middle(word)
+        .height(look.grown(32.0).max(32.0))
+        .pad_xy(14.0, 0.0)
+        .round(look.grown(32.0) / 2.0)
+        .fill(SUNKEN)
+        .held(HELD)
+}
+
+/// A word to be pressed among words.
+pub fn link(look: &Look, said: &str, set: Type) -> El<Do> {
+    words(span(said.to_owned(), set.weight(MEDIUM), ACCENT))
+        .lines(1)
+        .pad_xy(4.0, 6.0)
+        .round(6.0)
+        .held(HELD)
+        .name(said.to_owned())
+        .stiff()
+}
+
+/// The dot that says something is new, or is under way.
+pub fn dot(ink: Shade) -> El<Do> {
+    column([]).size(8.0, 8.0).round(4.0).fill(ink).stiff()
+}
+
+/// An icon on a square of its own, over the middle of a sheet.
+pub fn tile(look: &Look, icon: Drawing, ink: Shade) -> El<Do> {
+    let side = look.grown(68.0).min(96.0);
+    let tile = middle(mark(icon, side * 0.42, ink))
+        .size(side, side)
+        .round(side * 0.28)
+        .fill(SUNKEN);
+    layers([tile.side(Align::Middle)])
+}
+
+/// Words in the middle of the page's width.
+pub fn centred(said: &str, set: Type, ink: Shade) -> El<Do> {
+    words(span(said.to_owned(), set, ink)).lines_stand(Align::Middle)
+}
+
+/// A sheet's inside, or a page that asks for one thing: what it says down to
+/// where the buttons are, which stay at the foot over the keyboard.
+#[track_caller]
+pub fn asking(app: &FromApp, key: &str, content: Vec<El<Do>>, foot: Vec<El<Do>>) -> El<Do> {
+    let [top, right, bottom, left] = app.around.clear();
+    let content = column(content)
+        .gap(12.0)
+        .pads([top + 24.0, right + MARGIN, 16.0, left + MARGIN]);
+    let foot = column(foot)
+        .gap(10.0)
+        .pads([0.0, right + MARGIN, bottom + 16.0, left + MARGIN]);
+    column([scroll(key, content).fades(GROUND), foot]).grow_down()
+}

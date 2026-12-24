@@ -35,13 +35,13 @@ pub struct Frame {
 /// system fades it by itself: an agent may be at work for hours, and the app
 /// would otherwise draw all that while, many times a second, for a dot.
 ///
-/// It is as strong as a sine is far from zero, from [`FAINTEST`] to all of
-/// it, and all of them with the same time are as strong at once.
+/// It goes as a cosine does, slowing at either end, between all of it and
+/// [`FAINTEST`], and all of them with the same time are as strong at once.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Breath {
     /// The layer it is on, by its number.
     pub layer: usize,
-    /// From one time it is faintest to the next.
+    /// There and back: from one time it is faintest to the next.
     pub over: Duration,
     /// All it touches, on whole pixels.
     pub at: Rect,

@@ -1,9 +1,6 @@
 //! A terminal beside its chat: where its shell is and what can be done with
 //! it, what there is to say of it, and its cells.
 
-mod boxes;
-mod grid;
-mod rows;
 #[cfg(test)]
 mod tests;
 
@@ -13,7 +10,6 @@ use app_core::terminals::{
     TerminalsView,
 };
 use app_core::{Act, FieldId, Offer as Offered};
-use grid::{GUTTER, Grid};
 use gui::el::{Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, slot, words};
 use gui::text::span;
 use gui::window::{Key, Shortcut};
@@ -22,10 +18,13 @@ use super::{Of, menu_button};
 use crate::controls::{Controls, Tone, alert, button, harmless, spinner, typed_in};
 use crate::fields::{boxed, line_field};
 use crate::menus::new_terminal;
+use ui_parts::grid::Grid;
 use crate::theme::*;
 use crate::words::{fleet, offer, terminal as say};
 use crate::{Do, icons, middle};
 
+/// The room beside the cells, where commands are marked.
+const GUTTER: f32 = 16.0;
 /// How large its letters are beside those of code: a little smaller, for a
 /// line of eighty to fit beside a chat.
 const OF_CODE: f32 = 12.0 / 14.0;
@@ -122,6 +121,8 @@ fn cells(
             screen: screen.clone(),
             lines: look.lines.clone(),
             size: look.code_size * OF_CODE,
+            gutter: GUTTER,
+            ground: CONTENT,
             dark: look.dark,
         };
         let grid = slot(("terminal", look.chat, look.view), grid)

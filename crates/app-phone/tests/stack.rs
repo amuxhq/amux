@@ -153,6 +153,22 @@ fn new_agent_is_a_sheet_on_the_iphone_and_a_page_on_android() {
 }
 
 #[test]
+fn back_leaves_the_folder_chooser_before_it_leaves_new_agent() {
+    on_each_phone(|mut p| {
+        p.new_agent();
+        let page = |p: &Pocket| p.app.screen().pages.new_agent.clone().expect("it is open");
+        let choose = page(&p).choose_folder;
+        p.app.press(&choose);
+        p.w.settle();
+        assert!(page(&p).folders.is_some());
+        p.back();
+        assert!(page(&p).folders.is_none() && p.on_new_agent());
+        p.back();
+        assert!(!p.on_new_agent());
+    });
+}
+
+#[test]
 fn what_is_written_in_new_agent_is_there_when_it_opens_again() {
     on_each_phone(|mut p| {
         p.new_agent();
@@ -273,6 +289,11 @@ fn a_picker_or_the_card_over_the_chat_covers_it_and_back_puts_it_away_first() {
         p.back();
         assert!(card(&p).is_some_and(|card| !card.open));
         assert_eq!(p.stack(), [PhonePage::Chat(chat.clone())]);
+
+        p.go(Act::Card(chat.clone(), CardAct::Open));
+        p.open_over(PhonePage::Tool(chat.clone(), Tool::Files));
+        p.back();
+        assert_eq!(p.reading(), Some(chat.clone()), "the chat, not its card");
     });
 }
 

@@ -381,7 +381,7 @@ final class ComposerBoxView: AmuxView {
         field.translatesAutoresizingMaskIntoConstraints = false
         textHeightConstraint = field.heightAnchor.constraint(equalToConstant: 30)
         textHeightConstraint.isActive = true
-        field.heightChanged = { [weak self] in self?.refreshTextHeight() }
+        field.measureChanged = { [weak self] in self?.refreshTextHeight() }
         field.focusChanged = { [weak self] has in self?.onFocusChanged?(has) }
 
         // Controls row
@@ -1126,12 +1126,10 @@ final class FootCardView: AmuxView {
 /// Where a message is written: the words, with the draft's attachments
 /// standing among them. What is around it is its owner's.
 @MainActor
-final class ComposerFieldView: UIView {
+final class ComposerFieldView: UIView, PageField {
     let handle = CoreComposerHandle()
     /// It may want to be of another height.
-    var heightChanged: (() -> Void)?
-    /// It was given another width, at which its words break elsewhere.
-    var widthChanged: (() -> Void)?
+    var measureChanged: (() -> Void)?
     var focusChanged: ((Bool) -> Void)?
 
     private var width: CGFloat = 0
@@ -1147,7 +1145,7 @@ final class ComposerFieldView: UIView {
         addPinnedSubview(textView)
         addPinnedSubview(chipOverlay)
         handle.view = textView
-        textView.heightChanged = { [weak self] in self?.heightChanged?() }
+        textView.heightChanged = { [weak self] in self?.measureChanged?() }
         textView.chipsMoved = { [weak self] places in self?.chipOverlay.update(chips: places) }
         textView.focusChanged = { [weak self] has in self?.focusChanged?(has) }
         chipOverlay.onRemove = { [weak self] index in self?.handle.remove(at: index) }
@@ -1163,6 +1161,10 @@ final class ComposerFieldView: UIView {
         textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
     }
 
+    /// The screen it is of keeps it level with the chat.
+    func show(_ field: DrawnPageField) {}
+    func finish() { handle.finish() }
+
     /// Its first eight lines at most; the rest it scrolls.
     func height(forWidth width: CGFloat) -> CGFloat { textView.height(forWidth: width, lines: 1...8) }
 
@@ -1170,7 +1172,7 @@ final class ComposerFieldView: UIView {
         super.layoutSubviews()
         guard bounds.width != width else { return }
         width = bounds.width
-        widthChanged?()
+        measureChanged?()
     }
 
     func leave() {

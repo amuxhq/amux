@@ -46,7 +46,7 @@ pub fn feed(id: &ChatId, chat: &ChatPane, app: &FromApp, clear: [f32; 4]) -> El<
     let list = ui_parts::feed::feed(feed, with, |(look, id, takes_words), what| {
         entry(look, id, *takes_words, what)
     });
-    list.el().pads(clear).selects()
+    list.lifts().el().pads(clear).selects()
 }
 
 /// A message's words, selected apart from those of the rows around it: the

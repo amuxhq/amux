@@ -3,9 +3,8 @@
 use app_core::accounts::{ProfileLine, Seller, Standing};
 use app_core::settings::Setting;
 
-use super::devices::here;
 use super::fleet::folder;
-use super::{capital, facts};
+use super::{capital, facts, here};
 
 pub fn not_changed(setting: &Setting) -> String {
     match setting {

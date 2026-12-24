@@ -1,0 +1,385 @@
+//! The list of agents, and the page of the settled ones over it.
+
+mod first;
+mod row;
+
+use std::rc::Rc;
+
+use app_core::accounts::Standing;
+use app_core::devices::DeviceRow;
+use app_core::fleet::{AgentListView, AgentRow, AgentScope, FleetAct, NoAgents};
+use app_core::kit::{self, Shared, Words};
+use app_core::new_agent::NotMade;
+use app_core::{Act, DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
+use app_phone::{PhoneIntent, PhoneOffer, PhonePage, PhoneScreen};
+use gui::el::{El, Offer, by_hand, column, mark, maybe, nothing, row, sideways, words};
+use gui::geom::rect;
+use gui::list::{RowId, list_of};
+use gui::text::span;
+use gui::window::accesskit::Role;
+pub use row::agent_menu;
+use row::{agent, at_work, heads, note, rule};
+use ui_parts::look::SEMIBOLD;
+use ui_parts::said::{device, offer};
+use ui_parts::{icons, middle, notices};
+
+use crate::FromApp;
+use crate::controls::{Tone, button, search_field};
+use crate::does::Do;
+use crate::fields::Written;
+use crate::look::*;
+
+/// Room under the last row for the button that starts an agent, which the
+/// system's frame has over the list's end.
+const UNDER: f32 = 96.0;
+
+/// One entry of the list.
+#[derive(Clone, PartialEq)]
+enum Entry {
+    /// Something to know, by what it is of.
+    Note(&'static str, [String; 2], &'static str, Offer<Do>),
+    NotMade(NotMade, Offer<Do>),
+    /// How the message waiting in New Agent begins.
+    Waiting(String, Offer<Do>),
+    Nothing(NoAgents, Offer<Do>),
+    Settled(u32),
+    Working(u32, Offer<Do>),
+    /// Stands over the settled ones a search found.
+    Found(&'static str),
+    Agent(Shared<AgentRow>, bool),
+    AtWork(Shared<AgentRow>),
+}
+
+impl Entry {
+    fn id(&self) -> RowId {
+        let of = |row: &AgentRow| RowId::of(&row.row.card.agent);
+        match self {
+            Entry::Note(of, ..) => RowId::of(of),
+            Entry::NotMade(it, _) => RowId::of(("not made", &it.chat)),
+            Entry::Waiting(..) => RowId::of("waiting"),
+            Entry::Nothing(..) => RowId::of("nothing"),
+            Entry::Settled(_) => RowId::of("settled"),
+            Entry::Working(..) => RowId::of("working"),
+            Entry::Found(_) => RowId::of("found"),
+            Entry::Agent(row, _) | Entry::AtWork(row) => of(row),
+        }
+    }
+}
+
+pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
+    let Some(view) = &screen.pages.fleet else {
+        return nothing();
+    };
+    if first::is(view) {
+        return first::first_run(screen, app);
+    }
+    let look = app.look;
+    let [top, right, bottom, left] = app.around.clear();
+    let search = maybe(searches(view, app).then_some(()), |()| search(look, view));
+    let entries = entries(screen, view, look.system);
+    let clear = [8.0, right, bottom + UNDER, left];
+    // What is found has a place of its own to be scrolled to, so that the
+    // list is where it was once the search is over.
+    let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
+    let key = if narrowed { "found" } else { "agents" };
+    let kids = [
+        shown(look, key, entries).pads(clear),
+        // The rows go under the bar where nothing else does.
+        column([search]).pads([top, right, 0.0, left]).fill(GROUND),
+    ];
+    by_hand(kids, |room| {
+        let Some(height) = room.height else {
+            return 0.0;
+        };
+        let head = room.height_at(1, room.width);
+        room.put(0, rect(0.0, head, room.width, height - head));
+        room.put(1, rect(0.0, 0.0, room.width, head));
+        height
+    })
+    .grow()
+}
+
+/// The person looks for an agent: they asked to, or the list is narrowed.
+fn searches(view: &AgentListView, app: &FromApp) -> bool {
+    app.searching || offer::<_, Do>(&view.show_all).ready().is_some()
+}
+
+pub fn written(screen: &PhoneScreen, app: &FromApp) -> Vec<Written> {
+    let view = screen.pages.fleet.iter();
+    let view = view.filter(|view| searches(view, app));
+    view.map(|view| {
+        let field = FieldId::AgentSearch(view.profile.clone());
+        Written::new(field, view.search.clone(), "Search")
+    })
+    .collect()
+}
+
+/// The settled ones, newest first.
+pub fn settled(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
+    let Some(view) = &screen.pages.fleet else {
+        return nothing();
+    };
+    let rows = screen.agents.iter();
+    let rows = rows.filter(|row| row.section == SectionKind::Closed);
+    let mut entries: Vec<_> = rows.map(|row| Entry::Agent(row.clone(), true)).collect();
+    if let Some(Entry::Agent(_, ruled)) = entries.last_mut() {
+        *ruled = false;
+    }
+    let [top, right, bottom, left] = app.around.clear();
+    if entries.is_empty() && view.nothing != Some(NoAgents::Unknown) {
+        let said = "Hold an agent to settle it once you are done with it.";
+        return column([empty(app.look, "Nothing settled", said, nothing())])
+            .pads([top, right, 0.0, left]);
+    }
+    shown(app.look, "settled", entries).pads([top + 4.0, right, bottom + 24.0, left])
+}
+
+fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
+    let look = look.clone();
+    list_of(
+        key,
+        Rc::new(entries),
+        Entry::id,
+        move |entries, at| (look.clone(), entries[at].clone()),
+        |(look, entry)| described(look, entry),
+    )
+    .about(100.0)
+    .el()
+}
+
+fn entries(screen: &PhoneScreen, view: &AgentListView, system: System) -> Vec<Entry> {
+    let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
+    let write = || from_frame(&screen.frame.offers.new_agent);
+    let mut all = Vec::new();
+    if !narrowed {
+        all.extend(notes(screen));
+        let not_made = screen.frame.not_made.as_ref();
+        all.extend(not_made.map(|it| {
+            let open = if it.on_page { write() } else { Offer::Hidden };
+            Entry::NotMade(it.clone(), open)
+        }));
+        let waiting = screen.frame.waiting.as_ref();
+        all.extend(waiting.map(|begins| Entry::Waiting(begins.clone(), write())));
+    }
+    if let Some(why) = view.nothing {
+        let does = match why {
+            NoAgents::NoneFound => offer(&view.show_all),
+            _ => write(),
+        };
+        all.push(Entry::Nothing(why, does));
+    }
+    let closed = view.sections.iter();
+    let closed = closed.filter(|it| it.kind == SectionKind::Closed && !narrowed);
+    all.extend(closed.map(|it| Entry::Settled(it.count)));
+    for section in &view.sections {
+        let rows = screen.agents.iter();
+        let rows = rows.filter(|row| row.section == section.kind).cloned();
+        match section.kind {
+            SectionKind::Closed if !narrowed => {}
+            SectionKind::Working => {
+                // Android's is not folded; nor is what a search finds.
+                let folds = system == System::Iphone || section.folded;
+                let fold = if folds {
+                    offer(&section.fold)
+                } else {
+                    Offer::Hidden
+                };
+                all.push(Entry::Working(section.count, fold));
+                all.extend(rows.map(Entry::AtWork));
+            }
+            kind => {
+                if kind == SectionKind::Closed {
+                    all.push(Entry::Found("Settled"));
+                }
+                all.extend(rows.map(|row| Entry::Agent(row, true)));
+            }
+        }
+    }
+    // No line where nothing follows, or another part does; on Android, nor
+    // where the next is of another section.
+    let mut under: Option<Shared<AgentRow>> = None;
+    for entry in all.iter_mut().rev() {
+        let Entry::Agent(row, ruled) = entry else {
+            under = None;
+            continue;
+        };
+        *ruled = (under.as_ref())
+            .is_some_and(|next| system == System::Iphone || next.section == row.section);
+        under = Some(row.clone());
+    }
+    all
+}
+
+/// What keeps agents out of reach, or would tell of them.
+fn notes(screen: &PhoneScreen) -> impl Iterator<Item = Entry> {
+    let account = screen.pages.account.as_ref().map(|it| &it.account);
+    let expired = account.filter(|it| it.standing == Standing::SignInAgain);
+    let expired = expired.map(|it| {
+        let said = ["Sign in again", "Your sign-in expired"].map(str::to_owned);
+        Entry::Note("sign in", said, "Sign In", offer(&it.sign_in))
+    });
+    let mut devices = screen.pages.devices.iter().flat_map(|it| &it.rows);
+    let away = |it: &&DeviceRow| it.place == DevicePlace::Paired && it.line == DeviceLine::Away;
+    let away = devices.find(away).map(|it| {
+        let said = [
+            format!("{} is away", device(&it.name)),
+            "Relayed connections need Pro".to_owned(),
+        ];
+        Entry::Note("away", said, "Subscribe", offer(&it.get_pro))
+    });
+    let tells = screen.pages.notifications.as_ref().filter(|it| it.offer);
+    let tells = tells.map(|it| {
+        let said = ["Get notified", "When an agent needs you"].map(str::to_owned);
+        Entry::Note("notifications", said, "Turn On", offer(&it.turn_on))
+    });
+    expired.or(away).into_iter().chain(tells)
+}
+
+fn described(look: &Look, entry: &Entry) -> El<Do> {
+    match entry {
+        Entry::Note(of, said, action, does) => {
+            let icon = if *of == "notifications" {
+                icons::BELL
+            } else {
+                icons::USER_X
+            };
+            note(look, icon, MUTED, said.clone(), (action, does.clone()))
+        }
+        Entry::NotMade(it, open) => {
+            let title = format!("“{}…” wasn’t started", it.begins);
+            let said = [title, notices::not_started(&it.why)];
+            note(
+                look,
+                icons::TRIANGLE_ALERT,
+                REMOVED,
+                said,
+                ("Open", open.clone()),
+            )
+        }
+        Entry::Waiting(begins, open) => waiting(look, begins, open.clone()),
+        Entry::Nothing(why, does) => none(look, *why, does.clone()),
+        Entry::Settled(count) => {
+            let head = heads(look, icons::ARCHIVE, "Settled", *count);
+            let head = head.least(0.0, look.grown(56.0)).held(SUNKEN);
+            let head = head.name(format!("Settled, {count}"));
+            let does = PhoneIntent::Open(PhonePage::Settled);
+            column([
+                head.press(Offer::Ready(does.into())),
+                column([rule(look)]).pad_xy(MARGIN, 0.0),
+            ])
+        }
+        Entry::Working(count, fold) => {
+            let head = heads(look, icons::WORKING, "Working", *count);
+            let head = head.least(0.0, look.grown(48.0)).held(SUNKEN);
+            let head = head.name(format!("Working, {count}"));
+            let head = match fold {
+                // What a search finds is not folded away.
+                Offer::Hidden => head.role(Role::Heading),
+                fold => head.press(fold.clone()),
+            };
+            column([head]).pads([8.0, 0.0, 0.0, 0.0])
+        }
+        Entry::Found(said) => {
+            let said = span((*said).to_owned(), look.detail.weight(SEMIBOLD), MUTED);
+            column([words(said)]).pads([16.0, MARGIN, 4.0, MARGIN])
+        }
+        Entry::Agent(row, ruled) => agent(look, row, *ruled),
+        Entry::AtWork(row) => at_work(look, row),
+    }
+}
+
+fn waiting(look: &Look, begins: &str, open: Offer<Do>) -> El<Do> {
+    let said = column([
+        words(span("Draft in New Agent", look.caption, ACCENT)),
+        words(span(begins.to_owned(), look.body, MUTED)).lines(1),
+    ])
+    .gap(2.0);
+    let shown = row([
+        mark(icons::PLUS, look.grown(18.0), ACCENT).stiff(),
+        said.grow(),
+        mark(icons::CHEVRON_RIGHT, look.grown(14.0), FAINT).stiff(),
+    ])
+    .gap(12.0)
+    .pad_xy(MARGIN, 8.0)
+    .least(0.0, 52.0)
+    .held(SUNKEN)
+    .name(format!("Draft in New Agent, {begins}"))
+    .press(open);
+    column([shown, column([rule(look)]).pad_xy(MARGIN, 0.0)])
+}
+
+/// Why no agent is listed.
+fn none(look: &Look, why: NoAgents, does: Offer<Do>) -> El<Do> {
+    match why {
+        // Nothing can be said to be there or not.
+        NoAgents::Unknown => nothing(),
+        NoAgents::NoneFound => {
+            let clear = row([button(look, "Clear", Tone::Beside, does)]);
+            let said = "Try other words, or another scope.";
+            empty(look, "No agents match", said, clear)
+        }
+        NoAgents::None { .. } => {
+            let start = button(look, "New Agent", Tone::First, does);
+            let said = "Start an agent on a device and it appears here.";
+            empty(look, "No agents yet", said, start)
+        }
+    }
+}
+
+fn empty(look: &Look, title: &str, said: &str, act: El<Do>) -> El<Do> {
+    let said = column([
+        words(span(title.to_owned(), look.title, INK)).role(Role::Heading),
+        words(span(said.to_owned(), look.detail, MUTED)),
+    ]);
+    column([said.gap(8.0), act]).gap(18.0).pad_xy(MARGIN, 24.0)
+}
+
+/// The words the list is searched for, and what it can be narrowed to.
+fn search(look: &Look, view: &AgentListView) -> El<Do> {
+    let field = FieldId::AgentSearch(view.profile.clone());
+    let clears = match view.search.words.text.is_empty() {
+        true => Offer::Hidden,
+        false => Offer::Ready(Do::Clear(field.clone())),
+    };
+    let ends = Do::EndSearch(offer(&view.show_all).ready().cloned().map(Box::new));
+    let scopes = view.scopes.iter().map(|it| scope(look, it, view.need_you));
+    column([
+        column([search_field(look, &field, Offer::Ready(ends), clears)]).pad_xy(MARGIN, 0.0),
+        sideways("scopes", row(scopes).gap(8.0).pad_xy(MARGIN, 0.0)).role(Role::RadioGroup),
+    ])
+    .gap(10.0)
+    .pads([4.0, 0.0, 10.0, 0.0])
+}
+
+fn scope(look: &Look, it: &AgentScope, need_you: u32) -> El<Do> {
+    let said = match (&it.only, &it.device) {
+        (None, _) => "All".to_owned(),
+        (Some(FleetOnly::NeedsYou), _) if need_you > 0 => format!("Needs you {need_you}"),
+        (Some(FleetOnly::NeedsYou), _) => "Needs you".to_owned(),
+        (Some(FleetOnly::Working), _) => "Working".to_owned(),
+        (Some(FleetOnly::Host { .. }), name) => {
+            device(name.as_deref().unwrap_or_default()).to_owned()
+        }
+    };
+    let ink = if it.on { ON_ACCENT } else { MUTED };
+    let shown = middle(words(span(said, look.caption, ink)).lines(1))
+        .height(look.grown(32.0))
+        .pad_xy(16.0, 0.0)
+        .round(8.0)
+        .stiff();
+    let shown = match it.on {
+        true => shown.fill(ACCENT),
+        false => shown.border(1.0, LINE).held(HELD),
+    };
+    shown
+        .role(Role::RadioButton)
+        .on(it.on)
+        .press(offer(&it.pick))
+}
+
+fn from_frame(does: &PhoneOffer) -> Offer<Do> {
+    match does {
+        kit::Offer::Ready(intent) => Offer::Ready(intent.clone().into()),
+        _ => Offer::Hidden,
+    }
+}

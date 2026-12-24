@@ -7,9 +7,8 @@ use app_core::{AddStepState, DeviceLine, DevicePlace, NotTaken, PairEnd};
 use gui::brush::Drawing;
 use wire::Platform;
 
-use super::{capital, device, facts};
 use crate::icons;
-use crate::words::Now;
+use crate::said::{Now, capital, device, facts};
 
 pub fn icon(platform: Platform) -> Drawing {
     match platform {
@@ -36,14 +35,6 @@ fn runs_agents(platform: Platform) -> bool {
     !matches!(platform, Platform::Ios | Platform::Android)
 }
 
-/// The device this window is on.
-pub fn here(mac: bool) -> &'static str {
-    match mac {
-        true => "this Mac",
-        false => "this PC",
-    }
-}
-
 /// "today", "yesterday", else the date, with its year when that is not this
 /// one.
 fn day(at_ms: i64, now: &Now) -> String {
@@ -62,7 +53,7 @@ fn day(at_ms: i64, now: &Now) -> String {
 /// A row's second line: "Connected · Local", "Offline · seen yesterday".
 /// Until somebody has looked at a device another one brought along, which
 /// one did stands before how it is reached.
-pub fn status(row: &DeviceRow, mac: bool, now: &Now) -> String {
+pub fn status(row: &DeviceRow, here: &str, now: &Now) -> String {
     let seen = || row.last_seen_ms.map(|at| format!("seen {}", day(at, now)));
     let words = |words: &str| words.to_owned();
     let (over, short) = match &row.line {
@@ -74,13 +65,13 @@ pub fn status(row: &DeviceRow, mac: bool, now: &Now) -> String {
             Some(seen) => ("Offline", seen),
             None => ("", words("Offline")),
         },
-        DeviceLine::ThisDevice => ("", capital(here(mac))),
+        DeviceLine::ThisDevice => ("", capital(here)),
         DeviceLine::Online => ("", words("Connected")),
         DeviceLine::Connecting => ("", words("Connecting")),
         DeviceLine::Away => ("", words("Online, needs Pro")),
         DeviceLine::NotYet => ("", words("Hasn’t connected yet")),
         DeviceLine::SignedOut => ("", words("Offline · sign in to reach it")),
-        DeviceLine::Unpaired => ("", format!("Unpaired {}", here(mac))),
+        DeviceLine::Unpaired => ("", format!("Unpaired {here}")),
         DeviceLine::OnAccount => ("", words("On your account")),
         DeviceLine::Nearby => ("", words("Nearby")),
         DeviceLine::Through { name } => ("", format!("Through {}", device(name))),
@@ -94,16 +85,16 @@ pub fn status(row: &DeviceRow, mac: bool, now: &Now) -> String {
 }
 
 /// "Connected · Local · macOS · amux 0.11.0", over its own page.
-pub fn summary(row: &DeviceRow, mac: bool, now: &Now) -> String {
+pub fn summary(row: &DeviceRow, here: &str, now: &Now) -> String {
     let version = row.version.as_ref().map(|it| format!("amux {it}"));
     let system = system(row.platform).map(str::to_owned);
-    let status = Some(status(row, mac, now));
+    let status = Some(status(row, here, now));
     facts([status, system, version].into_iter().flatten())
 }
 
 /// What being out of reach means for its agents, or for the two of them,
 /// where the status has not said it all.
-pub fn meaning(row: &DeviceRow, mac: bool) -> Option<String> {
+pub fn meaning(row: &DeviceRow, here: &str) -> Option<String> {
     let said = match row.line {
         DeviceLine::Away => {
             "It’s online, but only a relayed connection reaches it, and relayed connections need \
@@ -111,7 +102,7 @@ pub fn meaning(row: &DeviceRow, mac: bool) -> Option<String> {
         }
         DeviceLine::NotYet => "It hears about this the next time both are on. Nothing to do here.",
         DeviceLine::Unpaired => {
-            let (name, here) = (device(&row.name), here(mac));
+            let name = device(&row.name);
             return Some(format!(
                 "{name} no longer trusts {here}. Pair again to reach it, or remove it from your \
                  list."
@@ -231,8 +222,8 @@ pub fn machine(machine: &SshOffer) -> String {
 
 /// What unpairing takes from the other device first, since a lost phone is
 /// why most people are here.
-pub fn unpairing(name: &str, platform: Platform, mac: bool) -> String {
-    let (name, here) = (device(name), here(mac));
+pub fn unpairing(name: &str, platform: Platform, here: &str) -> String {
+    let name = device(name);
     let agents = match runs_agents(platform) {
         true => ", and its agents leave your list",
         false => "",

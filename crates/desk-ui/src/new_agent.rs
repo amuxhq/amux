@@ -42,7 +42,7 @@ pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
     };
     let picker = desk.frame.picker.as_ref();
     let to = Message::NewAgent(page.profile.clone());
-    let device = said::device(page, mac);
+    let device = said::device(page, crate::words::here(mac));
     let kids = [
         heading(page),
         notes(page, device.as_deref()),
@@ -239,7 +239,7 @@ fn composer(
     let written = written.el(chips(to, &page.chips, &here));
     let at = KeysTarget::Field(to.field());
     let written = typed_in(written.name("Message"), at, desk.pages.keys.as_ref());
-    let device = said::device(page, mac);
+    let device = said::device(page, crate::words::here(mac));
     let device = device.as_deref().unwrap_or("a device");
     let agent = page.agents.iter().find(|agent| agent.chosen);
     let settings = agent

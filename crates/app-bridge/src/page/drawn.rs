@@ -3,6 +3,7 @@
 //! `system`.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -30,6 +31,8 @@ struct From {
     around: Cell<Option<Around>>,
     look: RefCell<Rc<Look>>,
     halves: Cell<bool>,
+    /// What the person has unfolded on it.
+    unfolded: RefCell<BTreeSet<String>>,
 }
 
 impl From {
@@ -46,6 +49,8 @@ impl From {
             look: &self.look.borrow(),
             now: &self.now(),
             drawn: &self.drawn.borrow(),
+            searching: false,
+            unfolded: &self.unfolded.borrow(),
         };
         phone_ui::page(&self.screen.borrow(), &self.page, &app)
     }
@@ -118,6 +123,7 @@ impl Page {
             around: Cell::default(),
             look: RefCell::new(Rc::new(system::look(1.0))),
             halves: Cell::new(system::halves()),
+            unfolded: RefCell::default(),
         });
         let page = Shows {
             host: host.clone(),
@@ -214,7 +220,17 @@ impl App for Shows {
     type Effect = Do;
 
     fn step(&mut self, action: Do) -> Vec<Do> {
-        vec![action]
+        match action {
+            Do::EndSearch(then) => then.map_or_else(Vec::new, |then| self.step(*then)),
+            Do::Fold(name) => {
+                let mut unfolded = self.from.unfolded.borrow_mut();
+                if !unfolded.remove(&name) {
+                    unfolded.insert(name);
+                }
+                Vec::new()
+            }
+            action => vec![action],
+        }
     }
 
     fn stands_in(&mut self, around: &Around) -> Vec<Do> {
@@ -251,6 +267,7 @@ impl App for Shows {
             })),
             Do::PickPhotos(_) => self.host.picks(true),
             Do::PickFiles(_) => self.host.picks(false),
+            Do::Fold(_) | Do::EndSearch(_) => {}
         }
     }
 }

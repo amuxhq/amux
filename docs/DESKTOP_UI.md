@@ -66,6 +66,10 @@ installs itself and goes on from there (`desk-app/src/installed.rs`):
   download and Windows would ask about the app again. It adds a line to the
   Start menu and an entry to Installed apps. An older download opened later
   installs nothing and opens the app that is there.
+- Windows looks through a program it does not know as it is written and again
+  before it runs, for ten seconds and more on some PCs. So a line, "Installing
+  Amux…", shows from the start until the installed app has a window
+  (`desk-app/src/installing.rs`).
 - What the app keeps is in `%LOCALAPPDATA%\sh.amux.desk`. Never `Amux` there:
   that is `amux`, the daemon's own folder with the agents' records, since
   Windows takes the two names for one.
@@ -206,7 +210,8 @@ keyboard's height at this moment and the person's text size in
 
 - **A page keeps clear of the bars and the keyboard** by padding its list with
   `around.clear()`: rows pass under a bar, and the first and last come out from
-  it. A list that `follows` its end rises and falls with the keyboard.
+  it. A list that `follows` its end rises and falls with the keyboard, and in one
+  that `lifts` so does what a reader further up is reading.
 - **The field one types in is the system's.** `el::hosted(number)` keeps its
   place, as `el::page` does a web page's, and has the height the system's view
   asks for.

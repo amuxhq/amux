@@ -1,6 +1,8 @@
 use gui::color::Shade;
 use gui::text::Type;
 
+use crate::lines::Numbers;
+
 pub const REGULAR: u16 = 400;
 pub const MEDIUM: u16 = 500;
 pub const SEMIBOLD: u16 = 600;
@@ -21,6 +23,8 @@ pub struct Look {
     /// The words of a link to a page; where there is none they keep their own
     /// and have a line under them.
     pub link: Option<Shade>,
+    /// What the person picked, or wrote.
+    pub accent: Shade,
     pub added: Shade,
     pub removed: Shade,
 
@@ -49,6 +53,7 @@ pub struct Look {
     pub round: f32,
     pub small_round: f32,
 
+    pub numbers: Numbers,
     pub fence: Fence,
     pub chip: Chip,
     /// Behind a long paste in a message.
@@ -81,6 +86,8 @@ pub struct Fence {
     /// How far in its language starts, and what copies it ends.
     pub starts: f32,
     pub edge: f32,
+    /// How far in a line too long to show is cut off.
+    pub cut: f32,
     /// The mark that copies it, and how large what is pressed around it is.
     pub copy: f32,
     pub copies: [f32; 2],
@@ -114,6 +121,7 @@ pub mod tests {
             secondary: quiet,
             tertiary: quiet,
             link: None,
+            accent: ink,
             added: ink,
             removed: ink,
             well: quiet,
@@ -129,6 +137,15 @@ pub mod tests {
             caption: Type::words(11.0),
             round: 8.0,
             small_round: 5.0,
+            numbers: Numbers {
+                smaller: 0.86,
+                leading: 0.26,
+                before: 8.0,
+                after: 14.0,
+                end: 16.0,
+                digits: 4,
+                least: [2.6, 16.0],
+            },
             fence: Fence {
                 names: Type::words(12.0),
                 head: 26.0,
@@ -137,6 +154,7 @@ pub mod tests {
                 under_head: 2.0,
                 starts: 14.0,
                 edge: 12.0,
+                cut: 12.0,
                 copy: 12.0,
                 copies: [28.0, 22.0],
                 says: true,

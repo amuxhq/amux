@@ -329,7 +329,11 @@ impl Look2 {
     fn of(of: &Of<'_>, rows: &ReviewRows, since: bool, fixed: bool) -> Self {
         Self {
             chat: of.id.clone(),
-            set: Set::of(LOOK.numbers, of.desk.frame.code_size as f32, rows.last_line()),
+            set: Set::of(
+                LOOK.numbers,
+                of.desk.frame.code_size as f32,
+                rows.last_line(),
+            ),
             since,
             fixed,
         }

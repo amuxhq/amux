@@ -152,6 +152,17 @@ impl PhonePage {
     }
 }
 
+/// Where on the phone something is shown. Several are there at once: a page
+/// slides over the one beneath, and a sheet stands over both.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PhonePlace {
+    /// What a tab's stack stands on.
+    Tab(Tab),
+    Page(PhonePage),
+    /// Over the tabs and their pages.
+    Sheet,
+}
+
 /// What is shown over the tabs.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SheetKind {

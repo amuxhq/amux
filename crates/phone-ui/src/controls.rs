@@ -242,7 +242,11 @@ pub fn segmented<'a>(
         one.press(does).grow()
     });
     let choices: Vec<_> = choices.collect();
-    let choices = if stacks { column(choices) } else { row(choices) };
+    let choices = if stacks {
+        column(choices)
+    } else {
+        row(choices)
+    };
     choices
         .pad(inside)
         .fill(SUNKEN)

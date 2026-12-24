@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use app_phone::PhoneScreen;
+use app_phone::{PhonePlace, PhoneScreen};
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 pub use dispatch2::MainThreadBound as OnMain;
 use gui_ios::{Scroll, View};
@@ -14,7 +14,7 @@ use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
 use objc2_ui_kit::UIView;
 use phone_ui::Look;
 
-use super::{DrawnPlace, PageHost};
+use super::PageHost;
 use super::drawn::Page;
 use crate::PhoneApp;
 
@@ -40,7 +40,7 @@ pub struct Held {
 
 impl Held {
     pub fn new(
-        place: DrawnPlace,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,

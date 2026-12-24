@@ -10,21 +10,21 @@ use std::sync::Arc;
 use app_core::composer::ComposerAct;
 use app_core::review::ReviewAct;
 use app_core::Act;
-use app_phone::{PhoneIntent, PhoneScreen};
+use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 use gui::el::{El, nothing};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
 use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, Written};
 
-use super::{DrawnField, DrawnPlace, PageHost, system};
+use super::{DrawnField, PageHost, system};
 use crate::PhoneApp;
 
 /// What a page is drawn from. It lives beside the page's turns, since a
 /// newer screen can come in the middle of one: a press goes to the core
 /// and the core answers at once.
 struct From {
-    place: DrawnPlace,
+    place: PhonePlace,
     host: Arc<dyn PageHost>,
     /// The fields the app was last told of.
     fields: RefCell<Vec<DrawnField>>,
@@ -57,30 +57,15 @@ impl From {
             searching: self.searching.get(),
             unfolded: &self.unfolded.borrow(),
         };
-        let screen = self.screen.borrow();
-        match &self.place {
-            DrawnPlace::Tab(tab) if screen.frame.tab != *tab => None,
-            DrawnPlace::Tab(_) => phone_ui::root(&screen, &app),
-            DrawnPlace::Page(page) => phone_ui::page(&screen, page, &app),
-            DrawnPlace::Sheet => phone_ui::on_sheet(&screen, &app),
-        }
+        phone_ui::page(&self.screen.borrow(), &self.place, &app)
     }
 
     /// Takes in a newer screen, and says whether it did. The core drops a page
-    /// before the phone has slid it away: until then it shows what it last did.
+    /// or a sheet before the phone has slid it away: until then it shows what
+    /// it last did.
     fn takes(&self, screen: &Arc<PhoneScreen>) -> bool {
-        let was = self.screen.replace(screen.clone());
-        if Arc::ptr_eq(&was, screen) {
-            return false;
-        }
-        let there = match &self.place {
-            DrawnPlace::Page(page) => screen.frame.stack.iter().any(|it| it.page == *page),
-            DrawnPlace::Tab(_) | DrawnPlace::Sheet => self.page().is_some(),
-        };
-        if !there {
-            self.screen.replace(was);
-        }
-        there
+        phone_ui::draws(screen, &self.place)
+            && !Arc::ptr_eq(&self.screen.replace(screen.clone()), screen)
     }
 
     /// Before the page is drawn, so that a field is there as its place is.
@@ -141,12 +126,15 @@ impl Page {
     /// `shows` puts it in a view, and says where what it asks goes. None where
     /// nothing is drawn here for that place.
     pub fn new(
-        place: DrawnPlace,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,
         shows: impl FnOnce(Rc<Turns<Shows>>) -> (system::Shown, Rc<dyn Window>),
     ) -> Option<Rc<Self>> {
+        if !phone_ui::draws(&screen, &place) {
+            return None;
+        }
         let from = Rc::new(From {
             place,
             host,
@@ -164,7 +152,6 @@ impl Page {
             ui.fonts().from_system(system::Installed);
             from.stands_in(&ui.how_it_stands());
         });
-        from.page()?;
         let (view, _window) = shows(turns.clone());
         turns.in_window(&_window);
         let page = Rc::new(Self {
@@ -263,11 +250,8 @@ impl App for Shows {
     }
 
     fn stands_until(&self, now: Time) -> Option<Time> {
-        let DrawnPlace::Page(page) = &self.0.place else {
-            return None;
-        };
         let clock = self.0.now().ms();
-        let more = phone_ui::stands_for(&self.0.screen.borrow(), page, clock)?;
+        let more = phone_ui::stands_for(&self.0.screen.borrow(), &self.0.place, clock)?;
         Some(now + more)
     }
 

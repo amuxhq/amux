@@ -40,6 +40,7 @@ import sh.amux.bridge.ReadFileInterface
 import sh.amux.appphone.PhoneIntent
 import sh.amux.appphone.PhoneOfferView
 import sh.amux.appphone.PhonePage
+import sh.amux.appphone.PhonePlace
 import sh.amux.appphone.SheetKind
 import sh.amux.appphone.StackPage
 import sh.amux.core.mirror.PhoneMirror
@@ -67,7 +68,6 @@ import sh.amux.features.AmuxSheet
 import sh.amux.features.ChatPage
 import sh.amux.features.ComposerPlatform
 import sh.amux.bridge.DrawnPage
-import sh.amux.bridge.DrawnPlace
 import sh.amux.bridge.PageHost
 import sh.amux.features.DevicesPage
 import sh.amux.features.NewAgentPage
@@ -112,7 +112,7 @@ fun PhoneShell(
     /** A picture the platform holds, by the source the core knows it as. */
     picture: (ULong) -> ByteArray? = { null },
     /** A page drawn by the core's own toolkit; none where the pages are this app's. */
-    drawn: ((DrawnPlace, PageHost) -> DrawnPage?)? = null,
+    drawn: ((PhonePlace, PageHost) -> DrawnPage?)? = null,
 ) {
     val frame = mirror.frame
     val pages = mirror.shared.pages
@@ -256,7 +256,7 @@ private fun PhonePages(
     onLocal: (SettingsAction) -> Unit,
     webs: PageWebs,
     composer: ComposerPlatform,
-    drawn: ((DrawnPlace, PageHost) -> DrawnPage?)?,
+    drawn: ((PhonePlace, PageHost) -> DrawnPage?)?,
 ) {
     val frame = mirror.frame
     val goBack = { go(frame.back.value) }
@@ -329,7 +329,7 @@ private fun ChatOnTop(
     act: (Act) -> Unit,
     blob: (ByteKey) -> ByteArray?,
     composer: ComposerPlatform,
-    drawn: ((DrawnPlace, PageHost) -> DrawnPage?)?,
+    drawn: ((PhonePlace, PageHost) -> DrawnPage?)?,
 ) {
     val chat = mirror.shared.chats[id] ?: return
     val back = mirror.frame.back.value
@@ -341,7 +341,7 @@ private fun ChatOnTop(
         open = { tool -> send(PhoneIntent.Open(PhonePage.Tool(id, tool))) },
         blob = blob,
         platform = composer,
-        drawn = drawn?.let { make -> { host -> make(DrawnPlace.Page(page), host) } },
+        drawn = drawn?.let { make -> { host -> make(PhonePlace.Page(page), host) } },
         send = send,
     )
 }

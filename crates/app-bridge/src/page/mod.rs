@@ -22,7 +22,7 @@ use std::sync::Arc;
 #[cfg(target_os = "android")]
 use android as system;
 use app_core::FieldId;
-use app_core::kit::Given;
+use app_core::kit::{ChatId, Given, HostNews};
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 pub use bar::{BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar};
 #[cfg(target_os = "ios")]
@@ -44,6 +44,35 @@ pub struct DrawnField {
     pub secret: bool,
     /// It takes a number.
     pub number_wanted: bool,
+}
+
+/// Something of the app's that stands on a page beside its fields, by the
+/// number of its place there.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum DrawnHosts {
+    /// What has the keyboard for this view of a terminal, and gives the core
+    /// what is typed. Nothing of it shows.
+    Keys {
+        number: u64,
+        chat: ChatId,
+        view: u64,
+    },
+    /// The web view of this page of a chat's.
+    Web {
+        number: u64,
+        chat: ChatId,
+        page: u64,
+    },
+}
+
+/// How a page's web view stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
+pub struct WebStands {
+    /// It can go to the page it was on before, and forward again.
+    pub back: bool,
+    pub forward: bool,
+    /// How much of a load under way is done, to 1.
+    pub loading: Option<f32>,
 }
 
 /// A sheet the app is to put up, with [`PhonePlace::Sheet`] in it.
@@ -102,6 +131,13 @@ pub trait PageHost: Send + Sync {
     fn reports(&self);
     /// Puts the keyboard away.
     fn leaves_field(&self);
+    /// Has the page's web view go to the page it was on before, or forward
+    /// again.
+    fn turns_web(&self, forward: bool);
+    /// Types what is on the clipboard where the page has the app's keyboard.
+    fn pastes(&self);
+    /// The core is to hear this of the page.
+    fn hears(&self, news: HostNews);
 }
 
 /// A page, for as long as the app holds it.
@@ -179,6 +215,30 @@ impl DrawnPage {
         let _ = on;
     }
 
+    /// What of the app's is to stand on it beside its fields.
+    pub fn hosts(&self) -> Option<DrawnHosts> {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        return self.held.get_on_main(|it| it.page.hosts());
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        None
+    }
+
+    /// How the web view on it stands now.
+    pub fn web_stands(&self, now: WebStands) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |it| it.page.web_stands(now));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = now;
+    }
+
+    /// Whether a keyboard of keys is connected.
+    pub fn attached(&self, on: bool) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |it| it.page.attached(on));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = on;
+    }
+
     /// The screen as it froze for the report the page is of, as a picture's
     /// file.
     pub fn froze(&self, picture: Vec<u8>) {
@@ -200,13 +260,16 @@ impl DrawnPage {
         }
     }
 
-    /// The `UIView` that stands where a chat's page has the edge its overview
-    /// is pulled in by. A view the app puts in it is laid out each time the
-    /// page moves it.
+    /// Where a chat's page has the edge its overview is pulled in by: on an
+    /// iPhone the `UIView` that stands there, on Android the number its
+    /// `PageView` has for the place. A view the app puts in it is laid out
+    /// each time the page moves it.
     pub fn overview_place(&self) -> u64 {
         #[cfg(target_os = "ios")]
         return self.held.get_on_main(|it| it.overview_place());
-        #[cfg(not(target_os = "ios"))]
+        #[cfg(target_os = "android")]
+        return phone_ui::OVERVIEW_TAB;
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         0
     }
 

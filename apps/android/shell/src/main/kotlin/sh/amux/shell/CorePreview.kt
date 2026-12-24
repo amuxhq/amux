@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -17,19 +18,13 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyController
@@ -41,23 +36,17 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import sh.amux.appcore.Act
 import sh.amux.appcore.ChatId
-import sh.amux.appcore.Offer
 import sh.amux.appcore.PageFile
 import sh.amux.appcore.PageGo
 import sh.amux.appcore.PageKind
-import sh.amux.appcore.PageProblem
 import sh.amux.appcore.PageTo
 import sh.amux.appcore.PageView
 import sh.amux.appcore.PreviewsAct
+import sh.amux.bridge.WebStands
 import sh.amux.bridge.pageMayGo
 import sh.amux.bridge.pagePath
 import sh.amux.bridge.pageUrl
-import sh.amux.core.mirror.ChatMirror
-import sh.amux.features.BrowserAction
-import sh.amux.features.BrowserNotice
-import sh.amux.features.BrowserProblem
-import sh.amux.features.BrowserScreen
-import sh.amux.features.BrowserScreenState
+import sh.amux.features.DrawnWeb
 
 /**
  * The reserved host `.html` files from the chat are served under: `.invalid`
@@ -70,9 +59,6 @@ internal const val PAGE_BASE: String = "https://$PAGE_HOST"
 
 /** How long a page's file may take to arrive from the agent's device. */
 private const val PAGE_READ_MS: Long = 60_000
-
-/** The page the notice links to, on what a preview is and why `localhost` there is the phone. */
-private const val LEARN_MORE = "https://amux.sh/docs/use/previews"
 
 /**
  * The web views of every chat's pages, each kept while its page is in the
@@ -329,83 +315,21 @@ class PageWebs(private val context: Context) {
 private fun notFound(): WebResourceResponse =
     WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
-/** One of a chat's pages, on a page over it, as the core shows it. */
-@Composable
-internal fun CorePage(
-    chat: ChatMirror,
-    id: ChatId,
-    page: ULong,
-    webs: PageWebs,
-    press: (Offer) -> Unit,
-    back: () -> Unit,
-) {
-    val context = LocalContext.current
-    val shown = chat.previews.value?.pages?.firstOrNull { it.id == page } ?: return
-    val web = webs.of(id, shown)
-    LaunchedEffect(web, shown.go, shown.kind) { web.follow(shown.go, shown.kind) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        web.files.picked(it.data)
-    }
-    SideEffect { web.openPicker = picker::launch }
-    BackHandler(enabled = web.canGoBack) { web.view.goBack() }
-    val device = when (val kind = shown.kind) {
-        is PageKind.Preview -> kind.device
-        is PageKind.File -> chat.agent.value?.card?.host.orEmpty()
-    }
-    BrowserScreen(
-        state = BrowserScreenState(
-            address = shown.address,
-            label = (shown.kind as? PageKind.Preview)?.label.orEmpty(),
-            progress = web.progress,
-            canGoBack = web.canGoBack,
-            canGoForward = web.canGoForward,
-            problem = shown.failure?.let { problem(it, device) },
-            notice = shown.notice?.let { BrowserNotice(address = it, device = device) },
-            reloadedFrom = device.takeIf { shown.reloaded },
-        ),
-        onAction = { action ->
-            when (action) {
-                BrowserAction.Leave -> back()
-                is BrowserAction.Go -> webs.act(Act.Previews(id, PreviewsAct.Go(page, action.typed)))
-                BrowserAction.GoBack -> web.view.goBack()
-                BrowserAction.GoForward -> web.view.goForward()
-                BrowserAction.Reload -> press(shown.reload)
-                BrowserAction.CopyAddress -> press(shown.copyAddress)
-                BrowserAction.DismissNotice, BrowserAction.DismissReloaded -> press(shown.dismiss)
-                BrowserAction.LearnMore -> ShellPlatform.openExternalUrl(context, LEARN_MORE)
-            }
-        },
-    ) {
-        key(web.view) {
-            AndroidView(factory = { web.view }, modifier = Modifier.fillMaxSize())
-        }
-    }
-}
+/** The web view of a page as a drawn page stands it, with the [page] as the core last had it. */
+internal class HostedWeb(private val web: PageWebs.PageWeb, private val page: PageView) : DrawnWeb {
+    override val view: View get() = web.view
 
-/** Why a page shows nothing, naming the device. */
-@Composable
-private fun problem(why: PageProblem, device: String): BrowserProblem = when (why) {
-    is PageProblem.NothingListening -> BrowserProblem(
-        stringResource(R.string.shell_page_nothing_listening, why.port.toInt()),
-        stringResource(R.string.shell_page_nothing_listening_detail, device, why.port.toInt()),
-    )
-    PageProblem.PlanLapsed -> BrowserProblem(
-        stringResource(R.string.shell_page_plan_lapsed, device),
-        stringResource(R.string.shell_page_plan_lapsed_detail, device),
-    )
-    is PageProblem.NotTheDevice -> BrowserProblem(
-        stringResource(R.string.shell_page_not_the_device, why.address, device),
-        stringResource(R.string.shell_page_not_the_device_detail, device),
-    )
-    PageProblem.Unreachable -> BrowserProblem(
-        stringResource(R.string.shell_page_unreachable, device),
-        stringResource(R.string.shell_page_unreachable_detail, device),
-    )
-    is PageProblem.Refused -> BrowserProblem(stringResource(R.string.shell_page_refused, why.address), why.said)
-    is PageProblem.NotLoaded -> BrowserProblem(null, why.said)
-    PageProblem.Stopped -> BrowserProblem(
-        stringResource(R.string.shell_browser_stopped),
-        stringResource(R.string.shell_browser_stopped_detail),
-    )
-    is PageProblem.NoProxy -> BrowserProblem(null, why.said)
+    override val stands get() = WebStands(back = web.canGoBack, forward = web.canGoForward, loading = web.progress)
+
+    override fun turns(forward: Boolean) = if (forward) web.view.goForward() else web.view.goBack()
+
+    @Composable
+    override fun Here(live: Boolean) {
+        LaunchedEffect(web, page.go, page.kind) { web.follow(page.go, page.kind) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            web.files.picked(it.data)
+        }
+        SideEffect { web.openPicker = picker::launch }
+        BackHandler(enabled = live && web.canGoBack) { web.view.goBack() }
+    }
 }

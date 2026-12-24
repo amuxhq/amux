@@ -6,24 +6,32 @@ use app_core::devices::DeviceRow;
 use app_core::files::{FileView, FilesOf, FolderView, Listing};
 use app_core::fleet::{AgentMenu, NoAgents};
 use app_core::kit::{self, ChatId};
+use app_core::previews::PageKind;
 use app_core::review::{ReviewAct, ReviewShown};
+use app_core::terminals::{TerminalItem, TerminalState, TerminalsAct};
 use app_core::{Act, ChatPane, DeviceLine, DevicePlace, Offline, Reach, Tool};
 use app_phone::{PhoneIntent, PhonePage, PhonePlace, PhoneScreen, Tab};
 use gui::el::Offer;
 use ui_parts::said::{count_of, device, facts, offer, plural};
-use ui_parts::{devices as of_devices, files as of_files, fleet, review as of_review};
+use ui_parts::{
+    devices as of_devices, files as of_files, fleet, review as of_review, terminal as of_terminal,
+};
 use ui_state::{Composer, Waiting};
 
 use crate::agents::from_frame;
 use crate::does::Do;
 use crate::look::{Look, System};
 use crate::settings::called;
+use crate::web::{WebNow, turn};
 use crate::{HERE, InSheet, Now, in_sheet};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bar {
     pub title: String,
     pub under: Option<String>,
+    /// What is under the title is a path, which says most at its end: where
+    /// it is too long, its start goes.
+    pub path: bool,
     /// Lines added and removed, said before what is `under` the title.
     pub changed: Option<[u32; 2]>,
     /// The title stands large at the top of the page until it is scrolled.
@@ -150,6 +158,8 @@ pub struct On<'a> {
     pub now: &'a Now,
     /// As [`FromApp::searching`](crate::FromApp::searching).
     pub searching: bool,
+    /// As [`FromApp::web`](crate::FromApp::web).
+    pub web: WebNow,
 }
 
 /// The bar over a place, as the core has it now. The way back is the app's
@@ -166,7 +176,7 @@ pub fn bar(screen: &PhoneScreen, place: &PhonePlace, on: &On) -> Bar {
         }
         // It stands under the chat's own.
         PhonePlace::Card(_) => Bar::default(),
-        PhonePlace::Page(page) => on_stack(screen, page),
+        PhonePlace::Page(page) => on_stack(screen, page, on),
         PhonePlace::Sheet(_) => {
             in_sheet(screen).map_or_else(Bar::default, |what| sheet(screen, &what))
         }
@@ -349,7 +359,7 @@ fn one_device(row: &DeviceRow, on: &On) -> Bar {
     }
 }
 
-fn on_stack(screen: &PhoneScreen, page: &PhonePage) -> Bar {
+fn on_stack(screen: &PhoneScreen, page: &PhonePage, on: &On) -> Bar {
     match page {
         PhonePage::Chat(id) | PhonePage::Message(id) => {
             screen.chats.get(id).map_or_else(Bar::default, chat)
@@ -357,6 +367,14 @@ fn on_stack(screen: &PhoneScreen, page: &PhonePage) -> Bar {
         PhonePage::Tool(id, Tool::Review) => {
             let shown = screen.chats.get(id).and_then(|it| it.parts.review.as_ref());
             shown.map_or_else(|| titled("Review"), |shown| review(id, shown))
+        }
+        PhonePage::Tool(id, Tool::Terminal(view)) => {
+            let chat = screen.chats.get(id);
+            chat.map_or_else(Bar::default, |chat| terminal(id, chat, *view, on))
+        }
+        PhonePage::Tool(id, Tool::Page(page)) => {
+            let chat = screen.chats.get(id);
+            chat.map_or_else(Bar::default, |chat| web(chat, *page, on))
         }
         PhonePage::Tool(id, tool) => files(screen, &FilesOf::Agent(id.clone()), tool),
         PhonePage::DeviceFiles(of, tool) => files(screen, of, tool),
@@ -436,6 +454,112 @@ fn of_agent(menu: &AgentMenu) -> [Choice; 7] {
         choice("settled", "Settle", offer(&menu.settle)),
         choice("trash", "Delete Agent", offer(&menu.delete)).warns(),
     ]
+}
+
+/// The other terminals of the chat's folder are a press away from each.
+fn terminal(id: &ChatId, chat: &ChatPane, view: u64, on: &On) -> Bar {
+    let Some(terminals) = &chat.terminals else {
+        return titled("Terminal");
+    };
+    let named = |it: &TerminalItem| match &*it.name {
+        "" => "Terminal".to_owned(),
+        name => name.to_owned(),
+    };
+    let tab = terminals.tabs.iter().find(|tab| tab.view == view);
+    let shell = tab.and_then(|tab| tab.shell.as_ref());
+    let shown = terminals.screen.as_ref().filter(|it| it.view == view);
+    let state = shown.map(|it| &it.state).or(tab.map(|tab| &tab.state));
+    let under = match state {
+        Some(TerminalState::Ended { .. }) => None,
+        Some(TerminalState::Lost) => Some(of_terminal::RECONNECTING.to_owned()),
+        _ if shown.is_some_and(|it| it.unsent) => Some(of_terminal::UNSENT.to_owned()),
+        _ => None,
+    };
+    let folder = shell.map(|shell| fleet::folder(&shell.cwd));
+    let shells = terminals.shells.iter().map(|it| Choice {
+        more: Some(fleet::folder(&it.cwd)).filter(|folder| !folder.is_empty()),
+        ticked: it.tab == Some(view),
+        ..choice("terminal", &named(it), offer(&it.show))
+    });
+    let new = choice("plus", "New Terminal", offer(&terminals.new));
+    let parts = [shells.collect(), vec![new]];
+    let all = Button {
+        shows: Shows::Icon("list"),
+        name: "Terminals".to_owned(),
+        does: Does::Menu(
+            parts
+                .into_iter()
+                .filter(|it: &Vec<_>| !it.is_empty())
+                .collect(),
+        ),
+    };
+    let choices = shown.map(|it| {
+        // A keyboard on an iPhone has the system's own way to paste.
+        let live = matches!(it.state, TerminalState::Live);
+        let paste = match live && on.look.system == System::Android {
+            true => Offer::Ready(Do::Paste),
+            false => Offer::Hidden,
+        };
+        // What the core offers gives it a name: a person types that first.
+        let rename = match offer(&it.rename) {
+            Offer::Ready(_) => {
+                let asks = TerminalsAct::AskName { view };
+                Offer::Ready(Act::Terminals(id.clone(), asks).into())
+            }
+            not => not,
+        };
+        [
+            choice("clipboard-list", "Paste", paste),
+            choice(
+                "message-square-text",
+                "Send Screen to Chat",
+                offer(&it.send_screen),
+            ),
+            choice("pencil", "Rename", rename),
+            choice("x", "Close", offer(&it.close)),
+            choice("stop", "End Terminal", offer(&it.end)).warns(),
+        ]
+    });
+    Bar {
+        path: under.is_none(),
+        under: under.or(folder).filter(|it| !it.is_empty()),
+        end: [all]
+            .into_iter()
+            .chain(more(choices.into_iter().flatten()))
+            .collect(),
+        ..titled(shell.map_or("Terminal".to_owned(), named))
+    }
+}
+
+/// Where it is stands on the page, in a field. On an iPhone there are no
+/// buttons under a page, and what turns its pages is here.
+fn web(chat: &ChatPane, page: u64, on: &On) -> Bar {
+    let previews = chat.previews.iter();
+    let Some(view) = previews.flat_map(|it| &it.pages).find(|it| it.id == page) else {
+        return titled("Web Page");
+    };
+    let host = chat.agent.card.as_ref().map(|card| &*card.host);
+    let (title, host) = match &view.kind {
+        PageKind::Preview { label, device, .. } => (&**label, Some(&**device)),
+        PageKind::File { .. } => (&*view.address, host),
+    };
+    let title = if title.is_empty() { "Web Page" } else { title };
+    let reload = offer(&view.reload);
+    let copies = choice("copy", "Copy Address", offer(&view.copy_address));
+    let (first, choices) = match on.look.system {
+        System::Android => (None, vec![copies]),
+        System::Iphone => {
+            let back = choice("arrow-left", "Back", turn(&on.web, false));
+            let forward = choice("arrow-right", "Forward", turn(&on.web, true));
+            let first = button("refresh-cw", "Reload", reload);
+            (first, vec![back, forward, copies])
+        }
+    };
+    Bar {
+        under: host.map(|host| device(host).to_owned()),
+        end: first.into_iter().chain(more(choices)).collect(),
+        ..titled(title)
+    }
 }
 
 fn review(id: &ChatId, shown: &ReviewShown) -> Bar {

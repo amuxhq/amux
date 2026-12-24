@@ -58,7 +58,6 @@ fun AmuxTheme(
     appearanceMode: AppearanceMode = AppearanceMode.System,
     design: AmuxDesign = AmuxDesign.App,
     reducedMotion: Boolean? = null,
-    photographed: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val resolved = appearanceMode.resolve(systemDark = isSystemInDarkTheme())
@@ -66,21 +65,18 @@ fun AmuxTheme(
         appearance = resolved,
         design = design,
         reducedMotion = reducedMotion,
-        photographed = photographed,
         content = content,
     )
 }
 
 /**
- * Root theme pinned to an explicit [Appearance] (used by previews, storybook,
- * and tests).
+ * Root theme pinned to an explicit [Appearance].
  */
 @Composable
 fun AmuxTheme(
     appearance: Appearance,
     design: AmuxDesign = AmuxDesign.App,
     reducedMotion: Boolean? = null,
-    photographed: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = remember(design, appearance) { design.colors(appearance) }
@@ -103,7 +99,6 @@ fun AmuxTheme(
         LocalAmuxTypography provides typography,
         LocalAmuxAppearance provides appearance,
         LocalAmuxReducedMotion provides reducedMotion,
-        LocalAmuxPhotographed provides photographed,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -122,14 +117,12 @@ fun AmuxTheme(
     darkTheme: Boolean,
     design: AmuxDesign = AmuxDesign.App,
     reducedMotion: Boolean? = null,
-    photographed: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     AmuxTheme(
         appearance = if (darkTheme) Appearance.Dark else Appearance.Light,
         design = design,
         reducedMotion = reducedMotion,
-        photographed = photographed,
         content = content,
     )
 }

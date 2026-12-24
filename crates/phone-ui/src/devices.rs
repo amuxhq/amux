@@ -74,16 +74,8 @@ fn none(look: &Look, network: Option<&NetworkView>) -> El<Do> {
             Sight::Refused { .. } | Sight::NoNetwork { .. } | Sight::Failed { .. }
         )
     });
-    let how = match look.system {
-        System::Iphone => {
-            "Open amux on a device on this network to pair it, or scan the code it shows with the \
-             Camera app."
-        }
-        System::Android => {
-            "Open amux on a device on this network to pair it, or scan the code it shows with the \
-             camera."
-        }
-    };
+    let how = "Open amux on a device on this network to pair it, or scan the code it shows with the \
+               Camera app.";
     let found = column([
         words(span("No devices yet", look.title, INK)),
         words(span(
@@ -189,7 +181,7 @@ fn pressed(look: &Look, row_of: &DeviceRow, now: &Now, does: Offer<Do>) -> El<Do
                 does: ignore.clone(),
             };
             let whole = whole.second_menu(vec![Item::new(IGNORE, ignore)]);
-            swipes(look, whole, Vec::new(), vec![after]).id(&row_of.host)
+            swipes(whole, Vec::new(), vec![after]).id(&row_of.host)
         }
     }
 }

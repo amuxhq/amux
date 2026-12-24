@@ -1,7 +1,5 @@
 package sh.amux.features
 
-import sh.amux.design.AmuxIcon
-import sh.amux.design.Icon
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.min
 import sh.amux.design.AmuxColors
+import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
+import sh.amux.design.Icon
 import sh.amux.uiformat.AttachmentView
-import sh.amux.words.ChatWords
 
 /**
  * How a chip set in a line of words is drawn: as tall as the line, so lines
@@ -174,3 +173,14 @@ private val ChipShape = RoundedCornerShape(6.dp)
 
 /** A faint wash of the ink, so a chip reads on any surface it is set on. */
 private const val ChipFillAlpha = 0.08f
+
+private fun attachmentKindIcon(kind: ChatWords.AttachmentKind): AmuxIcon = when (kind) {
+    ChatWords.AttachmentKind.Image -> AmuxIcon.Image
+    ChatWords.AttachmentKind.Video -> AmuxIcon.Play
+    ChatWords.AttachmentKind.File -> AmuxIcon.FileText
+    ChatWords.AttachmentKind.Text -> AmuxIcon.FileText
+    ChatWords.AttachmentKind.Review -> AmuxIcon.Review
+    ChatWords.AttachmentKind.Page -> AmuxIcon.Globe
+    ChatWords.AttachmentKind.Terminal -> AmuxIcon.Terminal
+    ChatWords.AttachmentKind.Empty -> AmuxIcon.Paperclip
+}

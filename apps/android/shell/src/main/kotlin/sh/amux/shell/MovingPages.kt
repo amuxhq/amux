@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -66,14 +65,14 @@ internal class PageMoves(first: At) {
     val shown: List<At>
         get() = two?.let { (over, under) -> listOf(under, over).map { if (it.name == on.name) on else it } } ?: listOf(on)
 
-    /** The core has the person here now. [moves] is false where the change is just seen. */
-    fun goes(to: At, moves: Boolean) {
+    /** The core has the person here now. */
+    fun goes(to: At) {
         val was = on
         on = to
         if (was.name == to.name) return
         val deeper = to.depth > was.depth || (to.depth == was.depth && (to.id ?: 0u) > (was.id ?: 0u))
         two = when {
-            !moves || (to.id == null && was.id == null) -> null
+            to.id == null && was.id == null -> null
             deeper -> to to was
             else -> was to to
         }

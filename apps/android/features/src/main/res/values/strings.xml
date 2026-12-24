@@ -1,165 +1,98 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Navigation & common controls -->
-    <string name="tab_agents">Agents</string>
-    <string name="tab_computers">Devices</string>
     <string name="action_back">Back</string>
     <string name="action_close">Close</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_ok">OK</string>
-    <string name="action_clear">Clear</string>
-    <string name="action_retry">Retry</string>
     <string name="action_try_again">Try Again</string>
-    <string name="action_done">Done</string>
-    <string name="action_more">More</string>
-
-    <!-- Agents home -->
-    <string name="home_title">Agents</string>
-    <string name="home_settled_title">Settled</string>
-    <string name="home_subtitle_nothing">Nothing needs you</string>
-    <string name="home_subtitle_needs_you">%1$d need you</string>
     <string name="home_new_agent">New Agent</string>
-    <string name="home_search_button">Search</string>
-    <string name="home_section_working">Working</string>
-    <string name="home_working_spoken">Working, %1$d agents</string>
-    <string name="home_search_placeholder">Search</string>
-    <string name="home_search_close">Close Search</string>
-    <string name="fold_state_open">Open</string>
-    <string name="fold_state_folded">Folded</string>
-    <string name="home_search_clear">Clear Search</string>
-    <string name="home_filter_all">All</string>
-    <string name="home_filter_needs_you">Needs you</string>
-    <string name="home_filter_needs_you_count">Needs you %1$d</string>
-    <string name="home_filter_working">Working</string>
-    <string name="home_section_settled">Settled</string>
-    <string name="home_row_spoken_pinned">pinned</string>
-    <string name="home_row_spoken_member_needs_you">a subagent needs you</string>
-    <string name="home_row_spoken_new">new</string>
-    <string name="home_settled_row">Settled, %1$d</string>
-    <string name="home_row_settle_held">Settle held · sends when %1$s is back</string>
-    <string name="home_no_matches_title">No agents match</string>
-    <string name="home_no_matches_detail">Try other words, or another scope.</string>
-    <string name="home_settled_empty_title">Nothing settled</string>
-    <string name="home_settled_empty_detail">Hold an agent to settle it once you are done with it.</string>
-    <string name="home_no_agents_title">No agents yet</string>
-    <string name="home_no_agents_detail">Start an agent on a device and it appears here.</string>
-
-    <!-- Row actions sheet & dialogs -->
-    <string name="home_action_pin">Pin</string>
-    <string name="home_action_unpin">Unpin</string>
-    <string name="home_action_rename">Rename</string>
-    <string name="home_action_settle">Settle</string>
-    <string name="home_action_unsettle">Un-settle</string>
-    <string name="home_action_cancel_settle">Cancel Settle</string>
-    <string name="home_action_delete_agent">Delete Agent</string>
-    <string name="home_action_delete">Delete</string>
-
-    <!-- Callouts & offers -->
-    <string name="callout_away_title">%1$s is away</string>
-    <string name="callout_away_detail">Relayed connections need Pro</string>
-    <string name="callout_subscribe">Subscribe</string>
-    <string name="callout_unreachable_title">%1$s is out of reach</string>
-    <string name="callout_unreachable_detail">Sign in to reach it through the relay</string>
-    <string name="callout_sign_in">Sign In</string>
-    <string name="callout_signing_in">Signing in…</string>
-    <string name="callout_notifications_title">Get notified</string>
-    <string name="callout_notifications_detail">When an agent needs you</string>
-    <string name="callout_notifications_turn_on">Turn On</string>
-    <string name="callout_dismiss">Dismiss</string>
-
-    <!-- First run -->
-    <string name="first_run_title">Pair your first device</string>
-    <string name="first_run_explain">amux runs agents on your devices. Pair one and its agents appear here.</string>
-    <string name="first_run_looking">Looking on this network</string>
-    <string name="first_run_looking_more">Looking for more</string>
-    <string name="first_run_nothing_title">Nothing found yet</string>
-    <string name="first_run_nothing_detail_html">On your computer, open amux and choose &lt;b>Show QR Code&lt;/b>, then scan it with this phone’s camera. That works on networks that keep devices apart.</string>
-    <string name="first_run_no_amux">No amux there yet?</string>
-    <string name="first_run_send_link">Send yourself the link</string>
-    <string name="network_unseen_title">amux can’t see this network</string>
-    <string name="network_unseen_no_wifi_title">This phone isn’t on Wi-Fi</string>
-    <string name="network_unseen_no_wifi">Join the Wi-Fi your device is on, and amux looks for it there.</string>
-    <string name="network_unseen_refused">Android didn’t let amux look for devices on this network. Try again, or join another Wi-Fi.</string>
-    <string name="network_unseen_open_wifi">Open Wi-Fi Settings</string>
-    <string name="network_unexplained_title">amux looks for your devices on this network</string>
-    <string name="network_unexplained_detail">It finds the computers running amux here, so you can pair with one without typing anything.</string>
-    <string name="network_look">Look for Devices</string>
-    <string name="network_refused">amux isn’t allowed to look for devices on this network. Allow it in Settings.</string>
-    <string name="network_open_settings">Open Settings</string>
-    <string name="first_run_have_account">Have an amux account?</string>
-
     <!-- Account switcher -->
     <string name="accounts_switch_label">Switch Account</string>
-    <string name="accounts_sheet_title">Accounts</string>
-    <string name="accounts_add">Add Account</string>
-    <string name="accounts_sign_in">Sign In</string>
-    <string name="accounts_usage">Usage</string>
-    <string name="accounts_settings">Settings</string>
-    <string name="accounts_signed_out_tap">Signed out · tap to sign in</string>
-    <string name="accounts_selected">Selected</string>
-
-    <!-- Pair offer cards -->
-
-    <!-- Devices tab -->
-    <string name="hosts_title">Devices</string>
-    <string name="hosts_subtitle_reachable">%1$d reachable</string>
-    <string name="hosts_subtitle_away_one">1 needs Pro</string>
-    <string name="hosts_subtitle_away">%1$d need Pro</string>
-    <string name="hosts_subtitle_offline">%1$d offline</string>
-    <string name="hosts_ready_header">Ready to pair</string>
-    <string name="hosts_ignored">Ignored</string>
-    <string name="hosts_ignored_spoken">Ignored, %1$d</string>
-    <string name="hosts_ignored_shown">Shown</string>
-    <string name="hosts_ignored_hidden">Hidden</string>
-    <string name="device_pair">Pair</string>
-    <string name="device_get_pro">Get Pro</string>
-    <string name="device_ignore">Ignore</string>
-    <string name="device_restore">Restore</string>
-    <string name="device_row_spoken">%1$s, %2$s</string>
-    <string name="device_row_button_spoken">%1$s %2$s</string>
-    <string name="hosts_empty_title">No devices yet</string>
-    <string name="hosts_empty_detail">A device running amux on this network appears here, ready to pair.</string>
-    <string name="hosts_empty_hint">Open amux on a device on this network to pair it, or scan the code it shows with the camera.</string>
-
-    <!-- Pairing sheet -->
-    <string name="pairing_title_generic">Pair a Device</string>
-    <string name="pairing_title_pairing">Pairing with %1$s</string>
-    <string name="pairing_title_scanned">Pair with %1$s?</string>
-    <string name="pairing_title_paired">Paired with %1$s</string>
-    <string name="pairing_title_ended">Not paired with %1$s</string>
-    <string name="pairing_device_fallback">the device</string>
-    <string name="pairing_number_label">Number</string>
-    <string name="pairing_number_spoken">Number, %1$s</string>
-    <string name="pairing_compare">Does %1$s show the same number? Confirm on both.</string>
-    <string name="pairing_scanned_detail">You scanned its code. This phone can then run agents there as you.</string>
-    <string name="pairing_paired_detail">Its agents are on your phone now.</string>
-    <string name="pairing_name_taken">You have another device called %1$s. Renaming one, in its settings, tells them apart.</string>
-    <string name="pairing_connecting">Getting a number to compare</string>
-    <string name="pairing_waiting">Waiting for %1$s</string>
-    <string name="pairing_nothing_there">Nothing on %1$s? Open amux there.</string>
-    <string name="pairing_button_match">They Match</string>
-    <string name="pairing_button_pair">Pair</string>
-    <string name="pairing_button_not_now">Not Now</string>
-    <string name="pairing_button_get_pro">Get Pro</string>
-    <string name="pairing_button_through_account">Pair Through My Account</string>
-    <string name="pairing_ended_said_no">%1$s said no.</string>
-    <string name="pairing_ended_busy">%1$s is pairing with another device. Try again in a minute.</string>
-    <string name="pairing_ended_unanswered">Nobody answered on %1$s.</string>
-    <string name="pairing_ended_unreachable">%1$s isn’t answering. It may be asleep, or amux isn’t running there. Scan the code on %1$s instead.</string>
-    <string name="pairing_ended_unreachable_scanned">%1$s isn’t answering. Is this phone on the same Wi-Fi? Guest and office networks often keep devices apart, and a VPN on either device can hide it. Or pair through your amux account, from any network: sign in on both. That needs Pro.</string>
-    <string name="pairing_ended_too_old">Update amux on %1$s to pair.</string>
-    <string name="pairing_ended_needs_pro">Only a relayed connection reaches %1$s, and relayed connections need Pro.</string>
-    <string name="pairing_ended_code_used">That code no longer works. Show a new one on %1$s.</string>
-    <string name="pairing_ended_this_device">That code is this device’s own.</string>
-    <string name="pairing_ended_withdrawn">The request was withdrawn.</string>
-    <string name="pairing_ended_failed">Pairing with %1$s didn’t work.</string>
-    <string name="pairing_ended_failed_words">Pairing with %1$s didn’t work: %2$s.</string>
-    <string name="pairing_needs_account_title">That device is not on this network</string>
-    <string name="pairing_needs_account_detail">Only a relayed connection reaches it, and that needs your amux account. Sign in to pair.</string>
-    <string name="pairing_needs_account_kept">Then the pairing goes on from here.</string>
-
     <!-- Store failure -->
     <string name="store_failure_title">Store unavailable</string>
     <string name="store_failure_cause">amux stopped because it can’t use this account’s store.</string>
     <string name="store_failure_relaunch">Relaunch</string>
+    <string name="account_sheet_mismatch_title">Signed in as another account</string>
+    <string name="account_sheet_mismatch_detail">You signed in as %1$s, not %2$s.</string>
+    <string name="account_sheet_mismatch_try_again">Try Again</string>
+    <string name="account_sheet_mismatch_continue">Continue as %1$s</string>
+    <string name="account_sheet_failed_title">Sign-in did not finish</string>
+    <string name="account_sheet_failed_try_again">Try Again</string>
+    <string name="account_sheet_failed_dismiss">Dismiss</string>
+    <!-- Agent dialogs: rename, settle and delete, from a chat or the agents list -->
+    <string name="agent_rename_title">Rename %1$s</string>
+    <string name="agent_rename_label">Name</string>
+    <string name="agent_rename_confirm">Rename</string>
+    <string name="agent_settle_title">Settle %1$s?</string>
+    <string name="agent_settle_stops_now">Settling stops it now.</string>
+    <string name="agent_settle_keeps">Its chat and edits stay, and a message resumes it.</string>
+    <string name="agent_settle_confirm">Settle</string>
+    <string name="agent_delete_title">Delete %1$s?</string>
+    <string name="agent_delete_edits_stay">Its edits stay. Nothing is reverted.</string>
+    <string name="agent_delete_chat_goes">The chat is deleted on every device.</string>
+    <string name="agent_delete_subagent_goes">Its subagent is deleted too.</string>
+    <string name="agent_delete_subagents_go">Its %1$d subagents are deleted too.</string>
+    <string name="agent_delete_confirm">Delete</string>
+    <string name="agent_not_done_unreachable">Its device could not be reached.</string>
+    <string name="agent_not_done_unsure">The answer was lost, so it may have been done.</string>
+    <!-- Chat dialogs & preview -->
+    <string name="chat_preview_unavailable">Preview unavailable for this attachment.</string>
+    <string name="chat_preview_open">Open</string>
+    <string name="chat_preview_share">Share</string>
+    <string name="chat_preview_play">Play</string>
+    <string name="chat_preview_pause">Pause</string>
+    <string name="chat_preview_position">Position</string>
+    <string name="chat_preview_played">%1$s / %2$s</string>
+    <!-- Refusal reasons -->
+
+    <!-- Chat overview sheet & strip -->
+    <string name="overview_title">Overview</string>
+    <string name="overview_new_agent">New agent</string>
+    <string name="chat_row_attachment_remove_named">Remove %1$s</string>
+    <string name="chat_composer_native_stop">Stop</string>
+    <!-- What the core says over everything, one thing at a time -->
+    <string name="notice_crash_title">amux quit unexpectedly</string>
+    <string name="notice_crash_detail">Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names.</string>
+    <string name="notice_crash_send">Send</string>
+    <string name="notice_crash_always_send">Always Send</string>
+    <string name="notice_crash_dont_send">Don’t Send</string>
+    <string name="notice_crash_not_sent">The report wasn’t sent</string>
+    <string name="notice_the_account">the account</string>
+    <string name="notice_not_signed_out">Couldn’t sign out of %1$s</string>
+    <string name="notice_not_removed">Couldn’t remove %1$s</string>
+    <string name="notice_page_not_opened">Couldn’t open the account’s page</string>
+    <string name="notice_not_offered">%1$s wasn’t offered the account</string>
+    <string name="notice_not_pinned">Not pinned: %1$s</string>
+    <string name="notice_not_unpinned">Not unpinned: %1$s</string>
+    <string name="notice_not_settled">Not settled: %1$s</string>
+    <string name="notice_not_put_back">Not put back: %1$s</string>
+    <string name="notice_not_renamed">Not renamed: %1$s</string>
+    <string name="notice_not_deleted">Not deleted: %1$s</string>
+    <string name="notice_on_device">%1$s (%2$s)</string>
+    <string name="notice_deleted">%1$s was deleted</string>
+    <string name="notice_deleted_unnamed">The agent was deleted</string>
+    <string name="notice_unlinked">Its device unpaired this phone</string>
+    <string name="notice_not_started">The agent wasn’t started</string>
+    <string name="notice_not_started_refused">It wasn’t started: %1$s</string>
+    <string name="notice_not_started_out_of_reach">It wasn’t started: %1$s can’t be reached.</string>
+    <string name="notice_its_device">its device</string>
+    <string name="notice_not_started_lost">No answer came, so it may or may not have started.</string>
+    <string name="notice_not_started_not_known">It isn’t known whether it started.</string>
+    <string name="notice_open_new_agent">Open New Agent</string>
+    <string name="review_discard_drafts">Discard Drafts</string>
+    <string name="review_start_over">Start Over</string>
+    <string name="review_delete">Delete</string>
+    <string name="review_diff_added">+%1$d</string>
+    <string name="review_diff_removed">−%1$d</string>
+    <string name="terminal_paste">Paste</string>
+    <string name="terminal_end">End Terminal</string>
+    <!-- Questions -->
+    <string name="terminal_paste_title">Paste several lines?</string>
+    <plurals name="terminal_paste_detail">
+        <item quantity="one">The program in this terminal may run the %1$d line as it arrives.</item>
+        <item quantity="other">The program in this terminal may run each of the %1$d lines as it arrives.</item>
+    </plurals>
+    <string name="terminal_rename_title">Rename terminal</string>
+    <string name="terminal_end_title">End this terminal?</string>
+    <string name="terminal_end_detail">%1$s is still running and will be stopped.</string>
 </resources>

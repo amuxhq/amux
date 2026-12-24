@@ -8,7 +8,6 @@ amux_android_library(
     stability = True,
     deps = [
         "//apps/android/core/values:values",
-        "//apps/android/core/words:words",
         "//apps/android/core/mirror:mirror",
         "//apps/android/core/runtime:runtime",
         "//apps/android/design:design",
@@ -25,7 +24,6 @@ amux_android_library(
         "//third-party/android:androidx-compose-material3",
     ],
     test_deps = [
-        "//apps/android/core/values:fixtures",
         "//apps/android/test-support:test-support",
         "//third-party/android:androidx-compose-ui-test-junit4",
         "//third-party/android:androidx-compose-ui-test-manifest",

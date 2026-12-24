@@ -11,13 +11,12 @@ load(
     "amux_bundle",
     "amux_jni_library",
     "amux_robolectric_test",
-    "robolectric_capture",
     "script_test",
 )
 load("//build:rust.bzl", "amux_files")
 
 # The app: what every build carries (src/main), and what only a debug build
-# (src/debug: the door, the storybook activity, test-support) or a release
+# (src/debug: the door, test-support) or a release
 # build (src/release: no-op hooks) adds. Each build type compiles main with
 # its own sources, as Gradle's variants do.
 
@@ -36,7 +35,6 @@ APP_VERSION_NAME = read_config("amux", "android_version_name", VERSION_NAME)
 
 DEPS = [
     "//apps/android/core/values:values",
-    "//apps/android/core/words:words",
     "//apps/android/core/mirror:mirror",
     "//apps/android/push:push",
     "//apps/android/core/runtime:runtime",
@@ -312,16 +310,12 @@ script_test(
     ],
 )
 
-# The JVM and Robolectric tests of the app, the accessibility
-# audit among them.
+# The JVM and Robolectric tests of the app.
 amux_robolectric_test(
     name = "test",
     srcs = glob(["src/test/kotlin/**/*.kt"]),
     deps = [":debug-lib"] + DEPS + DEBUG_DEPS + [
         "//third-party/android:androidx-compose-ui-test-junit4",
-        "//third-party/android:roborazzi",
-        "//third-party/android:roborazzi-compose",
-        "//third-party/android:roborazzi-junit-rule",
     ],
     friend_paths = [":debug-lib"],
     manifest_skeleton = ":manifest-main",
@@ -329,58 +323,6 @@ amux_robolectric_test(
     serialization = True,
     vm_args = HOST_UNIFFI_VM_ARGS,
     env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
-)
-
-# The automated Compose accessibility audit across every registered story,
-# on its own (`just android accessibility`).
-amux_robolectric_test(
-    name = "accessibility",
-    srcs = glob(["src/test/kotlin/**/*.kt"]),
-    deps = [":debug-lib"] + DEPS + DEBUG_DEPS + [
-        "//third-party/android:androidx-compose-ui-test-junit4",
-        "//third-party/android:roborazzi",
-        "//third-party/android:roborazzi-compose",
-        "//third-party/android:roborazzi-junit-rule",
-    ],
-    friend_paths = [":debug-lib"],
-    manifest_skeleton = ":manifest-main",
-    compose = True,
-    serialization = True,
-    vm_args = HOST_UNIFFI_VM_ARGS,
-    env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
-    test_class_names = ["sh.amux.android.AccessibilityAuditTest"],
-)
-
-# The headless storybook: every registered story drawn in Light and Dark,
-# with its geometry report, as a directory (`just android storybook` writes
-# the gallery from it). A capture, not a test: nothing compares the
-# pictures.
-amux_robolectric_test(
-    name = "storybook-capture",
-    srcs = glob(["src/test/kotlin/**/*.kt"]),
-    deps = [":debug-lib"] + DEPS + DEBUG_DEPS + [
-        "//third-party/android:androidx-compose-ui-test-junit4",
-        "//third-party/android:roborazzi",
-        "//third-party/android:roborazzi-compose",
-        "//third-party/android:roborazzi-junit-rule",
-    ],
-    friend_paths = [":debug-lib"],
-    manifest_skeleton = ":manifest-main",
-    compose = True,
-    serialization = True,
-    vm_args = HOST_UNIFFI_VM_ARGS,
-    env = {"AMUX_PHONE_SCREENS": "$(location //apps/android/core/mirror:phone-screens)"},
-    test_class_names = ["sh.amux.android.StorybookCaptureTest"],
-)
-
-robolectric_capture(
-    name = "storybook",
-    test = ":storybook-capture",
-    properties = {
-        "amux.storybook.capture": "true",
-        "amux.storybook.filter": read_config("amux", "android_storybook_filter", ""),
-    },
-    output_property = "amux.storybook.out",
 )
 
 # The Kotlin sources at their paths in the checkout, for the repository

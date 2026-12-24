@@ -31,7 +31,7 @@ class MovingPagesTest {
     private fun names() = moves.shown.map { it.name }
 
     private fun goes(to: At) {
-        compose.runOnIdle { moves.goes(to, moves = true) }
+        compose.runOnIdle { moves.goes(to) }
         compose.waitForIdle()
     }
 

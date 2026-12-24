@@ -16,9 +16,6 @@ object AmuxShapes {
  * a chip's glyph and a control's glyph each read the same wherever they sit.
  */
 object IconSize {
-    /** Inside a chip or beside a caption. */
-    val Small: Dp = 14.dp
-
     /** Beside detail text and in banners. */
     val Inline: Dp = 16.dp
 

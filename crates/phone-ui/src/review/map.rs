@@ -118,10 +118,7 @@ fn one(row: &Row) -> El<Do> {
         Is::Entry(at, entry) => {
             let file = &row.map[at];
             let it = &file.outline[entry];
-            let (word, name) = match look.system {
-                System::Iphone => (FAINT, MUTED),
-                System::Android => (MUTED, INK),
-            };
+            let (word, name) = (FAINT, MUTED);
             let name = span(it.name.clone(), look.detail, name);
             let word =
                 (!it.word.is_empty()).then(|| span(format!("{} ", it.word), look.detail, word));
@@ -139,10 +136,7 @@ fn one(row: &Row) -> El<Do> {
 
 /// Where the files under it are, or the lines found.
 fn folder(look: &Look, said: &str) -> El<Do> {
-    let set = match look.system {
-        System::Iphone => look.caption,
-        System::Android => look.detail,
-    };
+    let set = look.caption;
     let said = words(span(said.to_owned(), set, MUTED)).cut_start();
     column([said]).pads([16.0, MARGIN, 4.0, MARGIN])
 }

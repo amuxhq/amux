@@ -7,6 +7,8 @@ use std::sync::Arc;
 pub struct DrawnBar {
     pub title: String,
     pub under: Option<String>,
+    /// What is under the title is a path: where it is too long, its start goes.
+    pub path: bool,
     /// Said before what is `under` the title.
     pub changed: Option<BarChanged>,
     /// The title stands large at the top of the page until it is scrolled.

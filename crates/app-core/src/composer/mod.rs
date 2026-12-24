@@ -61,6 +61,8 @@ pub enum ComposerAct {
     Recall,
     Dictate,
     StopDictating,
+    /// To where the person allows what dictation was refused.
+    OpenSettings,
     PutAwayNotice,
 }
 

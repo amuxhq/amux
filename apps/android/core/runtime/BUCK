@@ -8,7 +8,6 @@ amux_android_library(
     deps = [
         "//apps/android/core/mirror:mirror",
         "//apps/android/core/values:values",
-        "//apps/android/core/words:words",
         "//apps/android/push:push",
         "//third-party/android:androidx-core-ktx",
         "//third-party/android:androidx-lifecycle-process",
@@ -17,7 +16,6 @@ amux_android_library(
         "//third-party/android:kotlinx-coroutines-android",
     ],
     test_deps = [
-        "//apps/android/core/values:fixtures",
         "//third-party/android:kotlinx-coroutines-test",
     ],
     # The tests drive the real Rust runtime, built for the JVM they run on.

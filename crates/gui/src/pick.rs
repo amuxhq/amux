@@ -380,6 +380,21 @@ impl<A: Clone + 'static> Ui<A> {
         self.dirty |= self.picked.take().is_some();
     }
 
+    /// The same of what a finger selected in something kept, but for the one
+    /// that hears of the finger itself.
+    pub(crate) fn unpick_kept(&mut self, but: Option<Id>) {
+        let Some((at, _)) = self.kept_ends() else {
+            return;
+        };
+        let node = &self.geometry.places[at].node;
+        if let Is::Slot(kept) = &node.is
+            && Some(node.id) != but
+        {
+            kept.borrow_mut().unpick();
+            self.dirty = true;
+        }
+    }
+
     /// The pointer moved with the button held, or the words under it did.
     pub(crate) fn pick_on(&mut self) {
         let (Some(at), Some(picked)) = (self.picks_at(), self.picked.clone()) else {
@@ -595,7 +610,15 @@ impl<A: Clone + 'static> Ui<A> {
     /// of the window they show in; and before which place they are painted, to
     /// be over all of the list they are in and under what is over that.
     pub(crate) fn pick_ends(&mut self) -> Option<Ends> {
-        let picked = self.picked.as_ref().filter(|it| it.fingers)?;
+        let Some(picked) = self.picked.as_ref().filter(|it| it.fingers) else {
+            let (at, carets) = self.kept_ends()?;
+            let place = &self.geometry.places[at];
+            return Some(Ends {
+                carets,
+                shows: place.clip.rect.both(place.at),
+                before: self.after(at),
+            });
+        };
         let scope = picked.scope;
         let around = self
             .list_around(scope)
@@ -611,14 +634,33 @@ impl<A: Clone + 'static> Ui<A> {
         let last = washes.last().unwrap_or_else(|| first.clone());
         let (first, last) = (first.first()?, last.last()?);
         let caret = |x: f32, it: &Rect| rect(x, it.y, 0.0, it.height);
-        let after = (within + 1..geometry.places.len())
-            .find(|&at| !geometry.within(at).any(|up| up == within));
         let holder = &geometry.places[within];
         Some(Ends {
             carets: [caret(first.x, first), caret(last.right(), last)],
             shows: holder.clip.rect.both(holder.at),
-            before: after.unwrap_or(geometry.places.len()),
+            before: self.after(within),
         })
+    }
+
+    /// The first place that is no part of this one.
+    fn after(&self, whole: usize) -> usize {
+        let geometry = &self.geometry;
+        let mut after = whole + 1..geometry.places.len();
+        after
+            .find(|&at| !geometry.within(at).any(|up| up == whole))
+            .unwrap_or(geometry.places.len())
+    }
+
+    /// The ends of what a finger selected in something kept, and its place.
+    pub(crate) fn kept_ends(&self) -> Option<(usize, [Rect; 2])> {
+        let geometry = &self.geometry;
+        let places = geometry.places.iter().enumerate();
+        places
+            .filter(|(at, _)| geometry.lives(*at))
+            .find_map(|(at, place)| match &place.node.is {
+                Is::Slot(kept) => Some((at, kept.borrow().ends()?)),
+                _ => None,
+            })
     }
 
     /// A finger takes one end of its selection, the first or the last.

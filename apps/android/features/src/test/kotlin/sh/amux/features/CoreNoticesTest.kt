@@ -19,11 +19,8 @@ import sh.amux.appcore.CrashesView
 import sh.amux.appcore.NotDone
 import sh.amux.appcore.NotMade
 import sh.amux.appcore.Offer
-import sh.amux.appcore.OfferFailure
 import sh.amux.appcore.OfferView
-import sh.amux.appcore.SignInOfferView
 import sh.amux.appcore.TroubleView
-import sh.amux.appcore.Why
 import sh.amux.appcore.WhyNot
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
@@ -47,7 +44,7 @@ class CoreNoticesTest {
 
     private fun notice(crashes: CrashesView? = null, trouble: TroubleView? = null) {
         compose.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+            AmuxTheme(appearance = Appearance.Light, reducedMotion = true) {
                 coreNotice(crashes, null, trouble) { pressed += it }?.let { NoticeDialog(it) }
             }
         }
@@ -74,35 +71,15 @@ class CoreNoticesTest {
     }
 
     @Test
-    fun anOfferBeingTakenShowsAsWorkingAndItsFailureIsSaid() {
-        val offer = SignInOfferView.Received(
-            device = ByteKey(byteArrayOf(2)),
-            deviceName = "studio",
-            email = "a@example.com",
-            accountName = "A",
-            failed = OfferFailure.OutOfReach,
-            accept = OfferView.Disabled(Why.Working),
-            decline = offer(4),
-        )
-        compose.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                CoreSignInOfferSheet(offer) { pressed += it }
-            }
-        }
-        compose.onNodeWithTag(AccountSheetTags.SIGN_IN_OFFER_WORKING, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithTag(AccountSheetTags.SIGN_IN_OFFER_FAILURE, useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    @Test
-    fun anAgentNotStartedOpensNewAgentWhereItsMessageWaits() {
+    fun anAgentNotStartedOpensNewAgentAsItWasLeft() {
         var opened = 0
-        val notMade = NotMade(chat = chat, begins = "Fix the", why = WhyNot.OutOfReach(null), onPage = true)
+        val notMade = NotMade(chat = chat, begins = "", why = WhyNot.OutOfReach(null), onPage = true)
         compose.setContent {
-            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+            AmuxTheme(appearance = Appearance.Light, reducedMotion = true) {
                 NotMadeBanner(notMade, open = { opened++ })
             }
         }
-        compose.onNodeWithText("“Fix the…” wasn’t started").assertIsDisplayed()
+        compose.onNodeWithText("The agent wasn’t started").assertIsDisplayed()
         compose.onNodeWithText("It wasn’t started: its device can’t be reached.").assertIsDisplayed()
         compose.onNodeWithTag(NoticeTags.NOT_MADE_OPEN).performClick()
         assertEquals(1, opened)

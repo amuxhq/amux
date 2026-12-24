@@ -86,8 +86,7 @@ class AndroidScopeAuditTest(unittest.TestCase):
         forbidden_samples = [
             "sh.amux.android.DoorServer",
             "sh.amux.android.DoorHost",
-            "sh.amux.android.StorybookActivity",
-            "sh.amux.testsupport.Stories",
+            "sh.amux.testsupport.PhoneVisit",
             "sh.amux.testsupport.ScriptedCloudService",
             "sh.amux.testsupport.ScriptedBillingStoreFront",
         ]

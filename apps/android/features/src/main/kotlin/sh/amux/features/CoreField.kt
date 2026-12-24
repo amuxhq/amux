@@ -40,14 +40,6 @@ class HeldWords(private var held: GivenView? = null) {
     fun typed(now: String): Edit? = typed(Words(text = now, files = emptyList()))
 }
 
-/** What a field drawn from [given] itself, which says only its text after each edit, holds of it. */
-@Composable
-fun rememberHeldWords(given: GivenView): HeldWords {
-    val held = remember { HeldWords() }
-    if (held.rev != given.rev) held.take(given)
-    return held
-}
-
 /**
  * Holds what a field of plain text shows and the core's words for it level.
  *

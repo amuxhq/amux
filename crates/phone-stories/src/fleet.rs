@@ -437,7 +437,9 @@ fn not_started(screens: &Screens) {
     p.press(&start);
     // Written to the new agent while it was on its way.
     let top = p.app.screen().frame.stack.last();
-    let chat = top.and_then(|at| at.page.chat()).expect("its chat is on top");
+    let chat = top
+        .and_then(|at| at.page.chat())
+        .expect("its chat is on top");
     let field = FieldId::Message(chat.clone());
     p.app
         .type_into(&field, "Find out why the first frame takes so long.");

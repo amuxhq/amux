@@ -43,10 +43,7 @@ pub fn terminal(screen: &PhoneScreen, id: &ChatId, view: u64, app: &FromApp) -> 
             screen: shown.clone(),
             lines: chat.terminal.clone(),
             size: look.code_size,
-            gutter: match look.system {
-                System::Iphone => 10.0,
-                System::Android => 16.0,
-            },
+            gutter: 10.0,
             ground: GROUND,
             dark: app.around.dark,
             typed: Typing::Beside {

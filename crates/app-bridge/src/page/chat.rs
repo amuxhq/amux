@@ -17,7 +17,7 @@ use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
 use phone_ui::{Do, Drawn, FromApp, Look, Made, Now};
 
-use super::{PageHost, system};
+use super::{DrawnField, PageHost, system};
 use crate::PhoneApp;
 
 /// What a page is drawn from. It lives beside the page's turns, since a
@@ -37,6 +37,10 @@ pub struct Page {
     turns: Rc<Turns<Chat>>,
     pub view: system::Shown,
     from: Rc<From>,
+    chat: ChatId,
+    host: Arc<dyn PageHost>,
+    /// The fields the app was last told of.
+    fields: RefCell<Vec<DrawnField>>,
     app: std::sync::Weak<PhoneApp>,
     /// The view's end of what the page asks of it.
     _window: Rc<dyn Window>,
@@ -79,8 +83,8 @@ impl Page {
         });
         let field = phone_ui::number(&FieldId::Message(chat.clone()));
         let page = Chat {
-            chat,
-            host,
+            chat: chat.clone(),
+            host: host.clone(),
             from: from.clone(),
             look: Rc::new(system::look(1.0)),
             halves: system::halves(),
@@ -95,18 +99,37 @@ impl Page {
             turns,
             view,
             from,
+            chat,
+            host,
+            fields: RefCell::default(),
             app: Arc::downgrade(app),
             _window,
         });
         PAGES.with_borrow_mut(|pages| pages.push(Rc::downgrade(&page)));
+        page.tell_fields();
         page.make();
         page
     }
 
     fn news(&self) {
+        self.tell_fields();
         self.turns.raise(|_| Vec::new(), system::now());
         self.make();
         self.view.look();
+    }
+
+    /// Before the page is drawn, so that a field is there as its place is.
+    fn tell_fields(&self) {
+        let now = Now {
+            at: Zoned::now(),
+            halves: system::halves(),
+        };
+        let fields = phone_ui::written(&self.from.screen.borrow(), &self.chat, &now);
+        let fields: Vec<_> = fields.into_iter().map(DrawnField::from).collect();
+        if *self.fields.borrow() != fields {
+            self.fields.replace(fields.clone());
+            self.host.writes_in(fields);
+        }
     }
 
     /// Has what takes a while made elsewhere: pictures read, code coloured.
@@ -131,6 +154,19 @@ fn take(number: u64, made: Made) {
         let screen = page.from.screen.borrow().clone();
         page.from.drawn.borrow_mut().take(made, &screen);
         page.news();
+    }
+}
+
+impl std::convert::From<phone_ui::Written> for DrawnField {
+    fn from(written: phone_ui::Written) -> Self {
+        Self {
+            number: written.number,
+            field: written.field,
+            given: written.given,
+            hint: written.hint,
+            secret: written.secret,
+            number_wanted: written.number_wanted,
+        }
     }
 }
 

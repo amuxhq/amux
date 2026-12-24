@@ -16,12 +16,29 @@ use std::sync::Arc;
 
 #[cfg(target_os = "android")]
 use android as system;
-use app_core::kit::ChatId;
+use app_core::FieldId;
+use app_core::kit::{ChatId, Given};
 use app_phone::{PhoneIntent, PhoneScreen};
 #[cfg(target_os = "ios")]
 use ios as system;
 
 use crate::PhoneApp;
+
+/// A field on a page, which the app draws where the page has room for it.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DrawnField {
+    /// The number of its place on the page.
+    pub number: u64,
+    pub field: FieldId,
+    /// What is written in it.
+    pub given: Given,
+    /// What it says while nothing is written in it.
+    pub hint: String,
+    /// What is written is not shown.
+    pub secret: bool,
+    /// It takes a number.
+    pub number_wanted: bool,
+}
 
 /// What a page has the app around it do. Called on the main thread.
 #[uniffi::export(with_foreign)]
@@ -33,6 +50,8 @@ pub trait PageHost: Send + Sync {
     /// Asks the person which photos, or else which files, go with what they
     /// write.
     fn picks(&self, photos: bool);
+    /// These are the fields the page has from now on.
+    fn writes_in(&self, fields: Vec<DrawnField>);
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);

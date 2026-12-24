@@ -36,6 +36,7 @@ final class PageHosted: NSObject {
         let typing = TerminalTyping()
         typing.press = { phone.act(.terminals(chat, .key(view: view, press: $0))) }
         typing.focusChanged = { page.fieldHasKeyboard(number, $0) }
+        typing.pastes = { [weak self] in self?.paste() }
         put(typing, at: number)
         keyboardConnected()
         for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
@@ -43,6 +44,9 @@ final class PageHosted: NSObject {
                 self, selector: #selector(keyboardConnected), name: name, object: nil)
         }
     }
+
+    /// Whether the keyboard is the page's own, and not lent to a field on it.
+    var isTyped: Bool { if case .keys = hosts { true } else { false } }
 
     @objc private func keyboardConnected() { page.attached(GCKeyboard.coalesced != nil) }
 

@@ -21,6 +21,9 @@ public struct DrawnBar {
     public let start: [DrawnBarButton]
     public let end: [DrawnBarButton]
 
+    /// Nothing of it would be seen.
+    var isEmpty: Bool { title.isEmpty && under == nil && start.isEmpty && end.isEmpty }
+
     public init(
         title: String, under: String?, path: Bool, changed: DrawnChange?, large: Bool, searches: Bool,
         pulls: DrawnBarPull?, opens: (() -> Void)?,

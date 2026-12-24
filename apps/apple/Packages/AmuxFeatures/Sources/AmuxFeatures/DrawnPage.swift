@@ -244,8 +244,8 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     private let phone: PhoneDoing
     private let design: Design
     private let hint = UILabel()
-    /// Words that run over several lines, or one line: a form asks for no
-    /// more, and UIKit hides a secret only there.
+    /// Words that run over several lines, or one line, for what is looked for
+    /// by, a name and an answer on a form. UIKit hides a secret only there.
     private let words = UITextView()
     private let line = UITextField()
     private var field: DrawnPageField
@@ -254,14 +254,17 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     private var width: CGFloat = 0
 
     private let oneLine: Bool
+    /// Goes to what is written, where it is an address. Whether it was one.
+    private let visits: () -> Bool
 
     private var input: UIView & UITextInput { oneLine ? line : words }
 
-    init(_ field: DrawnPageField, phone: PhoneDoing, design: Design) {
+    init(_ field: DrawnPageField, phone: PhoneDoing, design: Design, visits: @escaping () -> Bool) {
         self.field = field
-        oneLine = if case .ask(_, _, .form) = field.field { true } else { field.secret }
+        oneLine = field.isOneLine
         self.phone = phone
         self.design = design
+        self.visits = visits
         super.init(frame: .zero)
         words.backgroundColor = .clear
         words.textContainerInset = .zero
@@ -270,6 +273,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         words.delegate = self
         line.delegate = self
         line.isSecureTextEntry = field.secret
+        field.keyboard(on: line)
         line.addAction(UIAction { [weak self] _ in self?.lineEdited() }, for: .editingChanged)
         hint.isAccessibilityElement = false
         for view in [input as UIView, hint] {
@@ -278,7 +282,9 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         addPinnedSubview(input)
         addSubview(hint)
         NSLayoutConstraint.activate([
-            hint.topAnchor.constraint(equalTo: topAnchor),
+            oneLine
+                ? hint.centerYAnchor.constraint(equalTo: centerYAnchor)
+                : hint.topAnchor.constraint(equalTo: topAnchor),
             hint.leadingAnchor.constraint(equalTo: leadingAnchor),
             hint.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
         ])
@@ -296,8 +302,6 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
 
     private func dress() {
         let font = design.uiFont(.body, traits: traitCollection)
-        words.keyboardType = field.numeric ? .decimalPad : .default
-        line.keyboardType = words.keyboardType
         words.font = font
         words.textColor = design.ink.uiColor
         words.typingAttributes = plain
@@ -380,14 +384,61 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
 
     func textViewDidBeginEditing(_ textView: UITextView) { focusChanged?(true) }
     func textViewDidEndEditing(_ textView: UITextView) { focusChanged?(false) }
-    func textFieldDidBeginEditing(_ textField: UITextField) { focusChanged?(true) }
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        focusChanged?(true)
+        // Another address is written over the one that stands there. UIKit
+        // puts the caret where it was tapped after this.
+        guard case .address = field.field else { return }
+        DispatchQueue.main.async { textField.selectAll(nil) }
+    }
     func textFieldDidEndEditing(_ textField: UITextField) { focusChanged?(false) }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        if case .address = field.field, !visits() { return false }
+        leave()
+        return true
+    }
 
     // The keyboard is the input's.
     override var canBecomeFirstResponder: Bool { input.canBecomeFirstResponder }
     override var isFirstResponder: Bool { input.isFirstResponder }
     override func becomeFirstResponder() -> Bool { input.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { input.resignFirstResponder() }
+}
+
+extension DrawnPageField {
+    /// It is looked for by, or is a name: a line of its own ends no such thing.
+    fileprivate var isOneLine: Bool {
+        if secret || numeric || isSearch { return true }
+        return switch field {
+        case .ask(_, _, .form), .newAgentName, .agentName, .accountEmail, .address: true
+        default: false
+        }
+    }
+
+    private var isSearch: Bool {
+        switch field {
+        case .agentSearch, .findFiles, .fileSearch, .newAgentFolder, .reviewSearch: true
+        default: false
+        }
+    }
+
+    /// The keyboard for what is written on one line.
+    @MainActor
+    fileprivate func keyboard(on line: UITextField) {
+        line.returnKeyType = isSearch ? .search : .done
+        if numeric { line.keyboardType = .decimalPad }
+        switch field {
+        case .address:
+            line.keyboardType = .URL
+            line.returnKeyType = .go
+        case .accountEmail: line.keyboardType = .emailAddress
+        case .ask: return
+        default: break
+        }
+        line.autocorrectionType = .no
+        line.autocapitalizationType = .none
+    }
 }
 
 /// Only a message has files among its words.

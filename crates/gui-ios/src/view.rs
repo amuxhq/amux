@@ -7,8 +7,8 @@ use block2::RcBlock;
 use gui::geom::{Point, point, rect};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Bounce, Content, Fingers, Input, Keyboard as HasKeys, Phone, ScrollBars, Time,
-    Touch, Touching, Under, Wants, Window,
+    Around, Ask, Bounce, Clip, Content, Fingers, Input, Keyboard as HasKeys, Phone, ScrollBars,
+    Time, Touch, Touching, Under, Wants, Window,
 };
 use gui_apple::Gpu;
 use objc2::rc::{Retained, Weak};
@@ -358,9 +358,15 @@ impl Window for Asks {
                 let of = of.unwrap_or(rect(at.x, at.y, 1.0, 1.0));
                 menu::open(&view, &items, points(of, view.scale()));
             }
-            // Only a field drawn by the toolkit pastes, and only a window is
-            // dragged.
-            Ask::Paste | Ask::DragWindow => {}
+            // The system asks the person first where another app copied it,
+            // and there is none where they say no.
+            Ask::Paste => view.tell(Input::Pasted(Clip {
+                text: unsafe { UIPasteboard::generalPasteboard().string() }
+                    .map(|it| it.to_string()),
+                ..Clip::default()
+            })),
+            // Only a window is dragged.
+            Ask::DragWindow => {}
         }
     }
 }
@@ -772,7 +778,8 @@ impl View {
         if let Some(number) = ivars.owed_keys.take() {
             // Asked again after the next frame where it is not in the window
             // yet: the frame puts it there.
-            if !hosted(number).is_some_and(|it| it.window().is_some() && it.becomeFirstResponder()) {
+            if !hosted(number).is_some_and(|it| it.window().is_some() && it.becomeFirstResponder())
+            {
                 ivars.owed_keys.set(Some(number));
             }
         } else if was != now

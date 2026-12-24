@@ -15,7 +15,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     private lazy var fields = PageFields { [unowned self] in field($0) }
     private lazy var bar = DrawnBarItem(navigationItem, design: design) { [weak self] in
         self?.finishWriting()
-        self?.leaveField()
+        if self?.hosted?.isTyped != true { self?.leaveField() }
     }
     private var shown: DrawnBar?
     private lazy var search = AgentSearch(navigationItem, phone: phone) { [weak self] in self?.measureAgain() }
@@ -92,6 +92,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
 
     public override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        hideEmptyBar()
         drawn.onScreen(true)
         fields.takeWords()
     }
@@ -207,7 +208,15 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         self.bar.show(bar, traits: traitCollection)
         refresh.sync(on: drawn?.view)
         showSearch()
+        hideEmptyBar()
         measureBar()
+    }
+
+    /// A question on a sheet of its own has nothing in its bar, which would
+    /// keep its room all the same.
+    private func hideEmptyBar() {
+        guard case .sheet = place, let shown else { return }
+        navigationController?.setNavigationBarHidden(shown.isEmpty, animated: false)
     }
 
     private func showSearch() {
@@ -294,7 +303,13 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
             if let chat = mirror.chat(id) { return ComposerFieldView(chat: chat, phone: phone, design: design) }
         default: break
         }
-        return PlainPageField(field, phone: phone, design: design)
+        return PlainPageField(field, phone: phone, design: design) { [phone, mirror] in
+            guard case .address(let chat, let id) = field.field else { return false }
+            let page = { mirror.chat(chat)?.parts.previews?.pages.first { $0.id == id } }
+            guard let there = page() else { return false }
+            phone.press(there.visit)
+            return page()?.mistyped == nil
+        }
     }
 
     /// What is asked before something is done here, or said of what was not.

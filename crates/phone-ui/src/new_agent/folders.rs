@@ -67,7 +67,11 @@ pub fn folders(view: &NewAgentView, choosing: &FoldersView, app: &FromApp) -> El
         move |entries, at| (with.clone(), entries[at].clone()),
         |(look, entry)| described(look, entry),
     );
-    let list = list.about(62.0).from_start().el().pads([top + 4.0, right, 16.0, left]);
+    let list = list
+        .about(62.0)
+        .from_start()
+        .el()
+        .pads([top + 4.0, right, 16.0, left]);
     let take = maybe(choosing.take.as_ref(), |take| {
         let name = says::take(&plain(&take.folder.name));
         button(look, &name, Tone::First, offer(&take.take))

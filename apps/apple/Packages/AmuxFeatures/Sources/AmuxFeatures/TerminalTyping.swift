@@ -9,6 +9,7 @@ import UIKit
 final class TerminalTyping: UIView, UITextInput {
     var press: (TerminalKeyPress) -> Void = { _ in }
     var focusChanged: (Bool) -> Void = { _ in }
+    var pastes: () -> Void = {}
 
     private var composing = ""
     private var caret = 0
@@ -39,6 +40,14 @@ final class TerminalTyping: UIView, UITextInput {
         }
         return left
     }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(paste(_:))
+            ? UIPasteboard.general.hasStrings : super.canPerformAction(action, withSender: sender)
+    }
+
+    /// Asked for by a hardware keyboard's Command-V.
+    override func paste(_ sender: Any?) { pastes() }
 
     private func press(named key: TerminalNamedKey) {
         press(.named(key: key, shift: false, control: false, alt: false, command: false))

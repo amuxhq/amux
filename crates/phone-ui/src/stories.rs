@@ -171,7 +171,8 @@ fn every_page_can_be_shown_and_pressed() {
 
         // A report begun over a sheet takes its place, and the page made for
         // that one does not turn into it.
-        let reports = |screen: &PhoneScreen| matches!(screen.pages.report, Some(ReportView::Open(_)));
+        let reports =
+            |screen: &PhoneScreen| matches!(screen.pages.report, Some(ReportView::Open(_)));
         let under = sheet_now(app.screen()).filter(|_| !reports(app.screen()));
         if let Some(under) = under {
             let frozen = Frozen {

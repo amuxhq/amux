@@ -292,7 +292,7 @@ private fun ChatPageBar(
         chat.terminals.value?.open?.takeIf { it.act != null }?.let { terminal ->
             item(stringResource(R.string.chat_menu_terminal), AmuxIcon.Terminal, ChatScreenTags.MENU_TERMINAL) { press(terminal) }
         }
-        item(FilesWords.FILES, AmuxIcon.Folder, ChatScreenTags.MENU_FILES) { open(Tool.Files) }
+        item(FilesWords.FILES, AmuxIcon.Folder, ChatScreenTags.MENU_FILES) { open(Tool.Folder("")) }
         agent.menu?.let { offers ->
             for (action in menuActions(offers)) {
                 item(chatMenuLabel(action), action.icon(), action.chatTag(), destructive = action == RowMenuAction.Delete) {

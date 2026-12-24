@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.content.ContextCompat
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -150,17 +152,22 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                                         }
                                     }
                                 }
-                                PhoneShell(
-                                    mirror = state.core.mirror,
-                                    send = state.core::send,
-                                    blob = state.core::blob,
-                                    file = state.core::file,
-                                    local = PhoneLocal(appVersion = BuildConfig.VERSION_NAME),
-                                    onLocal = ::local,
-                                    webs = host.platform.webs,
-                                    composer = composer,
-                                    picture = host.platform.picked::picture,
-                                )
+                                // Compose draws the window again for what is taken off
+                                // a layer, but not for what is taken off its root: a
+                                // report put away by Back stayed on screen till a touch.
+                                Box(Modifier.graphicsLayer {}) {
+                                    PhoneShell(
+                                        mirror = state.core.mirror,
+                                        send = state.core::send,
+                                        blob = state.core::blob,
+                                        file = state.core::file,
+                                        local = PhoneLocal(appVersion = BuildConfig.VERSION_NAME),
+                                        onLocal = ::local,
+                                        webs = host.platform.webs,
+                                        composer = composer,
+                                        picture = host.platform.picked::picture,
+                                    )
+                                }
                             }
                         }
                         host.platform.shown?.let { shown ->

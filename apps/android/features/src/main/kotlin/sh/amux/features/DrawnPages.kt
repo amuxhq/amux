@@ -69,6 +69,9 @@ class DrawnPages(
     }
 }
 
+/** How large fingers left the code, for the next launch. */
+private const val CODE_SIZE = "size"
+
 /** One such page, and what it has its app do. */
 @Stable
 internal class Drawn(private val send: (PhoneIntent) -> Unit, private val host: (HostNews) -> Unit) : PageHost {
@@ -121,9 +124,15 @@ internal class Drawn(private val send: (PhoneIntent) -> Unit, private val host: 
 
     fun begins(context: Context, make: (PageHost) -> DrawnPage?): Boolean {
         page = make(this) ?: return false
+        val code = context.getSharedPreferences("code", Context.MODE_PRIVATE)
+        if (CODE_SIZE in code) page.codeIs(code.getFloat(CODE_SIZE, 0f))
         view = PageView(context, page.view().toLong(), page).also {
             it.openMenu = { menu = it }
             it.scrolled = { scrolled = it }
+            if (page.takesPinch()) it.pinched = { scale, lifted ->
+                val size = page.pinched(scale, lifted)
+                if (lifted) code.edit().putFloat(CODE_SIZE, size).apply()
+            }
             // Only its place counts: the drawer stands the edge there.
             val tab = View(context)
             tab.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

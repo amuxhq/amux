@@ -54,6 +54,9 @@ pub struct Inner {
     finger: Cell<Option<CGPoint>>,
     access: Access,
     menus: Menus,
+    /// The hosted view that is to have the keyboard and could not take it yet,
+    /// not being in the window.
+    owed_keys: Cell<Option<u64>>,
 }
 
 define_class!(
@@ -326,6 +329,7 @@ impl View {
             finger: Cell::new(None),
             access: Access::default(),
             menus: Menus::default(),
+            owed_keys: Cell::new(None),
         });
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: CGRect::ZERO] };
         view.setMultipleTouchEnabled(false);
@@ -375,12 +379,12 @@ impl View {
         self.follow();
     }
 
-    /// Has one of the app's own views stand where the page has a place of this
-    /// number ([`gui::el::hosted`]).
-    pub fn host(&self, number: u64, view: Retained<UIView>) {
-        self.ivars().stack.host(number, view);
+    /// Where a view of the app's own stands, that the page has a place of this
+    /// number for ([`gui::el::hosted`]). The app puts it in there.
+    pub fn host(&self, number: u64) -> Retained<UIView> {
         self.ivars().stale.set(true);
         self.setNeedsLayout();
+        Retained::into_super(self.ivars().stack.place(number, self))
     }
 
     /// The page has no place of this number any more.
@@ -545,16 +549,23 @@ impl View {
     /// page says so too where the view itself did it, and that changes
     /// nothing.
     fn give_keys(&self, was: HasKeys, now: HasKeys) {
-        if was == now {
-            return;
+        let ivars = self.ivars();
+        let hosted = |number| ivars.stack.hosted(number);
+        if was != now {
+            ivars.owed_keys.set(match now {
+                HasKeys::Page(number) => Some(number),
+                _ => None,
+            });
         }
-        let hosted = |keys| match keys {
-            HasKeys::Page(number) => self.ivars().stack.hosted(number),
-            _ => None,
-        };
-        if let Some(view) = hosted(now) {
-            view.becomeFirstResponder();
-        } else if let Some(view) = hosted(was)
+        if let Some(number) = ivars.owed_keys.get() {
+            // Asked again after the next frame where it is not in the window
+            // yet: the frame puts it there.
+            if hosted(number).is_some_and(|it| it.window().is_some() && it.becomeFirstResponder()) {
+                ivars.owed_keys.set(None);
+            }
+        } else if was != now
+            && let HasKeys::Page(number) = was
+            && let Some(view) = hosted(number)
             && view.isFirstResponder()
         {
             view.resignFirstResponder();
@@ -620,6 +631,13 @@ impl View {
         let Some(pan) = gesture.downcast_ref::<UIPanGestureRecognizer>() else {
             return true;
         };
+        // The keyboard's own, which only follows the finger ([`Scroll`]).
+        if pan
+            .view()
+            .is_some_and(|it| std::ptr::eq::<UIView>(&*it, &**self))
+        {
+            return true;
+        }
         // It counts how far it went from here on, so what it knows by now is
         // how fast it goes.
         let by = pan.velocityInView(Some(self));

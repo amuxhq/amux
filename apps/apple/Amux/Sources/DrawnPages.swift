@@ -77,7 +77,7 @@ private final class DrawnPageAround: PageHost, @unchecked Sendable {
 }
 
 extension Phone {
-    /// A page drawn by the core's own toolkit, where it draws that one.
+    /// A page drawn by the core's own toolkit.
     func drawnPage(_ place: PhonePlace, _ screen: any DrawnPageHost) -> AmuxFeatures.DrawnPage? {
         guard let page = app.page(place: place, host: DrawnPageAround(self, screen)),
               let pointer = UnsafeRawPointer(bitPattern: UInt(page.view()))
@@ -123,7 +123,7 @@ extension Phone {
 
     /// The sheet the core's toolkit has something to be in, if there is one.
     func drawnSheet() -> DrawnSheetNow? {
-        app.sheet().map { DrawnSheetNow(id: $0.id, shuts: $0.shuts, whole: $0.whole, tall: $0.tall) }
+        app.sheet().map { DrawnSheetNow(id: $0.id, shuts: $0.shuts, tall: $0.tall) }
     }
 }
 

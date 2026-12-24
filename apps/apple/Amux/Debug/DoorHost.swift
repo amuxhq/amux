@@ -163,7 +163,9 @@ final class DoorHost {
         case .tapLink(let text):
             await still()
             guard let window = DoorWindow.current else { return .error("no window on screen") }
-            return TranscriptLinks.tap(reading: text, under: window) ? .ack : .error("no link reads \(text)")
+            guard VisibleTree.link(saying: text, in: window)?.accessibilityActivate() == true
+            else { return .error("no link reads \(text)") }
+            return .ack
         case .web(let script):
             return await web(script)
         case .perform(let identifier, let action):

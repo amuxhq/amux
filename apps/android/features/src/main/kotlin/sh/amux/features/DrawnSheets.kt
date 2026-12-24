@@ -46,7 +46,7 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
             val away = { one.shuts?.let(with.send) ?: Unit }
             if (drawn == null) {
                 LaunchedEffect(Unit) { gone() }
-            } else if (one.whole || one.tall) {
+            } else if (one.tall) {
                 if (!there) LaunchedEffect(Unit) { gone() }
                 BackHandler(onBack = away)
                 Froze(drawn, with, picture)

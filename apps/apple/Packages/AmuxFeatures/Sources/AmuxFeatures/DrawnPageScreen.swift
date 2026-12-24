@@ -44,7 +44,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         super.init(design: design)
     }
 
-    /// None where the page is this package's to draw.
+    /// None while there is no core to draw it.
     public static func drawing(
         _ place: PhonePlace, mirror: PhoneMirror, phone: PhoneDoing, design: Design
     ) -> DrawnPageScreen? {
@@ -273,7 +273,6 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         picker.ask(photos: photos, over: self) { [phone] picked in
             switch field {
             case .message(let chat): phone.act(.composer(chat, .write(.attach(files: picked, at: at))))
-            case .newAgent(let profile): phone.act(.newAgent(profile, .write(.attach(files: picked, at: at))))
             default: break
             }
         }
@@ -293,8 +292,6 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         switch field.field {
         case .message(let id):
             if let chat = mirror.chat(id) { return ComposerFieldView(chat: chat, phone: phone, design: design) }
-        case .newAgent:
-            return NewAgentPageField(mirror: mirror, phone: phone, design: design)
         default: break
         }
         return PlainPageField(field, phone: phone, design: design)

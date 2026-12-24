@@ -1,0 +1,800 @@
+import AmuxAppCore
+import AmuxDesign
+import AmuxMirror
+import AmuxValues
+import AmuxWords
+import UIKit
+import func AmuxAppCore.draftRuns
+import func AmuxAppCore.pastesAsAttachment
+
+/// Where a message is written: the words, with the draft's attachments
+/// standing among them. What is around it is its owner's.
+@MainActor
+final class ComposerFieldView: UIView, PageField {
+    let handle = CoreComposerHandle()
+    /// It may want to be of another height.
+    var measureChanged: (() -> Void)?
+    var focusChanged: ((Bool) -> Void)?
+
+    private var width: CGFloat = 0
+    /// What it says while empty, where a drawn page has it say so and it keeps
+    /// itself level with the chat.
+    private var hint: String?
+    private let chat: ChatMirror
+    private let textView: CoreComposerTextView
+    private let chipOverlay: DraftChipOverlayView
+
+    init(chat: ChatMirror, phone: PhoneDoing, design: Design) {
+        self.chat = chat
+        textView = CoreComposerTextView(chat: chat, phone: phone, design: design)
+        chipOverlay = DraftChipOverlayView(design: design)
+        super.init(frame: .zero)
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        textView.accessibilityIdentifier = "chat.field"
+        addPinnedSubview(textView)
+        addPinnedSubview(chipOverlay)
+        handle.view = textView
+        textView.heightChanged = { [weak self] in self?.measureChanged?() }
+        textView.chipsMoved = { [weak self] places in self?.chipOverlay.update(chips: places) }
+        textView.focusChanged = { [weak self] has in self?.focusChanged?(has) }
+        chipOverlay.onRemove = { [weak self] index in self?.handle.remove(at: index) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func update(chat: ChatMirror, placeholder: String) {
+        textView.placeholder = placeholder
+        textView.bind(chat)
+        let rawText = chat.composerStatic.field?.words.text ?? ""
+        textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
+    }
+
+    func show(_ field: DrawnPageField) {
+        hint = field.hint
+        setNeedsUpdateProperties()
+    }
+
+    override func updateProperties() {
+        super.updateProperties()
+        if let hint { update(chat: chat, placeholder: hint) }
+    }
+
+    func finish() { handle.finish() }
+    func takeWords() { textView.takeWords() }
+    var caret: UInt32? { textView.caret() }
+    func clear() { textView.clear() }
+
+    /// Its first eight lines at most; the rest it scrolls.
+    func height(forWidth width: CGFloat) -> CGFloat { textView.height(forWidth: width, lines: 1...8) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width != width else { return }
+        width = bounds.width
+        measureChanged?()
+    }
+
+    func leave() {
+        textView.wantsFocus = false
+        textView.resignFirstResponder()
+    }
+
+    // The keyboard is the text's.
+    override var canBecomeFirstResponder: Bool { textView.canBecomeFirstResponder }
+    override var isFirstResponder: Bool { textView.isFirstResponder }
+    override func becomeFirstResponder() -> Bool { textView.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { textView.resignFirstResponder() }
+}
+
+/// Reaches the active composer text view from outside: commits IME composition
+/// before a button press, reports caret position, and removes chips by index.
+@MainActor
+final class CoreComposerHandle {
+    fileprivate weak var view: CoreComposerTextView?
+
+    func finish() { view?.finish() }
+    func remove(at index: Int) { view?.remove(at: index) }
+    func caret() -> UInt32? { view?.caret() }
+}
+
+/// An attachment chip backed by `AmuxAppCore.Chip` and conforming to `FilePiece`
+/// so `CoreField` round-trips its `FileId` across every edit.
+@MainActor
+final class CoreFileChip: NSTextAttachment, FilePiece, @unchecked Sendable {
+    let chip: Chip
+    var file: FileId { chip.file }
+    let below: CGFloat
+    private let height: CGFloat
+    private let style: ChipStyle
+    private let bytes: @MainActor (BlobRef) -> Data?
+    private let name: NSAttributedString
+    private let detail: NSAttributedString
+    private let natural: CGFloat
+    private let detailWidth: CGFloat
+
+    init(_ chip: Chip, style: ChipStyle, bytes: @escaping @MainActor (BlobRef) -> Data?) {
+        self.chip = chip
+        self.style = style
+        self.bytes = bytes
+        height = ceil(style.words.ascender - style.words.descender)
+        below = ceil(-style.words.descender)
+        let parts = ChatWords.chipParts(chip.view)
+        let middle = NSMutableParagraphStyle()
+        middle.lineBreakMode = .byTruncatingMiddle
+        name = NSAttributedString(
+            string: parts.name.split(whereSeparator: \.isNewline).joined(separator: " "),
+            attributes: [.font: style.name, .foregroundColor: style.ink, .paragraphStyle: middle])
+        detail = NSAttributedString(string: parts.detail, attributes: [.font: style.detail, .foregroundColor: style.faint])
+        detailWidth = detail.length == 0 ? 0 : ceil(detail.size().width) + 5
+        let lead = height + 1
+        natural = lead + ceil(name.size().width) + detailWidth + height
+        super.init(data: nil, ofType: nil)
+        accessibilityLabel = ChatWords.chip(chip.view)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not kept in an archive") }
+
+    func cross(in box: CGRect) -> CGRect {
+        CGRect(x: box.maxX - height, y: box.minY, width: height, height: box.height)
+    }
+
+    override func attachmentBounds(
+        for textContainer: NSTextContainer?, proposedLineFragment lineFrag: CGRect, glyphPosition position: CGPoint,
+        characterIndex charIndex: Int
+    ) -> CGRect {
+        let room = max(60, lineFrag.width - 2 * (textContainer?.lineFragmentPadding ?? 0))
+        return CGRect(x: 0, y: -below, width: min(natural, room), height: height)
+    }
+
+    override func image(
+        forBounds imageBounds: CGRect, textContainer: NSTextContainer?, characterIndex charIndex: Int
+    ) -> UIImage? {
+        let redraw = CoreChipRedraw(textContainer?.layoutManager, at: charIndex)
+        nonisolated(unsafe) let attachment = self
+        return MainActor.assumeIsolated { attachment.draw(imageBounds.size, ready: redraw.callAsFunction) }
+    }
+
+    @MainActor
+    private func draw(_ size: CGSize, ready: @escaping @MainActor () -> Void) -> UIImage {
+        let traits = UITraitCollection.current
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = traits.displayScale > 0 ? traits.displayScale : 3
+        format.opaque = false
+        var picture: CGImage?
+        if let blob = chip.view.pictured { picture = Thumbnail.picture(blob, bytes: bytes, ready: ready) }
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            traits.performAsCurrent {
+                let frame = CGRect(origin: .zero, size: size)
+                let shape = UIBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6)
+                style.fill.setFill()
+                shape.fill()
+                style.border.setStroke()
+                shape.lineWidth = 1
+                shape.stroke()
+                let well = CGRect(x: 0, y: 0, width: height, height: height)
+                if let picture {
+                    let side = height - 6
+                    let box = CGRect(x: 3, y: 3, width: side, height: side)
+                    ChipDrawing.fill(box, with: picture, radius: 3)
+                } else {
+                    ChipDrawing.symbol(
+                        ChatWords.chipGlyph(chip.view), size: min(13, height * 0.55), in: well, tint: style.muted)
+                }
+                let words = CGRect(
+                    x: height + 1, y: 0, width: max(0, size.width - height - 1 - height - detailWidth),
+                    height: size.height)
+                ChipDrawing.words(name, font: style.name, in: words, capsOf: style.name)
+                if detail.length > 0 {
+                    ChipDrawing.words(
+                        detail, font: style.detail,
+                        in: CGRect(x: words.maxX + 5, y: 0, width: detailWidth - 5, height: size.height),
+                        capsOf: style.name)
+                }
+                ChipDrawing.symbol(.x, size: min(10, height * 0.42), in: cross(in: frame), tint: style.muted)
+            }
+        }
+    }
+}
+
+private final class CoreChipRedraw: @unchecked Sendable {
+    private weak var manager: NSLayoutManager?
+    private let at: Int
+
+    init(_ manager: NSLayoutManager?, at: Int) {
+        self.manager = manager
+        self.at = at
+    }
+
+    @MainActor func callAsFunction() {
+        manager?.invalidateDisplay(forCharacterRange: NSRange(location: at, length: 1))
+    }
+}
+
+@MainActor
+final class CoreComposerTextView: UITextView, UITextViewDelegate {
+    var phone: PhoneDoing
+    var chipsMoved: ([DraftChipPlace]) -> Void = { _ in }
+    var focusChanged: (Bool) -> Void = { _ in }
+    var heightChanged: (() -> Void)?
+    var placeholder = "" {
+        didSet {
+            guard placeholder != oldValue else { return }
+            placeholderLabel.text = placeholder
+            accessibilityLabel = placeholder
+        }
+    }
+    var wantsFocus = false {
+        didSet { DispatchQueue.main.async { [weak self] in self?.takeFocus() } }
+    }
+
+    private var chat: ChatMirror
+    private var coreField: CoreField!
+    private var lastRev: UInt64?
+    private let undos = UndoManager()
+    private let words = NSTextStorage()
+    private let manager = NSLayoutManager()
+    private let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
+    private let placeholderLabel = UILabel()
+    private var styled: (design: String, category: UIContentSizeCategory)?
+    private var plain: [NSAttributedString.Key: Any] = [:]
+    private var design: Design
+    private var contentSizeCategory: UIContentSizeCategory = .large
+    private var chipStyle: ChipStyle?
+    private var reveal = false
+    private var shownChips: [DraftChipPlace] = []
+
+    private var composer: AmuxAppCore.ComposerView { chat.composerStatic }
+
+    init(chat: ChatMirror, phone: PhoneDoing, design: Design = .app) {
+        self.chat = chat
+        self.phone = phone
+        self.design = design
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = true
+        manager.addTextContainer(container)
+        words.addLayoutManager(manager)
+        super.init(frame: .zero, textContainer: container)
+        backgroundColor = .clear
+        textContainerInset = UIEdgeInsets(top: Self.inset, left: 0, bottom: Self.inset, right: 0)
+        isScrollEnabled = true
+        alwaysBounceVertical = false
+        showsVerticalScrollIndicator = true
+        smartQuotesType = .no
+        smartDashesType = .no
+        smartInsertDeleteType = .no
+        autocapitalizationType = .sentences
+        dataDetectorTypes = []
+        adjustsFontForContentSizeCategory = false
+        delegate = self
+        placeholderLabel.numberOfLines = 1
+        placeholderLabel.isAccessibilityElement = false
+        addSubview(placeholderLabel)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedCross(_:)))
+        crossTap.view = self
+        tap.delegate = crossTap
+        addGestureRecognizer(tap)
+        style(design: design, category: traitCollection.preferredContentSizeCategory)
+        rebuildCoreField()
+        registerForTraitChanges([
+            UITraitUserInterfaceStyle.self,
+            UITraitPreferredContentSizeCategory.self,
+        ]) { (self: Self, _) in
+            self.style(design: self.design, category: self.traitCollection.preferredContentSizeCategory)
+            self.manager.invalidateDisplay(forCharacterRange: NSRange(location: 0, length: self.words.length))
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    static let inset: CGFloat = 3
+
+    override var undoManager: UndoManager? { undos }
+
+    override var accessibilityValue: String? {
+        get { words.length == 0 ? super.accessibilityValue : wordsWithChips(words) }
+        set { super.accessibilityValue = newValue }
+    }
+
+    private func rebuildCoreField() {
+        coreField = CoreField(
+            self, plain: plain,
+            piece: { [unowned self] file in makePiece(file) },
+            given: { [unowned self] in composer.field },
+            typed: { [unowned self] edit in write(.typed(edit)) },
+            caretAway: .init(
+                known: { [unowned self] in composer.caretAway },
+                says: { [unowned self] away in phone.act(.composer(chat.id, .caretAway(away))) }))
+        lastRev = composer.field?.rev
+        if markedTextRange == nil { restyle() }
+        resized()
+    }
+
+    private func makePiece(_ file: FileId) -> any FilePiece {
+        guard let style = chipStyle else { preconditionFailure("style not initialized") }
+        let chip = composer.chips.first(where: { $0.file == file })
+            ?? Chip(file: file, view: .empty, attaching: false)
+        return CoreFileChip(chip, style: style) { [weak self] blob in
+            self?.phone.blob(blob.hash)
+        }
+    }
+
+    func bind(_ next: ChatMirror) {
+        if chat !== next {
+            let switched = chat.id != next.id
+            coreField.finish()
+            chat = next
+            if switched { undos.removeAllActions() }
+            lastRev = nil
+            coreField.reset()
+        }
+        level()
+    }
+
+    func level() {
+        let rev = composer.field?.rev
+        coreField.level()
+        let revChanged = rev != lastRev
+        if revChanged {
+            lastRev = rev
+            if markedTextRange == nil { restyle() }
+            resized()
+        }
+        guard markedTextRange == nil, let style = chipStyle else { return }
+        var chipUpdated = false
+        words.enumerateAttribute(.attachment, in: NSRange(location: 0, length: words.length)) { value, range, _ in
+            guard let shown = value as? CoreFileChip,
+                let chip = composer.chips.first(where: { $0.file == shown.file }), chip != shown.chip
+            else { return }
+            let replacement = CoreFileChip(chip, style: style) { [weak self] blob in
+                self?.phone.blob(blob.hash)
+            }
+            words.addAttribute(.attachment, value: replacement, range: range)
+            chipUpdated = true
+        }
+        if chipUpdated { setNeedsLayout() }
+    }
+
+    func finish() { coreField.finish() }
+
+    func takeWords() {
+        coreField.reset()
+        restyle()
+        resized()
+    }
+
+    func caret() -> UInt32 {
+        coreField.finish()
+        if selectedRange.length > 0 { replace(selectedRange, with: NSAttributedString()) }
+        return coreField.caret
+    }
+
+    private func write(_ what: MessageAct) {
+        phone.act(.composer(chat.id, .write(what)))
+    }
+
+    func clear() {
+        text = ""
+        changed()
+    }
+
+    func textViewDidChange(_ textView: UITextView) { changed() }
+    func textViewDidChangeSelection(_ textView: UITextView) { coreField?.selected() }
+
+    private func changed() {
+        if markedTextRange == nil { restyle() }
+        coreField.edited()
+        let rev = composer.field?.rev
+        if rev != lastRev {
+            lastRev = rev
+            if markedTextRange == nil { restyle() }
+        }
+        resized()
+    }
+
+    private func resized() {
+        placeholderLabel.isHidden = words.length > 0
+        reveal = true
+        heightChanged?()
+        setNeedsLayout()
+    }
+
+    // MARK: - Styling
+
+    func style(design: Design, category: UIContentSizeCategory) {
+        guard styled.map({ $0.design != design.name || $0.category != category }) ?? true else { return }
+        styled = (design.name, category)
+        self.design = design
+        self.contentSizeCategory = category
+        let traits = UITraitCollection(preferredContentSizeCategory: category)
+        let font = design.uiFont(.body, traits: traits)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        plain = [.font: font, .foregroundColor: design.ink.uiColor, .paragraphStyle: paragraph]
+        chipStyle = ChipStyle(
+            words: font, ink: design.ink.uiColor, muted: design.inkMuted.uiColor, faint: design.inkFaint.uiColor,
+            fill: design.raised.uiColor, border: design.hairline.uiColor)
+        tintColor = design.accent.uiColor
+        placeholderLabel.font = font
+        placeholderLabel.textColor = design.inkFaint.uiColor
+        if coreField != nil { rebuildCoreField() }
+        typingAttributes = plain
+        heightChanged?()
+        setNeedsLayout()
+    }
+
+    private func restyle() {
+        var at = 0
+        words.beginEditing()
+        for run in draftRuns(text: words.string) {
+            let start = max(Int(run.start), at)
+            let end = min(Int(run.end), words.length)
+            guard start < end else { continue }
+            if at < start { applyStyle(NSRange(location: at, length: start - at), plain) }
+            applyStyle(NSRange(location: start, length: end - start), plain.merging(inkStyle(run.ink)) { $1 })
+            at = end
+        }
+        if at < words.length { applyStyle(NSRange(location: at, length: words.length - at), plain) }
+        words.endEditing()
+        typingAttributes = plain
+    }
+
+    private func applyStyle(_ range: NSRange, _ wanted: [NSAttributedString.Key: Any]) {
+        var at = range.location
+        while at < NSMaxRange(range) {
+            var same = NSRange()
+            let has = words.attributes(at: at, longestEffectiveRange: &same, in: range)
+            let differs = wanted.contains { key, value in
+                (has[key] as? NSObject)?.isEqual(value) != true
+            }
+            if differs { words.addAttributes(wanted, range: same) }
+            at = NSMaxRange(same)
+        }
+    }
+
+    private func inkStyle(_ ink: DraftInk) -> [NSAttributedString.Key: Any] {
+        var out: [NSAttributedString.Key: Any] = [:]
+        if ink.mark || ink.rail {
+            out[.foregroundColor] = design.inkFaint.uiColor
+        } else if ink.code || ink.quote {
+            out[.foregroundColor] = design.inkMuted.uiColor
+        }
+        let weight: UIFont.Weight = ink.bold ? .semibold : .regular
+        let traits = UITraitCollection(preferredContentSizeCategory: contentSizeCategory)
+        if ink.code {
+            out[.font] = design.uiCode(
+                beside: .body, traits: traits, weight: weight, italic: ink.italic)
+        } else if ink.bold || ink.italic {
+            out[.font] = design.uiFont(.body, traits: traits, weight: weight, italic: ink.italic)
+        }
+        return out
+    }
+
+    // MARK: - Layout
+
+    private var lineHeight: CGFloat {
+        let font = plain[.font] as? UIFont ?? .preferredFont(forTextStyle: .body)
+        return font.lineHeight + 3
+    }
+
+    func height(forWidth width: CGFloat, lines: ClosedRange<Int>) -> CGFloat {
+        let inner = max(1, width - textContainerInset.left - textContainerInset.right)
+        if abs(container.size.width - inner) > 0.25 {
+            container.size = CGSize(width: inner, height: .greatestFiniteMagnitude)
+        }
+        manager.ensureLayout(for: container)
+        let used = words.length == 0 ? lineHeight : max(
+            manager.usedRect(for: container).maxY,
+            manager.extraLineFragmentTextContainer === container ? manager.extraLineFragmentRect.maxY : 0)
+        let line = lineHeight
+        let clamped = min(max(used, line * CGFloat(lines.lowerBound)), line * CGFloat(lines.upperBound))
+        return ceil(clamped + textContainerInset.top + textContainerInset.bottom)
+    }
+
+    private var lastHeight: CGFloat = 0
+
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var caret = super.caretRect(for: position)
+        let font = (typingAttributes[.font] as? UIFont) ?? font
+        if let font { caret.size.height = min(caret.height, ceil(font.lineHeight)) }
+        return caret
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeholderLabel.frame = CGRect(
+            x: textContainerInset.left, y: textContainerInset.top,
+            width: max(0, bounds.width - textContainerInset.left - textContainerInset.right), height: lineHeight)
+        if abs(bounds.height - lastHeight) > 0.5 {
+            lastHeight = bounds.height
+            reveal = true
+        }
+        if reveal {
+            reveal = false
+            revealCaret()
+        }
+        tellChips()
+    }
+
+    private func revealCaret() {
+        guard bounds.height > 0 else { return }
+        manager.ensureLayout(for: container)
+        let content = manager.usedRect(for: container).maxY + textContainerInset.top + textContainerInset.bottom
+        if content <= bounds.height + 0.5 {
+            if contentOffset != .zero { contentOffset = .zero }
+            return
+        }
+        guard let range = selectedTextRange else { return }
+        let caret = caretRect(for: range.end)
+        guard !caret.isNull, !caret.isInfinite else { return }
+        let low = caret.maxY + textContainerInset.bottom - bounds.height
+        let high = caret.minY - textContainerInset.top
+        var y = contentOffset.y
+        if y < low { y = low }
+        if y > high { y = high }
+        y = min(max(0, y), max(0, contentSize.height - bounds.height))
+        if abs(y - contentOffset.y) > 0.5 { contentOffset.y = y }
+    }
+
+    private func tellChips() {
+        var places: [DraftChipPlace] = []
+        let shown = bounds
+        words.enumerateAttribute(.attachment, in: NSRange(location: 0, length: words.length)) { value, range, _ in
+            guard let chip = value as? CoreFileChip else { return }
+            let glyph = manager.glyphIndexForCharacter(at: range.location)
+            let box = manager.attachmentBox(forGlyph: glyph, below: chip.below)
+                .offsetBy(dx: textContainerInset.left, dy: textContainerInset.top)
+            guard box.intersects(shown) else { return }
+            let seen = box.offsetBy(dx: -contentOffset.x, dy: -contentOffset.y)
+            places.append(DraftChipPlace(
+                at: range.location, label: ChatWords.chip(chip.chip.view), frame: seen, cross: chip.cross(in: seen)))
+        }
+        guard places != shownChips else { return }
+        shownChips = places
+        accessibilityCustomActions = places.map { place in
+            UIAccessibilityCustomAction(name: String(localized: "Remove \(place.label)")) { [weak self] _ in
+                self?.remove(at: place.at)
+                return true
+            }
+        }
+        let told = chipsMoved
+        DispatchQueue.main.async { told(places) }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { tellChips() }
+
+    // MARK: - Focus
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        takeFocus()
+    }
+
+    private func takeFocus() {
+        guard window != nil else { return }
+        if wantsFocus, !isFirstResponder {
+            _ = becomeFirstResponder()
+        } else if !wantsFocus, isFirstResponder {
+            _ = resignFirstResponder()
+        }
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) { focusChanged(true) }
+    func textViewDidEndEditing(_ textView: UITextView) { focusChanged(false) }
+
+    // MARK: - Chips & Editing
+
+    func replace(_ range: NSRange, with text: NSAttributedString) {
+        let removed = words.attributedSubstring(from: range)
+        let selection = selectedRange
+        undos.registerUndo(withTarget: self) { view in
+            view.replace(NSRange(location: range.location, length: text.length), with: removed)
+            view.selectedRange = selection
+        }
+        inputDelegate?.textWillChange(self)
+        words.replaceCharacters(in: range, with: text)
+        inputDelegate?.textDidChange(self)
+        selectedRange = NSRange(location: range.location + text.length, length: 0)
+        changed()
+    }
+
+    func remove(at index: Int) {
+        guard index < words.length, words.attribute(.attachment, at: index, effectiveRange: nil) is CoreFileChip
+        else { return }
+        replace(NSRange(location: index, length: 1), with: NSAttributedString())
+    }
+
+    private final class CrossTap: NSObject, UIGestureRecognizerDelegate {
+        weak var view: CoreComposerTextView?
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            MainActor.assumeIsolated {
+                guard let view else { return false }
+                return view.crossHit(recognizer.location(in: view)) != nil
+            }
+        }
+    }
+
+    private let crossTap = CrossTap()
+
+    fileprivate func crossHit(_ point: CGPoint) -> Int? {
+        guard manager.numberOfGlyphs > 0 else { return nil }
+        let inContainer = CGPoint(x: point.x - textContainerInset.left, y: point.y - textContainerInset.top)
+        let glyph = manager.glyphIndex(for: inContainer, in: container)
+        let at = manager.characterIndexForGlyph(at: glyph)
+        guard at < words.length,
+            let chip = words.attribute(.attachment, at: at, effectiveRange: nil) as? CoreFileChip
+        else { return nil }
+        let box = manager.attachmentBox(forGlyph: glyph, below: chip.below)
+        guard box.insetBy(dx: 0, dy: -6).contains(inContainer) else { return nil }
+        let cross = chip.cross(in: box).insetBy(dx: -6, dy: -8)
+        return cross.contains(inContainer) ? at : nil
+    }
+
+    @objc private func tappedCross(_ recognizer: UITapGestureRecognizer) {
+        guard let at = crossHit(recognizer.location(in: self)) else { return }
+        remove(at: at)
+    }
+
+    // MARK: - Paste & Copy
+
+    var pasteboard = UIPasteboard.general
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)) { return pasteboard.hasStrings || pasteboard.hasImages }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        if let pasted = pasteboard.string {
+            let said = pasted
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+                .filter { $0 != "\u{FFFC}" }
+            if pastesAsAttachment(pasted: said) {
+                let before = words.string as NSString
+                let loc = min(selectedRange.location, before.length)
+                if loc > 0 {
+                    let prev = UnicodeScalar(before.character(at: loc - 1))
+                    if let prev, !CharacterSet.whitespacesAndNewlines.contains(prev) {
+                        insertText(" ")
+                    }
+                }
+                write(.attachText(text: said, at: caret()))
+                level()
+                let after = words.string as NSString
+                let end = min(selectedRange.location, after.length)
+                let needsTrail = end >= after.length || (UnicodeScalar(after.character(at: end)).map {
+                    !CharacterSet.whitespacesAndNewlines.contains($0)
+                } ?? true)
+                if needsTrail {
+                    insertText(" ")
+                }
+            } else {
+                insertText(said)
+            }
+        } else if let picture = pasteboard.image, let png = picture.pngData() {
+            let picked = phone.picked.bytes(png, name: freshName(), mime: "image/png")
+            write(.attach(files: [picked], at: caret()))
+            level()
+        }
+    }
+
+    private func freshName() -> String {
+        let taken = Set(composer.chips.compactMap { $0.view.pictured?.name })
+        let name = String(localized: "Pasted image")
+        return ([name + ".png"] + (2...max(2, taken.count + 2)).map { "\(name) \($0).png" })
+            .first { !taken.contains($0) } ?? name + ".png"
+    }
+
+    override func copy(_ sender: Any?) {
+        let text = words.attributedSubstring(from: selectedRange)
+        guard text.length > 0 else { return }
+        pasteboard.string = wordsWithChips(text)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard selectedRange.length > 0 else { return }
+        copy(sender)
+        replace(selectedRange, with: NSAttributedString())
+    }
+
+    private func wordsWithChips(_ text: NSAttributedString) -> String {
+        var out = ""
+        text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if let chip = value as? CoreFileChip {
+                out += "[\(ChatWords.chipParts(chip.chip.view).name)]"
+            } else {
+                out += (text.string as NSString).substring(with: range)
+            }
+        }
+        return NativeText.asWritten(out)
+    }
+}
+
+private extension NSLayoutManager {
+    /// Where the attachment at `glyph` is drawn, in the container's
+    /// coordinates.
+    func attachmentBox(forGlyph glyph: Int, below: CGFloat) -> CGRect {
+        let size = attachmentSize(forGlyphAt: glyph)
+        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let origin = location(forGlyphAt: glyph)
+        return CGRect(
+            x: line.minX + origin.x, y: line.minY + origin.y + below - size.height, width: size.width, height: size.height)
+    }
+}
+
+/// A chip in the field as what is drawn over it reads it: where it stands
+/// in the field as it shows now, and where its ✕ is.
+struct DraftChipPlace: Equatable {
+    /// The character it stands at among the field's.
+    let at: Int
+    let label: String
+    let frame: CGRect
+    let cross: CGRect
+}
+
+/// Transparent overlay over a composer text view that exposes each attachment
+/// chip (`chat.attachment`) and its expanded 44×44 remove button
+/// (`chat.attachment.remove`) to VoiceOver and touch targets while letting all
+/// other touches pass through to the text view below.
+@MainActor
+final class DraftChipOverlayView: UIView {
+    var onRemove: ((Int) -> Void)?
+    private var chips: [DraftChipPlace] = []
+    private var removeButtons: [AmuxButton] = []
+    private let design: Design
+
+    init(design: Design = .app) {
+        self.design = design
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        backgroundColor = .clear
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func update(chips: [DraftChipPlace]) {
+        guard chips != self.chips else { return }
+        self.chips = chips
+        for subview in subviews { subview.removeFromSuperview() }
+        removeButtons.removeAll(keepingCapacity: true)
+        for chip in chips {
+            let marker = UIView(frame: chip.frame)
+            marker.backgroundColor = .clear
+            marker.isUserInteractionEnabled = false
+            marker.isAccessibilityElement = true
+            marker.accessibilityIdentifier = "chat.attachment"
+            marker.accessibilityLabel = chip.label
+            marker.setAmuxReport("chat.attachment", label: chip.label)
+            addSubview(marker)
+
+            let removeBtn = AmuxButton(
+                identifier: "chat.attachment.remove",
+                label: String(localized: "Remove \(chip.label)"),
+                style: .control,
+                design: design
+            )
+            removeBtn.translatesAutoresizingMaskIntoConstraints = true
+            removeBtn.frame = chip.cross
+            removeBtn.setAmuxReport("chat.attachment.remove", label: String(localized: "Remove"))
+            let index = chip.at
+            removeBtn.onTap = { [weak self] in self?.onRemove?(index) }
+            addSubview(removeBtn)
+            removeButtons.append(removeBtn)
+        }
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        for button in removeButtons {
+            let converted = button.convert(point, from: self)
+            if button.point(inside: converted, with: event) {
+                return button
+            }
+        }
+        return nil
+    }
+}

@@ -116,9 +116,9 @@ final class DrawnBarItem {
     private lazy var title = NavTitleView(identifier: "page.title", design: design)
     private lazy var opener = ChatTitleButton(design: design)
     private lazy var disc = InitialsDiscView(
-        name: "", pictureURL: nil, signedIn: true, filled: true, size: AccountDiscCache.size, design: design)
+        name: "", pictureURL: nil, signedIn: true, filled: true, size: AccountDisc.size, design: design)
     private lazy var account = customItem(AmuxMenuButton(
-        identifier: "page.account", label: "", design: design, content: disc), size: AccountDiscCache.size)
+        identifier: "page.account", label: "", design: design, content: disc), size: AccountDisc.size)
     private lazy var changes = ChatChangesButton(design: design)
     private lazy var changesItem = UIBarButtonItem(customView: changes)
     private var icons: [AmuxIcon: UIBarButtonItem] = [:]
@@ -240,7 +240,7 @@ final class DrawnBarItem {
         let image: UIImage? = switch choice.shows {
         case .icon(let icon): icon.uiImage(size: 18)
         case .account(let name, let picture, let signedIn):
-            AccountDiscCache.disc(
+            AccountDisc.disc(
                 initials: InitialsDiscView.initials(of: name),
                 picture: picture.flatMap { AccountPictureCache.shared.image(for: $0) },
                 signedIn: signedIn, design: design, traits: traits)

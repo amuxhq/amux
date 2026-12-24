@@ -1,38 +1,74 @@
 import AmuxAppCore
+import AmuxCore
 import AmuxValues
 import AmuxWords
 import CoreGraphics
 import Foundation
 import ImageIO
+import UIKit
 
-/// How a drawn attachment reaches its bytes and opens.
-public struct AttachmentAccess: Sendable {
-    /// The bytes where this phone holds them; asking starts the fetch, and
-    /// the row is drawn again when they land.
-    public var bytes: @MainActor (BlobRef) -> Data?
-    public var failed: @MainActor (BlobRef) -> Bool
-    public var open: @MainActor (BlobRef) -> Void
-    /// Opens the round a review sent into the chat closed.
-    public var openRound: @MainActor (SentReviewRef, String) -> Void
+/// How an attachment standing in a line of words is drawn: in faces made
+/// from the words' own, so it grows with them, and in the inks around it.
+/// Inks are the design's own colours, which resolve against the light or
+/// dark of the view they are drawn in.
+struct ChipStyle: @unchecked Sendable {
+    let words: UIFont
+    let name: UIFont
+    let detail: UIFont
+    let ink: UIColor
+    let muted: UIColor
+    let faint: UIColor
+    let fill: UIColor
+    let border: UIColor
 
-    public init(
-        bytes: @escaping @MainActor (BlobRef) -> Data?,
-        failed: @escaping @MainActor (BlobRef) -> Bool = { _ in false },
-        open: @escaping @MainActor (BlobRef) -> Void = { _ in },
-        openRound: @escaping @MainActor (SentReviewRef, String) -> Void = { _, _ in }
-    ) {
-        self.bytes = bytes
-        self.failed = failed
-        self.open = open
-        self.openRound = openRound
+    init(words: UIFont, ink: UIColor, muted: UIColor, faint: UIColor, fill: UIColor, border: UIColor) {
+        self.words = words
+        // A step under the words, so a chip stands in their line without
+        // making it taller.
+        name = words.withSize((words.pointSize * 0.82).rounded())
+        detail = words.withSize((words.pointSize * 0.74).rounded())
+        self.ink = ink
+        self.muted = muted
+        self.faint = faint
+        self.fill = fill
+        self.border = border
+    }
+}
+
+/// What the chips and pictures share of their drawing.
+@MainActor
+enum ChipDrawing {
+    /// Draws `image` to fill `box`, its middle on the box's, clipped round.
+    static func fill(_ box: CGRect, with image: CGImage, radius: CGFloat) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.saveGState()
+        UIBezierPath(roundedRect: box, cornerRadius: radius).addClip()
+        let (w, h) = (CGFloat(image.width), CGFloat(image.height))
+        let scale = max(box.width / max(w, 1), box.height / max(h, 1))
+        let drawn = CGRect(x: box.midX - w * scale / 2, y: box.midY - h * scale / 2, width: w * scale, height: h * scale)
+        UIImage(cgImage: image).draw(in: drawn)
+        context.restoreGState()
     }
 
-    public static let none = AttachmentAccess(bytes: { _ in nil })
+    static func symbol(_ icon: AmuxIcon, size: CGFloat, in box: CGRect, tint: UIColor) {
+        let image = icon.uiImage(size: (size * 1.3).rounded()).withTintColor(tint, renderingMode: .alwaysOriginal)
+        let s = image.size
+        image.draw(in: CGRect(x: box.midX - s.width / 2, y: box.midY - s.height / 2, width: s.width, height: s.height))
+    }
+
+    /// Sets words of either size on one baseline, the capitals of
+    /// `capsOf` centred in the box.
+    static func words(_ words: NSAttributedString, font: UIFont, in box: CGRect, capsOf caps: UIFont) {
+        let baseline = box.midY + caps.capHeight / 2
+        words.draw(
+            with: CGRect(x: box.minX, y: baseline - font.ascender, width: max(0, box.width), height: ceil(font.ascender - font.descender)),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+    }
 }
 
 /// Decodes an image without reaching for a platform image type, once for each
 /// image however often its row is drawn.
-public enum Thumbnail {
+enum Thumbnail {
     /// The largest image or video fetched by itself to show its picture: a bigger one
     /// waits to be opened, so a chat cannot spend someone's mobile data
     /// unasked. The terminal keeps this number too, `THUMBNAIL_SIZE_LIMIT`.
@@ -64,16 +100,10 @@ public enum Thumbnail {
         return made
     }
 
-    /// Makes the picture ahead of its first drawing.
-    public static func prepare(_ data: Data, hash: [UInt8]) -> Bool {
-        make(data, hash: hash) != nil
-    }
-
     /// Pictures being read now, with who waits for each.
     @MainActor private static var waiting: [[UInt8]: [@MainActor () -> Void]] = [:]
     /// Bytes no picture could be read from.
     @MainActor private static var unreadable: Set<[UInt8]> = []
-    @MainActor private static var shapes: [[UInt8]: Shape] = [:]
 
     /// The picture if it is read; else it is read off the main thread once
     /// its bytes are here, and `ready` is called when it is.
@@ -102,41 +132,4 @@ public enum Thumbnail {
         }
         return nil
     }
-
-    /// Whether a picture's bytes were read and held no picture.
-    @MainActor
-    static func failed(_ blob: BlobRef) -> Bool { unreadable.contains(blob.hash) }
-
-    enum Shape: Equatable {
-        /// A video whose bytes are not here yet.
-        case waiting
-        /// Its size in pixels, as it stands upright.
-        case sized(CGSize)
-        /// Too large to read down, or no picture this phone can read.
-        case unreadable
-    }
-
-    /// The picture's shape, so it takes its own room before it is drawn: a
-    /// picture's comes with its reference, a video's is read from the start
-    /// of its bytes.
-    @MainActor
-    static func shape(_ blob: BlobRef, bytes: (BlobRef) -> Data?) -> Shape {
-        if blob.size > sizeLimit { return .unreadable }
-        guard blob.isVideo else {
-            guard blob.width > 0, blob.height > 0 else { return .unreadable }
-            return .sized(CGSize(width: Int(blob.width), height: Int(blob.height)))
-        }
-        if let shape = shapes[blob.hash] { return shape }
-        guard let data = bytes(blob) else { return .waiting }
-        headers[blob.hash] = VideoHeader(data)
-        let shape: Shape = headers[blob.hash].map { .sized($0.size) } ?? .unreadable
-        shapes[blob.hash] = shape
-        return shape
-    }
-
-    @MainActor private static var headers: [[UInt8]: VideoHeader] = [:]
-
-    /// What a video's file said of it, once its shape was read.
-    @MainActor
-    static func header(_ blob: BlobRef) -> VideoHeader? { headers[blob.hash] }
 }

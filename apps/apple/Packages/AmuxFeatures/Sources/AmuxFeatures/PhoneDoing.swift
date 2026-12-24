@@ -23,12 +23,10 @@ public struct PhoneDoing {
     public var copy: @MainActor (String) -> Void
     /// Freezes the screen and begins a report, when initiated from Help.
     public var beginReport: @MainActor () -> Void
-    /// A page drawn by the core's own toolkit; none where it is this
-    /// package's to draw.
+    /// A page drawn by the core's own toolkit; none while there is no core.
     public var drawnPage: @MainActor (PhonePlace, any DrawnPageHost) -> DrawnPage?
-    /// What the core's toolkit has to be in a sheet over everything. The outer
-    /// is none where the sheets are this package's.
-    public var drawnSheet: @MainActor () -> DrawnSheetNow??
+    /// What there is to be in a sheet over everything.
+    public var drawnSheet: @MainActor () -> DrawnSheetNow?
 
     public init(
         send: @escaping @MainActor (PhoneIntent) -> Void = { _ in },
@@ -40,7 +38,7 @@ public struct PhoneDoing {
         copy: @escaping @MainActor (String) -> Void = { _ in },
         beginReport: @escaping @MainActor () -> Void = {},
         drawnPage: @escaping @MainActor (PhonePlace, any DrawnPageHost) -> DrawnPage? = { _, _ in nil },
-        drawnSheet: @escaping @MainActor () -> DrawnSheetNow?? = { nil }
+        drawnSheet: @escaping @MainActor () -> DrawnSheetNow? = { nil }
     ) {
         self.send = send
         self.host = host

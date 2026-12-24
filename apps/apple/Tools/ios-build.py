@@ -106,8 +106,6 @@ def rewrite_bundle_for_override(app: Path, bundle_id: str, team: str) -> None:
     info = plistlib.loads(info_path.read_bytes())
     info["CFBundleIdentifier"] = bundle_id
     info["CFBundleDisplayName"] = os.environ.get("AMUX_IOS_APP_NAME", "Amux Perf")
-    if os.environ.get("AMUX_IOS_DRAWN_PAGES") == "1":
-        info["DrawnPages"] = True
     if "AmuxPushKeychainGroup" in info:
         info["AmuxPushKeychainGroup"] = f"{team}.{bundle_id}.push"
     for url_type in info.get("CFBundleURLTypes", []):

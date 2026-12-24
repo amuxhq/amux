@@ -199,7 +199,7 @@ pub fn has(screen: &PhoneScreen, place: &PhonePlace) -> bool {
     }
 }
 
-/// Whether a place is drawn here: the app shows a page of its own where not.
+/// Whether the screen has such a place at all.
 pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
     match place {
         PhonePlace::Tab(_) => true,
@@ -412,10 +412,8 @@ pub struct SheetNow {
     /// What pulling it down does, or going back; hidden where only what is on
     /// it answers it.
     pub shuts: Offer<Do>,
-    /// It takes the whole screen.
-    pub whole: bool,
-    /// It takes all the height there is: what it holds, or opens, is a list,
-    /// which has none of its own.
+    /// It takes all the height there is: what it holds, or opens, is a list
+    /// or a picture of the screen, which have none of their own.
     pub tall: bool,
 }
 
@@ -434,8 +432,10 @@ pub fn sheet_now(screen: &PhoneScreen) -> Option<SheetNow> {
     Some(SheetNow {
         id: id.finish(),
         shuts: shuts(screen, &what),
-        whole: matches!(what, InSheet::Report(..)),
-        tall: matches!(what, InSheet::Map(..) | InSheet::NewAgent),
+        tall: matches!(
+            what,
+            InSheet::Report(..) | InSheet::Map(..) | InSheet::NewAgent
+        ),
     })
 }
 

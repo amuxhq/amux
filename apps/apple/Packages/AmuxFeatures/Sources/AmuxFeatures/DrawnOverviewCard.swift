@@ -23,7 +23,7 @@ final class DrawnOverviewCard: AmuxView, OverviewCard, DrawnPageHost {
     }
 
     /// What is done on it that is the screen's to do is done by `screen`. None
-    /// where the card is this package's to draw.
+    /// while there is no core to draw it.
     static func of(
         _ chat: ChatId, phone: PhoneDoing, over screen: any DrawnPageHost, design: Design
     ) -> DrawnOverviewCard? {

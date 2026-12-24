@@ -3,9 +3,8 @@ import AmuxDesign
 import AmuxMirror
 import UIKit
 
-/// A page drawn by the core's own toolkit rather than by views of this
-/// package, with the app's bar around it and the fields one writes in as the
-/// only native views on it.
+/// A page drawn by the core's own toolkit, with the app's bar around it and the
+/// fields one writes in as the only native views on it.
 @MainActor
 public struct DrawnPage {
     /// It scrolls by itself, and to the system stands where the page does, for
@@ -102,15 +101,12 @@ public struct DrawnSheetNow: Equatable {
     public let id: UInt64
     /// What pulling it down does; none where only what is on it answers it.
     public let shuts: PhoneIntent?
-    /// It takes the whole screen.
-    public let whole: Bool
     /// It is a page of its own, as tall as there is room for.
     public let tall: Bool
 
-    public init(id: UInt64, shuts: PhoneIntent?, whole: Bool, tall: Bool) {
+    public init(id: UInt64, shuts: PhoneIntent?, tall: Bool) {
         self.id = id
         self.shuts = shuts
-        self.whole = whole
         self.tall = tall
     }
 }

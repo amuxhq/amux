@@ -149,7 +149,6 @@ pub fn sheet(screen: &PhoneScreen) -> Option<DrawnSheet> {
     Some(DrawnSheet {
         id: sheet.id,
         shuts,
-        whole: sheet.whole,
         tall: sheet.tall,
     })
 }

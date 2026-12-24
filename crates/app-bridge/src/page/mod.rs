@@ -83,8 +83,6 @@ pub struct DrawnSheet {
     /// What pulling it down does, or going back; none where only what is on
     /// it answers it.
     pub shuts: Option<PhoneIntent>,
-    /// It takes the whole screen.
-    pub whole: bool,
     /// It has no height of its own, and takes what there is.
     pub tall: bool,
 }

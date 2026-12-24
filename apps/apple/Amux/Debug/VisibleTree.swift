@@ -96,6 +96,22 @@ enum VisibleTree {
         return reached.count == 1 ? reached.first : nil
     }
 
+    /// The link on show that reads `text`.
+    @MainActor
+    static func link(saying text: String, in window: UIWindow) -> NSObject? {
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ node: NSObject) -> NSObject? {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
+            if let view = node as? UIView, view.isHidden || view.alpha == 0 { return nil }
+            if node.accessibilityTraits.contains(.link), node.accessibilityLabel == text { return node }
+            for child in children(of: node) {
+                if let found = visit(child) { return found }
+            }
+            return nil
+        }
+        return visit(window)
+    }
+
     /// The list a swipe would move: of the lists that scroll up and down and
     /// that a touch at their middle reaches, the one drawn last, which is the
     /// card or sheet on top. With none, the list under the middle of the

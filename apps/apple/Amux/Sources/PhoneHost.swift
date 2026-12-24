@@ -108,25 +108,16 @@ final class PhoneHost {
         copy: { UIPasteboard.general.string = $0 },
         beginReport: { [weak self] in self?.beginReport() },
         drawnPage: { [weak self] page, screen in
-            PhoneHost.drawsPages ? self?.phone?.drawnPage(page, screen) : nil
+            self?.phone?.drawnPage(page, screen)
         },
-        drawnSheet: { [weak self] in
-            guard PhoneHost.drawsPages, let self, self.phone != nil else { return nil }
-            return .some(self.drawnSheet)
-        }
+        drawnSheet: { [weak self] in self?.drawnSheet }
     )
 
     private func takeSheet() {
-        guard PhoneHost.drawsPages, let phone else { return }
+        guard let phone else { return }
         let now = phone.drawnSheet()
         if now != drawnSheet { drawnSheet = now }
     }
-
-    /// `-drawnPages YES` at launch, or a build that says so in its Info.plist
-    /// because it is opened from the Home Screen.
-    private static let drawsPages: Bool =
-        UserDefaults.standard.bool(forKey: "drawnPages")
-        || Bundle.main.object(forInfoDictionaryKey: "DrawnPages") as? Bool == true
 
     func start() {
         phase = .starting

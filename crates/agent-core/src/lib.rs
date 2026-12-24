@@ -333,7 +333,7 @@ struct Params {
     /// How long the agent must be idle before it suspends; none when it
     /// never does: it has a parent, or the spec carries no delay.
     suspend_after_ms: Option<u64>,
-    /// How long one step may take before it asks for a dump.
+    /// How long one step may work before it is reported.
     budget: StepBudget,
 }
 
@@ -594,12 +594,12 @@ impl<I: Interpreter> Agent<I> {
     }
 
     /// One input in, outputs appended. Ends by checking the cheap
-    /// invariants; a violation appends [`Output::Dump`], and so does a step
-    /// that took longer than its budget.
+    /// invariants; a violation appends [`Output::Dump`], and so does a slow
+    /// step ([`DumpReason`]).
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
         // The step's own duration is the one reading of the world a core
-        // makes: it decides nothing but whether to ask for a dump.
-        let started = core_ring::StepStart::now();
+        // makes: it decides nothing but whether to report it.
+        let started = core_ring::StepStart::now(self.life.params.budget);
         self.touched = Touched::default();
         if self.life.exited.is_none() {
             self.take_input(input, out);
@@ -610,8 +610,7 @@ impl<I: Interpreter> Agent<I> {
         }
         let checked = self.check_step_invariants();
         out.extend(
-            core_ring::finish_step(started, self.life.params.budget, 0, None, checked)
-                .map(|reason| Output::Dump { reason }),
+            core_ring::finish_step(started, None, checked).map(|reason| Output::Dump { reason }),
         );
     }
 

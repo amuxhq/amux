@@ -199,8 +199,7 @@ fn last_end(journal: &Journal) -> Option<(i32, Option<String>)> {
 /// not do.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Failure {
-    /// A core asked for a dump: a step over its budget or a broken
-    /// invariant its own step checks.
+    /// A core asked for a dump: a broken invariant its own step checks.
     Dump(String),
     /// The drivers met something no driver should: a spec naming no agent.
     Driver(String),

@@ -790,177 +790,54 @@ async fn a_dump_carries_a_chats_record_and_never_its_whole_session() {
     daemon.shutdown().await.unwrap();
 }
 
-/// Waits for the installation to hold `count` bundles the daemon core asked
-/// for, and returns their reasons.
-async fn core_dumps(install: &Install, count: usize) -> Vec<String> {
-    until("the bundles the core asked for", || {
-        let dumps = install.core_dumps();
-        async move {
-            match dumps.len() >= count {
-                true => Ok(dumps),
-                false => Err("too few bundles yet"),
-            }
-        }
-    })
-    .await
-    .unwrap()
-}
-
-/// Waits for the installation to hold `count` sealed bundles of slow steps
-/// that took `input`. A clean shutdown gives the dumps still under way
-/// [`node::DUMPS_FINISH_WITHIN`] and aborts the rest, and with every step
-/// over its budget a dozen are under way at once, so a test reads the
-/// bundles it asserts on before it shuts down rather than after.
-async fn slow_dumps(install: &Install, input: &str, count: usize) {
-    let took = format!(" {input} step took ");
-    until("the bundles of the slow steps", || {
-        let dumps = install.core_dumps();
-        let took = &took;
-        async move {
-            let slow = dumps
-                .iter()
-                .filter(|reason| reason.starts_with(node::CORE_DUMP) && reason.contains(took))
-                .count();
-            match slow >= count {
-                true => Ok(()),
-                false => Err("too few bundles yet"),
-            }
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// The kind of input a slow step the daemon core dumped took, as its
-/// reason names it.
-fn slow_input(reason: &str) -> &str {
-    let rest = reason
-        .strip_prefix(node::CORE_DUMP)
-        .and_then(|rest| rest.split_once(' '))
-        .map(|(_, rest)| rest)
-        .unwrap_or_else(|| panic!("not a slow step's reason: {reason}"));
-    rest.split_once(" step took ")
-        .unwrap_or_else(|| panic!("names no input: {reason}"))
-        .0
-}
-
+/// A step of the daemon's core over its budget is counted, once in the
+/// interval, and leaves no bundle.
 #[tokio::test(flavor = "multi_thread")]
-async fn steps_over_their_budget_are_one_dump_per_kind_of_input_within_the_interval() {
-    // Not told to expect dumps: a step over its budget is tolerated at
-    // teardown, only a broken invariant fails it.
+async fn a_step_over_the_daemons_budget_is_counted_and_not_dumped() {
     let install = Install::new();
-    // Every step that takes any time at all runs over this.
+    let recording = analytics::Recording::new();
+    // Every step that works for any time at all runs over this.
     let launch = node::Launch {
         step_budget: daemon_core::StepBudget { micros: 0 },
         ..support::synthetic::quiet_launch()
     };
-    let daemon = install.start("boot-1", launch).await;
-    let runtime: Arc<node::ProfileRuntime> = runtime(&daemon, &install);
-    let mut agent = support::synthetic::SyntheticAgent::new(&install, "one", 1 << 20);
-    agent.register(&install);
-    agent.append(&support::synthetic::item("a", "hello"));
-    runtime.ingest(agent.id).await.unwrap();
-    let first = core_dumps(&install, 1).await;
-    assert!(
-        first[0].starts_with(node::CORE_DUMP) && first[0].contains("over its budget of 0 µs"),
-        "{first:?}"
-    );
-    // Many more steps, every one over its budget.
-    for n in 0..20 {
-        agent.append(&support::synthetic::item(&format!("more-{n}"), "again"));
-        runtime.ingest(agent.id).await.unwrap();
-    }
-    runtime.checkpoint().await.unwrap();
-    slow_dumps(&install, "Nudge", 1).await;
-    drop(runtime);
-    daemon.shutdown().await.unwrap();
-    let reasons = install.core_dumps();
-    let mut inputs: Vec<&str> = reasons.iter().map(|reason| slow_input(reason)).collect();
-    assert!(inputs.contains(&"Nudge"), "{reasons:#?}");
-    let all = inputs.len();
-    inputs.sort();
-    inputs.dedup();
-    assert_eq!(
-        inputs.len(),
-        all,
-        "one bundle per kind of input: {reasons:#?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn steps_over_their_budget_dump_again_after_the_interval_counting_the_rest() {
-    let install = Install::new();
-    const INTERVAL_MS: u64 = 1_500;
-    let clock = Arc::new(agent_dir::ManualClock::new(1_700_000_000_000));
-    let launch = node::Launch {
-        step_budget: daemon_core::StepBudget { micros: 0 },
-        over_budget_dump_interval_ms: INTERVAL_MS,
-        ..support::synthetic::quiet_launch()
-    };
-    let options = node::StartOptions {
-        clock: clock.clone(),
-        ..install.options("boot-1", launch)
-    };
+    let mut options = install.options("boot-1", launch);
+    options.analytics = node::Telemetry::Record(recording.clone());
     let daemon = node::start(options, None).await.unwrap();
     let runtime: Arc<node::ProfileRuntime> = runtime(&daemon, &install);
     let mut agent = support::synthetic::SyntheticAgent::new(&install, "one", 1 << 20);
     agent.register(&install);
-    // While the manual clock stays at t0, at most one Nudge dump can be
-    // admitted; the remaining over-budget Nudges are suppressed and counted.
     for n in 0..5 {
-        agent.append(&support::synthetic::item(&format!("before-{n}"), "hello"));
+        agent.append(&support::synthetic::item(&format!("item-{n}"), "hello"));
         runtime.ingest(agent.id).await.unwrap();
     }
-    // A dump is stamped when it is written, not when it is admitted, so the
-    // first must be on disk before the clock moves: written after, it would
-    // share the second's time and the two would sort by their reasons.
-    slow_dumps(&install, "Nudge", 1).await;
-    // Past the interval, the next over-budget Nudge dumps and names the rest;
-    // keeping the clock at t0 + INTERVAL_MS ensures at most one more dump.
-    clock.advance(INTERVAL_MS as i64);
-    for n in 0..3 {
-        agent.append(&support::synthetic::item(&format!("after-{n}"), "again"));
-        runtime.ingest(agent.id).await.unwrap();
-    }
-    slow_dumps(&install, "Nudge", 2).await;
-    drop(runtime);
-    daemon.shutdown().await.unwrap();
-
-    let bundles: Vec<(u64, String)> = bundles_by_time(&install)
-        .into_iter()
-        .filter(|(_, reason)| slow_input(reason) == "Nudge")
-        .collect();
-    assert_eq!(bundles.len(), 2, "{bundles:?}");
-    let (_, first) = &bundles[0];
-    let (_, second) = &bundles[1];
-    assert!(!first.contains("not dumped"), "{first}");
-    assert!(
-        second.contains("over its budget of 0 µs")
-            && (second.contains("more like it was not dumped since the last")
-                || second.contains("more like it were not dumped since the last")),
-        "{second}"
-    );
-}
-
-/// The bundles the daemon core asked for, oldest first, with when each was
-/// made.
-fn bundles_by_time(install: &Install) -> Vec<(u64, String)> {
-    let mut bundles: Vec<(u64, String)> = std::fs::read_dir(install.data_dir.join(node::REPORTS))
-        .unwrap()
-        .filter_map(|bundle| {
-            let manifest = std::fs::read(bundle.ok()?.path().join(MANIFEST)).ok()?;
-            let manifest: serde_json::Value = serde_json::from_slice(&manifest).ok()?;
-            let reason = manifest["reason"].as_str()?;
-            reason.starts_with(node::CORE_DUMP).then(|| {
-                (
-                    manifest["created_at_ms"].as_u64().unwrap(),
-                    reason.to_owned(),
+    let counted = || {
+        recording
+            .events()
+            .into_iter()
+            .filter(|(_, event)| {
+                matches!(
+                    event,
+                    analytics::Event::CheckFailed {
+                        core: analytics::CheckCore::Daemon,
+                        cause: analytics::CheckCause::OverBudget,
+                        ..
+                    }
                 )
             })
-        })
-        .collect();
-    bundles.sort();
-    bundles
+            .count()
+    };
+    until("the slow step counted", || {
+        let counted = counted();
+        async move { (counted > 0).then_some(()).ok_or("not counted yet") }
+    })
+    .await
+    .unwrap();
+    drop(runtime);
+    // A shutdown waits for the dumps under way.
+    daemon.shutdown().await.unwrap();
+    assert_eq!(counted(), 1);
+    assert_eq!(install.bundles(), Vec::<std::path::PathBuf>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1103,8 +980,6 @@ async fn an_agents_core_asking_for_a_dump_leaves_a_bundle_of_that_agent() {
     asking.register(&install);
     other.register(&install);
     asking.go_live();
-    // The bundles here are the agent's alone: the daemon's core never
-    // dumps for a slow step of its own.
     let mut options = install.options("boot-1", support::synthetic::quiet_launch());
     options.analytics = node::Telemetry::Record(recording.clone());
     let daemon = node::start(options, None).await.unwrap();
@@ -1273,8 +1148,6 @@ async fn the_asking_agents_record_goes_first_and_what_finds_no_room_is_counted()
 async fn an_agents_step_over_its_budget_is_counted_and_not_dumped() {
     let install = Install::new();
     let recording = analytics::Recording::new();
-    // The daemon's core, untimed as in every test installation, never
-    // dumps for a slow step of its own.
     let launch = node::Launch {
         agent_step_budget_micros: 1,
         ..install.launch(

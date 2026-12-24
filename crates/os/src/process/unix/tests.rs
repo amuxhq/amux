@@ -387,3 +387,57 @@ fn asking_a_child_to_stop_sends_sigterm() {
     // Reaped already, so this only fails.
     let _ = child.wait();
 }
+
+/// A program told to give way runs in the lower class, and so does what it
+/// starts, with the arguments, environment and working directory it was
+/// given.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_that_gives_way_passes_that_on_to_what_it_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
+    // A bare name, found on the PATH the child is given.
+    let mut shell = std::process::Command::new("sh");
+    shell
+        .args([
+            "-c",
+            "echo \"$0 $GIVEN ${TAKEN-none}\"; pwd; /bin/sh -c 'ps -o pri= -p $$; :'",
+            "an argument",
+        ])
+        .env("PATH", "/nowhere:/bin:/usr/bin")
+        .env("GIVEN", "given")
+        .env_remove("TAKEN")
+        .current_dir(&folder);
+    crate::process::give_way(&mut shell);
+    let output = shell.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = said.lines().map(str::trim).collect();
+    let [words, at, priority] = lines[..] else {
+        panic!("{output:?}");
+    };
+    assert_eq!(words, "an argument given none");
+    assert_eq!(at, folder.to_str().unwrap());
+    // 20 is the top of the utility class; ordinary programs sit at 31.
+    assert!(priority.parse::<i32>().unwrap() <= 20, "{priority}");
+}
+
+/// Giving way changes nothing about a program that can't be started.
+#[test]
+fn a_missing_program_told_to_give_way_is_still_reported_missing() {
+    let mut missing = std::process::Command::new("/nowhere/at-all");
+    crate::process::give_way(&mut missing);
+    let error = missing.spawn().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+}
+
+/// On Linux it is niced, and first in line when memory runs out.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_that_gives_way_is_niced_and_goes_first_when_memory_runs_out() {
+    let mut shell = std::process::Command::new("/bin/sh");
+    shell.args(["-c", "/bin/sh -c 'nice; cat /proc/self/oom_score_adj'; :"]);
+    crate::process::give_way(&mut shell);
+    let output = shell.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(said.lines().collect::<Vec<_>>(), ["10", "500"]);
+}

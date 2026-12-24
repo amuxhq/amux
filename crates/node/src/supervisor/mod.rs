@@ -106,8 +106,8 @@ pub struct Params {
     pub backoff_max: Duration,
     /// A child up this long starts the backoff over.
     pub backoff_reset: Duration,
-    /// How long one step of the supervisor's core may take before it is
-    /// reported with a dump.
+    /// How long one step of the supervisor's core may work before it is
+    /// reported.
     pub step_budget: StepBudget,
 }
 
@@ -147,24 +147,29 @@ pub type KeepAwakeFn = Arc<dyn Fn() -> bool + Send + Sync>;
 /// within it.
 pub const KEEP_AWAKE_POLL: Duration = Duration::from_secs(2);
 
-/// Holds the machine awake on power while `keep_awake` says to, until the
-/// task is aborted, reading it every [`KEEP_AWAKE_POLL`].
-fn keep_awake_on_power(keep_awake: KeepAwakeFn) -> tokio::task::JoinHandle<()> {
+/// What holds the machine awake on power, while something does. Whoever
+/// has it locked decides: the handover to an installed build lets go first,
+/// since an exec keeps the hold and leaves nobody who could release it.
+type Awake = Arc<std::sync::Mutex<Option<KeepAwake>>>;
+
+/// Holds the machine awake on power, in `awake`, while `keep_awake` says
+/// to, until the task is aborted, reading it every [`KEEP_AWAKE_POLL`].
+fn keep_awake_on_power(keep_awake: KeepAwakeFn, awake: Awake) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut held: Option<KeepAwake> = None;
         let mut every = tokio::time::interval(KEEP_AWAKE_POLL);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
             let wanted = keep_awake();
+            let mut held = awake.lock().unwrap();
             if wanted != held.is_some() {
-                held = wanted.then(KeepAwake::on_power);
+                *held = wanted.then(KeepAwake::on_power);
             }
         }
     })
 }
 
-/// Aborts the task when dropped, releasing what it holds.
+/// Aborts the task when dropped.
 struct Aborting(tokio::task::JoinHandle<()>);
 
 impl Drop for Aborting {
@@ -245,7 +250,8 @@ pub async fn supervise(options: SuperviseOptions) -> Result<(), SuperviseError> 
     // First: a supervisor that fails from here on ends its line with no
     // `0`, which its launcher restarts.
     let mut lineage = Lineage::take();
-    let _awake = Aborting(keep_awake_on_power(keep_awake));
+    let awake = Awake::default();
+    let _polling = Aborting(keep_awake_on_power(keep_awake, awake.clone()));
     let lock = match inherited.and_then(|inherited| inherited.lock) {
         Some(fd) => SupervisorLock::inherit(fd, &data_dir)?,
         None => SupervisorLock::acquire(&data_dir, inherited.is_some()).inspect_err(|error| {
@@ -327,6 +333,7 @@ pub async fn supervise(options: SuperviseOptions) -> Result<(), SuperviseError> 
         clock,
         target,
         launcher: None,
+        awake,
         lock,
         daemons,
         timers: BTreeMap::new(),
@@ -388,6 +395,7 @@ struct Driver {
     /// The launcher the last manifest read names beside this target's
     /// build, from the same release: fetched and installed with it.
     launcher: Option<Release>,
+    awake: Awake,
     lock: SupervisorLock,
     /// The daemons the core started, by its name for them. The core starts
     /// one only when none lives.
@@ -424,8 +432,9 @@ impl Dumps {
         core.step(input, out);
     }
 
-    /// Writes the dump the core asked for at `now_ms` under `data_dir`'s
-    /// reports, unless the limit holds it back: the reason, the core's
+    /// Reports what the core asked to be reported at `now_ms`, unless the
+    /// limit holds it back. A slow step is logged. A broken invariant is a
+    /// dump under `data_dir`'s reports: the reason, the core's
     /// state when the window began, every input since and the state now.
     /// The supervisor's state holds manifests, paths, exit codes and
     /// failure strings, the same as its log, and no secret. Returns the
@@ -438,6 +447,10 @@ impl Dumps {
         data_dir: &Path,
     ) -> Option<io::Result<PathBuf>> {
         let said = self.reason(reason, now_ms)?;
+        if reason.check().is_none() {
+            tracing::warn!(reason = %said, "a slow supervisor core step");
+            return None;
+        }
         let text = self
             .window
             .render("supervisor", crate::version(), &said, core);
@@ -775,6 +788,8 @@ impl Driver {
             successor.env(LINEAGE_ENV, raw.to_string());
             files.push(file);
         }
+        let mut awake = self.awake.lock().unwrap();
+        *awake = None;
         match os::process::exec_or_spawn(successor, &files) {
             Ok(replaced) => {
                 if replaced.breakaway_refused {
@@ -979,7 +994,7 @@ mod tests {
         assert_eq!(dumps.reason(&broke, DumpLimit::INTERVAL_MS - 1), None);
         let second = dumps.reason(&broke, DumpLimit::INTERVAL_MS).unwrap();
         assert!(
-            second.ends_with("(1 more like it was not dumped since the last)"),
+            second.ends_with("(1 more like it was not reported since the last)"),
             "{second}"
         );
     }
@@ -1058,5 +1073,12 @@ mod tests {
         assert_eq!(now, core, "the state now as written");
         // Held back within the interval: no second file.
         assert!(dumps.dump(&broke, 1_011, &core, data_dir.path()).is_none());
+        // A slow step leaves none at all.
+        let slow = core::DumpReason::Waited(core_ring::SlowStep {
+            took_micros: 2_000_000,
+            worked_micros: None,
+            input: None,
+        });
+        assert!(dumps.dump(&slow, 1_012, &core, data_dir.path()).is_none());
     }
 }

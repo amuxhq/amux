@@ -535,6 +535,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/journal:journal",
+            "//crates/os:os",
             "//crates/wire:wire",
             "//third-party/rust:postcard",
             "//third-party/rust:serde",

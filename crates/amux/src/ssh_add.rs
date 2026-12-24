@@ -163,7 +163,7 @@ async fn linger() -> Result<String> {
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("LOGNAME"))
         .map_err(|_| anyhow!("SSH did not say who this is"))?;
-    if Path::new("/var/lib/systemd/linger").join(&user).exists() {
+    if !node::supervisor::login::ends_at_logout() {
         return Ok(String::new());
     }
     let done = tokio::process::Command::new("loginctl")

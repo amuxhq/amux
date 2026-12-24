@@ -585,13 +585,17 @@ impl<I: Interpreter> Driver<I> {
                     let now = now_ms(self.clock.as_ref());
                     if let Some(admitted) = limited_dump_reason(&mut self.dumps, &reason, now) {
                         eprintln!("amux agent: {}", admitted.reason);
-                        match reason.check() {
-                            // The daemon counts a slow step and writes no
-                            // dump of it, so the record is not built.
-                            None => self
-                                .asks
-                                .ask(self.daemon.as_ref(), admitted, None, Vec::new()),
-                            check => self.record(admitted, check),
+                        match reason {
+                            DumpReason::Violation(broken) => {
+                                self.record(admitted, broken.invariant)
+                            }
+                            // The daemon counts it and writes no dump of
+                            // it, so the record is not built.
+                            DumpReason::OverBudget { .. } => {
+                                self.asks
+                                    .ask(self.daemon.as_ref(), admitted, None, Vec::new())
+                            }
+                            DumpReason::Waited(_) => {}
                         }
                     }
                     Ok(())
@@ -622,7 +626,7 @@ impl<I: Interpreter> Driver<I> {
     /// the ask, the record reaches the dump even when this process ends
     /// before the daemon could ask it for its part, as it does on the
     /// provider's exit.
-    fn record(&mut self, admitted: core_ring::Admitted, check: Option<agent_core::Check>) {
+    fn record(&mut self, admitted: core_ring::Admitted, check: agent_core::Check) {
         if let Some(ring) = self.ring.as_mut() {
             let _ = ring.flush();
         }
@@ -639,7 +643,7 @@ impl<I: Interpreter> Driver<I> {
             let record = built_or_failed(built, &spec_kept, core_kept);
             let _ = done.send(Built {
                 admitted,
-                check,
+                check: Some(check),
                 record,
             });
         });
@@ -946,9 +950,12 @@ mod tests {
             ..
         } = fixture();
         let slow = DumpReason::OverBudget {
-            micros: 9_000,
+            slow: core_ring::SlowStep {
+                took_micros: 9_500,
+                worked_micros: Some(9_000),
+                input: None,
+            },
             budget: core_ring::StepBudget { micros: 1_000 },
-            input: None,
         };
         assert!(
             driver
@@ -1006,7 +1013,7 @@ mod tests {
         assert!(
             second
                 .reason
-                .ends_with("(2 more like it were not dumped since the last)"),
+                .ends_with("(2 more like it were not reported since the last)"),
             "{}",
             second.reason
         );

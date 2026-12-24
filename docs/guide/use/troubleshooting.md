@@ -34,6 +34,12 @@ If it still doesn't start, the logs say why. They're in
 for amux itself, and `supervisor.log` for the small process that starts it
 and keeps it up to date.
 
+If it was an agent's command that started amux, amux gives way to other
+programs just as the agent does, and may answer your phone slowly while the
+device is busy. `daemon.log` then says it runs at a lowered priority. Run
+`amux server stop` and `amux server start` in your own terminal to put that
+right; your agents keep running.
+
 Your agents don't depend on amux running. If amux was away for long enough
 that an agent gave up waiting, the agent shows as **stopped** with a note that
 amux was away. Send it a message, or run `amux resume <agent>`, and it picks

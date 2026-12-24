@@ -58,7 +58,9 @@ impl Core {
     /// What is still to be made for the screen.
     fn work(&mut self) -> Vec<Job> {
         let work = self.drawn.work(&self.screen, self.owned.app());
-        work.into_iter().map(Job::Draw).collect()
+        let faces = self.drawn.faces.wanted(&self.screen);
+        let faces = faces.into_iter().map(Job::Face);
+        work.into_iter().map(Job::Draw).chain(faces).collect()
     }
 
     /// The core, to read what is too large to be on its screen.

@@ -23,6 +23,7 @@ installer = { workspace = true }
 jiff = { workspace = true }
 os = { workspace = true }
 png = { workspace = true }
+tls = { workspace = true }
 tokio = { workspace = true }
 wire = { workspace = true }
 

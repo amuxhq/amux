@@ -563,6 +563,7 @@ CRATES = {
             "//crates/gui:gui",
             "//crates/installer:installer",
             "//crates/os:os",
+            "//crates/tls:tls",
             "//crates/wire:wire",
             "//third-party/rust:aws-lc-rs",
             "//third-party/rust:jiff",

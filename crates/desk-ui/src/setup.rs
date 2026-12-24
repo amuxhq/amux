@@ -681,7 +681,7 @@ fn sign_in(
                 email => email,
             };
             let card = row([
-                crate::tile::face(shown, 28.0),
+                crate::tile::face(shown, None, 28.0),
                 column([
                     words(span(shown.to_owned(), BODY, TEXT)).lines(1),
                     words(span(format!("Offered by {device_name}"), SMALL, SECONDARY)).lines(1),

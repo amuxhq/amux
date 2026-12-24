@@ -34,6 +34,15 @@ pub(crate) struct Sideways {
 }
 
 impl Sideways {
+    /// On its start, or on its end wherever that turns out to be.
+    pub fn opens(end: bool) -> Self {
+        let gone = if end { f32::INFINITY } else { 0.0 };
+        Self {
+            gone,
+            ..Self::default()
+        }
+    }
+
     /// How far to the left it is drawn from its start.
     pub fn gone(&self) -> f32 {
         self.gone - self.pull.shows(self.now, self.fingers.into(), self.wide)
@@ -261,6 +270,16 @@ mod tests {
         scrolls(&turns, point(5.0, -30.0));
         assert_eq!(at(&turns, "three").x, 100.0);
         assert_eq!(at(&turns, "above").y, top - 30.0);
+    }
+
+    #[test]
+    fn what_opens_on_its_end_goes_back_from_there() {
+        let mut strip = Sideways::opens(true);
+        strip.fit(200.0, 100.0);
+        assert_eq!(strip.gone(), 200.0);
+        strip.go(-50.0);
+        strip.fit(200.0, 100.0);
+        assert_eq!(strip.gone(), 150.0);
     }
 
     #[test]

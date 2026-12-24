@@ -84,6 +84,7 @@ mod does;
 mod drawn;
 mod feed;
 mod fields;
+mod files;
 mod first_run;
 mod foot;
 pub mod look;
@@ -108,6 +109,7 @@ use std::time::Duration;
 pub use agents::agent_menu;
 use app_core::accounts::{AccountsView, LeavingQuestion, SignInOfferView};
 use app_core::card::CardView;
+use app_core::files::FilesOf;
 use app_core::devices::{AskView, PairingView, UnpairQuestion};
 use app_core::fleet::NoAgents;
 use app_core::reports::{OpenReport, ReportView};
@@ -184,7 +186,8 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 PhonePage::Chat(_)
                 | PhonePage::Message(_)
                 | PhonePage::NewAgent
-                | PhonePage::Tool(_, Tool::Review)
+                | PhonePage::Tool(_, Tool::Review | Tool::Folder(_) | Tool::File(_))
+                | PhonePage::DeviceFiles(..)
                 | PhonePage::Settled
                 | PhonePage::Settings => true,
                 PhonePage::Usage => pages.usage.is_some(),
@@ -193,7 +196,7 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                     .as_ref()
                     .is_some_and(|usage| usage.open.is_some()),
                 PhonePage::Pro => pages.pro.is_some(),
-                PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => false,
+                PhonePage::Tool(..) => false,
             };
             drawn && screen.frame.stack.iter().any(|it| it.page == *page)
         }
@@ -229,6 +232,10 @@ fn on_stack(
             new_agent::new_agent(screen, app),
             new_agent::written(screen),
         )),
+        PhonePage::Tool(id, tool @ (Tool::Folder(_) | Tool::File(_))) => {
+            of_files(screen, &FilesOf::Agent(id.clone()), tool, app)
+        }
+        PhonePage::DeviceFiles(of, tool) => of_files(screen, of, tool, app),
         PhonePage::Tool(id, Tool::Review) => {
             Some((review::review(screen, id, app), review::written(screen, id)))
         }
@@ -244,6 +251,25 @@ fn on_stack(
             Vec::new(),
         )),
         PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => None,
+    }
+}
+
+fn of_files(
+    screen: &PhoneScreen,
+    of: &FilesOf,
+    tool: &Tool,
+    app: &FromApp,
+) -> Option<(El<Do>, Vec<Written>)> {
+    match tool {
+        Tool::Folder(path) => {
+            let written = files::written(screen, of, path);
+            Some((files::folder(screen, of, path, app), written))
+        }
+        Tool::File(id) => {
+            let written = files::file_written(screen, of, *id);
+            Some((files::file(screen, of, *id, app), written))
+        }
+        _ => None,
     }
 }
 

@@ -294,6 +294,10 @@ pub struct El<A> {
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
     pub press_aside: Option<A>,
+    /// A finger that rests on it does it again and again.
+    pub repeats: bool,
+    /// Pressing it moves the keyboard: to the page of this number, or away.
+    pub hands_keys: Option<Option<u64>>,
     /// Opens when pressed.
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
@@ -341,6 +345,8 @@ impl<A> Says<A> {
         Self {
             press: None,
             press_aside: None,
+            repeats: false,
+            hands_keys: None,
             menu: Vec::new(),
             second: Vec::new(),
             name: None,
@@ -409,7 +415,8 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
-    Sideways(Box<El<A>>),
+    /// What is in it, and whether it opens on its end.
+    Sideways(Box<El<A>>, bool),
     List(Rc<dyn Listed<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -643,7 +650,7 @@ impl<A> El<A> {
                 Kind::Words(words, all(kids))
             }
             Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
-            Kind::Sideways(kid) => Kind::Sideways(Box::new(kid.scaled(by))),
+            Kind::Sideways(kid, end) => Kind::Sideways(Box::new(kid.scaled(by)), end),
             kind => kind,
         };
         self
@@ -871,6 +878,19 @@ impl<A> El<A> {
     /// the first field in it.
     pub fn leads_to_field(mut self) -> Self {
         self.style.leads_to_field = true;
+        self
+    }
+
+    /// Pressed, it brings the keyboard to the view of the app's own with this
+    /// number ([`hosted`]), or puts it away.
+    pub fn hands_keys(mut self, to: Option<u64>) -> Self {
+        self.says.hands_keys = Some(to);
+        self
+    }
+
+    /// What a press does is done again and again while a finger stays.
+    pub fn repeats(mut self) -> Self {
+        self.says.repeats = true;
         self
     }
 
@@ -1200,7 +1220,15 @@ pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
 /// around it. Where it is scrolled to is kept by its key.
 #[track_caller]
 pub fn sideways<A>(key: impl Hash, what: El<A>) -> El<A> {
-    let el = El::new(Kind::Sideways(Box::new(what)));
+    let el = El::new(Kind::Sideways(Box::new(what), false));
+    el.id(key).clip()
+}
+
+/// The same, opened on its end: the last of it is what it is about, and the
+/// rest leads there.
+#[track_caller]
+pub fn sideways_from_end<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Sideways(Box::new(what), true));
     el.id(key).clip()
 }
 
@@ -1490,13 +1518,14 @@ impl<A> Node<A> {
 
     /// Can be pressed, now or at another time.
     pub fn is_control(&self) -> bool {
-        self.says.press.is_some() || !self.says.menu.is_empty()
+        let says = &self.says;
+        says.press.is_some() || !says.menu.is_empty() || says.hands_keys.is_some()
     }
 
     pub fn is_ready(&self) -> bool {
         match &self.says.press {
             Some(offer) => offer.ready().is_some(),
-            None => !self.says.menu.is_empty(),
+            None => self.is_control(),
         }
     }
 

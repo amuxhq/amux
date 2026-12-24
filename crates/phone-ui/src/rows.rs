@@ -37,9 +37,10 @@ pub fn between_parts(look: &Look) -> f32 {
 #[track_caller]
 pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let [top, right, bottom, left] = app.around.clear();
-    let parts = column(parts)
-        .gap(between_parts(&app.look))
-        .pads([top + 8.0, right, bottom + 24.0, left]);
+    let parts =
+        column(parts)
+            .gap(between_parts(&app.look))
+            .pads([top + 8.0, right, bottom + 24.0, left]);
     scroll(key, parts).fades(GROUND)
 }
 

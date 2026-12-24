@@ -281,11 +281,9 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
             quiet: true,
             ..Line::new(icons::BRAIN, said::thinking(*open, *duration_ms))
         }
-        .opens(
-            shown,
-            !text.is_empty(),
-            || More::Aloud(text.to_owned(), None),
-        ),
+        .opens(shown, !text.is_empty(), || {
+            More::Aloud(text.to_owned(), None)
+        }),
         RowKind::ToolCall {
             server,
             tool,

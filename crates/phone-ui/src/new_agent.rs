@@ -73,7 +73,9 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
             ])
         }
     };
-    let parts = parts.gap(between_parts(look)).pads([top + 8.0, right, 24.0, left]);
+    let parts = parts
+        .gap(between_parts(look))
+        .pads([top + 8.0, right, 24.0, left]);
     let start = button(look, &start(on), Tone::First, offer(&view.start));
     let foot = column([once(look, view, on), start]).gap(10.0).pads([
         10.0,

@@ -970,6 +970,13 @@ impl<A: Clone + 'static> Ui<A> {
             || slots.any(|(kept, _)| kept.borrow().has_news())
     }
 
+    /// Has every list say where it is, as one that goes does.
+    pub(crate) fn leave(&mut self) {
+        for roll in self.lists.values() {
+            self.parting.extend(roll.borrow_mut().leave());
+        }
+    }
+
     fn part_with(&mut self, id: Id) {
         if let Some((kept, _)) = self.slots.get(&id) {
             let mut kept = kept.borrow_mut();
@@ -1210,7 +1217,14 @@ impl<A: Clone + 'static> Ui<A> {
         self.words.retain(|id, _| here.contains(id));
         self.slots.retain(|id, _| here.contains(id));
         self.appeared.retain(|id| here.contains(id));
-        self.lists.retain(|id, _| here.contains(id));
+        let parting = &mut self.parting;
+        self.lists.retain(|id, roll| {
+            let stays = here.contains(id);
+            if !stays {
+                parting.extend(roll.borrow_mut().leave());
+            }
+            stays
+        });
         self.sideways.retain(|id, _| here.contains(id));
         self.swipes.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));

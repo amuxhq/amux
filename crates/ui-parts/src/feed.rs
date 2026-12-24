@@ -136,7 +136,7 @@ pub struct AtWork {
 #[derive(PartialEq)]
 pub enum What<A> {
     Row(Box<Shown<A>>),
-    Run(Run<A>),
+    Run(Box<Run<A>>),
     Landing(Landing),
     Activity(Option<AtWork>),
     /// About the rows before the first, which the agent's device has.
@@ -398,7 +398,7 @@ fn value<A: Does, X: Clone + 'static>(
                     row: row.clone(),
                 }))
             }
-            Item::Run(row) => What::Run(Run {
+            Item::Run(row) => What::Run(Box::new(Run {
                 clauses: match &row.placement {
                     Placement::Under { clauses, .. } | Placement::Folded { clauses, .. } => {
                         clauses.clone()
@@ -409,7 +409,7 @@ fn value<A: Does, X: Clone + 'static>(
                 works: folded(row) && matches!(&live, Some((live, None)) if *live == row.id),
                 goes_on: goes_on(row, items.get(at + 1)),
                 does: Act::Feed(id.clone(), FeedAct::Run(row.id.clone())).into(),
-            }),
+            })),
             Item::Landing(prompt) => What::Landing(Landing {
                 of: of(attached(&prompt.text).collect()),
                 leads: leads(&id, &preview),

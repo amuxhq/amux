@@ -1612,7 +1612,7 @@ fn a_screen_reader_scrolls_a_screen_at_a_time_to_either_end() {
         let found = nodes.find(|(_, node)| is_list(node.role()));
         found.expect("it is told of")
     };
-    let mut turned = |screen: &mut Screen, action| {
+    let turned = |screen: &mut Screen, action| {
         let mut times = 0;
         while list(screen).1.supports_action(action) {
             let request = ActionRequest {

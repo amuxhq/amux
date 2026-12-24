@@ -1080,8 +1080,11 @@ Android app to Google Play's internal testing
 releases' own: build, sign, audit, validate, upload. Neither job holds up
 amux's nightly, nor the other phone's.
 
-- **Its version** is the patch after the one in the tree, since a store takes
-  no build of a version it has released. **Its build number** is 1000 plus the
+- **Its version** is amux's: nightly 0.10.42 is 0.10.42 on Android and 1.10.42
+  on the iPhone, whose app was already 1.0 in the App Store, where a version
+  only goes up. When amux itself reaches 1.x it keeps counting its middle
+  number (1.20.0 after 0.19.x, never 1.0.0), and every platform is the same
+  from then on. **Its build number** is 1000 plus the
   workflow's run number, so it only rises and no commit records it. A nightly
   whose upload already went through can't be uploaded again by re-running the
   job: start a new run.
@@ -1108,7 +1111,7 @@ Connect's Developer role uploads builds and submits nothing
 | `IOS_CERTIFICATE_P12`, `IOS_CERTIFICATE_PASSWORD` | The Apple Distribution certificate and its private key, as `.p12`, base64, and its password |
 | `APPLE_TEAM_ID` | The Team ID |
 | `IOS_PROFILE`, `IOS_NOTIFICATIONS_PROFILE` | The `amux App Store` and `amux Notifications App Store` profiles, base64 |
-| `APPSTORECONNECT_KEY_ID`, `APPSTORECONNECT_ISSUER_ID`, `APPSTORECONNECT_PRIVATE_KEY` | An App Store Connect team key with the Developer role and access to Certificates, Identifiers & Profiles, which uploading needs |
+| `APPSTORECONNECT_KEY_ID`, `APPSTORECONNECT_ISSUER_ID`, `APPSTORECONNECT_PRIVATE_KEY` | An App Store Connect team key with the Developer role |
 | `GOOGLEPLAY_UPLOAD_KEYSTORE`, `GOOGLEPLAY_KEY_ALIAS`, `GOOGLEPLAY_STORE_PASSWORD`, `GOOGLEPLAY_KEY_PASSWORD` | The Android upload keystore, base64, its alias and passwords |
 | `GOOGLEPLAY_SERVICE_ACCOUNT` | The JSON key of a Google service account whose one Play permission, for this app, is releasing to testing tracks |
 | `FIREBASE_ANDROID_CONFIG` | Firebase's `google-services.json` |

@@ -2,16 +2,18 @@
 """The phone apps' nightlies, as CI builds them for testers
 (docs/RELEASE.md, "Phone nightlies").
 
-    phone_nightly.py android-build BUILD DIR    build and audit the bundle, unsigned, into DIR
-    phone_nightly.py android-upload BUILD DIR   sign what is in DIR and give it to Play's internal testers
-    phone_nightly.py iphone-build BUILD DIR     build the app and its symbols, unsigned, into DIR
-    phone_nightly.py iphone-upload BUILD DIR    sign, audit and validate what is in DIR, give it to
-                                                TestFlight, and leave its symbols zipped there
+    phone_nightly.py android-build VERSION BUILD DIR    build and audit the bundle, unsigned, into DIR
+    phone_nightly.py android-upload VERSION BUILD DIR   sign what is in DIR and give it to Play's
+                                                        internal testers
+    phone_nightly.py iphone-build VERSION BUILD DIR     build the app and its symbols, unsigned, into DIR
+    phone_nightly.py iphone-upload VERSION BUILD DIR    sign, audit and validate what is in DIR, give it
+                                                        to TestFlight, and leave its symbols zipped there
 
 A build and its signature are separate runs, so that nothing the build runs is
 ever beside a signing key. Each is the release's own step (release.py,
-android-release.py); a nightly differs in its numbers, which come from the
-workflow's run and are written nowhere, and in ending with the testers.
+android-release.py); a nightly differs in its numbers, amux's own VERSION and a
+BUILD from the workflow's run, which are written nowhere, and in ending with
+the testers.
 """
 
 import importlib.util
@@ -33,11 +35,11 @@ def load_android():
     return module
 
 
-def next_patch(version: str) -> str:
-    """What the next release is called: a store takes no build of a version
-    it has already released."""
-    major, minor, patch = version.split(".")
-    return f"{major}.{minor}.{int(patch) + 1}"
+def on_the_app_store(version: str) -> str:
+    """amux's 0.x.y is the iPhone's 1.x.y: the app was 1.0 in the App Store
+    before it shared amux's numbers, and a version there only goes up."""
+    major, rest = version.split(".", 1)
+    return f"1.{rest}" if major == "0" else version
 
 
 def held(checks: list) -> None:
@@ -46,9 +48,8 @@ def held(checks: list) -> None:
         sys.exit("\n".join(check.line() for check in missing))
 
 
-def android_build(build: int, out: Path) -> None:
+def android_build(version: str, build: int, out: Path) -> None:
     android = load_android()
-    version = next_patch(android.project_numbers((ROOT / android.VERSION_FILE).read_text())[0])
     out.mkdir(parents=True, exist_ok=True)
     with android.firebase_config(ROOT / android.GOOGLE_SERVICES_FILE) as no_firebase:
         if no_firebase and os.environ.get("REHEARSE") != "true":
@@ -60,9 +61,8 @@ def android_build(build: int, out: Path) -> None:
     print(f"built Android {version} ({build})")
 
 
-def android_upload(build: int, out: Path) -> None:
+def android_upload(version: str, build: int, out: Path) -> None:
     android = load_android()
-    version = next_patch(android.project_numbers((ROOT / android.VERSION_FILE).read_text())[0])
     with android.upload_keystore() as store:
         checks, facts = android.inputs(store)
         held(checks)
@@ -71,17 +71,15 @@ def android_upload(build: int, out: Path) -> None:
     android.upload_to_play(signed, version, build, None, facts)
 
 
-def iphone_build(build: int, out: Path) -> None:
-    version = next_patch(iphone.project_numbers(iphone.SPEC.read_text())[0])
+def iphone_build(version: str, build: int, out: Path) -> None:
     app, symbols = iphone.build_app(version, build)
     shutil.copytree(app, out / "Amux.app", symlinks=True)
     shutil.copytree(symbols, out / "dSYMs", symlinks=True)
 
 
-def iphone_upload(build: int, out: Path) -> None:
+def iphone_upload(version: str, build: int, out: Path) -> None:
     checks, facts = iphone.inputs()
     held(checks)
-    version = next_patch(iphone.project_numbers(iphone.SPEC.read_text())[0])
     package = iphone.sign(out / "Amux.app", out / "dSYMs", version, build, facts)
     shutil.copy(iphone.pack_symbols(out / "dSYMs", package), out)
     iphone.audit(package)
@@ -91,14 +89,14 @@ def iphone_upload(build: int, out: Path) -> None:
 
 def main() -> None:
     match sys.argv[1:]:
-        case ["android-build", build, out]:
-            android_build(int(build), Path(out))
-        case ["android-upload", build, out]:
-            android_upload(int(build), Path(out))
-        case ["iphone-build", build, out]:
-            iphone_build(int(build), Path(out))
-        case ["iphone-upload", build, out]:
-            iphone_upload(int(build), Path(out))
+        case ["android-build", version, build, out]:
+            android_build(version, int(build), Path(out))
+        case ["android-upload", version, build, out]:
+            android_upload(version, int(build), Path(out))
+        case ["iphone-build", version, build, out]:
+            iphone_build(on_the_app_store(version), int(build), Path(out))
+        case ["iphone-upload", version, build, out]:
+            iphone_upload(on_the_app_store(version), int(build), Path(out))
         case _:
             sys.exit(__doc__)
 

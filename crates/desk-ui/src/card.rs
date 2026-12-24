@@ -278,7 +278,7 @@ fn heading(it: &SectionLine, view: &CardView) -> El<Do> {
         mark(chevron, 11.0, QUATERNARY).stiff(),
     ]);
     let head = head.gap(6.0).height(HEAD).pad_xy(8.0, 0.0);
-    opens(head, &named, offer(&it.fold)).on(!it.folded)
+    opens(head, &named, offer(&it.fold)).folds(!it.folded)
 }
 
 fn section(of: Section, view: &CardView, now_ms: i64, rows: &mut Vec<El<Do>>) {

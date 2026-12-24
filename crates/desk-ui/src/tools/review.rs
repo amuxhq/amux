@@ -786,7 +786,7 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
     // What passes under it as it stands at the top must not show through.
     column([row
         .name(format!("{path}, {state}"))
-        .on(!head.folded)
+        .folds(!head.folded)
         .second_menu(menu)
         .press(folds)])
     .fill(CONTENT)

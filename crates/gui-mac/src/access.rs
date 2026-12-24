@@ -20,11 +20,23 @@ pub struct Access {
     focused: Cell<bool>,
 }
 
+/// AccessKit tells a Mac whether something is on, and not whether it is open.
+/// The one is what AppKit's own triangle says for the other.
+fn told(content: &Rc<dyn Content>) -> TreeUpdate {
+    let mut told = content.access();
+    for (_, node) in &mut told.nodes {
+        if let Some(open) = node.is_expanded() {
+            node.set_toggled(open.into());
+        }
+    }
+    told
+}
+
 struct First<'a>(&'a Rc<dyn Content>);
 
 impl ActivationHandler for First<'_> {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        Some(self.0.access())
+        Some(told(self.0))
     }
 }
 
@@ -82,7 +94,7 @@ impl Access {
 
     pub fn update(&self, content: &Rc<dyn Content>) {
         let events = match self.adapter.borrow_mut().as_mut() {
-            Some(adapter) => adapter.update_if_active(|| content.access()),
+            Some(adapter) => adapter.update_if_active(|| told(content)),
             None => None,
         };
         // Not while the adapter is held: whoever hears of a change may ask

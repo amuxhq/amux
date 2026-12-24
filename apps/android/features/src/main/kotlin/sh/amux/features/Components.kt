@@ -2,6 +2,7 @@ package sh.amux.features
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.onSizeChanged
 import sh.amux.design.AmuxIcon
@@ -700,8 +701,15 @@ fun AmuxSheet(
         skipPartiallyExpanded = true,
         confirmValueChange = { mayGo || it != SheetValue.Hidden },
     )
+    // One wanted again while it was on its way down comes back up: Material
+    // would leave it where it had got to, without its shade.
+    var wentDown by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
-        if (open) return@LaunchedEffect
+        if (open) {
+            if (wentDown) sheetState.expand()
+            return@LaunchedEffect
+        }
+        wentDown = true
         sheetState.hide()
         onGone()
     }

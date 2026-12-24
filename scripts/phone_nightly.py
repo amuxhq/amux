@@ -4,9 +4,9 @@
 
     phone_nightly.py android-build BUILD DIR    build and audit the bundle, unsigned, into DIR
     phone_nightly.py android-upload BUILD DIR   sign what is in DIR and give it to Play's internal testers
-    phone_nightly.py iphone-build BUILD         build the app, unsigned
-    phone_nightly.py iphone-upload BUILD DIR    sign, audit and validate that app, give it to
-                                                TestFlight, and leave its symbols in DIR
+    phone_nightly.py iphone-build BUILD DIR     build the app and its symbols, unsigned, into DIR
+    phone_nightly.py iphone-upload BUILD DIR    sign, audit and validate what is in DIR, give it to
+                                                TestFlight, and leave its symbols zipped there
 
 A build and its signature are separate runs, so that nothing the build runs is
 ever beside a signing key. Each is the release's own step (release.py,
@@ -71,18 +71,19 @@ def android_upload(build: int, out: Path) -> None:
     android.upload_to_play(signed, version, build, None, facts)
 
 
-def iphone_build(build: int) -> tuple[Path, Path, str]:
+def iphone_build(build: int, out: Path) -> None:
     version = next_patch(iphone.project_numbers(iphone.SPEC.read_text())[0])
-    return *iphone.build_app(version, build), version
+    app, symbols = iphone.build_app(version, build)
+    shutil.copytree(app, out / "Amux.app", symlinks=True)
+    shutil.copytree(symbols, out / "dSYMs", symlinks=True)
 
 
 def iphone_upload(build: int, out: Path) -> None:
     checks, facts = iphone.inputs()
     held(checks)
-    app, symbols, version = iphone_build(build)
-    package = iphone.sign(app, symbols, version, build, facts)
-    out.mkdir(parents=True, exist_ok=True)
-    shutil.copy(iphone.pack_symbols(symbols, package), out)
+    version = next_patch(iphone.project_numbers(iphone.SPEC.read_text())[0])
+    package = iphone.sign(out / "Amux.app", out / "dSYMs", version, build, facts)
+    shutil.copy(iphone.pack_symbols(out / "dSYMs", package), out)
     iphone.audit(package)
     iphone.validate(package, facts)
     iphone.upload(package, facts)
@@ -94,8 +95,8 @@ def main() -> None:
             android_build(int(build), Path(out))
         case ["android-upload", build, out]:
             android_upload(int(build), Path(out))
-        case ["iphone-build", build]:
-            iphone_build(int(build))
+        case ["iphone-build", build, out]:
+            iphone_build(int(build), Path(out))
         case ["iphone-upload", build, out]:
             iphone_upload(int(build), Path(out))
         case _:

@@ -1,6 +1,5 @@
 text Overview, tour
 heading work, On desk
-button Actions for work, On desk
 button Files
 heading Background, 1
 text scripts/nightly

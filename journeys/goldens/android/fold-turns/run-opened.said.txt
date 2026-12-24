@@ -7,7 +7,6 @@ text I'll start at the journal crate's entry point.
 button Read 1 file, searched once (open)
 text Read
 button crates/journal/src/lib.rs | crates/journal/src/lib.rs
-button Actions for crates/journal/src/lib.rs
 button Searched ROTATE_AT (folded)
 text Rotation lives in the writer; reading that next.
 button Read 1 file (folded)

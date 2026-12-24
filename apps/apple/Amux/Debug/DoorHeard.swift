@@ -62,7 +62,9 @@ enum DoorHeard {
     /// What is drawn last is in front.
     private static func turn(_ way: UIAccessibilityScrollDirection, _ node: NSObject) -> Bool {
         if isHidden(node) || node.isAccessibilityElement { return false }
-        return children(of: node).reversed().contains { turn(way, $0) } || node.accessibilityScroll(way)
+        if children(of: node).reversed().contains(where: { turn(way, $0) }) { return true }
+        // The system's scroll view says it moved, and only the page can move it.
+        return !(node is UIView) && node.accessibilityScroll(way)
     }
 
     /// A sheet or a dialog keeps what is under it to itself, though the views

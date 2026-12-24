@@ -75,6 +75,23 @@ class OverviewTest {
     }
 
     @Test
+    fun aLeanGoesBackOnceItIsNotToTeach() {
+        layer()
+        composeRule.runOnUiThread { reveal.leanIn() }
+        composeRule.mainClock.advanceTimeBy(300L)
+        assertTrue(reveal.showing)
+        composeRule.runOnUiThread { reveal.stopLeaning() }
+        composeRule.mainClock.advanceTimeBy(500L)
+        assertFalse("it leans no second time", reveal.showing)
+        composeRule.mainClock.advanceTimeBy(2_000L)
+        assertFalse(reveal.showing)
+        // Opened, it is no longer the lesson's.
+        composeRule.runOnUiThread { reveal.open(); reveal.stopLeaning() }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        assertEquals(1f, reveal.shown.value, 0f)
+    }
+
+    @Test
     fun aTabComesBackOnlyForWhatIsStillUnderWay() {
         layer()
         composeRule.onNodeWithTag(TestTags.OVERVIEW_TAB).assertIsDisplayed()

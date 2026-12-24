@@ -159,6 +159,12 @@ class OverviewReveal internal constructor(private val scope: CoroutineScope) {
         }
     }
 
+    /** Back out of sight, unless a finger has it by now or it was opened. */
+    internal fun stopLeaning() {
+        leaning?.cancel()
+        if (!open && !dragging && showing) settle(false)
+    }
+
     companion object {
         /**
          * Where a drag ends, given the share of the card that shows, whether
@@ -200,6 +206,7 @@ internal fun ChatCardLayer(
     insets: PaddingValues,
     dock: () -> Dp,
     press: (Offer) -> Unit,
+    goneOn: () -> Unit,
     content: @Composable (room: Dp) -> Unit,
 ) {
     val now by rememberUpdatedState(card)
@@ -209,7 +216,9 @@ internal fun ChatCardLayer(
     LaunchedEffect(reveal) {
         snapshotFlow { reveal.open }.drop(1).collect { if (it != now.open) press(now.turn) }
     }
-    LaunchedEffect(card.teaches) { if (card.teaches) reveal.leanIn() }
+    LaunchedEffect(card.teaches) { if (card.teaches) reveal.leanIn() else reveal.stopLeaning() }
+    // Whoever takes the tab needs no more telling, though they may let it go.
+    LaunchedEffect(reveal.dragging) { if (reveal.dragging) goneOn() }
     OverviewLayer(
         reveal = reveal,
         live = card.live,

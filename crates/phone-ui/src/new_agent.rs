@@ -23,7 +23,7 @@ use crate::controls::{Tone, button, cross};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
-use crate::rows::{PLAIN, between_parts, chevron, group, line, section, switched};
+use crate::rows::{PLAIN, BETWEEN_PARTS, chevron, group, line, section, switched};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
@@ -55,7 +55,7 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
         group(look, PLAIN, [name(look, view)]),
     ]);
     let parts = parts
-        .gap(between_parts(look))
+        .gap(BETWEEN_PARTS)
         .pads([top + 8.0, right, 24.0, left]);
     let start = button(look, &start(on), Tone::First, offer(&view.start));
     // Words kept from before, or from a start that failed.

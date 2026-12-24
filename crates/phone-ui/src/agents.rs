@@ -75,7 +75,7 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let search = maybe(searches(view, app).then_some(()), |()| {
         search(look, view, app.searching)
     });
-    let entries = entries(screen, view, look.system, app.unfolded);
+    let entries = entries(screen, view, app.unfolded);
     let clear = |above| [above, right, bottom + UNDER, left];
     // What is found has a place of its own to be scrolled to, so that the
     // list is where it was once the search is over.
@@ -155,7 +155,6 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
 fn entries(
     screen: &PhoneScreen,
     view: &AgentListView,
-    system: System,
     put_away: &BTreeSet<String>,
 ) -> Vec<Entry> {
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
@@ -191,14 +190,7 @@ fn entries(
         match section.kind {
             SectionKind::Closed if !narrowed => {}
             SectionKind::Working => {
-                // Android's is not folded; nor is what a search finds.
-                let folds = system == System::Iphone || section.folded;
-                let fold = if folds {
-                    offer(&section.fold)
-                } else {
-                    Offer::Hidden
-                };
-                all.push(Entry::Working(section.count, fold));
+                all.push(Entry::Working(section.count, offer(&section.fold)));
                 all.extend(rows.map(Entry::AtWork));
             }
             kind => {
@@ -209,16 +201,14 @@ fn entries(
             }
         }
     }
-    // No line where nothing follows, or another part does; on Android, nor
-    // where the next is of another section.
+    // No line where nothing follows, or another part does.
     let mut under: Option<Shared<AgentRow>> = None;
     for entry in all.iter_mut().rev() {
         let Entry::Agent(row, ruled) = entry else {
             under = None;
             continue;
         };
-        *ruled = (under.as_ref())
-            .is_some_and(|next| system == System::Iphone || next.section == row.section);
+        *ruled = under.is_some();
         under = Some(row.clone());
     }
     all

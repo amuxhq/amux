@@ -58,7 +58,7 @@ pub fn folders(view: &NewAgentView, choosing: &FoldersView, app: &FromApp) -> El
         None => ("folders", String::new()),
     };
     let device = on(view).unwrap_or("the device");
-    let entries = Rc::new(entries(choosing, device, look.system));
+    let entries = Rc::new(entries(choosing, device));
     let with = look.clone();
     let list = list_of(
         key,
@@ -81,13 +81,13 @@ pub fn folders(view: &NewAgentView, choosing: &FoldersView, app: &FromApp) -> El
     column([list.grow_down(), foot]).grow_down()
 }
 
-fn entries(view: &FoldersView, device: &str, system: System) -> Vec<Entry> {
+fn entries(view: &FoldersView, device: &str) -> Vec<Entry> {
     let mut all = Vec::new();
     for group in view.groups.iter().filter(|it| !it.rows.is_empty()) {
         all.extend(says::group(&group.of, view).map(Entry::Heading));
         let inside = group.of == FolderGroupOf::Inside;
         for (at, row) in group.rows.iter().enumerate() {
-            if at > 0 && system == System::Iphone {
+            if at > 0 {
                 all.push(Entry::Line(row.device.clone(), row.folder.path.clone()));
             }
             all.push(Entry::Folder(Box::new(row.clone()), inside));

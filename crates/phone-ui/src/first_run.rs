@@ -119,7 +119,6 @@ fn have_account(look: &Look, account: &AccountView) -> El<Do> {
     };
     let both = match look.stacks() {
         true => column([prompt, trail]).gap(4.0),
-        false if look.system == System::Android => row([prompt, trail]).gap(16.0),
         false => row([prompt.grow(), trail]).gap(8.0),
     };
     margin([both])

@@ -201,10 +201,7 @@ fn gap(hidden: &ReviewBreak, style: &Style) -> El<Do> {
 fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
     let style = &*shown.style;
     let look = &*style.look;
-    let tall = look.grown(match look.system {
-        System::Iphone => 57.0,
-        System::Android => 52.0,
-    });
+    let tall = look.grown(57.0);
     let whole = |row: El<Do>| {
         let line = column([]).height(look.hair).fill(LINE);
         // What passes under it as it stands at the top must not show through.

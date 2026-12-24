@@ -988,6 +988,21 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
 }
 
 #[test]
+fn what_is_pressed_stays_while_what_it_was_pressed_for_comes_in() {
+    let mut screen = shown(folds(1, false, 4), chat);
+    screen.change(|made| made.change(1, |line| line.folded = Some((false, 0.0))));
+    let stood = screen.top("fold 1");
+    screen.press("fold 1");
+    screen.change(|made| {
+        let work = many(100..160, 40.0).into_iter().map(Rc::new);
+        made.lines().splice(2..2, work);
+    });
+    screen.pass(1000);
+    assert_eq!(screen.top("fold 1"), stood, "it showed the end too");
+    assert!(!screen.told().at_end);
+}
+
+#[test]
 fn what_all_fits_once_it_is_closed_stands_from_the_top() {
     let mut screen = shown(folds(3, true, 5), chat);
     screen.wheel(520.0);

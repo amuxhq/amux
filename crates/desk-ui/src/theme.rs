@@ -160,6 +160,7 @@ pub static LOOK: Look = Look {
     rule: RULE,
     hair: 1.0,
     reading: READING,
+    leading: 5.0,
     code: CODE,
     small_code: SMALL_CODE,
     small: SMALL,

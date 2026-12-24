@@ -44,6 +44,8 @@ pub struct Look {
     // Type.
     /// What the agent says, and what is written to it.
     pub reading: Type,
+    /// Between two lines of it, over what its letters take.
+    pub leading: f32,
     pub code: Type,
     pub small_code: Type,
     pub small: Type,
@@ -131,6 +133,7 @@ pub mod tests {
             rule: quiet,
             hair: 1.0,
             reading: Type::words(15.0),
+            leading: 5.0,
             code: Type::code(13.0),
             small_code: Type::code(12.0),
             small: Type::words(12.0),

@@ -121,6 +121,11 @@ impl Look {
             rule: FAINT.alpha(140, 140),
             hair,
             reading: body,
+            leading: match system {
+                System::Iphone => (0.3 * body.size).round(),
+                // Lines 22 sp apart, of which the letters take 21.
+                System::Android => text,
+            },
             code: mono,
             small_code: small_mono,
             small: caption,

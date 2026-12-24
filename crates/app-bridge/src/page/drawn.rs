@@ -17,6 +17,7 @@ use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
 use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, WebNow, Written};
 
+use super::newest::Newest;
 use super::{DrawnField, DrawnSheet, PageHost, system};
 use crate::PhoneApp;
 
@@ -123,6 +124,7 @@ thread_local! {
     /// Every page there is.
     static PAGES: RefCell<Vec<Weak<Page>>> = RefCell::default();
     static MADE: Cell<u64> = const { Cell::new(0) };
+    static NEWEST: Newest<Arc<PhoneScreen>> = Newest::default();
 }
 
 fn pages() -> Vec<Rc<Page>> {
@@ -132,12 +134,17 @@ fn pages() -> Vec<Rc<Page>> {
     })
 }
 
-pub fn moved(screen: &Arc<PhoneScreen>) {
-    for page in pages() {
+pub fn moved(screen: impl FnOnce() -> Option<Arc<PhoneScreen>>) {
+    if pages().is_empty() {
+        return;
+    }
+    let Some(screen) = screen() else { return };
+    let to = |page: &Rc<Page>, screen: &_| {
         if page.from.takes(screen) {
             page.news();
         }
-    }
+    };
+    NEWEST.with(|newest| newest.give(screen, pages, to));
 }
 
 impl Page {

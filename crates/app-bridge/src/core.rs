@@ -349,9 +349,7 @@ mod phone {
         /// a new screen at once, as when it says which rows it shows, and what
         /// that changes in turn has to be taken in after.
         pub fn level_pages(&self) {
-            if let Some(screen) = self.runner.shown() {
-                page::moved(&screen);
-            }
+            page::moved(|| self.runner.shown());
         }
 
         /// The sheet there is to be over everything, if there is one and it is

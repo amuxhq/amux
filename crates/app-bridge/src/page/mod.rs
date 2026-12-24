@@ -11,6 +11,8 @@ mod android;
 mod drawn;
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(any(target_os = "ios", target_os = "android", test))]
+mod newest;
 
 use std::sync::Arc;
 
@@ -99,8 +101,9 @@ pub struct DrawnPage {
     held: system::OnMain<system::Held>,
 }
 
-/// Every page there is takes in a newer screen.
-pub(crate) fn moved(screen: &Arc<PhoneScreen>) {
+/// Every page there is takes in the screen as it is now, which is not asked
+/// for where there is none.
+pub(crate) fn moved(screen: impl FnOnce() -> Option<Arc<PhoneScreen>>) {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     drawn::moved(screen);
     #[cfg(not(any(target_os = "ios", target_os = "android")))]

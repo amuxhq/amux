@@ -507,6 +507,12 @@ impl View {
         top
     }
 
+    /// How much of the page's foot is covered as it was last laid out.
+    pub(crate) fn foot(&self) -> f64 {
+        let around = self.ivars().around.get();
+        around.map_or(0.0, |it| f64::from(it.clear()[2]))
+    }
+
     fn scroll(&self) -> Option<Retained<Scroll>> {
         self.superview()?.downcast::<Scroll>().ok()
     }

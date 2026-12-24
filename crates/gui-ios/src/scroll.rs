@@ -97,8 +97,8 @@ impl Scroll {
         self.ivars().gone.get() > 0.0
     }
 
-    /// From now on its own size is as tall as all of the page, for a sheet to
-    /// be no taller.
+    /// From now on its own size is as tall as all of the page above what covers
+    /// its foot, for a sheet to be no taller.
     pub fn hugs(&self) {
         self.ivars().tall.set(Some(0.0));
     }
@@ -108,7 +108,11 @@ impl Scroll {
         let Some(was) = self.ivars().tall.get() else {
             return;
         };
-        let tall = f64::from(page.content().tall()) / page.scale();
+        // The system adds what its foot or the keyboard takes under a sheet,
+        // and says what that is a moment before or after the page is laid out
+        // by it.
+        let foot = page.foot();
+        let tall = f64::from(page.content().tall()) / page.scale() - foot;
         if was != tall {
             self.ivars().tall.set(Some(tall));
             self.invalidateIntrinsicContentSize();

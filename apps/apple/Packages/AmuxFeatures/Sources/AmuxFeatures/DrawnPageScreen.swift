@@ -111,8 +111,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     /// How tall a sheet is that holds all of the page, as far as there is room.
     public func tall(within room: CGFloat) -> CGFloat {
         let page = drawn.view.intrinsicContentSize.height
-        // A sheet's own height leaves out what the phone's foot takes.
-        return page > 0 ? min(page - view.safeAreaInsets.bottom, room) : room
+        return page > 0 ? min(page, room) : room
     }
 
     public override func viewDidLayoutSubviews() {

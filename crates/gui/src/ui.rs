@@ -23,6 +23,7 @@ use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
 use crate::pick::{Ends, Picked, Pressed, follow};
 use crate::sideways::Sideways;
+use crate::swipe::Swipe;
 use crate::text::Paragraph;
 use crate::touch::{Finger, Lit, SlotCoast};
 use crate::typed::Typed;
@@ -164,6 +165,7 @@ pub struct Ui<A> {
     pub(crate) slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
     pub(crate) lists: HashMap<Id, Rolled<A>>,
     pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
+    pub(crate) swipes: HashMap<Id, Rc<RefCell<Swipe>>>,
     motions: HashMap<(Id, usize), Motion>,
     /// Something may be elsewhere than when it was last eased.
     easing: bool,
@@ -189,6 +191,10 @@ pub struct Ui<A> {
     /// The menu beside words a finger selected, and which words those were.
     beside: Option<WordsMenu<A>>,
     /// What a finger is on, or was a moment ago.
+    /// The row a finger pulled aside, or pulls.
+    pub(crate) aside: Option<Id>,
+    /// The finger only puts that back.
+    pub(crate) puts_back: bool,
     pub(crate) lit_up: Option<Lit>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
@@ -375,6 +381,9 @@ impl<A: Clone + 'static> Ui<A> {
             slots: HashMap::new(),
             lists: HashMap::new(),
             sideways: HashMap::new(),
+            swipes: HashMap::new(),
+            aside: None,
+            puts_back: false,
             motions: HashMap::new(),
             easing: true,
             flashing: false,
@@ -507,6 +516,11 @@ impl<A: Clone + 'static> Ui<A> {
                 let aside = self.sideways.entry(id).or_insert_with(opens).clone();
                 (Is::Sideways(aside), vec![*what])
             }
+            Kind::Swiped(kids, before) => {
+                let swipe = self.swipes.entry(id).or_default().clone();
+                swipe.borrow_mut().before = before;
+                (Is::Swiped(swipe), kids)
+            }
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
@@ -632,7 +646,8 @@ impl<A: Clone + 'static> Ui<A> {
         self.now = self.now.max(now);
         self.rest_finger();
         self.run_coast();
-        if self.lists_are_due() || self.asides_run() {
+        let swipes = self.swipes_run();
+        if self.lists_are_due() || self.asides_run() || swipes {
             (self.stale, self.dirty) = (true, true);
         }
         if self.stale || self.easing {
@@ -1030,6 +1045,25 @@ impl<A: Clone + 'static> Ui<A> {
         let kids = node.places(&mut self.shop, at.size());
         let mut from = at.at();
         match &node.is {
+            Is::Swiped(swipe) => {
+                let widths: Vec<f32> = kids.iter().skip(1).map(|it| it.width).collect();
+                let mut swipe = swipe.borrow_mut();
+                let (before, after) = widths.split_at(swipe.before);
+                let sides = [before, after].map(|side| side.iter().sum());
+                let first = [1, 1 + swipe.before].map(|first| {
+                    let first = node.kids.get(first);
+                    first.is_some_and(|it| it.is_ready())
+                });
+                let fingers = self.around.phone.fingers;
+                swipe.fit(at.width, sides, first, fingers);
+                let (row, beside) = swipe.places(at, &widths);
+                drop(swipe);
+                for (which, place, open) in beside {
+                    let clip = clip.both(open);
+                    self.walk(&node.kids[1 + which], place, clip, Some(me), places);
+                }
+                return self.walk(&node.kids[0], row, clip, Some(me), places);
+            }
             Is::List(roll) => self.rows(roll, (at, clip), me, places),
             Is::Sideways(aside) => {
                 let [_, right, ..] = node.style.pad;
@@ -1166,6 +1200,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.appeared.retain(|id| here.contains(id));
         self.lists.retain(|id, _| here.contains(id));
         self.sideways.retain(|id, _| here.contains(id));
+        self.swipes.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
         self.causes.retain(|id, _| here.contains(id));
         self.fits.retain(|id, _| here.contains(id));
@@ -2448,6 +2483,7 @@ impl<A: Clone + 'static> Ui<A> {
             }
             Is::Slot(kept) => kept.borrow().wakes(self.now),
             Is::Sideways(aside) => aside.borrow().wakes(),
+            Is::Swiped(swipe) => swipe.borrow().wakes(),
             Is::List(roll) => {
                 let always = self.around.scroll_bars == ScrollBars::Always;
                 roll.borrow().wakes(always)
@@ -2697,8 +2733,13 @@ impl<A: Clone + 'static> Ui<A> {
                         brush.fill(bar, [bar.width / 2.0; 4], self.theme.scroll_bar);
                     }
                 }
-                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {
-                }
+                Is::Row
+                | Is::Column
+                | Is::Layers
+                | Is::Hand(_)
+                | Is::List(_)
+                | Is::Sideways(_)
+                | Is::Swiped(_) => {}
             }
         }
         while let Some(last) = borders.pop() {
@@ -3026,7 +3067,10 @@ impl<A> Geometry<A> {
                 || node.says.drops.is_some()
                 || node.says.drags.is_some()
                 || node.says.keys.is_some()
-                || !matches!(node.is, Is::Row | Is::Column | Is::Layers | Is::Hand(_))
+                || !matches!(
+                    node.is,
+                    Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Swiped(_)
+                )
         };
         let mut top = (0..self.places.len()).rev().find(|&at_place| {
             let place = &self.places[at_place];
@@ -3074,6 +3118,7 @@ impl<A: 'static> Geometry<A> {
             let takes = match &place.node.is {
                 Is::Slot(kept) => kept.borrow().takes_scroll(by),
                 Is::Sideways(aside) => aside.borrow().takes(by),
+                Is::Swiped(swipe) => swipe.borrow().takes(by),
                 Is::List(_) => true,
                 _ => false,
             };

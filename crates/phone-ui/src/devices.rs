@@ -123,6 +123,8 @@ fn present(row: &DeviceRow) -> bool {
     said::present(row) || row.line == DeviceLine::Connecting
 }
 
+const IGNORE: &str = "Ignore";
+
 pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
     let here = present(row_of);
     let name = device(&row_of.name);
@@ -153,10 +155,20 @@ pub fn listed(look: &Look, row_of: &DeviceRow, now: &Now) -> El<Do> {
         .held(HELD)
         .name(called)
         .press(offer(&row_of.open));
+    // By its device: the row under one that goes takes its place.
     let ignore = offer(&row_of.ignore);
     match ignore {
-        Offer::Hidden => whole,
-        ignore => whole.second_menu(vec![Item::new("Ignore", ignore)]),
+        Offer::Hidden => whole.id(&row_of.host),
+        ignore => {
+            let after = Beside {
+                name: IGNORE,
+                icon: icons::BAN,
+                fill: SWIPED,
+                does: ignore.clone(),
+            };
+            let whole = whole.second_menu(vec![Item::new(IGNORE, ignore)]);
+            swipes(look, whole, Vec::new(), vec![after]).id(&row_of.host)
+        }
     }
 }
 
@@ -364,7 +376,7 @@ fn offered_page(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
             };
             vec![
                 first,
-                button(look, "Ignore", Tone::Beside, offer(&row_of.ignore)),
+                button(look, IGNORE, Tone::Beside, offer(&row_of.ignore)),
             ]
         }
         restore => vec![button(look, "Restore", Tone::First, restore)],

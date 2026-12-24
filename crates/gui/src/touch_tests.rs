@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::color::Shade;
 use crate::el::*;
-use crate::geom::{Point, Rect, point};
+use crate::geom::{Point, Rect, point, rect};
 use crate::list::{RowId, list};
 use crate::paint::{Frame, Layer, What};
 use crate::steps;
@@ -1155,4 +1155,151 @@ fn a_button_brings_the_keyboard_to_a_view_of_the_systems_and_puts_it_away() {
         hand.tap(50.0, 60.0);
         assert_eq!(keyboard(&hand), Keyboard::Keys);
     }
+}
+
+/// Rows that scroll, each with two things after it and one before. The first
+/// after "off" cannot be done.
+fn pulled(_: &Around, _: &Made) -> El<&'static str> {
+    let beside = |name| layers([]).width(70.0).name(name).press(Offer::Ready(name));
+    let rows = ["a", "b", "off", "d", "e", "f"].map(|name| {
+        let first = match name {
+            "off" => layers([]).width(70.0).press(Offer::Off("not now".into())),
+            _ => beside("settle"),
+        };
+        swiped(
+            button(name, 100.0),
+            vec![beside("pin")],
+            vec![first, beside("delete")],
+        )
+    });
+    scroll("rows", column(rows))
+}
+
+fn pulls(hand: &mut Hand, y: f32, from: f32, to: f32) {
+    hand.flick(point(from, y), point(to, y), 160);
+    // It lets go as slowly as it can, so that only how far counts.
+    hand.passes(500);
+}
+
+#[test]
+fn a_row_pulled_aside_stays_open_and_what_is_beside_it_can_be_pressed() {
+    let mut hand = hand(pulled);
+    pulls(&mut hand, 50.0, 300.0, 180.0);
+    assert_eq!(hand.at("a").x, -140.0);
+    assert_eq!(
+        hand.at("settle"),
+        rect(330.0, 0.0, 70.0, 100.0),
+        "at the edge"
+    );
+    assert_eq!(hand.at("delete").x, 260.0);
+    assert!(hand.did().is_empty());
+    hand.tap(290.0, 50.0);
+    assert_eq!(hand.did(), ["delete"]);
+    hand.passes(500);
+    assert_eq!(hand.at("a").x, 0.0);
+    pulls(&mut hand, 50.0, 100.0, 180.0);
+    assert_eq!(hand.at("a").x, 70.0);
+    hand.tap(30.0, 50.0);
+    assert_eq!(hand.did(), ["delete", "pin"]);
+}
+
+#[test]
+fn a_touch_elsewhere_only_puts_an_open_row_back() {
+    let open = || {
+        let mut hand = hand(pulled);
+        pulls(&mut hand, 50.0, 300.0, 180.0);
+        hand
+    };
+    for y in [50.0, 150.0] {
+        let mut hand = open();
+        hand.tap(50.0, y);
+        hand.passes(500);
+        assert_eq!(hand.at("a").x, 0.0);
+        assert!(hand.did().is_empty(), "nor is what it was on pressed");
+    }
+    let mut hand = open();
+    hand.flick(point(50.0, 250.0), point(50.0, 200.0), 80);
+    hand.passes(500);
+    assert_eq!(hand.at("a").x, 0.0, "scrolled");
+    let mut hand = open();
+    pulls(&mut hand, 150.0, 300.0, 180.0);
+    assert_eq!([hand.at("a").x, hand.at("b").x], [0.0, -140.0]);
+}
+
+#[test]
+fn a_swipe_all_the_way_does_the_first() {
+    let mut hand = hand(pulled);
+    hand.down(380.0, 50.0);
+    hand.to(360.0, 50.0);
+    hand.to(140.0, 50.0);
+    assert_eq!(hand.turns.wants().ticks, 1);
+    hand.passes(200);
+    assert_eq!(hand.at("settle").width, 220.0, "it has all the room");
+    // Back from there it is not to be done, which the hand feels too.
+    hand.to(200.0, 50.0);
+    assert_eq!(hand.turns.wants().ticks, 2);
+    hand.to(140.0, 50.0);
+    hand.passes(200);
+    hand.up(140.0, 50.0);
+    assert_eq!(hand.did(), ["settle"]);
+    hand.passes(500);
+    assert_eq!(hand.at("a").x, 0.0);
+
+    hand.down(380.0, 250.0);
+    hand.to(360.0, 250.0);
+    hand.to(100.0, 250.0);
+    hand.passes(200);
+    hand.up(100.0, 250.0);
+    hand.passes(500);
+    assert_eq!(hand.at("off").x, -140.0, "what cannot be done only shows");
+    assert_eq!(hand.did(), ["settle"]);
+}
+
+#[test]
+fn a_row_on_android_goes_and_then_the_first_is_done() {
+    let mut hand = hand(pulled);
+    hand.uses(Fingers::Android);
+    let pull = |hand: &mut Hand, to: f32| {
+        hand.down(380.0, 50.0);
+        hand.to(370.0, 50.0);
+        hand.to(to, 50.0);
+        hand.passes(200);
+        hand.up(to, 50.0);
+    };
+    pull(&mut hand, 330.0);
+    hand.passes(500);
+    assert_eq!(hand.at("a").x, 0.0, "not far enough");
+    pull(&mut hand, 300.0);
+    hand.passes(300);
+    assert!(hand.did().is_empty(), "still on its way");
+    hand.passes(200);
+    hand.passes(0);
+    assert_eq!(hand.did(), ["settle"]);
+    // It is still there, so it was not to go.
+    hand.passes(500);
+    assert_eq!(hand.at("a").x, 0.0);
+}
+
+#[test]
+fn a_row_goes_back_when_the_system_takes_the_finger() {
+    let mut hand = hand(pulled);
+    hand.down(10.0, 50.0);
+    hand.to(30.0, 50.0);
+    hand.to(300.0, 50.0);
+    hand.touch(Touching::Taken, 300.0, 50.0);
+    hand.passes(500);
+    assert_eq!(hand.at("a").x, 0.0);
+    assert!(hand.did().is_empty());
+}
+
+#[test]
+fn a_row_says_which_ways_it_can_be_pulled() {
+    let ways = |_: &Around, _: &Made| {
+        let end = || layers([]).width(70.0).press(Offer::Ready("end"));
+        let one = swiped(button("one", 100.0), vec![], vec![end()]);
+        column([one, button("two", 100.0)])
+    };
+    let hand = hand(ways);
+    assert_eq!(hand.turns.sideways(point(50.0, 50.0)), [false, true]);
+    assert_eq!(hand.turns.sideways(point(50.0, 150.0)), [false, false]);
 }

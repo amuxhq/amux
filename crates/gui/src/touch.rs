@@ -11,11 +11,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::coast::{Coast, Track, carries};
-use crate::el::{Came, Id, Is, Link, Node};
+use crate::el::{Came, Id, Is, Link, Node, Offer};
 use crate::geom::{Point, Rect, Round, point, rect};
 use crate::list::Dragged;
 use crate::pick::follow;
 use crate::sideways::Sideways;
+use crate::swipe::Swipe;
 use crate::ui::{Geometry, Ui};
 use crate::window::{
     Button, Fingers, Input, MenuOf, Modifiers, Press, Scroll, Scrolling, Time, Touch, Touching,
@@ -172,6 +173,8 @@ enum Does<A> {
     Waits(On<A>),
     /// It moves this along one way.
     Scrolls { what: Id, down: bool },
+    /// It pulls a row aside.
+    Swipes(Id),
     /// It pulls along something that [`drags`](crate::el::El::drags).
     Pulls(Rc<Node<A>>, Point),
     /// It selects words, up to where it is but for this.
@@ -360,8 +363,10 @@ impl<A: Clone + 'static> Ui<A> {
         }
         let ways = self.ways();
         let geometry = self.geometry.clone();
+        self.puts_back = self.touches_beside(at);
         let hit = geometry.hit(at, ways.least);
         let on = match (hit, self.link_near(at, ways.least)) {
+            _ if self.puts_back => On::Nothing,
             (Some(hit), None) => On::This(geometry.places[hit].node.clone()),
             (_, Some(link)) => On::Link(link),
             (None, None) => On::Nothing,
@@ -569,6 +574,10 @@ impl<A: Clone + 'static> Ui<A> {
                 match self.strays(on, finger.from, gone) {
                     Some(does) => {
                         self.let_be();
+                        match &does {
+                            Does::Swipes(row) => self.take_row(*row),
+                            _ => self.put_back(),
+                        }
                         if let Does::Scrolls { what, .. } = &does {
                             self.take_hold(*what);
                         }
@@ -585,6 +594,14 @@ impl<A: Clone + 'static> Ui<A> {
         match &finger.does {
             Does::Scrolls { what, down } => {
                 self.finger_scrolls(*what, at, along(by, *down), came);
+            }
+            Does::Swipes(row) => {
+                if let Some(swipe) = self.swipes.get(row)
+                    && swipe.borrow_mut().drag(by.x)
+                {
+                    self.ticks += 1;
+                }
+                self.stale = true;
             }
             Does::Pulls(node, grip) => {
                 let does = node.says.drags.as_ref();
@@ -616,6 +633,9 @@ impl<A: Clone + 'static> Ui<A> {
             return Some(Does::Pulls(node.clone(), from - place.at.at()));
         }
         let place = self.geometry.scrolled(from, gone)?;
+        if matches!(place.node.is, Is::Swiped(_)) {
+            return Some(Does::Swipes(place.node.id));
+        }
         Some(Does::Scrolls {
             what: place.node.id,
             down: match place.node.is {
@@ -647,6 +667,7 @@ impl<A: Clone + 'static> Ui<A> {
         let lit = self.lit_up.take();
         self.held = None;
         match finger.does {
+            Does::Waits(_) if self.puts_back => self.put_back(),
             Does::Waits(on) => {
                 let left = lit.is_some_and(|lit| lit.until.is_some());
                 if !left {
@@ -656,6 +677,7 @@ impl<A: Clone + 'static> Ui<A> {
                         ..lit
                     });
                     self.tap(&on, finger.at, came);
+                    self.put_back();
                 }
             }
             Does::Scrolls { what, down } => {
@@ -670,6 +692,13 @@ impl<A: Clone + 'static> Ui<A> {
                     finger.trails
                 };
                 self.lets_go(what, finger.at, down, speed, when + trails, came);
+            }
+            Does::Swipes(row) => {
+                let speed = finger.track.speed(when, self.around.phone.fingers).x;
+                let swipe = self.swipes.get(&row);
+                let side = swipe.and_then(|swipe| swipe.borrow_mut().let_go(speed));
+                came.actions.extend(self.first_beside(row, side));
+                self.stale = true;
             }
             Does::Pulls(..) | Does::Repeats(_) => {}
             Does::Picks(_) => self.pick_done(),
@@ -704,8 +733,73 @@ impl<A: Clone + 'static> Ui<A> {
                 self.lets_go(what, finger.at, down, 0.0, self.now, came);
             }
             Does::Holds(node) => self.lets_be_held(&node, finger.at, came),
+            Does::Swipes(_) => self.put_back(),
             _ => {}
         }
+    }
+
+    /// Whether a row stands aside and the finger is not on what shows beside
+    /// it: then it is there to put that back.
+    fn touches_beside(&self, at: Point) -> bool {
+        let Some(row) = self.aside else { return false };
+        let is_aside = |swipe: &Rc<RefCell<Swipe>>| swipe.borrow().is_aside();
+        if !self.swipes.get(&row).is_some_and(is_aside) {
+            return false;
+        }
+        let geometry = &self.geometry;
+        let row = geometry.find(row).map(|place| &place.node);
+        let beside = row.map_or(&[][..], |row| &row.kids[1..]);
+        let over = geometry.over(at);
+        let on = |kid: &Rc<Node<A>>| {
+            let mut over = over.iter();
+            over.any(|it| geometry.places[*it].node.id == kid.id)
+        };
+        !beside.iter().any(on)
+    }
+
+    fn take_row(&mut self, row: Id) {
+        if self.aside != Some(row) {
+            self.put_back();
+        }
+        self.aside = Some(row);
+        if let Some(swipe) = self.swipes.get(&row) {
+            swipe.borrow_mut().take();
+        }
+    }
+
+    /// The row that stands aside goes back to its place.
+    fn put_back(&mut self) {
+        let row = self.aside.take();
+        if let Some(swipe) = row.and_then(|row| self.swipes.get(&row)) {
+            swipe.borrow_mut().puts_back();
+            (self.stale, self.dirty) = (true, true);
+        }
+    }
+
+    /// What the first beside a row on this side does.
+    fn first_beside(&self, row: Id, side: Option<usize>) -> Option<A> {
+        let row = &self.geometry.find(row)?.node;
+        let Is::Swiped(swipe) = &row.is else {
+            return None;
+        };
+        let first = 1 + side? * swipe.borrow().before;
+        let press = row.kids.get(first)?.says.press.as_ref();
+        press.and_then(Offer::ready).cloned()
+    }
+
+    /// Rows go on to where they stay. Says whether one does.
+    pub(crate) fn swipes_run(&mut self) -> bool {
+        let (now, still) = (self.now, self.still());
+        let runs = self.swipes.iter().map(|(row, swipe)| {
+            let (runs, does) = swipe.borrow_mut().runs(now, still);
+            (*row, runs, does)
+        });
+        let runs: Vec<_> = runs.filter(|it| it.1).collect();
+        for (row, _, does) in &runs {
+            let does = self.first_beside(*row, *does);
+            self.parting.extend(does);
+        }
+        !runs.is_empty()
     }
 
     /// What a finger was on is not pressed after all.
@@ -839,6 +933,14 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn goes_sideways(&self, at: Point) -> [bool; 2] {
         let geometry = &self.geometry;
         let hit = geometry.hit(at, self.ways().least);
+        // Something within a row that goes sideways has the finger first.
+        let of_row = [point(1.0, 0.0), point(-1.0, 0.0)].map(|by| {
+            let place = geometry.scrolled(at, by);
+            matches!(place.map(|place| &place.node.is), Some(Is::Swiped(_)))
+        });
+        if of_row != [false; 2] {
+            return of_row;
+        }
         if hit.is_some_and(|it| geometry.places[it].node.says.drags.is_some()) {
             return [true; 2];
         }

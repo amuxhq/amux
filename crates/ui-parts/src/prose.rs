@@ -406,11 +406,11 @@ fn fenced<A: Does>(look: &Look, language: &str, text: &str) -> El<A> {
     let colours = ui_code::highlight_block(text, language);
     let lines = code(text, look.code, look.prose)
         .inked(inks(look, text, &colours))
-        .leading(fence.leading)
-        .el("code");
+        .leading(fence.leading);
     let what = match language {
         "" => row([
             lines
+                .el("code")
                 .grow()
                 .pads([fence.around, 0.0, fence.around, 12.0])
                 .level(Align::Start),
@@ -431,7 +431,12 @@ fn fenced<A: Does>(look: &Look, language: &str, text: &str) -> El<A> {
             .gap(8.0)
             .height(fence.head)
             .pads([0.0, fence.edge, 0.0, fence.starts]),
-            lines.pads([fence.under_head, 12.0, fence.around, 12.0]),
+            lines.after(12.0 - fence.cut).el("code").pads([
+                fence.under_head,
+                fence.cut,
+                fence.around,
+                12.0,
+            ]),
         ]),
     };
     what.fill(look.inset)

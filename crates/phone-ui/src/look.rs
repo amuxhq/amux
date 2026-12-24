@@ -111,6 +111,7 @@ impl Look {
                 under_head: 0.0,
                 starts: 12.0,
                 edge: 6.0,
+                cut: 0.0,
                 copy: 16.0 * text,
                 copies: [28.0 * text, 28.0 * text],
                 says: false,

@@ -167,6 +167,7 @@ pub(crate) struct How {
     follows: bool,
     from_start: bool,
     covered: bool,
+    lifts: bool,
     pages: bool,
     steps: bool,
     about: f32,
@@ -178,6 +179,7 @@ const PLAIN: How = How {
     follows: false,
     from_start: false,
     covered: false,
+    lifts: false,
     pages: false,
     steps: false,
     about: 60.0,
@@ -305,6 +307,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// its very start too, and does not move them.
     pub fn covered(mut self) -> Self {
         self.how.covered = true;
+        self
+    }
+
+    /// What comes in under the list, as a keyboard does, lifts what is read
+    /// with it rather than covering it, but for a finger that holds the rows.
+    pub fn lifts(mut self) -> Self {
+        self.how.lifts = true;
         self
     }
 
@@ -1630,6 +1639,11 @@ impl<A: 'static> Roll<A> {
                 && (!first || self.list.how().covered)
             {
                 held.y -= self.view.base - was.base;
+            }
+        } else if self.list.how().lifts && self.finger.is_none() {
+            let by = self.view.height - was.height;
+            if let Some(held) = &mut self.held {
+                held.y += by;
             }
         }
     }

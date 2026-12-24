@@ -81,6 +81,8 @@ pub struct Fence {
     /// How far in its language starts, and what copies it ends.
     pub starts: f32,
     pub edge: f32,
+    /// How far in a line too long to show is cut off.
+    pub cut: f32,
     /// The mark that copies it, and how large what is pressed around it is.
     pub copy: f32,
     pub copies: [f32; 2],
@@ -137,6 +139,7 @@ pub mod tests {
                 under_head: 2.0,
                 starts: 14.0,
                 edge: 12.0,
+                cut: 12.0,
                 copy: 12.0,
                 copies: [28.0, 22.0],
                 says: true,

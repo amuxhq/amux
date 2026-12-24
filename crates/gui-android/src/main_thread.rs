@@ -32,11 +32,18 @@ fn is_main() -> bool {
     unsafe { libc::gettid() == libc::getpid() }
 }
 
-/// Has `does` done on the main thread, soon. Some [`OnMain`] was made before.
+/// Has `does` done on the main thread, soon, or once the first [`OnMain`] is
+/// made.
 pub fn on_main(does: impl FnOnce() + Send + 'static) {
     let mut jobs = JOBS.lock().expect("no job runs under the lock");
     jobs.push(Box::new(does));
-    if let (1, Some(bell)) = (jobs.len(), BELL.get()) {
+    if jobs.len() == 1 {
+        ring();
+    }
+}
+
+fn ring() {
+    if let Some(bell) = BELL.get() {
         unsafe { libc::eventfd_write(*bell, 1) };
     }
 }
@@ -72,6 +79,11 @@ impl<T> OnMain<T> {
             ALooper_addFd(looper, bell, CALLBACK, INPUT, rang, std::ptr::null_mut());
             bell
         });
+        // What was asked for before there was a bell rang none, and nor does
+        // what is asked for while it waits.
+        if !JOBS.lock().expect("no job runs under the lock").is_empty() {
+            ring();
+        }
         Some(Self(ManuallyDrop::new(it)))
     }
 

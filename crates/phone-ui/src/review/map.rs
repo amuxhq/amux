@@ -8,7 +8,7 @@ use app_core::kit::ChatId;
 use app_core::review::{ReviewAct, ReviewHere, ReviewMap, ReviewPageView, SharedFound};
 use app_core::{FieldId, FileStatus, LinesChanged};
 use gui::el::{El, Offer, column, mark, maybe, nothing, rich, row, words};
-use gui::list::{Go, Spot, To, list_of};
+use gui::list::{Spot, To, list_of};
 use gui::text::{Span, span};
 use ui_format::FoundRun;
 use ui_parts::found::{said, text};
@@ -73,16 +73,6 @@ fn all(
     clear: [f32; 4],
 ) -> El<Do> {
     let look = app.look;
-    // It comes up at the file being read, and stays where it is after.
-    let go = page.here.as_ref().map(|here| {
-        let row = file_row(&here.path);
-        let to = To::Row {
-            row,
-            at: Spot::Near,
-            glides: false,
-        };
-        Go::once(row, to)
-    });
     let shown = (look.clone(), id.clone(), map.clone(), page.here.clone());
     let opened = page.outlines.clone();
     let value = move |rows: &[At], at: usize| {
@@ -99,7 +89,16 @@ fn all(
     };
     let rows = Rc::new(files(map, &page.outlines));
     let list = list_of(("review map", id), rows, |row: &At| row.0, value, one);
-    let list = list.about(look.grown(46.0)).from_start().go(go);
+    let mut list = list.about(look.grown(46.0)).from_start();
+    // It comes up at the file being read, and stays where it is after.
+    if let Some(here) = &page.here {
+        let to = To::Row {
+            row: file_row(&here.path),
+            at: Spot::Middle,
+            glides: false,
+        };
+        list = list.starts(move |_| to);
+    }
     list.el().pads(clear).name("Changed files")
 }
 

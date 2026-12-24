@@ -483,24 +483,35 @@ extension UIView {
 @MainActor
 final class PagePull: NSObject {
     private let pulls: () -> DrawnBarPull?
-    private let control = UIRefreshControl()
+    private lazy var control = made()
     /// It has not been seen for long enough to go yet.
     private var new: Task<Void, Never>?
 
     init(_ pulls: @escaping () -> DrawnBarPull?) {
         self.pulls = pulls
         super.init()
+    }
+
+    private func made() -> UIRefreshControl {
+        let control = UIRefreshControl()
         control.addTarget(self, action: #selector(pulled), for: .valueChanged)
         // The page itself fills all that the scroll view shows.
         control.layer.zPosition = 1
+        return control
     }
 
     func sync(on view: UIScrollView?) {
         guard let view else { return }
-        let wants = pulls() == nil ? nil : control
-        if view.refreshControl !== wants { view.refreshControl = wants }
+        defer {
+            let wants = pulls() == nil ? nil : control
+            if view.refreshControl !== wants { view.refreshControl = wants }
+        }
         // Only a pull shows it, and not a refresh asked for in another way.
-        if new == nil, control.isRefreshing, pulls()?.going != true { control.endRefreshing() }
+        guard new == nil, control.isRefreshing, pulls()?.going != true else { return }
+        control.endRefreshing()
+        // Out of sight it would turn for ever: it stops once the page is back
+        // at its top, which what was read may have put far above.
+        if view.contentOffset.y > -view.safeAreaInsets.top { control = made() }
     }
 
     @objc private func pulled() {

@@ -318,7 +318,7 @@ fn named(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
         None => (folder.to_owned(), MUTED, true),
     };
     column([
-        words(name).lines(1),
+        words(name).lines(1).cut_middle(),
         row([
             match look.system {
                 System::Iphone => nothing(),

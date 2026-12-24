@@ -6,7 +6,7 @@ use std::rc::Rc;
 use app_core::files::{FilesAct, FilesOf, FindAct, FindView, Finder};
 use app_core::{FilesFound, FoundFile};
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, column, nothing, rich, row, words};
+use gui::el::{Align, El, Item, Offer, column, nothing, rich, row, words};
 use gui::list::list_of;
 use gui::text::{Span, Type, span};
 use ui_format::FoundRun;
@@ -14,7 +14,7 @@ use ui_parts::found::{At, Is, link, listing, said, text};
 use ui_parts::look::SEMIBOLD;
 use ui_parts::{files as say, icons};
 
-use super::{act, changes, item, listed, note};
+use super::{act, changes, listed, note};
 use crate::does::Do;
 use crate::look::*;
 
@@ -184,6 +184,9 @@ fn named(row: &Row, file: &FoundFile, first: bool) -> El<Do> {
     let icon = file.folder.then_some((icons::FOLDER, MUTED));
     listed(look, icon, what, first)
         .name(said(&text(&file.name), &text(&file.place), file.changed))
-        .second_menu(vec![item("Copy Path", Do::Copy(file.path.clone()))])
+        .second_menu(vec![Item::new(
+            "Copy Path",
+            Offer::Ready(Do::Copy(file.path.clone())),
+        )])
         .press(Offer::Ready(act(&row.of, does)))
 }

@@ -171,6 +171,30 @@ impl<A> Geometry<A> {
         found.filter(|node| !node.says.aside).map(|node| node.id)
     }
 
+    /// All the words of a place, as they are copied.
+    pub(crate) fn words_in(&self, scope: Id) -> String {
+        let leaves = self.leaves(scope).into_iter().map(|at| {
+            let long = self.places[at].read(|reads| reads.long());
+            (at, 0..long.unwrap_or(0))
+        });
+        self.copied(leaves)
+    }
+
+    fn copied(&self, picks: impl IntoIterator<Item = (usize, Range<usize>)>) -> String {
+        let mut said = String::new();
+        let mut last = None;
+        for (at, words) in picks {
+            if let Some(last) = last {
+                said.push_str(self.between(last, at));
+            }
+            let place = &self.places[at];
+            let more = place.read(|reads| place.node.copied(reads, words));
+            said.push_str(&more.unwrap_or_default());
+            last = Some(at);
+        }
+        said
+    }
+
     /// What copying puts between two leaves: a tab across a row and a new
     /// line down anything else, unless the screen says otherwise.
     fn between(&self, above: usize, below: usize) -> &'static str {
@@ -417,6 +441,10 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The same, and how far past its edge the pointer is.
     fn pulled(&self) -> Option<(Id, f32)> {
+        // One that only rests on a word near an end is to have that word.
+        if self.finger_rests() {
+            return None;
+        }
         let (id, at) = self.scroller()?;
         let at = match (&self.finger, self.geometry.find(id)) {
             // Short of its ends, and of what lies over them.
@@ -671,17 +699,7 @@ impl<A: Clone + 'static> Ui<A> {
         if let Some((list, [a, b])) = self.picked_list() {
             self.with_rows_between(list, a, b);
         }
-        let mut said = String::new();
-        let mut last = None;
-        for (at, words) in self.picks() {
-            if let Some(last) = last {
-                said.push_str(self.geometry.between(last, at));
-            }
-            let place = &self.geometry.places[at];
-            let more = place.read(|reads| place.node.copied(reads, words));
-            said.push_str(&more.unwrap_or_default());
-            last = Some(at);
-        }
+        let said = self.geometry.copied(self.picks());
         Some(said).filter(|said| !said.is_empty())
     }
 

@@ -2986,17 +2986,28 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     pub(crate) fn go_to_top(&mut self) {
-        let geometry = self.geometry.clone();
-        let lists = geometry
+        if let Some(roll) = self.main_list() {
+            roll.borrow_mut().go_end(false, self.still(), self.now);
+            (self.stale, self.dirty) = (true, true);
+        }
+    }
+
+    pub(crate) fn is_scrolled(&self) -> bool {
+        let list = self.main_list();
+        list.is_some_and(|roll| roll.borrow().beyond()[0] > 0)
+    }
+
+    /// The largest on the screen.
+    fn main_list(&self) -> Option<Rolled<A>> {
+        let lists = self
+            .geometry
             .live_places()
             .filter_map(|place| match &place.node.is {
                 Is::List(roll) => Some((place.at.width * place.at.height, roll)),
                 _ => None,
             });
-        if let Some((_, roll)) = lists.max_by(|a, b| a.0.total_cmp(&b.0)) {
-            roll.borrow_mut().go_end(false, self.still(), self.now);
-            (self.stale, self.dirty) = (true, true);
-        }
+        let largest = lists.max_by(|a, b| a.0.total_cmp(&b.0));
+        largest.map(|(_, roll)| roll.clone())
     }
 
     pub(crate) fn is_scrolling(&self) -> bool {

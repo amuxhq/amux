@@ -341,12 +341,7 @@ fn folder(
     let menu = kept
         .into_iter()
         .filter(|(_, does)| **does != Offered::Hidden);
-    let menu = menu.map(|(name, does)| Item::Do {
-        name: name.to_owned(),
-        offer: offer(does),
-        ticked: false,
-        shortcut: None,
-    });
+    let menu = menu.map(|(name, does)| Item::new(name, offer(does)));
     let whole = pill([
         picture,
         named.cut_middle(),

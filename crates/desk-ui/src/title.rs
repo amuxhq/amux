@@ -301,12 +301,11 @@ pub fn agent_menu(menu: &AgentMenu, opens: &OpensIn, keys: [Option<Shortcut>; 2]
         if !items.is_empty() && !group.is_empty() {
             items.push(Item::Line);
         }
-        items.extend(group.into_iter().map(|(name, does, shortcut)| Item::Do {
-            name: name.to_owned(),
-            offer: offer(does),
-            ticked: false,
-            shortcut,
-        }));
+        items.extend(
+            group
+                .into_iter()
+                .map(|(name, does, shortcut)| Item::new(name, offer(does)).keys(shortcut)),
+        );
     }
     items
 }

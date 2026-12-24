@@ -323,12 +323,12 @@ fn entry(shown: &Row) -> El<Do> {
         false => icon_of(&row.name),
     };
     let copy = Do::Copy(row.path.clone());
-    let mut menu = vec![item("Copy Path", copy)];
+    let mut menu = vec![Item::new("Copy Path", Offer::Ready(copy))];
     let does = match row.of {
         FolderRowOf::Folder { .. } => {
             if shown.agents {
                 let new = act(&shown.of, FilesAct::NewAgent(row.path.clone()));
-                menu.insert(0, item(say::NEW_AGENT, new));
+                menu.insert(0, Item::new(say::NEW_AGENT, Offer::Ready(new)));
             }
             Some(FilesAct::Folder(row.path.clone()))
         }
@@ -404,14 +404,5 @@ fn icon_of(name: &str) -> Drawing {
     match kind.as_deref() {
         Some("md" | "markdown" | "mdx" | "txt") => icons::FILE_TEXT,
         _ => icons::FILE,
-    }
-}
-
-fn item(name: &str, does: Do) -> Item<Do> {
-    Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(does),
-        ticked: false,
-        shortcut: None,
     }
 }

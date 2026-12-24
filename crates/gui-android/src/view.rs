@@ -9,7 +9,10 @@ use std::sync::Arc;
 use accesskit_android::{Adapter, PlatformAction, QueuedEvents};
 use gui::geom::{Round, point};
 use gui::paint::{Data, Font, Frame, Layer, Paint, Pixels, What, new_id};
-use gui::window::accesskit::{ActionHandler, ActionRequest, ActivationHandler, Role, TreeUpdate};
+use gui::window::accesskit::{
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Role,
+    TreeId, TreeUpdate,
+};
 use gui::window::{
     Around, Ask, Bounce, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone, ScrollBars,
     Time, Touch, Touching, Under, Window,
@@ -57,6 +60,8 @@ pub struct View {
     shown: RefCell<Option<Rc<Frame>>>,
     packed: RefCell<Packed>,
     access: RefCell<Adapter>,
+    /// What TalkBack was last told of that opens and closes, or has actions.
+    opens: RefCell<HashMap<NodeId, Node>>,
 }
 
 /// What the content asks of the view it is in.
@@ -106,6 +111,7 @@ impl View {
             shown: RefCell::default(),
             packed: RefCell::default(),
             access: RefCell::default(),
+            opens: RefCell::default(),
         });
         VIEWS.with_borrow_mut(|views| views.insert(number, Rc::downgrade(&view)));
         view
@@ -162,7 +168,47 @@ impl View {
                 node.set_hidden();
             }
         }
+        let opens = told
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.is_expanded().is_some() || !node.custom_actions().is_empty());
+        self.opens.replace(opens.cloned().collect());
         told
+    }
+
+    /// Which node TalkBack means by a number.
+    fn meant(&self, env: &mut JNIEnv, id: jint) -> Option<NodeId> {
+        let click = PlatformAction::from_java(env, CLICK, &JObject::null())?;
+        let mut asked = Asked(None);
+        let mut access = self.access.borrow_mut();
+        access.perform_action(&mut asked, id, &click);
+        asked.0
+    }
+
+    /// AccessKit does not say on Android whether something is open, nor what
+    /// actions there are. TalkBack says "collapsed" of what can be expanded.
+    fn tell_more(&self, env: &mut JNIEnv, id: jint, info: &JObject) -> jni::errors::Result<()> {
+        if info.is_null() {
+            return Ok(());
+        }
+        let node = self.meant(env, id);
+        let opens = self.opens.borrow();
+        let Some(node) = node.and_then(|node| opens.get(&node)) else {
+            return Ok(());
+        };
+        if let Some(open) = node.is_expanded() {
+            let does = if open { COLLAPSE } else { EXPAND };
+            env.call_method(info, "addAction", "(I)V", &[does.into()])?;
+        }
+        for action in node.custom_actions() {
+            let name = env.new_string(&action.description)?;
+            let number = OWN + action.id;
+            let with = [number.into(), (&name).into()];
+            let action = env.new_object(ACTION, "(ILjava/lang/CharSequence;)V", &with)?;
+            let kind = format!("(L{ACTION};)V");
+            env.call_method(info, "addAction", kind, &[(&action).into()])?;
+        }
+        Ok(())
     }
 
     /// Everything the frame last shown paints.
@@ -208,6 +254,25 @@ impl ActionHandler for Acts<'_> {
     }
 }
 
+/// Hears what an action is asked of, and does nothing.
+struct Asked(Option<NodeId>);
+
+impl ActionHandler for Asked {
+    fn do_action(&mut self, request: ActionRequest) {
+        self.0 = Some(request.target_node);
+    }
+}
+
+const ACTION: &str = "android/view/accessibility/AccessibilityNodeInfo$AccessibilityAction";
+/// `AccessibilityNodeInfo`'s `ACTION_CLICK`, `ACTION_EXPAND` and
+/// `ACTION_COLLAPSE`.
+const CLICK: jint = 1 << 4;
+const EXPAND: jint = 1 << 18;
+const COLLAPSE: jint = 1 << 19;
+/// The numbers of our own actions start here: Android keeps those without any
+/// of the topmost eight bits for itself, and those of its own resources.
+const OWN: jint = 0x7E00_0000;
+
 fn menu_in_kotlin<'a>(env: &mut JNIEnv<'a>, menu: &MenuOf) -> jni::errors::Result<JObject<'a>> {
     let Round { rect, radii } = menu.of;
     let round = radii.into_iter().fold(0.0, f32::max);
@@ -221,6 +286,12 @@ fn add_items(env: &mut JNIEnv, menu: &JObject, items: &[MenuItem]) -> jni::error
     for item in items {
         env.with_local_frame(8, |env| match item {
             MenuItem::Line => env.call_method(menu, "line", "()V", &[]).map(|_| ()),
+            MenuItem::Title(said) => {
+                let said = env.new_string(said)?;
+                let of = "(Ljava/lang/String;)V";
+                env.call_method(menu, "title", of, &[(&said).into()])
+                    .map(|_| ())
+            }
             MenuItem::Under { name, items } => {
                 let name = env.new_string(name)?;
                 let of = "(Ljava/lang/String;)Lsh/amux/drawn/PageMenu;";
@@ -232,16 +303,22 @@ fn add_items(env: &mut JNIEnv, menu: &JObject, items: &[MenuItem]) -> jni::error
                 name,
                 off,
                 ticked,
+                more,
+                warns,
                 ..
             } => {
                 let name = env.new_string(name)?;
-                let off = match off {
-                    Some(why) => env.new_string(why)?.into(),
+                let under = off.as_ref().filter(|why| !why.is_empty()).or(more.as_ref());
+                let under = match under {
+                    Some(said) => env.new_string(said)?.into(),
                     None => JObject::null(),
                 };
-                let of = "(ILjava/lang/String;Ljava/lang/String;Z)V";
+                let of = "(ILjava/lang/String;Ljava/lang/String;ZZZ)V";
                 let number = JValue::from(*number as jint);
-                let with = [number, (&name).into(), (&off).into(), (*ticked).into()];
+                let (off, ticked, warns) = (off.is_some(), *ticked, *warns);
+                let how = [off, ticked, warns].map(JValue::from);
+                let [off, ticked, warns] = how;
+                let with = [number, (&name).into(), (&under).into(), off, ticked, warns];
                 env.call_method(menu, "item", of, &with).map(|_| ())
             }
         })?;
@@ -376,7 +453,8 @@ native! {
     }
 
     /// When the next frame is wanted, or -1; which of the app's views has the
-    /// keyboard, if `has`; and how many ticks were to be felt so far.
+    /// keyboard, if `has`; how many ticks were to be felt so far; whether
+    /// there is a menu beside selected words, and more above the page's top.
     fn wants = Java_sh_amux_drawn_Native_wants(env, view, into: JLongArray<'a>) {
         let wants = view.content.wants();
         let frame = wants.frame.map_or(-1, |it| it.as_nanos() as jlong);
@@ -385,8 +463,9 @@ native! {
             _ => (0, 0),
         };
         let over = jlong::from(wants.over_words.is_some());
-        let all = [frame, has, keys, wants.ticks.into(), over];
-        env.set_long_array_region(&into, 0, &all).expect("five");
+        let scrolled = wants.scrolled.into();
+        let all = [frame, has, keys, wants.ticks.into(), over, scrolled];
+        env.set_long_array_region(&into, 0, &all).expect("six");
     }
 
     /// The menu beside the words that are selected, if there is to be one.
@@ -505,9 +584,13 @@ native! {
     fn access_node = Java_sh_amux_drawn_Native_accessNode(
         env, view, host: JObject<'a>, id: jint
     ) -> JObject<'a> {
-        let first = &mut First(&view);
-        let mut access = view.access.borrow_mut();
-        access.create_accessibility_node_info(first, &mut env, &host, id)
+        let info = {
+            let first = &mut First(&view);
+            let mut access = view.access.borrow_mut();
+            access.create_accessibility_node_info(first, &mut env, &host, id)
+        };
+        view.tell_more(&mut env, id, &info).expect("Java has these");
+        info
     }
 
     fn access_focus = Java_sh_amux_drawn_Native_accessFocus(
@@ -521,6 +604,22 @@ native! {
     fn access_does = Java_sh_amux_drawn_Native_accessDoes(
         env, view, host: JObject<'a>, id: jint, action: jint, with: JObject<'a>
     ) -> jboolean {
+        if action >= OWN {
+            let Some(target_node) = view.meant(&mut env, id) else {
+                return false.into();
+            };
+            view.tell(Input::Access(ActionRequest {
+                action: Action::CustomAction,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data: Some(ActionData::CustomAction(action - OWN)),
+            }));
+            return true.into();
+        }
+        let action = match action {
+            EXPAND | COLLAPSE => CLICK,
+            action => action,
+        };
         let Some(action) = PlatformAction::from_java(&mut env, action, &with) else {
             return false.into();
         };

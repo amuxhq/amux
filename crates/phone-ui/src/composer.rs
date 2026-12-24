@@ -292,12 +292,7 @@ fn comments(look: &Look, id: &ChatId, chat: &ChatPane, chip: &ReviewChip) -> El<
 
 fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
     let view = &chat.composer;
-    let picks = |name: &str, does: Do| Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(does),
-        ticked: false,
-        shortcut: None,
-    };
+    let picks = |name: &str, does: Do| Item::new(name, Offer::Ready(does));
     let field = || FieldId::Message(id.clone());
     let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
         picks("Photo", Do::PickPhotos(field())),

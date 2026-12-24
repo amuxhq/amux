@@ -53,12 +53,7 @@ impl Around {
     }
 
     fn menu(&self, of: &FilesOf, path: &str, folder: bool) -> Vec<Item<Do>> {
-        let item = |name: &str, does| Item::Do {
-            name: name.to_owned(),
-            offer: Offer::Ready(does),
-            ticked: false,
-            shortcut: None,
-        };
+        let item = |name: &str, does| Item::new(name, Offer::Ready(does));
         let mut menu = Vec::new();
         if folder && self.agents {
             let new = act(of, FilesAct::NewAgent(path.to_owned()));

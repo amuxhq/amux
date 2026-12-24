@@ -1,9 +1,13 @@
 //! The screen for a screen reader: every control and every run of words by
 //! name, from the same finished places that are drawn and pressed.
 
-use accesskit::{Action, Node as Told, NodeId, Rect as Bounds, Role, TreeId, TreeInfo, TreeUpdate};
+use std::collections::HashMap;
 
-use crate::el::{Id, Is};
+use accesskit::{
+    Action, CustomAction, Node as Told, NodeId, Rect as Bounds, Role, TreeId, TreeInfo, TreeUpdate,
+};
+
+use crate::el::{Id, Is, Item, Offer};
 use crate::ui::{Geometry, Place};
 
 const ROOT: NodeId = NodeId(0);
@@ -68,6 +72,20 @@ fn scrolls<A>(is: &Is<A>, told: &mut Told) {
     }
 }
 
+fn can_do<A: Clone>(items: &[Item<A>], offered: &mut Vec<(String, A)>) {
+    for item in items {
+        match item {
+            Item::Do(it) => {
+                if let Offer::Ready(does) = &it.offer {
+                    offered.push((it.name.clone(), does.clone()));
+                }
+            }
+            Item::Under(_, items) => can_do(items, offered),
+            Item::Line | Item::Title(_) | Item::Edit { .. } => {}
+        }
+    }
+}
+
 impl<A> Geometry<A> {
     /// Each place that is something, by its number, with the nearest such
     /// place it is in. What is in a control is part of its name.
@@ -86,6 +104,38 @@ impl<A> Geometry<A> {
         }
         told
     }
+}
+
+impl<A: Clone> Geometry<A> {
+    /// The place whose menu is also of this one: its own or that of what it
+    /// is in, whether it opens over the whole or over words selected there.
+    pub(crate) fn offers_from(&self, at: usize) -> Option<Id> {
+        let mut around = self.within(at).map(|at| &self.places[at].node);
+        let found = around.find(|node| {
+            let says = &node.says;
+            !says.second.is_empty() || says.selects.is_some() || says.aside
+        });
+        found.map(|node| node.id)
+    }
+
+    /// What that menu can do now, by name. Nobody who cannot see the screen
+    /// finds out that something is there to be held or selected, so a reader
+    /// is told of it with the words.
+    pub(crate) fn offered(&self, from: Id) -> Vec<(String, A)> {
+        let Some(place) = self.find(from) else {
+            return Vec::new();
+        };
+        let says = &place.node.says;
+        let of_words = says.selects.as_ref().and_then(|it| it.as_ref());
+        let mut offered = Vec::new();
+        if says.second.is_empty() {
+            let items = of_words.map(|menu| menu(&self.words_in(from)));
+            can_do(&items.unwrap_or_default(), &mut offered);
+        } else {
+            can_do(&says.second, &mut offered);
+        }
+        offered
+    }
 
     pub(crate) fn access(&self, focus: Option<Id>, scale: f32) -> TreeUpdate {
         let told = self.told();
@@ -102,6 +152,7 @@ impl<A> Geometry<A> {
         let mut nodes: Vec<(NodeId, Told)> = vec![(ROOT, Told::new(Role::Window))];
         let mut kids: Vec<Vec<NodeId>> = vec![Vec::new()];
         let mut number = vec![0; self.places.len()];
+        let mut offered = HashMap::new();
         for (at, role, parent) in &told {
             let place = &self.places[*at];
             let mut one = Told::new(*role);
@@ -121,8 +172,21 @@ impl<A> Geometry<A> {
             }
             match (place.node.says.on, role) {
                 (Some(on), Role::Tab | Role::ListBoxOption) => one.set_selected(on),
+                (Some(on), Role::DisclosureTriangle) => one.set_expanded(on),
                 (Some(on), _) => one.set_toggled(on.into()),
                 (None, _) => {}
+            }
+            if let Some(from) = self.offers_from(*at) {
+                let offered = offered.entry(from).or_insert_with(|| {
+                    let names = self.offered(from).into_iter().zip(0..);
+                    let named =
+                        names.map(|((description, _), id)| CustomAction { id, description });
+                    named.collect::<Vec<_>>()
+                });
+                if !offered.is_empty() {
+                    one.add_action(Action::CustomAction);
+                    one.set_custom_actions(offered.clone());
+                }
             }
             if place.node.style.clips || matches!(place.node.is, Is::List(_)) {
                 one.set_clips_children();

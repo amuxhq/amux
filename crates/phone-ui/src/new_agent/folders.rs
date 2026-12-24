@@ -178,12 +178,7 @@ fn folder(look: &Look, it: &PlaceRow, inside: bool) -> El<Do> {
     let does = does
         .into_iter()
         .filter(|(_, does)| **does != Offered::Hidden);
-    let does = does.map(|(name, does)| Item::Do {
-        name: name.to_owned(),
-        offer: offer(does),
-        ticked: false,
-        shortcut: None,
-    });
+    let does = does.map(|(name, does)| Item::new(name, offer(does)));
     row([
         picture,
         column([named, place]).gap(1.0).grow(),

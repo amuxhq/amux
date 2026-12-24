@@ -241,12 +241,7 @@ fn head(look: &Look, chat: &ChatPane, at: &WorksIn) -> El<Do> {
             place(None, "", on),
         ),
     };
-    let copies = |name: &str, what: &str| Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(Do::Copy(what.to_owned())),
-        ticked: false,
-        shortcut: None,
-    };
+    let copies = |name: &str, what: &str| Item::new(name, Offer::Ready(Do::Copy(what.to_owned())));
     let branch = at.branch.as_ref().filter(|_| at.repository);
     let branch = branch.map(|branch| copies("Copy Branch", branch));
     let folder = Some(&at.folder).filter(|it| !it.is_empty());
@@ -429,7 +424,7 @@ fn folds(app: &FromApp, what: &'static str, count: usize, with: Drawing) -> (El<
     let shown = said(look, &title, look.body, FAINT);
     let row = Row::marked(look, mark(with, icon(look), FAINT), shown);
     let turn = Offer::Ready(Do::Fold(what.to_owned()));
-    (row.turns(chevron(open), &title, turn).on(open), open)
+    (row.turns(chevron(open), &title, turn).folds(open), open)
 }
 
 fn chevron(open: bool) -> Drawing {
@@ -471,7 +466,7 @@ fn server(app: &FromApp, it: &ServerView) -> El<Do> {
         well([error.selects()])
     });
     column([
-        row.turns(chevron(open), &named, turn).on(open),
+        row.turns(chevron(open), &named, turn).folds(open),
         maybe(error, |error| error),
     ])
 }

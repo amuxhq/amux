@@ -208,6 +208,7 @@ impl<A> Node<A> {
                         let (least, natural) = kids(shop, f32::max);
                         (least + shop.bar, natural + shop.bar)
                     }
+                    Is::Swiped(_) => self.kids.first().map_or((0.0, 0.0), |row| row.widths(shop)),
                     Is::Sideways(_) => {
                         let (least, natural) = kids(shop, f32::max);
                         (least.min(LEAST_ASIDE), natural)
@@ -395,6 +396,10 @@ impl<A> Node<A> {
                     + whole(bottom * shop.scale);
                 tall as f32 / shop.scale - self.pad_y()
             }
+            Is::Swiped(_) => {
+                let row = self.kids.first();
+                row.map_or(0.0, |row| row.height(shop, room))
+            }
             Is::Sideways(_) => {
                 let kids = self.kids.iter();
                 let tall = kids.map(|kid| {
@@ -560,6 +565,15 @@ impl<A> Node<A> {
                     let (x, width) = stand(align, width, room.width);
                     let (y, tall) = down(kid, shop, width, Align::Stretch);
                     rect(x, y, width, tall)
+                })
+                .collect()
+            }
+            // The row has it all; what is beside it says how wide it would be.
+            Is::Swiped(_) => {
+                let kids = self.kids.iter().enumerate();
+                kids.map(|(at, kid)| match at {
+                    0 => rect(0.0, 0.0, room.width, room.height),
+                    _ => rect(0.0, 0.0, kid.widths(shop).1, room.height),
                 })
                 .collect()
             }

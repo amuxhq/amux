@@ -134,7 +134,9 @@ impl Page {
         host: Arc<dyn PageHost>,
         shows: impl FnOnce(Rc<Turns<Shows>>) -> (system::Shown, Rc<dyn Window>),
     ) -> Option<Rc<Self>> {
-        if !phone_ui::draws(&screen, &place) {
+        // No app gives a page a view to put in it yet: a terminal could not be
+        // typed at, and a web page would be blank.
+        if phone_ui::hosts(&place).is_some() || !phone_ui::draws(&screen, &place) {
             return None;
         }
         let from = Rc::new(From {

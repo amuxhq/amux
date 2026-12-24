@@ -33,6 +33,7 @@ use crate::list::{Listed, Rolled, RowId};
 use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::sideways::{Aside, Sideways};
+use crate::swipe::Swipe;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
@@ -74,12 +75,9 @@ impl<A> Offer<A> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item<A> {
     Line,
-    Do {
-        name: String,
-        offer: Offer<A>,
-        ticked: bool,
-        shortcut: Option<Shortcut>,
-    },
+    /// What the items after it are, up to the next line or title.
+    Title(String),
+    Do(Choice<A>),
     /// One of the system's own commands for words, done by whatever has the
     /// keyboard or is selected.
     Edit {
@@ -89,6 +87,56 @@ pub enum Item<A> {
         shortcut: Option<Shortcut>,
     },
     Under(String, Vec<Item<A>>),
+}
+
+/// Something to choose in a menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice<A> {
+    pub name: String,
+    pub offer: Offer<A>,
+    pub ticked: bool,
+    pub shortcut: Option<Shortcut>,
+    /// A line under the name, which a phone's menus have.
+    pub more: Option<String>,
+    /// It deletes something, or is to be chosen with care: a phone's menu has
+    /// it in red.
+    pub warns: bool,
+}
+
+impl<A> Item<A> {
+    pub fn new(name: impl Into<String>, offer: Offer<A>) -> Self {
+        Self::Do(Choice {
+            name: name.into(),
+            offer,
+            ticked: false,
+            shortcut: None,
+            more: None,
+            warns: false,
+        })
+    }
+
+    pub fn ticked(self, ticked: bool) -> Self {
+        self.with(|it| it.ticked = ticked)
+    }
+
+    pub fn keys(self, shortcut: Option<Shortcut>) -> Self {
+        self.with(|it| it.shortcut = shortcut)
+    }
+
+    pub fn more(self, more: Option<String>) -> Self {
+        self.with(|it| it.more = more)
+    }
+
+    pub fn warns(self, warns: bool) -> Self {
+        self.with(|it| it.warns = warns)
+    }
+
+    fn with(mut self, set: impl FnOnce(&mut Choice<A>)) -> Self {
+        if let Self::Do(it) = &mut self {
+            set(it);
+        }
+        self
+    }
 }
 
 /// What came of an input.
@@ -420,6 +468,8 @@ pub(crate) enum Kind<A> {
     Scroll(Box<El<A>>),
     /// What is in it, and whether it opens on its end.
     Sideways(Box<El<A>>, bool),
+    /// A row, what is before it, so many, and what is after it.
+    Swiped(Vec<El<A>>, usize),
     List(Rc<dyn Listed<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -654,6 +704,7 @@ impl<A> El<A> {
             }
             Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
             Kind::Sideways(kid, end) => Kind::Sideways(Box::new(kid.scaled(by)), end),
+            Kind::Swiped(kids, before) => Kind::Swiped(all(kids), before),
             kind => kind,
         };
         self
@@ -957,6 +1008,11 @@ impl<A> El<A> {
         self
     }
 
+    /// Pressing it opens and closes what is under it, and that is open or not.
+    pub fn folds(self, open: bool) -> Self {
+        self.on(open).role(Role::DisclosureTriangle)
+    }
+
     pub fn role(mut self, role: Role) -> Self {
         self.says.role = Some(role);
         self
@@ -1242,6 +1298,19 @@ pub fn sideways_from_end<A>(key: impl Hash, what: El<A>) -> El<A> {
     el.id(key).clip()
 }
 
+/// A row a finger pulls aside. As it goes to the right it shows what can be
+/// done with it that stands `before` it, and as it goes to the left what
+/// stands `after` it, each of them something pressed. The first of each side
+/// is at the edge, and a swipe all the way does it; Android's rows have only
+/// that one, under them. One row stands open at a time, until something else
+/// is touched.
+#[track_caller]
+pub fn swiped<A>(row: El<A>, before: Vec<El<A>>, after: Vec<El<A>>) -> El<A> {
+    let count = before.len();
+    let all = [row].into_iter().chain(before).chain(after);
+    El::new(Kind::Swiped(all.collect(), count))
+}
+
 /// Something with a life of its own, made once and kept by its key: a text
 /// field, a terminal. What it holds goes with the key, so the draft of
 /// another chat needs another one.
@@ -1479,6 +1548,8 @@ pub(crate) enum Is<A> {
     List(Rolled<A>),
     /// One element that may be wider than its room.
     Sideways(Rc<RefCell<Sideways>>),
+    /// First the row, then what is before it and after it.
+    Swiped(Rc<RefCell<Swipe>>),
     /// A list's scroll bar.
     Bar(Rolled<A>),
     Slot(Filled<A>),

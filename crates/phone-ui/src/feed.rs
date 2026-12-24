@@ -66,12 +66,7 @@ fn read(what: El<Do>, parts: &[ProsePart], of: &ChatId, takes_words: bool) -> El
             .into_iter()
             .flatten();
         let reply = reply.filter(|item| !matches!(item, Item::Line));
-        let copy = Item::Do {
-            name: "Copy Message".to_owned(),
-            offer: Offer::Ready(Do::Copy(source.clone())),
-            ticked: false,
-            shortcut: None,
-        };
+        let copy = Item::new("Copy Message", Offer::Ready(Do::Copy(source.clone())));
         reply.chain([copy, Item::Line]).collect()
     })
 }
@@ -246,8 +241,7 @@ fn folds(look: &Look, shown: &Shown, fold: Fold) -> El<Do> {
     .least(0.0, 44.0);
     let line = match fold.open {
         Some(open) => line
-            .on(open)
-            .role(Role::DisclosureTriangle)
+            .folds(open)
             .round(CONTROL)
             .press(Offer::Ready(shown.act(FeedAct::Turn(fold.turn)))),
         None => line,

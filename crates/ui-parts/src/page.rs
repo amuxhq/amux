@@ -82,8 +82,6 @@ pub fn problem(why: &PageProblem, device: &str, here: &str) -> (String, String) 
             "This page stopped".to_owned(),
             "It crashed or ran out of memory twice in a row. Reload to try it again.".to_owned(),
         ),
-        PageProblem::NoProxy { said } => {
-            (format!("Pages can’t open on {here}"), capital(said))
-        }
+        PageProblem::NoProxy { said } => (format!("Pages can’t open on {here}"), capital(said)),
     }
 }

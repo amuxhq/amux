@@ -18,22 +18,11 @@ use std::sync::Arc;
 use android as system;
 use app_core::FieldId;
 use app_core::kit::Given;
-use app_phone::{PhoneIntent, PhonePage, PhoneScreen, Tab};
+use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 #[cfg(target_os = "ios")]
 use ios as system;
 
 use crate::PhoneApp;
-
-/// Where on the phone a page stands.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
-pub enum DrawnPlace {
-    /// At the foot of a tab's stack.
-    Tab(Tab),
-    /// On the stack: the very page the core has there.
-    Page(PhonePage),
-    /// In the sheet over all of it.
-    Sheet,
-}
 
 /// A field on a page, which the app draws where the page has room for it.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -93,7 +82,7 @@ pub(crate) fn moved(screen: &Arc<PhoneScreen>) {
 
 impl DrawnPage {
     pub(crate) fn new(
-        place: DrawnPlace,
+        place: PhonePlace,
         screen: Arc<PhoneScreen>,
         app: &Arc<PhoneApp>,
         host: Arc<dyn PageHost>,

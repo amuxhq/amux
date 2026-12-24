@@ -97,7 +97,10 @@ pub fn bar(
         .round(inside / 2.0);
     let about = row(about).gap(6.0).grow();
     if look.stacks() {
-        return panel(look, [column([about, button]).pads([EDGE, EDGE, EDGE, EDGE])]);
+        return panel(
+            look,
+            [column([about, button]).pads([EDGE, EDGE, EDGE, EDGE])],
+        );
     }
     let bar = row([about, button.stiff()]).gap(8.0);
     floats(look, bar.pads([0.0, EDGE, 0.0, EDGE]))
@@ -118,8 +121,16 @@ pub fn shuts(look: &Look, name: &str, does: Offer<Do>) -> El<Do> {
 /// Sends what is written beside it, or keeps it where it is changed.
 pub fn send(look: &Look, name: &str, changes: bool, does: Offer<Do>) -> El<Do> {
     let ready = matches!(does, Offer::Ready(_));
-    let icon = if changes { icons::CHECK } else { icons::ARROW_UP };
-    let (fill, ink) = if ready { (INK, GROUND) } else { (SUNKEN, FAINT) };
+    let icon = if changes {
+        icons::CHECK
+    } else {
+        icons::ARROW_UP
+    };
+    let (fill, ink) = if ready {
+        (INK, GROUND)
+    } else {
+        (SUNKEN, FAINT)
+    };
     let side = look.grown(36.0).clamp(36.0, 52.0);
     let send = middle(mark(icon, side * 0.55, ink))
         .size(side, side)

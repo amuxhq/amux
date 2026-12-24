@@ -84,7 +84,9 @@ impl<T> OnMain<T> {
 impl<T> Drop for OnMain<T> {
     fn drop(&mut self) {
         // Kotlin lets go of things on a thread of its own.
-        let last = OnMain(ManuallyDrop::new(unsafe { ManuallyDrop::take(&mut self.0) }));
+        let last = OnMain(ManuallyDrop::new(unsafe {
+            ManuallyDrop::take(&mut self.0)
+        }));
         if is_main() {
             last.end();
         } else {

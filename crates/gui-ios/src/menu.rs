@@ -9,10 +9,7 @@ use gui::geom::Round;
 use gui::window::{Input, MenuItem, MenuOf};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
-use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class,
-    msg_send,
-};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect};
 use objc2_foundation::{NSArray, NSObjectProtocol, NSString};
 use objc2_ui_kit::*;
@@ -64,12 +61,17 @@ impl Menus {
         let Round { rect, radii } = self.held.get()?;
         let scale = view.scale();
         let round = f64::from(radii.into_iter().fold(0.0, f32::max)) / scale;
-        let shape = UIBezierPath::bezierPathWithRoundedRect_cornerRadius(points(rect, scale), round);
+        let shape =
+            UIBezierPath::bezierPathWithRoundedRect_cornerRadius(points(rect, scale), round);
         let how = UIPreviewParameters::new(view.mtm());
         how.setVisiblePath(Some(&shape));
         how.setBackgroundColor(Some(&UIColor::clearColor()));
         let view: &UIView = view;
-        Some(UITargetedPreview::initWithView_parameters(view.mtm().alloc(), view, &how))
+        Some(UITargetedPreview::initWithView_parameters(
+            view.mtm().alloc(),
+            view,
+            &how,
+        ))
     }
 
     /// Has the menu beside selected words be there, elsewhere, or not.

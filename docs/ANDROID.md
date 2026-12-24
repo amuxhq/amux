@@ -66,6 +66,7 @@ Retrofit).
 | `:core:mirror` | Android library (Compose) | `PhoneCore` (drives `PhoneApp` across the main thread and `amux-core` wake thread), `PhoneMirror`, `SharedMirror` and `Part` (Compose-observable mirror of every frame, page and open chat `app-phone` hands over) |
 | `:core:runtime` | Android library | Android platform runtime helpers (`InstallationPaths`, `Identifiers`, `AndroidLocalDiscovery`, `AndroidNetworkWatch`) and `host-jni` (`libamux_app.so` for host JVM tests) |
 | `:design` | Android library (Compose) | Light and dark neutral grey ramp (`ground`, `raised`, `sunken`, `hairline`, `ink`, `inkMuted`, `inkFaint`), single chromatic accent, code and diff colours after One Dark Pro and One Light, bundled Geist (words) and JetBrains Mono (code) fonts, a terminal's 16 colours and the contrast they are held to (`TerminalPalette`), tonal surfaces with `1.dp` hairlines (Material You Dynamic Color explicitly disabled), spacing, motion and 48 dp touch-target helpers (`thumbTarget`, `edgeTarget`, `spillTarget`) |
+| `:drawn` | Android library | `PageView`, the view a page of `phone-ui` is shown in, over [`gui-android`](../crates/gui-android/src/lib.rs): `Painter` draws the toolkit's frame on the view's `Canvas`, and touches, the keyboard's height, menus and TalkBack go the other way. No Compose |
 | `:features` | Android library (Compose) | Pure `@Composable` screens and components (`AgentsHome`, `FirstRun`, `HostsTab`, `HostPage`, `PairingSheet`, `ChatScreen`, `ChatRows`, `ChatComposer`, `AskCardView`, `OverviewCard`, `ChatSettingsSheet`, `ReviewScreen`, `ReviewRows`, `ReviewMap`, `ReviewRoundSheet`, `FolderScreen`, `FilesSearchScreen`, `FileScreen`, `TerminalScreen`, `NewAgentScreen`, `AgentDialogs`, `SettingsScreen`, `PaywallScreen`, `UsageScreen`, `AccountSheets`, `ReportSheet`, `StoreFailureScreen`) taking immutable state and action callbacks, and `CodeHighlighting`, the shared view's code colours fetched off the main thread and kept by content |
 | `:shell` | Android library (Compose) | `PhoneShell` (2-tab Material 3 `NavigationBar`, left-aligned `TopAppBar`, top-right account avatar menu, full-screen Settings and New Agent pages, predictive back driven by `PhoneMirror`), `CoreAccounts`, `CoreFiles`, `CorePreview`, `CoreReview`, `CoreTerminal`, `CoreUsage`, `BridgeCodeHighlighting`, `KeptCodeSize`, `OAuthBrowser`, `AndroidSpeechDictation`, `ShellPlatform`, `PreviewRules` and `NotificationChannels` |
 | `:test-support` | Android library (debug/test only) | `Door` NDJSON protocol, `PhoneScreens` (`crates/phone-stories` snapshots), `PhoneVisit`, `ScriptedSignIn`, `MarkdownFixtures` and `Stories` aligned with `tests/stories.json`; never linked into `release` |
@@ -139,6 +140,34 @@ a new agent's first message travels with the start request (see
 [the shared start](ATTACHMENTS.md)). Active chats stay open in `app-core` as
 long as their pages or tools remain on the stack, so moving between a chat and
 its Changes, Files or Terminal views never evicts a live chat.
+
+## A page drawn by the core's toolkit
+
+A chat's page can be drawn by [the toolkit the desktop app is drawn with](DESKTOP_UI.md#on-a-phone)
+in place of Compose, under the app's own bar. It is off, and on for one launch
+with an extra:
+
+```sh
+adb shell am start -n sh.amux.android/.MainActivity --ez drawn_pages true
+```
+
+`PhoneApp.page(place, host)` makes the page and `DrawnChat` in `:features` puts
+its `PageView` in Compose. What to know before changing it:
+
+- **A frame is made as the window is about to be drawn**, in a pre-draw
+  listener, for the moment `Choreographer` says it will be seen. By then the
+  turn's touches, the keyboard's step and a field that grew have all happened,
+  so the page moves with them. The keyboard's height is asked for there too:
+  Compose lays out later, while the window is drawn.
+- **A frame crosses as two arrays**, one of numbers and one of the glyphs'
+  places, and none when nothing changed. Fonts and pictures cross once each.
+- **What breathes** is a small view of its own whose alpha changes, so the page
+  is not drawn again for it.
+- **Fields are the app's.** `PageHost.writesIn` lists those on the page, and
+  each stands where the page has the place of its number. The message's stays
+  while an ask is open, for its caret.
+- **`PhoneApp.levelPages()` comes last** in `PhoneCore.show`. A page answers a
+  new screen at once, and what that changes has to find the mirror level.
 
 ## The agents list
 

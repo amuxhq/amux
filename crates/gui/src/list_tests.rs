@@ -146,6 +146,7 @@ struct Made {
     above: f32,
     under: f32,
     selects: bool,
+    gone: bool,
     list: Dressed,
     told: Vec<Seen>,
     picked: Vec<(u32, u32, bool)>,
@@ -170,6 +171,9 @@ impl App for Made {
     }
 
     fn screen(&self, _: &Around) -> El<Do> {
+        if self.gone {
+            return column([]);
+        }
         let rows = list("rows", self.lines.clone(), row_id, view)
             .go(self.go)
             .notices(|line| line.notice);
@@ -220,6 +224,7 @@ fn shown_in(around: Around, lines: Vec<Line>, list: Dressed) -> Screen {
         above: 0.0,
         under: 0.0,
         selects: false,
+        gone: false,
         list,
         told: Vec::new(),
         picked: Vec::new(),
@@ -454,6 +459,25 @@ fn a_finger_resting_on_the_pad_still_moves_the_list_until_it_is_lost() {
     assert_eq!(screen.row(49), 290, "held under the finger");
     screen.pass(300);
     assert_eq!(screen.row(50), 280, "nothing more was heard of it");
+}
+
+#[test]
+fn a_list_left_while_it_still_moves_says_how_far_it_had_come() {
+    let mut screen = shown(vec![line(0, 9_000.0), line(1, 20.0)], chat);
+    screen.scroll(400.0, Scrolling::Fingers);
+    screen.pass(16);
+    screen.scroll(700.0, Scrolling::Fingers);
+    screen.pass(16);
+    let at = screen.row(0) as f32;
+    assert_ne!(screen.told().below, at, "it is not said at every step");
+    screen.turns.leave(screen.now);
+    assert_eq!(screen.told().below, at, "its whole window went");
+    screen.scroll(700.0, Scrolling::Fingers);
+    screen.pass(16);
+    let at = screen.row(0) as f32;
+    screen.change(|made| made.gone = true);
+    screen.pass(16);
+    assert_eq!((screen.told().row, screen.told().below), (Some(0), at));
 }
 
 #[test]
@@ -840,6 +864,28 @@ fn what_comes_in_under_a_list_that_lifts_takes_the_line_read_with_it() {
     assert_eq!(screen.row(40), stood - 80);
     screen.change(|made| made.under = 0.0);
     assert_eq!(screen.row(40), stood);
+}
+
+#[test]
+fn a_list_lifts_once_a_finger_let_it_go_too() {
+    let mut screen = shown(many(0..60, 20.0), |list| chat(list).lifts());
+    let finger = |screen: &Screen, how, y| {
+        let at = point(50.0, y);
+        let when = screen.now;
+        let touch = Touch { at, when, how };
+        screen.turns.input(Input::Touch(touch), screen.now);
+    };
+    finger(&screen, Touching::Down, 50.0);
+    for y in [70.0, 160.0, 250.0] {
+        screen.pass(100);
+        finger(&screen, Touching::Moved, y);
+    }
+    screen.pass(400);
+    finger(&screen, Touching::Up, 250.0);
+    screen.pass(2000);
+    let stood = screen.row(50);
+    screen.change(|made| made.under = 80.0);
+    assert_eq!(screen.row(50), stood - 80);
 }
 
 #[test]

@@ -245,7 +245,13 @@ fn folds(look: &Look, shown: &Shown, fold: Fold) -> El<Do> {
             .press(Offer::Ready(shown.act(FeedAct::Turn(fold.turn)))),
         None => line,
     };
-    column([line, column([]).height(look.hair).fill(LINE)]).pads([0.0, 0.0, 14.0, 0.0])
+    match look.system {
+        System::Iphone => {
+            let rule = column([]).height(look.hair).fill(LINE);
+            column([line, rule]).pads([0.0, 0.0, 14.0, 0.0])
+        }
+        System::Android => line.pads([0.0, 0.0, 4.0, 0.0]),
+    }
 }
 
 /// Words on a line across the chat, near its start.

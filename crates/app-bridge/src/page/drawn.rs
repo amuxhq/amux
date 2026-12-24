@@ -283,7 +283,9 @@ impl Page {
 
     pub fn on_screen(&self, on: bool) {
         self.on_screen.set(on);
-        if on && self.behind.take() {
+        if !on {
+            self.turns.leave(system::now());
+        } else if self.behind.take() {
             self.news();
         }
     }

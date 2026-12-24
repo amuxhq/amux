@@ -233,7 +233,7 @@ fn said<A: Does>(look: &Look, line: &[InLine<'_>], message: &Message<'_, A>) -> 
                 .filter(|it| it.words == HOLE.to_string())
                 .count()
     );
-    rich_with(spans, kids).links(links).leading(5.0)
+    rich_with(spans, kids).links(links).leading(look.leading)
 }
 
 /// What pressing a file in a message opens.

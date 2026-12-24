@@ -7,8 +7,8 @@ use app_core::kit::{ChatId, Offer as Offered};
 use app_core::review::ReviewAct;
 use app_core::{Act, ChatPane, ControlsSummary, FieldId, Lands, ReviewChip, Why};
 use gui::el::{
-    Align, El, Item, Offer, by_hand_wide, column, hosted, layers, mark, maybe, nothing, rich, row,
-    space, words,
+    Align, El, Item, Offer, by_hand, by_hand_wide, column, hosted, layers, mark, maybe, nothing,
+    rich, row, space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -32,10 +32,17 @@ pub fn device(chat: &ChatPane) -> &str {
     chat.agent.card.as_ref().map_or("", |card| &card.host)
 }
 
-/// All that stands under the rows while nothing is asked.
-pub fn composer(id: &ChatId, chat: &ChatPane, app: &FromApp) -> El<Do> {
+/// Where the message is written, no taller than `most`, or why none is. `keys`
+/// is the asking, if any, that has it take the keyboard.
+pub fn writes_in(
+    id: &ChatId,
+    chat: &ChatPane,
+    keys: Option<u64>,
+    most: f32,
+    app: &FromApp,
+) -> El<Do> {
     let (look, view) = (app.look, &chat.composer);
-    let writes = match (&view.mode, &view.field) {
+    match (&view.mode, &view.field) {
         (Mode::Native { .. }, _) => subagent(look, chat),
         (Mode::Ended, _) => {
             let agent = chat.agent.card.as_ref().map(|card| &*card.provider_name);
@@ -44,8 +51,13 @@ pub fn composer(id: &ChatId, chat: &ChatPane, app: &FromApp) -> El<Do> {
             words(span(said, look.detail, MUTED)).pad_xy(16.0, 14.0)
         }
         (_, None) => nothing(),
-        (_, Some(_)) => written(look, id, chat),
-    };
+        (_, Some(_)) => written(look, id, chat, keys, most),
+    }
+}
+
+/// What there is to know or to do before a message is written.
+pub fn over_message(look: &Look, chat: &ChatPane) -> El<Do> {
+    let view = &chat.composer;
     let sign_in = maybe(view.sign_in.as_ref(), |view| {
         let (title, detail) = writing::sign_in(view, device(chat));
         note(look, title, &detail)
@@ -66,7 +78,6 @@ pub fn composer(id: &ChatId, chat: &ChatPane, app: &FromApp) -> El<Do> {
         start,
         waiting(look, chat),
         commands(look, &view.commands),
-        writes,
     ])
     .gap(8.0)
 }
@@ -139,8 +150,8 @@ fn waits(
         true => (icons::CIRCLE_ALERT, ACCENT, ACCENT),
         false => (icons::CLOCK, MUTED, FAINT),
     };
-    let does =
-        does.map(|(icon, name, does)| icon_button(look, icon, name, [40.0, 44.0], offer(does)));
+    let size = [look.grown(18.0) + 22.0, look.grown(18.0).max(44.0)];
+    let does = does.map(|(icon, name, does)| icon_button(look, icon, name, size, offer(does)));
     row([
         mark(icon, look.grown(18.0), ink).stiff(),
         column([
@@ -219,16 +230,17 @@ fn subagent(look: &Look, chat: &ChatPane) -> El<Do> {
 
 /// The field in its frame, with what goes with the message over it and the
 /// controls under it.
-fn written(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
+fn written(look: &Look, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f32) -> El<Do> {
     let view = &chat.composer;
     let line = look.grown(22.0);
     let field = hosted(number(&FieldId::Message(id.clone())))
         .least(0.0, look.grown(30.0))
         .most_height(line * LINES)
+        .takes_keys(keys)
         .name("Message");
     let attaching = view.chips.iter().any(|chip| chip.attaching);
     let attaching = attaching.then_some("Attaching…");
-    let what = [
+    let with = [
         maybe(heard(&view.dictation), |said| {
             words(span(said, look.caption, MUTED))
         }),
@@ -236,14 +248,24 @@ fn written(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
             comments(look, id, chat, chip)
         }),
         maybe(attaching, |said| words(span(said, look.caption, FAINT))),
-        row([field]).cross(Align::Start),
-        controls(look, id, chat),
     ];
-    panel(
-        look,
-        [column(what).gap(10.0).pads([14.0, 16.0, 12.0, 16.0])],
-    )
-    .leads_to_field()
+    let with = column(with).gap(10.0);
+    let kids = [with, field, controls(look, id, chat)];
+    let [top, bottom, gap] = [14.0, 12.0, 10.0];
+    // The words scroll in what is left of the height, so that what sends them
+    // stays over the keyboard.
+    let all = by_hand(kids, move |room| {
+        let wide = room.width;
+        let [with, words, controls] = [0, 1, 2].map(|kid| room.height_at(kid, wide));
+        let with = if with > 0.0 { with + gap } else { 0.0 };
+        let left = most - top - with - gap - controls - bottom;
+        let words = words.min(left.max(line));
+        room.put(0, rect(0.0, 0.0, wide, (with - gap).max(0.0)));
+        room.put(1, rect(0.0, with, wide, words));
+        room.put(2, rect(0.0, with + words + gap, wide, controls));
+        with + words + gap + controls
+    });
+    panel(look, [all.pads([top, 16.0, bottom, 16.0])]).leads_to_field()
 }
 
 fn heard(dictation: &Dictation) -> Option<&'static str> {

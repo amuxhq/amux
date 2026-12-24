@@ -139,9 +139,10 @@ pub fn changed<A: 'static>(
     let mut inks = Vec::new();
     let mut marks: Vec<(Range<usize>, Shade)> = Vec::new();
     let mut at = 0;
+    let of = |ink: Shade, [light, dark]: [u8; 2]| ink.alpha(light, dark);
     let marked = match line_.kind {
-        LineKind::Removed => look.removed.alpha(46, 77),
-        LineKind::Added | LineKind::Context => look.added.alpha(51, 71),
+        LineKind::Removed => of(look.removed, look.washes.removed_part),
+        LineKind::Added | LineKind::Context => of(look.added, look.washes.added_part),
     };
     for (words, kind, changed) in line_.run_slices() {
         let here = at..at + words.len();
@@ -162,8 +163,8 @@ pub fn changed<A: 'static>(
     };
     let number = line_.new_line.or(line_.old_line);
     let wash = match line_.kind {
-        LineKind::Added => Some(look.added.alpha(20, 28)),
-        LineKind::Removed => Some(look.removed.alpha(18, 31)),
+        LineKind::Added => Some(of(look.added, look.washes.added)),
+        LineKind::Removed => Some(of(look.removed, look.washes.removed)),
         LineKind::Context => None,
     };
     let row = line(

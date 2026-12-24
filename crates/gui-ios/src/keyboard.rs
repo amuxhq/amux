@@ -7,6 +7,8 @@
 //! the frame will be seen, since what UIKit would say is where it was as the
 //! last one was.
 
+use std::cell::Cell;
+
 use gui::window::Time;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, Message as _, msg_send};
@@ -19,6 +21,8 @@ use objc2_ui_kit::{NSLayoutConstraint, NSValueUIGeometryExtensions as _, UIView}
 
 pub struct Keyboard {
     tied: Retained<UIView>,
+    /// It has been over the view, and has not all gone since.
+    here: Cell<bool>,
 }
 
 /// How far the keyboard covers a view, in points, and whether that goes on
@@ -46,12 +50,21 @@ impl Keyboard {
             tied.heightAnchor().constraintEqualToConstant(0.0),
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&ties), mtm);
-        Self { tied }
+        Self {
+            tied,
+            here: Cell::new(false),
+        }
     }
 
     pub fn covers(&self, on: &UIView, now: Time) -> Covers {
         let layer = self.tied.layer();
         let mut top = layer.position().y;
+        // With no keyboard the guide is at the bottom of the window, which a
+        // sheet on its way in or out is partly below: nothing covers it there.
+        let up = on.window().is_some_and(|window| {
+            let all = on.convertRect_fromView(window.bounds(), Some(&window));
+            top < all.origin.y + all.size.height - 0.5
+        });
         let mut moving = false;
         let keys = layer.animationKeys();
         for key in keys.iter().flatten() {
@@ -63,6 +76,10 @@ impl Keyboard {
                 &animation,
                 layer.convertTime_fromLayer(now.as_secs_f64(), None),
             );
+        }
+        self.here.set(up || self.here.get() && moving);
+        if !self.here.get() {
+            return Covers::default();
         }
         let by = (on.bounds().size.height - top).max(0.0);
         Covers { by, moving }

@@ -7,7 +7,7 @@ use gui::el::{El, Shadow, nothing};
 use gui::text::Type;
 use gui::ui::Theme;
 use ui_parts::lines::Numbers;
-use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD};
+use ui_parts::look::{Chip, Fence, Pictures, SEMIBOLD, Washes};
 
 pub const GROUND: Shade = Shade::hex(0xFFFFFF, 0x000000);
 /// A card over the page.
@@ -114,6 +114,7 @@ impl Look {
             accent: ACCENT,
             added: ADDED,
             removed: REMOVED,
+            washes: washes(system),
             well: SUNKEN,
             waiting: SUNKEN,
             inset: SUNKEN,
@@ -202,6 +203,19 @@ impl Look {
             soft: 6.0,
             down: 3.0,
         })
+    }
+}
+
+/// The Android app has always had them stronger than the iPhone's.
+fn washes(system: System) -> Washes {
+    match system {
+        System::Iphone => Washes::LIGHT,
+        System::Android => Washes {
+            added: [31, 31],
+            removed: [31, 31],
+            added_part: [66, 66],
+            removed_part: [61, 61],
+        },
     }
 }
 

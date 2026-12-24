@@ -30,7 +30,7 @@ use gui::text::{Lines, Paragraph, span};
 use gui::typed::Typed;
 use gui::window::accesskit::{Action, ActionData, CustomAction, Node, Role};
 use gui::window::{
-    Ask, Button, Cursor, Edit, Input, Key, KeyPress, Modifiers, Press, Time, Typing,
+    self, Ask, Button, Cursor, Edit, Input, Key, KeyPress, Modifiers, Press, Time, Typing as _,
 };
 
 use self::boxes::Curves;
@@ -58,6 +58,17 @@ pub struct Grid {
     /// What the cells lie on.
     pub ground: Shade,
     pub dark: bool,
+    pub typed: Typing,
+}
+
+/// How what is typed comes to it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Typing {
+    /// It has the keyboard itself, beside a pointer.
+    Here,
+    /// Under a finger: a view of the app's own has the keyboard for it, now
+    /// or not, and gives the core what is typed.
+    Beside { now: bool },
 }
 
 /// The button is down.
@@ -152,12 +163,18 @@ impl<A: Does> Filling<A> for Grid {
         let was = std::mem::replace(&mut kept.said, self.again());
         let (was, now) = (was, &kept.said);
         if (&was.screen, was.size) == (&now.screen, now.size)
-            && was.dark == now.dark
+            && (was.dark, was.typed) == (now.dark, now.typed)
             && was.lines.is(&now.lines)
         {
             return;
         }
         kept.other = true;
+        let typed =
+            was.screen.history.len() > now.screen.history.len() && now.screen.history.is_empty();
+        if typed && now.typed != Typing::Here {
+            (kept.selection, kept.back_at) = (None, None);
+            kept.reading = None;
+        }
         if kept.asked_word && now.screen.held != was.screen.held {
             kept.asked_word = false;
             let word = now.screen.held.and_then(|held| held.word);
@@ -273,7 +290,7 @@ impl GridKept {
 
     /// What is typed goes to the screen, and the reader with it.
     fn follows_again(&mut self) {
-        (self.selection, self.back_at) = (None, None);
+        (self.selection, self.back_at, self.reading) = (None, None, None);
         self.still_since = self.stands.now;
         self.other = true;
     }
@@ -330,7 +347,14 @@ impl GridKept {
     }
 
     fn in_front(&self) -> bool {
-        self.stands.focused && self.stands.active
+        self.is_typed_at() && self.stands.active
+    }
+
+    fn is_typed_at(&self) -> bool {
+        match self.said.typed {
+            Typing::Here => self.stands.focused,
+            Typing::Beside { now } => now,
+        }
     }
 
     fn holds_link_key(&self, held: Modifiers) -> bool {
@@ -534,6 +558,14 @@ impl GridKept {
             && let Some((row, mark)) = marked
         {
             came.menu = Some((self.of_command(row, mark), press.at));
+            return;
+        }
+        if self.said.typed != Typing::Here
+            && let Some(link) = self.link(at).cloned()
+        {
+            let view = self.view();
+            came.actions
+                .push(self.does(TerminalsAct::OpenLink { view, link }));
             return;
         }
         // Back in the history there is nothing being typed.
@@ -842,9 +874,10 @@ impl<A: Does> Kept<A> for GridKept {
                 self.news.push(TerminalsAct::Sized { view, cols, rows });
             }
         }
-        if self.has_keys != stands.focused {
-            self.has_keys = stands.focused;
-            let (view, focused) = (self.view(), stands.focused);
+        let focused = self.is_typed_at();
+        if self.has_keys != focused {
+            self.has_keys = focused;
+            let view = self.view();
             self.news.push(TerminalsAct::Focus { view, focused });
         }
         if let Some(way) = self.pulls()
@@ -1008,6 +1041,10 @@ impl<A: Does> Kept<A> for GridKept {
     }
 
     fn takes_keys(&self) -> bool {
+        self.said.typed == Typing::Here
+    }
+
+    fn takes_presses(&self) -> bool {
         true
     }
 
@@ -1039,7 +1076,7 @@ impl<A: Does> Kept<A> for GridKept {
         }
     }
 
-    fn typing(&self) -> Option<Rc<dyn Typing>> {
+    fn typing(&self) -> Option<Rc<dyn window::Typing>> {
         Some(self.typed.clone())
     }
 
@@ -1066,7 +1103,9 @@ impl<A: Does> Kept<A> for GridKept {
 
     fn lines_told(&self, _: Id, field: &mut Node) -> Vec<Told> {
         field.set_value(Kept::<A>::said(self));
-        field.set_description("Control-Tab leaves the terminal");
+        if self.said.typed == Typing::Here {
+            field.set_description("Control-Tab leaves the terminal");
+        }
         let action = |aside: (String, TerminalsAct)| CustomAction {
             id: action_id(&aside),
             description: aside.0,

@@ -965,6 +965,12 @@ fn reading_back_brings_the_history_read() {
     let history: Vec<String> = history.collect();
     assert_eq!(history[0], "$ 1");
     assert_eq!(history[1..], lines[1..10]);
+    let press = TerminalKeyPress::Text { text: "l".into() };
+    desk.terminal(TerminalsAct::Key { view, press });
+    assert!(
+        desk.screen().history.is_empty(),
+        "typing goes to the screen"
+    );
 }
 
 #[test]

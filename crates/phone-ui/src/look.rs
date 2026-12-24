@@ -27,6 +27,9 @@ pub const MUTED: Shade = Shade::hex(0x5E5E66, 0x98989F);
 pub const FAINT: Shade = Shade::hex(0x8A8A93, 0x6E6E73);
 pub const ACCENT: Shade = Shade::hex(0x0071C2, 0x3B90DF);
 pub const ON_ACCENT: Shade = Shade::hex(0xFFFFFF, 0xFFFFFF);
+/// Behind what a swipe does that is neither the usual thing nor a loss:
+/// UIKit's own grey.
+pub const SWIPED: Shade = Shade::hex(0x8E8E93, 0x8E8E93);
 pub const ADDED: Shade = Shade::hex(0x087F51, 0x3DBE7E);
 pub const REMOVED: Shade = Shade::hex(0xCB3544, 0xE05561);
 /// A limit nearly used up, in words and as the fill of its meter.

@@ -5,7 +5,9 @@
 
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, column, layers, mark, nothing, row, scroll, words};
+use gui::el::{
+    Align, El, Offer, column, layers, mark, maybe, nothing, row, scroll, space, swiped, words,
+};
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
 use ui_parts::look::{MEDIUM, SEMIBOLD};
@@ -215,6 +217,50 @@ pub fn section(look: &Look, said: &str, beside: Option<String>) -> El<Do> {
         false => row([caps(look, said).grow(), beside.lines(1).stiff()]).gap(8.0),
     };
     both.pad_xy(MARGIN, 0.0)
+}
+
+/// Something a swipe of a row shows, and does all the way.
+pub struct Beside {
+    pub name: &'static str,
+    pub icon: Drawing,
+    pub fill: Shade,
+    pub does: Offer<Do>,
+}
+
+/// A row to be swiped, with what stands before it and after it: a button of
+/// that colour on an iPhone, which says its name only to a screen reader, and
+/// on Android what the row uncovers as it goes. What is hidden is not there.
+pub fn swipes(look: &Look, row_of: El<Do>, before: Vec<Beside>, after: Vec<Beside>) -> El<Do> {
+    let there = |all: Vec<Beside>, end: bool| {
+        let all = all.into_iter().filter(|it| it.does != Offer::Hidden);
+        all.map(|it| beside(look, it, end)).collect()
+    };
+    swiped(row_of, there(before, false), there(after, true))
+}
+
+fn beside(look: &Look, it: Beside, end: bool) -> El<Do> {
+    let shown = match look.system {
+        System::Iphone => {
+            let ready = matches!(it.does, Offer::Ready(_));
+            let fill = if ready { it.fill } else { FAINT };
+            let icon = middle(mark(it.icon, 20.0, ON_ACCENT)).round(28.0);
+            layers([icon.fill(fill).clip()])
+                .width(78.0)
+                .pad_xy(6.0, 8.0)
+        }
+        System::Android => {
+            let icon = mark(it.icon, look.grown(20.0), MUTED).stiff();
+            let said = words(span(it.name, look.detail, INK)).lines(1).stiff();
+            let what = row([
+                maybe(end.then_some(()), |()| space()),
+                icon,
+                said,
+                maybe((!end).then_some(()), |()| space()),
+            ]);
+            what.gap(8.0).pad_xy(MARGIN, 0.0).fill(SUNKEN)
+        }
+    };
+    shown.name(it.name).press(it.does)
 }
 
 /// What the rows under it are, in a phrase: "Ready to pair".

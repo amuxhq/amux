@@ -19,9 +19,10 @@ use gui::turns::{App, Turns};
 use gui::window::accesskit::{Action, ActionData, ActionRequest, Role};
 use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem,
-    Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
+    Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Touch, Touching,
+    Window,
 };
-use ui_parts::grid::Grid;
+use ui_parts::grid::{Grid, Typing};
 use ui_state::AgentKey;
 
 use super::GUTTER;
@@ -35,6 +36,7 @@ struct Shell {
     screen: TerminalScreenView,
     lines: Vec<TerminalLine>,
     menus: Vec<Item<Do>>,
+    typed: Typing,
     heard: Vec<TerminalsAct>,
     did: Vec<Do>,
 }
@@ -131,6 +133,7 @@ fn shell() -> Shell {
         },
         lines,
         menus: Vec::new(),
+        typed: Typing::Here,
         heard: Vec::new(),
         did: Vec::new(),
     }
@@ -158,8 +161,10 @@ impl App for Shell {
             gutter: GUTTER,
             ground: CONTENT,
             dark: around.dark,
+            typed: self.typed,
         };
-        slot("terminal", grid).name("Terminal").takes_keys(Some(1))
+        let cause = (self.typed == Typing::Here).then_some(1);
+        slot("terminal", grid).name("Terminal").takes_keys(cause)
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
@@ -716,6 +721,95 @@ fn a_command_and_what_it_printed_can_be_copied_or_sent() {
     // With nowhere to send it nothing is said of sending.
     here.change(|shell| shell.screen.send_screen = Offer::Hidden);
     assert_eq!(second(cell(30, 2)), ["Copy", "Paste", "Clear"]);
+}
+
+#[test]
+fn a_finger_takes_a_word_opens_a_link_and_leaves_the_typing_to_another_view() {
+    let now = |now| Typing::Beside { now };
+    let mut here = open(
+        Shell {
+            typed: now(true),
+            ..shell()
+        },
+        false,
+    );
+    let focus = |focused| TerminalsAct::Focus {
+        view: VIEW,
+        focused,
+    };
+    assert!(here.heard().contains(&focus(true)));
+    assert!(here.turns.typing().is_none());
+    here.change(move |shell| shell.typed = now(false));
+    here.turns.frame(here.now);
+    assert_eq!(here.heard(), [focus(false)]);
+
+    let touch = |here: &Here, how, at| {
+        let when = here.now;
+        here.turns
+            .input(Input::Touch(Touch { at, when, how }), here.now);
+    };
+    let on = cell(5, 1);
+    touch(&here, Touching::Down, on);
+    touch(&here, Touching::Up, on);
+    assert!(matches!(here.heard()[..], [TerminalsAct::OpenLink { .. }]));
+
+    let on = cell(4, 0);
+    touch(&here, Touching::Down, on);
+    here.now += Time::from_millis(600);
+    here.turns.frame(here.now);
+    here.now += Time::from_millis(16);
+    here.turns.frame(here.now);
+    let hold = TerminalsAct::Hold {
+        view: VIEW,
+        at: at(100, 4),
+    };
+    assert_eq!(here.heard(), [hold]);
+    let word = TerminalSelection {
+        start: at(100, 2),
+        end: at(100, 6),
+    };
+    here.change(move |shell| {
+        shell.screen.held = Some(TerminalHeld {
+            at: at(100, 4),
+            word: Some(word),
+        });
+    });
+    touch(&here, Touching::Up, on);
+    let asked = here.asked.0.borrow_mut().pop();
+    let Some(Ask::Menu { items, .. }) = asked else {
+        panic!("no menu: {asked:?}");
+    };
+    let choose = |wanted: &str| {
+        let number = items.iter().find_map(|item| match item {
+            MenuItem::Item { number, name, .. } if name == wanted => Some(*number),
+            _ => None,
+        });
+        let number = number.expect("it is in the menu");
+        here.turns.input(Input::Chosen(number), here.now);
+    };
+    choose("Copy");
+    let of = TerminalCopyOf::Selection { selection: word };
+    assert_eq!(here.heard(), [TerminalsAct::Copy { view: VIEW, of }]);
+    choose("Paste");
+    assert_eq!(here.asked.0.borrow_mut().pop(), Some(Ask::Paste));
+    let clip = Clip {
+        text: Some("make".to_owned()),
+        ..Clip::default()
+    };
+    here.turns.input(Input::Pasted(clip), here.now);
+    assert!(matches!(here.heard()[..], [TerminalsAct::Paste { .. }]));
+}
+
+#[test]
+fn what_another_view_types_brings_the_reader_back_to_the_screen() {
+    let typed = Typing::Beside { now: true };
+    let here = open(Shell { typed, ..shell() }, false);
+    here.wheel(3.0);
+    here.change(|shell| shell.screen.history = (97..100).map(|at| line(at, "old")).collect());
+    let (value, _) = here.told();
+    assert!(value.starts_with("old"), "{value}");
+    here.change(|shell| shell.screen.history.clear());
+    assert!(here.told().0.starts_with("$ cargo"));
 }
 
 #[test]

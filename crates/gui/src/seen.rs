@@ -77,6 +77,7 @@ fn kind<A>(is: &Is<A>) -> &'static str {
         Is::Page(_) => "page",
         Is::List(_) => "list",
         Is::Sideways(_) => "sideways",
+        Is::Swiped(_) => "swiped",
         Is::Bar(_) => "scroll bar",
         Is::Slot(_) => "slot",
     }

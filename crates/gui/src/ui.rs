@@ -23,6 +23,7 @@ use crate::list::{BAR, Dragged, One, Rolled};
 use crate::paint::Frame;
 use crate::pick::{Ends, Picked, Pressed, follow};
 use crate::sideways::Sideways;
+use crate::swipe::Swipe;
 use crate::text::Paragraph;
 use crate::touch::{Finger, Lit, SlotCoast};
 use crate::typed::Typed;
@@ -67,6 +68,9 @@ const FLASH: Duration = Duration::from_millis(960);
 const FLASHES: Duration = Duration::from_millis(16);
 /// How often a drag held past an edge scrolls on.
 const PULLS: Duration = Duration::from_millis(8);
+/// How soon after a press another makes two in a row.
+const TWICE: Duration = Duration::from_millis(350);
+
 /// How wide the ring around what has the keyboard is.
 const RING: f32 = 2.0;
 
@@ -161,6 +165,7 @@ pub struct Ui<A> {
     pub(crate) slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
     pub(crate) lists: HashMap<Id, Rolled<A>>,
     pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
+    pub(crate) swipes: HashMap<Id, Rc<RefCell<Swipe>>>,
     motions: HashMap<(Id, usize), Motion>,
     /// Something may be elsewhere than when it was last eased.
     easing: bool,
@@ -186,6 +191,10 @@ pub struct Ui<A> {
     /// The menu beside words a finger selected, and which words those were.
     beside: Option<WordsMenu<A>>,
     /// What a finger is on, or was a moment ago.
+    /// The row a finger pulled aside, or pulls.
+    pub(crate) aside: Option<Id>,
+    /// The finger only puts that back.
+    pub(crate) puts_back: bool,
     pub(crate) lit_up: Option<Lit>,
     /// What the main button went down on.
     pub(crate) held: Option<Id>,
@@ -372,6 +381,9 @@ impl<A: Clone + 'static> Ui<A> {
             slots: HashMap::new(),
             lists: HashMap::new(),
             sideways: HashMap::new(),
+            swipes: HashMap::new(),
+            aside: None,
+            puts_back: false,
             motions: HashMap::new(),
             easing: true,
             flashing: false,
@@ -504,6 +516,11 @@ impl<A: Clone + 'static> Ui<A> {
                 let aside = self.sideways.entry(id).or_insert_with(opens).clone();
                 (Is::Sideways(aside), vec![*what])
             }
+            Kind::Swiped(kids, before) => {
+                let swipe = self.swipes.entry(id).or_default().clone();
+                swipe.borrow_mut().before = before;
+                (Is::Swiped(swipe), kids)
+            }
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
             Kind::Slot(filling, kids) => (Is::Slot(self.slot(&*filling, id)), kids),
         };
@@ -629,7 +646,8 @@ impl<A: Clone + 'static> Ui<A> {
         self.now = self.now.max(now);
         self.rest_finger();
         self.run_coast();
-        if self.lists_are_due() || self.asides_run() {
+        let swipes = self.swipes_run();
+        if self.lists_are_due() || self.asides_run() || swipes {
             (self.stale, self.dirty) = (true, true);
         }
         if self.stale || self.easing {
@@ -1027,6 +1045,25 @@ impl<A: Clone + 'static> Ui<A> {
         let kids = node.places(&mut self.shop, at.size());
         let mut from = at.at();
         match &node.is {
+            Is::Swiped(swipe) => {
+                let widths: Vec<f32> = kids.iter().skip(1).map(|it| it.width).collect();
+                let mut swipe = swipe.borrow_mut();
+                let (before, after) = widths.split_at(swipe.before);
+                let sides = [before, after].map(|side| side.iter().sum());
+                let first = [1, 1 + swipe.before].map(|first| {
+                    let first = node.kids.get(first);
+                    first.is_some_and(|it| it.is_ready())
+                });
+                let fingers = self.around.phone.fingers;
+                swipe.fit(at.width, sides, first, fingers);
+                let (row, beside) = swipe.places(at, &widths);
+                drop(swipe);
+                for (which, place, open) in beside {
+                    let clip = clip.both(open);
+                    self.walk(&node.kids[1 + which], place, clip, Some(me), places);
+                }
+                return self.walk(&node.kids[0], row, clip, Some(me), places);
+            }
             Is::List(roll) => self.rows(roll, (at, clip), me, places),
             Is::Sideways(aside) => {
                 let [_, right, ..] = node.style.pad;
@@ -1163,6 +1200,7 @@ impl<A: Clone + 'static> Ui<A> {
         self.appeared.retain(|id| here.contains(id));
         self.lists.retain(|id, _| here.contains(id));
         self.sideways.retain(|id, _| here.contains(id));
+        self.swipes.retain(|id, _| here.contains(id));
         self.motions.retain(|(id, _), _| here.contains(id));
         self.causes.retain(|id, _| here.contains(id));
         self.fits.retain(|id, _| here.contains(id));
@@ -1445,8 +1483,8 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             Input::Pasted(clip) => {
-                if let Some(focus) = self.focus {
-                    self.tell(focus, Input::Pasted(clip), &mut came);
+                if let Some(slot) = self.edited() {
+                    self.tell(slot, Input::Pasted(clip), &mut came);
                 }
             }
             Input::Chosen(number) if number >= BESIDE => {
@@ -1536,7 +1574,9 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn keys_go_to(&self, takes: Option<Id>, over: &[Id]) -> Option<Id> {
         let mut around = over.iter().copied();
         let to = match takes {
-            Some(id) => Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id)),
+            Some(id) if self.is_control(id) && !self.is_step(id) => None,
+            Some(id) if self.takes_keys(id) => Some(id),
+            Some(_) => around.find_map(|id| self.field_of(id)),
             None => around.find_map(|id| match self.takes_keys(id) {
                 true => Some(id),
                 false => self.field_of(id),
@@ -1604,6 +1644,9 @@ impl<A: Clone + 'static> Ui<A> {
             other => other,
         };
         let more = kept.borrow_mut().input(&input, place.inside(), self.now);
+        if more.menu.is_some() {
+            self.opener = Some(id);
+        }
         self.add(more, came);
         // It may stand another way now, and be of another size.
         self.shop.round += 1;
@@ -1619,6 +1662,16 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// One of the system's own commands for words.
+    /// What an edit is of: what has the keyboard, or where a view of the
+    /// app's own has that, what it types for, whose menu was open.
+    fn edited(&self) -> Option<Id> {
+        let slot = |id: &Id| {
+            let place = self.geometry.find(*id);
+            place.is_some_and(|place| matches!(place.node.is, Is::Slot(_)))
+        };
+        self.focus.filter(slot).or(self.opener.filter(slot))
+    }
+
     fn edit(&mut self, edit: Edit, came: &mut Came<A>) {
         match edit {
             Edit::Copy => {
@@ -1634,7 +1687,7 @@ impl<A: Clone + 'static> Ui<A> {
             _ => {}
         }
         let geometry = self.geometry.clone();
-        let place = self.focus.and_then(|id| geometry.find(id));
+        let place = self.edited().and_then(|id| geometry.find(id));
         if let Some(Is::Slot(kept)) = place.map(|place| &place.node.is) {
             let more = kept.borrow_mut().edit(edit);
             if edit == Edit::SelectAll {
@@ -1742,16 +1795,25 @@ impl<A: Clone + 'static> Ui<A> {
         };
         self.hold_still(node.id);
         self.opener = Some(node.id);
+        let says = &node.says;
+        let again = says.press_again.as_ref();
+        let again = again.filter(|_| {
+            let soon = |(id, at): (Id, Time)| id == node.id && self.now < at + TWICE;
+            self.pressed_at.is_some_and(soon)
+        });
         if node.is_ready() {
             self.pressed_at = Some((node.id, self.now));
         }
-        let says = &node.says;
         match says.hands_keys {
             Some(Some(page)) => self.page_has_keys(page),
             Some(None) => self.focus(None, false),
             None => {}
         }
-        if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
+        if let Some(action) = again {
+            // A third press is a first one.
+            self.pressed_at = None;
+            came.actions.push(action.clone());
+        } else if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
             came.actions.push(action.clone());
         } else if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
             came.actions.push(action.clone());
@@ -2421,6 +2483,7 @@ impl<A: Clone + 'static> Ui<A> {
             }
             Is::Slot(kept) => kept.borrow().wakes(self.now),
             Is::Sideways(aside) => aside.borrow().wakes(),
+            Is::Swiped(swipe) => swipe.borrow().wakes(),
             Is::List(roll) => {
                 let always = self.around.scroll_bars == ScrollBars::Always;
                 roll.borrow().wakes(always)
@@ -2670,8 +2733,13 @@ impl<A: Clone + 'static> Ui<A> {
                         brush.fill(bar, [bar.width / 2.0; 4], self.theme.scroll_bar);
                     }
                 }
-                Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::List(_) | Is::Sideways(_) => {
-                }
+                Is::Row
+                | Is::Column
+                | Is::Layers
+                | Is::Hand(_)
+                | Is::List(_)
+                | Is::Sideways(_)
+                | Is::Swiped(_) => {}
             }
         }
         while let Some(last) = borders.pop() {
@@ -2999,7 +3067,10 @@ impl<A> Geometry<A> {
                 || node.says.drops.is_some()
                 || node.says.drags.is_some()
                 || node.says.keys.is_some()
-                || !matches!(node.is, Is::Row | Is::Column | Is::Layers | Is::Hand(_))
+                || !matches!(
+                    node.is,
+                    Is::Row | Is::Column | Is::Layers | Is::Hand(_) | Is::Swiped(_)
+                )
         };
         let mut top = (0..self.places.len()).rev().find(|&at_place| {
             let place = &self.places[at_place];
@@ -3047,6 +3118,7 @@ impl<A: 'static> Geometry<A> {
             let takes = match &place.node.is {
                 Is::Slot(kept) => kept.borrow().takes_scroll(by),
                 Is::Sideways(aside) => aside.borrow().takes(by),
+                Is::Swiped(swipe) => swipe.borrow().takes(by),
                 Is::List(_) => true,
                 _ => false,
             };

@@ -2,7 +2,7 @@
 //! to do next, or something being written.
 
 use gui::brush::Drawing;
-use gui::el::{Align, El, Offer, by_hand, column, mark, nothing, row, words};
+use gui::el::{Align, El, Offer, by_hand, column, mark, row, words};
 use gui::geom::rect;
 use gui::text::span;
 use ui_parts::{icons, middle};
@@ -17,10 +17,7 @@ const UNDER: f32 = 8.0;
 
 /// How tall a bar at the foot is.
 fn tall(look: &Look) -> f32 {
-    look.grown(match look.system {
-        System::Iphone => 50.0,
-        System::Android => 56.0,
-    })
+    look.grown(50.0)
 }
 
 /// A page with these over its end, one under another. It is given how far in
@@ -72,13 +69,9 @@ pub fn floats(look: &Look, what: El<Do>) -> El<Do> {
     }
 }
 
-/// What a bar is about: how much there is of what, which the iPhone has an
-/// icon for.
+/// What a bar is about: how much there is of what, and its icon.
 pub fn about(look: &Look, icon: Drawing, said: String) -> El<Do> {
-    let icon = match look.system {
-        System::Iphone => mark(icon, look.grown(20.0), ACCENT).stiff(),
-        System::Android => nothing(),
-    };
+    let icon = mark(icon, look.grown(20.0), ACCENT).stiff();
     let said = words(span(said, look.body, MUTED)).lines(1);
     row([icon, said]).gap(10.0).pads([0.0, 0.0, 0.0, 16.0])
 }

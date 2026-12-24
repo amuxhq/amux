@@ -20,14 +20,6 @@ pub const HELD: Shade = Shade::hex(0xE4E4E8, 0x38383B);
 pub const LIT: Shade = Shade::hex(0xD2D2D6, 0x3A3A3D);
 /// The one picked of what stands side by side.
 pub const THUMB: Shade = Shade::hex(0xFFFFFF, 0x636366);
-/// What parts Android's from what is under it, which in the dark its own
-/// shade does.
-pub const THUMB_EDGE: Shade = LINE.alpha(255, 0);
-pub const THUMB_SHADOW: Shadow = Shadow {
-    color: Shade::hex(0x000000, 0x000000).alpha(46, 0),
-    soft: 1.5,
-    down: 1.0,
-};
 pub const LINE: Shade = Shade::hex(0xDCDCE0, 0x38383A);
 
 pub const INK: Shade = Shade::hex(0x1D1C1F, 0xF5F5F7);
@@ -49,7 +41,7 @@ pub const MARGIN: f32 = 16.0;
 /// Between a page's edge and what floats over it.
 pub const FLOATS_IN: f32 = 12.0;
 pub const CONTROL: f32 = 12.0;
-/// Rows that stand together on a card.
+/// What stands on a card of its own.
 pub const CARD: f32 = 16.0;
 pub const BUBBLE: f32 = 15.0;
 /// What floats over the page.
@@ -100,18 +92,12 @@ impl Look {
     fn of(system: System, text: f32) -> Self {
         let words = |size: f32| Type::words(size * text);
         let code = |size: f32| Type::code(size * text);
-        let hair = match system {
-            // A pixel of any iPhone sold with three to a point.
-            System::Iphone => 0.34,
-            System::Android => 1.0,
-        };
+        // A pixel of any phone sold with three to a point.
+        let hair = 0.34;
         let (body, detail, caption) = (words(16.0), words(15.0), words(13.0));
         let (mono, small_mono) = (code(14.0), code(12.5));
-        let code_size = match system {
-            // Larger, too few letters fit across to read by.
-            System::Iphone => (13.0 * text).min(20.0),
-            System::Android => 13.0 * text,
-        };
+        // Larger, too few letters fit across to read by.
+        let code_size = (13.0 * text).min(20.0);
         let title = Type::words(headed(26.0, text)).weight(SEMIBOLD);
         let parts = ui_parts::Look {
             text: INK,
@@ -122,7 +108,7 @@ impl Look {
             accent: ACCENT,
             added: ADDED,
             removed: REMOVED,
-            washes: washes(system),
+            washes: Washes::LIGHT,
             well: SUNKEN,
             waiting: SUNKEN,
             inset: SUNKEN,
@@ -130,28 +116,21 @@ impl Look {
             rule: FAINT.alpha(140, 140),
             hair,
             reading: body,
-            leading: match system {
-                System::Iphone => (0.3 * body.size).round(),
-                // Lines 22 sp apart, of which the letters take 21.
-                System::Android => text,
-            },
+            leading: (0.3 * body.size).round(),
             code: mono,
             small_code: small_mono,
             small: caption,
             caption,
             round: CONTROL,
             small_round: 6.0,
-            numbers: numbers(system),
+            numbers: NUMBERS,
             fence: Fence {
                 names: caption.weight(SEMIBOLD),
                 head: 35.0 * text,
                 leading: 4.0,
                 around: 10.0,
-                under_head: match system {
-                    System::Iphone => 0.0,
-                    System::Android => 10.0,
-                },
-                ruled: system == System::Android,
+                under_head: 0.0,
+                ruled: false,
                 starts: 12.0,
                 edge: 6.0,
                 cut: 0.0,
@@ -169,20 +148,11 @@ impl Look {
                 widest: 240.0,
             },
             pasted: RAISED,
-            pictures: match system {
-                System::Iphone => Pictures {
-                    sent: [260.0, 200.0],
-                    beside: [120.0, 90.0],
-                    in_line: [44.0, 150.0, 76.0],
-                    made: [340.0, 300.0],
-                },
-                // Three of them stand in one line of a message.
-                System::Android => Pictures {
-                    sent: [240.0, 200.0],
-                    beside: [120.0, 88.0],
-                    in_line: [40.0, 140.0, 60.0],
-                    made: [340.0, 300.0],
-                },
+            pictures: Pictures {
+                sent: [260.0, 200.0],
+                beside: [120.0, 90.0],
+                in_line: [44.0, 150.0, 76.0],
+                made: [340.0, 300.0],
             },
         };
         Self {
@@ -213,7 +183,8 @@ impl Look {
         self.text >= 1.6
     }
 
-    /// Under what floats over the page. The iPhone's has its line alone.
+    /// Under what floats over the page, on Android. The iPhone's has its line
+    /// alone.
     pub fn floating(&self) -> Option<Shadow> {
         (self.system == System::Android).then_some(Shadow {
             color: Shade::hex(0x000000, 0x000000).alpha(46, 0),
@@ -223,47 +194,21 @@ impl Look {
     }
 }
 
-/// The Android app has always had them stronger than the iPhone's.
-fn washes(system: System) -> Washes {
-    match system {
-        System::Iphone => Washes::LIGHT,
-        System::Android => Washes {
-            added: [31, 31],
-            removed: [31, 31],
-            added_part: [66, 66],
-            removed_part: [61, 61],
-        },
-    }
-}
-
 /// Headings grow less than what is read under them, as both systems have it:
 /// grown as much, they leave no room for what they head.
 fn headed(size: f32, text: f32) -> f32 {
     size * (text - (text - 1.0).max(0.0) * 0.4)
 }
 
-fn numbers(system: System) -> Numbers {
-    match system {
-        System::Iphone => Numbers {
-            smaller: 0.86,
-            leading: 0.3,
-            before: 4.0,
-            after: 11.0,
-            end: 12.0,
-            digits: 4,
-            least: [2.5, 11.0],
-        },
-        System::Android => Numbers {
-            smaller: 0.82,
-            leading: 0.25,
-            before: 8.0,
-            after: 12.0,
-            end: 12.0,
-            digits: 2,
-            least: [0.0, 0.0],
-        },
-    }
-}
+const NUMBERS: Numbers = Numbers {
+    smaller: 0.86,
+    leading: 0.3,
+    before: 4.0,
+    after: 11.0,
+    end: 12.0,
+    digits: 4,
+    least: [2.5, 11.0],
+};
 
 pub fn theme<A>() -> Theme<A> {
     Theme {

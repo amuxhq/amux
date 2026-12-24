@@ -23,7 +23,7 @@ use crate::controls::{Tone, button, cross};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
-use crate::rows::{PLAIN, between_parts, chevron, group, line, section, switched};
+use crate::rows::{PLAIN, BETWEEN_PARTS, chevron, group, line, section, switched};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
@@ -55,7 +55,7 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
         group(look, PLAIN, [name(look, view)]),
     ]);
     let parts = parts
-        .gap(between_parts(look))
+        .gap(BETWEEN_PARTS)
         .pads([top + 8.0, right, 24.0, left]);
     let start = button(look, &start(on), Tone::First, offer(&view.start));
     // Words kept from before, or from a start that failed.
@@ -353,11 +353,7 @@ fn name(look: &Look, view: &NewAgentView) -> El<Do> {
     let field = hosted(number(&field))
         .least(0.0, look.grown(22.0))
         .name("Name");
-    // On Android the part's own heading says what it is.
-    let label = (look.system == System::Iphone).then_some("Name");
-    let label = maybe(label, |label| {
-        words(span(label, look.body, INK)).lines(1).stiff()
-    });
+    let label = words(span("Name", look.body, INK)).lines(1).stiff();
     let what = row([label, field.grow()]).gap(14.0);
     line(look, nothing(), what, nothing()).leads_to_field()
 }

@@ -102,7 +102,7 @@ fn primary(look: &Look, pro: &ProView) -> String {
 
 fn plans(look: &Look, listed: &[PlanLine], working: bool) -> El<Do> {
     let rows = listed.iter().map(|line| plan(look, line, working));
-    let cards = apart(look, PLAIN, rows.collect());
+    let cards = group(look, PLAIN, rows);
     // The rows keep their own margin, which the page has given already.
     column([cards]).pad_xy(-MARGIN, 0.0)
 }

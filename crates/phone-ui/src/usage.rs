@@ -23,15 +23,6 @@ use crate::rows::*;
 /// How many of a list show before the rest are asked for.
 const FEW: usize = 5;
 
-/// How far in from a group's ends its rows stand: on the iPhone, where no
-/// card is drawn around them, this page's rows run out to the meters' ends.
-fn inset(look: &Look) -> f32 {
-    match look.system {
-        System::Iphone => 0.0,
-        System::Android => PLAIN,
-    }
-}
-
 /// The accounts and what was used on all of them.
 pub fn usage(view: &UsagePage, app: &FromApp) -> El<Do> {
     let look = app.look;
@@ -39,7 +30,7 @@ pub fn usage(view: &UsagePage, app: &FromApp) -> El<Do> {
         let rows = view.accounts.iter().map(|line| summary(line, app));
         column([
             section(look, "Limits", None),
-            group(look, inset(look), rows),
+            group(look, 0.0, rows),
         ])
         .gap(8.0)
     });
@@ -73,13 +64,13 @@ pub fn account(view: &UsagePage, open: &AccountPage, app: &FromApp) -> El<Do> {
                 .name(format!("Redeem {name}"))
                 .press(does),
         };
-        line_in(look, inset(look), nothing(), what, redeem)
+        line_in(look, 0.0, nothing(), what, redeem)
     });
     let resets: Vec<_> = resets.collect();
     let resets = (!resets.is_empty()).then(|| {
         column([
             section(look, "Resets to redeem", None),
-            group(look, inset(look), resets),
+            group(look, 0.0, resets),
         ])
         .gap(8.0)
     });
@@ -145,7 +136,7 @@ fn summary(line_of: &AccountLine, app: &FromApp) -> El<Do> {
         Some(limit) => window(look, limit, app),
         None => words(span(said::no_limits(account), look.detail, MUTED)),
     };
-    let whole = column([head, under]).gap(10.0).pad_xy(inset(look), 12.0);
+    let whole = column([head, under]).gap(10.0).pad_xy(0.0, 12.0);
     let spoken = spoken(account);
     match offer(&line_of.open) {
         Offer::Hidden => whole,
@@ -393,7 +384,7 @@ fn lists(view: &UsagePage, activity: &ActivityPage, look: &Look) -> Vec<El<Do>> 
                 .lines_stand(gui::el::Align::End),
         ])
         .gap(1.0);
-        line_in(look, inset(look), mark, name, numbers)
+        line_in(look, 0.0, mark, name, numbers)
     };
     let models = activity.models.iter().map(|model| {
         let mark = provider_mark(&model.provider, side, MUTED)
@@ -431,7 +422,7 @@ fn lists(view: &UsagePage, activity: &ActivityPage, look: &Look) -> Vec<El<Do>> 
                 rows.truncate(FEW);
                 let all = format!("Show all {count}");
                 let more = words(span(all.clone(), look.detail, MUTED));
-                let more = line_in(look, inset(look), nothing(), more, nothing())
+                let more = line_in(look, 0.0, nothing(), more, nothing())
                     .held(HELD)
                     .name(all)
                     .press(offer(&list.show_all));
@@ -439,7 +430,7 @@ fn lists(view: &UsagePage, activity: &ActivityPage, look: &Look) -> Vec<El<Do>> 
             }
             column([
                 section(look, title, None),
-                group(look, AFTER_LEAD - PLAIN + inset(look), rows),
+                group(look, AFTER_LEAD - PLAIN + 0.0, rows),
             ])
             .gap(8.0)
         })

@@ -1,12 +1,12 @@
 //! What the pages that are lists and questions are made of: a page that
 //! scrolls, rows that stand together, their headings, and a sheet's inside
-//! with its buttons at the foot. Android stands a group of rows on a card; the
-//! iPhone leaves it on the page.
+//! with its buttons at the foot. Rows stand on the page with a fine line
+//! between them.
 
 use gui::brush::Drawing;
 use gui::color::Shade;
 use gui::el::{
-    Align, El, Offer, column, layers, mark, maybe, nothing, row, scroll, space, swiped, words,
+    Align, El, Offer, column, layers, mark, nothing, row, scroll, space, swiped, words,
 };
 use gui::text::{Type, span};
 use gui::window::accesskit::Role;
@@ -25,12 +25,7 @@ const BETWEEN: f32 = 14.0;
 const PAD: f32 = 16.0;
 
 /// Between one part of a page and the next.
-pub fn between_parts(look: &Look) -> f32 {
-    match look.system {
-        System::Iphone => 16.0,
-        System::Android => 24.0,
-    }
-}
+pub const BETWEEN_PARTS: f32 = 16.0;
 
 /// A page of parts one under another, scrolled. Each part keeps its own
 /// margin: a group and a paragraph do not stand alike.
@@ -39,7 +34,7 @@ pub fn page(app: &FromApp, key: &str, parts: impl IntoIterator<Item = El<Do>>) -
     let [top, right, bottom, left] = app.around.clear();
     let parts =
         column(parts)
-            .gap(between_parts(app.look))
+            .gap(BETWEEN_PARTS)
             .pads([top + 8.0, right, bottom + 24.0, left]);
     scroll(key, parts).fades(GROUND)
 }
@@ -52,55 +47,19 @@ pub fn margin(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 /// Rows one under another with a line between them, which starts `from` in,
 /// where their words do.
 pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
-    group_on(look, RAISED, from, rows)
-}
-
-/// [`group`], its card of this colour where there is one. A card raised from
-/// the ground has an edge.
-pub fn group_on(
-    look: &Look,
-    card: Shade,
-    from: f32,
-    rows: impl IntoIterator<Item = El<Do>>,
-) -> El<Do> {
     let rows: Vec<_> = rows.into_iter().filter(|one| !one.is_nothing()).collect();
     if rows.is_empty() {
         return nothing();
     }
-    let ends = match look.system {
-        System::Android => PAD,
-        System::Iphone => 0.0,
-    };
     let mut all = Vec::with_capacity(rows.len() * 2);
     for (at, one) in rows.into_iter().enumerate() {
         if at > 0 {
             let line = column([]).height(look.hair).fill(LINE).grow();
-            all.push(row([
-                column([]).width(from).stiff(),
-                line,
-                column([]).width(ends).stiff(),
-            ]));
+            all.push(row([column([]).width(from).stiff(), line]));
         }
         all.push(one);
     }
-    let rows = column(all);
-    let rows = match look.system {
-        System::Android => {
-            let edge = if card == RAISED { look.hair } else { 0.0 };
-            rows.fill(card).border(edge, LINE).round(CARD).clip()
-        }
-        System::Iphone => rows,
-    };
-    column([rows]).pad_xy(MARGIN, 0.0)
-}
-
-/// Rows that each stand on a card of their own on Android, and together on
-/// the iPhone, where no card is drawn.
-pub fn apart(look: &Look, from: f32, rows: Vec<El<Do>>) -> El<Do> {
-    match look.system {
-        System::Iphone => group(look, from, rows),
-        System::Android => column(rows.into_iter().map(|one| group(look, from, [one]))).gap(8.0),
-    }
+    column([column(all)]).pad_xy(MARGIN, 0.0)
 }
 
 /// How far in the line between rows starts, under rows that are led by an
@@ -194,11 +153,7 @@ pub fn choice(
     picked: bool,
     does: Offer<Do>,
 ) -> El<Do> {
-    let set = match look.system {
-        System::Android if picked => look.body.weight(SEMIBOLD),
-        _ => look.body,
-    };
-    let what = said(look, name, set, ink, under);
+    let what = said(look, name, look.body, ink, under);
     line(look, radio(look, picked), what, nothing())
         .held(HELD)
         .name(name.to_owned())
@@ -220,16 +175,7 @@ pub fn valued(look: &Look, name: &str, value: &str, set: Type) -> (El<Do>, El<Do
 
 /// Says that a row opens something.
 pub fn chevron(look: &Look) -> El<Do> {
-    let chevron = |side| mark(icons::CHEVRON_RIGHT, side, FAINT);
-    match look.system {
-        System::Iphone => chevron(look.grown(16.0)),
-        // Larger, and its ink ends where the rest of the row does: a third of
-        // the drawing's side is blank after it.
-        System::Android => {
-            let side = look.grown(20.0);
-            column([chevron(side)]).pads([0.0, -side / 3.0, 0.0, -side / 4.0])
-        }
-    }
+    mark(icons::CHEVRON_RIGHT, look.grown(16.0), FAINT)
 }
 
 /// A row that does one thing, said in the colour of what it does.
@@ -277,47 +223,30 @@ pub struct Beside {
 }
 
 /// A row to be swiped, with what stands before it and after it: a button of
-/// that colour on an iPhone, which says its name only to a screen reader, and
-/// on Android what the row uncovers as it goes. What is hidden is not there.
-pub fn swipes(look: &Look, row_of: El<Do>, before: Vec<Beside>, after: Vec<Beside>) -> El<Do> {
-    let there = |all: Vec<Beside>, end: bool| {
+/// that colour, which says its name only to a screen reader. What is hidden
+/// is not there.
+pub fn swipes(row_of: El<Do>, before: Vec<Beside>, after: Vec<Beside>) -> El<Do> {
+    let there = |all: Vec<Beside>| {
         let all = all.into_iter().filter(|it| it.does != Offer::Hidden);
-        all.map(|it| beside(look, it, end)).collect()
+        all.map(beside).collect()
     };
-    swiped(row_of, there(before, false), there(after, true))
+    swiped(row_of, there(before), there(after))
 }
 
-fn beside(look: &Look, it: Beside, end: bool) -> El<Do> {
-    let shown = match look.system {
-        System::Iphone => {
-            let ready = matches!(it.does, Offer::Ready(_));
-            let fill = if ready { it.fill } else { FAINT };
-            let icon = middle(mark(it.icon, 20.0, ON_ACCENT)).round(28.0);
-            layers([icon.fill(fill).clip()])
-                .width(78.0)
-                .pad_xy(6.0, 8.0)
-        }
-        System::Android => {
-            let icon = mark(it.icon, look.grown(20.0), MUTED).stiff();
-            let said = words(span(it.name, look.detail, INK)).lines(1).stiff();
-            let what = row([
-                maybe(end.then_some(()), |()| space()),
-                icon,
-                said,
-                maybe((!end).then_some(()), |()| space()),
-            ]);
-            what.gap(8.0).pad_xy(MARGIN, 0.0).fill(SUNKEN)
-        }
-    };
-    shown.name(it.name).press(it.does)
+fn beside(it: Beside) -> El<Do> {
+    let ready = matches!(it.does, Offer::Ready(_));
+    let fill = if ready { it.fill } else { FAINT };
+    let icon = middle(mark(it.icon, 20.0, ON_ACCENT)).round(28.0);
+    layers([icon.fill(fill).clip()])
+        .width(78.0)
+        .pad_xy(6.0, 8.0)
+        .name(it.name)
+        .press(it.does)
 }
 
 /// What the rows under it are, in a phrase: "Ready to pair".
 pub fn header(look: &Look, said: &str) -> El<Do> {
-    let inset = match look.system {
-        System::Iphone => MARGIN + 4.0,
-        System::Android => MARGIN + PAD,
-    };
+    let inset = MARGIN + 4.0;
     let set = look.detail.weight(SEMIBOLD);
     column([words(span(said.to_owned(), set, MUTED))]).pads([4.0, MARGIN, 0.0, inset])
 }

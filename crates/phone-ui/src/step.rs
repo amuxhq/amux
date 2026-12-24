@@ -184,11 +184,11 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         Opens::Nothing => nothing(),
         Opens::Chat => mark(icons::CHEVRON_RIGHT, look.grown(13.0), FAINT),
         Opens::More(open) => {
-            let icon = match (look.system, open) {
-                (System::Iphone, false) => icons::CHEVRON_RIGHT,
-                (System::Iphone, true) | (System::Android, false) => icons::CHEVRON_DOWN,
-                (System::Android, true) => icons::CHEVRON_UP,
-            };
+            let icon = if open {
+        icons::CHEVRON_DOWN
+    } else {
+        icons::CHEVRON_RIGHT
+    };
             mark(icon, look.grown(13.0), FAINT)
         }
     };

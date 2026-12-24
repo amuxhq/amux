@@ -346,11 +346,18 @@ const OPENED: u32 = 1 << 16;
 const BESIDE: u32 = 1 << 17;
 
 struct WordsMenu<A> {
-    of: [(Id, usize); 2],
+    of: Marked,
     /// What says what is in it. Another says it of words that have changed.
     says: Option<Picks<A>>,
     items: Vec<MenuItem>,
     does: Vec<ItemDoes<A>>,
+}
+
+/// Tells one selection from another.
+#[derive(PartialEq)]
+enum Marked {
+    Words([(Id, usize); 2]),
+    Kept(Id, [Rect; 2]),
 }
 
 impl<A: Clone + 'static> Ui<A> {
@@ -977,6 +984,7 @@ impl<A: Clone + 'static> Ui<A> {
     /// what a finger selected.
     pub(crate) fn leave(&mut self) {
         self.unpick();
+        self.unpick_kept(None);
         for roll in self.lists.values() {
             self.parting.extend(roll.borrow_mut().leave());
         }
@@ -1526,6 +1534,7 @@ impl<A: Clone + 'static> Ui<A> {
                     self.does(does, self.focus, &mut came);
                     if !more {
                         self.unpick();
+                        self.unpick_kept(None);
                     }
                 }
             }
@@ -1890,8 +1899,13 @@ impl<A: Clone + 'static> Ui<A> {
     /// The menu beside what a finger has selected.
     pub(crate) fn over_words(&mut self, now: Time) -> Option<MenuOf> {
         self.level(now);
-        let of = self.picked_shows().filter(|_| !self.finger_moves())?;
-        let marks = self.picked_marks()?;
+        let (of, marks) = match self.picked_shows() {
+            Some(of) => (of, Marked::Words(self.picked_marks()?)),
+            None => self.kept_shows()?,
+        };
+        if self.finger_moves() {
+            return None;
+        }
         let says = self.picked_says();
         let same = |menu: &WordsMenu<A>| {
             let one = match (&menu.says, &says) {
@@ -1902,7 +1916,14 @@ impl<A: Clone + 'static> Ui<A> {
         };
         if !self.beside.as_ref().is_some_and(same) {
             let mut does = Vec::new();
-            let items = numbered(&self.picked_items()?, BESIDE, &mut does);
+            let items = match &marks {
+                Marked::Words(_) => self.picked_items()?,
+                Marked::Kept(id, _) => match &self.geometry.find(*id)?.node.is {
+                    Is::Slot(kept) => kept.borrow().does_with_picked(),
+                    _ => return None,
+                },
+            };
+            let items = numbered(&items, BESIDE, &mut does);
             self.beside = Some(WordsMenu {
                 of: marks,
                 says,
@@ -1914,6 +1935,22 @@ impl<A: Clone + 'static> Ui<A> {
             items: self.beside.as_ref()?.items.clone(),
             of: (of * self.around.scale).into(),
         })
+    }
+
+    /// Where what a finger selected in something kept is, once that is let go.
+    fn kept_shows(&mut self) -> Option<(Rect, Marked)> {
+        if self.picked.is_some() || self.is_fingered() {
+            return None;
+        }
+        let (at, [first, last]) = self.kept_ends()?;
+        let place = &self.geometry.places[at];
+        // Of more than a line there is some at either side.
+        let whole = match first.y == last.y {
+            true => first.around(last),
+            false => rect(place.at.x, first.y, place.at.width, last.bottom() - first.y),
+        };
+        let shows = whole.both(place.at).both(place.clip.rect);
+        (!shows.is_empty()).then_some((shows, Marked::Kept(place.node.id, [first, last])))
     }
 
     /// The number of an item in the menu last opened, or beside selected
@@ -1931,7 +1968,8 @@ impl<A: Clone + 'static> Ui<A> {
                 _ => None,
             })
         }
-        let beside = self.beside.as_ref().filter(|_| self.picked.is_some());
+        let selected = self.picked.is_some() || self.kept_ends().is_some();
+        let beside = self.beside.as_ref().filter(|_| selected);
         let beside = beside.and_then(|menu| find(&menu.items, name));
         beside.or_else(|| find(&self.menu, name))
     }

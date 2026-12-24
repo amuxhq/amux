@@ -92,7 +92,6 @@ class MetricsTest {
         assertTrue(Space.s < Space.m)
         assertTrue(Space.m < Space.l)
         assertTrue(Space.l < Space.xl)
-        assertTrue(Space.xl < Space.xxl)
         assertEquals(Space.l, Space.margin)
 
         val metrics = AmuxDesign.App.metrics
@@ -102,7 +101,7 @@ class MetricsTest {
     }
 
     @Test
-    fun motionRespectsReducedMotionAndPhotographedFlags() {
+    fun motionRespectsReducedMotion() {
         val standard = Motion.standardSpec<Float>(reducedMotion = false)
         assertTrue(standard is TweenSpec)
         assertEquals(280, (standard as TweenSpec).durationMillis)
@@ -115,23 +114,18 @@ class MetricsTest {
         assertTrue(Motion.quickSpec<Float>(reducedMotion = true) is SnapSpec)
 
         var reducedByDefault = true
-        var reducedWhenPhotographed = false
         var reducedWhenFlagged = false
 
         composeRule.setContent {
-            AmuxTheme(appearance = Appearance.Light, reducedMotion = false, photographed = false) {
+            AmuxTheme(appearance = Appearance.Light, reducedMotion = false) {
                 reducedByDefault = Motion.isReducedMotion()
             }
-            AmuxTheme(appearance = Appearance.Light, reducedMotion = false, photographed = true) {
-                reducedWhenPhotographed = Motion.isReducedMotion()
-            }
-            AmuxTheme(appearance = Appearance.Light, reducedMotion = true, photographed = false) {
+            AmuxTheme(appearance = Appearance.Light, reducedMotion = true) {
                 reducedWhenFlagged = Motion.isReducedMotion()
             }
         }
 
         assertFalse(reducedByDefault)
-        assertTrue(reducedWhenPhotographed)
         assertTrue(reducedWhenFlagged)
     }
 }

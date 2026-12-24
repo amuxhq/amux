@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.ValueCallback
-import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -205,15 +204,6 @@ object PreviewProfiles {
             .filter { it !in kept && it != inUse }
             .filterTo(mutableSetOf()) { delete(it) }
         if (gone.isNotEmpty()) record.forget(account, gone)
-    }
-
-    /** Removes every profile [account] recorded, with the account itself. */
-    fun forgetAccount(context: Context, account: String) {
-        val record = Preferences(context)
-        if (record.recorded(account).isEmpty()) return
-        prune(account = account, workspaces = emptySet(), inUse = null, record = record) { name ->
-            runCatching { ProfileStore.getInstance().deleteProfile(name) }.isSuccess
-        }
     }
 
     /** Each account's names in the app's preferences, one string set per account. */

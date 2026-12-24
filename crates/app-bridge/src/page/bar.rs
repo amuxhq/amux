@@ -7,18 +7,30 @@ use std::sync::Arc;
 pub struct DrawnBar {
     pub title: String,
     pub under: Option<String>,
+    /// What is under the title is a path: where it is too long, its start goes.
+    pub path: bool,
     /// Said before what is `under` the title.
     pub changed: Option<BarChanged>,
     /// The title stands large at the top of the page until it is scrolled.
     pub large: bool,
     /// The system's own search field is in it, for the list of agents.
     pub searches: bool,
+    /// What the page does when it is pulled down from its beginning.
+    pub pulls: Option<BarPull>,
     /// What a press on the title does.
     pub opens: Option<Arc<BarAct>>,
     /// What the way back leaves before the place itself.
     pub leaves: Option<Arc<BarAct>>,
     pub start: Vec<BarButton>,
     pub end: Vec<BarButton>,
+}
+
+/// What is on the page is read again.
+#[derive(Clone, uniffi::Record)]
+pub struct BarPull {
+    pub act: Arc<BarAct>,
+    /// It is being read, whoever asked for it.
+    pub going: bool,
 }
 
 #[derive(Clone, uniffi::Record)]

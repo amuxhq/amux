@@ -13,7 +13,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -36,7 +35,7 @@ fun StoreFailureScreen(
     val typography = AmuxTheme.typography
 
     AmuxGround(
-        modifier = modifier.testTag(TestTags.STORE_FAILURE_SCREEN),
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier
@@ -57,8 +56,7 @@ fun StoreFailureScreen(
                 style = typography.screenTitle,
                 color = colors.ink,
                 modifier = Modifier
-                    .semantics { heading() }
-                    .testTag(TestTags.STORE_FAILURE_TITLE),
+                    .semantics { heading() },
             )
             Spacer(modifier = Modifier.height(Space.s))
             Text(
@@ -71,7 +69,6 @@ fun StoreFailureScreen(
                 text = message,
                 style = typography.monoSmall,
                 color = colors.inkFaint,
-                modifier = Modifier.testTag(TestTags.STORE_FAILURE_CAUSE),
             )
             Spacer(modifier = Modifier.weight(1f))
             AmuxActionButton(
@@ -79,7 +76,6 @@ fun StoreFailureScreen(
                 kind = ActionButtonKind.Primary,
                 fillWidth = true,
                 onClick = onRelaunch,
-                modifier = Modifier.testTag(TestTags.STORE_FAILURE_RELAUNCH),
             )
         }
     }

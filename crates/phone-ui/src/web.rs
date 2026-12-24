@@ -2,7 +2,7 @@
 //! serves or an `.html` file there: where it is, what is to be said of it,
 //! and in its place why it did not load. The page is the system's.
 
-use app_core::kit::ChatId;
+use app_core::kit::{ChatId, KeysTarget};
 use app_core::previews::{PageKind, PageProblem, PageView};
 use app_core::{FieldId, Offer as Offered};
 use app_phone::PhoneScreen;
@@ -71,7 +71,7 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
     };
     let bottom = if foot.is_nothing() { bottom } else { 0.0 };
     column([
-        address(look, id, view, device),
+        address(look, id, view),
         under_way(look, app.web.loading),
         notice(look, view, device),
         shown.grow_down(),
@@ -90,21 +90,10 @@ pub fn written(screen: &PhoneScreen, id: &ChatId, page: u64) -> Vec<Written> {
     written.into_iter().collect()
 }
 
-fn address(look: &Look, id: &ChatId, view: &PageView, device: &str) -> El<Do> {
-    let of = match &view.kind {
-        PageKind::Preview { label, .. } if !label.is_empty() && *label != view.address => {
-            let said = words(span(label.clone(), look.caption, FAINT)).lines(1);
-            said.name(say::pages_of(label, device))
-        }
-        _ => nothing(),
-    };
+fn address(look: &Look, id: &ChatId, view: &PageView) -> El<Do> {
     let field = hosted(number(&FieldId::Address(id.clone(), view.id)));
     let field = field.least(0.0, look.grown(22.0)).name("Address").grow();
-    let bar = row([
-        mark(icons::GLOBE, look.grown(15.0), FAINT).stiff(),
-        field,
-        of,
-    ]);
+    let bar = row([mark(icons::GLOBE, look.grown(15.0), FAINT).stiff(), field]);
     let bar = bar
         .gap(8.0)
         .least(0.0, look.grown(40.0))
@@ -112,7 +101,11 @@ fn address(look: &Look, id: &ChatId, view: &PageView, device: &str) -> El<Do> {
         .fill(SUNKEN)
         .round(CONTROL)
         .leads_to_field();
-    column([bar]).pad_xy(MARGIN, 8.0)
+    let keys = KeysTarget::Address(id.clone(), view.id);
+    // While it is written in, the core does not put back where the page is.
+    column([bar])
+        .has_keys(Do::KeysAt(Some(keys)))
+        .pad_xy(MARGIN, 8.0)
 }
 
 /// How far a load is, over the line under where it is. It takes the same
@@ -206,13 +199,21 @@ fn instead(look: &Look, icon: Drawing, title: &str, detail: &str, does: El<Do>) 
     }
 }
 
+/// To the page it was on before, or forward again.
+pub fn turn(now: &WebNow, forward: bool) -> Offer<Do> {
+    let (ready, why) = match forward {
+        false => (now.back, say::NO_BACK),
+        true => (now.forward, say::NO_FORWARD),
+    };
+    match ready {
+        true => Offer::Ready(Do::Web { forward }),
+        false => Offer::Off(why.to_owned()),
+    }
+}
+
 /// Back and forward among the pages it was on, and once more, where the thumb
 /// is.
 fn turns(look: &Look, view: &PageView, now: &WebNow, bottom: f32) -> El<Do> {
-    let turn = |ready, forward, why: &str| match ready {
-        true => Offer::Ready(Do::Web { forward }),
-        false => Offer::Off(why.to_owned()),
-    };
     let reload = match &view.reload {
         Offered::Hidden => Offer::Off(say::NOTHING_TO_RELOAD.to_owned()),
         reload => offer(reload),
@@ -223,16 +224,8 @@ fn turns(look: &Look, view: &PageView, now: &WebNow, bottom: f32) -> El<Do> {
         middle(button.held(HELD).name(name).press(does)).grow()
     };
     let bar = row([
-        one(
-            icons::ARROW_LEFT,
-            "Back",
-            turn(now.back, false, say::NO_BACK),
-        ),
-        one(
-            icons::ARROW_RIGHT,
-            "Forward",
-            turn(now.forward, true, say::NO_FORWARD),
-        ),
+        one(icons::ARROW_LEFT, "Back", turn(now, false)),
+        one(icons::ARROW_RIGHT, "Forward", turn(now, true)),
         one(icons::REFRESH_CW, "Reload", reload),
     ]);
     let line = column([]).height(look.hair).fill(LINE);

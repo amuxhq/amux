@@ -1,7 +1,6 @@
 package sh.amux.design
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -132,71 +131,12 @@ class ContrastTest {
     }
 
     @Test
-    fun codeColoursReadOnTheWellAndUnderEitherDiffTint() {
-        for (appearance in Appearance.entries) {
-            val c = AmuxDesign.App.colors(appearance)
-            val grounds = listOf(
-                "ground" to c.ground,
-                "sunken" to c.sunken,
-                "added tint" to c.addedTint.compositeOver(c.ground),
-                "removed tint" to c.removedTint.compositeOver(c.ground),
-            )
-            val inks = listOf(
-                "keyword" to c.syntax.keyword,
-                "string" to c.syntax.string,
-                "number" to c.syntax.number,
-                "type" to c.syntax.type,
-                "function" to c.syntax.function,
-                "comment" to c.syntax.comment,
-                "property" to c.syntax.property,
-                "operator" to c.syntax.operator,
-                "punctuation" to c.syntax.punctuation,
-            )
-            for ((groundName, ground) in grounds) {
-                for ((inkName, ink) in inks) {
-                    val ratio = contrastRatio(ink, ground)
-                    assertTrue(
-                        "$appearance $inkName on $groundName must be >= 4.5:1, was ${"%.2f".format(ratio)}:1",
-                        ratio >= 4.5,
-                    )
-                }
-            }
-        }
-    }
-
-    @Test
     fun destructiveLabelMeetsWcagAaOnTheRemovedFill() {
         for (appearance in Appearance.entries) {
             val c = AmuxDesign.App.colors(appearance)
             val ratio = contrastRatio(c.onRemoved, c.removed)
             assertTrue(
                 "$appearance onRemoved on removed must be >= 4.5:1 (AA), was ${"%.2f".format(ratio)}:1",
-                ratio >= 4.5,
-            )
-        }
-    }
-
-    /**
-     * In dark mode the chosen segment has no shadow to set it off, so its
-     * thumb must read against the track by fill alone.
-     */
-    @Test
-    fun darkChosenSegmentStandsOffItsTrack() {
-        val c = AmuxDesign.App.colors(Appearance.Dark)
-        val ratio = contrastRatio(c.selection, c.segmentTrack)
-        assertTrue(
-            "dark selection on segmentTrack must be >= 2.0:1, was ${"%.2f".format(ratio)}:1",
-            ratio >= 2.0,
-        )
-    }
-
-    @Test
-    fun chosenSegmentLabelStaysReadableOnTheSelectionFill() {
-        for (appearance in Appearance.entries) {
-            val c = AmuxDesign.App.colors(appearance)
-            val ratio = contrastRatio(c.ink, c.selection)
-            assertTrue(
-                "$appearance ink on selection must be >= 4.5:1 (AA), was ${"%.2f".format(ratio)}:1",
                 ratio >= 4.5,
             )
         }

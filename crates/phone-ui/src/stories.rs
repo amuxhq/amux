@@ -139,6 +139,7 @@ fn every_page_can_be_shown_and_pressed() {
                         look: &look,
                         now: &now,
                         searching: false,
+                        web: WebNow::default(),
                     };
                     let sheet = sheet_now(screen).map(|it| PhonePlace::Sheet(it.id));
                     let shown = [Some(on_top(screen)), card_on_top(screen), sheet];

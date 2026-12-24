@@ -232,7 +232,7 @@ amux_check(
 )
 
 _ANDROID_MODULES = [
-    "app", "core/mirror", "core/runtime", "core/values", "core/words", "design", "drawn", "features", "push", "shell", "test-support",
+    "app", "core/mirror", "core/runtime", "core/values", "design", "drawn", "features", "push", "shell", "test-support",
 ]
 
 _APPLE_SWIFT = [

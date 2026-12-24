@@ -49,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -156,13 +155,12 @@ internal fun AttachmentPreviewDialog(
                     },
                 )
                 .background(colors.ground)
-                .safeDrawingPadding()
-                .testTag(ChatScreenTags.PREVIEW_DIALOG),
+                .safeDrawingPadding(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Space.m, vertical = Space.s),
+                    .padding(start = Space.l, top = Space.s, end = Space.xs, bottom = Space.s),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
@@ -176,7 +174,6 @@ internal fun AttachmentPreviewDialog(
                 )
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag(ChatScreenTags.PREVIEW_CLOSE),
                 ) {
                     Icon(
                         icon = AmuxIcon.X,
@@ -233,13 +230,11 @@ internal fun AttachmentPreviewDialog(
                                     label = stringResource(R.string.chat_preview_open),
                                     kind = ActionButtonKind.Primary,
                                     onClick = { onOpenExternally(localFile) },
-                                    modifier = Modifier.testTag(ChatScreenTags.PREVIEW_OPEN),
                                 )
                                 AmuxActionButton(
                                     label = stringResource(R.string.chat_preview_share),
                                     kind = ActionButtonKind.Outline,
                                     onClick = { onShare(localFile) },
-                                    modifier = Modifier.testTag(ChatScreenTags.PREVIEW_SHARE),
                                 )
                             }
                         }
@@ -295,7 +290,6 @@ private fun VideoPlayer(file: File, name: String) {
             AndroidView(
                 factory = { video },
                 onRelease = { it.stopPlayback() },
-                modifier = Modifier.testTag(ChatScreenTags.PREVIEW_VIDEO),
             )
         }
         Row(

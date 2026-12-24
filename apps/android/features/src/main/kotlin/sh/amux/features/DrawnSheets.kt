@@ -9,13 +9,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import sh.amux.appcore.ReportView
 import sh.amux.appphone.PhonePlace
+import sh.amux.bridge.DrawnBar
 import sh.amux.bridge.DrawnSheet
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
@@ -50,7 +50,7 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
                 if (!there) LaunchedEffect(Unit) { gone() }
                 BackHandler(onBack = away)
                 Froze(drawn, with, picture)
-                AmuxGround(Modifier.fillMaxSize().testTag(TestTags.DRAWN_SHEET)) {
+                AmuxGround(Modifier.fillMaxSize()) {
                     Column(Modifier.fillMaxSize()) {
                         drawn.bar?.let { PlaceBar(it, drawn.scrolled, back = null) }
                         DrawnPlace(drawn, with, Modifier.weight(1f))
@@ -64,13 +64,25 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
                     ground = AmuxTheme.colors.ground,
                     open = there,
                     onGone = gone,
-                    modifier = Modifier.testTag(TestTags.DRAWN_SHEET),
                 ) {
-                    DrawnPlace(drawn, with, inSheet = true)
+                    drawn.bar?.takeIf { it.title.isNotEmpty() }?.let { Head(it, drawn.scrolled) }
+                    DrawnPlace(drawn, with, hugs = true, gives = true)
                 }
             }
         }
     }
+}
+
+/** The title of a sheet that was only opened, and its way out. */
+@Composable
+private fun Head(bar: DrawnBar, scrolled: Boolean) {
+    val shut = (bar.start + bar.end).firstOrNull()
+    AmuxSheetHeader(
+        title = bar.title,
+        scrolled = scrolled,
+        onClose = shut?.act?.let { { it.act() } },
+        closeLabel = shut?.name,
+    )
 }
 
 /** Gives a report's page the screen it is of. */

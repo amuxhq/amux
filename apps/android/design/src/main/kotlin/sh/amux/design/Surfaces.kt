@@ -14,7 +14,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -64,8 +63,7 @@ internal fun backdropOf(color: Color): Backdrop =
     if (color == AmuxTheme.colors.sunken) Backdrop.Sunken else Backdrop.Raised
 
 /**
- * The app's neutral backdrop. Draws a flat [AmuxColors.ground] fill (or a
- * subtle vertical gradient to [AmuxColors.sunken] if the skin enables it) and
+ * The app's neutral backdrop. Draws a flat [AmuxColors.ground] fill and
  * establishes [AmuxColors.ink] as the default content colour.
  */
 @Composable
@@ -73,14 +71,7 @@ fun AmuxGround(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val design = AmuxTheme.design
     val colors = AmuxTheme.colors
-    val backgroundModifier = if (design.surfaces.graduated) {
-        Modifier.background(Brush.verticalGradient(listOf(colors.ground, colors.sunken)))
-    } else {
-        Modifier.background(colors.ground)
-    }
-
     CompositionLocalProvider(
         LocalContentColor provides colors.ink,
         LocalAmuxBackdrop provides Backdrop.Ground,
@@ -88,53 +79,9 @@ fun AmuxGround(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .then(backgroundModifier),
+                .background(colors.ground),
             content = content,
         )
-    }
-}
-
-/**
- * Policy-driven surface container. Under [AmuxDesign.Separation.Card],
- * [AmuxDesign.Prominence.Subject], or [always] = true, draws a raised tonal
- * neutral panel with a crisp `1.dp` hairline border; otherwise keeps the
- * content flush on the ground.
- */
-@Composable
-fun AmuxSurface(
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(AmuxTheme.metrics.cardRadius),
-    prominence: AmuxDesign.Prominence = AmuxDesign.Prominence.Plain,
-    always: Boolean = false,
-    color: Color = AmuxTheme.cardFill,
-    borderColor: Color = AmuxTheme.colors.hairline,
-    borderWidth: Dp = AmuxTheme.metrics.hairline,
-    content: @Composable () -> Unit,
-) {
-    val design = AmuxTheme.design
-    val colors = AmuxTheme.colors
-    val framed = always ||
-        prominence == AmuxDesign.Prominence.Subject ||
-        design.surfaces.separation == AmuxDesign.Separation.Card
-
-    if (framed) {
-        Surface(
-            modifier = modifier,
-            shape = shape,
-            color = color,
-            contentColor = colors.ink,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            border = BorderStroke(borderWidth, borderColor),
-        ) {
-            ProvideAmuxBackdrop(backdropOf(color), content)
-        }
-    } else {
-        CompositionLocalProvider(LocalContentColor provides colors.ink) {
-            Box(modifier = modifier) {
-                content()
-            }
-        }
     }
 }
 
@@ -210,20 +157,5 @@ fun AmuxHairline(
         modifier = modifier,
         thickness = AmuxTheme.metrics.hairline,
         color = color,
-    )
-}
-
-/**
- * Uniform dimming scrim behind sheets and dialogs.
- */
-@Composable
-fun AmuxScrim(
-    modifier: Modifier = Modifier,
-    alpha: Float = AmuxTheme.metrics.scrimAlpha,
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = alpha)),
     )
 }

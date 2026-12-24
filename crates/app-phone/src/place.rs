@@ -309,6 +309,16 @@ impl Place {
         self.push(Tab::Agents, PhonePage::Chat(chat));
     }
 
+    /// A terminal of the chat on top, in place of another of its terminals.
+    pub(crate) fn show_terminal(&mut self, chat: &ChatId, view: u64) {
+        let page = PhonePage::Tool(chat.clone(), Tool::Terminal(view));
+        if self.top().is_some_and(|top| top.page == page) {
+            return;
+        }
+        self.leave_terminal(chat);
+        self.over_chat(chat, page);
+    }
+
     /// Puts a page over the chat, if the chat is on top.
     pub(crate) fn over_chat(&mut self, chat: &ChatId, page: PhonePage) {
         if self.reading() == Some(chat) {

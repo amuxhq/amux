@@ -260,6 +260,10 @@ impl<F> Screen<F> {
             let naming = chat.terminals.as_ref()?.naming.as_ref()?;
             Some((FieldId::TerminalName(id.clone()), naming.name.clone()))
         });
+        let addresses = self.chats.iter().flat_map(|(id, chat)| {
+            let pages = chat.previews.iter().flat_map(|it| &it.pages);
+            pages.map(|page| (FieldId::Address(id.clone(), page.id), page.typed.clone()))
+        });
         let finds = self.files.iter().flat_map(|(of, files)| {
             let finds = files.finds.iter();
             finds.map(|find| {
@@ -290,6 +294,7 @@ impl<F> Screen<F> {
             .chain(search)
             .chain(name)
             .chain(terminals)
+            .chain(addresses)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
         let fields = fields.chain(reply).chain(ssh);

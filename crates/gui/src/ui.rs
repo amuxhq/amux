@@ -67,6 +67,9 @@ const FLASH: Duration = Duration::from_millis(960);
 const FLASHES: Duration = Duration::from_millis(16);
 /// How often a drag held past an edge scrolls on.
 const PULLS: Duration = Duration::from_millis(8);
+/// How soon after a press another makes two in a row.
+const TWICE: Duration = Duration::from_millis(350);
+
 /// How wide the ring around what has the keyboard is.
 const RING: f32 = 2.0;
 
@@ -1437,8 +1440,8 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             Input::Pasted(clip) => {
-                if let Some(focus) = self.focus {
-                    self.tell(focus, Input::Pasted(clip), &mut came);
+                if let Some(slot) = self.edited() {
+                    self.tell(slot, Input::Pasted(clip), &mut came);
                 }
             }
             Input::Chosen(number) if number >= BESIDE => {
@@ -1528,7 +1531,9 @@ impl<A: Clone + 'static> Ui<A> {
     pub(crate) fn keys_go_to(&self, takes: Option<Id>, over: &[Id]) -> Option<Id> {
         let mut around = over.iter().copied();
         let to = match takes {
-            Some(id) => Some(id).filter(|id| !self.is_control(*id) || self.is_step(*id)),
+            Some(id) if self.is_control(id) && !self.is_step(id) => None,
+            Some(id) if self.takes_keys(id) => Some(id),
+            Some(_) => around.find_map(|id| self.field_of(id)),
             None => around.find_map(|id| match self.takes_keys(id) {
                 true => Some(id),
                 false => self.field_of(id),
@@ -1596,6 +1601,9 @@ impl<A: Clone + 'static> Ui<A> {
             other => other,
         };
         let more = kept.borrow_mut().input(&input, place.inside(), self.now);
+        if more.menu.is_some() {
+            self.opener = Some(id);
+        }
         self.add(more, came);
         // It may stand another way now, and be of another size.
         self.shop.round += 1;
@@ -1611,6 +1619,16 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// One of the system's own commands for words.
+    /// What an edit is of: what has the keyboard, or where a view of the
+    /// app's own has that, what it types for, whose menu was open.
+    fn edited(&self) -> Option<Id> {
+        let slot = |id: &Id| {
+            let place = self.geometry.find(*id);
+            place.is_some_and(|place| matches!(place.node.is, Is::Slot(_)))
+        };
+        self.focus.filter(slot).or(self.opener.filter(slot))
+    }
+
     fn edit(&mut self, edit: Edit, came: &mut Came<A>) {
         match edit {
             Edit::Copy => {
@@ -1626,7 +1644,7 @@ impl<A: Clone + 'static> Ui<A> {
             _ => {}
         }
         let geometry = self.geometry.clone();
-        let place = self.focus.and_then(|id| geometry.find(id));
+        let place = self.edited().and_then(|id| geometry.find(id));
         if let Some(Is::Slot(kept)) = place.map(|place| &place.node.is) {
             let more = kept.borrow_mut().edit(edit);
             if edit == Edit::SelectAll {
@@ -1734,16 +1752,25 @@ impl<A: Clone + 'static> Ui<A> {
         };
         self.hold_still(node.id);
         self.opener = Some(node.id);
+        let says = &node.says;
+        let again = says.press_again.as_ref();
+        let again = again.filter(|_| {
+            let soon = |(id, at): (Id, Time)| id == node.id && self.now < at + TWICE;
+            self.pressed_at.is_some_and(soon)
+        });
         if node.is_ready() {
             self.pressed_at = Some((node.id, self.now));
         }
-        let says = &node.says;
         match says.hands_keys {
             Some(Some(page)) => self.page_has_keys(page),
             Some(None) => self.focus(None, false),
             None => {}
         }
-        if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
+        if let Some(action) = again {
+            // A third press is a first one.
+            self.pressed_at = None;
+            came.actions.push(action.clone());
+        } else if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
             came.actions.push(action.clone());
         } else if let Some(action) = says.press.as_ref().and_then(Offer::ready) {
             came.actions.push(action.clone());

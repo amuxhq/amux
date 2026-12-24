@@ -573,6 +573,10 @@ impl View {
         }
         let typed = typed(&input);
         self.started |= typed;
+        if typed {
+            // It is typed at the screen, and the reader goes there.
+            self.reading = None;
+        }
         let coming = self.terminal.is_none() || self.holding.is_some_and(|until| now < until);
         match &mut self.link {
             Link::Attached { stream, open: true } => {

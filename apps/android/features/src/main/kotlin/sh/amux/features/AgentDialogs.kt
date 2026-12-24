@@ -33,7 +33,8 @@ import sh.amux.uistate.DeleteWarning
 @Composable
 internal fun SettleAgentCard(
     agentName: String,
-    cuts: String,
+    cuts: String?,
+    endsForGood: String?,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -50,13 +51,15 @@ internal fun SettleAgentCard(
             )
         },
     ) {
-        Text(
-            text = cuts,
-            style = AmuxTheme.typography.detail,
-            color = colors.ink,
-        )
+        if (cuts != null) {
+            Text(text = cuts, style = AmuxTheme.typography.detail, color = colors.ink)
+        }
         ConsequenceRow(kept = false, text = stringResource(R.string.agent_settle_stops_now))
-        ConsequenceRow(kept = true, text = stringResource(R.string.agent_settle_keeps))
+        if (endsForGood != null) {
+            ConsequenceRow(kept = false, text = stringResource(R.string.agent_settle_ends, endsForGood))
+        }
+        val keeps = if (endsForGood != null) R.string.agent_settle_keeps_chat else R.string.agent_settle_keeps
+        ConsequenceRow(kept = true, text = stringResource(keeps))
     }
 }
 

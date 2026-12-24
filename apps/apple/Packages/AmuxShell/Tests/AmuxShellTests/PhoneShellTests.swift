@@ -126,7 +126,7 @@ final class PhoneShellTests: XCTestCase {
         screen.writes(in: [
             DrawnPageField(
                 number: 1, field: .message(chatId), given: try XCTUnwrap(chat.composerStatic.field), hint: "Message",
-                secret: false, numeric: false)
+                called: "Message", secret: false, numeric: false)
         ])
         host.flush()
         let words = try XCTUnwrap(host.views().compactMap { $0 as? UITextView }.first)

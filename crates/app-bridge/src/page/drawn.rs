@@ -503,6 +503,7 @@ impl std::convert::From<phone_ui::Written> for DrawnField {
             field: written.field,
             given: written.given,
             hint: written.hint,
+            called: written.called,
             secret: written.secret,
             number_wanted: written.number_wanted,
         }

@@ -37,6 +37,17 @@ const DIFF_MOST: usize = 400;
 const UNKNOWN: &str = "The agent is asking something this version of amux can’t read. \
                        Interrupt the turn to move on.";
 
+/// What is over the field a reply is written in, and what it is called.
+pub const REPLY: &str = "Reply in your own words";
+
+/// The same of the note an answer goes with.
+pub fn note_wanted(required: bool) -> &'static str {
+    match required {
+        true => "What should change",
+        false => "Tell it why (optional)",
+    }
+}
+
 /// What an answer's button says.
 fn answer(outcome: &ChoiceOutcome) -> String {
     match outcome {
@@ -290,17 +301,13 @@ impl Ask<'_> {
     fn answers(&self) -> Vec<El<Do>> {
         let view = self.view;
         if view.mode == AskMode::ReplyInstead {
-            let step = self.step("Reply in your own words", Some(AskField::Reply));
+            let step = self.step(REPLY, Some(AskField::Reply));
             return vec![step];
         }
         if let (AskMode::DenyNote, Some(note)) = (view.mode, &view.note) {
-            let said = match note.required {
-                true => "What should change",
-                false => "Tell it why (optional)",
-            };
             let field = note.field.is_some();
             return vec![match field {
-                true => self.step(said, Some(AskField::Note)),
+                true => self.step(note_wanted(note.required), Some(AskField::Note)),
                 false => self.step("", None),
             }];
         }
@@ -496,8 +503,10 @@ impl Ask<'_> {
                 words(span("As the work starts", look.small_mono, MUTED)),
             ])
             .gap(1.0)
+            // The switch says both.
+            .unsaid()
             .grow(),
-            switch(look, &said, turns.on, offer(&turns.turn)),
+            switch(look, &said, turns.on, offer(&turns.turn)).help("As the work starts"),
         ])
         .gap(10.0)
     }
@@ -548,7 +557,8 @@ impl Ask<'_> {
         };
         let over = |named: String| words(span(named, look.detail, MUTED));
         let turns = |name: &str, on, does| {
-            let said = words(span(name.to_owned(), look.body, INK)).grow();
+            let said = words(span(name.to_owned(), look.body, INK));
+            let said = said.unsaid().grow();
             row([said, switch(look, name, on, offer(does))]).gap(10.0)
         };
         let mut parts = match &view.entry {
@@ -568,7 +578,7 @@ impl Ask<'_> {
                 .round(6.0)
                 .name(format!("{named}: {shown}"))
                 .menu(items);
-                let said = words(span(named, look.body, INK)).grow();
+                let said = words(span(named, look.body, INK)).unsaid().grow();
                 vec![row([said, opens]).gap(8.0)]
             }
             FormEntry::AnyOf { options } => {

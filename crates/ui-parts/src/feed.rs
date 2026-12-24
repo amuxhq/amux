@@ -9,8 +9,8 @@ use app_core::files::FilesOf;
 use app_core::kit::{ChatId, Memo, Older, Shared};
 use app_core::message::MessageAct;
 use app_core::{
-    Act, ActivityNotice, ChatPane, GroupState, Lands, OpenedAgent, Placement, Row, RowKind,
-    RunClause, SentPrompt,
+    Act, ActivityNotice, AskBody, ChatPane, GroupState, Lands, OpenedAgent, Placement, Row,
+    RowKind, RunClause, SentPrompt,
 };
 use gui::el::{El, Item as MenuItem, Offer};
 use gui::list::{Go, List, Reading, RowId, Spot, To, list_of};
@@ -173,6 +173,9 @@ pub struct Feed<'a> {
     pub lands: f32,
     /// How tall the line of a run is over its first step.
     pub run_line: f32,
+    /// A plan to approve is read here, as the card that asks about it does
+    /// not show it.
+    pub shows_plans: bool,
 }
 
 /// The chat's rows, from its oldest to what the agent is at now, each drawn
@@ -185,7 +188,7 @@ pub fn feed<A: Does, X: Clone + PartialEq + 'static>(
     let Feed { id, chat, .. } = feed;
     let view = &chat.feed;
     let edge_speaks = chat.card.as_ref().is_some_and(|card| card.speaks);
-    let items = feed.entries.of(chat);
+    let items = feed.entries.of(chat, feed.shows_plans);
     let jump = view.jump.as_ref();
     let to = match jump {
         Some(jump) if view.to_newest == 0 || !view.following => To::Row {
@@ -288,7 +291,7 @@ fn folded(row: &Row) -> bool {
 }
 
 impl Entries {
-    fn of(&self, chat: &ChatPane) -> Shared<Vec<Item>> {
+    fn of(&self, chat: &ChatPane, shows_plans: bool) -> Shared<Vec<Item>> {
         let view = &chat.feed;
         let loading = chat.rows.is_empty() && view.loading;
         let older = (view.older != Older::Idle).then_some(Item::Older(view.older));
@@ -298,10 +301,13 @@ impl Entries {
         let landing = landing.filter(|it| it.prompt.lands == Lands::Feed);
         let landing = landing.map(|it| Item::Landing(it.prompt.clone()));
         let works = view.activity.is_some() && view.live.is_none();
+        let asked = chat.asks.as_ref().map(|asks| &asks.card);
+        let asked =
+            asked.filter(|card| !(shows_plans && matches!(card.body, AskBody::Plan { .. })));
         let from = MadeOf {
             before: older.into_iter().chain(loading).chain(nothing).collect(),
             rows: chat.rows.clone(),
-            asked: chat.asks.as_ref().map(|asks| asks.card.item_key.clone()),
+            asked: asked.map(|card| card.item_key.clone()),
             after: landing.chain(works.then_some(Item::Activity)).collect(),
         };
         self.0.get(from.clone(), || {

@@ -87,11 +87,10 @@ pub fn written(screen: &PhoneScreen) -> Vec<Written> {
                 "Search, or type a path",
             )]
         }
-        None => vec![Written::new(
-            FieldId::NewAgentName(profile()),
-            view.name.clone(),
-            "Optional",
-        )],
+        None => {
+            let field = FieldId::NewAgentName(profile());
+            vec![Written::new(field, view.name.clone(), "Optional").called("Name")]
+        }
     }
 }
 
@@ -350,9 +349,7 @@ fn opens(
 
 fn name(look: &Look, view: &NewAgentView) -> El<Do> {
     let field = FieldId::NewAgentName(view.profile.clone());
-    let field = hosted(number(&field))
-        .least(0.0, look.grown(22.0))
-        .name("Name");
+    let field = hosted(number(&field)).least(0.0, look.grown(22.0));
     let label = words(span("Name", look.body, INK)).lines(1).stiff();
     let what = row([label, field.grow()]).gap(14.0);
     line(look, nothing(), what, nothing()).leads_to_field()

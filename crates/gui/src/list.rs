@@ -1165,6 +1165,12 @@ impl<A: 'static> Roll<A> {
             _ if at >= was - tail => Some(at + now - was),
             _ => came.get(&at).copied(),
         };
+        // What a pressed row was opened for can come later than the press is
+        // answered: rows between it and the one that was under it.
+        let answers = self.held.as_ref().is_some_and(|held| {
+            let next = goes(held.at).zip(goes(held.at + 1).filter(|_| held.at + 1 < was));
+            next.is_some_and(|(row, next)| next > row + 1)
+        });
         self.hold_on(&*old, goes);
         if at_start && was > 0 && goes(0) != Some(0) {
             self.aim = self.aim.or(Some(Aim::Start));
@@ -1199,7 +1205,12 @@ impl<A: 'static> Roll<A> {
             self.tall.splice(head..was - tail, tall);
         }
         let beside = pressed.as_ref().is_some_and(|(_, beside)| *beside);
-        self.answer(pressed.map(|(held, _)| held), beside, changed, is);
+        self.answer(
+            pressed.map(|(held, _)| held),
+            beside,
+            changed && !answers,
+            is,
+        );
         // Until they are laid out again, all is told from the row held.
         if let Some(held) = &self.held {
             let stood = stood.filter(|(row, _)| *row == held.row);
@@ -1244,7 +1255,8 @@ impl<A: 'static> Roll<A> {
     }
 
     /// The row pressed holds the reader if what was pressed for came of it:
-    /// it reads another way, or what is beside it does.
+    /// it reads another way, or what is beside it does. `changed` is whether
+    /// other rows did.
     fn answer(
         &mut self,
         pressed: Option<(u64, Held)>,

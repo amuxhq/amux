@@ -124,16 +124,19 @@ public struct DrawnPageField {
     public let given: Given
     /// What it says while nothing is written in it.
     public let hint: String
+    /// What a screen reader calls it.
+    public let called: String
     /// What is written is not shown.
     public let secret: Bool
     /// It takes a number.
     public let numeric: Bool
 
-    public init(number: UInt64, field: FieldId, given: Given, hint: String, secret: Bool, numeric: Bool) {
+    public init(number: UInt64, field: FieldId, given: Given, hint: String, called: String, secret: Bool, numeric: Bool) {
         self.number = number
         self.field = field
         self.given = given
         self.hint = hint
+        self.called = called
         self.secret = secret
         self.numeric = numeric
     }
@@ -329,7 +332,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     func show(_ field: DrawnPageField) {
         self.field = field
         hint.text = field.hint
-        input.accessibilityLabel = field.hint
+        input.accessibilityLabel = field.called
         if oneLine {
             if held?.rev != field.given.rev {
                 held = field.given

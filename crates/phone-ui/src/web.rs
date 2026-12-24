@@ -66,7 +66,7 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
         }
         None => {
             loads = true;
-            hosted(Hosts::Web(id.clone(), page).number()).name("Page")
+            hosted(Hosts::Web(id.clone(), page).number())
         }
     };
     let [top, right, bottom, left] = app.around.clear();
@@ -98,14 +98,14 @@ pub fn web(screen: &PhoneScreen, id: &ChatId, page: u64, app: &FromApp) -> El<Do
 pub fn written(screen: &PhoneScreen, id: &ChatId, page: u64) -> Vec<Written> {
     let written = view(screen, id, page).map(|(view, _)| {
         let field = FieldId::Address(id.clone(), page);
-        Written::new(field, view.typed.clone(), say::ADDRESS)
+        Written::new(field, view.typed.clone(), say::ADDRESS).called("Address")
     });
     written.into_iter().collect()
 }
 
 fn address(look: &Look, id: &ChatId, view: &PageView) -> El<Do> {
     let field = hosted(number(&FieldId::Address(id.clone(), view.id)));
-    let field = field.least(0.0, look.grown(22.0)).name("Address").grow();
+    let field = field.least(0.0, look.grown(22.0)).grow();
     let bar = row([mark(icons::GLOBE, look.grown(15.0), FAINT).stiff(), field]);
     let bar = bar
         .gap(8.0)

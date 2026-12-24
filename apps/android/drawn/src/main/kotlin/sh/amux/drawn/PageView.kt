@@ -67,6 +67,12 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     /** What a finger moves that pulls down where there is nothing more above: the sheet the page is in, say. */
     var over: Pulled? = null
 
+    /**
+     * What two fingers do that are so many times as far apart as they came
+     * down, and whether they are done; nothing where a page has no use for it.
+     */
+    var pinched: ((scale: Float, lifted: Boolean) -> Unit)? = null
+
     interface Pulled {
         /** The finger moved this far down, or up where it is below zero. */
         fun by(down: Float)
@@ -405,6 +411,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         event.actionMasked == MotionEvent.ACTION_DOWN && !Native.isView(page, event.x, event.y)
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pinches(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 finger = event.getPointerId(0)
@@ -463,6 +470,35 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         speed.addMovement(there)
         there.recycle()
         return true
+    }
+
+    /** How far apart the two fingers of a pinch came down, and how much further they are now. */
+    private var spread = 0f
+    private var scale = 1f
+
+    /** Whether it is of a pinch, which is no other gesture from its second finger until its first has gone. */
+    private fun pinches(event: MotionEvent): Boolean {
+        val pinched = pinched ?: return false
+        fun apart() = hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> spread = 0f
+            MotionEvent.ACTION_POINTER_DOWN -> if (event.pointerCount == 2 && apart() > 0f) {
+                event.findPointerIndex(finger).let { if (it >= 0) ends(event, it, TAKEN) }
+                follow()
+                spread = apart()
+                scale = 1f
+            }
+            MotionEvent.ACTION_MOVE -> if (spread > 0f && event.pointerCount >= 2) {
+                scale = apart() / spread
+                pinched(scale, false)
+            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (spread > 0f) {
+                spread = 0f
+                pinched(scale, true)
+                return true
+            }
+        }
+        return spread > 0f
     }
 
     private fun ends(event: MotionEvent, at: Int, how: Int) {

@@ -13,6 +13,7 @@ use ui_parts::writing::message_hint;
 use ui_state::Composer as Mode;
 
 use crate::HERE;
+use crate::asks::{REPLY, note_wanted};
 use crate::composer::device;
 
 /// A field the system draws.
@@ -25,6 +26,8 @@ pub struct Written {
     pub given: Given,
     /// What it says while nothing is written in it.
     pub hint: String,
+    /// What a screen reader calls it.
+    pub called: String,
     /// What is written is not shown.
     pub secret: bool,
     /// It takes a number.
@@ -39,9 +42,16 @@ impl Written {
             field,
             given,
             hint: hint.to_owned(),
+            called: hint.to_owned(),
             secret: false,
             number_wanted: false,
         }
+    }
+
+    /// Where its hint is not what to call it.
+    pub fn called(self, called: &str) -> Self {
+        let called = called.to_owned();
+        Self { called, ..self }
     }
 }
 
@@ -108,7 +118,11 @@ pub fn written(screen: &PhoneScreen, id: &ChatId, now: &Now) -> Vec<Written> {
                 }
             }
             (AskField::QuestionNote(_), _) => one(field, given, "A note on this answer".to_owned()),
-            _ => one(field, given, String::new()),
+            (AskField::Reply, _) => one(field, given, String::new()).called(REPLY),
+            _ => {
+                let required = asks.note.as_ref().is_some_and(|note| note.required);
+                one(field, given, String::new()).called(note_wanted(required))
+            }
         }
     });
     fields.collect()

@@ -306,7 +306,7 @@ private fun MessageField(
             outputTransformation = markdown,
             modifier = modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = drawn.hint }
+                .semantics { contentDescription = drawn.called }
                 .testTag(TestTags.CHAT_FIELD),
         )
     }
@@ -358,7 +358,7 @@ private fun PlainField(drawn: DrawnField, among: MutableMap<FieldId, Writes>, wi
                 }
                 had = it.isFocused
             }
-            .semantics { contentDescription = drawn.hint },
+            .semantics { contentDescription = drawn.called },
     ) { written ->
         // The page may give it more height than its one line has.
         Box(contentAlignment = if (drawn.isOneLine()) Alignment.CenterStart else Alignment.TopStart) {

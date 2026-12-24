@@ -7,7 +7,8 @@ use app_core::reports::ExportView;
 use app_core::settings::{Appearance, AppearanceView, SettingLines, SettingsPage};
 use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
-use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
+use gui::el::{El, Item, Offer, by_hand, column, mark, maybe, nothing, row, words};
+use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
@@ -222,7 +223,7 @@ fn chosen(look: &Look, line: &ProfileLine) -> El<Do> {
     let open = Offer::Ready(Do::Core(PhoneIntent::Open(PhonePage::Pro)));
     let pro = field(look, "Pro", value, true)
         .held(HELD)
-        .name("Pro")
+        .name(format!("Pro, {value}"))
         .press(open);
     let does = |said: &str, ink, does: Offer<Do>| match does {
         Offer::Hidden => nothing(),
@@ -298,17 +299,28 @@ fn appearance(look: &Look, view: &AppearanceView) -> El<Do> {
         _ => 2,
     });
     let pick = pills(look, "Appearance", choices);
-    let name = words(span("Appearance", look.body, INK));
-    match look.stacks() {
-        true => column([name, pick]).gap(8.0).pad_xy(16.0, 12.0),
-        false => row([
-            name.lines(1).stiff(),
-            column([]).grow(),
-            pick.width(look.grown(204.0)),
-        ])
-        .gap(12.0)
-        .pad_xy(16.0, 8.0),
-    }
+    // The choices are heard as those of it.
+    let name = words(span("Appearance", look.body, INK)).unsaid();
+    let (apart, wide) = (12.0, look.grown(204.0));
+    let stacks = look.stacks();
+    let both = by_hand([name.lines(1), pick], move |room| {
+        let name = room.natural(0);
+        let tall = [room.height_at(0, name), room.height_at(1, wide)];
+        if stacks || name + apart + wide > room.width {
+            let tall = [tall[0], room.height_at(1, room.width)];
+            room.put(0, rect(0.0, 0.0, room.width, tall[0]));
+            room.put(1, rect(0.0, tall[0] + 8.0, room.width, tall[1]));
+            return tall[0] + 8.0 + tall[1];
+        }
+        let all = tall[0].max(tall[1]);
+        room.put(0, rect(0.0, (all - tall[0]) / 2.0, name, tall[0]));
+        room.put(
+            1,
+            rect(room.width - wide, (all - tall[1]) / 2.0, wide, tall[1]),
+        );
+        all
+    });
+    both.pad_xy(16.0, 8.0)
 }
 
 fn notified(look: &Look, view: &NotificationsView) -> El<Do> {
@@ -319,19 +331,23 @@ fn notified(look: &Look, view: &NotificationsView) -> El<Do> {
     let whole = field(look, "Notifications", value, true);
     match offer(&view.turn_on) {
         Offer::Hidden => whole,
-        turn_on => whole.held(HELD).name("Notifications").press(turn_on),
+        turn_on => whole
+            .held(HELD)
+            .name(format!("Notifications, {value}"))
+            .press(turn_on),
     }
 }
 
 /// The key other devices know this one by, copied by a press.
 fn key(look: &Look, key: &str) -> El<Do> {
-    let grouped: Vec<String> = key
+    let grouped = key
         .chars()
         .filter(|it| !it.is_whitespace())
         .collect::<Vec<_>>()
         .chunks(4)
-        .map(|chunk| chunk.iter().collect())
-        .collect();
+        .map(|chunk| chunk.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join(" ");
     let title = row([
         words(span("Fingerprint", look.body, INK)).grow(),
         row([
@@ -340,14 +356,11 @@ fn key(look: &Look, key: &str) -> El<Do> {
         ])
         .gap(5.0),
     ]);
-    let what = column([
-        title,
-        words(span(grouped.join(" "), look.small_mono, MUTED)),
-    ])
-    .gap(4.0);
+    let what = column([title, words(span(grouped.clone(), look.small_mono, MUTED))]).gap(4.0);
     line(look, nothing(), what, nothing())
         .held(HELD)
-        .name("Fingerprint")
+        .name(format!("Fingerprint, {grouped}"))
+        .help("Copies it")
         .press(Offer::Ready(Do::Copy(key.to_owned())))
 }
 

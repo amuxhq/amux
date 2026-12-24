@@ -55,9 +55,9 @@ impl<A> Place<A> {
 
 /// What a phone's screen reader is told differently: a control is as large as
 /// a finger finds it, and on an iPhone a choice among several is selected
-/// rather than switched on. A phone's reader offers the actions an element
-/// has, its menu's among them, so the button that opens the menu would only
-/// be one more stop.
+/// rather than switched on, and links follow the words they are in. A phone's
+/// reader offers the actions an element has, its menu's among them, so the
+/// button that opens the menu would only be one more stop.
 pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
     let menus = told.nodes.iter().map(|(id, _)| menu_of(Id(id.0)));
     let menus: HashSet<_> = menus.map(|id| NodeId(id.0)).collect();
@@ -70,6 +70,9 @@ pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
         }
     }
     let least = f64::from(fingers.ways().least * scale);
+    if fingers == Fingers::Apple {
+        links_follow(&mut told.nodes);
+    }
     for (_, node) in &mut told.nodes {
         if fingers == Fingers::Apple
             && node.role() == Role::RadioButton
@@ -92,6 +95,36 @@ pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
                 x1: at.x1 + wider,
                 y1: at.y1 + taller,
             });
+        }
+    }
+}
+
+/// VoiceOver finds nothing inside what it reads, and it reads words whole, so
+/// a link in them stands after them instead.
+fn links_follow(nodes: &mut [(NodeId, Told)]) {
+    let links: HashSet<NodeId> = nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::Link)
+        .map(|(id, _)| *id)
+        .collect();
+    let mut inside = HashMap::new();
+    for (id, node) in nodes.iter_mut() {
+        let (out, left): (Vec<_>, Vec<_>) =
+            node.children().iter().partition(|kid| links.contains(kid));
+        if !out.is_empty() && matches!(node.role(), Role::Label | Role::Heading) {
+            node.set_children(left);
+            inside.insert(*id, out);
+        }
+    }
+    for (_, node) in nodes {
+        if node.children().iter().any(|kid| inside.contains_key(kid)) {
+            let kids = node.children().iter();
+            let kids = kids.flat_map(|kid| {
+                let links = inside.get(kid).into_iter().flatten();
+                std::iter::once(*kid).chain(links.copied())
+            });
+            let kids: Vec<_> = kids.collect();
+            node.set_children(kids);
         }
     }
 }
@@ -261,7 +294,10 @@ impl<A: Clone> Geometry<A> {
             }
             if place.node.is_ready() {
                 one.add_action(Action::Click);
-            } else if place.node.is_control() {
+            } else if place.node.is_control()
+                && !(*role == Role::RadioButton && place.node.says.on == Some(true))
+            {
+                // A choice that is made already is not one that cannot be.
                 one.set_disabled();
             }
             let lines = field.map(|kept| {

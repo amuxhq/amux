@@ -40,6 +40,8 @@ pub struct DrawnField {
     pub given: Given,
     /// What it says while nothing is written in it.
     pub hint: String,
+    /// What a screen reader calls it.
+    pub called: String,
     /// What is written is not shown.
     pub secret: bool,
     /// It takes a number.

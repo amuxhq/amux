@@ -129,8 +129,9 @@ pub fn field(look: &Look, name: &str, value: &str, opens: bool) -> El<Do> {
 /// A row with a switch at its end, which `under` says more of.
 #[track_caller]
 pub fn switched(look: &Look, name: &str, under: Option<&str>, on: bool, does: Offer<Do>) -> El<Do> {
-    let what = noted(look, name, look.body, INK, under);
-    let switch = switch(look, name, on, does);
+    // The switch says both.
+    let what = noted(look, name, look.body, INK, under).unsaid();
+    let switch = switch(look, name, on, does).help(under.unwrap_or_default());
     // Beside words read this large the switch leaves them a narrow column.
     if look.stacks() {
         let what = column([what, row([switch, space()])]).gap(8.0);

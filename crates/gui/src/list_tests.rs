@@ -151,6 +151,9 @@ struct Made {
     told: Vec<Seen>,
     picked: Vec<(u32, u32, bool)>,
     keys: Vec<Key>,
+    /// What it is asked is answered later, by another change.
+    late: bool,
+    stays: bool,
 }
 
 impl App for Made {
@@ -158,7 +161,9 @@ impl App for Made {
     type Effect = ();
 
     fn step(&mut self, action: Do) -> Vec<()> {
+        self.stays = self.late;
         match action {
+            Do::Fold(_) if self.late => {}
             Do::Fold(id) => self.change(id, |line| {
                 let (open, _) = line.folded.as_mut().expect("it folds");
                 *open = !*open;
@@ -168,6 +173,10 @@ impl App for Made {
             Do::Key(key) => self.keys.push(key),
         }
         Vec::new()
+    }
+
+    fn stays(&mut self) -> bool {
+        std::mem::take(&mut self.stays)
     }
 
     fn screen(&self, _: &Around) -> El<Do> {
@@ -229,6 +238,8 @@ fn shown_in(around: Around, lines: Vec<Line>, list: Dressed) -> Screen {
         told: Vec::new(),
         picked: Vec::new(),
         keys: Vec::new(),
+        late: false,
+        stays: false,
     };
     let theme = Theme {
         dim: INK,
@@ -985,6 +996,39 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     assert!(screen.told().at_end || screen.top("fold 27") == stood + 50);
     screen.wheel(100.0);
     assert!(way_back(&screen));
+}
+
+#[test]
+fn what_is_pressed_stays_while_what_it_was_pressed_for_comes_in() {
+    let mut screen = shown(folds(1, false, 4), chat);
+    screen.change(|made| made.change(1, |line| line.folded = Some((false, 0.0))));
+    let stood = screen.top("fold 1");
+    screen.press("fold 1");
+    screen.change(|made| {
+        let work = many(100..160, 40.0).into_iter().map(Rc::new);
+        made.lines().splice(2..2, work);
+    });
+    screen.pass(1000);
+    assert_eq!(screen.top("fold 1"), stood, "it showed the end too");
+    assert!(!screen.told().at_end);
+}
+
+#[test]
+fn what_is_pressed_stays_when_the_answer_comes_a_while_later() {
+    let mut screen = shown(folds(2, false, 40), chat);
+    screen.change(|made| made.late = true);
+    screen.wheel(4000.0);
+    let stood = screen.top("fold 2");
+    screen.press("fold 2");
+    screen.pass(200);
+    screen.change(|made| {
+        let at = made.lines.iter().position(|line| line.id == 2).unwrap();
+        made.change(2, |line| line.folded = Some((true, 0.0)));
+        let work = many(100..103, 40.0).into_iter().map(Rc::new);
+        made.lines().splice(at + 1..at + 1, work);
+    });
+    screen.pass(1000);
+    assert_eq!(screen.top("fold 2"), stood);
 }
 
 #[test]

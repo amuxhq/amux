@@ -1221,6 +1221,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             }
             window::Edit::Paste => came.asks.push(Ask::Paste),
             window::Edit::Delete => shared.writing.borrow_mut().rub_out(0..0),
+            window::Edit::Reveal => self.reveals = true,
             window::Edit::SelectAll => {
                 let mut writing = shared.writing.borrow_mut();
                 let end = writing.words().len();

@@ -305,6 +305,8 @@ pub enum Edit {
     Paste,
     Delete,
     SelectAll,
+    /// Brings what is selected, or the caret, back into sight.
+    Reveal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

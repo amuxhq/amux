@@ -17,6 +17,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
 use std::rc::Rc;
@@ -87,7 +88,45 @@ pub enum Item<A> {
         on: bool,
         shortcut: Option<Shortcut>,
     },
+    /// Does something with the words selected, wherever they are; nothing
+    /// while none are.
+    Words {
+        name: String,
+        offer: Offer<OfWords<A>>,
+        shortcut: Option<Shortcut>,
+    },
     Under(String, Vec<Item<A>>),
+}
+
+/// What is done with some words.
+pub struct OfWords<A>(Rc<dyn Fn(String) -> A>);
+
+impl<A> OfWords<A> {
+    pub fn new(does: impl Fn(String) -> A + 'static) -> Self {
+        Self(Rc::new(does))
+    }
+
+    pub fn of(&self, words: String) -> A {
+        (self.0)(words)
+    }
+}
+
+impl<A> Clone for OfWords<A> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<A> fmt::Debug for OfWords<A> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("OfWords")
+    }
+}
+
+impl<A> PartialEq for OfWords<A> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// What came of an input.

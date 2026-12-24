@@ -15,7 +15,7 @@ use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::{
     Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
-    Node, Offer, Opens, Stands, Until, Words,
+    Node, OfWords, Offer, Opens, Stands, Until, Words,
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
@@ -309,6 +309,7 @@ enum ItemDoes<A> {
     Nothing,
     Act(A),
     Edit(Edit),
+    Words(OfWords<A>),
 }
 
 /// The numbers of an open menu's items start here, over those of the bar.
@@ -1533,6 +1534,16 @@ impl<A: Clone + 'static> Ui<A> {
                 self.pick_all();
                 return;
             }
+            Edit::Reveal => {
+                let picked = self.picked_ends().map(|[_, to]| to);
+                if let Some(at) = picked.or(self.focus) {
+                    self.reveal(at);
+                    self.dirty = true;
+                }
+                if picked.is_some() {
+                    return;
+                }
+            }
             _ => {}
         }
         let geometry = self.geometry.clone();
@@ -1555,6 +1566,16 @@ impl<A: Clone + 'static> Ui<A> {
             ItemDoes::Nothing => {}
             ItemDoes::Act(action) => came.actions.push(action),
             ItemDoes::Edit(edit) => self.edit(edit, came),
+            ItemDoes::Words(does) => {
+                // The words are what copying them would give.
+                let mut copied = Came::default();
+                self.edit(Edit::Copy, &mut copied);
+                let words = copied.asks.into_iter().find_map(|ask| match ask {
+                    Ask::Copy(clip) => clip.text,
+                    _ => None,
+                });
+                came.actions.extend(words.map(|words| does.of(words)));
+            }
         }
     }
 
@@ -2652,6 +2673,27 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<ItemDoes<A>>)
                     ticked: false,
                     shortcut: *shortcut,
                     edit: Some(*edit),
+                }
+            }
+            Item::Words {
+                name,
+                offer,
+                shortcut,
+            } => {
+                let off = match offer {
+                    Offer::Hidden => return None,
+                    Offer::Off(why) => Some(why.clone()),
+                    Offer::Ready(_) => None,
+                };
+                let of_words = offer.ready().cloned();
+                does.push(of_words.map_or(ItemDoes::Nothing, ItemDoes::Words));
+                MenuItem::Item {
+                    number: from + does.len() as u32 - 1,
+                    name: name.clone(),
+                    off,
+                    ticked: false,
+                    shortcut: *shortcut,
+                    edit: None,
                 }
             }
             Item::Under(name, items) => MenuItem::Under {

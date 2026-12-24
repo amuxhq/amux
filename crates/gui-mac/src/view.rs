@@ -376,6 +376,11 @@ define_class!(
             self.edit(item);
         }
 
+        #[unsafe(method(centerSelectionInVisibleArea:))]
+        fn reveal(&self, item: Option<&AnyObject>) {
+            self.edit(item);
+        }
+
         #[unsafe(method(chosen:))]
         fn chosen(&self, item: &NSMenuItem) {
             self.tell(Input::Chosen(item.tag() as u32));

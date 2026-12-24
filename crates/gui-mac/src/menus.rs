@@ -186,6 +186,7 @@ fn command(edit: Edit) -> Sel {
         Edit::Paste => sel!(paste:),
         Edit::Delete => sel!(delete:),
         Edit::SelectAll => sel!(selectAll:),
+        Edit::Reveal => sel!(centerSelectionInVisibleArea:),
     }
 }
 

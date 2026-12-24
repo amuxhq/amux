@@ -11,8 +11,8 @@ use crate::tests::{AROUND, INK, WASH, say, theme};
 use crate::text::{Span, Type, span};
 use crate::turns::{App, Turns};
 use crate::window::{
-    Around, Ask, Button, Clip, Content, Cursor, Input, Key, KeyPress, MenuItem, Modifiers, Press,
-    Time, Window,
+    Around, Ask, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem, Modifiers,
+    Press, Scroll, Scrolling, Time, Window,
 };
 
 const SET: Type = Type::words(15.0);
@@ -41,6 +41,21 @@ impl App for Made {
 
     fn screen(&self, _: &Around) -> El<Do> {
         (self.view)(self)
+    }
+
+    fn menus(&self) -> Vec<Item<Do>> {
+        let find = Item::Words {
+            name: "Find".into(),
+            offer: Offer::Ready(OfWords::new(Do::Reply)),
+            shortcut: None,
+        };
+        let reveal = Item::Edit {
+            name: "Jump".into(),
+            edit: Edit::Reveal,
+            on: true,
+            shortcut: None,
+        };
+        vec![find, reveal]
     }
 
     fn carry_out(&mut self, _: (), _: &dyn Window) {}
@@ -362,6 +377,35 @@ fn a_drag_held_past_the_edge_scrolls_on_and_takes_the_words_that_come() {
     let at = hands.place("line 2").y;
     hands.turns.frame(now + Duration::from_secs(1));
     assert_eq!(hands.place("line 2").y, at);
+}
+
+#[test]
+fn an_item_does_something_with_the_words_selected_and_another_goes_back_to_them() {
+    fn view(_: &Made) -> El<Do> {
+        let lines = (0..100).map(|line| say(&format!("line {line}")));
+        column([scroll("lines", column(lines).selects())])
+    }
+    let hands = shown(view);
+    let chooses = |item| hands.turns.input(Input::Chosen(item), Time::ZERO);
+    chooses(0);
+    let said = || hands.turns.look(|made, _| made.said.clone());
+    assert_eq!(said(), [], "nothing is selected");
+    let at = hands.start("line 2");
+    hands.press(at, Button::Main, 3, false);
+    hands.lift(at);
+    chooses(0);
+    assert_eq!(said(), [Do::Reply("line 2".into())]);
+    let scroll = Scroll {
+        at,
+        by: point(0.0, -900.0),
+        how: Scrolling::Wheel,
+    };
+    hands.turns.input(Input::Scroll(scroll), Time::ZERO);
+    hands.turns.frame(Time::ZERO);
+    assert!(hands.place("line 2").y < 0.0);
+    chooses(1);
+    hands.turns.frame(Time::ZERO);
+    assert!(hands.place("line 2").y >= 0.0);
 }
 
 #[test]

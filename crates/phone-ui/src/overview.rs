@@ -507,7 +507,7 @@ fn job(look: &Look, it: &JobLine, now_ms: i64) -> El<Do> {
 fn stops(look: &Look, asks: &StopQuestion, it: &JobLine) -> El<Do> {
     let title = format!("Stop {}?", first_line(&it.words));
     let answers = vec![
-        button(look, "Stop", Tone::Undoes, offer(&asks.stop)),
+        button(look, "Stop", Tone::Destroys, offer(&asks.stop)),
         button(look, "Cancel", Tone::Beside, offer(&asks.keep)),
     ];
     well([

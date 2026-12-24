@@ -278,6 +278,7 @@ impl App for Shows {
             })),
             Do::PickPhotos(_) => self.host.picks(true),
             Do::PickFiles(_) => self.host.picks(false),
+            Do::Report => self.host.reports(),
             Do::Clear(field) => self.host.empties(phone_ui::number(&field)),
             Do::Fold(_) | Do::EndSearch(_) => {}
         }

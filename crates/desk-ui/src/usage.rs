@@ -17,6 +17,7 @@ use gui::el::{
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
+use ui_parts::chart::{self, Meter, Plot};
 
 use crate::controls::{
     Controls, Tone, button, harmless, line_across, listed, segmented, small_button, spinner,
@@ -441,38 +442,18 @@ pub fn limit_line(limit: &LimitView, now: &Now) -> El<Do> {
 /// What is left of a window, filled from the left, with a tick where it would
 /// stand had it been used evenly since it started.
 fn meter(limit: &LimitView) -> El<Do> {
-    let tint = match limit.standing {
-        LimitStanding::Fine => SECONDARY,
-        LimitStanding::NearlyOut => NEARLY_OUT_FILL,
-        LimitStanding::Blocked => FAILURE,
-    };
-    let track = match limit.standing {
-        LimitStanding::Blocked => tint.alpha(89, 89),
-        _ => TEXT.alpha(26, 26),
-    };
-    let left = f32::from(limit.left_percent) / 100.0;
-    let even = limit
-        .pace
-        .map(|pace| f32::from(pace.even_left_percent) / 100.0);
-    let bar = |shade| column([]).round(2.5).fill(shade);
-    let kids = [
-        bar(track),
-        bar(tint),
-        maybe(even, |_| column([]).round(1.0).fill(TEXT)),
-    ];
-    let meter = by_hand(kids, move |room| {
-        let width = room.width;
-        room.put(0, rect(0.0, 3.0, width, 5.0));
-        if left > 0.0 {
-            room.put(1, rect(0.0, 3.0, (width * left).max(5.0).min(width), 5.0));
-        }
-        if let Some(even) = even {
-            let x = (width * even - 1.0).clamp(0.0, (width - 2.0).max(0.0));
-            room.put(2, rect(x, 0.0, 2.0, 11.0));
-        }
-        11.0
-    });
-    match even {
+    let meter = chart::meter(
+        limit,
+        &Meter {
+            fine: SECONDARY,
+            nearly_out: NEARLY_OUT_FILL,
+            blocked: FAILURE,
+            track: TEXT.alpha(26, 26),
+            mark: TEXT,
+            tall: 5.0,
+        },
+    );
+    match limit.pace {
         Some(_) => meter.help("The mark is where an even pace would be"),
         None => meter,
     }
@@ -511,7 +492,7 @@ fn activity(page: &UsagePage, now: &Now) -> El<Do> {
         .pad_xy(16.0, 0.0)])],
         Some(activity) => vec![
             figures(&activity.used, activity.agents.len()),
-            chart(activity, now),
+            tokens_chart(activity, now),
             column(lists(page, activity))
                 .gap(26.0)
                 .pads([14.0, 0.0, 0.0, 0.0]),
@@ -579,30 +560,16 @@ fn figures(used: &UsedView, agents: usize) -> El<Do> {
     })
 }
 
-fn colour(rgb: u32) -> Shade {
-    Shade::hex(rgb, rgb)
-}
-
 fn swatch(part: &ProviderPart) -> El<Do> {
     column([])
         .size(9.0, 9.0)
         .round(2.5)
-        .fill(colour(part.colour))
+        .fill(chart::swatch_colour(part))
         .stiff()
 }
 
 /// Tokens by day, or by hour for today, stacked by provider.
-fn chart(activity: &ActivityPage, now: &Now) -> El<Do> {
-    let total = |parts: &[ProviderPart]| parts.iter().map(|it| it.used.tokens).sum::<u64>();
-    let tallest = activity.bars.iter().map(|bar| total(&bar.parts)).max();
-    let tallest = tallest.unwrap_or(0) as f64;
-    let step = said::step(tallest);
-    let steps = match tallest > 0.0 {
-        true => (tallest / step - 1e-9).ceil() as usize,
-        false => 0,
-    };
-    let top = step * steps.max(1) as f64;
-
+fn tokens_chart(activity: &ActivityPage, now: &Now) -> El<Do> {
     let used = activity.providers.iter().filter(|it| it.used.tokens > 0);
     let legend: Vec<_> = used.collect();
     let legend = match legend.len() > 1 {
@@ -618,75 +585,24 @@ fn chart(activity: &ActivityPage, now: &Now) -> El<Do> {
         space(),
         legend,
     ]);
-
-    let count = activity.bars.len();
-    let mut kids = Vec::new();
-    // The lines across, then the bars over them, then what is written beside
-    // and under.
-    for at in 0..=steps {
-        let shade = if at == 0 { TEXT.alpha(46, 46) } else { LINE };
-        kids.push(column([]).fill(shade));
-    }
-    let shares: Vec<f32> = (0..=steps)
-        .map(|at| (step * at as f64 / top) as f32)
-        .collect();
-    for bar in &activity.bars {
-        let parts: Vec<(u32, f32)> = bar
-            .parts
-            .iter()
-            .filter(|part| part.used.tokens > 0)
-            .map(|part| (part.colour, (part.used.tokens as f64 / top) as f32))
-            .collect();
-        let spoken = bar_spoken(bar, activity.range, now);
-        let column = stack(parts).name(spoken).role(Role::Image);
-        kids.push(match bar.parts.is_empty() {
+    let look = Plot {
+        tall: PLOT,
+        under: UNDER,
+        axis: AXIS,
+        base: TEXT.alpha(46, 46),
+        line: LINE,
+        set: CAPTION,
+        ink: TERTIARY,
+    };
+    let plot = chart::plot(activity, now, &look, |bar, column| {
+        match bar.parts.is_empty() {
             true => column,
             false => column.hover(HOVER).glances(
                 Opens::After(Align::Start),
                 Duration::ZERO,
                 bar_card(bar, activity.range, now),
             ),
-        });
-    }
-    for at in 0..=steps {
-        let label = said::short(step * at as f64);
-        kids.push(words(span(label, CAPTION.even_digits(), TERTIARY)).lines(1));
-    }
-    let mut labelled = Vec::new();
-    for (at, bar) in activity.bars.iter().enumerate() {
-        if let Some(label) = said::bar_label(bar, activity.range, at, count, now) {
-            labelled.push(at);
-            kids.push(words(span(label, CAPTION, TERTIARY)).lines(1));
         }
-    }
-    let plot = by_hand(kids, move |room| {
-        let width = (room.width - AXIS - 8.0).max(0.0);
-        let slot = width / count.max(1) as f32;
-        let mut kid = 0;
-        for share in &shares {
-            let y = (PLOT - PLOT * share - 1.0).max(0.0);
-            room.put(kid, rect(0.0, y, width, 1.0));
-            kid += 1;
-        }
-        for bar in 0..count {
-            room.put(kid, rect(slot * bar as f32, 0.0, slot, PLOT));
-            kid += 1;
-        }
-        for share in &shares {
-            let (wide, tall) = (room.natural(kid), room.height_at(kid, AXIS));
-            let y = PLOT - PLOT * share - tall / 2.0;
-            room.put(kid, rect(width + 8.0, y, wide.min(AXIS), tall));
-            kid += 1;
-        }
-        for bar in &labelled {
-            let (wide, tall) = (room.natural(kid), room.height_at(kid, room.width));
-            // Under its bar, but not past either end of the plot.
-            let x = slot * (*bar as f32 + 0.5) - wide / 2.0;
-            let x = x.min(width - wide).max(0.0);
-            room.put(kid, rect(x, PLOT + 6.0, wide, tall));
-            kid += 1;
-        }
-        PLOT + UNDER
     });
     column([head, plot])
         .gap(12.0)
@@ -742,48 +658,6 @@ fn bar_card(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> El<
         .border(1.0, LINE)
         .round(CONTROL)
         .shadow(FLOATING)
-}
-
-fn bar_spoken(bar: &app_core::ActivityBar, range: ActivityRange, now: &Now) -> String {
-    let tokens: u64 = bar.parts.iter().map(|it| it.used.tokens).sum();
-    let title = said::bar_title(bar, range, now);
-    let mut spoken = format!("{title}: {} tokens", said::tokens(tokens));
-    if bar.parts.len() > 1 {
-        let parts = bar.parts.iter();
-        let parts =
-            parts.map(|it| format!("{} {}", it.provider_name, said::tokens(it.used.tokens)));
-        spoken = format!("{spoken}. {}", parts.collect::<Vec<_>>().join(", "));
-    }
-    spoken
-}
-
-/// One bar: each provider's part on the last, the topmost with round
-/// corners.
-fn stack(parts: Vec<(u32, f32)>) -> El<Do> {
-    let count = parts.len();
-    let kids: Vec<_> = parts
-        .iter()
-        .enumerate()
-        .map(|(at, (rgb, _))| {
-            let bar = column([]).fill(colour(*rgb));
-            match at + 1 == count {
-                true => bar.rounds([3.0, 3.0, 0.0, 0.0]),
-                false => bar,
-            }
-        })
-        .collect();
-    by_hand(kids, move |room| {
-        let wide = (room.width * 0.62).clamp(3.0, 28.0);
-        let x = (room.width - wide) / 2.0;
-        let mut bottom = PLOT;
-        for (at, (_, share)) in parts.iter().enumerate() {
-            let apart = if at + 1 == count { 0.0 } else { 2.0 };
-            let tall = (PLOT * share - apart).max(1.5);
-            room.put(at, rect(x, bottom - tall, wide, tall));
-            bottom -= tall + 2.0;
-        }
-        PLOT
-    })
 }
 
 /// The same work told apart by model, repository and, on an account's page,

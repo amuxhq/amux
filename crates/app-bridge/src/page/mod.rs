@@ -57,6 +57,8 @@ pub trait PageHost: Send + Sync {
     fn finishes_writing(&self);
     /// Empties the field of this number, as if the person had.
     fn empties(&self, number: u64);
+    /// Freezes what is on screen and begins a report of it.
+    fn reports(&self);
     /// Puts the keyboard away.
     fn leaves_field(&self);
 }

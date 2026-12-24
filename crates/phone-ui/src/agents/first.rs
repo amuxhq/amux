@@ -157,7 +157,7 @@ fn other_ways(look: &Look, view: &NetworkView) -> El<Do> {
 /// large.
 fn asks(look: &Look, question: &str, answer: &str, does: Offer<Do>) -> El<Do> {
     let question = words(span(question.to_owned(), look.detail, MUTED));
-    let answer = link(look, answer, look.detail.weight(MEDIUM)).press(does);
+    let answer = link(answer, look.detail.weight(MEDIUM)).press(does);
     match look.stacks() {
         true => column([question, answer.side(Align::Start)]),
         false => row([question, answer]).gap(4.0),

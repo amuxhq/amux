@@ -745,7 +745,7 @@ fn its_edge_says_no_more_once_the_person_goes_on() {
         at: None,
     };
     for scrolls in [true, false] {
-        let agent = phone.studio.agent(&format!("scrolls {scrolls}"));
+        let agent = phone.studio.agent(&format!("scrolls-{scrolls}"));
         phone.goes_live(&agent);
         assert!(phone.card().speaks && phone.card().teaches);
         let chat = phone.studio.chat(&agent);

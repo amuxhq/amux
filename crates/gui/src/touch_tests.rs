@@ -859,7 +859,7 @@ fn a_finger_that_rests_on_words_takes_one_and_has_a_menu_as_it_lifts() {
     );
     hand.up(60.0, y);
     let (names, of) = hand.menu().unwrap();
-    assert_eq!(names, ["Quote", "Copy", "Select All"]);
+    assert_eq!(names, ["Copy", "Quote", "Select All"]);
     assert!(of.x == 0.0 && of.right() > 60.0 && of.right() < words.right());
 
     // It goes while the list moves, and comes back beside the words.

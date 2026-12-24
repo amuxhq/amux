@@ -339,10 +339,9 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         }
         guard let parts = chat.flatMap(mirror.chat)?.parts else { return nil }
         if case .page(.tool(let id, .terminal)) = place { return terminalQuestion(id, parts.terminals) }
-        // A chat asks only of the comments in its own message.
-        if let asked = parts.review?.question, !talks || parts.review?.page == nil {
-            return .init(asked)
-        }
+        // The chat's message box asks of its comments too, over a review it was
+        // written from: of the two screens only the one in sight can ask.
+        if let asked = parts.review?.question { return .init(asked) }
         guard talks, let asked = parts.card?.stopping, asked.job == nil else { return nil }
         return .init(
             title: String(localized: "Stop \(parts.agent.name)?"), message: ChatWords.stopSubagentLeaves,

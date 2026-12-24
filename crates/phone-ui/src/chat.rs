@@ -6,7 +6,7 @@ use std::time::Duration;
 use app_core::feed::FeedAct;
 use app_core::kit::ChatId;
 use app_core::{
-    Act, AgentExit, Attention, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait,
+    Act, AgentExit, Attention, AwayReason, CardState, ChatPane, ChatProblem, ComposerWait, RowKind,
 };
 use app_phone::PhoneScreen;
 use gui::el::{
@@ -14,6 +14,7 @@ use gui::el::{
 };
 use gui::geom::rect;
 use gui::text::span;
+use ui_format::ProsePart;
 use ui_parts::feed::{leads, preview_of};
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::said::offer;
@@ -118,7 +119,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
             hosted(OVERVIEW_TAB).size(wide, tall)
         })]),
     ];
-    by_hand(kids, move |room| {
+    let page = by_hand(kids, move |room| {
         let Some(height) = room.height else {
             return 0.0;
         };
@@ -159,7 +160,30 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         room.put(7, rect(across - wide, rows - FOOT - tall, wide, tall));
         height
     })
-    .grow()
+    .grow();
+    announcing(page, chat)
+}
+
+/// The agent's newest finished reply is said to a screen reader as it comes,
+/// by itself. Not while the chat is still being read in, whose replies are not
+/// news.
+fn announcing(page: El<Do>, chat: &ChatPane) -> El<Do> {
+    if chat.feed.loading {
+        return page;
+    }
+    let newest = chat.rows.iter().rev().find_map(|row| match &row.kind {
+        RowKind::Prose {
+            text,
+            streaming: false,
+            working_note: false,
+        } => Some((row, text)),
+        _ => None,
+    });
+    let Some((row, text)) = newest else {
+        return page.announces("no reply", "");
+    };
+    let words: Vec<_> = text.iter().filter_map(ProsePart::source).collect();
+    page.announces(&row.id, words.join("\n"))
 }
 
 /// How long a chat's page stands as it is though nothing happens: what the

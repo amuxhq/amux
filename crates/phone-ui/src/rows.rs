@@ -76,7 +76,9 @@ pub fn line(look: &Look, lead: El<Do>, what: El<Do>, trail: El<Do>) -> El<Do> {
 pub fn line_in(look: &Look, inset: f32, lead: El<Do>, what: El<Do>, trail: El<Do>) -> El<Do> {
     let lead = match lead.is_nothing() {
         true => lead,
-        false => middle(lead).width(LEAD).stiff(),
+        // Wider than its column once a mark grows past it, so it never lies
+        // against the words.
+        false => middle(lead).least(LEAD, 0.0).stiff(),
     };
     let trail = if trail.is_nothing() {
         trail
@@ -190,13 +192,20 @@ pub fn heading(look: &Look, title: &str, under: Option<&str>) -> El<Do> {
     if look.system == System::Android {
         return nothing();
     }
-    margin([said(look, title, look.title, INK, under)])
+    let spoken = match under {
+        Some(under) if !under.is_empty() => format!("{title}, {under}"),
+        _ => title.to_owned(),
+    };
+    let heading = said(look, title, look.title, INK, under);
+    margin([heading.role(Role::Heading).name(spoken)])
 }
 
 /// What the rows under it are, in capitals.
 pub fn caps(look: &Look, said: &str) -> El<Do> {
     let set = look.caption.weight(SEMIBOLD);
-    words(span(said.to_uppercase(), set, FAINT)).name(said.to_owned())
+    words(span(said.to_uppercase(), set, FAINT))
+        .name(said.to_owned())
+        .role(Role::Heading)
 }
 
 /// The same with something quieter at its other end, over a group.
@@ -243,7 +252,8 @@ fn beside(it: Beside) -> El<Do> {
 pub fn header(look: &Look, said: &str) -> El<Do> {
     let inset = MARGIN + 4.0;
     let set = look.detail.weight(SEMIBOLD);
-    column([words(span(said.to_owned(), set, MUTED))]).pads([4.0, MARGIN, 0.0, inset])
+    let said = words(span(said.to_owned(), set, MUTED)).role(Role::Heading);
+    column([said]).pads([4.0, MARGIN, 0.0, inset])
 }
 
 /// A small word on a ground of its own at a row's end, to be pressed.

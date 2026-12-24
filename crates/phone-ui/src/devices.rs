@@ -8,6 +8,7 @@ use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
 use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::said::{Now, device, facts, offer};
 use ui_parts::{devices as said, icons};
 use wire::Platform;
@@ -77,7 +78,7 @@ fn none(look: &Look, network: Option<&NetworkView>) -> El<Do> {
     let how = "Open amux on a device on this network to pair it, or scan the code it shows with the \
                Camera app.";
     let found = column([
-        words(span("No devices yet", look.title, INK)),
+        words(span("No devices yet", look.title, INK)).role(Role::Heading),
         words(span(
             "A device running amux on this network appears here, ready to pair.",
             look.detail,
@@ -380,7 +381,7 @@ fn offered_page(row_of: &DeviceRow, app: &FromApp) -> El<Do> {
     };
     let content = vec![
         tile(look, glyph(row_of.platform), INK),
-        centred(name, look.title, INK),
+        centred(name, look.title, INK).role(Role::Heading),
         centred(&reach, look.detail, MUTED),
         centred(meaning, look.body, MUTED),
     ];
@@ -414,7 +415,7 @@ pub fn unpairing(question: &UnpairQuestion, app: &FromApp) -> El<Do> {
         tick(look, &does, &when, question.others_too, offer(turn))
     });
     let content = vec![
-        words(span(format!("Unpair {name}?"), look.title, INK)),
+        words(span(format!("Unpair {name}?"), look.title, INK)).role(Role::Heading),
         words(span(lost, look.body, MUTED)),
         maybe(question.failed.as_ref(), |why| {
             words(span(said::still_paired(why), look.detail, REMOVED))

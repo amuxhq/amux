@@ -8,6 +8,7 @@ use app_core::{AskBody, AskCard, FilePatch};
 use gui::el::{Align, El, column, rich, row, scroll, sideways, words};
 use gui::list::{RowId, list_of};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_format::{HighlightedCode, LineKind, TokenKind};
 
 use crate::does::Does;
@@ -204,6 +205,7 @@ fn drawn<A: Does>(look: &Look, row_: &Row, wraps: bool) -> El<A> {
             let sign = words(span(sign, look.small_code, ink))
                 .lines(1)
                 .side(Align::Middle);
+            let text = runs.iter().map(|(text, _)| text.as_str());
             let runs = runs.iter().map(|(text, kind)| {
                 span(
                     text.clone(),
@@ -214,6 +216,14 @@ fn drawn<A: Does>(look: &Look, row_: &Row, wraps: bool) -> El<A> {
             let code = match wraps {
                 true => rich(runs).grow(),
                 false => rich(runs).lines(1).stiff(),
+            };
+            // A screen reader reads it as one line, and says whose it is.
+            let text: String = text.collect();
+            let spoken = match kind {
+                LineKind::Added => format!("added: {text}"),
+                LineKind::Removed => format!("removed: {text}"),
+                LineKind::Context if text.is_empty() => "blank line".to_owned(),
+                LineKind::Context => text,
             };
             // What goes on under the line keeps to where its code starts.
             let indent = "\u{a0}".repeat(*indent);
@@ -226,7 +236,9 @@ fn drawn<A: Does>(look: &Look, row_: &Row, wraps: bool) -> El<A> {
                 code.joined(""),
             ])
             .cross(Align::Start)
-            .pad_xy(0.0, 1.0);
+            .pad_xy(0.0, 1.0)
+            .role(Role::Label)
+            .name(spoken);
             match wash {
                 Some(wash) => line.fill(wash),
                 None => line,

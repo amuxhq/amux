@@ -7,6 +7,7 @@ use app_core::{ActivityRange, LimitStanding, LimitView, UsageAccount, UsedView};
 use gui::color::Shade;
 use gui::el::{El, Offer, Opens, column, maybe, nothing, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::chart::{self, Meter, Plot, meter, swatch_colour};
 use ui_parts::look::{MEDIUM, SEMIBOLD};
 use ui_parts::marks::provider_mark;
@@ -94,7 +95,7 @@ pub fn account(view: &UsagePage, open: &AccountPage, app: &FromApp) -> El<Do> {
 pub fn redeem(question: &RedeemQuestion, app: &FromApp) -> El<Do> {
     let look = app.look;
     let content = vec![
-        words(span("Redeem this reset?", look.title, INK)),
+        words(span("Redeem this reset?", look.title, INK)).role(Role::Heading),
         words(span(
             said::redeem_warning(&question.account),
             look.body,

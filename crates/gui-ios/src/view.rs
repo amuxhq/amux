@@ -500,6 +500,9 @@ impl View {
         let covers = keyboard.covers(self, now);
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
+        // UIKit leaves it at 1 on a view that draws nothing itself, and
+        // AccessKit goes by it to place what VoiceOver is told of.
+        self.setContentScaleFactor(scale);
         let traits = self.traitCollection();
         let mut edges = scroll.map_or_else(|| self.safeAreaInsets(), |it| it.safeAreaInsets());
         // The page goes under a bar that folds by its own scrolling: were its
@@ -634,7 +637,7 @@ impl View {
         let ivars = self.ivars();
         if ivars.untold.replace(false) {
             ivars.told_at.set(now());
-            ivars.access.update(&ivars.content);
+            ivars.access.update(&ivars.content, self.scale() as f32);
         }
     }
 
@@ -646,6 +649,17 @@ impl View {
         let was = ivars.done.replace(wants.clone());
         self.give_keys(was.keyboard, wants.keyboard);
         ivars.menus.over_words(self, wants.over_words.as_ref());
+        if wants.announced.0 != was.announced.0 {
+            let words = NSString::from_str(&wants.announced.1);
+            // SAFETY: a string is what an announcement takes, and the name
+            // is the system's.
+            unsafe {
+                UIAccessibilityPostNotification(
+                    UIAccessibilityAnnouncementNotification,
+                    Some(&words),
+                )
+            };
+        }
         if wants.ticks != was.ticks {
             UISelectionFeedbackGenerator::feedbackGeneratorForView(self).selectionChanged();
         }

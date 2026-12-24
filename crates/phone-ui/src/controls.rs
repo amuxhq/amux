@@ -20,6 +20,9 @@ use crate::look::*;
 
 /// How large a round button is.
 pub const ROUND: f32 = 34.0;
+/// As large as the icon alone on a button grows: any larger and it lies over
+/// what is beside the button.
+const ICON: f32 = 30.0;
 
 /// What is docked at an end of the page on a ground of its own. Its outline
 /// is enough: only what floats has a [shadow](Look::floating).
@@ -97,7 +100,9 @@ pub fn icon_button(
         Offer::Off(_) => FAINT,
         Offer::Ready(_) => MUTED,
     };
-    middle(mark(icon, look.grown(21.0), ink))
+    // Side by side, each still has the room a finger needs.
+    let [wide, tall] = [wide, tall].map(|side| side.max(look.least()));
+    middle(mark(icon, look.grown(21.0).min(ICON), ink))
         .size(wide, tall)
         .stiff()
         .round(CONTROL)
@@ -111,7 +116,7 @@ pub fn cross(look: &Look, name: &str, does: Offer<Do>) -> El<Do> {
     if matches!(does, Offer::Hidden) {
         return nothing();
     }
-    middle(mark(icons::X, look.grown(13.0), MUTED))
+    middle(mark(icons::X, look.grown(13.0).min(20.0), MUTED))
         .size(24.0, 24.0)
         .stiff()
         .round(12.0)
@@ -197,7 +202,12 @@ pub fn tick(look: &Look, said: &str, under: &str, on: bool, does: Offer<Do>) -> 
     let set = |said: &str, set, ink| words(span(said.to_owned(), set, ink));
     let what = column([set(said, look.body, INK), set(under, look.caption, MUTED)]).gap(2.0);
     match look.system {
-        System::Iphone => row([what.grow(), switch(look, said, on, does)]).gap(12.0),
+        // The switch says both, as the box's row does.
+        System::Iphone => row([
+            what.unsaid().grow(),
+            switch(look, said, on, does).help(under),
+        ])
+        .gap(12.0),
         System::Android => {
             let side = look.grown(19.0);
             let square = if on {
@@ -304,7 +314,9 @@ pub fn search_field(
 ) -> El<Do> {
     let number = number(field);
     let lead = match out {
-        Offer::Hidden => middle(mark(icons::SEARCH, look.grown(18.0), MUTED)).size(40.0, 44.0),
+        Offer::Hidden => middle(mark(icons::SEARCH, look.grown(18.0), MUTED))
+            .least(40.0, 44.0)
+            .pad_xy(8.0, 0.0),
         out => icon_button(look, icons::ARROW_LEFT, "Close Search", [44.0, 44.0], out),
     };
     row([

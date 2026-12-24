@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use accesskit::Role;
+
 use crate::coast::{Coast, Track, carries};
 use crate::el::{Came, Id, Is, Link, Node, Offer};
 use crate::geom::{Point, Rect, Round, point, rect};
@@ -31,7 +33,7 @@ pub(crate) struct Ways {
     /// How far beside a control a finger that went off it still counts.
     leaves: f32,
     /// The least side of what a finger is to hit.
-    least: f32,
+    pub(crate) least: f32,
     /// How long one rests on words to select one.
     rests: Duration,
     /// How long one rests on a row that can be picked to pick it.
@@ -300,6 +302,58 @@ fn aside_of<A>(node: &Node<A>) -> Option<Rc<RefCell<Sideways>>> {
         Is::Sideways(aside) => Some(aside.clone()),
         Is::Slot(kept) => kept.borrow().goes_aside().map(|aside| aside.0),
         _ => None,
+    }
+}
+
+impl<A: Clone + 'static> Ui<A> {
+    /// What a finger does not have as much room for as the system asks,
+    /// because a control beside it takes some of it: one message for each. A
+    /// link among words is as large as the words, and what floats over a list
+    /// takes from it only where the list happens to be.
+    pub fn crowded(&mut self) -> Vec<String> {
+        let least = self.ways().least;
+        let geometry = self.level(Duration::ZERO);
+        let list_of = |at: usize| {
+            geometry
+                .within(at)
+                .find(|&up| matches!(geometry.places[up].node.is, Is::List(_)))
+        };
+        let around = |it: usize, up: usize| geometry.within(it).any(|one| one == up);
+        // Short of it by a point either way.
+        let far = least / 2.0 - 1.0;
+        let ways = [(far, 0.0), (-far, 0.0), (0.0, far), (0.0, -far)];
+        let mut crowded = Vec::new();
+        for (at, place) in geometry.places.iter().enumerate() {
+            let node = &place.node;
+            let whole = place.at.both(place.clip.rect) == place.at;
+            if !node.is_ready() || node.says.role == Some(Role::Link) || !whole {
+                continue;
+            }
+            if !geometry.lives(at) {
+                continue;
+            }
+            let taken = ways.iter().find_map(|&(x, y)| {
+                let hit = geometry.hit(place.at.centre() + point(x, y), least)?;
+                let other = &geometry.places[hit].node;
+                let beside = hit != at
+                    && other.is_control()
+                    && other.says.role != Some(Role::Link)
+                    && list_of(hit) == list_of(at)
+                    && !around(at, hit)
+                    && !around(hit, at);
+                beside.then(|| other.name())
+            });
+            if let Some(other) = taken {
+                crowded.push(format!(
+                    "no room for a finger: {:?} of {:.0}x{:.0} loses some to {other:?}: {}",
+                    node.name(),
+                    place.at.width,
+                    place.at.height,
+                    node.says.from
+                ));
+            }
+        }
+        crowded
     }
 }
 

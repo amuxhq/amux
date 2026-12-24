@@ -369,12 +369,14 @@ fn task(look: &Look, it: &TaskLine, current: &str) -> El<Do> {
         look.body
     };
     row([
-        mark(with, icon(look), icon_ink).stiff().name(state),
+        mark(with, icon(look), icon_ink).stiff(),
         words(span(said.to_owned(), set, ink)).grow(),
     ])
     .cross(Align::Start)
     .gap(BETWEEN)
     .pad_xy(IN, 9.0)
+    .role(Role::Label)
+    .name(format!("{said}, {state}"))
 }
 
 /// The one line that things which are over are, and whether it lists them.

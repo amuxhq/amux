@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 
 use accesskit::{
-    Action, CustomAction, Node as Told, NodeId, Rect as Bounds, Role, TreeId, TreeInfo, TreeUpdate,
+    Action, CustomAction, Node as Told, NodeId, Rect as Bounds, Role, Toggled, TreeId, TreeInfo,
+    TreeUpdate,
 };
 
 use crate::el::{Id, Is, Item, Offer};
 use crate::ui::{Geometry, Place};
+use crate::window::Fingers;
 
 const ROOT: NodeId = NodeId(0);
 
@@ -42,6 +44,37 @@ impl<A> Place<A> {
         };
         let given = node.says.name.clone();
         given.unwrap_or_else(|| if by_words { node.said() } else { String::new() })
+    }
+}
+
+/// What a phone's screen reader is told differently: a control is as large as
+/// a finger finds it, and on an iPhone a choice among several is selected
+/// rather than switched on.
+pub fn for_fingers(told: &mut TreeUpdate, fingers: Fingers, scale: f32) {
+    let least = f64::from(fingers.ways().least * scale);
+    for (_, node) in &mut told.nodes {
+        if fingers == Fingers::Apple
+            && node.role() == Role::RadioButton
+            && let Some(on) = node.toggled()
+        {
+            node.clear_toggled();
+            node.set_selected(on == Toggled::True);
+        }
+        // A link among words is as large as the words.
+        let pressed = node.supports_action(Action::Click) || node.is_disabled();
+        if pressed
+            && node.role() != Role::Link
+            && let Some(at) = node.bounds()
+        {
+            let wider = (least - (at.x1 - at.x0)).max(0.0) / 2.0;
+            let taller = (least - (at.y1 - at.y0)).max(0.0) / 2.0;
+            node.set_bounds(Bounds {
+                x0: at.x0 - wider,
+                y0: at.y0 - taller,
+                x1: at.x1 + wider,
+                y1: at.y1 + taller,
+            });
+        }
     }
 }
 
@@ -88,19 +121,30 @@ fn can_do<A: Clone>(items: &[Item<A>], offered: &mut Vec<(String, A)>) {
 
 impl<A> Geometry<A> {
     /// Each place that is something, by its number, with the nearest such
-    /// place it is in. What is in a control is part of its name.
+    /// place it is in. What is in a control is part of its name, and so is
+    /// what is in a heading, a label or a choice that was given one.
     pub(crate) fn told(&self) -> Vec<(usize, Role, Option<usize>)> {
-        let mut near: Vec<(Option<usize>, bool)> = Vec::with_capacity(self.places.len());
+        // For each place: the nearest that is something, whether a control's
+        // or a name's words stand for it, and whether nothing is said of it.
+        let mut near: Vec<(Option<usize>, bool, bool)> = Vec::with_capacity(self.places.len());
         let mut told = Vec::new();
         for (at, place) in self.places.iter().enumerate() {
-            let (parent, within) = place.parent.map_or((None, false), |up| near[up]);
+            let up = place.parent.map_or((None, false, false), |up| near[up]);
+            let (parent, within, unsaid) = up;
+            let says = &place.node.says;
+            let unsaid = unsaid || says.unsaid;
             let control = place.node.is_control();
             let role = place.role().filter(|_| !within || control);
-            let role = role.filter(|_| self.lives(at) && !place.node.says.for_pointer);
+            let role = role.filter(|_| self.lives(at) && !says.for_pointer && !unsaid);
             if let Some(role) = role {
                 told.push((at, role, parent));
             }
-            near.push((role.map(|_| at).or(parent), within || control));
+            let stands = matches!(
+                says.role,
+                Some(Role::Heading | Role::Label | Role::RadioButton)
+            );
+            let whole = control || (stands && says.name.is_some());
+            near.push((role.map(|_| at).or(parent), within || whole, unsaid));
         }
         told
     }

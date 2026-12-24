@@ -102,7 +102,7 @@ pub fn asks(
             panel(look, [column(kids).gap(12.0).pad_xy(0.0, 16.0).grow_down()])
         }
     };
-    let whole = whole.role(Role::Group).name(headline);
+    let whole = whole.role(Role::Group);
     // Another ask is another card: nothing scrolled in this one is left in it.
     column([whole.id(&card.key).grow_down()]).grow_down()
 }
@@ -146,6 +146,7 @@ impl Ask<'_> {
                 look.body.weight(SEMIBOLD),
                 INK,
             ))
+            .role(Role::Heading)
             .grow(),
             maybe(says::position(card), |at| {
                 words(span(at, look.small_mono, MUTED)).lines(1).stiff()
@@ -446,6 +447,7 @@ impl Ask<'_> {
             mark(icons::CHEVRON_RIGHT, look.grown(14.0), MUTED).stiff(),
         ])
         .gap(5.0)
+        .least(0.0, look.least())
         .round(6.0)
         .press(does);
         row([shown, space()])

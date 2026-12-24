@@ -9,6 +9,7 @@ use app_phone::{PhoneIntent, PhonePage};
 use gui::brush::Drawing;
 use gui::el::{El, Item, Offer, column, mark, maybe, nothing, row, words};
 use gui::text::span;
+use gui::window::accesskit::Role;
 use ui_parts::look::SEMIBOLD;
 use ui_parts::said::{count_of, offer};
 use ui_parts::{icons, middle, notices};
@@ -199,6 +200,7 @@ pub fn one(look: &Look, line: &ProfileLine) -> El<Do> {
         .pad_xy(16.0, 11.0)
         .held(HELD)
         .name(format!("{name}, {under}"))
+        .role(Role::RadioButton)
         .on(line.in_front);
     let whole = match does {
         Offer::Hidden => whole,

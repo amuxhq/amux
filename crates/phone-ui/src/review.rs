@@ -17,6 +17,7 @@ use app_core::review::{
 use app_core::{Act, FieldId, ReviewBanner, ReviewRow, ReviewRowOf, ReviewView};
 use app_phone::PhoneScreen;
 use gui::brush::Drawing;
+use gui::color::Shade;
 use gui::el::{Align, El, Offer, column, hosted, mark, maybe, nothing, row, scroll, words};
 use gui::list::{Go, Pick, Reading, RowId, Spot, To, list_of};
 use gui::text::span;
@@ -89,7 +90,7 @@ struct Above {
 #[derive(PartialEq)]
 enum Value {
     Above(Rc<Above>),
-    Row(Shown),
+    Row(Box<Shown>),
 }
 
 pub fn review(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
@@ -245,7 +246,7 @@ fn code_rows(
             }
             _ => {}
         }
-        Value::Row(shown)
+        Value::Row(Box::new(shown))
     };
     let asked = page.jump.as_ref().map(|jump| jump.n);
     let jump = page.jump.as_ref().map(|jump| {
@@ -392,7 +393,8 @@ fn banner(look: &Look, it: &ReviewBanner, refresh: &app_core::Offer) -> El<Do> {
     ])
     .gap(10.0)
     .pad(14.0)
-    .fill(RAISED)
+    // On white it needs no ground to be told from the files under it.
+    .fill(Shade::hex(0xFFFFFF, 0x1C1C1E))
     .round(CONTROL)
 }
 
@@ -495,7 +497,7 @@ fn round(id: &ChatId, round: &ReviewRoundView, rows: &ReviewRows, app: &FromApp)
         let tall = style.set.tall();
         let value = move |rows: &[Entry], at: usize| match &rows[at] {
             Entry::Above => Value::Above(above.clone()),
-            Entry::Row(row) => Value::Row(Shown::of(row.clone(), style.clone())),
+            Entry::Row(row) => Value::Row(Box::new(Shown::of(row.clone(), style.clone()))),
         };
         list_of(
             ("round", id, round.number),

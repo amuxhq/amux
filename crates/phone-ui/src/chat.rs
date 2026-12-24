@@ -90,7 +90,6 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         column([maybe(blank(chat), |said| notice(look, said))]).unfelt(),
         fade,
         to_newest(look, id, chat).id("to newest"),
-        foot,
         column([maybe(parent, |parent| {
             let said = format!("From {}", parent.card.name);
             let card = &parent.card;
@@ -111,7 +110,9 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
             .held(HELD)
             .press(offer(&parent.go))
         })]),
+        // In the order they are read, down the screen.
         over,
+        foot,
         // Last, so that nothing is painted over it, which would be a surface
         // more.
         column([maybe(chat.card.as_ref(), |_| {
@@ -127,13 +128,13 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
         let floats = wide - 2.0 * FLOATS_IN;
         let ends = height - bottom - FOOT;
         // With the room over and under it, which is there for nothing too.
-        let over = room.height_at(6, wide) - 16.0;
+        let over = room.height_at(5, wide) - 16.0;
         let least = if over > 0.0 {
             over.min(most * OVER)
         } else {
             0.0
         };
-        let foot = room.height_at(4, floats).min(most - least);
+        let foot = room.height_at(6, floats).min(most - least);
         let over = over.min(most - foot);
         let rows = ends - foot - if over > 0.0 { over + 8.0 } else { 0.0 };
         room.put(0, rect(0.0, 0.0, across, rows));
@@ -150,12 +151,12 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
             false => 0.0,
         };
         room.put(2, rect(0.0, rows - fades - 16.0, across, fades + 16.0));
-        room.put(4, rect(left + FLOATS_IN, ends - foot, floats, foot));
+        room.put(6, rect(left + FLOATS_IN, ends - foot, floats, foot));
         if over > 0.0 {
-            room.put(6, rect(left, rows - 8.0, wide, over + 16.0));
+            room.put(5, rect(left, rows - 8.0, wide, over + 16.0));
         }
-        let named = room.natural(5).min(floats);
-        room.put(5, rect(left + FLOATS_IN, top, named, line));
+        let named = room.natural(4).min(floats);
+        room.put(4, rect(left + FLOATS_IN, top, named, line));
         let [wide, tall] = TAB;
         room.put(7, rect(across - wide, rows - FOOT - tall, wide, tall));
         height

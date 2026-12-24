@@ -157,6 +157,7 @@ pub fn choice(
     line(look, radio(look, picked), what, nothing())
         .held(HELD)
         .name(name.to_owned())
+        .help(under.unwrap_or_default())
         .role(Role::RadioButton)
         .on(picked)
         .press(does)

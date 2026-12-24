@@ -166,10 +166,9 @@ selection's text and the arrow keys a tap needs, and holds the phone's key
 row. The apps draw what it hands over.
 
 - **The desktop app** draws with `crates/desk-ui/src/tools/terminal`.
-- **iPhone** draws with `AmuxTerminal` (in
-  `apps/apple/Packages/AmuxCore`): the theme, the screen and its scrolling,
-  and the painter. Its view is `TerminalGridView` in `AmuxFeatures`, a scroll view over the
-  whole scrollback.
+- **iPhone** draws with `crates/phone-ui/src/terminal.rs`, over the grid the
+  desktop app has too (`crates/ui-parts/src/grid`). What is typed comes through
+  a view of the app's own ([terminals on the iPhone](IOS.md#terminals)).
 - **Android** draws with the Compose view in `apps/android/features`.
 
 **Links.** The model marks addresses and paths in what the screen says, one

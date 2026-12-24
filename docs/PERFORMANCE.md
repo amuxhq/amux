@@ -430,8 +430,7 @@ marks and the chat's activity line were redrawn by SwiftUI on every display fram
 composer around the line: a working chat with nothing arriving held the main thread near 31% busy, and home with a
 working fleet near 32%. Drawn into a canvas on a clock capped at 60 Hz, with the line's elapsed time on a clock of
 its own that ticks once a second, they halved (about 16.5%), the rest being SwiftUI's per-frame update of a view
-hierarchy with one animation in it. Run by Core Animation from the same curves (`WorkingMotionView`, in
-[the iPhone app](IOS.md#working-motion-is-run-by-core-animation)), they leave the main thread at about 2% in a working chat and 4% on home.
+hierarchy with one animation in it. Run by Core Animation from the same curves they leave the main thread at about 2% in a working chat and 4% on home.
 
 ## The chat benchmarks
 

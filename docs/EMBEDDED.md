@@ -13,7 +13,7 @@ seven crates (plus `uniffi-bindgen` at build time):
 | `app-desk` | The desktop app's core (`DeskCore`) over `app-core`: window, sidebar, tool tabs, navigation history, menus and keyboard shortcuts |
 | `app-phone` | The iPhone and Android apps' core (`PhoneCore`) over `app-core`: tabs, navigation stacks, sheets and system Back handling |
 | `app-driver` | Runs any `app-core` app against a daemon: `Driver` makes the gRPC/in-memory calls through `client` and posts replies; `Runner` holds the core and driver behind one lock for main-thread intents and core-thread pumping, for native apps that keep a copy of the screen; `Owned` holds them on one thread, for clients in Rust that read the screen where it is |
-| `app-values` | UniFFI value definitions shared across Swift and Kotlin (start config, lifecycle, account requests, terminal helpers), the code colouring an app draws with (`highlight_block`, `highlight_patch`, `highlight_file`), and re-exported scaffolding for `app-phone` so storybooks draw without linking the runtime |
+| `app-values` | UniFFI value definitions shared across Swift and Kotlin (start config, lifecycle, account requests, terminal helpers), and re-exported scaffolding for `app-phone`, so tests and Android's storybook read the core's values without linking the runtime |
 | `app-embedded` | The daemon hosted in the phone's own process: one installation with one profile per account, each with its identity, trust, store of replica rows, pairing, direct links and relay link; and `Phone`, the driver that steps its cores on a wake descriptor and confines its transport to one thread |
 | `app-bridge` | The slim UniFFI bridge over `PhoneApp` and `ReadFile`, top-level stateless calls (`version`, `bytes_received`, `previews_live`, `page_url`, `page_path`, `page_may_go`, `account_request`), and the compiled library (`libamux_app.a` on iOS, `libamux_app.so` on Android and host JVM) |
 
@@ -44,7 +44,7 @@ architectural boundaries:
 | `app-desk` | at most `app-core` |
 | `app-phone` | at most `app-core` |
 | `app-driver` | `app-core`, `client`, `wire` |
-| `app-values` | `app-core`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` |
+| `app-values` | `app-core`, `app-phone`, `ui-format`, `ui-state`, `wire` |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` |
 | `app-bridge` | `app-core`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `node`, `tls`, `ui-format`, `wire` |
 
@@ -197,8 +197,7 @@ neither generated binding set is committed:
 - **Apple (`//apps/apple/Packages/AmuxCore:uniffi-swift`):** splits the
   generated bindings into core types (`AmuxAppCore`, covering `wire`,
   `ui-state`, `ui-format`, `app-core`, `app-desk`, `app-phone`), app-layer
-  value types (`AmuxValues`, usable by storybooks and wording tests without
-  linking the runtime), and bridge wrappers (`AmuxBridge`, linked against
+  value types (`AmuxValues`, usable by tests without linking the runtime), and bridge wrappers (`AmuxBridge`, linked against
   `libamux_app.a`).
 - **Android (`//apps/android/core/values:uniffi-kotlin`):** generates the
   pure-JVM value and bridge bindings (`amux_wire.kt`, `amux_ui_state.kt`,
@@ -271,7 +270,7 @@ directly, so no XCFramework is assembled (`apps/apple/Packages/AmuxCore/BUCK`,
   dead-strip the bridge. `just ios scope-audit` refuses a Release app that
   loads SQLite from the system rather than carrying the bridge's.
 - Bridge-free targets, such as the packages' tests, link `AmuxValuesArchive`
-  (`app-values` alone, with the code highlighter and no runtime).
+  (`app-values` alone, with no runtime).
 
 A simulator build and a device build are different configurations of the
 same targets, so neither invalidates the other.

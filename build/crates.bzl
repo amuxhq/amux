@@ -451,13 +451,11 @@ CRATES = {
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-term:app-term",
-            "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
             "//crates/os:os",
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
-            "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
@@ -892,7 +890,6 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/source-tree:source-tree",
-            "//third-party/rust:serde",
             "//third-party/rust:serde_json"
         ],
         "when": {},

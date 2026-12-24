@@ -18,7 +18,6 @@ app-core = { workspace = true }
 app-desk = { workspace = true }
 app-driver = { workspace = true }
 app-term = { workspace = true }
-app-values = { workspace = true }
 clap = { workspace = true }
 client = { workspace = true }
 crossterm = { workspace = true }
@@ -31,7 +30,6 @@ test-chats = { workspace = true }
 tokio = { workspace = true }
 tui = { workspace = true }
 ui-state = { workspace = true }
-ui-format = { workspace = true }
 uniffi = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 

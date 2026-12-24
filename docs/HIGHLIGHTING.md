@@ -147,26 +147,19 @@ code and schema languages (data and markup languages report
 
 ## Where it runs
 
-- **The formatting layer (`crates/ui-code`, `crates/ui-format` & `crates/app-values`):**
+- **The formatting layer (`crates/ui-code` & `crates/ui-format`):**
   Pure synchronous `highlight_block(code, info)`, `highlight_patch(path, hunks)`,
   and `highlight_file(path, text)` pack directly from `highlight_with` /
   `highlight_line` into `ui_format::HighlightedCode` (packed `(start, end, tag)`
   `u32` triples + 31-bit FNV-1a line hashes) with zero per-token `String`
   allocations. Each hunk of a patch is coloured independently, and old/new
-  sides within a hunk are lexed separately with `highlight_line`. The UniFFI
-  exports live in [`crates/app-values/src/code.rs`](../crates/app-values/src/code.rs)
-  rather than `app-bridge` because colouring needs no runtime, so a
-  storybook that links only `app-values` colours code identically to the
-  app ([iPhone](IOS.md)).
+  sides within a hunk are lexed separately with `highlight_line`.
 - **The terminal (`crates/tui/src/code.rs`):** Calls `ui_code` synchronously
   with no unsettled redraw scheduling; maps each `TokenKind` to the theme's
   syntax palette (and over diff tints on edit cards).
-- **Apple (`CodeHighlighting.swift`) & Android (`CodeHighlighting.kt`):**
-  On Apple every screen is handed `CodeHighlighting.shared` unless a test
-  hands it another; both
-  platforms fetch once off the main thread (or hit the in-memory request
-  cache), keep block/patch results by content, and draw. No 50 ms `settled`
-  retry polling.
+- **The apps (`crates/ui-parts`):** The pages of the desktop and the phones ask
+  `ui_code` off the main thread, keep what comes back by content, and draw it in
+  the look's syntax colours. Until it is there, the code is drawn plain.
 - **The agent's host (`crates/node/src/reviews/files.rs`):** Runs
   `highlight::analyze` once per uncached blob, caches flat `Body::Code`
   (`Box<[ReviewRun]>` + `Box<[u32]>` line starts + `Definitions`) by object id
@@ -229,7 +222,5 @@ measurements above did not slow down, and the same large review went from
 | Block, patch (per-side & per-hunk), and file packing | [`crates/ui-code/src/lib.rs`](../crates/ui-code/src/lib.rs) | `just test-crate ui-code` |
 | `HighlightedCode` JSON shape and span expansion | [`crates/ui-format/src/code.rs`](../crates/ui-format/src/code.rs) | `just test-crate ui-format` |
 | TUI markdown rendering, diff tints, and palette contrast | `crates/tui/src/` | `just test-tui` |
-| Bridge highlighting and values round-trips | [`crates/app-values/src/code.rs`](../crates/app-values/src/code.rs) | `just test-crate app-values` |
-| Swift `CodeHighlightingTests`, `NativeTextTests` | `apps/apple/` | `just ios unit` |
 | Kotlin `CodeHighlightingTest`, `FileScreenTest` | `apps/android/` | Android unit tests |
 | Host review highlighting, definitions, caching, and streaming | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |

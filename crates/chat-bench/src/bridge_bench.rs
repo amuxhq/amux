@@ -2,7 +2,7 @@
 //! FFI round-trip cost (`Lower` -> `RustBuffer` -> `Lift` -> `app_bridge::*`
 //! -> `Lower` -> `RustBuffer` -> `Lift`) against direct Rust calls for the
 //! per-keystroke and UI-update operations clients invoke (`AskReduce`,
-//! `CommandMatches`, `FormProblems`, `HighlightBlock`).
+//! `CommandMatches`, `FormProblems`).
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -31,13 +31,11 @@ fn lift_buf<T: Lift<Tag, FfiType = RustBuffer>>(buf: RustBuffer) -> T {
 }
 
 const ITERS: usize = 2_000;
-const HIGHLIGHT_COLD_ITERS: usize = 50;
 
 pub async fn run(recorder: &mut Recorder) -> Result<()> {
     bench_ask_reduce(recorder)?;
     bench_command_matches(recorder)?;
     bench_form_problems(recorder)?;
-    bench_highlight_block(recorder)?;
     Ok(())
 }
 
@@ -279,63 +277,5 @@ fn bench_form_problems(recorder: &mut Recorder) -> Result<()> {
     recorder.add(case, "direct rust", direct_us, "µs");
     recorder.add(case, "json round-trip", bridge_us, "µs");
     recorder.add(case, "payload size", payload_bytes as f64, "bytes");
-    Ok(())
-}
-
-fn bench_highlight_block(recorder: &mut Recorder) -> Result<()> {
-    let base_code: String = (0..50)
-        .map(|i| {
-            format!(
-                "pub fn compute_step_{i}(input: &str, count: usize) -> Result<String, &'static str> {{\n    if count == 0 {{ return Err(\"empty\"); }}\n    Ok(format!(\"{{input}}:{{count}}\"))\n}}\n"
-            )
-        })
-        .collect();
-
-    // Cold highlight (unique code each iteration so cache misses)
-    let cold_start = Instant::now();
-    let mut cold_bytes = 0usize;
-    for i in 0..HIGHLIGHT_COLD_ITERS {
-        let code = format!("// iter {i}\n{base_code}");
-        let (b1, n1) = lower_buf(code);
-        let (b2, n2) = lower_buf("rust".to_owned());
-        let out = app_values::highlight_block(lift_buf(b1), lift_buf(b2));
-        let (bout, nout) = lower_buf(out);
-        let lifted: ui_format::HighlightedCode = lift_buf(bout);
-        cold_bytes = n1 + n2 + nout;
-        black_box(lifted);
-    }
-    let cold_us = cold_start.elapsed().as_secs_f64() * 1e6 / HIGHLIGHT_COLD_ITERS as f64;
-
-    // Repeated highlight
-    let _ = app_values::highlight_block(base_code.clone(), "rust".into());
-    let warm_start = Instant::now();
-    for _ in 0..ITERS {
-        let (b1, _) = lower_buf(black_box(base_code.clone()));
-        let (b2, _) = lower_buf(black_box("rust".to_owned()));
-        let out = app_values::highlight_block(lift_buf(b1), lift_buf(b2));
-        let (bout, _) = lower_buf(out);
-        let lifted: ui_format::HighlightedCode = lift_buf(bout);
-        black_box(lifted);
-    }
-    let warm_us = warm_start.elapsed().as_secs_f64() * 1e6 / ITERS as f64;
-
-    recorder.add(
-        "bridge highlight block",
-        "cold json round-trip",
-        cold_us,
-        "µs",
-    );
-    recorder.add(
-        "bridge highlight block",
-        "cached json round-trip",
-        warm_us,
-        "µs",
-    );
-    recorder.add(
-        "bridge highlight block",
-        "payload size",
-        cold_bytes as f64,
-        "bytes",
-    );
     Ok(())
 }

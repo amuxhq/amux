@@ -994,7 +994,6 @@ dependencies = [
  "app-desk",
  "app-driver",
  "app-term",
- "app-values",
  "clap",
  "client",
  "crossterm",
@@ -1006,7 +1005,6 @@ dependencies = [
  "test-chats",
  "tokio",
  "tui",
- "ui-format",
  "ui-state",
  "uniffi",
  "wire",
@@ -2670,7 +2668,6 @@ dependencies = [
 name = "ios-tools"
 version = "0.1.0"
 dependencies = [
- "serde",
  "serde_json",
  "source-tree",
  "tempfile",

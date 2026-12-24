@@ -861,7 +861,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`ui-parts`](../crates/ui-parts/src/lib.rs) | What the desktop app and the phones draw alike over `gui`: prose, code, patches, pictures, icons and tiles, and a chat's rows with their words. The sizes and colours are given to it as a `Look`. |
 | [`phone-ui`](../crates/phone-ui/src/lib.rs) | A phone app's pages over `gui`, inside the app's own frame: functions from what `app-phone` shows to a description, as an iPhone or an Android phone has it. `look.rs` has the colours, type and spacing of both, and `fields.rs` says which fields the system draws on a page. |
 | [`desk-app`](../crates/desk-app/src/lib.rs) | The desktop app: `app-desk`'s core, `desk-ui`'s screens and the system's windows on one thread, and what the core asks of the system carried out. `src/mac.rs` and `src/windows.rs` have what differs. See [the desktop app](DESKTOP_UI.md). |
-| [`app-values`](../crates/app-values/src/lib.rs) | UniFFI value definitions shared across Swift and Kotlin (config, lifecycle, account requests, highlighting and terminal helpers), plus re-exported scaffolding for `app-phone` so storybooks draw without linking the runtime. |
+| [`app-values`](../crates/app-values/src/lib.rs) | UniFFI value definitions shared across Swift and Kotlin (config, lifecycle, account requests and terminal helpers), plus re-exported scaffolding for `app-phone`, so tests and Android's storybook read its values without linking the runtime. |
 | [`app-embedded`](../crates/app-embedded/src/lib.rs) | The daemon's profile runtime hosted in the phone's process. |
 | [`app-bridge`](../crates/app-bridge/src/lib.rs) | The UniFFI bridge over `PhoneApp`, `ReadFile`, the embedded runtime, and the apps' stateless helpers ([embedding](EMBEDDED.md), [the cloud page](CLOUD.md)). Generates Swift bindings for iOS and Kotlin bindings for Android/JVM directly via [`uniffi-bindgen`](../crates/uniffi-bindgen/src/main.rs). |
 
@@ -888,7 +888,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`fake-amux`](../crates/fake-amux/src/main.rs) | A stand-in `amux` binary running the real supervisor over a scripted daemon. |
 | [`shot`](../crates/shot/README.md) | Deterministic PNG renderings of the terminal client's named states, and its storybook of whole screens. |
 | [`xtask`](../crates/xtask/src/main.rs) | Developer tasks: protobuf codegen and releases. |
-| [`ios-tools`](../crates/ios-tools/src/main.rs) | The phone's developer tools: iOS verification, Swift type generation and the screenshot comparator. |
+| [`ios-tools`](../crates/ios-tools/src/main.rs) | The phone's developer tools: iOS verification. |
 | [`source-tree`](../crates/source-tree/src/lib.rs) | Where a crate's files in the checkout are when its tests and developer tools read them at run time, under Cargo and Buck2 alike. |
 | [`dev-only`](../third-party/rust/dev-only/Cargo.toml) | The third-party crates the workspace uses only in tests, listed as ordinary dependencies so Buck2's generated third-party build has them. Nothing links it. |
 
@@ -967,7 +967,7 @@ The allowed sets encode the layering above:
 | `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-format`, `ui-parts`, `ui-state`, `wire` | the desktop screens, described from the core's values |
 | `phone-ui` | `app-core`, `app-phone`, `gui`, `ui-format`, `ui-parts`, `ui-state`, `wire` | the phone's pages, described from the core's values |
 | `desk-app` | `app-core`, `app-desk`, `app-driver`, `attachments`, `client`, `desk-ui`, `exe-resource`, `gui`, `gui-mac` (Mac only), `gui-windows` (Windows only), `installer`, `os`, `wire` | the app; it attaches to a daemon and never holds one, so nothing of `node` is in it |
-| `app-values` | `app-core`, `app-phone`, `ui-code`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin, and the colouring of the code an app draws; it carries the phone core's values too, so a storybook draws them without a runtime |
+| `app-values` | `app-core`, `app-phone`, `ui-format`, `ui-state`, `wire` | UniFFI value definitions shared across Swift and Kotlin; it carries the phone core's values too, so a storybook draws them without a runtime |
 | `app-embedded` | `analytics`, `app-values`, `client`, `log-file`, `node`, `os`, `settings`, `wire` | the daemon in the phone's process; `os` for the wake descriptor an app's run loop watches |
 | `app-bridge` | `app-core`, `app-driver`, `app-embedded`, `app-phone`, `app-values`, `client`, `gui`, `gui-android` (Android only), `gui-ios` (iPhone only), `node`, `phone-ui` (phones only), `tls`, `ui-format`, `wire` | the UniFFI bridge over `PhoneApp` and `ReadFile` (`libamux_app.a` on iOS, `libamux_app.so` on Android/JVM), and the apps' account-service client, over the HTTP stack the profile runtime already links |
 | `uniffi-bindgen` | `app-bridge` | host-only build tool that generates the Swift and Kotlin UniFFI bindings from `build/uniffi.toml` |
@@ -978,7 +978,7 @@ The allowed sets encode the layering above:
 | `qualification` | `net-harness`, `node`, `os`, `provider-fakes`, `redaction`, `source-tree`, `tls`, `wire` | the live lane and the performance workloads over the harness; its probe records a provider's stdio and sanitizes what it records; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
 | `xtask` | `os`, `release`, `source-tree` | signs releases; `os` for the release key's owner-only files |
 | `installer` | `agent-dir`, `os`, `release`, `settings`, `tls` | finds the front door from the settings, checks a download against the manifest, and waits on the local socket, without the daemon; its `fetch` is the one download of a release, which the daemon's supervisor uses too |
-| `ios-tools` | `source-tree`, `ui-format` | runs iOS verification and generates the markdown fixtures |
+| `ios-tools` | `source-tree` | runs iOS verification |
 | `app-test` | `app-core` | deterministic test driver (`TestApp`) for stepping any `app-core` app without a runtime or clock |
 | `app-world` | `agent`, `agent-core`, `app-core`, `app-driver`, `app-test`, `daemon-core`, `git-facts`, `interpret`, `models`, `node`, `settings`, `store`, `terminal-core`, `ui-state`, `wire` | whole devices in memory over real daemon and agent cores, for testing `DeskCore`, `PhoneCore` and `TermCore` deterministically |
 | `desk-stories`, `phone-stories` | `app-core`, `app-desk` / `app-phone`, `app-test`, `app-world`, `ui-format`, `wire` (plus `os`, `ui-state` in `desk-stories`) | screens made by the real cores: the desktop's for `look` and `desk-ui`'s tests, the phones' written at build time for the iPhone's and the Android shell's tests |
@@ -991,7 +991,7 @@ The allowed sets encode the layering above:
 | `testnet` | `agent-dir`, `net-harness`, `node`, `os`, `provider-fakes`, `shot`, `source-tree`, `test-chats`, `tui` | drives a served net from outside: the control verbs and the client journeys, the terminal client in tmux and its screens drawn through `shot` |
 | `shot` | `app-core`, `app-desk`, `app-term`, `app-test`, `app-world`, `os`, `provider-script`, `settings`, `source-tree`, `tui`, `ui-format`, `ui-state`, `wire` | the terminal client's named states and storybook, drawn to PNG |
 | `fake-amux` | `agent-dir`, `node`, `os` | the real supervisor over a scripted daemon |
-| `chat-bench` | `agent-dir`, `app-bridge`, `app-core`, `app-desk`, `app-driver`, `app-term`, `app-values`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-format`, `ui-state`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
+| `chat-bench` | `agent-dir`, `app-bridge`, `app-core`, `app-desk`, `app-driver`, `app-term`, `client`, `net-harness`, `os`, `test-chats`, `tui`, `ui-state`, `wire` | the terminal client's, the apps' core's and the wire's benchmarks over a served net, the machine named as the performance checks name it |
 
 The phone bridge (`app-embedded`, `app-bridge`) links `node` on purpose: it
 hosts the runtime in process. `just mobile-check` checks

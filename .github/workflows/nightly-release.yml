@@ -303,7 +303,7 @@ jobs:
       - name: Build the iPhone app
         run: |
           echo "BUILD=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          scripts/py scripts/phone_nightly.py iphone-build "$((1000 + GITHUB_RUN_NUMBER))"
+          scripts/py scripts/phone_nightly.py iphone-build "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/iphone"
       - name: Import the Apple Distribution certificate
         if: ${{ !inputs.rehearse }}
         uses: ./.github/actions/signing-keychain
@@ -326,7 +326,7 @@ jobs:
           printf '%s' "$PROFILE" | base64 --decode > "$profiles/amux.mobileprovision"
           printf '%s' "$NOTIFICATIONS_PROFILE" | base64 --decode > "$profiles/amux-notifications.mobileprovision"
           git config --local amux.credentials "$PWD/scripts/ci-credential"
-          scripts/py scripts/phone_nightly.py iphone-upload "$BUILD" "$RUNNER_TEMP/symbols"
+          scripts/py scripts/phone_nightly.py iphone-upload "$BUILD" "$RUNNER_TEMP/iphone"
       - name: Delete the keychain
         if: always() && !inputs.rehearse
         run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
@@ -335,7 +335,7 @@ jobs:
         if: ${{ !inputs.rehearse }}
         with:
           name: iphone-symbols
-          path: ${{ runner.temp }}/symbols
+          path: ${{ runner.temp }}/iphone/*.zip
           retention-days: 90
           if-no-files-found: error
       - name: Say what Buck2 ran and what came from the cache

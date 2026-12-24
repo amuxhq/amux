@@ -1446,6 +1446,20 @@ pub trait Kept<A> {
     fn takes_holds(&self) -> bool {
         false
     }
+    /// Where what a finger selected in it begins and stops, as carets: a
+    /// finger may take either and move it.
+    fn ends(&self) -> Option<[Rect; 2]> {
+        None
+    }
+    /// A finger takes one of them, the first or the last, which goes where it
+    /// is told the finger moved until that is let go.
+    fn take_end(&mut self, _last: bool) {}
+    /// It is done with what a finger selected in it.
+    fn unpick(&mut self) {}
+    /// What can be done with what a finger selected in it.
+    fn does_with_picked(&self) -> Vec<Item<A>> {
+        Vec::new()
+    }
     /// Whether a finger that moves on it draws on it as a pointer held down
     /// does, rather than scrolling what it is in.
     fn takes_drags(&self) -> bool {

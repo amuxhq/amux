@@ -190,6 +190,9 @@ enum Does<A> {
     Pulls(Rc<Node<A>>, Point),
     /// It selects words, up to where it is but for this.
     Picks(Point),
+    /// It has an end of what is selected in something kept, and is this far
+    /// from it.
+    HasEnd(Rc<Node<A>>, Point),
     /// It goes on as a pointer does that is held down: over the rows of a
     /// list, or in something kept.
     Holds(Rc<Node<A>>),
@@ -366,7 +369,7 @@ impl<A: Clone + 'static> Ui<A> {
             });
             return;
         }
-        if let Some(grip) = self.take_handle(at) {
+        if let Some(does) = self.take_handle(at) {
             self.finger = Some(Finger {
                 from: at,
                 at,
@@ -375,7 +378,7 @@ impl<A: Clone + 'static> Ui<A> {
                 shown: false,
                 caught: 0.0,
                 rests: None,
-                does: Does::Picks(grip),
+                does,
             });
             return;
         }
@@ -503,8 +506,7 @@ impl<A: Clone + 'static> Ui<A> {
     }
 
     /// Takes an end of what is selected, where the finger is on its handle.
-    /// Says how far from the end the finger is.
-    fn take_handle(&mut self, at: Point) -> Option<Point> {
+    fn take_handle(&mut self, at: Point) -> Option<Does<A>> {
         let ends = self.pick_ends()?;
         let phone = self.around.phone.fingers;
         let least = self.ways().least;
@@ -518,8 +520,21 @@ impl<A: Clone + 'static> Ui<A> {
         let carets = ends.carets.into_iter().enumerate();
         let near = carets.filter_map(|it| Some((far(&it)?, it)));
         let (_, (which, caret)) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let grip = at - caret.centre();
+        if let Some((kept, _)) = self.kept_ends().filter(|_| self.picked.is_none()) {
+            let node = self.geometry.places[kept].node.clone();
+            if let Is::Slot(kept) = &node.is {
+                kept.borrow_mut().take_end(which == 1);
+            }
+            self.dirty = true;
+            return Some(Does::HasEnd(node, grip));
+        }
         self.pick_up(which == 1);
-        Some(at - caret.centre())
+        Some(Does::Picks(grip))
+    }
+
+    pub(crate) fn is_fingered(&self) -> bool {
+        self.finger.is_some()
     }
 
     /// Whether something is under way that moves what is on screen.
@@ -655,6 +670,10 @@ impl<A: Clone + 'static> Ui<A> {
                 let to = at * self.around.scale;
                 self.tell(node.id, Input::Moved(to), came);
             }
+            Does::HasEnd(node, grip) => {
+                let to = (at - *grip) * self.around.scale;
+                self.tell(node.id, Input::Moved(to), came);
+            }
             Does::Repeats(_) => self.stays_on(at),
             Does::Waits(_) => {}
         }
@@ -745,15 +764,20 @@ impl<A: Clone + 'static> Ui<A> {
                 self.stale = true;
             }
             Does::Pulls(..) | Does::Repeats(_) => {}
-            Does::Draws(node) => {
+            Does::Draws(node) | Does::HasEnd(node, _) => {
                 let press = self.finger_press(finger.at, Button::Main, 1);
                 self.tell(node.id, Input::Up(press), came);
             }
             Does::Picks(_) => self.pick_done(),
             Does::Holds(node) => {
                 self.lets_be_held(&node, finger.at, came);
-                if !matches!(node.is, Is::List(_)) {
-                    // What can be done with what it took.
+                let picked = match &node.is {
+                    Is::List(_) => true,
+                    Is::Slot(kept) => kept.borrow().ends().is_some(),
+                    _ => false,
+                };
+                // What can be done with words it took shows beside them.
+                if !picked {
                     let press = self.finger_press(finger.at, Button::Second, 1);
                     self.tell(node.id, Input::Down(press), came);
                 }
@@ -780,7 +804,9 @@ impl<A: Clone + 'static> Ui<A> {
             Does::Scrolls { what, down } => {
                 self.lets_go(what, finger.at, down, 0.0, self.now, came);
             }
-            Does::Holds(node) => self.lets_be_held(&node, finger.at, came),
+            Does::Holds(node) | Does::HasEnd(node, _) => {
+                self.lets_be_held(&node, finger.at, came);
+            }
             // It ends where it began, which draws nothing.
             Does::Draws(node) => {
                 let press = self.finger_press(finger.from, Button::Main, 1);
@@ -948,6 +974,7 @@ impl<A: Clone + 'static> Ui<A> {
             On::This(node) => Some(node),
             On::Nothing => None,
         };
+        self.unpick_kept(node.map(|node| node.id));
         let keys = self.keys_go_to(node.map(|node| node.id), &over);
         self.give_keys(keys);
         let Some(node) = node else { return };

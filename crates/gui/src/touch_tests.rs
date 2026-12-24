@@ -16,7 +16,8 @@ use crate::tests::{AROUND, say, theme};
 use crate::turns::{App, Turns};
 use crate::ui::Ui;
 use crate::window::{
-    Around, Ask, Content, Fingers, Input, Keyboard, MenuItem, Phone, Time, Touch, Touching, Window,
+    Around, Ask, Button, Content, Fingers, Input, Keyboard, MenuItem, Phone, Time, Touch, Touching,
+    Window,
 };
 
 const LIT: Shade = Shade::hex(0x00FF00, 0x00FF00);
@@ -1502,4 +1503,99 @@ fn a_row_says_which_ways_it_can_be_pulled() {
     let hand = hand(ways);
     assert_eq!(hand.turns.sideways(point(50.0, 50.0)), [false, true]);
     assert_eq!(hand.turns.sideways(point(50.0, 150.0)), [false, false]);
+}
+
+/// Letters ten points wide, of which a finger that rests selects one.
+struct Letters;
+struct Chosen {
+    letters: Option<[f32; 2]>,
+    end: Option<usize>,
+}
+
+impl Filling<&'static str> for Letters {
+    type Kept = Chosen;
+    fn make(&self) -> Chosen {
+        Chosen {
+            letters: None,
+            end: None,
+        }
+    }
+    fn update(&self, _: &mut Chosen) {}
+}
+
+impl Kept<&'static str> for Chosen {
+    fn widths(&mut self, _: &mut Shop) -> (f32, f32) {
+        (0.0, 100.0)
+    }
+    fn height(&mut self, _: &mut Shop, _: f32) -> f32 {
+        20.0
+    }
+    fn paint(&mut self, _: &mut Shop, _: Rect, _: &mut Brush) {}
+    fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<&'static str> {
+        let mut came = Came::default();
+        match input {
+            Input::Down(press) if press.button == Button::Second => came.actions.push("menu"),
+            Input::Down(press) if press.clicks == 2 => {
+                let from = (press.at.x / 10.0).floor() * 10.0;
+                self.letters = Some([from, from + 10.0]);
+            }
+            Input::Moved(to) => {
+                if let (Some(end), Some(letters)) = (self.end, &mut self.letters) {
+                    letters[end] = to.x;
+                }
+            }
+            Input::Up(_) => self.end = None,
+            _ => {}
+        }
+        came
+    }
+    fn takes_presses(&self) -> bool {
+        true
+    }
+    fn takes_holds(&self) -> bool {
+        true
+    }
+    fn ends(&self) -> Option<[Rect; 2]> {
+        Some(self.letters?.map(|x| rect(x, 0.0, 0.0, 20.0)))
+    }
+    fn take_end(&mut self, last: bool) {
+        self.end = Some(usize::from(last));
+    }
+    fn unpick(&mut self) {
+        self.letters = None;
+    }
+    fn does_with_picked(&self) -> Vec<Item<&'static str>> {
+        vec![Item::new("Keep", Offer::Ready("kept"))]
+    }
+    fn said(&self) -> String {
+        "letters".to_owned()
+    }
+}
+
+#[test]
+fn what_is_selected_in_something_kept_has_ends_to_take_and_a_menu_beside_it() {
+    let page = |_: &Around, _: &Made| {
+        let letters = slot("letters", Letters).height(20.0);
+        column([letters, button("under", 100.0)])
+    };
+    let mut hand = hand(page);
+    hand.rests(55.0, 10.0);
+    assert_eq!(hand.menu(), None, "the finger is still down");
+    hand.up(55.0, 10.0);
+    let keep = || vec!["Keep".to_owned()];
+    assert_eq!(hand.menu(), Some((keep(), rect(50.0, 0.0, 10.0, 20.0))));
+    // The last end hangs under where it is, and goes as far as the finger does.
+    hand.down(65.0, 25.0);
+    hand.to(75.0, 35.0);
+    assert_eq!(hand.menu(), None);
+    hand.to(95.0, 35.0);
+    hand.up(95.0, 35.0);
+    assert_eq!(hand.menu(), Some((keep(), rect(50.0, 0.0, 40.0, 20.0))));
+    assert!(
+        hand.did().is_empty(),
+        "nothing under the handle was pressed"
+    );
+    hand.choose("Keep");
+    assert_eq!(hand.did(), ["kept"]);
+    assert_eq!(hand.menu(), None, "it is done with");
 }

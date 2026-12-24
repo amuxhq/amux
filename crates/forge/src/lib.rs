@@ -6,7 +6,7 @@
 //! - `proxy` (dev Mac / Windows): local CAS + AC + host worker, forwarding
 //!   `OSFamily == linux` actions outbound to `nova:50051` after syncing
 //!   missing local inputs, with graceful offline behavior.
-//! - `ci` (Blacksmith macOS / `windows-latest`): local ephemeral CAS + AC +
+//! - `ci` (macOS runners / `windows-latest`): local ephemeral CAS + AC +
 //!   host worker backed by S3-compatible object storage (Hetzner Object
 //!   Storage) with zstd compression and runtime env passthrough.
 //!

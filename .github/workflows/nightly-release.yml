@@ -3,14 +3,14 @@ name: Nightly release
 # Builds and publishes `nightly-v<version>` from main (dispatched twice daily
 # at 04:00 and 16:00 UTC by nova's systemd timer, or on demand): gated only by
 # the Linux gate (`just premerge`) on `nova` plus macOS compilation/signing/
-# smoke check on Blacksmith (backed by Hetzner Object Storage). Full macOS/
+# smoke check on GitHub's own Macs (backed by Hetzner Object Storage). Full macOS/
 # Windows/iPhone platform test suites run daily in `verify.yml` and gate stable
 # releases (docs/RELEASE.md, "Nightly builds").
 on:
   workflow_dispatch:
     inputs:
       scheduled:
-        description: "Treat this run as a scheduled run (skip if HEAD already published, use Blacksmith flex scheduling)"
+        description: "Skip the run if this commit is already published"
         type: boolean
         default: false
       version:
@@ -21,10 +21,6 @@ on:
         description: "Build everything on any branch, and sign and publish nothing"
         type: boolean
         default: false
-      mac_runner:
-        description: "Runner for the Mac's jobs instead of the usual one"
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -160,7 +156,7 @@ jobs:
     name: Nightly build (macOS)
     needs: [plan, apple-nova]
     if: needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
-    runs-on: ${{ format('{0}{1}', inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    runs-on: xcode-27
     timeout-minutes: 120
     environment: ${{ !inputs.rehearse && 'nightly' || '' }}
     env:
@@ -273,7 +269,7 @@ jobs:
     name: Nightly build (iPhone)
     needs: [plan, apple-nova]
     if: inputs.rehearse && needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
-    runs-on: ${{ format('{0}{1}', inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', inputs.scheduled == true && startsWith(inputs.mac_runner || vars.MACOS_RUNNER || 'blacksmith-6vcpu-macos-27', 'blacksmith-') && ';scheduling=flex' || '') }}
+    runs-on: xcode-27
     timeout-minutes: 120
     env:
       # What only Linux compiles is in the shared cache already (apple-nova).

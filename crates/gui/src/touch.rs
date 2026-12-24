@@ -838,4 +838,13 @@ impl<A: Clone + 'static> Ui<A> {
         let room = place.and_then(|place| Some(aside_of(&place.node)?.borrow().room()));
         room.unwrap_or_default().map(|room| room > 0.5)
     }
+
+    /// In pixels, as a list counts.
+    pub(crate) fn gone_under(&self, at: Point) -> f32 {
+        let place = self.geometry.scrolled(at, point(0.0, 1.0));
+        match place.map(|place| &place.node.is) {
+            Some(Is::List(roll)) => roll.borrow().beyond()[0].max(0) as f32,
+            _ => 0.0,
+        }
+    }
 }

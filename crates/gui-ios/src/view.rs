@@ -26,6 +26,7 @@ use objc2_ui_kit::*;
 use crate::access::Access;
 use crate::keyboard::{Covers, Keyboard};
 use crate::menu::{self, Menus};
+use crate::scroll::Scroll;
 use crate::stack::{Stack, points};
 
 /// The time now, on the clock every content is told the time by. A touch is
@@ -510,6 +511,19 @@ impl View {
         ivars.stale.set(!whole);
         ivars.shown.replace(Some(frame));
         ivars.access.update(&ivars.content);
+        self.tell_scroll();
+    }
+
+    /// Has the scroll view around the page stand where the page has scrolled.
+    fn tell_scroll(&self) {
+        let around = self.superview();
+        let Some(scroll) = around.and_then(|it| it.downcast::<Scroll>().ok()) else {
+            return;
+        };
+        let (scale, bounds) = (self.scale(), self.bounds().size);
+        let at = CGPoint::new(bounds.width / 2.0, self.safeAreaInsets().top + 1.0);
+        let gone = self.content().gone_under(self.pixels(at));
+        scroll.goes_to(f64::from(gone) / scale);
     }
 
     /// Takes in what the content wants now.

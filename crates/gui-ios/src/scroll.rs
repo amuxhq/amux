@@ -87,9 +87,16 @@ impl Scroll {
     /// far as a bar over it looks.
     pub(crate) fn goes_to(&self, gone: f64) {
         if self.ivars().gone.replace(gone) != gone {
+            self.fades_when_down();
             self.setContentOffset(CGPoint::ZERO);
             self.layoutIfNeeded();
         }
+    }
+
+    /// The page leaves the room under a bar itself, which the system takes for
+    /// something under the bar: it would fade the top of a page at rest.
+    fn fades_when_down(&self) {
+        self.topEdgeEffect().setHidden(!self.is_down());
     }
 
     /// Whether the page is anywhere but at its beginning.
@@ -135,6 +142,7 @@ impl Scroll {
         made.setKeyboardDismissMode(UIScrollViewKeyboardDismissMode::Interactive);
         // Held weakly, by itself.
         unsafe { made.setDelegate(Some(ProtocolObject::from_ref(&*made))) };
+        made.fades_when_down();
         made.addSubview(page);
         // The keyboard follows this one's finger. It has to feel the fingers
         // on the page without taking them from it.

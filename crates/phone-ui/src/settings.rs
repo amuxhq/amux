@@ -205,12 +205,9 @@ pub fn one(look: &Look, line: &ProfileLine) -> El<Do> {
     };
     match offer(&line.remove) {
         Offer::Hidden => whole,
-        remove => whole.second_menu(vec![Item::Do {
-            name: "Remove from This Phone".to_owned(),
-            offer: remove,
-            ticked: false,
-            shortcut: None,
-        }]),
+        remove => whole.second_menu(vec![
+            Item::new("Remove from This Phone", remove).warns(true),
+        ]),
     }
 }
 

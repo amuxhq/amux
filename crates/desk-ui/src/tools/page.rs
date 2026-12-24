@@ -119,18 +119,8 @@ fn bar(look: &Look<'_>) -> El<Do> {
         Offer::Hidden => Offer::Off(say::NOTHING_TO_RELOAD.to_owned()),
         reload => reload,
     };
-    let copy = Item::Do {
-        name: "Copy Address".to_owned(),
-        offer: offer(&page.copy_address),
-        ticked: false,
-        shortcut: None,
-    };
-    let again = Item::Do {
-        name: "Reload".to_owned(),
-        offer: offer(&page.reload),
-        ticked: false,
-        shortcut: None,
-    };
+    let copy = Item::new("Copy Address", offer(&page.copy_address));
+    let again = Item::new("Reload", offer(&page.reload));
     row([
         icon_button(
             icons::CHEVRON_LEFT,

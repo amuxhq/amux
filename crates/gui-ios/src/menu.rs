@@ -162,29 +162,36 @@ define_class!(
 );
 
 fn menu(items: &[MenuItem], view: &Weak<View>, mtm: MainThreadMarker) -> Retained<UIMenu> {
-    let children = |items: &[MenuItem]| {
-        let made: Vec<_> = items.iter().filter_map(|it| item(it, view, mtm)).collect();
-        NSArray::from_retained_slice(&made)
-    };
-    let none = NSString::new();
-    // Lines part what is between them, which here is a menu within the menu.
-    let mut parts = items.split(|it| *it == MenuItem::Line);
-    if let (Some(all), None) = (parts.next(), parts.next()) {
-        return UIMenu::menuWithTitle_children(&none, &children(all), mtm);
+    // A line or a title begins a part, which here is a menu within the menu.
+    let mut parts = vec![(NSString::new(), Vec::new())];
+    for it in items {
+        match it {
+            MenuItem::Line => parts.push((NSString::new(), Vec::new())),
+            MenuItem::Title(said) => parts.push((NSString::from_str(said), Vec::new())),
+            _ => {
+                let part = parts.last_mut();
+                part.into_iter()
+                    .for_each(|part| part.1.extend(item(it, view, mtm)));
+            }
+        }
     }
-    let parts = items.split(|it| *it == MenuItem::Line).map(|part| {
+    parts.retain(|part| !part.1.is_empty());
+    if let [(title, all)] = &parts[..] {
+        return UIMenu::menuWithTitle_children(title, &NSArray::from_retained_slice(all), mtm);
+    }
+    let parts = parts.into_iter().map(|(title, all)| {
         let part = UIMenu::menuWithTitle_image_identifier_options_children(
-            &none,
+            &title,
             None,
             None,
             UIMenuOptions::DisplayInline,
-            &children(part),
+            &NSArray::from_retained_slice(&all),
             mtm,
         );
         Retained::into_super(part)
     });
     let parts: Vec<_> = parts.collect();
-    UIMenu::menuWithTitle_children(&none, &NSArray::from_retained_slice(&parts), mtm)
+    UIMenu::menuWithTitle_children(&NSString::new(), &NSArray::from_retained_slice(&parts), mtm)
 }
 
 fn item(
@@ -193,7 +200,7 @@ fn item(
     mtm: MainThreadMarker,
 ) -> Option<Retained<UIMenuElement>> {
     match item {
-        MenuItem::Line => None,
+        MenuItem::Line | MenuItem::Title(_) => None,
         MenuItem::Under { name, items } => {
             let within = menu(items, view, mtm);
             let name = NSString::from_str(name);
@@ -205,6 +212,8 @@ fn item(
             name,
             off,
             ticked,
+            more,
+            warns,
             ..
         } => {
             let (view, number) = (view.clone(), *number);
@@ -222,10 +231,12 @@ fn item(
                     mtm,
                 )
             };
-            if let Some(why) = off {
-                made.setAttributes(UIMenuElementAttributes::Disabled);
-                made.setSubtitle(Some(&NSString::from_str(why)));
-            }
+            let mut how = UIMenuElementAttributes::empty();
+            how.set(UIMenuElementAttributes::Disabled, off.is_some());
+            how.set(UIMenuElementAttributes::Destructive, *warns);
+            made.setAttributes(how);
+            let under = off.as_ref().filter(|why| !why.is_empty()).or(more.as_ref());
+            made.setSubtitle(under.map(|it| NSString::from_str(it)).as_deref());
             if *ticked {
                 made.setState(UIMenuElementState::On);
             }

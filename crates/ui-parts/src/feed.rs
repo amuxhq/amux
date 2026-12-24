@@ -239,12 +239,7 @@ pub fn replies<A: Does>(id: &ChatId, words: &str) -> Vec<MenuItem<A>> {
         at: None,
     };
     let reply = Act::Composer(id.clone(), ComposerAct::Write(quote));
-    let reply = MenuItem::Do {
-        name: "Reply".to_owned(),
-        offer: Offer::Ready(reply.into()),
-        ticked: false,
-        shortcut: None,
-    };
+    let reply = MenuItem::new("Reply", Offer::Ready(reply.into()));
     vec![reply, MenuItem::Line]
 }
 

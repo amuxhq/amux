@@ -177,11 +177,8 @@ fn link(name: &str, does: Offer<Do>) -> El<Do> {
 }
 
 fn more(look: &Look<'_>, screen: Option<&TerminalScreenView>) -> Vec<Item<Do>> {
-    let item = |name: &str, offer: Offer<Do>, shortcut: Option<Shortcut>| Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut,
+    let item = |name: &str, offer: Offer<Do>, shortcut: Option<Shortcut>| {
+        Item::new(name, offer).keys(shortcut)
     };
     let keys = Some(new_terminal(look.mac));
     let mut menu = vec![item("New Terminal", offer(&look.terminals.new), keys)];

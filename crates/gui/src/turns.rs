@@ -300,6 +300,7 @@ impl<M: App> Turns<M> {
             menus: ui.menu_items(),
             over_words,
             ticks: ui.ticks,
+            scrolled: ui.is_scrolled(),
             title: app.title(),
             least: Size {
                 width: least.width * scale,

@@ -10,8 +10,20 @@ class PageMenu(left: Float, top: Float, right: Float, bottom: Float, val round: 
 
     data object Line : Entry
 
-    /** One to choose, told back by its [number]. It is dimmed where [off] says why it cannot be. */
-    class Item(val number: Int, val name: String, val off: String?, val ticked: Boolean) : Entry
+    /** What the items after it are, up to the next line or title. */
+    class Title(val said: String) : Entry
+
+    /** One to choose, told back by its [number]. */
+    class Item(
+        val number: Int,
+        val name: String,
+        /** More on it, or why it is [off]. */
+        val under: String?,
+        val off: Boolean,
+        val ticked: Boolean,
+        /** It deletes something, or is to be chosen with care. */
+        val warns: Boolean,
+    ) : Entry
 
     class Under(val name: String, val menu: PageMenu) : Entry
 
@@ -22,8 +34,12 @@ class PageMenu(left: Float, top: Float, right: Float, bottom: Float, val round: 
         all += Line
     }
 
-    fun item(number: Int, name: String, off: String?, ticked: Boolean) {
-        all += Item(number, name, off, ticked)
+    fun title(said: String) {
+        all += Title(said)
+    }
+
+    fun item(number: Int, name: String, under: String?, off: Boolean, ticked: Boolean, warns: Boolean) {
+        all += Item(number, name, under, off, ticked, warns)
     }
 
     fun under(name: String): PageMenu =

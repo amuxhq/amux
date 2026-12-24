@@ -411,7 +411,8 @@ pub struct SheetNow {
     pub shuts: Offer<Do>,
     /// It takes the whole screen.
     pub whole: bool,
-    /// It has no height of its own, and takes what there is.
+    /// It takes all the height there is: what it holds, or opens, is a list,
+    /// which has none of its own.
     pub tall: bool,
 }
 
@@ -431,7 +432,7 @@ pub fn sheet_now(screen: &PhoneScreen) -> Option<SheetNow> {
         id: id.finish(),
         shuts: shuts(screen, &what),
         whole: matches!(what, InSheet::Report(..)),
-        tall: matches!(what, InSheet::Map(..)),
+        tall: matches!(what, InSheet::Map(..) | InSheet::NewAgent),
     })
 }
 

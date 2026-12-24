@@ -36,10 +36,10 @@ use wire::{
 use super::children::STOP_NOTE_PREFIX;
 use super::usage::Total;
 use super::{
-    AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, INITIALIZE_REQUEST, IdleCompaction,
-    ListedSkill, Proposed, RESUME_REQUEST, Request, State, Streamed, THREAD_REQUEST, WorkState,
-    ask_key, background_ended_key, backgrounded, client_message_id, elicitation_response,
-    item_body, work_ask, work_complete,
+    AskMeta, Awaited, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, INITIALIZE_REQUEST,
+    IdleCompaction, ListedSkill, Proposed, RESUME_REQUEST, Request, State, Streamed,
+    THREAD_REQUEST, WorkState, ask_key, background_ended_key, backgrounded, client_message_id,
+    elicitation_response, item_body, work_ask, work_complete,
 };
 use crate::describe::compact_json;
 use crate::shared::{Output, json_as_written, patch_first_change};
@@ -2715,6 +2715,34 @@ impl State {
             return;
         }
         self.emit_work(emit, id);
+        // A copied chat's steps are left as their line: what is at the path
+        // now may not be what the step saw.
+        if completed && !past {
+            self.ask_picture(emit, id);
+        }
+    }
+
+    /// Has the agent process read the picture a finished image step names.
+    fn ask_picture(&mut self, emit: &mut Emit, id: &str) {
+        let Some(state) = self.works.get(id) else {
+            return;
+        };
+        let Some(work::Of::Image(image)) = state.work.as_ref().and_then(|work| work.of.as_ref())
+        else {
+            return;
+        };
+        if image.path.is_empty() {
+            return;
+        }
+        emit.effect(Effect::ReadPicture {
+            item: id.to_owned(),
+            path: image.path.clone(),
+        });
+        let awaited = Awaited {
+            child: self.speaking.clone(),
+            work: state.clone(),
+        };
+        self.pictures.insert(id.to_owned(), awaited);
     }
 
     /// A command Codex ran on in the background after its turn ended has
@@ -2978,6 +3006,10 @@ impl State {
             }
             self.emit_work(emit, &key);
         }
+        // A finished turn's items never change: a picture that is not here
+        // by now is left out.
+        self.pictures
+            .retain(|_, awaited| awaited.child != self.speaking);
         self.works.retain(|key, state| {
             state.work.as_ref().is_some_and(|work| !work_complete(work))
                 || self

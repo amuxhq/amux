@@ -2434,6 +2434,7 @@ fn describe_mode(mode: &wire::OfferedMode) -> String {
 fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
     match effect {
         Effect::ProviderWrite(bytes) => format!("write {}", display_bytes(bytes)),
+        Effect::ReadPicture { path, .. } => format!("read_picture {path:?}"),
         Effect::Reply { input_id, verdict } => {
             format!("reply {} {}", display_id(input_id), verdict_name(verdict))
         }
@@ -2546,6 +2547,10 @@ fn event_label(event: &Event) -> String {
         Event::DaemonLost => "daemon_lost".into(),
         Event::Exiting(exiting) => format!("exiting {}", incarnation_end(exiting)),
         Event::StopRequested => "stop".into(),
+        Event::Picture { item, picture } => match picture {
+            Some(picture) => format!("picture {item} {:?}", picture.name),
+            None => format!("picture {item} none"),
+        },
         Event::Git(None) => "git none".into(),
         Event::Git(Some(git)) => git_label(git),
     }

@@ -5119,3 +5119,60 @@ fn a_long_patch_is_cut_at_a_line() {
     assert!(change.truncated);
     assert!(change.patch.len() <= 64 * 1024 && change.patch.ends_with("text\n"));
 }
+
+fn image_viewed(id: &str, path: &str) -> Value {
+    json!({"method": "item/completed", "params": {"threadId": "t1", "turnId": "turn-1",
+        "item": {"type": "imageView", "id": id, "path": path}}})
+}
+
+fn read_of(item: &str) -> Event {
+    Event::Picture {
+        item: item.to_owned(),
+        picture: Some(wire::BlobRef {
+            hash: vec![7; 32],
+            name: "shot.png".into(),
+            ..Default::default()
+        }),
+    }
+}
+
+#[test]
+fn an_image_step_is_written_again_with_the_picture_read_for_it() {
+    let mut agent = Driven::started();
+    agent.rpc(
+        json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+    );
+    let viewed = agent.rpc(image_viewed("i1", "/work/shot.png"));
+    assert!(viewed.effects.contains(&Effect::ReadPicture {
+        item: "i1".into(),
+        path: "/work/shot.png".into(),
+    }));
+
+    let read = Codex::step(&mut agent.state, read_of("i1"));
+    let [item] = read.step.items.as_slice() else {
+        panic!("one item: {:?}", read.step.items);
+    };
+    assert_eq!(item.key, "i1");
+    assert!(matches!(
+        item.attachments.as_slice(),
+        [wire::Attachment {
+            of: Some(wire::attachment::Of::Image(_)),
+            ..
+        }]
+    ));
+    assert!(read.broken.is_none(), "{:?}", read.broken);
+}
+
+/// A finished turn's items never change.
+#[test]
+fn a_picture_that_lands_after_its_turn_ended_is_left_out() {
+    let mut agent = Driven::started();
+    agent.rpc(
+        json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+    );
+    agent.rpc(image_viewed("i1", "/work/shot.png"));
+    turn_ends(&mut agent);
+
+    let read = Codex::step(&mut agent.state, read_of("i1"));
+    assert!(read.step.items.is_empty(), "{:?}", read.step.items);
+}

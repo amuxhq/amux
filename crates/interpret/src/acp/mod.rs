@@ -2617,6 +2617,8 @@ impl Interpreter for Acp {
                 state.interrupt(&mut emit);
             }
             Event::Git(git) => state.shared.set_git(git),
+            // No item of this kind asks for a picture to be read.
+            Event::Picture { .. } => {}
         }
         state.draw_opening(&mut emit);
         if state.opened

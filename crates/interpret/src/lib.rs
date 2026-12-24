@@ -261,6 +261,12 @@ pub enum Event {
     /// What the agent's folder says about its repository, read by the agent
     /// process at start and at each turn end; None outside a repository.
     Git(Option<wire::Git>),
+    /// What an [`Effect::ReadPicture`] found: the picture, stored as a blob,
+    /// or none where there was no picture to read.
+    Picture {
+        item: String,
+        picture: Option<wire::BlobRef>,
+    },
 }
 
 /// One provider fact exactly as it arrived; what the facts ring records.
@@ -331,6 +337,10 @@ pub enum Effect {
     /// snapshot in this step names. The agent process writes it before it
     /// journals the step.
     WriteBlob { hash: Vec<u8>, bytes: Vec<u8> },
+    /// Read the picture at `path`, which the provider's item `item` says it
+    /// looked at or made, and store it as a blob. The answer is
+    /// [`Event::Picture`].
+    ReadPicture { item: String, path: String },
     /// Claude: a user message on stdin carrying `uuid`, which
     /// Claude echoes on everything it reports about the message. The agent
     /// process encodes the attachments as content blocks.

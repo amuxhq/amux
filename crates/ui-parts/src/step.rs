@@ -9,7 +9,7 @@ use app_core::{
 };
 use gui::brush::Drawing;
 use gui::el::Offer;
-use ui_format::{FileLink, Markdown, ProsePart};
+use ui_format::{FileLink, Markdown, ProsePart, THUMBNAIL_SIZE_LIMIT};
 use wire::{BlobRef, EnvelopeKind, SendState};
 
 use crate::does::Does;
@@ -534,9 +534,12 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
             };
             let named = image.as_ref().map(|image| image.name.clone());
             let size = image.as_ref().map(|image| said::bytes(image.size));
-            if let Some(image) = image {
-                below = Some(Below::Picture(image));
-            }
+            // One too large to fetch unasked is its line alone, not an
+            // empty place for it.
+            let small = image
+                .as_ref()
+                .filter(|file| file.size <= THUMBNAIL_SIZE_LIMIT);
+            below = small.map(Below::Picture);
             Line::new(icons::IMAGE, did)
                 .subject(some(path.clone()).or(named).unwrap_or_default())
                 .facts(size.unwrap_or_default())

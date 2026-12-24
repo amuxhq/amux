@@ -672,6 +672,16 @@ impl<I: Interpreter> Driver<I> {
                     let _ = done.send((id, JobResult::Git(git)));
                 });
             }
+            AgentJob::ReadPicture { item, path } => {
+                let dir = self.dir.clone();
+                let path = PathBuf::from(&self.spec.folder).join(path);
+                tokio::task::spawn_blocking(move || {
+                    let picture = crate::tools::store_picture(&dir, &path)
+                        .inspect_err(|why| eprintln!("amux agent: {why}"))
+                        .ok();
+                    let _ = done.send((id, JobResult::Picture { item, picture }));
+                });
+            }
             AgentJob::DumpPart { dump_id, limit } => {
                 let dir = self.dir.clone();
                 let spec = self.spec.clone();

@@ -18,6 +18,6 @@ mod scroll;
 mod stack;
 mod view;
 
-pub use gui_apple::Installed;
+pub use gui_apple::{Installed, video};
 pub use scroll::Scroll;
 pub use view::{View, now};

@@ -22,10 +22,9 @@ mod surfaces;
 mod typing;
 #[cfg(feature = "unseen")]
 pub mod unseen;
-pub mod video;
 mod view;
 mod window;
 
 pub use app::{now, quit, run, wake, wake_in};
-pub use gui_apple::Installed;
+pub use gui_apple::{Installed, video};
 pub use window::Window;

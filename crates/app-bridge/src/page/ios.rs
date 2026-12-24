@@ -18,6 +18,8 @@ use super::PageHost;
 use super::drawn::Page;
 use crate::PhoneApp;
 
+pub const LEAVES_FIELD_ON_SEND: bool = true;
+
 /// A page's view.
 pub struct Shown {
     view: Retained<View>,
@@ -49,7 +51,7 @@ impl Held {
             let window = View::window(&view);
             let scroll = Scroll::around(&view);
             (Shown { view, scroll }, window)
-        });
+        })?;
         Some(OnMain::new(Self { page }, mtm))
     }
 

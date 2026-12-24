@@ -12,6 +12,8 @@ use super::PageHost;
 use super::drawn::Page;
 use crate::PhoneApp;
 
+pub const LEAVES_FIELD_ON_SEND: bool = false;
+
 /// What a page's view is made of.
 pub struct Shown(Rc<View>);
 
@@ -37,7 +39,7 @@ impl Held {
             let view = View::new(turns);
             let window = View::window(&view);
             (Shown(view), window)
-        });
+        })?;
         OnMain::new(Self { page })
     }
 

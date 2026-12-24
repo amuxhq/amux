@@ -144,7 +144,7 @@ pub fn page(
     place: &PhonePlace,
     app: &FromApp,
 ) -> Option<(El<Do>, Vec<Written>)> {
-    if !draws(screen, place) {
+    if !has(screen, place) {
         return None;
     }
     let (page, fields) = match place {
@@ -164,17 +164,20 @@ pub fn page(
     Some((page, fields))
 }
 
-/// Whether [`page`] has this place now. Where it has not, the app shows a
-/// page of its own, or leaves as it was one that is on its way out.
+/// Whether the screen has what stands in a place now. Where it has not, the
+/// place is out of sight or on its way out, and is left as it last was.
+pub fn has(screen: &PhoneScreen, place: &PhonePlace) -> bool {
+    match place {
+        PhonePlace::Tab(Tab::Agents) => screen.pages.fleet.is_some(),
+        PhonePlace::Tab(Tab::Devices) => screen.pages.devices.is_some(),
+        _ => draws(screen, place),
+    }
+}
+
+/// Whether a place is drawn here: the app shows a page of its own where not.
 pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
     match place {
-        PhonePlace::Tab(tab) => {
-            let there = match tab {
-                Tab::Agents => screen.pages.fleet.is_some(),
-                Tab::Devices => screen.pages.devices.is_some(),
-            };
-            there && screen.frame.tab == *tab
-        }
+        PhonePlace::Tab(_) => true,
         PhonePlace::Page(page) => {
             let pages = &screen.pages;
             let drawn = match page {

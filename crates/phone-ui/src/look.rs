@@ -187,6 +187,14 @@ impl Look {
         (by * self.text).round()
     }
 
+    /// The least side of what a finger is to hit, as the system asks.
+    pub fn least(&self) -> f32 {
+        match self.system {
+            System::Iphone => 44.0,
+            System::Android => 48.0,
+        }
+    }
+
     /// The person reads so large that what stands side by side stands one
     /// thing under another.
     pub fn stacks(&self) -> bool {

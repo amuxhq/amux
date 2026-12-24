@@ -21,7 +21,7 @@ use ui_parts::{icons, middle, writing};
 use ui_state::Composer as Mode;
 
 use crate::FromApp;
-use crate::controls::{Tone, button, icon_button, panel, round};
+use crate::controls::{ROUND, Tone, button, icon_button, panel, round};
 use crate::does::Do;
 use crate::fields::number;
 use crate::look::*;
@@ -347,10 +347,9 @@ fn comments(look: &Look, id: &ChatId, chat: &ChatPane, chip: &ReviewChip) -> El<
         ])
         .gap(7.0)
         .press(Offer::Ready(opens.into())),
-        crate::controls::cross(look, "Discard Drafts", discard),
+        crate::controls::cross(look, "Discard Drafts", discard).width(look.least()),
     ])
-    .gap(5.0)
-    .pads([4.0, 5.0, 4.0, 9.0])
+    .pads([4.0, 0.0, 4.0, 9.0])
     .fill(ACCENT.alpha(31, 31))
     .border(1.0, ACCENT.alpha(89, 89))
     .round(16.0);
@@ -374,7 +373,8 @@ fn controls(app: &FromApp, id: &ChatId, chat: &ChatPane) -> El<Do> {
             dictate(look, view),
             send(look, &view.button),
         ])
-        .gap(10.0)
+        // Their middles a finger apart.
+        .gap(look.least() - ROUND)
     };
     // The model has a line to itself well before other things stack: it is
     // the one that would be cut.

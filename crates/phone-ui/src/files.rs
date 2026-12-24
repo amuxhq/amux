@@ -164,7 +164,8 @@ pub fn searches(
     let bar = row([
         mark(icons::SEARCH, look.grown(20.0), MUTED).stiff(),
         field,
-        cross(look, "Clear", clears),
+        // Wide enough that the cross beside it leaves it a finger's room.
+        cross(look, "Clear", clears).width(look.least()),
         beside,
         shuts(look, "Close Search", shut),
     ]);
@@ -219,7 +220,7 @@ fn trail(look: &Look, of: &FilesOf, crumbs: &[FileCrumb]) -> El<Do> {
         };
         let ink = if at == last { FAINT } else { MUTED };
         let name = words(span(name.to_owned(), look.detail, ink)).lines(1);
-        let height = look.grown(40.0);
+        let height = look.grown(40.0).max(look.least());
         if at == last {
             return row([name])
                 .height(height)

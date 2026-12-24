@@ -25,6 +25,7 @@ use std::time::Duration;
 
 pub use accesskit;
 
+pub use crate::access::for_fingers;
 use crate::el::Pad;
 use crate::geom::{Point, Rect, Round, Size};
 use crate::paint::Frame;
@@ -511,6 +512,9 @@ pub struct Wants {
     /// Moves each time a finger is to feel a tick, as when it takes a word by
     /// resting on it.
     pub ticks: u32,
+    /// Moves each time there is something to say to a screen reader, and what
+    /// that was last.
+    pub announced: (u32, Rc<str>),
     /// There is more above what shows at its top, for a bar of the system's
     /// that looks otherwise over what goes under it.
     pub scrolled: bool,

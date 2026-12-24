@@ -417,6 +417,11 @@ pub(crate) struct Says<A> {
     /// Not part of what is selected around it.
     pub aside: bool,
     pub for_pointer: bool,
+    /// A screen reader is not told of it or of what is in it.
+    pub unsaid: bool,
+    /// Words to say to a screen reader whenever it is something else, and
+    /// what.
+    pub announces: Option<(Id, Rc<str>)>,
     /// Tab does not stop at it.
     pub passed_by: bool,
     /// Tab stops at it while it has more than shows.
@@ -461,6 +466,8 @@ impl<A> Says<A> {
             selects: None,
             aside: false,
             for_pointer: false,
+            unsaid: false,
+            announces: None,
             passed_by: false,
             read_by_key: false,
             holds: None,
@@ -1019,6 +1026,21 @@ impl<A> El<A> {
     /// What it is called, where that is not the words in it.
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.says.name = Some(name.into());
+        self
+    }
+
+    /// Drawn only: what it says is said by something else, so a screen reader
+    /// is told of neither it nor what is in it.
+    pub fn unsaid(mut self) -> Self {
+        self.says.unsaid = true;
+        self
+    }
+
+    /// A screen reader says `words` each time `what` is something else than
+    /// it was, on an element that was there before: not as a page opens.
+    pub fn announces(mut self, what: impl Hash, words: impl Into<String>) -> Self {
+        let what = Id::ROOT.within(what);
+        self.says.announces = Some((what, words.into().into()));
         self
     }
 

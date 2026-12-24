@@ -4,6 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use accesskit::Role;
+
+use crate::access::for_fingers;
 use crate::brush::Brush;
 use crate::color::Shade;
 use crate::el::*;
@@ -1787,5 +1790,43 @@ fn a_list_shorter_than_its_view_begins_under_what_covers_the_top() {
         hand.turns.around(Around { phone, ..AROUND }, hand.now);
         hand.passes(16);
         assert_eq!(hand.at("a").y, top);
+    }
+}
+
+#[test]
+fn a_reader_is_told_what_is_new_once_and_not_what_a_page_opens_with() {
+    let screen = |_: &Around, made: &Made| {
+        let replies = made.did.len();
+        column([button("more", 50.0)]).announces(replies, format!("reply {replies}"))
+    };
+    let mut hand = hand(screen);
+    assert_eq!(hand.turns.wants().announced.0, 0);
+    hand.tap(10.0, 10.0);
+    hand.passes(100);
+    let announced = hand.turns.wants().announced;
+    assert_eq!((announced.0, &*announced.1), (1, "reply 1"));
+    hand.passes(100);
+    assert_eq!(hand.turns.wants().announced.0, 1);
+}
+
+#[test]
+fn a_phones_reader_finds_a_small_control_as_large_as_a_finger_does() {
+    let screen = |_: &Around, _: &Made| {
+        let small = button("small", 20.0).width(20.0).role(Role::RadioButton);
+        column([small.on(true)])
+    };
+    let hand = hand(screen);
+    for (fingers, least, selected) in [
+        (Fingers::Apple, 44.0, Some(true)),
+        (Fingers::Android, 48.0, None),
+    ] {
+        let mut told = hand.turns.access();
+        for_fingers(&mut told, fingers, 1.0);
+        let mut radios = told.nodes.iter().map(|(_, node)| node);
+        let radio = radios.find(|node| node.role() == Role::RadioButton);
+        let radio = radio.expect("it is told");
+        let at = radio.bounds().expect("it is somewhere");
+        assert_eq!((at.x1 - at.x0, at.y1 - at.y0), (least, least));
+        assert_eq!(radio.is_selected(), selected, "{fingers:?}");
     }
 }

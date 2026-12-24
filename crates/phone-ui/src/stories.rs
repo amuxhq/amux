@@ -75,6 +75,7 @@ fn faults(around: Around, page: El<Do>, fields: &[Written], own: Option<u64>) ->
     // It would end a word the person is in the middle of.
     let said = ui.drain().into_iter().filter(Do::finishes_words);
     faults.extend(said.map(|does| format!("{does:?} with nothing pressed")));
+    faults.extend(ui.crowded());
     faults
 }
 

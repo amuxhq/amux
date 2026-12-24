@@ -15,7 +15,7 @@ use gui::window::accesskit::{
 };
 use gui::window::{
     Around, Ask, Bounce, Clip, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone,
-    ScrollBars, Time, Touch, Touching, Under, Window,
+    ScrollBars, Time, Touch, Touching, Under, Window, for_fingers,
 };
 use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray, JObject, JString, JValue, WeakRef};
 use jni::sys::{jboolean, jfloat, jint, jlong};
@@ -175,7 +175,13 @@ impl View {
     /// under the bars. TalkBack scrolls to it.
     fn told(&self) -> TreeUpdate {
         let mut told = self.content.access();
-        let tall = self.around.get().map_or(f64::MAX, |it| it.height.into());
+        let around = self.around.get();
+        for_fingers(
+            &mut told,
+            Fingers::Android,
+            around.map_or(1.0, |it| it.scale),
+        );
+        let tall = around.map_or(f64::MAX, |it| it.height.into());
         for (_, node) in &mut told.nodes {
             let at = node.bounds();
             let away = at.is_some_and(|at| at.y1 <= 0.0 || at.y0 >= tall);
@@ -185,6 +191,7 @@ impl View {
         }
         let more = told.nodes.iter().filter(|(_, node)| {
             node.is_expanded().is_some()
+                || node.role() == Role::Heading
                 || node.description().is_some()
                 || !node.custom_actions().is_empty()
         });
@@ -201,9 +208,9 @@ impl View {
         asked.0
     }
 
-    /// AccessKit does not say on Android whether something is open, why it is
-    /// off, nor what actions there are. TalkBack says "collapsed" of what can
-    /// be expanded.
+    /// AccessKit does not say on Android whether something is open or a
+    /// heading, why it is off, nor what actions there are. TalkBack says
+    /// "collapsed" of what can be expanded.
     fn tell_more(&self, env: &mut JNIEnv, id: jint, info: &JObject) -> jni::errors::Result<()> {
         if info.is_null() {
             return Ok(());
@@ -216,6 +223,9 @@ impl View {
         if let Some(open) = node.is_expanded() {
             let does = if open { COLLAPSE } else { EXPAND };
             env.call_method(info, "addAction", "(I)V", &[does.into()])?;
+        }
+        if node.role() == Role::Heading {
+            env.call_method(info, "setHeading", "(Z)V", &[true.into()])?;
         }
         if let Some(why) = node.description() {
             let why = env.new_string(why)?;
@@ -482,7 +492,8 @@ native! {
     /// When the next frame is wanted, or -1; which of the app's views has the
     /// keyboard, if `has`; how many ticks were to be felt so far; whether
     /// there is a menu beside selected words, more above the page's top, and
-    /// anything in `grips`.
+    /// anything in `grips`; and how often there has been something to
+    /// announce.
     fn wants = Java_sh_amux_drawn_Native_wants(env, view, into: JLongArray<'a>) {
         let wants = view.content.wants();
         let frame = wants.frame.map_or(-1, |it| it.as_nanos() as jlong);
@@ -493,8 +504,15 @@ native! {
         let over = jlong::from(wants.over_words.is_some());
         let scrolled = wants.scrolled.into();
         let grips = jlong::from(!wants.grips.is_empty());
-        let all = [frame, has, keys, wants.ticks.into(), over, scrolled, grips];
-        env.set_long_array_region(&into, 0, &all).expect("seven");
+        let said = wants.announced.0.into();
+        let all = [frame, has, keys, wants.ticks.into(), over, scrolled, grips, said];
+        env.set_long_array_region(&into, 0, &all).expect("eight");
+    }
+
+    /// What there was last to announce.
+    fn announcement = Java_sh_amux_drawn_Native_announcement(env, view) -> JString<'a> {
+        let words = view.content.wants().announced.1;
+        env.new_string(&*words).expect("room")
     }
 
     /// Where a finger at the edge of the screen is the page's: the sides of

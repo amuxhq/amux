@@ -12,7 +12,7 @@ use gui::window::accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler,
     NodeId, TreeId, TreeUpdate,
 };
-use gui::window::{Content, Input};
+use gui::window::{Content, Fingers, Input, for_fingers};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, ffi, msg_send, sel};
@@ -28,9 +28,11 @@ pub struct Access {
     adapter: OnceCell<Adapter>,
 }
 
-/// What has actions says its number, for [`actions`] to know it by.
-fn told(content: &Rc<dyn Content>) -> TreeUpdate {
+/// The page for VoiceOver, on a screen this many pixels to the point. What
+/// has actions says its number, for [`actions`] to know it by.
+fn told(content: &Rc<dyn Content>, scale: f32) -> TreeUpdate {
     let mut told = content.access();
+    for_fingers(&mut told, Fingers::Apple, scale);
     for (id, node) in &mut told.nodes {
         if !node.custom_actions().is_empty() {
             node.set_author_id(id.0.to_string());
@@ -111,11 +113,11 @@ fn make_actions(element: &AnyObject) -> Option<Vec<Retained<UIAccessibilityCusto
     Some(made.collect())
 }
 
-struct First(Rc<dyn Content>);
+struct First(Rc<dyn Content>, f32);
 
 impl ActivationHandler for First {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
-        Some(told(&self.0))
+        Some(told(&self.0, self.1))
     }
 }
 
@@ -138,7 +140,8 @@ impl DeactivationHandler for Ends {
 impl Access {
     fn adapter(&self, view: &View) -> &Adapter {
         self.adapter.get_or_init(|| {
-            let (first, acts) = (First(view.content().clone()), Acts(Weak::new(view)));
+            let first = First(view.content().clone(), view.scale() as f32);
+            let acts = Acts(Weak::new(view));
             let view: *const View = view;
             // SAFETY: the view holds this, so it is there for as long.
             unsafe { Adapter::new(view.cast_mut().cast(), first, acts, Ends) }
@@ -164,9 +167,9 @@ impl Access {
         unsafe { Retained::retain(found.cast()) }
     }
 
-    pub fn update(&self, content: &Rc<dyn Content>) {
+    pub fn update(&self, content: &Rc<dyn Content>, scale: f32) {
         let adapter = self.adapter.get();
-        let events = adapter.and_then(|it| it.update_if_active(|| told(content)));
+        let events = adapter.and_then(|it| it.update_if_active(|| told(content, scale)));
         if let Some(events) = events {
             events.raise();
         }

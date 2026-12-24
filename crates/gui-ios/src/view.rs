@@ -544,6 +544,9 @@ impl View {
         ivars.laid.set(now);
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
+        // UIKit leaves it at 1 on a view that draws nothing itself, and
+        // AccessKit goes by it to place what VoiceOver is told of.
+        self.setContentScaleFactor(scale);
         let traits = self.traitCollection();
         let kept = scroll.as_ref().map_or(0.0, |it| it.kept_free());
         let free = scroll.as_ref().map_or(0.0, |it| it.refresh_tall());
@@ -750,7 +753,7 @@ impl View {
         let ivars = self.ivars();
         if ivars.untold.replace(false) {
             ivars.told_at.set(now());
-            ivars.access.update(&ivars.content);
+            ivars.access.update(&ivars.content, self.scale() as f32);
         }
     }
 
@@ -763,6 +766,17 @@ impl View {
         self.give_keys(was.keyboard, wants.keyboard);
         ivars.menus.over_words(self, wants.over_words.as_ref());
         ivars.menus.magnifies(self, wants.under_finger);
+        if wants.announced.0 != was.announced.0 {
+            let words = NSString::from_str(&wants.announced.1);
+            // SAFETY: a string is what an announcement takes, and the name
+            // is the system's.
+            unsafe {
+                UIAccessibilityPostNotification(
+                    UIAccessibilityAnnouncementNotification,
+                    Some(&words),
+                )
+            };
+        }
         if wants.ticks != was.ticks {
             UISelectionFeedbackGenerator::feedbackGeneratorForView(self).selectionChanged();
         }

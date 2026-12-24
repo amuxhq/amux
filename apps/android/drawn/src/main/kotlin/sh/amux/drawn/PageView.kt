@@ -85,7 +85,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     /** When the frame being made will be seen. */
     private var seen = 0L
-    private val wants = LongArray(7)
+    private val wants = LongArray(8)
     private val sizes = FloatArray(9)
 
     init {
@@ -175,6 +175,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     fun follow() {
         val (_, had, before, ticks) = wants
         val under = wants[5]
+        val said = wants[7]
         Native.wants(page, wants)
         val (frame, has, view, ticked) = wants
         if (had != has || before != view) {
@@ -183,6 +184,8 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         }
         if (wants[5] != under) scrolled(wants[5] != 0L)
         if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        // A live region would have to be an element TalkBack also finds.
+        if (wants[7] != said) @Suppress("DEPRECATION") announceForAccessibility(Native.announcement(page))
         overWords(wants[4] != 0L)
         grips(wants[6] != 0L)
         if (hugs && !stale && whole() != whole) requestLayout()

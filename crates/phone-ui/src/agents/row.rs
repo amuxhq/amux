@@ -234,17 +234,19 @@ pub fn note(
         words(span(detail, look.caption, MUTED)),
     ])
     .gap(2.0);
-    let card = row([
-        mark(icon, look.grown(22.0), ink).stiff(),
-        said.grow(),
-        act.stiff(),
-    ])
-    .gap(12.0)
-    .cross(Align::Middle)
-    .pad_xy(12.0, 8.0)
-    .least(0.0, 60.0)
-    .fill(SUNKEN)
-    .round(CONTROL);
+    let icon = mark(icon, look.grown(22.0), ink).stiff();
+    let card = match look.stacks() {
+        true => row([
+            icon,
+            column([said, act]).gap(8.0).cross(Align::Start).grow(),
+        ])
+        .cross(Align::Start),
+        false => row([icon, said.grow(), act.stiff()]).cross(Align::Middle),
+    };
+    let card = (card.gap(12.0).pad_xy(12.0, 8.0))
+        .least(0.0, 60.0)
+        .fill(SUNKEN)
+        .round(CONTROL);
     column([card]).pad_xy(MARGIN, 4.0)
 }
 

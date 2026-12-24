@@ -221,8 +221,12 @@ keyboard's height at this moment and the person's text size in
   presses with `.held(shade)`. A control is hit from beside it, up to the size
   the system asks for, so it can be as small as it should look.
 - **Holding on** opens a `second_menu`, which the system draws, or takes a word
-  where words are `selects`.
-
+  where words are `selects`. An item can say more under its name (`more`) and
+  warn of what it does (`warns`), which a phone's menu shows.
+- **A row can be swiped aside** to what `el::swiped` puts at its ends: buttons on
+  an iPhone, where a full swipe does the first; on Android only the first, under
+  the row. One row is open at a time. A swipe that starts at the screen's edge
+  is the system's way back.
 - **The field with the keyboard stays in sight.** The window says which has it
   with `Input::PageHasKeys`, and what scrolls around it shows it whole as the
   keyboard comes up and as it grows.

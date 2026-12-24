@@ -13,7 +13,7 @@ use desk_ui::Editor;
 use gui::window::Life;
 #[cfg(feature = "unseen")]
 pub use gui_mac::unseen;
-pub use gui_mac::{Window, now, page, quit, video, wake, wake_in};
+pub use gui_mac::{Window, log, now, page, quit, video, wake, wake_in};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
@@ -416,7 +416,7 @@ pub fn open_again(quietly: bool) {
         again.arg("-g");
     }
     if let Err(error) = again.spawn() {
-        eprintln!("could not start again: {error}");
+        log(&format!("could not start again: {error}"));
     }
 }
 

@@ -1,0 +1,33 @@
+# A keychain of the job's own holding one signing certificate, first in the
+# search list and open to codesign. The job deletes it when it ends.
+name: Import a signing certificate
+description: Put a signing certificate in a keychain made for this job.
+inputs:
+  certificate:
+    description: The certificate and its private key as a .p12, base64.
+    required: true
+  password:
+    description: The .p12's password.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CERTIFICATE: ${{ inputs.certificate }}
+        CERTIFICATE_PASSWORD: ${{ inputs.password }}
+      run: |
+        keychain="$RUNNER_TEMP/nightly.keychain-db"
+        password=$(openssl rand -hex 24)
+        security create-keychain -p "$password" "$keychain"
+        security set-keychain-settings -lut 21600 "$keychain"
+        security unlock-keychain -p "$password" "$keychain"
+        printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+        security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" \
+          -f pkcs12 -T /usr/bin/codesign
+        rm "$RUNNER_TEMP/certificate.p12"
+        security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+        existing=$(security list-keychains -d user | tr -d '"' | xargs)
+        # shellcheck disable=SC2086 # one word per keychain
+        security list-keychains -d user -s "$keychain" $existing

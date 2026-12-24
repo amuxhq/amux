@@ -63,7 +63,7 @@ operator can read, removed when the tool is done
 
 The release key that signs amux's manifests is not one of these; [The
 release key](#the-release-key) says where it lives. Nor are the nightly
-key and the Developer ID certificate CI signs nightlies with: they are
+key and the certificates and keys CI makes nightlies with: they are
 secrets of the repository's `nightly` environment ([Nightly
 builds](#nightly-builds)).
 
@@ -984,8 +984,8 @@ installation chose the nightly channel take it; nothing else does.
   macOS runner, signed with a Developer ID certificate imported into a
   keychain made for the job. The app is not notarized and gets no disk
   image: a nightly reaches a Mac only through an app already installed,
-  which downloads the zip without the browser's quarantine. The iPhone app
-  and the Android app have no nightly.
+  which downloads the zip without the browser's quarantine. The phone apps
+  go to their own testers ([Phone nightlies](#phone-nightlies)).
 - **Nothing is published** when every program is the one the newest
   release shipped: the run compares the digests of what Buck2 built, before
   any version was stamped in, with that release's `unstamped.txt`, so a
@@ -1071,6 +1071,47 @@ Builds from before the change refuse nightlies signed with the new key, so
 machines on nightly wait for a release signed with the release key and
 deployed to nightly (`just amux deploy <version> --channel nightly`), which
 brings them a build that trusts it.
+
+### Phone nightlies
+
+The same run gives the iPhone app to TestFlight's internal testers and the
+Android app to Google Play's internal testing
+([`scripts/phone_nightly.py`](../scripts/phone_nightly.py)). The steps are the
+releases' own: build, sign, audit, validate, upload. Neither job holds up
+amux's nightly, nor the other phone's.
+
+- **Its version** is the patch after the one in the tree, since a store takes
+  no build of a version it has released. **Its build number** is 1000 plus the
+  workflow's run number, so it only rises and no commit records it. A nightly
+  whose upload already went through can't be uploaded again by re-running the
+  job: start a new run.
+- **The iPhone app** is linked and signed on GitHub's Mac runner. The
+  certificate is imported only once everything is built. The `.ipa` carries
+  its symbols to Apple, and the run keeps a copy for 90 days, as long as
+  TestFlight offers a build.
+- **The Android app** is built and audited on the build host, which never
+  holds the upload key, and signed and uploaded from a hosted runner.
+- **Testers** get it with no review, from the TestFlight group that has
+  automatic distribution on, and from Play's internal testing list.
+
+#### The phone nightlies' keys
+
+Also in the `nightly` environment. The two that reach a store are made for
+this alone and can give a build to testers, not release one: App Store
+Connect's Developer role uploads builds and submits nothing
+([Apple's table](https://developer.apple.com/support/roles/)), and Play's
+"Release apps to testing tracks" excludes production
+([Google's](https://support.google.com/googleplay/android-developer/answer/9844686)).
+
+| Secret | What it is |
+| --- | --- |
+| `IOS_CERTIFICATE_P12`, `IOS_CERTIFICATE_PASSWORD` | The Apple Distribution certificate and its private key, as `.p12`, base64, and its password |
+| `APPLE_TEAM_ID` | The Team ID |
+| `IOS_PROFILE`, `IOS_NOTIFICATIONS_PROFILE` | The `amux App Store` and `amux Notifications App Store` profiles, base64 |
+| `APPSTORECONNECT_KEY_ID`, `APPSTORECONNECT_ISSUER_ID`, `APPSTORECONNECT_PRIVATE_KEY` | An App Store Connect team key with the Developer role and access to Certificates, Identifiers & Profiles, which uploading needs |
+| `GOOGLEPLAY_UPLOAD_KEYSTORE`, `GOOGLEPLAY_KEY_ALIAS`, `GOOGLEPLAY_STORE_PASSWORD`, `GOOGLEPLAY_KEY_PASSWORD` | The Android upload keystore, base64, its alias and passwords |
+| `GOOGLEPLAY_SERVICE_ACCOUNT` | The JSON key of a Google service account whose one Play permission, for this app, is releasing to testing tracks |
+| `FIREBASE_ANDROID_CONFIG` | Firebase's `google-services.json` |
 
 ## The daemon's release feed
 

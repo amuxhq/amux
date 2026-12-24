@@ -213,23 +213,10 @@ jobs:
             //crates/desk-app:mac-app '//crates/desk-app:mac-app[dsyms]'
       - name: Import the Developer ID certificate
         if: ${{ !inputs.rehearse }}
-        env:
-          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-        run: |
-          keychain="$RUNNER_TEMP/nightly.keychain-db"
-          password=$(openssl rand -hex 24)
-          security create-keychain -p "$password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" \
-            -f pkcs12 -T /usr/bin/codesign
-          rm "$RUNNER_TEMP/certificate.p12"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
-          existing=$(security list-keychains -d user | tr -d '"' | xargs)
-          # shellcheck disable=SC2086 # one word per keychain
-          security list-keychains -d user -s "$keychain" $existing
+        uses: ./.github/actions/signing-keychain
+        with:
+          certificate: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
       - name: Package, sign, and smoke-check macOS binaries
         if: ${{ !inputs.rehearse }}
         run: |
@@ -263,18 +250,18 @@ jobs:
           scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
           pkill -9 -x buck2 || true
 
-  # The iPhone app as it ships, unsigned: no nightly publishes one yet, so only
-  # a rehearsal builds it, to know how long it takes.
+  # The iPhone app, to TestFlight (docs/RELEASE.md, "Phone nightlies"). A
+  # rehearsal builds it unsigned.
   nightly-iphone:
     name: Nightly build (iPhone)
     needs: [plan, apple-nova]
-    if: inputs.rehearse && needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
+    if: needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
     runs-on: xcode-27
     timeout-minutes: 120
+    environment: ${{ !inputs.rehearse && 'nightly' || '' }}
     env:
       # What only Linux compiles is in the shared cache already (apple-nova).
       FORGE_LINUX: "1"
-      VERSION: ${{ needs.plan.outputs.version }}
       FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
       FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
       FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
@@ -312,10 +299,45 @@ jobs:
             > "$RUNNER_TEMP/forge.log" 2>&1 &
           for _ in $(seq 60); do nc -z 127.0.0.1 50051 && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/forge.log"; exit 1
+      # Before the certificate is here, so nothing the build runs is beside it.
       - name: Build the iPhone app
-        run: >-
-          scripts/buck2 build --target-platforms root//build/platforms:ios-shipping-release
-          //apps/apple:Amux
+        run: |
+          echo "BUILD=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          scripts/py scripts/phone_nightly.py iphone-build "$((1000 + GITHUB_RUN_NUMBER))"
+      - name: Import the Apple Distribution certificate
+        if: ${{ !inputs.rehearse }}
+        uses: ./.github/actions/signing-keychain
+        with:
+          certificate: ${{ secrets.IOS_CERTIFICATE_P12 }}
+          password: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      - name: Sign it, and give it to TestFlight
+        if: ${{ !inputs.rehearse }}
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          PROFILE: ${{ secrets.IOS_PROFILE }}
+          NOTIFICATIONS_PROFILE: ${{ secrets.IOS_NOTIFICATIONS_PROFILE }}
+          APPSTORECONNECT_KEY_ID: ${{ secrets.APPSTORECONNECT_KEY_ID }}
+          APPSTORECONNECT_ISSUER_ID: ${{ secrets.APPSTORECONNECT_ISSUER_ID }}
+          APPSTORECONNECT_PRIVATE_KEY: ${{ secrets.APPSTORECONNECT_PRIVATE_KEY }}
+        run: |
+          printf 'DEVELOPMENT_TEAM = %s\n' "$TEAM" > apps/apple/Signing.local.xcconfig
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          printf '%s' "$PROFILE" | base64 --decode > "$profiles/amux.mobileprovision"
+          printf '%s' "$NOTIFICATIONS_PROFILE" | base64 --decode > "$profiles/amux-notifications.mobileprovision"
+          git config --local amux.credentials "$PWD/scripts/ci-credential"
+          scripts/py scripts/phone_nightly.py iphone-upload "$BUILD" "$RUNNER_TEMP/symbols"
+      - name: Delete the keychain
+        if: always() && !inputs.rehearse
+        run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
+      # Kept as long as TestFlight offers the build.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.rehearse }}
+        with:
+          name: iphone-symbols
+          path: ${{ runner.temp }}/symbols
+          retention-days: 90
+          if-no-files-found: error
       - name: Say what Buck2 ran and what came from the cache
         if: always()
         run: |
@@ -332,6 +354,67 @@ jobs:
           pkill -f "$FORGE_BIN" || true
           scripts/bounded 15 "$(scripts/py scripts/buck-tools.py path buck2)" kill || true
           pkill -9 -x buck2 || true
+
+  # The Android app, unsigned: nova builds it and never holds the key.
+  nightly-android:
+    name: Nightly build (Android)
+    needs: [plan, nightly-nova]
+    if: needs.plan.outputs.run == 'true' && needs.nightly-nova.result == 'success'
+    runs-on: [self-hosted, linux, nova]
+    timeout-minutes: 60
+    environment: ${{ !inputs.rehearse && 'nightly' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - name: Build and audit the bundle
+        env:
+          FIREBASE_ANDROID_CONFIG: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
+          REHEARSE: ${{ inputs.rehearse }}
+        run: |
+          git config --local amux.credentials "$PWD/scripts/ci-credential"
+          nix develop .#ci --command scripts/py scripts/phone_nightly.py \
+            android-build "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-android
+          path: ${{ runner.temp }}/android
+          retention-days: 90
+          if-no-files-found: error
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
+
+  # Signs that bundle and gives it to Google Play's internal testers.
+  upload-android:
+    name: Upload the Android nightly
+    needs: nightly-android
+    if: ${{ !inputs.rehearse }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: nightly
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-android
+          path: ${{ runner.temp }}/android
+      - name: Sign it, and give it to Google Play's internal testers
+        env:
+          GOOGLEPLAY_UPLOAD_KEYSTORE: ${{ secrets.GOOGLEPLAY_UPLOAD_KEYSTORE }}
+          GOOGLEPLAY_KEY_ALIAS: ${{ secrets.GOOGLEPLAY_KEY_ALIAS }}
+          GOOGLEPLAY_STORE_PASSWORD: ${{ secrets.GOOGLEPLAY_STORE_PASSWORD }}
+          GOOGLEPLAY_KEY_PASSWORD: ${{ secrets.GOOGLEPLAY_KEY_PASSWORD }}
+          GOOGLEPLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLEPLAY_SERVICE_ACCOUNT }}
+        run: |
+          git config --local amux.credentials "$PWD/scripts/ci-credential"
+          scripts/py scripts/phone_nightly.py android-upload \
+            "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
 
   publish-nightly:
     name: Publish the nightly

@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+use app_core::Act;
 use app_core::composer::ComposerAct;
 use app_core::review::ReviewAct;
-use app_core::Act;
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
 use gui::el::{El, nothing};
 use gui::turns::{App, Turns};
@@ -64,7 +64,7 @@ impl From {
     /// or a sheet before the phone has slid it away: until then it shows what
     /// it last did.
     fn takes(&self, screen: &Arc<PhoneScreen>) -> bool {
-        phone_ui::draws(screen, &self.place)
+        phone_ui::has(screen, &self.place)
             && !Arc::ptr_eq(&self.screen.replace(screen.clone()), screen)
     }
 
@@ -275,6 +275,7 @@ impl App for Shows {
             })),
             Do::PickPhotos(field) => host.picks(true, field),
             Do::PickFiles(field) => host.picks(false, field),
+            Do::Report => host.reports(),
             Do::Clear(field) => host.clears(field),
             // There may be a field in what was folded.
             Do::Fold(_) => self.0.tell_fields(),

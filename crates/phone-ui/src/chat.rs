@@ -52,7 +52,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> El<Do> {
         maybe(chat.asks.as_ref(), |view| {
             let leads = leads(id, &preview_of(chat));
             let stop = &chat.composer.stop;
-            asks(look, id, view, stop, leads, &app.drawn.patches)
+            asks(app, id, view, stop, leads)
         }),
         maybe(writes.then_some(()), |()| composer(id, chat, app)),
     ])

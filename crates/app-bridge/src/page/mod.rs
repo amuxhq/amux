@@ -61,6 +61,8 @@ pub trait PageHost: Send + Sync {
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);
+    /// Freezes what is on screen and begins a report of it.
+    fn reports(&self);
     /// Puts the keyboard away.
     fn leaves_field(&self);
 }
@@ -147,7 +149,8 @@ impl DrawnPage {
     /// That view took the keyboard, or let it go.
     pub fn field_has_keyboard(&self, number: u64, has: bool) {
         #[cfg(target_os = "ios")]
-        self.held.get_on_main(|it| it.field_has_keyboard(number, has));
+        self.held
+            .get_on_main(|it| it.field_has_keyboard(number, has));
         #[cfg(not(target_os = "ios"))]
         let _ = (number, has);
     }

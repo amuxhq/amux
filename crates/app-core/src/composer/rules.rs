@@ -541,6 +541,11 @@ impl Composer {
         self.message.add(attachment);
     }
 
+    /// What is written and not yet sent.
+    pub fn written(&self) -> &Message {
+        &self.message
+    }
+
     /// A message waiting here for its agent to be started.
     pub fn parcel(&self, id: &[u8]) -> Option<&Message> {
         let parcel = self.parcels.iter().find(|parcel| parcel.id == id);

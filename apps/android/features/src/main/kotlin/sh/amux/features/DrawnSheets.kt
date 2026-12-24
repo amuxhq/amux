@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import sh.amux.appcore.ReportView
 import sh.amux.appphone.PhonePlace
+import sh.amux.bridge.DrawnBar
 import sh.amux.bridge.DrawnSheet
 import sh.amux.design.AmuxGround
 import sh.amux.design.AmuxTheme
@@ -66,11 +67,24 @@ fun DrawnSheets(pages: DrawnPages, sheet: DrawnSheet?, with: DrawnWith, picture:
                     onGone = gone,
                     modifier = Modifier.testTag(TestTags.DRAWN_SHEET),
                 ) {
+                    drawn.bar?.takeIf { it.title.isNotEmpty() }?.let { Head(it, drawn.scrolled) }
                     DrawnPlace(drawn, with, inSheet = true)
                 }
             }
         }
     }
+}
+
+/** The title of a sheet that was only opened, and its way out. */
+@Composable
+private fun Head(bar: DrawnBar, scrolled: Boolean) {
+    val shut = (bar.start + bar.end).firstOrNull()
+    AmuxSheetHeader(
+        title = bar.title,
+        scrolled = scrolled,
+        onClose = shut?.act?.let { { it.act() } },
+        closeLabel = shut?.name,
+    )
 }
 
 /** Gives a report's page the screen it is of. */

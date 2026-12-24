@@ -112,7 +112,7 @@ impl Look {
             System::Iphone => (13.0 * text).min(20.0),
             System::Android => 13.0 * text,
         };
-        let title = words(26.0).weight(SEMIBOLD);
+        let title = Type::words(headed(26.0, text)).weight(SEMIBOLD);
         let parts = ui_parts::Look {
             text: INK,
             prose: INK,
@@ -235,6 +235,12 @@ fn washes(system: System) -> Washes {
             removed_part: [61, 61],
         },
     }
+}
+
+/// Headings grow less than what is read under them, as both systems have it:
+/// grown as much, they leave no room for what they head.
+fn headed(size: f32, text: f32) -> f32 {
+    size * (text - (text - 1.0).max(0.0) * 0.4)
 }
 
 fn numbers(system: System) -> Numbers {

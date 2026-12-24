@@ -217,6 +217,7 @@ impl Shape for Phone {
     fn manner(_: &PhoneConfig) -> Manner {
         Manner {
             needs_words: false,
+            first_message: false,
             ..Manner::default()
         }
     }

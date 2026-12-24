@@ -607,6 +607,92 @@ fn a_file_that_could_not_be_fetched_is_fetched_again_when_pressed() {
     assert_eq!(desk.app.effects(), [Effect::ShowFile(file)]);
 }
 
+/// At a device whose chat holds a picture another sent, and then the same
+/// one from an amux whose references say no width and height. `size` is how
+/// many bytes that one says it has.
+fn a_picture_of_no_known_size(file: &'static [u8], size: u64) -> Desk {
+    let mut desk = far_away();
+    desk.pick_as("shot.png", "image/png", file.len() as u64, None);
+    desk.file_is(Ok(file));
+    desk.say("look at this");
+    desk.agent_says("nice");
+    let picture = BlobRef {
+        width: 0,
+        height: 0,
+        size,
+        ..desk.pictures()[0].clone()
+    };
+    let attachment = wire::Attachment {
+        of: Some(wire::attachment::Of::Image(picture)),
+        ..Default::default()
+    };
+    desk.studio
+        .say_with(&desk.agent, "\u{fffc} once more", vec![attachment]);
+    desk.w.settle();
+    desk.app = desk.w.attach::<DeskCore>(desk.studio);
+    desk.chat = desk.studio.chat(&desk.agent);
+    desk
+}
+
+/// The start of a picture 1280 by 800.
+const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x05\0\0\0\x03\x20";
+
+impl Desk {
+    /// The pictures its messages hold, as they are drawn.
+    fn pictures(&self) -> Vec<BlobRef> {
+        let rows = self.pane().rows.iter();
+        let parts = rows.flat_map(|row| match &row.kind {
+            RowKind::Prompt { text, .. } | RowKind::Prose { text, .. } => &text[..],
+            _ => &[],
+        });
+        let pictures = parts.filter_map(|part| match part {
+            ProsePart::Attachment(AttachmentView::Image(file)) => Some(file.clone()),
+            _ => None,
+        });
+        pictures.collect()
+    }
+
+    fn sizes(&self) -> Vec<(u32, u32)> {
+        let pictures = self.pictures().into_iter();
+        pictures.map(|file| (file.width, file.height)).collect()
+    }
+}
+
+#[test]
+fn a_picture_sent_without_its_size_has_it_once_its_file_is_read() {
+    let mut desk = a_picture_of_no_known_size(PICTURE, 24);
+    let fetch = desk.hold_reply(Kind::GetBlob);
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert_eq!(desk.sizes(), [(1280, 800), (0, 0)]);
+    desk.w.release(fetch);
+    desk.w.settle();
+    assert_eq!(desk.sizes(), [(1280, 800); 2]);
+    // It keeps it as the chat goes on.
+    desk.agent_says("done");
+    assert_eq!(desk.sizes(), [(1280, 800); 2]);
+}
+
+#[test]
+fn a_picture_whose_file_does_not_say_its_size_is_read_once() {
+    let mut desk = a_picture_of_no_known_size(b"\x89PNG\r\n\x1a\n", 8);
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert_eq!(desk.sizes(), [(0, 0); 2]);
+    let _again = desk.hold_request(Kind::GetBlob);
+    desk.agent_says("done");
+    assert_eq!(desk.sizes(), [(0, 0); 2]);
+}
+
+#[test]
+fn a_picture_too_large_to_fetch_unasked_waits_to_be_opened() {
+    let large = ui_format::THUMBNAIL_SIZE_LIMIT + 1;
+    let mut desk = a_picture_of_no_known_size(PICTURE, large);
+    let chat = desk.chat.clone();
+    desk.open(&chat);
+    assert_eq!(desk.sizes(), [(1280, 800), (0, 0)]);
+}
+
 // --- links and what is gone ----------------------------------------------------------------
 
 #[test]

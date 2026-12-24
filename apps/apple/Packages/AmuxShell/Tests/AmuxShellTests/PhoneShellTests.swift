@@ -102,6 +102,56 @@ final class PhoneShellTests: XCTestCase {
         }
     }
 
+    /// The attach cards come and go above the message box: at no moment do
+    /// they reach over it, and it does not move.
+    func testAttachCardsStandAboveTheMessageBoxAndLeaveItAlone() throws {
+        let mirror = PhoneScreens.phone("chat.conversation")
+        let (chatId, chat) = try firstChat(in: mirror)
+        var picked: [AttachChoice] = []
+        let host = PhoneHost()
+        host.mountNav { doing in
+            ChatScreenController(
+                chat: chat, id: chatId, mirror: mirror, phone: doing, back: {},
+                onPickPhotos: { picked.append(.photo) }, onPickFiles: { picked.append(.file) })
+        }
+        let box = try XCTUnwrap(host.views().first { $0 is ComposerBoxView })
+        let stood = box.convert(box.bounds, to: nil)
+        func seen(_ view: UIView) -> CGRect {
+            let layer = view.layer.presentation() ?? view.layer
+            return layer.convert(layer.bounds, to: host.window.layer.presentation() ?? host.window.layer)
+        }
+        func cards() -> UIView? { host.views().first { $0.amuxReport?.identifier == "chat.plus" } }
+        func watch(until holds: () -> Bool) {
+            let end = Date(timeIntervalSinceNow: 2)
+            while !holds(), Date() < end {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                if let cards = cards() { XCTAssertLessThanOrEqual(seen(cards).maxY, stood.minY) }
+                XCTAssertEqual(seen(box), stood)
+            }
+            XCTAssertTrue(holds())
+        }
+
+        for choice in [AttachChoice.photo, .file] {
+            picked = []
+            XCTAssertTrue(host.tap("chat.attach"))
+            watch { cards().map { $0.layer.animationKeys() == nil } ?? false }
+            XCTAssertFalse(host.hasElement("chat.permissions"))
+            XCTAssertTrue(host.tap("chat.attach.\(choice.rawValue)"))
+            watch { !picked.isEmpty }
+            XCTAssertEqual(picked, [choice])
+            XCTAssertNil(cards(), "what is picked from comes up once the cards are gone")
+        }
+
+        // A touch beside them only puts them away.
+        picked = []
+        XCTAssertTrue(host.tap("chat.attach"))
+        let overlay = try XCTUnwrap(host.views().first { $0 is AttachCards })
+        let beside = overlay.hitTest(CGPoint(x: stood.midX, y: stood.midY), with: nil) as? UIControl
+        try XCTUnwrap(beside).sendActions(for: .touchDown)
+        watch { cards() == nil }
+        XCTAssertEqual(picked, [])
+    }
+
     /// The composer's part changes while the chat is on screen: a refused
     /// sign-in puts its notice up, and clearing it takes the notice down.
     func testComposerChangesReachAnOpenChat() throws {

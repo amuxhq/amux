@@ -22,7 +22,7 @@
     <string name="notice_deleted">%1$s was deleted</string>
     <string name="notice_deleted_unnamed">The agent was deleted</string>
     <string name="notice_unlinked">Its device unpaired this phone</string>
-    <string name="notice_not_started">“%1$s…” wasn’t started</string>
+    <string name="notice_not_started">The agent wasn’t started</string>
     <string name="notice_not_started_refused">It wasn’t started: %1$s</string>
     <string name="notice_not_started_out_of_reach">It wasn’t started: %1$s can’t be reached.</string>
     <string name="notice_its_device">its device</string>

@@ -305,11 +305,21 @@ impl Machine {
 
     /// Somebody at this device says this to the agent, with no app open.
     pub fn say(&self, agent: &AgentKey, text: &str) {
+        self.say_with(agent, text, Vec::new());
+    }
+
+    /// The same, with these attached at the placeholders in the text.
+    pub fn say_with(&self, agent: &AgentKey, text: &str, attachments: Vec<wire::Attachment>) {
         let here = self.here();
         let id = here.new_id().as_bytes().to_vec();
+        let prompt = wire::PromptInput {
+            text: text.to_owned(),
+            attachments,
+            ..Default::default()
+        };
         let request = wire::SendInputRequest {
             agent_id: agent.agent.clone(),
-            input: Some(models::net::prompt(&id, text)),
+            input: Some(models::net::prompt_with(&id, prompt)),
         };
         let verdict = self
             .place

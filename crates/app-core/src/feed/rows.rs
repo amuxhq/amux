@@ -15,7 +15,7 @@ pub(crate) mod acp;
 use ui_format::code::{HunkStart, LineKind, PatchHunk, PatchLine};
 use ui_format::file_link::FileLink;
 use ui_format::markdown::{InlineRun, Markdown};
-use ui_format::segments::{ProsePart, prose_parts, segments};
+use ui_format::segments::{AttachmentView, ProsePart, prose_parts, segments};
 use ui_format::text::{terminal_text, within, without_direction_controls};
 
 use crate::asks::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
@@ -1132,6 +1132,47 @@ fn settle_ask(ask: &mut AskRow, held: &Held) {
                 *resolution = Resolution::Dismissed;
             }
         }
+    }
+}
+
+impl Row {
+    /// The row with the pictures whose references do not say their size
+    /// given it, where `size` knows any; None where it stands as it is.
+    pub(super) fn sized(&self, size: impl Fn(&BlobRef) -> Option<(u32, u32)>) -> Option<Row> {
+        let unsaid = |picture: &BlobRef| picture.width == 0 || picture.height == 0;
+        let lacks = |picture: &BlobRef| unsaid(picture) && size(picture).is_some();
+        let has = match &self.kind {
+            RowKind::Prompt { text, .. }
+            | RowKind::Prose { text, .. }
+            | RowKind::AgentMessage { text, .. } => text.iter().any(|part| {
+                matches!(part, ProsePart::Attachment(AttachmentView::Image(picture)) if lacks(picture))
+            }),
+            RowKind::Image { image, .. } => image.as_ref().is_some_and(lacks),
+            _ => false,
+        };
+        if !has {
+            return None;
+        }
+        let mut row = self.clone();
+        let say = |picture: &mut BlobRef| {
+            if let Some((width, height)) = size(picture) {
+                (picture.width, picture.height) = (width, height);
+            }
+        };
+        match &mut row.kind {
+            RowKind::Prompt { text, .. }
+            | RowKind::Prose { text, .. }
+            | RowKind::AgentMessage { text, .. } => {
+                let pictures = text.iter_mut().filter_map(|part| match part {
+                    ProsePart::Attachment(AttachmentView::Image(picture)) => Some(picture),
+                    _ => None,
+                });
+                pictures.for_each(say);
+            }
+            RowKind::Image { image, .. } => image.iter_mut().for_each(say),
+            _ => {}
+        }
+        Some(row)
     }
 }
 

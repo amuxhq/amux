@@ -184,9 +184,8 @@ fun CoreSignInOfferSheet(offer: SignInOfferView, press: (Offer) -> Unit) {
 }
 
 /**
- * An agent that was not started while the person was busy elsewhere: how
- * its message begins, why, and the way back to New Agent where what was
- * written waits.
+ * An agent that was not started while the person was busy elsewhere: why, and
+ * the way back to New Agent, which is as they left it.
  */
 @Composable
 fun NotMadeBanner(notMade: NotMade, open: (() -> Unit)?, modifier: Modifier = Modifier) {
@@ -205,7 +204,7 @@ fun NotMadeBanner(notMade: NotMade, open: (() -> Unit)?, modifier: Modifier = Mo
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 Text(
-                    text = stringResource(R.string.notice_not_started, notMade.begins),
+                    text = stringResource(R.string.notice_not_started),
                     style = AmuxTheme.typography.bodyEmphasis,
                     color = colors.ink,
                     maxLines = 1,

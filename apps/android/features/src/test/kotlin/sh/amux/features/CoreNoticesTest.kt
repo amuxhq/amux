@@ -94,15 +94,15 @@ class CoreNoticesTest {
     }
 
     @Test
-    fun anAgentNotStartedOpensNewAgentWhereItsMessageWaits() {
+    fun anAgentNotStartedOpensNewAgentAsItWasLeft() {
         var opened = 0
-        val notMade = NotMade(chat = chat, begins = "Fix the", why = WhyNot.OutOfReach(null), onPage = true)
+        val notMade = NotMade(chat = chat, begins = "", why = WhyNot.OutOfReach(null), onPage = true)
         compose.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 NotMadeBanner(notMade, open = { opened++ })
             }
         }
-        compose.onNodeWithText("“Fix the…” wasn’t started").assertIsDisplayed()
+        compose.onNodeWithText("The agent wasn’t started").assertIsDisplayed()
         compose.onNodeWithText("It wasn’t started: its device can’t be reached.").assertIsDisplayed()
         compose.onNodeWithTag(NoticeTags.NOT_MADE_OPEN).performClick()
         assertEquals(1, opened)

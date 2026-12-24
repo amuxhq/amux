@@ -90,12 +90,9 @@ final class UIKitPrimitivesTests: XCTestCase {
         window.isHidden = true
     }
 
-    func testFieldRowAndRowGroupHaveUnambiguousLayout() {
-        let value = AmuxLabel("Studio", role: .detail, ink: Design.app.inkMuted)
-        let row1 = FieldRowView(title: "Appearance", valueView: value)
-        let row2 = FieldRowView(title: "Notifications", valueView: AmuxLabel("On", role: .detail, ink: Design.app.inkMuted))
+    func testARowGroupHasUnambiguousLayout() {
         let group = RowGroupView(alwaysCard: true)
-        group.setRows([row1, row2])
+        group.setRows([AmuxLabel("Appearance", role: .body), AmuxLabel("Notifications", role: .body)])
 
         let vc = AmuxViewController()
         vc.view.addSubview(group)
@@ -108,7 +105,6 @@ final class UIKitPrimitivesTests: XCTestCase {
         vc.view.layoutIfNeeded()
 
         XCTAssertTrue(vc.view.ambiguousLayoutDescendants().isEmpty)
-        XCTAssertGreaterThanOrEqual(row1.bounds.height, 44)
         window.isHidden = true
     }
 

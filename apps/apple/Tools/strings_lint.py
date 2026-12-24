@@ -31,7 +31,7 @@ EXEMPTIONS = Path("apps/apple/Tools/noncopy.json")
 
 # UI constructors whose copy argument is user-facing copy.
 UI_CALL_END = re.compile(
-    r"(?<![A-Za-z0-9_.])(?:AmuxLabel|FieldRowView|AmuxMenuItem|UIAlertController|UIAlertAction)\s*\($"
+    r"(?<![A-Za-z0-9_.])(?:AmuxLabel|AmuxMenuItem|UIAlertController|UIAlertAction)\s*\($"
 )
 
 

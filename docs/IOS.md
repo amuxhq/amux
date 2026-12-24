@@ -79,7 +79,7 @@ so there are no storyboards or nibs. Every screen has the same shape:
   rows, a `UIButton` whose primary action is its `UIMenu` and which carries
   its own name and identifier, so VoiceOver and the accessibility audit read
   a menu control as what it is; `VStackView` and `HStackView` (which can turn
-  vertical at accessibility sizes); `FieldRowView` and `RowGroupView` for
+  vertical at accessibility sizes); `RowGroupView` for
   settings rows; `GroundView`, `SurfaceView`, `HairlineView` and
   `FrostedView`, the glass or frosted panel that turns solid under Reduce
   Transparency; and the layout helpers (`addPinnedSubview`, `pin`, `center`,
@@ -1041,7 +1041,7 @@ At accessibility text sizes the phone reflows rather than cuts:
   48-point glimpse of the feed. Past that, its subject and choices scroll
   under its answer buttons, which stay pinned at the foot of the card. Two
   buttons that do not fit side by side stack.
-- A settings row (`FieldRowView`) puts its value under its label and wraps it.
+- A settings row puts its value under its label and wraps it.
   The Appearance control goes under its label, one choice under another if
   it must, and never breaks a word.
 - An agent's row gives its second line two lines, and its place keeps one

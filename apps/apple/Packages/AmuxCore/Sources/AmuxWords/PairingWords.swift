@@ -1,20 +1,6 @@
 import AmuxValues
 import Foundation
 
-/// Where a pairing this person started stands.
-public enum PairingPhase: Equatable, Sendable {
-    /// Reaching the device.
-    case connecting
-    /// The person's turn. Both screens show `digits`; a scanned code
-    /// already proved the device, so it has none.
-    /// `others` are the person's devices that can pair with it too.
-    case comparing(PairingDevice, digits: String?, others: PairOthers)
-    /// They said yes, and the other device's person has not yet.
-    case waiting(PairingDevice, digits: String?)
-    case paired(PairingDevice)
-    case ended(PairEnd)
-}
-
 /// What a person can have done for their other devices as they pair or
 /// unpair one: the offer, and the line once they took it up. None of the
 /// words is for no names.

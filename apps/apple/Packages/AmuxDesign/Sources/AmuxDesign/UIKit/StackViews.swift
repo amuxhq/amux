@@ -91,45 +91,6 @@ open class HStackView: UIStackView {
     }
 }
 
-/// Settings/form row: label leading, value/accessory trailing at standard
-/// sizes; automatically stacks label over value at accessibility sizes.
-public final class FieldRowView: AmuxView {
-    public let titleLabel: AmuxLabel
-    public let valueContainer = UIView()
-    private let stack: HStackView
-
-    public init(
-        title: String,
-        valueView: UIView,
-        insets: UIEdgeInsets = UIEdgeInsets(top: Space.m, left: Space.l, bottom: Space.m, right: Space.l),
-        design: Design = .app
-    ) {
-        self.titleLabel = AmuxLabel(title, role: .body, ink: design.ink, design: design)
-        self.stack = HStackView(
-            spacing: Space.m,
-            alignment: .center,
-            insets: insets,
-            flipsAtAccessibilitySizes: true,
-            accessibilityAlignment: .fill,
-            accessibilitySpacing: Space.xs
-        )
-        super.init(design: design)
-        translatesAutoresizingMaskIntoConstraints = false
-        constrainMinSize(height: AmuxButton.minimumTouchTarget)
-
-        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        titleLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        valueView.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        valueContainer.translatesAutoresizingMaskIntoConstraints = false
-        valueContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        valueContainer.addPinnedSubview(valueView)
-
-        stack.addArrangedSubview(titleLabel)
-        stack.addArrangedSubview(valueContainer)
-        addPinnedSubview(stack)
-    }
-}
-
 /// Groups vertical rows with 0.5 pt hairline dividers inset by `dividerInset`
 /// inside a `SurfaceView`.
 public final class RowGroupView: AmuxView {

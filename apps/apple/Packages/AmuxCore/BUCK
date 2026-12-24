@@ -110,9 +110,8 @@ package_library(
     srcs = glob(["Sources/AmuxFeed/**/*.swift"]),
 )
 
-# The previews' browser: a web view per tab, each workspace's web data and
-# proxy setting, and the script and rules it puts into pages. It never links the bridge: the rules it needs are
-# handed in.
+# The web data previews keep for each account's workspaces, and the words
+# their page says.
 package_library(
     name = "AmuxPreview",
     package = "AmuxCore",
@@ -148,7 +147,6 @@ package_library(
         ":AmuxAppCore",
         ":AmuxBridge",
         ":AmuxFeed",
-        ":AmuxPreview",
         ":AmuxTerminal",
         ":AmuxValues",
         ":AmuxWords",

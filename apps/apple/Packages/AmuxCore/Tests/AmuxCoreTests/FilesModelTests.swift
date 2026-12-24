@@ -72,29 +72,6 @@ final class FilesModelTests: XCTestCase {
         XCTAssertEqual((1...10).map(marks.mark(line:)), [nil, nil, .changed, .changed, nil, nil, nil, nil, .removedBefore, nil])
     }
 
-    /// Walking starts at home, with the way back up to the folders used;
-    /// once a path is typed, folders opened go on from it.
-    func testAFolderIsFoundByWalkingOrByTypingItsPath() throws {
-        let source = FakeFilesSource(top: "/Users/ada", repository: false, paths: ["src/amux/a.rs", "src/web/b.ts", "notes/"])
-        let walk = FolderWalk(source.model())
-        walk.begin()
-        XCTAssertNil(walk.choices?.inside)
-        walk.browse()
-        XCTAssertEqual(walk.choices?.inside?.name, "~")
-        XCTAssertEqual(walk.choices?.folders.map(\.plainName), ["notes", "src"])
-        walk.open(try XCTUnwrap(walk.choices?.folders.last))
-        XCTAssertEqual(walk.inside, "/Users/ada/src")
-        XCTAssertEqual(walk.choices?.folders.map(\.plainName), ["amux", "web"])
-        walk.up()
-        XCTAssertEqual(walk.inside, "/Users/ada")
-
-        walk.words = "~/src/"
-        walk.open(try XCTUnwrap(walk.choices?.folders.first))
-        XCTAssertEqual(walk.words, "~/src/amux/")
-        walk.end()
-        XCTAssertNil(walk.choices)
-    }
-
     func testOneCodeSizeIsSteppedWithinWhatReads() {
         XCTAssertEqual(CodeSize.stepped(13, .larger), 14)
         XCTAssertEqual(CodeSize.stepped(13.4, .smaller), 13, "onto whole points after two fingers set it")
@@ -103,7 +80,7 @@ final class FilesModelTests: XCTestCase {
     }
 }
 
-/// Minimal test-local `FilesSource` for `FilesModel` and `FolderWalk` tests.
+/// Minimal test-local `FilesSource` for `FilesModel` tests.
 @MainActor
 private final class FakeFilesSource: FilesSource {
     let top: String
@@ -172,6 +149,7 @@ private final class FakeFilesSource: FilesSource {
     func showAllFound(_ path: String) {}
     func read(_ link: FileLink, fromTop: Bool) async -> FileAnswer { .problem(.gone) }
     func save(_ path: String, to destination: URL) async -> FilesProblem? { nil }
+    func choose(_ words: String, inside: String?) {}
     func stopChoosing() {}
 
     func browse(_ path: String) {
@@ -200,27 +178,5 @@ private final class FakeFilesSource: FilesSource {
                 words: words, files: [], filesTotal: 0, filesMore: false, lately: [], text: [], linesTotal: 0,
                 linesMore: false, searching: false),
             marks: []))
-    }
-
-    func choose(_ words: String, inside: String?) {
-        var choices = FolderChoices(words: words, folders: [], recent: [], loading: false)
-        let typed = words.trimmingCharacters(in: .whitespaces)
-        if typed.hasPrefix("~") || typed.hasPrefix("/") || (typed.isEmpty && inside != nil) {
-            let wanted = (typed.isEmpty ? inside! : typed).replacingOccurrences(of: "~", with: home)
-            let at = typed.isEmpty ? wanted : (wanted as NSString).deletingLastPathComponent
-            let full = typed.hasSuffix("/") || typed == "~" ? (wanted as NSString).standardizingPath : at
-            let start = typed.isEmpty || typed.hasSuffix("/") || typed == "~" ? "" : (wanted as NSString).lastPathComponent
-            let folder = short(full)
-            choices.inside = FileCrumb(name: shown(full), path: full)
-            if typed.isEmpty, full != home { choices.above = (full as NSString).deletingLastPathComponent }
-            choices.folders = entries(folder).filter {
-                $0.folder && $0.name.lowercased().hasPrefix(start.lowercased())
-            }.map { entry in
-                FolderChoice(
-                    path: whole(entry.path), shown: shown(whole(entry.path)),
-                    name: [FoundRun(text: entry.name, lit: false)], takes: false, inRepository: false)
-            }
-        }
-        moved(FilesDelta(folders: [], marks: [], choices: choices))
     }
 }

@@ -1447,18 +1447,6 @@
         }
       }
     },
-    "%@ resets to redeem": {
-      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ resets to redeem"
-          }
-        }
-      }
-    },
     "%@ resets your limits now. This can’t be undone.": {
       "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
       "extractionState": "manual",
@@ -1635,29 +1623,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ tries"
-          }
-        }
-      }
-    },
-    "%@ unpaired this Mac · %@": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ unpaired this Mac · %@"
-          }
-        }
-      }
-    },
-    "%@ unpaired this Mac · your draft is kept": {
-      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ unpaired this Mac · your draft is kept"
           }
         }
       }
@@ -2291,18 +2256,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 needs Pro"
-          }
-        }
-      }
-    },
-    "1 reset to redeem": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/UsageWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 reset to redeem"
           }
         }
       }
@@ -3750,18 +3703,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Codex"
-          }
-        }
-      }
-    },
-    "Collapsed": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatComposer.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collapsed"
           }
         }
       }
@@ -8447,18 +8388,6 @@
         }
       }
     },
-    "Pair Through My Account": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pair Through My Account"
-          }
-        }
-      }
-    },
     "Pair a Device": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/Pairing.swift.",
       "extractionState": "manual",
@@ -9753,18 +9682,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Review"
-          }
-        }
-      }
-    },
-    "Review changes": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/OverviewCard.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Review changes"
           }
         }
       }
@@ -12269,18 +12186,6 @@
         }
       }
     },
-    "The report wasn’t sent": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/CrashWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The report wasn’t sent"
-          }
-        }
-      }
-    },
     "The request was withdrawn.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/PairingWords.swift.",
       "extractionState": "manual",
@@ -12491,41 +12396,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "This can’t be undone."
-          }
-        }
-      }
-    },
-    "This Mac": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/DeviceWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This Mac"
-          }
-        }
-      }
-    },
-    "This Mac is signed out · %@": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This Mac is signed out · %@"
-          }
-        }
-      }
-    },
-    "This Mac is signed out · your draft is kept": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This Mac is signed out · your draft is kept"
           }
         }
       }
@@ -16762,18 +16632,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "there is nothing on this Apple Account to restore"
-          }
-        }
-      }
-    },
-    "this Mac": {
-      "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/DeviceWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "this Mac"
           }
         }
       }

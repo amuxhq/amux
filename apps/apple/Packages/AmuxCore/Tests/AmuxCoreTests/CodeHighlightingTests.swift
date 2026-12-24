@@ -164,7 +164,7 @@ final class CodeHighlightingTests: XCTestCase {
         let request = CodeHighlighting.Request.block(code: text, info: language)
         var drawn: HighlightedCode?
         await CodeHighlighting.shared.follow(request) { drawn = $0 }
-        let runs = try XCTUnwrap(drawn).runs(CodeText.lines(text))
+        let runs = try XCTUnwrap(drawn).runs(text.components(separatedBy: "\n"))
         XCTAssertEqual(runs.count, 2)
         for line in runs {
             XCTAssertEqual(line.first, piece("fn ", .keyword), "a line drew plain: \(runs)")

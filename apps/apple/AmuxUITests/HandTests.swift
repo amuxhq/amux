@@ -13,8 +13,10 @@ import XCTest
 /// `{"tap": [x, y]}`, `{"twice": [x, y]}`, `{"pinch": scale}` around the
 /// middle of the screen, `{"notice": seconds it is waited
 /// for}`, which taps the banner of a notification,
-/// `{"hold": [x, y], "for": s}`, `{"type": "words"}`, `{"wait": s}` and `{"drag": [x, y, x, y], "speed": points a second,
-/// "rest": seconds held at the end, "after": seconds held before}`.
+/// `{"hold": [x, y], "for": s}`, `{"type": "words"}`, `{"key": "up", "with":
+/// ["control"]}` for a key of a hardware keyboard, `{"wait": s}` and
+/// `{"drag": [x, y, x, y], "speed": points a second, "rest": seconds held at
+/// the end, "after": seconds held before}`.
 final class HandTests: XCTestCase {
     func testFollowTheHand() throws {
         // Nobody says what it is to do.
@@ -37,6 +39,15 @@ final class HandTests: XCTestCase {
         }
     }
 
+    /// `.return` types nothing in the simulator.
+    private static let keys: [String: XCUIKeyboardKey] = [
+        "up": .upArrow, "down": .downArrow, "left": .leftArrow, "right": .rightArrow, "escape": .escape,
+        "tab": .tab, "return": .init(rawValue: "\n"), "delete": .delete, "home": .home, "end": .end,
+    ]
+    private static let modifiers: [String: XCUIElement.KeyModifierFlags] = [
+        "command": .command, "control": .control, "option": .option, "shift": .shift,
+    ]
+
     private func make(_ move: [String: Any], in app: XCUIApplication) {
         let numbers = { (name: String) in (move[name] as? [NSNumber])?.map(\.doubleValue) }
         let number = { (name: String) in (move[name] as? NSNumber)?.doubleValue }
@@ -57,6 +68,9 @@ final class HandTests: XCTestCase {
             place(at[0], at[1]).press(forDuration: number("for") ?? 0.6)
         } else if let words = move["type"] as? String {
             app.typeText(words)
+        } else if let key = move["key"] as? String {
+            let with = (move["with"] as? [String] ?? []).compactMap { Self.modifiers[$0] }
+            app.typeKey(Self.keys[key]?.rawValue ?? key, modifierFlags: XCUIElement.KeyModifierFlags(with))
         } else if let wait = number("wait") {
             Thread.sleep(forTimeInterval: wait)
         } else if let way = numbers("drag") {

@@ -6,7 +6,7 @@ use std::ptr::NonNull;
 
 use block2::RcBlock;
 use gui::geom::{Point, Rect, Round};
-use gui::window::{Input, MenuItem, MenuOf};
+use gui::window::{Edit, Input, MenuItem, MenuOf};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{
@@ -255,6 +255,7 @@ fn item(
             ticked,
             more,
             warns,
+            edit,
             ..
         } => {
             let (view, number) = (view.clone(), *number);
@@ -263,11 +264,14 @@ fn item(
                     view.tell(Input::Chosen(number));
                 }
             });
+            // By this name the system knows that the person asked for what
+            // another app copied, and lets it be read without asking them.
+            let pastes = *edit == Some(Edit::Paste);
             let made = unsafe {
                 UIAction::actionWithTitle_image_identifier_handler(
                     &NSString::from_str(name),
                     None,
-                    None,
+                    pastes.then_some(UIActionPaste),
                     RcBlock::as_ptr(&does),
                     mtm,
                 )

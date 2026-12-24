@@ -12,7 +12,7 @@ use ui_state::{
     BlobStatus, Connection, InputId, InputOutcome, InputWhat, Key, Msg, SessionState, Unread, Work,
 };
 use wire::dump::{ClientSessionEvents, ClientSessionHistory, ClientTraced, client_traced};
-use wire::{Agent, HostEntry, Input, PromptInput, SessionEvent, session_event};
+use wire::{Agent, BlobRef, HostEntry, Input, PromptInput, SessionEvent, session_event};
 
 use super::app::Ms;
 use super::calls::OfAgent;
@@ -42,6 +42,9 @@ const LONGEST_PAGE: u32 = 500;
 const TURN_PAGE: u32 = 200;
 /// Maximum in-memory attachment bytes kept per open chat.
 const BLOB_CACHE_BYTES: usize = 64 * 1024 * 1024;
+/// How many pictures are read at once only to learn their size, so that one
+/// the reader is looking at is not behind a chat full of them.
+const SIZED_AT_ONCE: usize = 4;
 
 /// Prefixes the reason of a report a transcript that failed its own check
 /// asks for, and names that check.
@@ -155,6 +158,10 @@ pub struct SessionFollow {
     reading: BTreeMap<u64, Option<(Asked<wire::ListItemsResponse>, u64)>>,
     blobs: BTreeMap<Vec<u8>, CachedBlob>,
     blob_seq: u64,
+    /// The width and height each file read here says its picture has, or
+    /// None where it says none. They outlive the bytes, so a row keeps its
+    /// room.
+    sizes: BTreeMap<Vec<u8>, Option<(u32, u32)>>,
     fetching: BTreeMap<Vec<u8>, Asked<wire::GetBlobResponse>>,
     catalogue: Catalogue,
     /// What this app sent and has not heard of.
@@ -195,6 +202,7 @@ impl SessionFollow {
             reading: BTreeMap::new(),
             blobs: BTreeMap::new(),
             blob_seq: 0,
+            sizes: BTreeMap::new(),
             fetching: BTreeMap::new(),
             catalogue: Catalogue::default(),
             sending: Vec::new(),
@@ -225,6 +233,15 @@ impl SessionFollow {
     pub fn blobs(&self) -> impl Iterator<Item = (&[u8], BlobStatus)> {
         let blobs = self.blobs.iter();
         blobs.map(|(hash, entry)| (hash.as_slice(), entry.blob.status()))
+    }
+
+    /// A picture's width and height, from its reference or else from its
+    /// file, once that was read.
+    pub fn picture_size(&self, picture: &BlobRef) -> Option<(u32, u32)> {
+        if picture.width > 0 && picture.height > 0 {
+            return Some((picture.width, picture.height));
+        }
+        self.sizes.get(&picture.hash).copied().flatten()
     }
 
     /// Why the daemon will not serve it any more: the agent is gone.
@@ -450,6 +467,7 @@ impl SessionFollow {
         }
         self.read_turns(now, flight);
         self.want_catalogue(now, flight, catalogues);
+        self.size_pictures(now, flight);
         wake
     }
 
@@ -734,6 +752,35 @@ impl SessionFollow {
         self.set_blob(now, flight, hash.to_vec(), Blob::Fetching, false);
     }
 
+    /// Reads the pictures whose references do not say how large they are,
+    /// newest first, while somebody has the chat open. A client draws one
+    /// only once its room is known, so it asks for none of these itself. An
+    /// agent that writes a picture's element out again may leave its size
+    /// out, and the references made before they had one never say.
+    fn size_pictures(&mut self, now: Ms, flight: &mut Flight) {
+        use wire::attachment::Of;
+        if !self.want.open {
+            return;
+        }
+        let room = SIZED_AT_ONCE.saturating_sub(self.fetching.len());
+        let held = self.state.transcript().iter().rev();
+        let pictures = held.flat_map(|held| &held.item.attachments);
+        let pictures = pictures.filter_map(|attachment| match &attachment.of {
+            Some(Of::Image(picture)) => Some(picture),
+            _ => None,
+        });
+        let wanted = pictures.filter(|picture| {
+            (picture.width == 0 || picture.height == 0)
+                && picture.size <= ui_format::THUMBNAIL_SIZE_LIMIT
+                && !self.sizes.contains_key(&picture.hash)
+                && !self.blobs.contains_key(&picture.hash)
+        });
+        let wanted: Vec<_> = wanted.take(room).map(|it| it.hash.clone()).collect();
+        for hash in wanted {
+            self.fetch(now, flight, &hash);
+        }
+    }
+
     /// Reads again the attachments whose bytes could not be read, so a
     /// picture on screen comes in by itself once its host answers.
     fn fetch_failed_again(&mut self, now: Ms, flight: &mut Flight) {
@@ -755,6 +802,10 @@ impl SessionFollow {
     fn set_blob(&mut self, now: Ms, flight: &mut Flight, hash: Vec<u8>, blob: Blob, kept: bool) {
         let status = blob.status();
         let is_ready = matches!(blob, Blob::Ready(_));
+        if let Blob::Ready(bytes) = &blob {
+            let size = attachments::picture_size(bytes);
+            self.sizes.insert(hash.clone(), size);
+        }
         self.blob_seq += 1;
         let seq = self.blob_seq;
         self.blobs

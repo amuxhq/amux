@@ -1,7 +1,7 @@
 use ui_state::{AgentKey, Key};
 
 use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
-use crate::kit::{ChatId, Keyed, Older, RowsMoved, Shared, Told, memos_off};
+use crate::kit::{ChatId, Keyed, Older, RowsMoved, SessionFollow, Shared, Told, memos_off};
 use crate::{Act, ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Offer, Row};
 
 /// A chat's rows in order, oldest first.
@@ -72,7 +72,8 @@ pub(super) struct Built {
 }
 
 impl Built {
-    fn level(&mut self, feed: &Feed, state: &ui_state::SessionState) {
+    fn level(&mut self, feed: &Feed, session: &SessionFollow) {
+        let state = session.state();
         let from = (state.revision(), feed.folded);
         if self.from == Some(from) {
             return;
@@ -80,7 +81,11 @@ impl Built {
         // A row that reads the same is the same one, so a list that is
         // brought level need not look inside it.
         let rows = crate::feed_rows(state, &feed.fold, &mut self.cache);
-        let rows = rows.into_iter().map(Shared::from).collect();
+        let rows = rows.into_iter().map(|row| {
+            let sized = row.sized(|picture| session.picture_size(picture));
+            sized.map_or_else(|| Shared::from(row), Shared::new)
+        });
+        let rows = rows.collect();
         self.rows = Shared::new(rows);
         self.from = Some(from);
     }
@@ -97,14 +102,14 @@ pub(crate) fn reach(chat: &ChatId, told: &Told) -> Option<crate::Reach> {
 impl Feed {
     /// The same list as before while no row of it changed.
     pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
-        let state = told.session(chat)?.state();
+        let session = told.session(chat)?;
         Some(if memos_off() {
             let mut anew = Built::default();
-            anew.level(self, state);
+            anew.level(self, session);
             anew.rows
         } else {
             let mut built = self.built.borrow_mut();
-            built.level(self, state);
+            built.level(self, session);
             built.rows.clone()
         })
     }

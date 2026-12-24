@@ -46,6 +46,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     // Local UI state
     private var reveal = OverviewReveal()
     private var tabSpeaks = false
+    private weak var attachCards: AttachCards?
     private var speakingTask: Task<Void, Never>?
     private var taken: CGFloat = 0
     private var heldWork: AmuxWords.LiveWork?
@@ -344,16 +345,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         endedLabel.isAccessibilityElement = true
         endedLabel.accessibilityIdentifier = "chat.ended"
 
-        composerBoxView.onPickPhotos = { [weak self] in
-            guard let self else { return }
-            self.dismissKeyboard()
-            self.onPickPhotos()
-        }
-        composerBoxView.onPickFiles = { [weak self] in
-            guard let self else { return }
-            self.dismissKeyboard()
-            self.onPickFiles()
-        }
+        composerBoxView.onAttach = { [weak self] in self?.showAttachCards() }
         composerBoxView.onOpenSettings = { [weak self] in
             guard let self else { return }
             self.dismissKeyboard()
@@ -433,6 +425,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        attachCards?.close()
         let composer = chat.composerStatic
         if composer.dictation == .starting || composer.dictation == .listening {
             phone.press(composer.dictate)
@@ -447,6 +440,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
             updateFeed()
         }
         placeFootFade()
+        attachCards?.setNeedsLayout()
         updateAskMaxHeight()
         syncOverviewDrawer(animated: false)
     }
@@ -638,6 +632,24 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
     private func dismissKeyboard() {
         composerBoxView.resignFieldFocus()
         view.endEditing(true)
+    }
+
+    private func showAttachCards() {
+        attachCards?.close()
+        let cards = AttachCards.show(over: view, above: { [weak self] in
+            guard let self else { return .zero }
+            return self.composerBoxView.convert(self.composerBoxView.bounds, to: self.view)
+        }, design: design) { [weak self] choice in
+            guard let self else { return }
+            self.dismissKeyboard()
+            switch choice {
+            case .photo: self.onPickPhotos()
+            case .file: self.onPickFiles()
+            }
+        }
+        cards.onClose = { [weak self] in self?.composerBoxView.showAttaching(false) }
+        composerBoxView.showAttaching(true)
+        attachCards = cards
     }
 
     // MARK: - Parent Header & Scroll Buttons
@@ -950,6 +962,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         if showComposerSection {
             updateComposerSection(composer: composer)
         }
+        if !showComposerSection || composerBoxView.isHidden { attachCards?.close() }
     }
 
     private func updateComposerSection(composer: AmuxAppCore.ComposerView) {

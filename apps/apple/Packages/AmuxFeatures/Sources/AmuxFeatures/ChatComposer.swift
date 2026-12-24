@@ -258,8 +258,7 @@ final class ComposerBoxView: AmuxView {
         !hasMessage && working ? .interrupt : .send
     }
 
-    var onPickPhotos: (@MainActor () -> Void)?
-    var onPickFiles: (@MainActor () -> Void)?
+    var onAttach: (@MainActor () -> Void)?
     var onOpenSettings: (@MainActor () -> Void)?
     var onOpenReview: (@MainActor () -> Void)?
     var onDiscardReview: (@MainActor () -> Void)?
@@ -282,7 +281,8 @@ final class ComposerBoxView: AmuxView {
     private let attachingLabel: AmuxLabel
     private let accessibilityModelHolder = UIView()
     private let controlsRow = HStackView(spacing: ComposerBoxView.gap, alignment: .center)
-    private let plusButton: AmuxMenuButton
+    private let plusIconView: AmuxIconView
+    private let plusButton: AmuxButton
     private let inlineModelHolder = UIView()
     private let modelButton: AmuxButton
     private let modelPill: ModelPillView
@@ -315,7 +315,7 @@ final class ComposerBoxView: AmuxView {
             content: settingsLbl
         )
         self.attachingLabel = AmuxLabel(String(localized: "Attaching…"), role: .caption, ink: design.inkFaint, design: design)
-        let plusIconView = AmuxIconView(.plus, size: 21, tint: design.ink.uiColor)
+        self.plusIconView = AmuxIconView(.plus, size: 21, tint: design.ink.uiColor)
         let plusCircle = UIView()
         plusCircle.translatesAutoresizingMaskIntoConstraints = false
         plusCircle.backgroundColor = design.sunken.uiColor
@@ -323,9 +323,10 @@ final class ComposerBoxView: AmuxView {
         plusCircle.constrainSize(width: Self.round, height: Self.round)
         plusCircle.addSubview(plusIconView)
         plusIconView.center(in: plusCircle)
-        self.plusButton = AmuxMenuButton(
+        self.plusButton = AmuxButton(
             identifier: "chat.attach",
             label: String(localized: "Attach"),
+            style: .control,
             design: design,
             content: plusCircle
         )
@@ -386,20 +387,7 @@ final class ComposerBoxView: AmuxView {
 
         // Controls row
         plusButton.constrainSize(width: Self.round, height: Self.round)
-        plusButton.setItems([
-            AmuxMenuItem(
-                title: String(localized: "Photo"),
-                image: AmuxIcon.image.uiImage(size: 16)
-            ) { [weak self] in
-                self?.onPickPhotos?()
-            },
-            AmuxMenuItem(
-                title: String(localized: "File"),
-                image: AmuxIcon.file.uiImage(size: 16)
-            ) { [weak self] in
-                self?.onPickFiles?()
-            },
-        ])
+        plusButton.onTap = { [weak self] in self?.onAttach?() }
 
         modelButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         modelButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -458,6 +446,13 @@ final class ComposerBoxView: AmuxView {
     }
 
     func resignFieldFocus() { field.leave() }
+
+    /// The plus turns to a cross while the attach cards are up.
+    func showAttaching(_ open: Bool) {
+        Motion.animateQuick {
+            self.plusIconView.transform = open ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
+        }
+    }
 
     func update(chat: ChatMirror, placeholder: String) {
         self.chat = chat

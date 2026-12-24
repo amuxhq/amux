@@ -10,7 +10,7 @@ use gui::text::{Type, span};
 use gui::ui::Theme;
 use ui_parts::lines::Numbers;
 pub use ui_parts::look::{BOLD, MEDIUM, REGULAR, SEMIBOLD};
-use ui_parts::look::{Chip, Fence, Look, Pictures};
+use ui_parts::look::{Chip, Fence, Look, Pictures, Washes};
 
 const INK: Shade = Shade::hex(0x000000, 0xFFFFFF);
 
@@ -153,6 +153,7 @@ pub static LOOK: Look = Look {
     accent: ACCENT,
     added: ADDED,
     removed: REMOVED,
+    washes: Washes::LIGHT,
     well: WELL,
     waiting: CHIP,
     inset: INSET,

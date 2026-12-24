@@ -197,8 +197,7 @@ fn fold(
             };
             let does = if open { "Hide" } else { "Show" };
             let line = line
-                .on(open)
-                .role(Role::DisclosureTriangle)
+                .folds(open)
                 .help(format!("{does} {what}"))
                 .height(20.0 + 2.0 * RING_Y)
                 .pad_xy(RING_X, RING_Y)

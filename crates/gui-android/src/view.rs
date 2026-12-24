@@ -9,7 +9,10 @@ use std::sync::Arc;
 use accesskit_android::{Adapter, PlatformAction, QueuedEvents};
 use gui::geom::{Round, point};
 use gui::paint::{Data, Font, Frame, Layer, Paint, Pixels, What, new_id};
-use gui::window::accesskit::{ActionHandler, ActionRequest, ActivationHandler, Role, TreeUpdate};
+use gui::window::accesskit::{
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Role,
+    TreeId, TreeUpdate,
+};
 use gui::window::{
     Around, Ask, Bounce, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone, ScrollBars,
     Time, Touch, Touching, Under, Window,
@@ -32,12 +35,6 @@ pub fn now() -> Time {
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
     Time::new(now.tv_sec as u64, now.tv_nsec as u32)
 }
-
-/// At the end of a name: that what it folds away shows or does not, and
-/// before more on it, as why it cannot be pressed.
-const UNFOLDED: char = '\u{E000}';
-const FOLDED: char = '\u{E001}';
-const MORE: char = '\u{E002}';
 
 thread_local! {
     static HALVES: Cell<bool> = const { Cell::new(false) };
@@ -64,6 +61,8 @@ pub struct View {
     shown: RefCell<Option<Rc<Frame>>>,
     packed: RefCell<Packed>,
     access: RefCell<Adapter>,
+    /// What TalkBack was last told of that has more to say than AccessKit does.
+    more: RefCell<HashMap<NodeId, Node>>,
 }
 
 /// What the content asks of the view it is in.
@@ -113,6 +112,7 @@ impl View {
             shown: RefCell::default(),
             packed: RefCell::default(),
             access: RefCell::default(),
+            more: RefCell::default(),
         });
         VIEWS.with_borrow_mut(|views| views.insert(number, Rc::downgrade(&view)));
         view
@@ -168,23 +168,58 @@ impl View {
             if node.role() == Role::WebView || away {
                 node.set_hidden();
             }
-            // Both of these the adapter keeps to itself, so they go in the
-            // name, which `PageView` takes them from again.
-            let mut said = String::new();
-            if let Some(open) = node.is_expanded() {
-                node.clear_toggled();
-                said.push(if open { UNFOLDED } else { FOLDED });
-            }
-            if let Some(more) = node.description() {
-                said.push(MORE);
-                said.push_str(more);
-            }
-            if !said.is_empty() {
-                let name = node.label().unwrap_or_default().to_owned();
-                node.set_label(name + &said);
-            }
         }
+        let more = told
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.is_expanded().is_some()
+                    || node.description().is_some()
+                    || !node.custom_actions().is_empty()
+            });
+        self.more.replace(more.cloned().collect());
         told
+    }
+
+    /// Which node TalkBack means by a number.
+    fn meant(&self, env: &mut JNIEnv, id: jint) -> Option<NodeId> {
+        let click = PlatformAction::from_java(env, CLICK, &JObject::null())?;
+        let mut asked = Asked(None);
+        let mut access = self.access.borrow_mut();
+        access.perform_action(&mut asked, id, &click);
+        asked.0
+    }
+
+    /// AccessKit does not say on Android whether something is open, why it is
+    /// off, nor what actions there are. TalkBack says "collapsed" of what can
+    /// be expanded.
+    fn tell_more(&self, env: &mut JNIEnv, id: jint, info: &JObject) -> jni::errors::Result<()> {
+        if info.is_null() {
+            return Ok(());
+        }
+        let node = self.meant(env, id);
+        let more = self.more.borrow();
+        let Some(node) = node.and_then(|node| more.get(&node)) else {
+            return Ok(());
+        };
+        if let Some(open) = node.is_expanded() {
+            let does = if open { COLLAPSE } else { EXPAND };
+            env.call_method(info, "addAction", "(I)V", &[does.into()])?;
+        }
+        if let Some(why) = node.description() {
+            let why = env.new_string(why)?;
+            let kind = "(Ljava/lang/CharSequence;)V";
+            env.call_method(info, "setStateDescription", kind, &[(&why).into()])?;
+        }
+        for action in node.custom_actions() {
+            let name = env.new_string(&action.description)?;
+            let number = OWN + action.id;
+            let with = [number.into(), (&name).into()];
+            let action = env.new_object(ACTION, "(ILjava/lang/CharSequence;)V", &with)?;
+            let kind = format!("(L{ACTION};)V");
+            env.call_method(info, "addAction", kind, &[(&action).into()])?;
+        }
+        Ok(())
     }
 
     /// Everything the frame last shown paints.
@@ -229,6 +264,25 @@ impl ActionHandler for Acts<'_> {
         self.0.tell(Input::Access(request));
     }
 }
+
+/// Hears what an action is asked of, and does nothing.
+struct Asked(Option<NodeId>);
+
+impl ActionHandler for Asked {
+    fn do_action(&mut self, request: ActionRequest) {
+        self.0 = Some(request.target_node);
+    }
+}
+
+const ACTION: &str = "android/view/accessibility/AccessibilityNodeInfo$AccessibilityAction";
+/// `AccessibilityNodeInfo`'s `ACTION_CLICK`, `ACTION_EXPAND` and
+/// `ACTION_COLLAPSE`.
+const CLICK: jint = 1 << 4;
+const EXPAND: jint = 1 << 18;
+const COLLAPSE: jint = 1 << 19;
+/// The numbers of our own actions start here: Android keeps those without any
+/// of the topmost eight bits for itself, and those of its own resources.
+const OWN: jint = 0x7E00_0000;
 
 fn menu_in_kotlin<'a>(env: &mut JNIEnv<'a>, menu: &MenuOf) -> jni::errors::Result<JObject<'a>> {
     let Round { rect, radii } = menu.of;
@@ -547,9 +601,13 @@ native! {
     fn access_node = Java_sh_amux_drawn_Native_accessNode(
         env, view, host: JObject<'a>, id: jint
     ) -> JObject<'a> {
-        let first = &mut First(&view);
-        let mut access = view.access.borrow_mut();
-        access.create_accessibility_node_info(first, &mut env, &host, id)
+        let info = {
+            let first = &mut First(&view);
+            let mut access = view.access.borrow_mut();
+            access.create_accessibility_node_info(first, &mut env, &host, id)
+        };
+        view.tell_more(&mut env, id, &info).expect("Java has these");
+        info
     }
 
     fn access_focus = Java_sh_amux_drawn_Native_accessFocus(
@@ -563,6 +621,22 @@ native! {
     fn access_does = Java_sh_amux_drawn_Native_accessDoes(
         env, view, host: JObject<'a>, id: jint, action: jint, with: JObject<'a>
     ) -> jboolean {
+        if action >= OWN {
+            let Some(target_node) = view.meant(&mut env, id) else {
+                return false.into();
+            };
+            view.tell(Input::Access(ActionRequest {
+                action: Action::CustomAction,
+                target_tree: TreeId::ROOT,
+                target_node,
+                data: Some(ActionData::CustomAction(action - OWN)),
+            }));
+            return true.into();
+        }
+        let action = match action {
+            EXPAND | COLLAPSE => CLICK,
+            action => action,
+        };
         let Some(action) = PlatformAction::from_java(&mut env, action, &with) else {
             return false.into();
         };

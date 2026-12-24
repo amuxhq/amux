@@ -1008,9 +1008,8 @@ impl<A> El<A> {
         self
     }
 
-    /// Whether what it folds away is there to see, for something pressed to
-    /// unfold it or fold it again.
-    pub fn unfolded(self, open: bool) -> Self {
+    /// Pressing it opens and closes what is under it, and that is open or not.
+    pub fn folds(self, open: bool) -> Self {
         self.on(open).role(Role::DisclosureTriangle)
     }
 

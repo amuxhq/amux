@@ -1559,12 +1559,27 @@ impl<A: Clone + 'static> Ui<A> {
                     accesskit::Action::ScrollDown | accesskit::Action::ScrollRight => {
                         self.turn_page(target, false);
                     }
-                    _ => self.tell(target, Input::Access(request), &mut came),
+                    _ => match self.offers(&request) {
+                        Some(does) => came.actions.push(does),
+                        None => self.tell(target, Input::Access(request), &mut came),
+                    },
                 }
                 self.dirty = true;
             }
         }
         came
+    }
+
+    /// What a screen reader chose of a menu it was told of. What is kept has
+    /// actions of its own.
+    fn offers(&self, asked: &accesskit::ActionRequest) -> Option<A> {
+        let Some(accesskit::ActionData::CustomAction(number)) = asked.data else {
+            return None;
+        };
+        let at = self.geometry.at(Id(asked.target_node.0))?;
+        let offered = self.geometry.offered(self.geometry.offers_from(at)?);
+        let (_, does) = offered.into_iter().nth(usize::try_from(number).ok()?)?;
+        Some(does)
     }
 
     /// A press beside what is open over the screen. Whether something is.

@@ -252,11 +252,16 @@ impl ChatPocket {
     }
 
     pub fn open(name: &str) -> Self {
+        Self::open_of("claude", name)
+    }
+
+    /// The same, with an agent of `provider`.
+    pub fn open_of(provider: &str, name: &str) -> Self {
         let mut w = World::new(1);
         let studio = w.machine("Studio");
         let phone = w.phone(PHONE);
         w.pair(phone, studio);
-        let agent = studio.agent(name);
+        let agent = studio.agent_of(provider, name, "~");
         let mut cp = Self::with(w, studio, phone, agent);
         cp.p.go(PhoneIntent::Open(app_phone::PhonePage::Chat(
             cp.chat.clone(),

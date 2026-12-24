@@ -550,30 +550,13 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             if (id == HOST_VIEW_ID) {
                 for (place in painter.hosted) views[place.number]?.let { info?.addChild(it.view) }
             }
-            return info?.also(::saysMore)
-        }
-
-        /** Takes from the name what Rust put at its end, and says it as Android does. */
-        private fun saysMore(info: AccessibilityNodeInfo) {
-            val said = info.contentDescription?.toString() ?: return
-            val end = said.indexOfFirst { it in UNFOLDED..MORE }
-            if (end < 0) return
-            info.contentDescription = said.take(end)
-            for (mark in said.drop(end).takeWhile { it != MORE }) {
-                info.addAction(if (mark == UNFOLDED) AccessibilityAction.ACTION_COLLAPSE else AccessibilityAction.ACTION_EXPAND)
-            }
-            said.substringAfter(MORE, "").ifEmpty { null }?.let { info.stateDescription = it }
+            return info
         }
 
         override fun findFocus(of: Int) = Native.accessFocus(page, this@PageView, of)
 
-        override fun performAction(id: Int, action: Int, with: Bundle?): Boolean {
-            val does = when (action) {
-                AccessibilityNodeInfo.ACTION_EXPAND, AccessibilityNodeInfo.ACTION_COLLAPSE -> AccessibilityNodeInfo.ACTION_CLICK
-                else -> action
-            }
-            return Native.accessDoes(page, this@PageView, id, does, with).also { follow() }
-        }
+        override fun performAction(id: Int, action: Int, with: Bundle?) =
+            Native.accessDoes(page, this@PageView, id, action, with).also { follow() }
     }
 
     private companion object {
@@ -585,10 +568,6 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         const val MOVED = 1
         const val UP = 2
         const val TAKEN = 3
-
-        // As Rust has them.
-        const val UNFOLDED = '\uE000'
-        const val MORE = '\uE002'
     }
 }
 

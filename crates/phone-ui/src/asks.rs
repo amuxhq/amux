@@ -42,6 +42,10 @@ fn answer(outcome: &ChoiceOutcome) -> String {
     }
 }
 
+/// How tall a card has to be for its head and its buttons to stand still, for
+/// somebody who reads at the usual size.
+const SHORT: f32 = 260.0;
+
 struct Ask<'a> {
     look: &'a Look,
     app: &'a FromApp<'a>,
@@ -80,22 +84,33 @@ pub fn asks(
             panel(look, [column(kids).gap(12.0).pad(16.0)])
         }
         CardState::Open | CardState::Rejected(_) => {
+            let around = |what: El<Do>| column([what]).pad_xy(16.0, 0.0);
+            let head = around(column([ask.head(stop), ask.state()]).gap(12.0));
+            let foot = around(ask.foot(stop));
             // What scrolls goes to the card's edges, so that nothing of it is
             // cut beside them.
             let content = column(ask.content()).gap(12.0).pad_xy(16.0, 0.0);
-            let content = scroll("content", content).fades(RAISED);
-            let around = |what: El<Do>| column([what]).pad_xy(16.0, 0.0);
-            let kids = [
-                around(column([ask.head(stop), ask.state()]).gap(12.0)),
-                content,
-                around(ask.foot(stop)),
-            ];
+            let scrolls = |what: El<Do>| scroll("content", what).fades(RAISED);
+            let kids = if is_short(app) {
+                vec![scrolls(column([head, content, foot]).gap(12.0))]
+            } else {
+                vec![head, scrolls(content), foot]
+            };
             panel(look, [column(kids).gap(12.0).pad_xy(0.0, 16.0).grow_down()])
         }
     };
     let whole = whole.role(Role::Group).name(headline);
     // Another ask is another card: nothing scrolled in this one is left in it.
     column([whole.id(&card.key).grow_down()]).grow_down()
+}
+
+/// Large words on a small phone, or beside its keyboard, leave next to nothing
+/// of what is asked between the card's head and its buttons: all of it scrolls
+/// there.
+fn is_short(app: &FromApp) -> bool {
+    let [top, _, foot, _] = app.around.clear();
+    let tall = app.around.height as f32 / app.around.scale;
+    tall - top - foot < app.look.grown(SHORT)
 }
 
 impl Ask<'_> {
@@ -602,7 +617,7 @@ impl Ask<'_> {
                 true => shown.fill(INK),
                 false => shown.border(1.0, LINE).held(HELD),
             };
-            shown.press(does)
+            shown.press(does).stiff()
         };
         let each = (1..).zip(all.iter().zip(&offers.each));
         let each = each.map(|(nth, (question, own))| {

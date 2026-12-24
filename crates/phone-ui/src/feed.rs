@@ -240,7 +240,7 @@ fn folds(look: &Look, shown: &Shown, fold: Fold) -> El<Do> {
     .least(0.0, 44.0);
     let line = match fold.open {
         Some(open) => line
-            .unfolded(open)
+            .folds(open)
             .round(CONTROL)
             .press(Offer::Ready(shown.act(FeedAct::Turn(fold.turn)))),
         None => line,

@@ -286,7 +286,7 @@ fn file_head(head: &ReviewFileHead, shown: &Shown) -> El<Do> {
     menu.push(item("Copy Path", Offer::Ready(Do::Copy(path.clone()))));
     whole(
         row.name(format!("{path}, {state}"))
-            .unfolded(!head.folded)
+            .folds(!head.folded)
             .held(HELD)
             .second_menu(menu)
             .press(folds),
@@ -450,7 +450,7 @@ fn comment_card(
         _ if style.fixed => card,
         (true, _) => {
             let does = style.does(ReviewAct::Toggle(comment.id.clone()));
-            card.held(HELD).unfolded(!comment.folded).press(does)
+            card.held(HELD).folds(!comment.folded).press(does)
         }
         (false, Offer::Hidden) => card,
         (false, edit) => card.held(HELD).press(edit),

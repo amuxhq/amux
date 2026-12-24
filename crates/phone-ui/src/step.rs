@@ -198,7 +198,7 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         does => head.round(CONTROL).press(does),
     };
     let head = match line.opens {
-        Opens::More(open) => head.unfolded(open),
+        Opens::More(open) => head.folds(open),
         Opens::Chat | Opens::Nothing => head,
     };
     let under = |what: El<Do>| column([what]).pads([3.0, 0.0, 0.0, WORDS]);

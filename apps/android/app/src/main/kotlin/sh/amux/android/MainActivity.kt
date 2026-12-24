@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity(), PhoneScreen {
                                     webs = host.platform.webs,
                                     composer = composer,
                                     picture = host.platform.picked::picture,
-                                    drawnChat = if (drawnPages) state.core::chatPage else null,
+                                    drawn = if (drawnPages) state.core::page else null,
                                 )
                             }
                         }

@@ -41,6 +41,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.roundToInt
 import sh.amux.appcore.Act
 import sh.amux.appcore.ComposerAct
+import sh.amux.appcore.FieldId
 import sh.amux.appcore.MessageAct
 import sh.amux.appcore.fieldTyped
 import sh.amux.appphone.PhoneIntent
@@ -121,17 +122,20 @@ internal fun DrawnChat(
             factory = { context ->
                 PageView(context, page.view().toLong(), page).also { made ->
                     made.openMenu = { menu = it }
-                    val message = page.field()
-                    val hosted = HashSet<ULong>()
+                    val hosted = HashMap<ULong, FieldId>()
                     // Before the page is drawn with a place for it.
                     val host = { now: List<DrawnField> ->
                         // The message's stays, with its caret, while an ask is open.
-                        val there = now.mapTo(HashSet()) { it.number } + message
-                        for (gone in hosted - there) made.unhost(gone.toLong())
-                        hosted.retainAll(there)
-                        for (new in there - hosted) {
-                            hosted += new
-                            val number = new.toLong()
+                        val gone = hosted.filter { (number, field) ->
+                            field !is FieldId.Message && now.none { it.number == number }
+                        }
+                        for (number in gone.keys) {
+                            made.unhost(number.toLong())
+                            hosted -= number
+                        }
+                        for (new in now) {
+                            if (hosted.put(new.number, new.field) != null) continue
+                            val number = new.number.toLong()
                             val keys = FocusRequester()
                             made.host(
                                 number,
@@ -141,11 +145,11 @@ internal fun DrawnChat(
                                         val within = Modifier
                                             .focusRequester(keys)
                                             .onFocusChanged { made.hasKeys(number, it.isFocused) }
-                                        when (new) {
-                                            message -> Box(contentAlignment = Alignment.CenterStart) {
+                                        when (new.field) {
+                                            is FieldId.Message -> Box(contentAlignment = Alignment.CenterStart) {
                                                 MessageField(chat, field, blob, within)
                                             }
-                                            else -> fields.find { it.number == new }?.let { PlainField(it, act, within) }
+                                            else -> fields.find { it.number == new.number }?.let { PlainField(it, act, within) }
                                         }
                                     }
                                 },

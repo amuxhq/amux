@@ -88,7 +88,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use app_phone::{PhonePage, PhoneScreen};
-pub use chat::{chat, stands_for};
+pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
 pub use fields::{Written, number, written};

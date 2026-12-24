@@ -225,10 +225,10 @@ mod phone {
     use std::time::Duration;
 
     use app_core::ScreenMoved;
-    use app_core::kit::{ChatId, HostNews};
+    use app_core::kit::HostNews;
     use app_driver::{Changes, Driver, Runner, Wake, Woken};
     use app_embedded::{Phone, SourcePolicy, StartConfig};
-    use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePart};
+    use app_phone::{PhoneChanges, PhoneConfig, PhoneCore, PhoneFrame, PhoneIntent, PhonePage, PhonePart};
     use app_values::{BridgeError, Found, Lifecycle};
     use client::SystemClock;
     use futures_util::StreamExt as _;
@@ -352,14 +352,14 @@ mod phone {
             }
         }
 
-        /// A chat's page drawn by us, for the app to put where its own would
-        /// be. None on a phone whose pages are all its own.
-        pub fn chat_page(
+        /// A page drawn by us, for the app to put where its own would be. None
+        /// where we draw no such page.
+        pub fn page(
             self: Arc<Self>,
-            chat: ChatId,
+            page: PhonePage,
             host: Arc<dyn PageHost>,
         ) -> Option<Arc<DrawnPage>> {
-            DrawnPage::chat(chat, self.runner.shown()?, &self, host).map(Arc::new)
+            DrawnPage::new(page, self.runner.shown()?, &self, host).map(Arc::new)
         }
 
         // --- the core thread ---------------------------------------------------

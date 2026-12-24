@@ -262,6 +262,7 @@ jobs:
     env:
       # What only Linux compiles is in the shared cache already (apple-nova).
       FORGE_LINUX: "1"
+      VERSION: ${{ needs.plan.outputs.version }}
       FORGE_S3_ENDPOINT: ${{ vars.S3_CACHE_ENDPOINT }}
       FORGE_S3_BUCKET: ${{ vars.S3_CACHE_BUCKET }}
       FORGE_S3_REGION: ${{ vars.S3_CACHE_REGION || 'fsn1' }}
@@ -303,7 +304,7 @@ jobs:
       - name: Build the iPhone app
         run: |
           echo "BUILD=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          scripts/py scripts/phone_nightly.py iphone-build "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/iphone"
+          scripts/py scripts/phone_nightly.py iphone-build "$VERSION" "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/iphone"
       - name: Import the Apple Distribution certificate
         if: ${{ !inputs.rehearse }}
         uses: ./.github/actions/signing-keychain
@@ -326,7 +327,7 @@ jobs:
           printf '%s' "$PROFILE" | base64 --decode > "$profiles/amux.mobileprovision"
           printf '%s' "$NOTIFICATIONS_PROFILE" | base64 --decode > "$profiles/amux-notifications.mobileprovision"
           git config --local amux.credentials "$PWD/scripts/ci-credential"
-          scripts/py scripts/phone_nightly.py iphone-upload "$BUILD" "$RUNNER_TEMP/iphone"
+          scripts/py scripts/phone_nightly.py iphone-upload "$VERSION" "$BUILD" "$RUNNER_TEMP/iphone"
       - name: Delete the keychain
         if: always() && !inputs.rehearse
         run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
@@ -363,6 +364,8 @@ jobs:
     runs-on: [self-hosted, linux, nova]
     timeout-minutes: 60
     environment: ${{ !inputs.rehearse && 'nightly' || '' }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -374,7 +377,7 @@ jobs:
         run: |
           git config --local amux.credentials "$PWD/scripts/ci-credential"
           nix develop .#ci --command scripts/py scripts/phone_nightly.py \
-            android-build "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
+            android-build "$VERSION" "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-android
@@ -388,11 +391,13 @@ jobs:
   # Signs that bundle and gives it to Google Play's internal testers.
   upload-android:
     name: Upload the Android nightly
-    needs: nightly-android
+    needs: [plan, nightly-android]
     if: ${{ !inputs.rehearse }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: nightly
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -414,7 +419,7 @@ jobs:
         run: |
           git config --local amux.credentials "$PWD/scripts/ci-credential"
           scripts/py scripts/phone_nightly.py android-upload \
-            "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
+            "$VERSION" "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
 
   publish-nightly:
     name: Publish the nightly

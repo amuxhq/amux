@@ -45,6 +45,25 @@ impl Written {
     }
 }
 
+/// Something else of the app's that a page has a place for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Hosts {
+    /// It has the keyboard for this view of a terminal beside a chat, and
+    /// gives the core what is typed. Nothing of it shows.
+    Keys(ChatId, u64),
+    /// The web page beside a chat of this id.
+    Web(ChatId, u64),
+}
+
+impl Hosts {
+    /// The number of its place, which no field has.
+    pub fn number(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        ("hosts", self).hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
 /// The number of a field's place, which is the same for as long as the app
 /// runs.
 pub fn number(field: &FieldId) -> u64 {

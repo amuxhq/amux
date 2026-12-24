@@ -13,7 +13,7 @@ use app_core::{Act, FieldId, Offer as Offered};
 use gui::el::{Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, slot, words};
 use gui::text::span;
 use gui::window::{Key, Shortcut};
-use ui_parts::grid::Grid;
+use ui_parts::grid::{Grid, Typing};
 
 use super::{Of, menu_button};
 use crate::controls::{Controls, Tone, alert, button, harmless, spinner, typed_in};
@@ -124,6 +124,7 @@ fn cells(
             gutter: GUTTER,
             ground: CONTENT,
             dark: look.dark,
+            typed: Typing::Here,
         };
         let grid = slot(("terminal", look.chat, look.view), grid)
             .name("Terminal")

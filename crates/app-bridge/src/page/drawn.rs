@@ -15,7 +15,7 @@ use gui::el::{El, nothing};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
-use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, Written};
+use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, WebNow, Written};
 
 use super::{DrawnField, PageHost, system};
 use crate::PhoneApp;
@@ -56,6 +56,8 @@ impl From {
             drawn: &self.drawn.borrow(),
             searching: self.searching.get(),
             unfolded: &self.unfolded.borrow(),
+            attached: false,
+            web: WebNow::default(),
         };
         phone_ui::page(&self.screen.borrow(), &self.place, &app)
     }
@@ -132,7 +134,9 @@ impl Page {
         host: Arc<dyn PageHost>,
         shows: impl FnOnce(Rc<Turns<Shows>>) -> (system::Shown, Rc<dyn Window>),
     ) -> Option<Rc<Self>> {
-        if !phone_ui::draws(&screen, &place) {
+        // No app gives a page a view to put in it yet: a terminal could not be
+        // typed at, and a web page would be blank.
+        if phone_ui::hosts(&place).is_some() || !phone_ui::draws(&screen, &place) {
             return None;
         }
         let from = Rc::new(From {
@@ -286,6 +290,7 @@ impl App for Shows {
                     self.carry_out(*then, window);
                 }
             }
+            Do::Web { .. } => {}
         }
     }
 }

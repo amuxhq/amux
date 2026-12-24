@@ -33,6 +33,7 @@ use crate::list::{Listed, Rolled, RowId};
 use crate::paint::Pixels;
 use crate::pick::Reads;
 use crate::sideways::{Aside, Sideways};
+use crate::swipe::Swipe;
 use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
@@ -341,6 +342,8 @@ pub struct El<A> {
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
     pub press_aside: Option<A>,
+    /// Instead, soon after a press.
+    pub press_again: Option<A>,
     /// A finger that rests on it does it again and again.
     pub repeats: bool,
     /// Pressing it moves the keyboard: to the page of this number, or away.
@@ -392,6 +395,7 @@ impl<A> Says<A> {
         Self {
             press: None,
             press_aside: None,
+            press_again: None,
             repeats: false,
             hands_keys: None,
             menu: Vec::new(),
@@ -464,6 +468,8 @@ pub(crate) enum Kind<A> {
     Scroll(Box<El<A>>),
     /// What is in it, and whether it opens on its end.
     Sideways(Box<El<A>>, bool),
+    /// A row, what is before it, so many, and what is after it.
+    Swiped(Vec<El<A>>, usize),
     List(Rc<dyn Listed<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -698,6 +704,7 @@ impl<A> El<A> {
             }
             Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
             Kind::Sideways(kid, end) => Kind::Sideways(Box::new(kid.scaled(by)), end),
+            Kind::Swiped(kids, before) => Kind::Swiped(all(kids), before),
             kind => kind,
         };
         self
@@ -928,6 +935,13 @@ impl<A> El<A> {
         self
     }
 
+    /// What the second press of two in a row does; the first does what one
+    /// press does, at once.
+    pub fn press_again(mut self, action: A) -> Self {
+        self.says.press_again = Some(action);
+        self
+    }
+
     /// Pressed, it brings the keyboard to the view of the app's own with this
     /// number ([`hosted`]), or puts it away.
     pub fn hands_keys(mut self, to: Option<u64>) -> Self {
@@ -992,6 +1006,11 @@ impl<A> El<A> {
     pub fn on(mut self, on: bool) -> Self {
         self.says.on = Some(on);
         self
+    }
+
+    /// Pressing it opens and closes what is under it, and that is open or not.
+    pub fn folds(self, open: bool) -> Self {
+        self.on(open).role(Role::DisclosureTriangle)
     }
 
     pub fn role(mut self, role: Role) -> Self {
@@ -1279,6 +1298,19 @@ pub fn sideways_from_end<A>(key: impl Hash, what: El<A>) -> El<A> {
     el.id(key).clip()
 }
 
+/// A row a finger pulls aside. As it goes to the right it shows what can be
+/// done with it that stands `before` it, and as it goes to the left what
+/// stands `after` it, each of them something pressed. The first of each side
+/// is at the edge, and a swipe all the way does it; Android's rows have only
+/// that one, under them. One row stands open at a time, until something else
+/// is touched.
+#[track_caller]
+pub fn swiped<A>(row: El<A>, before: Vec<El<A>>, after: Vec<El<A>>) -> El<A> {
+    let count = before.len();
+    let all = [row].into_iter().chain(before).chain(after);
+    El::new(Kind::Swiped(all.collect(), count))
+}
+
 /// Something with a life of its own, made once and kept by its key: a text
 /// field, a terminal. What it holds goes with the key, so the draft of
 /// another chat needs another one.
@@ -1516,6 +1548,8 @@ pub(crate) enum Is<A> {
     List(Rolled<A>),
     /// One element that may be wider than its room.
     Sideways(Rc<RefCell<Sideways>>),
+    /// First the row, then what is before it and after it.
+    Swiped(Rc<RefCell<Swipe>>),
     /// A list's scroll bar.
     Bar(Rolled<A>),
     Slot(Filled<A>),

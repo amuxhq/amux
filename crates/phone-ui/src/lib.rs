@@ -100,7 +100,9 @@ mod settings;
 mod step;
 #[cfg(test)]
 mod stories;
+mod terminal;
 mod usage;
+mod web;
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -119,11 +121,12 @@ use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
-pub use fields::{Written, number, written};
+pub use fields::{Hosts, Written, number, written};
 use gui::el::{El, layers};
 use gui::window::Around;
 pub use look::{Look, System, theme};
 pub use ui_parts::said::Now;
+pub use web::WebNow;
 
 /// What the app gives a page beside the core's value.
 pub struct FromApp<'a> {
@@ -137,6 +140,11 @@ pub struct FromApp<'a> {
     /// What the person has unfolded there, by its name ([`Do::Fold`]). It is
     /// forgotten with the view.
     pub unfolded: &'a BTreeSet<String>,
+    /// A keyboard of keys is connected, which types where the phone's own
+    /// would.
+    pub attached: bool,
+    /// The web page in this place, where it is one ([`Hosts::Web`]).
+    pub web: WebNow,
 }
 
 /// What stands in a place and its fields, where that is drawn here and is on
@@ -186,7 +194,7 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 PhonePage::Chat(_)
                 | PhonePage::Message(_)
                 | PhonePage::NewAgent
-                | PhonePage::Tool(_, Tool::Review | Tool::Folder(_) | Tool::File(_))
+                | PhonePage::Tool(_, ..)
                 | PhonePage::DeviceFiles(..)
                 | PhonePage::Settled
                 | PhonePage::Settings => true,
@@ -196,7 +204,6 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                     .as_ref()
                     .is_some_and(|usage| usage.open.is_some()),
                 PhonePage::Pro => pages.pro.is_some(),
-                PhonePage::Tool(..) => false,
             };
             drawn && screen.frame.stack.iter().any(|it| it.page == *page)
         }
@@ -239,6 +246,14 @@ fn on_stack(
         PhonePage::Tool(id, Tool::Review) => {
             Some((review::review(screen, id, app), review::written(screen, id)))
         }
+        PhonePage::Tool(id, Tool::Terminal(view)) => {
+            Some((terminal::terminal(screen, id, *view, app), Vec::new()))
+        }
+        PhonePage::Tool(id, Tool::Page(page)) => Some((
+            web::web(screen, id, *page, app),
+            web::written(screen, id, *page),
+        )),
+        PhonePage::Tool(_, Tool::Card | Tool::Files) => None,
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         PhonePage::Settings => Some((settings_of(screen, app), Vec::new())),
         PhonePage::Usage => Some((usage::usage(screen.pages.usage.as_ref()?, app), Vec::new())),
@@ -250,7 +265,6 @@ fn on_stack(
             paywall::paywall(screen.pages.pro.as_ref()?, app),
             Vec::new(),
         )),
-        PhonePage::Tool(..) | PhonePage::DeviceFiles(..) => None,
     }
 }
 
@@ -284,6 +298,20 @@ fn settings_of(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
         export: pages.export.as_ref(),
     };
     settings::settings(made_of, app)
+}
+
+/// What a page has beside its fields that is the app's to put there, by the
+/// place it is in.
+pub fn hosts(place: &PhonePlace) -> Option<Hosts> {
+    match place {
+        PhonePlace::Page(PhonePage::Tool(id, Tool::Terminal(view))) => {
+            Some(Hosts::Keys(id.clone(), *view))
+        }
+        PhonePlace::Page(PhonePage::Tool(id, Tool::Page(page))) => {
+            Some(Hosts::Web(id.clone(), *page))
+        }
+        _ => None,
+    }
 }
 
 /// What a sheet can hold.

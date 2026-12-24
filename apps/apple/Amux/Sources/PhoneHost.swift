@@ -122,8 +122,11 @@ final class PhoneHost {
         if now != drawnSheet { drawnSheet = now }
     }
 
-    /// `-drawnPages YES` at launch.
-    private static var drawsPages: Bool { UserDefaults.standard.bool(forKey: "drawnPages") }
+    /// `-drawnPages YES` at launch, or a build that says so in its Info.plist
+    /// because it is opened from the Home Screen.
+    private static let drawsPages: Bool =
+        UserDefaults.standard.bool(forKey: "drawnPages")
+        || Bundle.main.object(forInfoDictionaryKey: "DrawnPages") as? Bool == true
 
     func start() {
         phase = .starting

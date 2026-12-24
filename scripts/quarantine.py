@@ -68,6 +68,7 @@ RUST_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
 )
 
 APPLE_MANUAL_ALLOWLIST: frozenset[str] = frozenset({
+    "apps/apple/AmuxUITests/HandTests.swift",
     "apps/apple/Mac/Tests/ChatBench.swift",
     "apps/apple/Mac/Tests/TypingBench.swift",
 })

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use app_core::feed::FeedAct;
 use app_core::files::{FilesAct, FilesOf};
 use app_core::fleet::FleetAct;
-use app_core::kit::{self, Edit, Effect, HostNews, Input, KeysTarget, PageFile, ProxySaid, Words};
+use app_core::kit::{self, Effect, HostNews, Input, KeysTarget, PageFile, ProxySaid};
 use app_core::previews::{
     NotLoaded, PageKind, PageProblem, PageTo, PageView, PreviewsAct, PreviewsView, page_may_go,
 };

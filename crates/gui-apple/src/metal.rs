@@ -119,7 +119,7 @@ struct Drawing {
 struct Full;
 
 impl Gpu {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let device = MTLCreateSystemDefaultDevice().expect("every Mac macOS runs on has Metal");
         let source = NSString::from_str(include_str!("paint.metal"));
         let library = device

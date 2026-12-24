@@ -207,7 +207,7 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 PhonePage::Chat(_)
                 | PhonePage::Message(_)
                 | PhonePage::NewAgent
-                | PhonePage::Tool(_, ..)
+                | PhonePage::Tool(..)
                 | PhonePage::DeviceFiles(..)
                 | PhonePage::Settled
                 | PhonePage::Settings => true,

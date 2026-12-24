@@ -228,8 +228,7 @@ CRATES = {
                 "//crates/gui-ios:gui-ios",
                 "//third-party/rust:dispatch2",
                 "//third-party/rust:objc2",
-                "//third-party/rust:objc2-foundation",
-                "//third-party/rust:objc2-ui-kit"
+                "//third-party/rust:objc2-foundation"
             ],
             "cfg(unix)": [
                 "//third-party/rust:libc"
@@ -634,12 +633,10 @@ CRATES = {
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/gui:gui",
-            "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
             "//crates/ui-parts:ui-parts",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
-            "//third-party/rust:image",
             "//third-party/rust:jiff",
             "//third-party/rust:qrcode"
         ],
@@ -813,7 +810,6 @@ CRATES = {
                 "//third-party/rust:objc2-core-graphics",
                 "//third-party/rust:objc2-core-media",
                 "//third-party/rust:objc2-foundation",
-                "//third-party/rust:objc2-metal",
                 "//third-party/rust:objc2-quartz-core",
                 "//third-party/rust:objc2-web-kit"
             ]

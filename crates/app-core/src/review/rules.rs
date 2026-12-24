@@ -1223,6 +1223,11 @@ impl Review {
         self.map
     }
 
+    /// Whether rows are picked, and nothing being written of them.
+    pub fn picks(&self) -> bool {
+        self.page.picked_rows.is_some() && self.writing.is_none()
+    }
+
     fn leave_round(&mut self, cx: &mut Cx<'_>) {
         if let Some(round) = self.round.take() {
             round.let_go(cx);

@@ -1,13 +1,13 @@
 //! A chat's files and a device's own, a page for each folder and file.
 
-use app_core::files::{FileAct, FilesAct, FilesOf, FilesPane, Listing};
+use app_core::files::{FileAct, FileFind, FilesAct, FilesOf, FilesPane, Listing};
 use app_core::review::ReviewAct;
-use app_core::{Act, Tool};
-use app_phone::{PhoneIntent, PhonePage, SheetKind, Tab};
+use app_core::{Act, ReviewRowOf, Tool};
+use app_phone::{PhoneConfig, PhoneIntent, PhonePage, SheetKind, Tab};
 use ui_format::FileLink;
 use wire::ByteKey;
 
-use crate::support::{Pocket, on_each_phone};
+use crate::support::{Pocket, in_pocket, on_each_phone};
 
 /// An agent at work in one folder of a repository on the studio, its chat
 /// open.
@@ -200,6 +200,45 @@ fn back_puts_the_map_away_before_it_leaves_the_review() {
         p.back();
         assert_ne!(p.stack().last(), Some(&review));
     });
+}
+
+#[test]
+fn a_phone_with_a_back_of_its_own_lets_go_of_what_is_picked_and_shuts_a_search_first() {
+    let mut p = in_pocket(PhoneConfig::android());
+    let files = at_work(&mut p);
+    p.studio
+        .write("code/src/login.rs", "fn login() { todo!() }\n");
+    let review = files.page(Tool::Review);
+    p.open_over(review.clone());
+    let chat = files.chat.clone();
+    let picks = |p: &Pocket| {
+        let shown = p.app.screen().chats[&chat].parts.review.clone();
+        shown.and_then(|it| it.page?.picked).is_some()
+    };
+    let rows = p.app.screen().chats[&chat].review.clone();
+    let line = rows
+        .shared()
+        .find(|row| matches!(row.of, ReviewRowOf::Line(_)));
+    let line = line.expect("a line changed").key.clone();
+    p.go(Act::Review(chat.clone(), ReviewAct::Tap(line)));
+    assert!(picks(&p));
+    p.back();
+    assert!(!picks(&p));
+    assert_eq!(p.stack().last(), Some(&review));
+
+    let of = files.of();
+    p.open_file(&of, "code/src/login.rs");
+    let Some(PhonePage::Tool(_, Tool::File(id))) = p.stack().last().cloned() else {
+        panic!("the file is a page: {:?}", p.stack());
+    };
+    let searched = |p: &Pocket| p.looked(&of).open.iter().any(|file| file.search.is_some());
+    p.files(&of, FilesAct::File(id, FileAct::Find(FileFind::Open)));
+    assert!(searched(&p));
+    p.back();
+    assert!(!searched(&p));
+    assert_eq!(p.stack().last(), Some(&files.page(Tool::File(id))));
+    p.back();
+    assert_eq!(p.stack().last(), Some(&review));
 }
 
 #[test]

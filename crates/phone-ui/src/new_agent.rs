@@ -17,7 +17,7 @@ use gui::text::span;
 use ui_parts::fleet::{self, Stands};
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{device, offer};
-use ui_parts::{icons, middle, new_agent as says, notices, writing};
+use ui_parts::{new_agent as says, notices, writing};
 
 use crate::controls::{Tone, button, cross};
 use crate::does::Do;

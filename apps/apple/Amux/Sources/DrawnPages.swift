@@ -118,7 +118,8 @@ extension Phone {
                 }
             },
             webStands: {
-                page.webStands(now: .init(back: $0.back, forward: $0.forward, loading: $0.loading.map(Float.init)))
+                page.webStands(now: .init(
+                    title: $0.title, back: $0.back, forward: $0.forward, loading: $0.loading.map(Float.init)))
             },
             attached: { page.attached(on: $0) },
             pinched: page.takesPinch() ? { scale, lifted in

@@ -543,7 +543,13 @@ fn web(chat: &ChatPane, page: u64, on: &On) -> Bar {
         PageKind::Preview { label, device, .. } => (&**label, Some(&**device)),
         PageKind::File { .. } => (&*view.address, host),
     };
-    let title = if title.is_empty() { "Web Page" } else { title };
+    let host = host.map_or("", device).to_owned();
+    // The page's own name has come once it has loaded.
+    let (title, under) = match &on.web.title {
+        Some(own) => (&**own, facts([title.to_owned(), host])),
+        None if title.is_empty() => ("Web Page", host),
+        None => (title, host),
+    };
     let reload = offer(&view.reload);
     let copies = choice("copy", "Copy Address", offer(&view.copy_address));
     let (first, choices) = match on.look.system {
@@ -556,7 +562,7 @@ fn web(chat: &ChatPane, page: u64, on: &On) -> Bar {
         }
     };
     Bar {
-        under: host.map(|host| device(host).to_owned()),
+        under: Some(under).filter(|under| !under.is_empty()),
         end: first.into_iter().chain(more(choices)).collect(),
         ..titled(title)
     }

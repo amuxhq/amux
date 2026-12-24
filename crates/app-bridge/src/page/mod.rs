@@ -66,8 +66,11 @@ pub enum DrawnHosts {
 }
 
 /// How a page's web view stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct WebStands {
+    /// What the page calls itself, where the bar over it says so.
+    #[uniffi(default = None)]
+    pub title: Option<String>,
     /// It can go to the page it was on before, and forward again.
     pub back: bool,
     pub forward: bool,

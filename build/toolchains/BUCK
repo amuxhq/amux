@@ -192,24 +192,38 @@ _APPLE_RELEASE_PATHS = select({
 _TARGET_RUSTC_FLAGS = select({
     "DEFAULT": [],
     "prelude//os:macos": ["-Csplit-debuginfo=packed"] + _APPLE_RELEASE_PATHS,
-    "prelude//os:iphoneos": ["-Csplit-debuginfo=packed"] + _APPLE_RELEASE_PATHS,
+    "prelude//os:iphoneos": ["-Csplit-debuginfo=packed"],
 })
 
-amux_rust_toolchain(
-    name = "rust",
-    default_edition = "2024",
-    panic_runtime = _PANIC_RUNTIME,
-    rustc_binary_flags = _MODE_BINARY_FLAGS,
-    rustc_flags = _MODE_RUSTC_FLAGS + _TARGET_RUSTC_FLAGS,
-    rustc_target_triple = RUST_TARGET_TRIPLE,
-    # Cargo.toml's [workspace.lints.clippy] and clippy.toml, wherever clippy
-    # runs (build/checks/clippy.py runs it over the workspace's crates).
-    clippy_toml = "root//:clippy.toml",
-    deny_lints = ["clippy::await_holding_lock", "clippy::dbg_macro", "clippy::todo"],
-    toolchain_dir = read_root_config("rust", "toolchain_dir"),
-    nix = _NIX_COMPILE,
-    visibility = ["PUBLIC"],
-)
+# Rust for a phone compiles on a Linux worker too, which is faster than a
+# laptop and needs nothing of Apple's: a library, and the archive the app
+# links, only name the SDK's symbols. With no Linux worker in reach it
+# compiles here.
+_NIX_RUST = select({
+    "DEFAULT": _NIX_COMPILE,
+    "prelude//os:iphoneos": "root//:nix-linux",
+}) if read_root_config("amux", "linux", "true") == "true" else _NIX_COMPILE
+
+# `rust` for everything, and `rust-xcode` for what needs Xcode beside rustc on
+# Apple's systems: a crate's build script, which compiles its C.
+[
+    amux_rust_toolchain(
+        name = name,
+        default_edition = "2024",
+        panic_runtime = _PANIC_RUNTIME,
+        rustc_binary_flags = _MODE_BINARY_FLAGS,
+        rustc_flags = _MODE_RUSTC_FLAGS + _TARGET_RUSTC_FLAGS,
+        rustc_target_triple = RUST_TARGET_TRIPLE,
+        # Cargo.toml's [workspace.lints.clippy] and clippy.toml, wherever clippy
+        # runs (build/checks/clippy.py runs it over the workspace's crates).
+        clippy_toml = "root//:clippy.toml",
+        deny_lints = ["clippy::await_holding_lock", "clippy::dbg_macro", "clippy::todo"],
+        toolchain_dir = read_root_config("rust", "toolchain_dir"),
+        nix = nix,
+        visibility = ["PUBLIC"],
+    )
+    for name, nix in {"rust": _NIX_RUST, "rust-xcode": _NIX_COMPILE}.items()
+]
 
 amux_genrule_toolchain(
     name = "genrule",

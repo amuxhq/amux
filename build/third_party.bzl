@@ -221,4 +221,9 @@ def third_party_cxx_library(**kwargs):
     native.cxx_library(allow_cache_upload = _UPLOAD_LOCAL, archive_allow_cache_upload = _UPLOAD_LOCAL, **kwargs)
 
 def third_party_buildscript_run(**kwargs):
-    buildscript_run(**kwargs)
+    # For Apple's systems a build script runs on a Mac, whose Xcode compiles
+    # its crate's C.
+    buildscript_run(
+        _rust_toolchain = "toolchains//:rust-xcode",
+        **kwargs
+    )

@@ -34,7 +34,7 @@ services that answer them.
 | `amux tunnel` and `amux forward` | [`crates/amux/src/tunnels.rs`](../crates/amux/src/tunnels.rs) ([command-line verbs](TERMINAL.md#command-line-verbs)) |
 | The preview proxy, its problems and suspension | [`crates/app-driver/src/proxies.rs`](../crates/app-driver/src/proxies.rs); the phone's grace period in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
 | What a preview is, its name, links and addresses | [`crates/app-core/src/previews/target.rs`](../crates/app-core/src/previews/target.rs); `.html` pages in [`crates/app-core/src/previews/page_file.rs`](../crates/app-core/src/previews/page_file.rs) |
-| The iPhone's web view | `apps/apple/Packages/AmuxCore/Sources/AmuxPreview/` and `CorePreview.swift` (`AmuxShell`) |
+| The iPhone's web view | `CorePreview.swift` in `apps/apple/Packages/AmuxShell/`; each workspace's web data in `AmuxCore/Sources/AmuxPreview/` beside it |
 | The desktop app's web view | `page.rs` in [`crates/gui-mac`](../crates/gui-mac/src/page.rs) and [`crates/gui-windows`](../crates/gui-windows/src/page.rs), over [`crates/page-proxy`](../crates/page-proxy/src/lib.rs) |
 | Android's web view | `CorePreview.kt` and `PreviewRules.kt` in `apps/android/shell/` |
 | The workspace id | [Workspaces](WORKSPACES.md#its-id) |
@@ -310,7 +310,7 @@ What a person sees and types (`crates/app-core/src/previews/target.rs`):
 
 ### iPhone
 
-In `AmuxPreview`:
+In `CorePreview.swift`:
 
 - **Web data per workspace.** A `WKWebsiteDataStore` made with the
   workspace id as its identifier, shared by that workspace's tabs, so the

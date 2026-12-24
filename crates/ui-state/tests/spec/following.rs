@@ -159,6 +159,32 @@ fn reading_holds_arrivals_apart_and_reports_them() {
 }
 
 #[test]
+fn a_reply_growing_out_of_sight_leaves_the_window_as_it_was() {
+    for kind in KINDS {
+        let mut state = open(kind, 5, 1..=5);
+        apply_block(&mut state, Msg::Following(false));
+        apply_block(&mut state, ev_item(streaming(kind, 6, 106, "a")));
+        let (window, revision) = (state.window(), state.revision());
+        apply_block(&mut state, ev_append("k6", 106, 107, "b"));
+        assert_eq!(state.window(), window);
+        assert_ne!(
+            state.revision(),
+            revision,
+            "what tells of it is built again"
+        );
+
+        apply_block(&mut state, ev_item(text(kind, 3, 150, "revised")));
+        assert_ne!(state.window(), window);
+        let window = state.window();
+        apply_block(&mut state, Msg::Following(true));
+        assert_ne!(state.window(), window);
+        let window = state.window();
+        apply_block(&mut state, ev_append("k6", 107, 108, "c"));
+        assert_ne!(state.window(), window, "it is in the window now");
+    }
+}
+
+#[test]
 fn returning_releases_held_rows_that_fit_under_the_cap() {
     for kind in KINDS {
         let mut state = open(kind, 5, 1..=5);

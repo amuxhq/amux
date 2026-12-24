@@ -55,17 +55,26 @@ pub(super) struct Look<'a> {
     back: Offer<Do>,
 }
 
+/// The file a tab shows, alone or beside the folders.
+pub(super) fn file_of<'a>(
+    desk: &'a DeskScreen,
+    of: &FilesOf,
+    shows: &Shows,
+) -> Option<&'a FileView> {
+    let mut open = desk.files.get(of)?.open.iter();
+    match shows {
+        Shows::File(id) => open.find(|file| file.id == *id),
+        _ => open.next(),
+    }
+}
+
 /// An agent's files, in the tab in front.
 pub(super) fn beside_chat(tool: &Of<'_>, shows: &Shows) -> El<Do> {
     let of = FilesOf::Agent(tool.id.clone());
     let pane = tool.desk.files.get(&of);
-    let open = pane.into_iter().flat_map(|pane| &pane.open);
-    let alone = match shows {
-        Shows::File(id) => Some(*id),
-        _ => None,
-    };
-    let file = { open }.find(|file| alone.is_none_or(|id| file.id == id));
-    if alone.is_some() && file.is_none() {
+    let alone = matches!(shows, Shows::File(_));
+    let file = file_of(tool.desk, &of, shows);
+    if alone && file.is_none() {
         return waiting(say::LOADING);
     }
     files(&Look {
@@ -79,7 +88,7 @@ pub(super) fn beside_chat(tool: &Of<'_>, shows: &Shows) -> El<Do> {
         mac: tool.mac,
         width: tool.width,
         tall: tool.tall,
-        alone: alone.is_some(),
+        alone,
         list: [tool.tools.list_beside, tool.tools.list_over],
         lists: Box::new(|roomy, on| {
             tool.tools_do(match roomy {
@@ -101,7 +110,7 @@ pub fn of_device(desk: &DeskScreen, drawn: &Drawn, room: Size, mac: bool) -> Opt
         drawn,
         of: &device.of,
         pane,
-        file: pane.and_then(|pane| pane.open.first()),
+        file: file_of(desk, &device.of, &Shows::Files),
         device: &device.device,
         find: offer(&device.find),
         mac,

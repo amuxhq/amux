@@ -140,6 +140,10 @@ impl Content for Pane {
         self.inside().under(at)
     }
 
+    fn takes_drag(&self) -> bool {
+        self.inside().takes_drag()
+    }
+
     fn typing(&self) -> Option<Rc<dyn Typing>> {
         self.inside().typing()
     }

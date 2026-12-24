@@ -263,20 +263,22 @@ def rust() -> str:
     return "\n".join(lines) + "\n"
 
 
-# Lucide's licence asks that it travel with every copy, so each app carries
-# it beside the fonts' licences.
-LICENCES = [
-    ROOT / "apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Licenses/Lucide-LICENSE.txt",
-    ROOT / "crates/desk-ui/licenses/Lucide-LICENSE.txt",
-    ROOT / "apps/android/design/src/main/assets/licenses/Lucide-LICENSE.txt",
+# The licences ask that they travel with every copy, so each app carries them
+# beside the fonts': Lucide's, and those of the agent programs' marks, which
+# each app draws from code of its own.
+CARRIED = [
+    ROOT / "apps/apple/Packages/AmuxDesign/Sources/AmuxDesign/Resources/Licenses",
+    ROOT / "crates/desk-ui/licenses",
+    ROOT / "apps/android/design/src/main/assets/licenses",
 ]
+LICENCES = {
+    "Lucide-LICENSE.txt": HERE / "lucide/LICENSE",
+    "Provider-marks-NOTICE.txt": HERE / "providers/NOTICE.txt",
+}
+COPIES = {folder / name: source.read_text for folder in CARRIED for name, source in LICENCES.items()}
 
 
-def licence() -> str:
-    return (HERE / "lucide" / "LICENSE").read_text()
-
-
-OUTPUTS = {SWIFT: swift, KOTLIN: kotlin, RUST: rust, **{path: licence for path in LICENCES}}
+OUTPUTS = {SWIFT: swift, KOTLIN: kotlin, RUST: rust, **COPIES}
 
 
 def generate() -> None:

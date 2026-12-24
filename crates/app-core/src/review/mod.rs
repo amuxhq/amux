@@ -116,12 +116,17 @@ pub enum ReviewAct {
         open: bool,
     },
     Search(Edit),
+    /// Looks for these words, which the field then shows.
+    SearchFor(String),
     /// Takes away the words searched for, from the field too.
     ClearSearch,
     /// Chooses the next of what the search found, or the one before.
     Choose(bool),
     /// Goes to the one chosen, or the first.
     GoToFound,
+    /// Chooses the next of what the search found, or the one before, and
+    /// goes to it.
+    StepFound(bool),
 
     // Rows, each by its key.
     Select(String),

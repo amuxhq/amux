@@ -74,7 +74,7 @@ pub(super) struct Built {
 impl Built {
     fn level(&mut self, feed: &Feed, session: &SessionFollow) {
         let state = session.state();
-        let from = (state.revision(), feed.folded);
+        let from = (state.window(), feed.folded);
         if self.from == Some(from) {
             return;
         }
@@ -120,10 +120,11 @@ impl Feed {
         let fleet = told.fleet_so_far(&chat.profile)?;
         let reach = reach(chat, told)?;
         let host = state.host().map(|host| fleet.device_name(host));
-        let agents = self.agents.get(
-            (state.revision(), told.fleet_revision(&chat.profile)),
-            || crate::chat_agents(state, fleet),
-        );
+        let agents = self
+            .agents
+            .get((state.window(), told.fleet_revision(&chat.profile)), || {
+                crate::chat_agents(state, fleet)
+            });
         let rows = self.rows(chat, told)?;
         let asked = crate::ask_card(state).map(|card| card.item_key);
         let landing = !crate::prompts_underway(state).is_empty();

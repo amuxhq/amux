@@ -31,8 +31,7 @@ use crate::pick::By;
 use crate::text::{HOLE, Span, Type, span};
 use crate::told::{Asked, Lines};
 use crate::window::{
-    self, Ask, Button, Clip, FilesDrag, Input, Key, KeyPress, Modifiers, Press, Selection, Time,
-    Typing,
+    self, Ask, Button, Clip, Input, Key, KeyPress, Modifiers, Press, Selection, Time, Typing,
 };
 
 /// How a field's words look.
@@ -1187,19 +1186,15 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
                 came.menu = Some((self.menu(), corner));
             }
             Input::Key(press) => self.key(press, &mut came),
-            Input::Files(FilesDrag::Over { at, .. }) => {
+            Input::Drag(window::Drag::Over { at, .. }) => {
                 self.lands = Some(self.shared.nearest_in(self.shared.inside(*at)));
             }
-            Input::Files(FilesDrag::Left) => self.lands = None,
-            Input::Files(FilesDrag::Dropped { at, files }) => {
+            Input::Drag(window::Drag::Left) => self.lands = None,
+            Input::Drag(window::Drag::Dropped { at, clip }) => {
                 self.lands = None;
                 let near = self.shared.nearest_in(self.shared.inside(*at));
                 self.shared.writing.borrow_mut().go(near, false);
-                let clip = Clip {
-                    files: files.clone(),
-                    ..Clip::default()
-                };
-                self.take(&clip, &mut came);
+                self.take(clip, &mut came);
             }
             Input::Pasted(clip) => self.take(clip, &mut came),
             Input::Access(request) => self.asked(request),
@@ -1226,6 +1221,7 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             }
             window::Edit::Paste => came.asks.push(Ask::Paste),
             window::Edit::Delete => shared.writing.borrow_mut().rub_out(0..0),
+            window::Edit::Reveal => self.reveals = true,
             window::Edit::SelectAll => {
                 let mut writing = shared.writing.borrow_mut();
                 let end = writing.words().len();
@@ -1264,6 +1260,10 @@ impl<A: Clone + 'static> Kept<A> for FieldKept<A> {
             let end = writing.words().len();
             writing.select(0, end);
         }
+    }
+
+    fn takes_drops(&self) -> bool {
+        true
     }
 
     fn takes_keys(&self) -> bool {

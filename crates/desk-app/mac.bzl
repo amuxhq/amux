@@ -37,6 +37,7 @@ def mac_app(name):
             "Licenses/Lucide-LICENSE.txt": "//crates/desk-ui:Lucide-LICENSE.txt",
             "Licenses/OFL-Geist.txt": "//crates/gui:OFL-Geist.txt",
             "Licenses/OFL-JetBrainsMono.txt": "//crates/gui:OFL-JetBrainsMono.txt",
+            "Licenses/Provider-marks-NOTICE.txt": "//crates/desk-ui:Provider-marks-NOTICE.txt",
         },
         app_icon = _build("AppIcon", "AppIconDev"),
         default_target_platform = "root//build/platforms:macos-shipping-phone-dev",

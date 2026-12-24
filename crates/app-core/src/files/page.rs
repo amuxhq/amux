@@ -10,7 +10,7 @@ use wire::{ByteKey, FileHead};
 use super::{
     FileAct, FileAt, FileContent, FileFind, Files, FilesNews, FilesOf, LineRange, copy, problem,
 };
-use crate::kit::{Cx, Effect, Field, Listening};
+use crate::kit::{Cx, Effect, Field, Listening, Words};
 use crate::{DrawnAs, FilesProblem, drawn_as, file_reference};
 
 /// The most of a text that is shown. A longer one is data more than
@@ -327,6 +327,12 @@ impl Files {
                 // reads could light none of it.
                 file.source = true;
                 file.search.get_or_insert_default();
+            }
+            FileAct::Find(FileFind::For(words)) => {
+                file.source = true;
+                let search = file.search.get_or_insert_default();
+                search.words.give(Words::plain(words));
+                search.at = 0;
             }
             FileAct::Find(FileFind::Typed(edit)) => {
                 if let Some(search) = &mut file.search {

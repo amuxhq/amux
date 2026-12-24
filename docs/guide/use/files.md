@@ -56,6 +56,14 @@ file.
 Nothing moves while you're reading. If the agent may have changed the file
 since, **Refresh** reads it as it is now.
 
+### Find words in a file on the Mac
+
+With a file in a tab of its own, press ⌘F to search it, then ⌘G for the next
+match and ⇧⌘G for the one before. In the **Files** tab ⌘F searches the folders,
+so use the magnifying glass above the file. To search for something you can see,
+select it and press ⌘E, which works in a [review](reviews.md) too. ⌘J goes back
+to what you selected.
+
 ### Change the size of code
 
 Code is drawn at one size in Files, reviews and

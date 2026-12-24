@@ -20,7 +20,9 @@ The set has two parts:
   a transcript) is a [Lucide](https://lucide.dev/icons) icon, copied into
   `apps/icons/lucide/` at the version `icons.py` names. Lucide is under the
   ISC licence; `just icons` copies `apps/icons/lucide/LICENSE` into each app
-  beside the fonts' licences.
+  beside the fonts' licences. The agent programs' marks are no icons of this
+  set, but their notice, `apps/icons/providers/NOTICE.txt`, travels the same
+  way.
 
 ## Drawing or borrowing
 

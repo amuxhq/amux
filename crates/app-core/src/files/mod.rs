@@ -187,6 +187,8 @@ pub enum FileAct {
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum FileFind {
     Open,
+    /// Looks for these words from the start, whether it was open or not.
+    For(String),
     Typed(Edit),
     /// To the next match, or the one before; past the last is the first.
     Step(bool),

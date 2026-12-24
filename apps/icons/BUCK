@@ -4,5 +4,5 @@ load("//build:rust.bzl", "amux_files")
 # icons-check.
 amux_files(
     name = "files",
-    srcs = glob(["*.py", "lucide/**"]),
+    srcs = glob(["*.py", "lucide/**", "providers/**"]),
 )

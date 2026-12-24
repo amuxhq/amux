@@ -1,12 +1,20 @@
 //! The screen for a screen reader: every control and every run of words by
 //! name, from the same finished places that are drawn and pressed.
 
-use accesskit::{Action, Node as Told, NodeId, Rect as Bounds, Role, TreeId, TreeInfo, TreeUpdate};
+use accesskit::{
+    Action, HasPopup, Node as Told, NodeId, Rect as Bounds, Role, TreeId, TreeInfo, TreeUpdate,
+};
 
 use crate::el::{Id, Is};
 use crate::ui::{Geometry, Place};
 
 const ROOT: NodeId = NodeId(0);
+
+/// The button that opens an element's second menu, by the id a screen reader
+/// knows it by.
+pub(crate) fn menu_of(element: Id) -> Id {
+    element.within("second menu")
+}
 
 impl<A> Place<A> {
     /// What it is to somebody who cannot see it, if it is anything: a box
@@ -115,6 +123,23 @@ impl<A> Geometry<A> {
             let lines = lines.unwrap_or_default();
             number[*at] = nodes.len();
             kids[parent.map_or(0, |up| number[up])].push(id(*at));
+            let menu = (!place.node.says.second.is_empty()).then(|| {
+                let mut button = Told::new(Role::Button);
+                button.set_label(match place.called() {
+                    called if called.is_empty() => "Actions".to_owned(),
+                    called => format!("Actions for {called}"),
+                });
+                button.set_has_popup(HasPopup::Menu);
+                button.add_action(Action::Click);
+                // A sliver at its end: what is under the pointer is still the
+                // element itself.
+                let whole = bounds(place.at);
+                button.set_bounds(Bounds {
+                    x0: whole.x1 - 1.0,
+                    ..whole
+                });
+                (NodeId(menu_of(place.node.id).0), button)
+            });
             nodes.push((id(*at), one));
             let links = place.links().into_iter().filter_map(|(link, at)| {
                 let mut one = Told::new(Role::Link);
@@ -129,6 +154,13 @@ impl<A> Geometry<A> {
             kids.push(links.iter().map(|(id, _)| *id).collect());
             kids.extend(links.iter().map(|_| Vec::new()));
             nodes.extend(links);
+            // The systems' own way to ask for such a menu does not come through
+            // AccessKit, so it is a button of its own, after what it is about.
+            if let Some(menu) = menu {
+                kids[parent.map_or(0, |up| number[up])].push(menu.0);
+                kids.push(Vec::new());
+                nodes.push(menu);
+            }
         }
         for ((_, node), kids) in nodes.iter_mut().zip(kids) {
             node.set_children(kids);

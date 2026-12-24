@@ -836,6 +836,18 @@ fn steps_through_the_matches_in_a_file_start_again_with_other_words() {
 }
 
 #[test]
+fn words_selected_in_a_file_are_searched_for_whether_its_search_is_open_or_not() {
+    let mut desk = reading();
+    desk.open_file("login.rs");
+    for words in ["check", "login"] {
+        desk.on_file(FileAct::Find(FileFind::For(words.to_owned())));
+        let search = desk.file().search.as_ref().expect("it is open");
+        assert_eq!((&*search.words.words.text, search.at), (words, 0));
+        desk.on_file(FileAct::Find(FileFind::Step(true)));
+    }
+}
+
+#[test]
 fn a_search_over_the_chat_opens_a_file_and_is_gone() {
     let mut desk = reading();
     desk.find(&Finder::Over, FindAct::Open);

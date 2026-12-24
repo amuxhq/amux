@@ -1,10 +1,13 @@
 //! Small pictures that say whose something is: a repository's tile, a
 //! person's face.
 
+use std::sync::Arc;
+
 use app_core::Repository;
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{El, mark, words};
+use gui::el::{El, mark, picture, words};
+use gui::paint::Pixels;
 use gui::text::span;
 
 use crate::marks::provider_mark;
@@ -56,10 +59,20 @@ pub fn device_tile(icon: Drawing, side: f32) -> El<Do> {
         .stiff()
 }
 
-/// Whose account it is, by the first letter of their name.
+/// Whose account it is, by its picture, or the first letter of their name
+/// where there is none.
 #[track_caller]
-pub fn face(name: &str, side: f32) -> El<Do> {
-    middle(initial(name, side, TEXT))
+pub fn face(name: &str, shows: Option<&Arc<Pixels>>, side: f32) -> El<Do> {
+    let shown = match shows {
+        Some(pixels) => {
+            let (wide, tall) = (pixels.width as f32, pixels.height as f32);
+            let scale = side / wide.min(tall);
+            picture(pixels.clone()).size(wide * scale, tall * scale)
+        }
+        None => initial(name, side, TEXT),
+    };
+    middle(shown)
+        .clip()
         .size(side, side)
         .round(side / 2.0)
         .fill(RAISED)

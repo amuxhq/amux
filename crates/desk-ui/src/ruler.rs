@@ -28,6 +28,8 @@ struct Mark {
     /// Which of how many it is.
     number: (usize, usize),
     lit: Lit,
+    /// The message's first words, once they were read.
+    says: Option<String>,
     /// What it says, while it is looked at, and when it was sent.
     card: Option<(MessageCard, String)>,
 }
@@ -78,7 +80,8 @@ fn mark_at(
     now: &Now,
 ) -> impl Fn(&[MessageMark], usize) -> Mark + 'static {
     let (chat, read, looked_at) = (id.clone(), view.at, view.looked_at);
-    let card = view.cards.iter().find(|card| Some(card.order) == looked_at);
+    let cards = view.cards.clone();
+    let card = cards.iter().find(|card| Some(card.order) == looked_at);
     let card = card.map(|card| (card.clone(), when(card.at_ms, now)));
     move |marks, at| {
         let order = marks[at].order;
@@ -87,9 +90,12 @@ fn mark_at(
             None if read == Some(order) => Lit::Read,
             _ => Lit::No,
         };
+        let known = cards.binary_search_by_key(&order, |card| card.order);
+        let says = known.ok().map(|at| cards[at].text.clone());
         Mark {
             chat: chat.clone(),
             order,
+            says: says.filter(|says| !says.is_empty()),
             number: (at + 1, marks.len()),
             lit,
             card: card.clone().filter(|_| lit == Lit::Pointed),
@@ -107,10 +113,8 @@ fn mark(mark: &Mark) -> El<Do> {
     let line = column([]).size(width, 1.5).fill(ink).round(0.75);
     let line = line.side(Align::Start).level(Align::Middle);
     let (number, of) = mark.number;
-    let name = match &mark.card {
-        Some((card, _)) if !card.text.is_empty() => card.text.clone(),
-        _ => format!("Message {number} of {of}"),
-    };
+    let says = mark.says.clone();
+    let name = says.unwrap_or_else(|| format!("Message {number} of {of}"));
     let what = layers([line])
         .pads([0.0, 0.0, 0.0, 10.0])
         .height(PITCH)
@@ -120,7 +124,7 @@ fn mark(mark: &Mark) -> El<Do> {
         .press(Offer::Ready(act(FeedAct::Message(mark.order))))
         // One for every message ever sent is no way for Tab: Previous and
         // Next Message go to them.
-        .for_pointer();
+        .passed_by(true);
     match &mark.card {
         Some((card, sent)) => what.glances(
             Opens::After(Align::Middle),

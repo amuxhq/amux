@@ -398,8 +398,14 @@ pub fn open_again(quietly: bool) {
         // SAFETY: gives on what may be this process's to give.
         Ok(again) if !quietly => _ = unsafe { AllowSetForegroundWindow(again.id()) },
         Ok(_) => {}
-        Err(error) => eprintln!("could not start again: {error}"),
+        Err(error) => log(&format!("could not start again: {error}")),
     }
+}
+
+/// Writes that something went wrong, for whoever started the app in a
+/// terminal.
+pub fn log(line: &str) {
+    eprintln!("{line}");
 }
 
 /// The system keeps what it writes down of a crash to itself, so this app

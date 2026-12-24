@@ -24,9 +24,9 @@ import sh.amux.design.AmuxTheme
  * The marks of the agent programs the apps carry one for, by the id a host
  * lists the program by, fitted to a 24-unit square with how each is
  * coloured: a copy of the data the Apple clients draw from
- * (`ProviderMarks.swift`, whose `ProviderMarks-NOTICE.txt` gives each
- * mark's source and licence). Any other agent, a person's own among them, is
- * named in its mark's place, never given one made up for it.
+ * (`ProviderMarks.swift`). Each mark's source and licence are in
+ * `apps/icons/providers/NOTICE.txt`. Any other agent, a person's own among
+ * them, is named in its mark's place, never given one made up for it.
  */
 object ProviderMarks {
     /** The colour a mark is filled with where its provider is named: Claude's terracotta. */

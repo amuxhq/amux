@@ -162,6 +162,9 @@ pub struct SessionFollow {
     /// None where it says none. They outlive the bytes, so a row keeps its
     /// room.
     sizes: BTreeMap<Vec<u8>, Option<(u32, u32)>>,
+    /// Which change the window was at when it was last gone through for
+    /// pictures of no known size.
+    looked_at: Option<u64>,
     fetching: BTreeMap<Vec<u8>, Asked<wire::GetBlobResponse>>,
     catalogue: Catalogue,
     /// What this app sent and has not heard of.
@@ -203,6 +206,7 @@ impl SessionFollow {
             blobs: BTreeMap::new(),
             blob_seq: 0,
             sizes: BTreeMap::new(),
+            looked_at: None,
             fetching: BTreeMap::new(),
             catalogue: Catalogue::default(),
             sending: Vec::new(),
@@ -759,9 +763,11 @@ impl SessionFollow {
     /// out, and the references made before they had one never say.
     fn size_pictures(&mut self, now: Ms, flight: &mut Flight) {
         use wire::attachment::Of;
-        if !self.want.open {
+        if !self.want.open || self.looked_at == Some(self.state.window()) {
             return;
         }
+        // Whatever comes of a read moves it, and so has the rest looked for.
+        self.looked_at = Some(self.state.window());
         let room = SIZED_AT_ONCE.saturating_sub(self.fetching.len());
         let held = self.state.transcript().iter().rev();
         let pictures = held.flat_map(|held| &held.item.attachments);

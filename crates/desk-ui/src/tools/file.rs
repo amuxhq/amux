@@ -303,15 +303,6 @@ fn find(look: &Look<'_>, file: &FileView) -> El<Do> {
         shift: true,
         ..Modifiers::default()
     };
-    let command = Modifiers {
-        command: look.mac,
-        control: !look.mac,
-        ..Modifiers::default()
-    };
-    let back = Modifiers {
-        shift: true,
-        ..command
-    };
     let field = line_field(
         ("find in file", look.of, file.id),
         &search.words,
@@ -332,23 +323,19 @@ fn find(look: &Look<'_>, file: &FileView) -> El<Do> {
     let hint = maybe(hint, |hint| {
         words(span(hint, CAPTION, TERTIARY)).lines(1).stiff()
     });
-    let steps = |icon, name, keys, held, on| {
-        let button = icon_button(
+    let steps = |icon, name, keys, on| {
+        icon_button(
             icon,
             name,
             &crate::words::keys_said(keys, look.mac),
             steps(on),
-        );
-        button.key(gui::window::Shortcut {
-            key: Key::Char('g'),
-            modifiers: held,
-        })
+        )
     };
     column([
         row([
             search_box(field, hint).grow(),
-            steps(icons::CHEVRON_UP, "Previous match", "⇧⌘G", back, false),
-            steps(icons::CHEVRON_DOWN, "Next match", "⌘G", command, true),
+            steps(icons::CHEVRON_UP, "Previous match", "⇧⌘G", false),
+            steps(icons::CHEVRON_DOWN, "Next match", "⌘G", true),
             small_button("Done", Tone::Quiet, offer(&search.close)),
         ])
         .gap(4.0)

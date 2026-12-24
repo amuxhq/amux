@@ -49,7 +49,9 @@ impl Updates {
                         return system::wake();
                     }
                     Ok(None) => {}
-                    Err(error) => eprintln!("could not look for a newer app: {error}"),
+                    Err(error) => {
+                        system::log(&format!("could not look for a newer app: {error}"));
+                    }
                 }
                 tokio::time::sleep(EVERY).await;
             }
@@ -70,7 +72,7 @@ impl Updates {
         if let Some(staged) = self.staged.take()
             && let Err(error) = system::put_in_place(&staged.app)
         {
-            eprintln!("could not become {}: {error}", staged.version);
+            system::log(&format!("could not become {}: {error}", staged.version));
         }
     }
 }

@@ -6,7 +6,7 @@ import Foundation
 /// coloured. The app draws them from here and the other clients from
 /// copies of the same data, so a mark is the same wherever an agent is named.
 ///
-/// Sources and licences are in `ProviderMarks-NOTICE.txt` beside this file.
+/// Sources and licences are in `apps/icons/providers/NOTICE.txt`.
 /// Any other agent, a person's own among them, is named in its mark's
 /// place, never given one made up for it.
 public enum ProviderMarks {

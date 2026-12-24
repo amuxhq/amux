@@ -185,10 +185,13 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     layers([
         column([
             title_row(desk, app, around, &columns, app.opens),
-            row([rail(desk, around.command, tall, now), workspace])
-                .cross(Align::Stretch)
-                .grow_down()
-                .pads([0.0, GAP, GAP, 0.0]),
+            row([
+                rail(desk, &drawn.faces, around.command, tall, now),
+                workspace,
+            ])
+            .cross(Align::Stretch)
+            .grow_down()
+            .pads([0.0, GAP, GAP, 0.0]),
         ]),
         crate::tools::over(desk, around.command),
         layers([not_made(desk)]).pad(16.0),

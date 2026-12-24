@@ -9,9 +9,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use app_core::reports::{FrameSize, Frozen, ReportsAct};
+use app_core::reports::{FrameSize, Frozen, ReportView, ReportsAct};
 use app_core::{Act, FieldId};
-use app_phone::PhonePlace;
+use app_phone::{PhonePlace, PhoneScreen};
 use gui::el::El;
 use gui::paint::Layer;
 use gui::ui::Ui;
@@ -171,7 +171,8 @@ fn every_page_can_be_shown_and_pressed() {
 
         // A report begun over a sheet takes its place, and the page made for
         // that one does not turn into it.
-        let under = sheet_now(app.screen()).filter(|sheet| !sheet.whole);
+        let reports = |screen: &PhoneScreen| matches!(screen.pages.report, Some(ReportView::Open(_)));
+        let under = sheet_now(app.screen()).filter(|_| !reports(app.screen()));
         if let Some(under) = under {
             let frozen = Frozen {
                 size: FrameSize::Points {
@@ -186,7 +187,7 @@ fn every_page_can_be_shown_and_pressed() {
             };
             app.press_stale(Act::Reports(ReportsAct::Begin(frozen)));
             let over = sheet_now(app.screen()).expect("the report");
-            assert!(over.whole, "{story}");
+            assert!(reports(app.screen()), "{story}");
             let is_there = |id| has(app.screen(), &PhonePlace::Sheet(id));
             assert!(is_there(over.id) && !is_there(under.id), "{story}");
         }

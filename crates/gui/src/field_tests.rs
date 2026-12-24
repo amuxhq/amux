@@ -18,8 +18,8 @@ use crate::text::{HOLE, Type};
 use crate::turns::{App, Turns};
 use crate::ui::Theme;
 use crate::window::{
-    Around, Ask, Button, Clip, Content, FilesDrag, Input, Key, KeyPress, Keyboard, MenuItem,
-    Modifiers, Press, Scroll, Scrolling, Selection, Time, Typing, Window,
+    Around, Ask, Button, Clip, Content, Drag, Input, Key, KeyPress, Keyboard, MenuItem, Modifiers,
+    Press, Scroll, Scrolling, Selection, Time, Typing, Window,
 };
 
 const LOOK: Look = Look {
@@ -44,8 +44,12 @@ enum Do {
     CaretAway(bool),
 }
 
-fn over(at: Point) -> FilesDrag {
-    FilesDrag::Over { at, folders: false }
+fn over(at: Point) -> Drag {
+    Drag::Over {
+        at,
+        folders: false,
+        words: false,
+    }
 }
 
 /// An app as the core is one to a field: it holds the words, and puts words
@@ -1083,14 +1087,14 @@ fn files_go_where_they_are_dropped_and_leave_what_is_selected_to_the_app() {
         ..Clip::default()
     };
     let at = hands.letter(4) - point(3.0, 0.0);
-    hands.turns.input(Input::Files(over(at)), Time::ZERO);
+    hands.turns.input(Input::Drag(over(at)), Time::ZERO);
     let shown = hands.painted(LOOK.caret);
     assert!((shown[0].x - at.x).abs() < 8.0, "where they would land");
-    let dropped = FilesDrag::Dropped {
+    let dropped = Drag::Dropped {
         at,
-        files: files.files.clone(),
+        clip: files.clone(),
     };
-    hands.turns.input(Input::Files(dropped), Time::ZERO);
+    hands.turns.input(Input::Drag(dropped), Time::ZERO);
     assert_eq!(hands.did(), [Do::Took(files.clone(), 4..4)]);
     hands.keys(Key::Right, SHIFT, 3);
     hands.turns.input(Input::Pasted(files.clone()), Time::ZERO);
@@ -1294,7 +1298,7 @@ fn files_carried_away_again_leave_the_caret() {
     let hands = writing("one two", many());
     let caret = hands.painted(LOOK.caret);
     let files = |drag| {
-        hands.turns.input(Input::Files(drag), Time::ZERO);
+        hands.turns.input(Input::Drag(drag), Time::ZERO);
     };
     let at = hands.letter(1);
     files(over(at));
@@ -1302,7 +1306,7 @@ fn files_carried_away_again_leave_the_caret() {
     files(over(point(390.0, 290.0)));
     assert_eq!(hands.painted(LOOK.caret), caret, "beside the field");
     files(over(at));
-    files(FilesDrag::Left);
+    files(Drag::Left);
     assert_eq!(hands.painted(LOOK.caret), caret, "out of the window");
 }
 

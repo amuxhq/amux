@@ -25,6 +25,6 @@ pub mod unseen;
 mod view;
 mod window;
 
-pub use app::{now, quit, run, wake, wake_in};
+pub use app::{log, now, quit, run, wake, wake_in};
 pub use gui_apple::{Installed, video};
 pub use window::Window;

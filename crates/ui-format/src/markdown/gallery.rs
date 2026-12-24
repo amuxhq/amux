@@ -96,7 +96,7 @@ A loose list:
 - The next item, with a code block:
 
   ```sh
-  just mac storybook capture --out /tmp/stories
+  just android storybook --out /tmp/stories
   ```
 
 - And one with a quote:

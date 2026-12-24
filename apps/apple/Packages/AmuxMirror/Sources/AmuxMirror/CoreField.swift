@@ -1,14 +1,5 @@
 import AmuxAppCore
-
-#if canImport(AppKit)
-import AppKit
-
-public typealias NativeTextView = NSTextView
-#else
 import UIKit
-
-public typealias NativeTextView = UITextView
-#endif
 
 /// Something standing for a file among the words of a field.
 @MainActor
@@ -49,7 +40,7 @@ extension GivenView {
 /// once.
 @MainActor
 public final class CoreField {
-    private unowned let view: NativeTextView
+    private unowned let view: UITextView
     private let plain: [NSAttributedString.Key: Any]
     private let piece: (FileId) -> any FilePiece
     /// What the core has for the field now.
@@ -81,7 +72,7 @@ public final class CoreField {
     /// with `caretAway` of every change to its selection with
     /// ``selected()``.
     public init(
-        _ view: NativeTextView, plain: [NSAttributedString.Key: Any],
+        _ view: UITextView, plain: [NSAttributedString.Key: Any],
         piece: @escaping (FileId) -> any FilePiece,
         given: @escaping () -> GivenView?, typed: @escaping (Edit) -> Void,
         caretAway: CaretAway? = nil
@@ -122,7 +113,7 @@ public final class CoreField {
     public func finish() {
         guard view.composing else { return }
         view.commit()
-        // UIKit does not tell its delegate of what is committed this way.
+        // UIKit does not tell the delegate of what is committed this way.
         edited()
     }
 
@@ -187,39 +178,6 @@ public final class CoreField {
     }
 }
 
-// What the two toolkits call the same things.
-#if canImport(AppKit)
-extension NSTextView {
-    fileprivate var composing: Bool { hasMarkedText() }
-    fileprivate var words: NSTextStorage { textStorage! }
-    fileprivate var selection: NSRange {
-        get { selectedRange() }
-        set { setSelectedRange(newValue) }
-    }
-
-    fileprivate func commit() {
-        unmarkText()
-        inputContext?.discardMarkedText()
-    }
-
-    /// Undone by one ⌘Z of its own, as if it had been typed. What went with
-    /// a message is not brought back that way.
-    fileprivate func replace(with text: NSAttributedString) {
-        guard text.length > 0 else {
-            words.setAttributedString(text)
-            undoManager?.removeAllActions()
-            didChangeText()
-            return
-        }
-        let whole = NSRange(location: 0, length: words.length)
-        breakUndoCoalescing()
-        guard shouldChangeText(in: whole, replacementString: text.string) else { return }
-        words.replaceCharacters(in: whole, with: text)
-        didChangeText()
-        breakUndoCoalescing()
-    }
-}
-#else
 extension UITextView {
     fileprivate var composing: Bool { markedTextRange != nil }
     fileprivate var words: NSTextStorage { textStorage }
@@ -233,4 +191,3 @@ extension UITextView {
     /// UIKit keeps no undo of a text put in whole.
     fileprivate func replace(with text: NSAttributedString) { attributedText = text }
 }
-#endif

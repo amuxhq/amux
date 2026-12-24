@@ -1,13 +1,7 @@
 import AmuxValues
 import Foundation
 
-#if canImport(UIKit)
 import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
-
-#if canImport(UIKit) || canImport(AppKit)
 
 /// How a client draws a message's attachments among its words: as the chips
 /// its composer draws, so a message reads the same before and after it goes,
@@ -34,7 +28,7 @@ public struct MessageAttachments {
     }
 }
 
-/// What a message is drawn as, top to bottom. Every Apple client breaks a
+/// What a message is drawn as, top to bottom. The app breaks a
 /// message into these the same way, so a message reads alike on each.
 @MainActor
 public enum MessagePiece {
@@ -180,4 +174,3 @@ extension NSAttributedString {
     }
 }
 
-#endif

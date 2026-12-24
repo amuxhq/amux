@@ -1,7 +1,7 @@
 import AmuxValues
 import Foundation
 
-/// How both Apple apps name a terminal and say how it stands.
+/// How the app names a terminal and says how it stands.
 public enum TerminalWords {
     /// A terminal's name, as the host gives it one.
     public static func name(_ item: TerminalItem) -> String {

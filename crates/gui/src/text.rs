@@ -46,18 +46,10 @@ impl Face {
 }
 
 const FILES: [&[u8]; 4] = [
-    include_bytes!(
-        "../../../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/Geist.ttf"
-    ),
-    include_bytes!(
-        "../../../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/Geist-Italic.ttf"
-    ),
-    include_bytes!(
-        "../../../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/JetBrainsMono.ttf"
-    ),
-    include_bytes!(
-        "../../../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/JetBrainsMono-Italic.ttf"
-    ),
+    include_bytes!("../fonts/Geist.ttf"),
+    include_bytes!("../fonts/Geist-Italic.ttf"),
+    include_bytes!("../fonts/JetBrainsMono.ttf"),
+    include_bytes!("../fonts/JetBrainsMono-Italic.ttf"),
 ];
 
 /// How words are set.

@@ -1,11 +1,5 @@
-#if canImport(UIKit) || canImport(AppKit)
-#if canImport(UIKit)
 import UIKit
 public typealias TextEdits = NSTextStorage.EditActions
-#else
-import AppKit
-public typealias TextEdits = NSTextStorageEditActions
-#endif
 import AmuxValues
 import AmuxWords
 
@@ -70,7 +64,7 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
 
     /// Takes the lines of `text`, which the storage is about to hold, to be
     /// drawn in `look` with the code at `size`.
-    public func count(_ text: String, look: Look, size: CGFloat, compact: Bool) {
+    public func count(_ text: String, look: Look, size: CGFloat) {
         var starts = [0]
         var at = 0
         for unit in text.utf16 {
@@ -82,7 +76,7 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
         self.starts = starts
         self.look = look
         let metrics = CodeMetrics(
-            size: size, font: look.font as CTFont, digits: String(starts.count).count, compact: compact)
+            size: size, font: look.font as CTFont, digits: String(starts.count).count)
         self.metrics = metrics
         baseline = ReviewGlyphTable.baseline(in: metrics.lineHeight, font: look.font as CTFont)
         digits = ReviewGlyphTable(font: look.number as CTFont)
@@ -266,19 +260,11 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
     public override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphs, at: origin)
         guard let look, let metrics, let digits, glyphs.length > 0 else { return }
-        #if canImport(UIKit)
         let context = UIGraphicsGetCurrentContext()
-        #else
-        let context = NSGraphicsContext.current?.cgContext
-        #endif
         guard let context else { return }
         func fill(_ colour: NativeColor, _ rect: CGRect) {
             colour.setFill()
-            #if canImport(UIKit)
             UIRectFillUsingBlendMode(rect, .normal)
-            #else
-            rect.fill(using: .sourceOver)
-            #endif
         }
         let plain = look.ink.cgColor
         let lit = look.picked.cgColor
@@ -306,4 +292,3 @@ public final class NumberedLines: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 }
-#endif

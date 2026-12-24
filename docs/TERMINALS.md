@@ -165,10 +165,10 @@ keeps the scrollback pages read so far, finds links and paths, works out a
 selection's text and the arrow keys a tap needs, and holds the phone's key
 row. The apps draw what it hands over.
 
-- **Mac and iPhone** draw with `AmuxTerminal` (in
+- **The desktop app** draws with `crates/desk-ui/src/tools/terminal`.
+- **iPhone** draws with `AmuxTerminal` (in
   `apps/apple/Packages/AmuxCore`): the theme, the screen and its scrolling,
-  and the painter. The Mac's view is `TerminalGrid` in `AmuxMacScreens`; the
-  iPhone's is `TerminalGridView` in `AmuxFeatures`, a scroll view over the
+  and the painter. Its view is `TerminalGridView` in `AmuxFeatures`, a scroll view over the
   whole scrollback.
 - **Android** draws with the Compose view in `apps/android/features`.
 

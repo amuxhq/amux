@@ -316,7 +316,7 @@ fn failed_page(
         },
     );
     assert_eq!(page(&desk).failure, Some(problem(&host)), "{name}");
-    desk.write(screens, name);
+    desk.show(screens, name);
 }
 
 fn refused(code: ErrorCode, said: &str) -> Option<wire::Error> {
@@ -336,7 +336,7 @@ fn browser(screens: &Screens) {
         }
     );
     assert!(preview, "{kind:?}");
-    desk.write(screens, "browser.page");
+    desk.show(screens, "browser.page");
 
     // The page calls an API at a literal loopback address, which from this
     // Mac would reach the Mac itself.
@@ -350,7 +350,7 @@ fn browser(screens: &Screens) {
         },
     );
     assert_eq!(page(&desk).notice.as_deref(), Some("127.0.0.1:8000"));
-    desk.write(screens, "browser.notice");
+    desk.show(screens, "browser.notice");
 
     let mut desk = orders();
     let link = FileLink::whole("report.html");
@@ -358,7 +358,7 @@ fn browser(screens: &Screens) {
     desk.go(Act::Files(FilesOf::Agent(desk.chat.clone()), open));
     assert!(matches!(page(&desk).kind, PageKind::File { .. }));
     assert_eq!(page(&desk).address, "report.html");
-    desk.write(screens, "browser.file");
+    desk.show(screens, "browser.file");
 
     failed_page(
         screens,
@@ -395,7 +395,7 @@ fn browser(screens: &Screens) {
     tool(&mut desk, ToolsAct::Browser);
     assert_eq!(page(&desk).go, None);
     assert_eq!(page(&desk).address, "");
-    desk.write(screens, "browser.blank");
+    desk.show(screens, "browser.blank");
 }
 
 // --- the tools ---------------------------------------------------------------
@@ -412,7 +412,7 @@ fn tools(screens: &Screens) {
     tool(&mut desk, ToolsAct::Toggle);
     assert_eq!(tabs(&desk), [Shows::Choosing]);
     assert!(matches!(tools_view(&desk).previews, Offer::Ready(_)));
-    desk.write(screens, "tools.page");
+    desk.show(screens, "tools.page");
 
     let mut desk = relay_flake();
     started_there(&mut desk, "npm run dev");
@@ -421,7 +421,7 @@ fn tools(screens: &Screens) {
     tool(&mut desk, ToolsAct::NewTab);
     assert_eq!(tabs(&desk), [Shows::Review, Shows::Choosing]);
     assert_eq!(terminals(&desk).shells.len(), 2);
-    desk.write(screens, "tools.new-tab");
+    desk.show(screens, "tools.new-tab");
 
     let mut desk = orders();
     tool(&mut desk, ToolsAct::Open(Shows::Files));
@@ -444,7 +444,7 @@ fn tools(screens: &Screens) {
     let pages = pages.iter().filter(|shows| matches!(shows, Shows::Page(_)));
     assert_eq!(pages.count(), 9);
     assert_eq!(tabs(&desk)[0], Shows::Files);
-    desk.write(screens, "tools.tabs-crowded");
+    desk.show(screens, "tools.tabs-crowded");
 
     // The tools have the window when the agent asks: its question brings
     // the chat back, and the person gives the tools the window again.
@@ -465,7 +465,7 @@ fn tools(screens: &Screens) {
     tool(&mut desk, ToolsAct::Wide(true));
     assert!(tools_view(&desk).wide);
     assert_eq!(front(&desk), Some(Shows::Review));
-    desk.write(screens, "tools.wide-needs-you");
+    desk.show(screens, "tools.wide-needs-you");
 }
 
 // --- terminals ---------------------------------------------------------------
@@ -833,23 +833,23 @@ fn terminal_stories(screens: &Screens) {
     let mut desk = relay_flake();
     idle(&mut desk);
     assert_eq!(terminal_screen(&desk).state, TerminalState::Live);
-    desk.write(screens, "terminal.idle");
+    desk.show(screens, "terminal.idle");
 
     let mut desk = relay_flake();
     running(&mut desk);
     assert_eq!(terminals(&desk).shells[0].command, "cargo test --workspace");
-    desk.write(screens, "terminal.running");
+    desk.show(screens, "terminal.running");
     let _there = sized_there(&mut desk);
     let TerminalSized::For { take, .. } = &terminal_screen(&desk).sized else {
         panic!("sized elsewhere: {:?}", terminal_screen(&desk).sized);
     };
     assert!(matches!(take, Offer::Ready(_)));
-    desk.write(screens, "terminal.sized-elsewhere");
+    desk.show(screens, "terminal.sized-elsewhere");
 
     let mut desk = relay_flake();
     let view = failed(&mut desk);
     assert_eq!(terminals(&desk).shells[0].exit_code, Some(101));
-    desk.write(screens, "terminal.failed");
+    desk.show(screens, "terminal.failed");
 
     // The failed command, sent into the chat, and what the agent made of
     // it.
@@ -875,7 +875,7 @@ fn terminal_stories(screens: &Screens) {
         Step::TurnEnd,
     ]);
     assert_eq!(chips(&desk), 0, "it was sent");
-    desk.write(screens, "terminal.sent");
+    desk.show(screens, "terminal.sent");
 
     let mut desk = relay_flake();
     failed(&mut desk);
@@ -883,7 +883,7 @@ fn terminal_stories(screens: &Screens) {
     desk.w.cut(studio, here);
     drawn(&mut desk);
     assert_eq!(terminal_screen(&desk).state, TerminalState::Lost);
-    desk.write(screens, "terminal.reconnecting");
+    desk.show(screens, "terminal.reconnecting");
 
     // A shell that nothing marks a prompt of, told to exit: as it never
     // stood at a prompt the app knew of, its tab stays, with its last
@@ -896,22 +896,22 @@ fn terminal_stories(screens: &Screens) {
     let screen = terminal_screen(&desk);
     assert_eq!(screen.state, TerminalState::Ended { exit_code: Some(0) });
     assert!(matches!(screen.new, Offer::Ready(_)));
-    desk.write(screens, "terminal.exited");
+    desk.show(screens, "terminal.exited");
 
     let mut desk = relay_flake();
     full_screen(&mut desk);
     assert!(terminal_screen(&desk).alt_screen);
-    desk.write(screens, "terminal.full-screen");
+    desk.show(screens, "terminal.full-screen");
 
     let mut desk = relay_flake();
     powerline(&mut desk);
     assert_eq!(terminals(&desk).shells[0].exit_code, Some(0));
-    desk.write(screens, "terminal.powerline");
+    desk.show(screens, "terminal.powerline");
 
     let mut desk = relay_flake();
     palette(&mut desk);
     assert_eq!(terminals(&desk).shells[0].command, "./colours");
-    desk.write(screens, "terminal.palette");
+    desk.show(screens, "terminal.palette");
 
     let mut desk = relay_flake();
     let cannot = Some("no such file /bin/fish");
@@ -920,5 +920,5 @@ fn terminal_stories(screens: &Screens) {
     let state = &terminal_screen(&desk).state;
     assert!(matches!(state, TerminalState::Failed { .. }), "{state:?}");
     assert!(matches!(terminal_screen(&desk).try_again, Offer::Ready(_)));
-    desk.write(screens, "terminal.unavailable");
+    desk.show(screens, "terminal.unavailable");
 }

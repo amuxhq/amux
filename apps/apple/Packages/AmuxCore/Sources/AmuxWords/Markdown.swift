@@ -1,7 +1,7 @@
 import AmuxValues
 import Foundation
 
-/// An agent's prose as the Apple clients draw it.
+/// An agent's prose as the app draws it.
 ///
 /// Agents write markdown, so the transcript reads markdown: headings that are
 /// headings, code that keeps its whitespace and its language, tables that line

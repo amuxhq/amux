@@ -52,7 +52,47 @@ pub fn read(board: &NSPasteboard) -> Clip {
     }
 }
 
-pub fn files(board: &NSPasteboard) -> Vec<PathBuf> {
+/// What a drag brings.
+pub enum Dragged {
+    Files(Vec<PathBuf>),
+    /// Its bytes are the most of it, and read once it is let go.
+    Picture,
+    Words(String),
+}
+
+/// The one thing meant of all a drag has: a browser puts the address of a
+/// picture beside it, and a sheet a picture of its cells beside their words.
+pub fn dragged(board: &NSPasteboard) -> Option<Dragged> {
+    let files = files(board);
+    if !files.is_empty() {
+        return Some(Dragged::Files(files));
+    }
+    let words = board.stringForType(unsafe { NSPasteboardTypeString });
+    let words = words.map(|it| it.to_string()).filter(|it| !it.is_empty());
+    let kinds = NSArray::from_slice(&unsafe { [NSPasteboardTypePNG, NSPasteboardTypeTIFF] });
+    let pictured = board.availableTypeFromArray(&kinds).is_some();
+    let is_address = |words: &String| {
+        words.starts_with("http") && words.contains("://") && !words.contains(char::is_whitespace)
+    };
+    match words {
+        Some(words) if !(pictured && is_address(&words)) => Some(Dragged::Words(words)),
+        _ => pictured.then_some(Dragged::Picture),
+    }
+}
+
+/// The same, whole.
+pub fn dropped(board: &NSPasteboard) -> Clip {
+    let mut clip = Clip::default();
+    match dragged(board) {
+        Some(Dragged::Files(files)) => clip.files = files,
+        Some(Dragged::Picture) => clip.picture = picture(board),
+        Some(Dragged::Words(words)) => clip.text = Some(words),
+        None => {}
+    }
+    clip
+}
+
+fn files(board: &NSPasteboard) -> Vec<PathBuf> {
     let yes = NSNumber::new_bool(true);
     let yes: &AnyObject = &yes;
     let only_files =
@@ -82,4 +122,34 @@ fn picture(board: &NSPasteboard) -> Option<Vec<u8>> {
         picture.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
     };
     Some(png?.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_is_the_one_thing_meant_of_all_it_has() {
+        let png = [0x89, b'P', b'N', b'G'].to_vec();
+        let clip = |text: Option<&str>, picture: bool, files: &[&str]| Clip {
+            text: text.map(str::to_owned),
+            picture: picture.then(|| png.clone()),
+            files: files.iter().map(PathBuf::from).collect(),
+            ..Clip::default()
+        };
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let comes_as = |given: Clip| {
+            write(&board, &given);
+            dropped(&board)
+        };
+        let words = clip(Some("two words"), false, &[]);
+        assert_eq!(comes_as(words.clone()), words);
+        let cells = clip(Some("1\t2"), true, &[]);
+        assert_eq!(comes_as(cells), clip(Some("1\t2"), false, &[]));
+        let of_a_page = clip(Some("https://example.com/a.png"), true, &[]);
+        assert_eq!(comes_as(of_a_page), clip(None, true, &[]));
+        let file = clip(Some("a.png"), true, &["/tmp/a.png"]);
+        assert_eq!(comes_as(file), clip(None, false, &["/tmp/a.png"]));
+        assert_eq!(comes_as(Clip::default()), Clip::default());
+    }
 }

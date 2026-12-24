@@ -12,6 +12,7 @@ use ui_parts::feed::Entries;
 use ui_parts::patch::{self, Patches};
 use ui_parts::pictures::{self, Film, LONGEST, Pictures};
 
+use crate::faces::{Face, Faces};
 use crate::open_chat;
 
 #[derive(Default)]
@@ -20,6 +21,7 @@ pub struct Drawn {
     pub(crate) entries: Entries,
     pub files: Contents,
     pub patches: Patches,
+    pub faces: Faces,
 }
 
 /// Something to be made, by whoever has the time.
@@ -33,6 +35,7 @@ pub enum Made {
     Picture(ByteKey, pictures::Read),
     File(contents::Made),
     Patch(patch::Made),
+    Face(Face),
 }
 
 impl Work {
@@ -87,6 +90,7 @@ impl Drawn {
             }
             Made::File(made) => self.files.take(made),
             Made::Patch(made) => self.patches.take(made),
+            Made::Face(face) => self.faces.put(face),
         }
     }
 }

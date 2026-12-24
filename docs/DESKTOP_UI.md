@@ -1,14 +1,20 @@
-# The desktop app in Rust
+# The desktop app
 
 *For anyone changing the desktop app that amux draws itself: what it is made
 of, how to see and test a change, and why it is built this way.*
 
-One app in Rust, drawn by us, for the Mac and Windows from the same code. It
-is the Mac app that is released ([RELEASE.md](RELEASE.md#amux-and-the-mac-app));
-the Swift one before it ([MAC.md](MAC.md)) is still in the tree. The two have the
-same names and identifiers, `sh.amux.desktop` released and `sh.amux.desktop.dev`
-in development, so that this one takes that one's place as an ordinary update
-and a development build touches nothing the installed one keeps.
+One app in Rust, drawn by us, for the Mac and Windows from the same code. It is
+a client of the amux daemon on its machine and nothing more: it installs amux
+when there is none, attaches to it, and from then on every profile, sign-in and
+agent it shows is the daemon's. Quitting it, or deleting it, leaves amux running.
+
+On the Mac only a release is "Amux", `sh.amux.desktop`. Any other build is an app
+of its own, "amux dev" (`sh.amux.desktop.dev`), with the mark on a white tile and
+its own window places and settings, so that it runs beside the installed one and
+touches nothing that one keeps. The app is built for Apple silicon and macOS 26,
+with the hardened runtime when it is released ([RELEASE.md](RELEASE.md#amux-and-the-mac-app))
+and without the sandbox, since it reaches amux's sockets under `~/.amux` and
+installs amux into `~/.amux/bin`.
 
 ## How it is put together
 
@@ -47,16 +53,44 @@ dialogs, notices, starting again. The two files have the same functions.
 **Which amux it is on.** With `AMUX_CONFIG` set the app attaches to that one,
 keeps its own state in `desk-kept` beside the config, and installs nothing.
 Without it, it installs amux where there is none and attaches to the person's
-own, as the Swift app does with the same code.
+own. It carries no amux of its own: an app has no step that runs as it is put in
+place, so its first launch is that step, and the build it fetches is the one the
+supervisor would move a carried copy to anyway. It starts none under
+`AMUX_CONFIG` because such an installation runs its own build, and the installed
+amux started on its root would take the person's real installation's place.
 
 **A newer app** is looked for as this one starts, before amux is reached, and
 every hour after (`desk-app/src/updates.rs`). The installer fetches, checks and
-unpacks it, and the core is told its version. The core says when to start again:
+unpacks it: the signed manifest of the installation's channel names the app beside
+amux ([RELEASE.md](RELEASE.md#the-manifest)), and on the Mac what was
+unpacked waits in `Updates` in the app's own folder. It pays no heed to a staged
+rollout's share, which holds back only the daemons. It is looked for before amux
+so that an app that cannot reach the amux it finds can still fetch the version
+that can. The core is told its version. The core says when to start again:
 when the person presses the button, or once the app was left alone behind
 others for ten minutes with nothing half written, and it opens again on the
 chat it had. The newer app takes this one's place as this one quits, whoever
 made it quit. What differs by system is `replaceable` and `put_in_place`, and
-on Windows how the app came to be there at all.
+on Windows how the app came to be there at all. An app that cannot be replaced,
+run from its disk image or from where macOS moved a download, does not look.
+
+**A device asking to pair while nobody looks** is told of by a notification,
+which says the number to check and offers no button to pair, because the number
+has to be checked. With the app quit, the daemon has macOS open it
+(`crates/amux/src/mac_app.rs`), in the background and with `AMUX_OPENED_FOR_ASK`
+set. The app then shows no window, posts the notification, and quits when nobody
+is waiting any more, unless the person opened it meanwhile. Three things about
+that opening:
+
+- macOS puts back the windows of an app that last ended without quitting, which
+  the variable cannot stop, so the app is opened fresh (`open -F`).
+- An app already running is not opened again: that would bring back a window the
+  person closed. It hears of the ask over its own stream.
+- Only the installed `~/.amux/bin/amux` running the default installation opens the
+  app, as the app opens that installation.
+
+`just desk ask-launch` checks the opening on a real bundle against two daemons of
+its own. The app is opened hidden, so only a Dock icon comes and goes.
 
 **On Windows the download is the app.** A person gets one program, `Amux.exe`
 for x64, which every PC runs. Started from anywhere but its own place, it
@@ -98,15 +132,11 @@ Smart App Control, where it is on, does not let it run at all.
 in the app's own folder, and a few files of the app's beside them: the columns'
 widths, the editor chosen, and whose web pages have something remembered. On a
 Mac the folder is `~/Library/Application Support/` and the app's identifier.
-The Swift app keeps the core's files in the same place and form, since it runs
-the same core, so a release of this app opens with what that one left: a draft
-on the New Agent page, a comment half written, the size of code, the chat to
-come back to. The windows' places and the notifications allowed are the
-system's, which goes by the identifier. What the Swift app kept in its
-defaults is not read, since choosing again costs a moment: the columns'
-widths, the editor, and whether the list of files stands beside a review.
-Nor are sign-ins to pages of an agent's workspace, which are kept under other
-numbers here.
+Installed apps hold a draft on the New Agent page, a comment half written, the
+size of code and the chat to come back to under those names and in that form, so
+an update opens with what the app before it left only while both stay as they
+are. The windows' places and the notifications allowed are the system's, which
+goes by the identifier.
 
 **What the app adds.** `desk_ui::FromApp` is what the screens are given beside
 the core's value: how the window stands, the columns' widths, the moment, and
@@ -156,7 +186,7 @@ middle, a page in it, and a card that opens over the rail.
    `app-desk`. A screen never works out whether something is allowed.
 2. **A story puts it on screen.** `desk-stories/src/usage.rs` builds a world, has
    its agents and accounts do something, opens the page, asserts that the core
-   got there, and calls `write(screens, "usage.overview")`. That call is the
+   got there, and calls `show(screens, "usage.overview")`. That call is the
    whole declaration. A story per state worth looking at: loading, empty,
    refused, crowded. A new file of stories is one line in `PARTS` in
    `desk-stories/src/lib.rs`.
@@ -349,6 +379,7 @@ Start from what is wrong with it.
 | Any screen: that it panics, that two things share an id, that a control has no name, that something in the title row is under Windows’ buttons | Nothing to write: `desk-ui/src/stories.rs` lays out every story at the window's smallest size and a usual one. Add the story. |
 | How a state is worded, and what a screen makes of a value: which rows, what a press returns, what a screen reader is told | `desk-ui`, beside the function |
 | Wrapping, editing, focus, lists holding still | `gui`, on made-up screens with no amux in them |
+| The core run on a real daemon, and that a world in memory answers as one does | `app-driver/tests` (`attached.rs`, `seam.rs`) |
 | Input methods, screen readers, web pages, drawing | `gui-mac` and `gui-windows`, on the real system |
 | Files, the clipboard and dialogs, between the core and the system | `desk-app`, beside the function |
 | The whole app on a daemon | `just desk unseen`, by hand; `just bench-desk` for [what it costs](PERFORMANCE.md) |
@@ -369,7 +400,7 @@ that they touch nothing of the installed app's.
 
 | What | Target |
 |---|---|
-| The Mac bundle, signed ad hoc | `//apps/apple:AmuxDesk` |
+| The Mac bundle, signed ad hoc | `//crates/desk-app:mac-app` |
 | The Windows program, with its icon and manifest | `//crates/desk-app:desk-app-bin` for `windows` or `windows-arm64` |
 | The Mac bundle as it is released | the same for `macos-shipping-release`, built with `--prefer-local` so that its program is linked here and has its symbols beside it |
 | The app nobody sees | `//crates/desk-app:desk-unseen` |
@@ -416,6 +447,18 @@ one place takes a turn at a time, and what is raised meanwhile waits
 **The core holds the words of a field; the field holds the caret, undo and
 what an input method is composing**, and sends edits to a known version. Two
 owners of the same words is how a draft comes back twice.
+
+**The system draws nothing on the Mac's title row but its own buttons.** A
+toolbar, even an empty one, is the only way the system makes a title bar taller,
+but it takes every press over it as the window's, so the row's buttons light up
+and do nothing, and it lays its glass over the row. A window movable by its title
+bar takes the start of every press there as a move, for the same result. So the
+title is hidden, the window is not movable by the system, and the row's empty
+parts drag it.
+
+**Usage is a bar chart on the rail**, with everything in the card that opens over
+it. A ring that emptied as the account nearest its limit ran out was tried and
+dropped, as was one ring for each provider: what is left is a glance away.
 
 **Pictures are not compared and overlaps fail nothing.** Many are meant, and a
 check that cries wolf gets switched off.

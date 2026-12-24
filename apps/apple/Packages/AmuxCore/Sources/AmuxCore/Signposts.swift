@@ -2,9 +2,6 @@ import Darwin
 import Foundation
 import LaunchClock
 import QuartzCore
-#if os(macOS)
-import AppKit
-#endif
 import os
 
 /// The named moments the app marks in every build.
@@ -267,10 +264,7 @@ public enum DisplayTick {
         }
 
         func start() {
-            guard let link = displayLink(target: self, selector: #selector(fired)) else {
-                Task { @MainActor in self.fired() }
-                return
-            }
+            let link = CADisplayLink(target: self, selector: #selector(fired))
             link.add(to: .main, forMode: .common)
             self.link = link
         }
@@ -296,8 +290,7 @@ public enum DisplayTick {
 
         fileprivate init(body: @escaping @MainActor () -> Void) {
             self.body = body
-            // With no screen to refresh there are no frames to tick.
-            guard let link = displayLink(target: self, selector: #selector(fired)) else { return }
+            let link = CADisplayLink(target: self, selector: #selector(fired))
             link.add(to: .main, forMode: .common)
             self.link = link
         }
@@ -311,83 +304,5 @@ public enum DisplayTick {
             Signposts.emit(.idleTick)
             body()
         }
-    }
-}
-
-/// A display link for the screen the app draws on. On the Mac a link belongs
-/// to a screen, and a Mac with no screen attached has none to give.
-@MainActor
-private func displayLink(target: Any, selector: Selector) -> CADisplayLink? {
-    #if os(macOS)
-    (NSScreen.main ?? NSScreen.screens.first)?.displayLink(target: target, selector: selector)
-    #else
-    CADisplayLink(target: target, selector: selector)
-    #endif
-}
-
-/// Stretches of work the chat does, marked as signpost intervals so
-/// Instruments shows each on the timeline under its name, and tallied in
-/// process (how many, how long in all, the longest) so a test can say what
-/// opening, switching or scrolling a chat cost without a person reading a
-/// trace. Every build marks them: the tally is a lock and three additions.
-public enum Intervals {
-    /// What is measured. Each names work whose cost grows with the chat.
-    public enum Name: String, Sendable, CaseIterable {
-        /// Opening a chat on the runtime, until its session is widened.
-        case chatOpen
-        /// Reading the opening: every key, the frame and the views around it.
-        case chatOpening
-        /// Reading rows by key from the runtime.
-        case rowsRead
-        /// One cell read on the main actor, the moment a row is first drawn.
-        case cellRead
-        /// Applying one delta to an open chat's model.
-        case deltaApply
-    }
-
-    /// The tally of one name.
-    public struct Tally: Sendable, Equatable {
-        public var count = 0
-        public var seconds: Double = 0
-        public var longest: Double = 0
-        /// Of those on the main thread.
-        public var onMain = 0
-        public var secondsOnMain: Double = 0
-    }
-
-    private static let log = OSLog(subsystem: Signposts.subsystem, category: "chat")
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var kept: [Name: Tally] = [:]
-
-    /// Runs `body` as one interval of `name`.
-    @discardableResult
-    public static func measure<T>(_ name: Name, _ body: () throws -> T) rethrows -> T {
-        let id = OSSignpostID(log: log)
-        let started = DispatchTime.now().uptimeNanoseconds
-        os_signpost(.begin, log: log, name: "chat", signpostID: id, "%{public}s", name.rawValue)
-        defer {
-            os_signpost(.end, log: log, name: "chat", signpostID: id, "%{public}s", name.rawValue)
-            let seconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1e9
-            let main = Thread.isMainThread
-            lock.withLock {
-                var tally = kept[name] ?? Tally()
-                tally.count += 1
-                tally.seconds += seconds
-                tally.longest = max(tally.longest, seconds)
-                if main {
-                    tally.onMain += 1
-                    tally.secondsOnMain += seconds
-                }
-                kept[name] = tally
-            }
-        }
-        return try body()
-    }
-
-    /// Every tally since the last reset.
-    public static var tallies: [Name: Tally] { lock.withLock { kept } }
-
-    public static func reset() {
-        lock.withLock { kept = [:] }
     }
 }

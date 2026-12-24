@@ -80,7 +80,7 @@ test-build:
 # Run the package and app-hosted unit suites on a leased simulator.
 unit *ARGS:
     if [ "${1-}" = -- ]; then shift; fi; \
-    if [ $# -eq 0 ]; then set -- //apps/apple/Packages/AmuxCore:AmuxCoreTests //apps/apple/Packages/AmuxDesign:AmuxDesignTests //apps/apple/Packages/AmuxFeatures:AmuxFeaturesTests //apps/apple/Packages/AmuxMirror:AmuxMirrorTests //apps/apple/Packages/AmuxPush:AmuxPushTests //apps/apple/Packages/AmuxShell:AmuxShellTests //apps/apple/Packages/AmuxTestSupport:AmuxTestSupportTests //apps/apple:AmuxAppTests; fi; \
+    if [ $# -eq 0 ]; then set -- //apps/apple/Packages/AmuxCore:AmuxCoreTests //apps/apple/Packages/AmuxCore:AmuxTerminalTests //apps/apple/Packages/AmuxDesign:AmuxDesignTests //apps/apple/Packages/AmuxFeatures:AmuxFeaturesTests //apps/apple/Packages/AmuxMirror:AmuxMirrorTests //apps/apple/Packages/AmuxPush:AmuxPushTests //apps/apple/Packages/AmuxShell:AmuxShellTests //apps/apple/Packages/AmuxTestSupport:AmuxTestSupportTests //apps/apple:AmuxAppTests; fi; \
     {{bounded}} 3600 {{buck2}} test "$@"
 
 # The app driven the way a person drives it, against a real relay and real

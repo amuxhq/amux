@@ -11,6 +11,7 @@ use gui::el::{Align, El, Item, Offer, Opens, column, layers, mark, nothing, spac
 use gui::window::accesskit::Role;
 
 use crate::controls::Controls;
+use crate::faces::Faces;
 use crate::menus::{report_item, shortcuts_item};
 use crate::theme::*;
 use crate::tile::face;
@@ -21,7 +22,7 @@ const SIDE: f32 = 36.0;
 const RESTS: Duration = Duration::from_millis(250);
 
 /// `mac` where shortcuts are made with Command.
-pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> El<Do> {
+pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -> El<Do> {
     let (frame, pages) = (&desk.frame, &desk.pages);
     let menu = &frame.menu;
     let around = &pages.devices_around;
@@ -66,7 +67,7 @@ pub fn rail(desk: &DeskScreen, mac: bool, tall: f32, now: &Now) -> El<Do> {
             SECONDARY,
         )
         .press(offer(&menu.settings)),
-        profile(desk, mac),
+        profile(desk, faces, mac),
     ])
     .gap(8.0)
     .cross(Align::Middle)
@@ -144,7 +145,7 @@ pub fn called(line: &ProfileLine) -> &str {
 }
 
 /// Whose the window is: switches profiles, and signs in or out.
-fn profile(desk: &DeskScreen, mac: bool) -> El<Do> {
+fn profile(desk: &DeskScreen, faces: &Faces, mac: bool) -> El<Do> {
     let pages = &desk.pages;
     let around = pages.account.as_ref();
     let lines: Vec<&ProfileLine> = match &pages.accounts {
@@ -179,7 +180,8 @@ fn profile(desk: &DeskScreen, mac: bool) -> El<Do> {
     items.extend([Item::Line, shortcuts_item(mac), report_item()]);
     items.retain(|item| !matches!(item, Item::Do(it) if it.offer == Offer::Hidden));
     let name = front.map_or("?", called);
-    middle(face(name, 24.0))
+    let picture = front.and_then(|line| faces.of(line));
+    middle(face(name, picture, 24.0))
         .size(SIDE, SIDE)
         .round(RAIL)
         .lights()

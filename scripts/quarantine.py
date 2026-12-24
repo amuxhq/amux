@@ -67,11 +67,7 @@ RUST_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("crates/terminal/tests/integration.rs", "a measurement, not a check"),
 )
 
-APPLE_MANUAL_ALLOWLIST: frozenset[str] = frozenset({
-    "apps/apple/AmuxUITests/HandTests.swift",
-    "apps/apple/Mac/Tests/ChatBench.swift",
-    "apps/apple/Mac/Tests/TypingBench.swift",
-})
+APPLE_MANUAL_ALLOWLIST: frozenset[str] = frozenset({"apps/apple/AmuxUITests/HandTests.swift"})
 
 JS_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("js/extension/test/e2e/tour.spec.ts", "!process.env.AMUX_TOUR"),
@@ -707,8 +703,6 @@ def scan_apple(path: str, text: str) -> tuple[list[Entry], list[Violation]]:
             )
         if not SWIFT_BARE_SKIP_RE.search(line):
             continue
-        if path in APPLE_MANUAL_ALLOWLIST:
-            continue
         match = SWIFT_SKIP_RE.search(line)
         if not match or not match.group(1).startswith("quarantine:"):
             violations.append(
@@ -748,14 +742,13 @@ def scan_apple(path: str, text: str) -> tuple[list[Entry], list[Violation]]:
         if validated is None:
             continue
         fn_name = _enclosing_func(lines, idx, SWIFT_FUNC_RE)
-        target = "//apps/apple:AmuxMacTests" if path.startswith("apps/apple/Mac/") else "//apps/apple:"
         entries.append(
             Entry(
                 surface="apple",
                 path=path,
                 line=line_no,
                 name=fn_name,
-                target=target,
+                target="//apps/apple:",
                 since=str(validated["since"]),
                 main=str(validated["main"]),
                 platforms=tuple(validated["platforms"]),  # type: ignore[arg-type]

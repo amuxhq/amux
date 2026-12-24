@@ -681,7 +681,7 @@ fn sign_in(
                 email => email,
             };
             let card = row([
-                crate::tile::face(shown, 28.0),
+                crate::tile::face(shown, None, 28.0),
                 column([
                     words(span(shown.to_owned(), BODY, TEXT)).lines(1),
                     words(span(format!("Offered by {device_name}"), SMALL, SECONDARY)).lines(1),
@@ -833,7 +833,7 @@ fn repositories(it: &SetupRepositories, profile: &ByteKey) -> El<Do> {
     ])
     .round(CARD_CORNER)
     .most_width(440.0)
-    .drops_folders(move |paths| Do::DroppedFolders(dropped.clone(), paths));
+    .drops_folders(move |clip| Do::DroppedFolders(dropped.clone(), clip.files));
     let bring_in = maybe(it.bring_in.as_ref(), |bring| {
         let title = match it.recent_chats {
             1 => "Bring in 1 recent chat".to_owned(),

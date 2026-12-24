@@ -12,7 +12,7 @@ use app_core::{Act, Tool};
 use crate::start::CodeStep;
 
 /// What a tab shows.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shows {
     /// The tools there are to open one from.
     Choosing,

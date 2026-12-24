@@ -199,9 +199,7 @@ mod tests {
 
     impl SystemFonts for Mono {
         fn font_for(&self, _: char, _: Type) -> Option<SystemFont> {
-            let file: &'static [u8] = include_bytes!(
-                "../../../apps/apple/Packages/AmuxMacScreens/Sources/AmuxMacScreens/Resources/Fonts/JetBrainsMono.ttf"
-            );
+            let file: &'static [u8] = include_bytes!("../fonts/JetBrainsMono.ttf");
             Some(SystemFont {
                 file: std::sync::Arc::new(file),
                 face: 0,

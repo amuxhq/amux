@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
-    Around, Ask, Bounce, Button, Content, Cursor, FilesDrag, Input, Key, Keyboard, MenuItem,
+    Around, Ask, Bounce, Button, Clip, Content, Cursor, Drag, Input, Key, Keyboard, MenuItem,
     Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
 use gui_apple::Gpu;
@@ -21,6 +21,7 @@ use objc2_foundation::*;
 use objc2_quartz_core::CADisplayLink;
 
 use crate::access::Access;
+use crate::clipboard::Dragged;
 use crate::surfaces::{Edge, Stack, points};
 use crate::{app, clipboard, keys, menus, page, window};
 
@@ -59,7 +60,8 @@ pub struct Inner {
     second: Cell<bool>,
     modifiers: Cell<Modifiers>,
     /// There is a folder among the files dragged over the window.
-    drags_folders: Cell<bool>,
+    /// What is dragged over it has a folder, and is only words.
+    drags: Cell<(bool, bool)>,
     /// The items of the menu open now, or being opened.
     menu: RefCell<Vec<MenuItem>>,
     /// Whether the keystroke being handled turned out to be one that does
@@ -374,6 +376,11 @@ define_class!(
             self.edit(item);
         }
 
+        #[unsafe(method(centerSelectionInVisibleArea:))]
+        fn reveal(&self, item: Option<&AnyObject>) {
+            self.edit(item);
+        }
+
         #[unsafe(method(chosen:))]
         fn chosen(&self, item: &NSMenuItem) {
             self.tell(Input::Chosen(item.tag() as u32));
@@ -429,9 +436,13 @@ define_class!(
     unsafe impl NSDraggingDestination for View {
         #[unsafe(method(draggingEntered:))]
         fn dragging_entered(&self, drag: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
-            let files = clipboard::files(&drag.draggingPasteboard());
-            let folders = files.iter().any(|it| it.is_dir());
-            self.ivars().drags_folders.set(folders);
+            self.ivars()
+                .drags
+                .set(match clipboard::dragged(&drag.draggingPasteboard()) {
+                    Some(Dragged::Files(files)) => (files.iter().any(|it| it.is_dir()), false),
+                    Some(Dragged::Words(_)) => (false, true),
+                    Some(Dragged::Picture) | None => (false, false),
+                });
             self.dragged(drag)
         }
 
@@ -442,15 +453,15 @@ define_class!(
 
         #[unsafe(method(draggingExited:))]
         fn dragging_exited(&self, _: Option<&ProtocolObject<dyn NSDraggingInfo>>) {
-            self.tell(Input::Files(FilesDrag::Left));
+            self.tell(Input::Drag(Drag::Left));
         }
 
         #[unsafe(method(performDragOperation:))]
         fn dropped(&self, drag: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
             let at = self.pixels(self.convertPoint_fromView(drag.draggingLocation(), None));
-            let files = clipboard::files(&drag.draggingPasteboard());
-            let taken = !files.is_empty();
-            self.tell(Input::Files(FilesDrag::Dropped { at, files }));
+            let clip = clipboard::dropped(&drag.draggingPasteboard());
+            let taken = clip != Clip::default();
+            self.tell(Input::Drag(Drag::Dropped { at, clip }));
             taken
         }
     }
@@ -617,7 +628,7 @@ impl View {
             due: Cell::new(None),
             second: Cell::new(false),
             modifiers: Cell::default(),
-            drags_folders: Cell::default(),
+            drags: Cell::default(),
             menu: RefCell::default(),
             commanded: Cell::new(false),
             composing: Cell::new(false),
@@ -626,7 +637,15 @@ impl View {
         let frame = NSRect::new(NSPoint::ZERO, size);
         let view: Retained<Self> = unsafe { msg_send![super(made), initWithFrame: frame] };
         view.setWantsLayer(true);
-        view.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
+        let kinds = unsafe {
+            [
+                NSPasteboardTypeFileURL,
+                NSPasteboardTypePNG,
+                NSPasteboardTypeTIFF,
+                NSPasteboardTypeString,
+            ]
+        };
+        view.registerForDraggedTypes(&NSArray::from_slice(&kinds));
         let link = unsafe { view.displayLinkWithTarget_selector(&view, sel!(refresh:)) };
         link.setPaused(true);
         // In every mode, or it would stop while the person holds a menu open
@@ -1090,9 +1109,12 @@ impl View {
 
     fn dragged(&self, drag: &ProtocolObject<dyn NSDraggingInfo>) -> NSDragOperation {
         let at = self.pixels(self.convertPoint_fromView(drag.draggingLocation(), None));
-        let folders = self.ivars().drags_folders.get();
-        self.tell(Input::Files(FilesDrag::Over { at, folders }));
-        NSDragOperation::Copy
+        let (folders, words) = self.ivars().drags.get();
+        self.tell(Input::Drag(Drag::Over { at, folders, words }));
+        match self.ivars().content.takes_drag() {
+            true => NSDragOperation::Copy,
+            false => NSDragOperation::None,
+        }
     }
 
     // The keyboard.

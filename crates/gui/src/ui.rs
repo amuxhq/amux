@@ -15,7 +15,7 @@ use crate::brush::{Brush, Stretch};
 use crate::color::Shade;
 use crate::el::{
     Align, AnyFilling, AnyPart, Beside, Came, El, Filled, Floating, Id, Is, Item, Kind, Len, Link,
-    Node, Offer, Opens, Picks, Stands, Until, Words,
+    Node, OfWords, Offer, Opens, Picks, Stands, Until, Words,
 };
 use crate::geom::{Point, Rect, Round, Size, point, rect, size};
 use crate::layout::{Laid, Shop};
@@ -28,7 +28,7 @@ use crate::text::Paragraph;
 use crate::touch::{Finger, Lit, SlotCoast};
 use crate::typed::Typed;
 use crate::window::{
-    Around, Ask, Bounce, Button, Cursor, Edit, FieldNow, FilesDrag, Input, Key, KeyPress, Keyboard,
+    Around, Ask, Bounce, Button, Cursor, Drag, Edit, FieldNow, Input, Key, KeyPress, Keyboard,
     MenuItem, MenuOf, Modifiers, Phone, Scroll, ScrollBars, Shortcut, Time, Typing, Under,
 };
 
@@ -338,6 +338,7 @@ enum ItemDoes<A> {
     Nothing,
     Act(A),
     Edit(Edit),
+    Words(OfWords<A>),
 }
 
 /// The numbers of an open menu's items start here, over those of the bar, and
@@ -1485,12 +1486,12 @@ impl<A: Clone + 'static> Ui<A> {
                     self.tell(focus, Input::Modifiers(modifiers), &mut came);
                 }
             }
-            Input::Files(files) => {
+            Input::Drag(files) => {
                 match &files {
-                    FilesDrag::Over { at, .. } | FilesDrag::Dropped { at, .. } => {
+                    Drag::Over { at, .. } | Drag::Dropped { at, .. } => {
                         self.pointer = Some(self.in_points(*at));
                     }
-                    FilesDrag::Left => self.pointer = None,
+                    Drag::Left => self.pointer = None,
                 }
                 self.point();
                 self.drops_on = None;
@@ -1498,24 +1499,26 @@ impl<A: Clone + 'static> Ui<A> {
                 let over = self.slot_over();
                 let was = std::mem::replace(&mut self.files_over, over);
                 if let Some(was) = was.filter(|was| Some(*was) != over) {
-                    self.tell(was, Input::Files(FilesDrag::Left), &mut came);
+                    self.tell(was, Input::Drag(Drag::Left), &mut came);
                 }
                 if let Some(slot) = over {
-                    if matches!(files, FilesDrag::Dropped { .. }) && self.takes_keys(slot) {
+                    if matches!(files, Drag::Dropped { .. }) && self.takes_keys(slot) {
                         self.focus(Some(slot), false);
                     }
-                    self.tell(slot, Input::Files(files), &mut came);
+                    self.tell(slot, Input::Drag(files), &mut came);
                 } else {
                     let geometry = self.geometry.clone();
                     let mut over = self.over.iter().filter_map(|id| geometry.find(*id));
                     let on = over.find_map(|it| Some((&it.node, it.node.says.drops.as_ref()?)));
                     match (files, on) {
-                        (FilesDrag::Over { folders, .. }, Some((on, _))) => {
-                            let of_use = folders || !on.says.drops_only_folders;
+                        (Drag::Over { folders, words, .. }, Some((on, _))) => {
+                            let of_use = !words && (folders || !on.says.drops_only_folders);
                             self.drops_on = of_use.then_some(on.id);
                         }
-                        (FilesDrag::Dropped { files, .. }, Some((_, does))) => {
-                            came.actions.push(does(files));
+                        (Drag::Dropped { clip, .. }, Some((_, does)))
+                            if !clip.files.is_empty() || clip.picture.is_some() =>
+                        {
+                            came.actions.push(does(clip));
                         }
                         _ => {}
                     }
@@ -1580,6 +1583,7 @@ impl<A: Clone + 'static> Ui<A> {
                             let link = self.link(link);
                             link.iter().for_each(|link| follow(link, &mut came));
                         }
+                        None if self.opens_second(target, &mut came) => {}
                         None => self.act(target, false, &mut came),
                     },
                     accesskit::Action::Focus => {
@@ -1691,12 +1695,13 @@ impl<A: Clone + 'static> Ui<A> {
                 by: to(scroll.by),
                 ..scroll
             }),
-            Input::Files(FilesDrag::Over { at, folders }) => Input::Files(FilesDrag::Over {
+            Input::Drag(Drag::Over { at, folders, words }) => Input::Drag(Drag::Over {
                 at: to(at),
                 folders,
+                words,
             }),
-            Input::Files(FilesDrag::Dropped { at, files }) => {
-                Input::Files(FilesDrag::Dropped { at: to(at), files })
+            Input::Drag(Drag::Dropped { at, clip }) => {
+                Input::Drag(Drag::Dropped { at: to(at), clip })
             }
             other => other,
         };
@@ -1731,6 +1736,16 @@ impl<A: Clone + 'static> Ui<A> {
                 self.pick_all();
                 return;
             }
+            Edit::Reveal => {
+                let picked = self.picked_ends().map(|[_, to]| to);
+                if let Some(at) = picked.or(self.focus) {
+                    self.reveal(at);
+                    self.dirty = true;
+                }
+                if picked.is_some() {
+                    return;
+                }
+            }
             _ => {}
         }
         let geometry = self.geometry.clone();
@@ -1756,6 +1771,16 @@ impl<A: Clone + 'static> Ui<A> {
             ItemDoes::Nothing => {}
             ItemDoes::Act(action) => came.actions.push(action),
             ItemDoes::Edit(edit) => self.edit(edit, of, came),
+            ItemDoes::Words(does) => {
+                // The words are what copying them would give.
+                let mut copied = Came::default();
+                self.edit(Edit::Copy, of, &mut copied);
+                let words = copied.asks.into_iter().find_map(|ask| match ask {
+                    Ask::Copy(clip) => clip.text,
+                    _ => None,
+                });
+                came.actions.extend(words.map(|words| does.of(words)));
+            }
         }
     }
 
@@ -1997,6 +2022,28 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
+    /// Opens an element's second menu under it, for one who asked without the
+    /// pointer.
+    fn open_second(&mut self, place: &Place<A>, came: &mut Came<A>) {
+        let corner = point(place.at.x, place.at.bottom());
+        let corner = corner * self.around.scale;
+        self.open(&place.node.says.second, corner, Some(place.at), came);
+    }
+
+    /// Opens the second menu a screen reader knows by this id, if it is one's.
+    fn opens_second(&mut self, id: Id, came: &mut Came<A>) -> bool {
+        let geometry = self.geometry.clone();
+        let mut with = geometry.places.iter();
+        let place = with.find(|place| {
+            !place.node.says.second.is_empty() && crate::access::menu_of(place.node.id) == id
+        });
+        if let Some(place) = place {
+            self.opener = Some(place.node.id);
+            self.open_second(place, came);
+        }
+        place.is_some()
+    }
+
     fn key(&mut self, press: KeyPress, came: &mut Came<A>) {
         came.actions.extend(self.at_every_key());
         let geometry = self.geometry.clone();
@@ -2071,9 +2118,7 @@ impl<A: Clone + 'static> Ui<A> {
             };
             let place = around.or_else(|| (0..geometry.places.len()).find(chosen));
             if let Some(place) = place.map(|at| &geometry.places[at]) {
-                let corner = point(place.at.x, place.at.bottom());
-                let corner = corner * self.around.scale;
-                self.open(&place.node.says.second, corner, Some(place.at), came);
+                self.open_second(place, came);
             }
             return;
         }
@@ -2478,6 +2523,15 @@ impl<A: Clone + 'static> Ui<A> {
 
     pub fn under(&self, at: Point) -> Under {
         self.geometry.under(self.in_points(at))
+    }
+
+    pub fn takes_drag(&self) -> bool {
+        let slot = self.files_over.and_then(|id| self.geometry.find(id));
+        self.drops_on.is_some()
+            || slot.is_some_and(|place| match &place.node.is {
+                Is::Slot(kept) => kept.borrow().takes_drops(),
+                _ => false,
+            })
     }
 
     pub fn cursor(&self) -> Cursor {
@@ -3027,6 +3081,29 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<ItemDoes<A>>)
                     more: None,
                     warns: false,
                     edit: Some(*edit),
+                }
+            }
+            Item::Words {
+                name,
+                offer,
+                shortcut,
+            } => {
+                let off = match offer {
+                    Offer::Hidden => return None,
+                    Offer::Off(why) => Some(why.clone()),
+                    Offer::Ready(_) => None,
+                };
+                let of_words = offer.ready().cloned();
+                does.push(of_words.map_or(ItemDoes::Nothing, ItemDoes::Words));
+                MenuItem::Item {
+                    number: from + does.len() as u32 - 1,
+                    name: name.clone(),
+                    off,
+                    ticked: false,
+                    shortcut: *shortcut,
+                    more: None,
+                    warns: false,
+                    edit: None,
                 }
             }
             Item::Under(name, items) => MenuItem::Under {

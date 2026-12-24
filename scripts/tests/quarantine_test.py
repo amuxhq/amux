@@ -197,9 +197,9 @@ class QuarantineScanTest(unittest.TestCase):
                     // quarantine:
                     //   since: 2026-12-01
                     //   main: abcdef12
-                    //   platforms: macos
+                    //   platforms: ios
                     //   rate: 2/20
-                    //   repro: just mac test
+                    //   repro: just ios test
                     //   symptom: sheet focus race
                     if ProcessInfo.processInfo.environment["AMUX_RUN_QUARANTINED"] != "1" {
                         throw XCTSkip("quarantine: sheet focus race")
@@ -211,13 +211,13 @@ class QuarantineScanTest(unittest.TestCase):
             }
             """
         )
-        entries, violations = q.scan_apple("apps/apple/Mac/Tests/SampleTests.swift", src)
+        entries, violations = q.scan_apple("apps/apple/AmuxAppTests/SampleTests.swift", src)
         self.assertEqual(violations, [])
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0].name, "testFlaky")
 
         bad = 'func testBad() throws { throw XCTSkip("flaky") }\n@Test(.disabled("flaky"))\nfunc t() {}\n'
-        _, violations = q.scan_apple("apps/apple/Mac/Tests/SampleTests.swift", bad)
+        _, violations = q.scan_apple("apps/apple/AmuxAppTests/SampleTests.swift", bad)
         self.assertEqual(len(violations), 2)
 
     def test_android_quarantine_and_ignore_ban(self):
@@ -457,7 +457,7 @@ class QuarantineProbeAndLockTest(unittest.TestCase):
 
     def test_non_rust_hermetic_surfaces_report_unsupported_not_passed(self):
         for surface, path, target in (
-            ("apple", "apps/apple/Mac/Tests/SampleTests.swift", "//apps/apple:AmuxMacTests"),
+            ("apple", "apps/apple/AmuxAppTests/SampleTests.swift", "//apps/apple:"),
             ("android", "apps/android/features/src/test/kotlin/SampleTest.kt", "//apps/android/features:"),
             ("js", "js/extension/test/e2e/popup.spec.ts", "//js:e2e"),
         ):

@@ -338,6 +338,10 @@ impl Content for Sample {
         wants
     }
 
+    fn takes_drag(&self) -> bool {
+        false
+    }
+
     fn under(&self, at: Point) -> Under {
         let at = at * (1.0 / self.scale());
         match self.page.get() {

@@ -240,7 +240,6 @@ _APPLE_SWIFT = [
     "//apps/apple/Packages/AmuxCore:swift",
     "//apps/apple/Packages/AmuxDesign:swift",
     "//apps/apple/Packages/AmuxFeatures:swift",
-    "//apps/apple/Packages/AmuxMacScreens:swift",
     "//apps/apple/Packages/AmuxMirror:swift",
     "//apps/apple/Packages/AmuxPush:swift",
     "//apps/apple/Packages/AmuxShell:swift",
@@ -304,7 +303,6 @@ _CLIENT_KIND_SOURCES = [
         "//apps/apple/Packages/AmuxCore:swift",
         "//apps/apple/Packages/AmuxDesign:swift",
         "//apps/apple/Packages/AmuxFeatures:swift",
-        "//apps/apple/Packages/AmuxMacScreens:swift",
         "//apps/apple/Packages/AmuxMirror:swift",
         "//apps/apple/Packages/AmuxPush:swift",
         "//apps/apple/Packages/AmuxShell:swift",
@@ -344,7 +342,6 @@ amux_check(
         "//apps/android/shell:kotlin",
         "//apps/android/design:licenses",
         "//apps/apple/Packages/AmuxDesign:licenses",
-        "//apps/apple/Packages/AmuxMacScreens:licenses",
     ],
 )
 

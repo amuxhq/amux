@@ -61,17 +61,10 @@ extension Platform {
     }
 }
 
-/// How a device list says how a device stands with this one, the same on
-/// the phone and the Mac.
+/// How a device list says how a device stands with this one.
 public enum DeviceWords {
-    #if os(macOS)
-    /// What the person calls the device they are holding.
-    public static var here: String { String(localized: "this Mac") }
-    private static var itself: String { String(localized: "This Mac") }
-    #else
     public static var here: String { String(localized: "this phone") }
     private static var itself: String { String(localized: "This phone") }
-    #endif
 
     /// A row's second line in full: "Connected · Local", "Offline · seen
     /// yesterday".

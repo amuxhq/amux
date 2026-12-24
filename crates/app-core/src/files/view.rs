@@ -46,7 +46,8 @@ impl std::ops::Deref for FilesPane {
 parts! {
     /// Files on screen but the rows of their folders, which follow on their
     /// own.
-    FilesParts by FilesPart {
+    #[derive(uniffi::Record)]
+    FilesParts by #[derive(uniffi::Enum)] FilesPart {
         folders: Folders(Vec<FolderView>),
         refresh: Refresh(RefreshView),
         finds: Finds(Vec<FindView>),

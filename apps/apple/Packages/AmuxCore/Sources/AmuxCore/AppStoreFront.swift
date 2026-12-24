@@ -36,9 +36,8 @@ public struct AppStoreFront: PhoneStoreClient {
             return .closed(error.localizedDescription)
         }
         var plans = products.compactMap(Self.plan)
-        if let saving = Self.monthsFree(products),
-           let year = plans.firstIndex(where: \.yearly) {
-            plans[year].saving = saving
+        if let year = plans.firstIndex(where: \.yearly) {
+            plans[year].saving = await Self.firstYear(products) ?? Self.monthsFree(products)
         }
         return .plans(plans.sorted { !$0.yearly && $1.yearly })
     }
@@ -123,6 +122,17 @@ public struct AppStoreFront: PhoneStoreClient {
             product: transaction.productID,
             signed: result.jwsRepresentation
         )
+    }
+
+    /// The yearly plan's discounted first year, where the App Store would
+    /// still give this Apple Account one.
+    private static func firstYear(_ products: [Product]) async -> String? {
+        guard let subscription = products.first(where: { $0.id == yearlyID })?.subscription,
+              let offer = subscription.introductoryOffer,
+              offer.paymentMode == .payUpFront,
+              await subscription.isEligibleForIntroOffer
+        else { return nil }
+        return "First year \(offer.displayPrice)"
     }
 
     private static func monthsFree(_ products: [Product]) -> String? {

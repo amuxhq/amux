@@ -29,5 +29,5 @@ amux_files(
 # for the root BUCK's icons-check.
 amux_files(
     name = "licenses",
-    srcs = glob(["src/main/assets/licenses/Lucide-LICENSE.txt"]),
+    srcs = glob(["src/main/assets/licenses/*"], exclude = ["src/main/assets/licenses/OFL-*"]),
 )

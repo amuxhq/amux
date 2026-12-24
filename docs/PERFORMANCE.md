@@ -446,7 +446,6 @@ just bench-tui               # the terminal client
 just bench-wire              # the daemon's bytes, on this host and on a copy
 just bench-core              # an app's core: what its main thread waits for
 just bench-android           # the Android app on the pinned emulator
-just bench-mac               # the Mac app, drawn offscreen
 just bench-phone             # the iPhone app on the leased golden simulator
 just bench                   # every one this machine can
 just bench-tui --runs 5      # more runs; three by default
@@ -477,8 +476,8 @@ same chat on any build. The last thing each turn shows carries some fixed words,
 benchmark knows a turn has been drawn when those words are on screen, so it needs to know nothing about how a client
 builds its rows.
 
-The terminal and Android benchmarks start a fresh net for each run and stream into the long chat itself. The Mac and
-iPhone benchmarks build their host once per invocation and measure each run in a fresh client, so their host holds a
+The terminal and Android benchmarks start a fresh net for each run and stream into the long chat itself. The iPhone
+benchmark builds its host once per invocation and measures each run in a fresh client, so its host holds a
 second copy of the long chat for the stream. Each run sends one more streaming turn into that copy, and the long chat
 that the opens measure stays the same from run to run.
 
@@ -487,7 +486,7 @@ that the opens measure stays the same from run to run.
 | Case | What it measures |
 | --- | --- |
 | `open cold <chat>` | A client that has opened no chat yet opens one. Measures the time to the first frame that shows the newest turn's words, the longest stretch the client's main thread is busy until then, and the bytes the client receives by that frame and over the next second of quiet |
-| `open warm <chat>` | The same, for a chat this client opened before and left. The Mac opens it from a third chat and the iPhone from home, five times a run |
+| `open warm <chat>` | The same, for a chat this client opened before and left. The iPhone opens it from home, five times a run |
 | `switch short to long`, `switch long to short` | Going from one open chat to the other. The terminal client and the Mac go there directly; the phones go back through the fleet. The Apple clients switch five times each way a run |
 | `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Apple clients. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
 | `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
@@ -545,20 +544,10 @@ receives almost nothing over the network. Opening a chat is timed to its first f
 first frame showing the newest turn. A chat that opens away from its newest turn shows only the first and says so in
 a note.
 
-**The Mac and the iPhone** (`testnet journey bench-mac`, `bench-phone`) measure inside the app. The Mac runs the
-app's sources and the benchmark (`apps/apple/Mac/Tests/ChatBench.swift`) optimised into a bundle of their own
-(`//apps/apple:AmuxMacBench`), attached to the host as the Mac app attaches to its daemon, with its window drawn past
-the edge of every display so nothing reaches the desktop. The iPhone installs the optimised `Measured` app on the
-leased simulator and pairs it with the host over its LAN listener; the driving door's `bench` verb
-(`apps/apple/Amux/Debug/DoorBench.swift`) times each step. Each run is a fresh process or a fresh install, so its
+**The iPhone** (`testnet journey bench-phone`) measures inside the app. It installs the optimised `Measured` app on
+the leased simulator and pairs it with the host over its LAN listener; the driving door's `bench` verb
+(`apps/apple/Amux/Debug/DoorBench.swift`) times each step. Each run is a fresh install, so its
 first opens are cold.
-
-The Mac's `type into a stream` (`apps/apple/Mac/Tests/TypingBench.swift`, alone with `bench-mac --typing`) runs the
-desktop app's Rust core through the bridge with its Swift copy of the screen, and types into the composer drawn from
-it, in a window never put on screen. Each key is timed from the text view's edit to the core having it and the copy
-being level (`told to the core`), and to the composer laid out and drawn (`drawn`); `core and copy of the screen` is
-the call into the core alone, its wait for the core's lock included. A key is to wait at most 1 ms for the core and
-to be drawn within the 8.3 ms of a 120 Hz frame.
 
 The main thread is watched from its run loop. A stretch is one pass from waking to waiting again; under 4 ms it is
 the loop's own housekeeping and not counted. The time to a drawn frame runs from the act to the end of the run loop
@@ -566,8 +555,8 @@ pass whose Core Animation commit first carried the change: an observer runs afte
 asks whether the chat's list holds rows (opening and switching, rather than the newest turn's words), the page's
 rows have landed (scrolling) or the opened part's rows are in the chat (unfolding). `settled` is the end of the last
 stretch before the main thread went a third of a second without one. Bytes received is what the app read from the
-hosts over the same time (`amux_bytes_received` in the bridge): the Mac's from its daemon's socket, the phone's off
-its links. The stream adds `revisions` (the chat's changes taken); the phone adds `hitch time` (its display link's
+hosts over the same time (`bytes_received` in the bridge), off its
+links. The stream adds `revisions` (the chat's changes taken), `hitch time` (the display link's
 missed frames, a proxy on the simulator; see [The phone](#the-phone)) and `following` (1 if the reader was still at
 the bottom).
 

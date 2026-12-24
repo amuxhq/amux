@@ -21,15 +21,15 @@ every command goes through `just ios <recipe>` (`just --list ios`).
 
 | Component | Owns |
 | --- | --- |
-| `AmuxCore` | Platform adapters shared across Apple apps: `AppStoreFront` (StoreKit), `WebSignIn` (`ASWebAuthenticationSession`), `LocalDiscovery` (`NWBrowser`), `SystemNetworkWatch`, `PushPayload`, `Signposts`, identifiers and UniFFI value/bridge helpers; builds for macOS too, for the [Mac app](MAC.md) |
-| `AmuxCore/AmuxAppCore` & `AmuxValues` | Swift mirrors of every core screen, intent, effect and value type (`wire`, `ui-state`, `ui-format`, `app-core`, `app-desk`, `app-phone`, `app-values`), generated from Rust via `uniffi-bindgen`; never edited by hand |
-| `AmuxCore/AmuxWords` | How the Apple clients word and place those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Shared with the [Mac app](MAC.md) so both say the same words, and free of the bridge so storybooks can link it |
-| `AmuxCore/AmuxTerminal` | The terminal both Apple apps draw: its screen kept from the core's updates, the 16 colours in light and dark, box drawing as shapes, the painter of cells, cursor, selection and command marks, the card a sent command makes in a message, and the `TerminalSurface` protocol an app's terminal page drives. Free of the bridge, so both storybooks draw it. How terminals work is [TERMINALS.md](TERMINALS.md) |
+| `AmuxCore` | Platform adapters: `AppStoreFront` (StoreKit), `WebSignIn` (`ASWebAuthenticationSession`), `LocalDiscovery` (`NWBrowser`), `SystemNetworkWatch`, `PushPayload`, `Signposts`, identifiers and UniFFI value/bridge helpers |
+| `AmuxCore/AmuxAppCore` & `AmuxValues` | Swift mirrors of every core screen, intent, effect and value type (`wire`, `ui-state`, `ui-format`, `app-core`, `app-phone`, `app-values`), generated from Rust via `uniffi-bindgen`; never edited by hand |
+| `AmuxCore/AmuxWords` | How the app words and places those values: a fleet row's state (decided on the card) and second line, the chat's typed facts, how a run of tool steps folds and joins the rail, the agent's markdown blocks drawn as attributed text, places and ages. Free of the bridge, so the storybook can link it |
+| `AmuxCore/AmuxTerminal` | The terminal: its screen kept from the core's updates, the 16 colours in light and dark, box drawing as shapes, the painter of cells, cursor, selection and command marks, the card a sent command makes in a message, and the `TerminalSurface` protocol the terminal page drives. Free of the bridge, so the storybook draws it. How terminals work is [TERMINALS.md](TERMINALS.md) |
 | `AmuxCore/LaunchClock` | The one piece of C in the app: an image initialiser that marks the end of dynamic loading for the cold-start split |
 | `AmuxDesign` | Light and dark tokens, bundled faces, type scaling, glass, motion and thumb-target geometry, and the UIKit primitives every screen is built from (`UIKit/`: `AmuxView`, `AmuxViewController`, `AmuxLabel`, `AmuxButton`, `AmuxMenuButton`, stacks, surfaces, `AmuxEnvironment`) |
 | `AmuxFeatures` | The screens: UIKit view controllers and views that read the core's mirror and tell the core what the person did through `PhoneDoing` |
 | `AmuxPush` | What opening a push takes: push keys in the keychain, opening and decoding what a daemon sealed, and the words a notification says. No Rust and none of the other packages, because the notification extension links it |
-| `AmuxMirror` | A native copy of the screen an app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, `DeskMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), each kept as observable parts (`Parts<Whole>`) so a view that read one part is updated when that part changes and for no other; and the adapters for what a toolkit owns itself: the words being written (`CoreField`, over `NSTextView` and `UITextView`, input methods included) and who has the keys (`FocusFollower`). Free of the bridge, so storybooks draw from it. `AmuxPhone` (`Phone`) and `AmuxDesk` (`Desk`) run `PhoneApp` and `DeskApp` with it, and `AmuxPhoneScreens` / `AmuxDeskScreens` hold screens those cores made at build time (`crates/phone-stories`, `crates/desk-stories`) for stories and tests |
+| `AmuxMirror` | A native copy of the screen the app's Rust core decides, brought level in order by what the core hands over (`PhoneMirror`, and the pages and chats every app shares in `SharedMirror` / `ChatMirror`), each kept as observable parts (`Parts<Whole>`) so a view that read one part is updated when that part changes and for no other; and the adapter for the words being written, which UIKit owns (`CoreField`, over `UITextView`, input methods included). Free of the bridge, so the storybook draws from it. `AmuxPhone` (`Phone`) runs `PhoneApp` with it, and `AmuxPhoneScreens` holds screens that core made at build time (`crates/phone-stories`) for stories and tests |
 | `AmuxShell` | `PhoneShellController` (driven by `PhoneMirror`): the stack of pages over the two tabs (`Agents`, `Devices`), sheets for New Agent / Settings / Accounts / Pairing / a sign-in offer, global alerts, and the page controllers for files, previews, terminals and usage |
 | `AmuxTestSupport` | The driving door's protocol and the scripted account, App Store and chat stand-ins |
 | `apps/apple/Amux` | The app target: `AppDelegate` and `SceneDelegate` (`AmuxApp.swift`), `RootController` (the shell, or the store's failure in its place), `PhoneHost` (which starts `PhoneApp` over the embedded installation and forwards lifecycle, pushes and local discovery), `PhonePlatformImpl` (which runs `Effect`s only iOS can carry out), report capture, and under `Debug/` the door server and visible tree |
@@ -79,7 +79,7 @@ so there are no storyboards or nibs. Every screen has the same shape:
   rows, a `UIButton` whose primary action is its `UIMenu` and which carries
   its own name and identifier, so VoiceOver and the accessibility audit read
   a menu control as what it is; `VStackView` and `HStackView` (which can turn
-  vertical at accessibility sizes); `FieldRowView` and `RowGroupView` for
+  vertical at accessibility sizes); `RowGroupView` for
   settings rows; `GroundView`, `SurfaceView`, `HairlineView` and
   `FrostedView`, the glass or frosted panel that turns solid under Reduce
   Transparency; and the layout helpers (`addPinnedSubview`, `pin`, `center`,
@@ -219,8 +219,8 @@ only, so its edge swipe follows the finger and can be changed mid-way.
 Rows under a chat's title are blurred by the system's scroll edge effect; those
 under its reply box, which is no bar, fade out through `FootFadeView`.
 
-A chat's overview is a card over it (`OverviewCardView`), listing what the Mac's
-card does: both read `ChatCard` in `AmuxWords`. `LiveWork`, beside it, decides
+A chat's overview is a card over it (`OverviewCardView`), which reads `ChatCard`
+in `AmuxWords`. `LiveWork`, beside it, decides
 whether the overview's tab shows and what it says: a subagent waiting for the
 person, else the agent's tasks while it works, its subagents still going, or
 its background jobs. Changed files, servers and open terminals never bring the
@@ -360,8 +360,7 @@ final on the first call and kept by content, so a block scrolled back into view
 draws coloured at once, and while a newer answer for a streaming block is on
 its way the last one keeps colouring the lines that still read the same.
 `SyntaxContrastTests` holds every token colour to 4.5:1 on the code well and
-under an edit card's green and red; the Mac's palette is held to the same rule,
-by the same checking code (`CodeContrast`), in the Mac's own tests.
+under an edit card's green and red.
 
 ## Pages drawn by the toolkit
 
@@ -1100,7 +1099,7 @@ At accessibility text sizes the phone reflows rather than cuts:
   48-point glimpse of the feed. Past that, its subject and choices scroll
   under its answer buttons, which stay pinned at the foot of the card. Two
   buttons that do not fit side by side stack.
-- A settings row (`FieldRowView`) puts its value under its label and wraps it.
+- A settings row puts its value under its label and wraps it.
   The Appearance control goes under its label, one choice under another if
   it must, and never breaks a word.
 - An agent's row gives its second line two lines, and its place keeps one
@@ -1123,8 +1122,7 @@ in the app and its packages (`String(localized:)`, an `AmuxLabel`'s words, an
 `AmuxButton`'s or `AmuxMenuButton`'s `label:`, a menu item's title, an
 alert's title, message and buttons) and checks each against the English
 catalogue, `apps/apple/Amux/Resources/Localizable.xcstrings`, or an exact
-non-copy exemption. The Mac's screens are not checked yet. A copy change
-includes the journey geometry that names the words.
+non-copy exemption. A copy change includes the journey geometry that names the words.
 
 ## The app icon
 
@@ -1217,7 +1215,7 @@ view.
 
 The rows' heights are the list's own, not UIKit's self-sizing. `FeedLayout`
 stacks the rows by height (the arithmetic is `FeedStack` in `AmuxFeed`, and
-when the reader follows is `FeedFollowing`, both shared with the Mac's feed),
+when the reader follows is `FeedFollowing`),
 measures a row when it first comes within a screen of view, with the cell
 showing it or else a cell of its kind kept off screen, and forgets a height
 only when the model says that row was read again (its closing words are part

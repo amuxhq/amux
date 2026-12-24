@@ -208,9 +208,9 @@ purpose is what keeps test code out of what ships:
 
 A crate with a test feature, and every crate above it, compiles once per
 purpose, so development builds one purpose: the tree's own amux (`just
-build`) and the bridge under the Mac app's tests are **testing** builds,
-the ones the tests start, and a change compiles each crate once for the
-tests and for them. The test features only add items, so that amux
+build`) is a **testing** build,
+the one the tests start, and a change compiles each crate once for the
+tests and for it. The test features only add items, so that amux
 behaves as the one that ships. Shipping builds are the releases, the
 phones' bridges and the extension, and `just lint` checks every library
 as a shipping build, so code that compiles only with a test feature on
@@ -608,7 +608,7 @@ each run in the checkout with its output kept and printed when it fails:
 | `lint` | Clippy is Buck2 actions, cached like the tests, but a build of each target's clippy output, which `buck2 test` doesn't build, so it is a `buck2 build` beside the test run |
 | `lint-linux` | On Windows only: `just lint` for Linux's build, on a Linux worker. Windows' own lint leaves out every `cfg(unix)` item, so a warning only Linux's build has would otherwise reach the land; with no Linux worker in reach it is skipped and named |
 | `check-windows-types` | Every Windows library, binary and test target's `[check]` (`.rmeta`) action on a Linux worker, cached like the tests and using Buck2's default `deferred` mode so it runs beside `just test` without a daemon state-sync barrier; full Windows linking runs in CI (`just check-windows`). With no Linux worker in reach it is skipped and named |
-| `apple-build` | Every Swift module of the iPhone app, the Mac app, their packages and their test bundles, compiled in the configurations CI's Apple jobs build (reusing `macos-testing-dev` for platform-independent UniFFI Swift bindings), with nothing linked or run and no simulator booted. Runs immediately after the main test wave so its `--materializations none` and `-c` flags never serialize Buck2's daemon against `just test`. The Apple graphs configure only on a Mac, so anywhere else, as on the landing host, it is skipped and named |
+| `apple-build` | Every Swift module of the iPhone app, its packages and its test bundles, compiled in the configurations CI's Apple jobs build (reusing `macos-testing-dev` for platform-independent UniFFI Swift bindings), with nothing linked or run and no simulator booted. Runs immediately after the main test wave so its `--materializations none` and `-c` flags never serialize Buck2's daemon against `just test`. The Apple graphs configure only on a Mac, so anywhere else, as on the landing host, it is skipped and named |
 
 `no-update-flags`, which refuses fixture-regeneration variables in the
 environment, runs first, before anything starts, and then

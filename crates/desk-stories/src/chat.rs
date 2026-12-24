@@ -45,7 +45,7 @@ fn release_notes(screens: &Screens) {
     desk.go(DeskIntent::OpenChat(desk.chat.clone()));
     desk.w.advance(400);
     assert!(pane(&desk).feed.loading, "it says it is loading");
-    desk.write(screens, "chat.loading");
+    desk.show(screens, "chat.loading");
     desk.w.release(opening);
 
     let mut desk = Desk::open("release-notes");
@@ -63,7 +63,7 @@ fn release_notes(screens: &Screens) {
         pane(&desk).feed.activity,
         Some(ActivityNotice::Running { .. })
     ));
-    desk.write(screens, "chat.working");
+    desk.show(screens, "chat.working");
 
     let mut desk = Desk::open("release-notes");
     desk.say(ASKED);
@@ -95,7 +95,7 @@ fn release_notes(screens: &Screens) {
         pane(&desk).feed.activity,
         Some(ActivityNotice::Working { .. })
     ));
-    desk.write(screens, "chat.between-steps");
+    desk.show(screens, "chat.between-steps");
 }
 
 const RELAY_ASKED: &str =
@@ -194,7 +194,7 @@ fn relay_looked(desk: &mut Desk) {
 /// and the agent's overview.
 fn relay_flake(screens: &Screens) {
     let mut desk = relay_conversation();
-    desk.write(screens, "chat.conversation");
+    desk.show(screens, "chat.conversation");
 
     desk.act(ComposerAct::Write(MessageAct::Quote {
         words: "The test cuts the link before the relay has acknowledged the hello".to_owned(),
@@ -203,7 +203,7 @@ fn relay_flake(screens: &Screens) {
     desk.type_words(
         "Yes, but keep **each wait** short, and rename `reconnect_after_cut` to *match*.",
     );
-    desk.write(screens, "chat.reply");
+    desk.show(screens, "chat.reply");
 
     // The agent's overview: what it changed, its task list, a job it left
     // running and the tool servers it is without.
@@ -218,7 +218,7 @@ fn relay_flake(screens: &Screens) {
         .expect("the chat has its overview");
     assert!(card.works_in.repository, "{:?}", card.works_in);
     assert!(card.tasks.is_some() && !card.jobs.is_empty() && !card.servers.is_empty());
-    desk.write(screens, "chat.overview");
+    desk.show(screens, "chat.overview");
 
     let mut desk = Desk::open("relay-flake");
     desk.say("Show me every form of markdown.");
@@ -232,7 +232,7 @@ fn relay_flake(screens: &Screens) {
     let prose = pane(&desk).rows.iter();
     let replies = prose.filter(|row| matches!(row.kind, RowKind::Prose { .. }));
     assert_eq!(replies.count(), ui_format::GALLERY.len());
-    desk.write(screens, "chat.markdown");
+    desk.show(screens, "chat.markdown");
 }
 
 /// The relay investigation and two short turns after it, each folded.
@@ -408,7 +408,7 @@ fn attachments(screens: &Screens) {
         3,
         "the draft holds its chips"
     );
-    desk.write(screens, "chat.attachments");
+    desk.show(screens, "chat.attachments");
 
     // The agent's answer is words alone: the test provider's replies carry
     // no attachments.
@@ -421,7 +421,7 @@ fn attachments(screens: &Screens) {
         Step::TurnEnd,
     ]);
     fetch_pictures(&mut desk);
-    desk.write(screens, "chat.picture-answer");
+    desk.show(screens, "chat.picture-answer");
 
     // A video by itself, and two in one line of words.
     let mut desk = Desk::open("relay-flake");
@@ -441,7 +441,7 @@ fn attachments(screens: &Screens) {
     desk.type_words("And here ");
     video(&mut desk, 4);
     fetch_pictures(&mut desk);
-    desk.write(screens, "chat.videos");
+    desk.show(screens, "chat.videos");
 }
 
 /// The start of a video's file, by which it is known for one.
@@ -516,7 +516,7 @@ fn asks(screens: &Screens) {
     );
     desk.w.settle();
     assert!(pane(&desk).asks.is_some(), "it asks");
-    desk.write(screens, "chat.asking");
+    desk.show(screens, "chat.asking");
     let more = wire::ClaudePermissionAsk {
         tool_name: "WebFetch".to_owned(),
         input: Some(wire::ClaudeToolInput {
@@ -528,7 +528,7 @@ fn asks(screens: &Screens) {
     let more = wire::claude_ask::Body::Permission(more);
     desk.studio.agent_asks(&desk.agent, "read-docs", more);
     desk.w.settle();
-    desk.write(screens, "chat.asking-more");
+    desk.show(screens, "chat.asking-more");
 
     let mut desk = relay_desk();
     relay_looked(&mut desk);
@@ -540,7 +540,7 @@ fn asks(screens: &Screens) {
     let link = wire::claude_ask::Body::Link(link);
     desk.studio.agent_asks(&desk.agent, "sign-in", link);
     desk.w.settle();
-    desk.write(screens, "chat.link");
+    desk.show(screens, "chat.link");
 
     let mut desk = relay_from_afar();
     relay_looked(&mut desk);
@@ -578,7 +578,7 @@ fn asks(screens: &Screens) {
     desk.w.settle();
     let asks = pane(&desk).asks.as_ref().expect("it asks");
     assert!(asks.questions.is_some(), "it is a question");
-    desk.write(screens, "chat.question");
+    desk.show(screens, "chat.question");
 
     let questions = |desk: &Desk| {
         let asks = pane(desk).asks.clone().expect("it asks");
@@ -594,14 +594,14 @@ fn asks(screens: &Screens) {
     desk.w.until_held(&held);
     desk.w.lose(held);
     desk.w.settle();
-    desk.write(screens, "chat.answer-unsure");
+    desk.show(screens, "chat.answer-unsure");
     let asks = pane(&desk).asks.clone().expect("it asks");
     desk.app.press(&asks.discard);
     desk.w.cut(desk.studio, desk.here);
     desk.w.advance(60_000);
     desk.app.press(&questions(&desk).send);
     desk.w.settle();
-    desk.write(screens, "chat.answer-refused");
+    desk.show(screens, "chat.answer-refused");
 }
 
 /// An agent that handed its audit to four subagents at once, and the
@@ -682,7 +682,7 @@ fn subagents(screens: &Screens) {
         matches!(notice, Some(ActivityNotice::SubagentsWorking { .. })),
         "{notice:?}"
     );
-    desk.write(screens, "chat.subagents");
+    desk.show(screens, "chat.subagents");
 
     // The first one's own chat, with Stop where the composer would be: its
     // parent says it runs as a job of its own.
@@ -716,9 +716,9 @@ fn subagents(screens: &Screens) {
         "it can be stopped"
     );
     let stop = card.stop_agent.clone();
-    desk.write(screens, "chat.subagent");
+    desk.show(screens, "chat.subagent");
     press(&mut desk, &stop);
-    desk.write(screens, "chat.subagent-stopping");
+    desk.show(screens, "chat.subagent-stopping");
 }
 
 /// The ways a turn ends, one turn after another, on one agent. The test
@@ -787,8 +787,8 @@ fn tour(screens: &Screens) {
         format!("{:?}", tour_row(&desk)).contains("Lint the store crate"),
         "the fleet row names the running command"
     );
-    desk.write(screens, "chat.turns-live-run");
-    desk.write(screens, "chat.turns-fleet-row-command");
+    desk.show(screens, "chat.turns-live-run");
+    desk.show(screens, "chat.turns-fleet-row-command");
     ran(
         &mut desk,
         "t22",
@@ -812,12 +812,12 @@ fn tour(screens: &Screens) {
     let turns = lines(&desk);
     assert_eq!(turns.len(), 2);
     feed(&mut desk, FeedAct::Turn(turns[0]));
-    desk.write(screens, "chat.turns-turn-opened");
+    desk.show(screens, "chat.turns-turn-opened");
     feed(&mut desk, FeedAct::Turn(turns[0]));
     feed(&mut desk, FeedAct::Turn(turns[1]));
     feed(&mut desk, FeedAct::Run("t23".to_owned()));
     feed(&mut desk, FeedAct::Detail("t21".to_owned()));
-    desk.write(screens, "chat.turns-run-opened");
+    desk.show(screens, "chat.turns-run-opened");
     feed(&mut desk, FeedAct::Detail("t21".to_owned()));
     feed(&mut desk, FeedAct::Run("t23".to_owned()));
     feed(&mut desk, FeedAct::Turn(turns[1]));
@@ -846,7 +846,7 @@ fn tour(screens: &Screens) {
     let rows = pane(&desk).rows.iter();
     let steered = rows.filter(|row| row.id.starts_with("steered:")).count();
     assert_eq!(steered, 1, "the steer is in the turn");
-    desk.write(screens, "chat.turns-steer");
+    desk.show(screens, "chat.turns-steer");
 
     desk.w.advance(60_000);
     desk.say("Start the nightly build in the background.");
@@ -886,7 +886,7 @@ fn tour(screens: &Screens) {
         .as_ref()
         .expect("the chat has its overview");
     assert_eq!(card.live, Some(LiveWork::Background(1)), "one job runs");
-    desk.write(screens, "chat.turns-background-running");
+    desk.show(screens, "chat.turns-background-running");
 
     desk.w.advance(5 * 60_000);
     says(
@@ -896,7 +896,7 @@ fn tour(screens: &Screens) {
     desk.agent_does(&[text("The nightly build finished: all 214 tests passed.")]);
     desk.w.advance(2_000);
     desk.agent_does(&[Step::TurnEnd]);
-    desk.write(screens, "chat.turns-background-turn");
+    desk.show(screens, "chat.turns-background-turn");
 
     desk.w.advance(60_000);
     desk.say("Tidy the stale fixtures.");
@@ -912,7 +912,7 @@ fn tour(screens: &Screens) {
     desk.w.advance(3_000);
     desk.agent_does(&[Step::Exit { code: 1 }]);
     assert_eq!(ending(&desk), Some(TurnEnding::Exited));
-    desk.write(screens, "chat.turns-folded");
+    desk.show(screens, "chat.turns-folded");
 }
 
 /// An agent nobody has prompted, and then half way through a long turn.
@@ -926,7 +926,7 @@ fn survey(screens: &Screens) {
     let mut desk = Desk::with(w, studio, studio, quiet);
     desk.go(DeskIntent::OpenChat(desk.chat.clone()));
     assert!(pane(&desk).rows.is_empty(), "nobody has prompted it");
-    desk.write(screens, "chat.turns-empty");
+    desk.show(screens, "chat.turns-empty");
 
     // The turn goes on while the app is away, so it opens on its newest
     // work with what came before folded.
@@ -938,9 +938,9 @@ fn survey(screens: &Screens) {
         _ => None,
     });
     let earlier = earlier.expect("its earlier work is folded to a row");
-    desk.write(screens, "chat.turns-live-mid-way");
+    desk.show(screens, "chat.turns-live-mid-way");
     feed(&mut desk, FeedAct::Turn(earlier));
-    desk.write(screens, "chat.turns-earlier-opened");
+    desk.show(screens, "chat.turns-earlier-opened");
 }
 
 /// Words between groups of README reads, a crate's name each, then the

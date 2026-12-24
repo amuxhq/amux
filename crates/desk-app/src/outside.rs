@@ -17,6 +17,7 @@ use app_core::reports::{self, Area, FrameSize, Frozen};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
 use desk_ui::drawn::{Made, Work};
+use desk_ui::faces::Face;
 use desk_ui::{Do, Folders, Message, Nearby, OpensIn, Widths};
 use gui::paint::{Data, Pixels};
 use gui::web::Visit;
@@ -30,7 +31,7 @@ use crate::picked::PickedFiles;
 use crate::reach::{Pick, Reach};
 use crate::system::page;
 use crate::view::Core;
-use crate::{film, system};
+use crate::{faces, film, system};
 
 pub enum Job {
     /// The core asks for it.
@@ -39,6 +40,8 @@ pub enum Job {
     Do(Do),
     /// Something is to be made for the screens to draw.
     Draw(Work),
+    /// The picture of an account is to be fetched from this address.
+    Face(String),
 }
 
 /// The screen as it was when a report of a problem was begun. It stays until
@@ -162,6 +165,17 @@ impl Outside {
                 self.runtime.spawn_blocking(move || {
                     let _ = done.send(work.run(film::still));
                     system::wake();
+                });
+            }
+            Job::Face(url) => {
+                let done = self.drawn.0.clone();
+                self.runtime.spawn(async move {
+                    let bytes = faces::fetch(&url).await;
+                    let read = move || Face::read(url, &bytes);
+                    if let Ok(Some(face)) = tokio::task::spawn_blocking(read).await {
+                        let _ = done.send(Made::Face(face));
+                        system::wake();
+                    }
                 });
             }
         }

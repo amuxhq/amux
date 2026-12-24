@@ -1,4 +1,5 @@
 load("//build:rust.bzl", "TESTING", "amux_rust_binary", "amux_rust_library", "cargo_deps")
+load("//crates/desk-app:mac.bzl", "mac_app")
 
 FEATURES = select({"DEFAULT": [], TESTING: ["unseen"]})
 
@@ -46,3 +47,6 @@ amux_rust_binary(
     target_compatible_with = DESKTOP,
     tool = True,
 )
+
+# The Mac app: the program in its bundle.
+mac_app(name = "mac-app")

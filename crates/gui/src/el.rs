@@ -17,9 +17,9 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::Location;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ use crate::pick::Reads;
 use crate::sideways::{Aside, Sideways};
 use crate::swipe::Swipe;
 use crate::text::{Cut, HOLE, Lines, Paragraph, Shaped, Span};
-use crate::window::{Ask, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
+use crate::window::{Ask, Clip, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
 /// own key if it was given one, or else its place among its siblings, within
@@ -84,6 +84,13 @@ pub enum Item<A> {
         name: String,
         edit: Edit,
         on: bool,
+        shortcut: Option<Shortcut>,
+    },
+    /// Does something with the words selected, wherever they are; nothing
+    /// while none are.
+    Words {
+        name: String,
+        offer: Offer<OfWords<A>>,
         shortcut: Option<Shortcut>,
     },
     Under(String, Vec<Item<A>>),
@@ -136,6 +143,37 @@ impl<A> Item<A> {
             set(it);
         }
         self
+    }
+}
+
+/// What is done with some words.
+pub struct OfWords<A>(Rc<dyn Fn(String) -> A>);
+
+impl<A> OfWords<A> {
+    pub fn new(does: impl Fn(String) -> A + 'static) -> Self {
+        Self(Rc::new(does))
+    }
+
+    pub fn of(&self, words: String) -> A {
+        (self.0)(words)
+    }
+}
+
+impl<A> Clone for OfWords<A> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<A> fmt::Debug for OfWords<A> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("OfWords")
+    }
+}
+
+impl<A> PartialEq for OfWords<A> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -445,7 +483,7 @@ pub struct Link<A> {
     pub menu: Vec<Item<A>>,
 }
 
-type Drops<A> = Rc<dyn Fn(Vec<PathBuf>) -> A>;
+type Drops<A> = Rc<dyn Fn(Clip) -> A>;
 type Keys<A> = Rc<dyn Fn(&KeyPress) -> Option<A>>;
 type Types<A> = Rc<dyn Fn(String) -> Option<A>>;
 
@@ -870,8 +908,9 @@ impl<A> El<A> {
         self
     }
 
-    /// What files let go over it do, where nothing nearer takes them.
-    pub fn drops(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+    /// What files or a picture let go over it do, where nothing nearer takes
+    /// them.
+    pub fn drops(mut self, does: impl Fn(Clip) -> A + 'static) -> Self {
         self.says.drops = Some(Rc::new(does));
         self
     }
@@ -879,7 +918,7 @@ impl<A> El<A> {
     /// The same for an area that only has a use for folders: it shows itself
     /// while there is one among what is held over it. It is given all that is
     /// let go.
-    pub fn drops_folders(mut self, does: impl Fn(Vec<PathBuf>) -> A + 'static) -> Self {
+    pub fn drops_folders(mut self, does: impl Fn(Clip) -> A + 'static) -> Self {
         self.says.drops_only_folders = true;
         self.drops(does)
     }
@@ -1067,7 +1106,7 @@ impl<A> El<A> {
     }
 
     /// Tab passes it by, as it does every radio button but the one chosen:
-    /// the arrows go to it from there.
+    /// the arrows go to it from there. A screen reader is still told of it.
     pub fn passed_by(mut self, passed: bool) -> Self {
         self.says.passed_by = passed;
         self
@@ -1481,6 +1520,10 @@ pub trait Kept<A> {
     /// What of it scrolls sideways as [`sideways`] does, under a finger too.
     fn goes_aside(&self) -> Option<Aside> {
         None
+    }
+    /// Whether something dragged from elsewhere can be let go in it.
+    fn takes_drops(&self) -> bool {
+        false
     }
     /// Its words, where they can be selected with those around it.
     fn reads(&mut self) -> Option<&mut dyn Reads> {

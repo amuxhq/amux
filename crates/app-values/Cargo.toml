@@ -10,7 +10,6 @@ publish = false
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
-app-desk = { workspace = true }
 app-phone = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

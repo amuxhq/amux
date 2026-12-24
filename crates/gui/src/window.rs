@@ -197,7 +197,7 @@ pub enum Input {
     /// Which of these are held, whenever that changes.
     Modifiers(Modifiers),
     /// Files dragged over the window from outside it.
-    Files(FilesDrag),
+    Drag(Drag),
     /// The answer to [`Ask::Paste`], or a paste the system began itself.
     Pasted(Clip),
     /// An item was chosen, by its number.
@@ -333,17 +333,20 @@ pub enum Key {
     Menu,
 }
 
+/// Files, a picture or words dragged here from elsewhere.
 #[derive(Clone, Debug, PartialEq)]
-pub enum FilesDrag {
+pub enum Drag {
     Over {
         at: Point,
-        /// There is a folder among them.
+        /// There is a folder among the files.
         folders: bool,
+        /// There are only words, which are for a field and nothing else.
+        words: bool,
     },
     Left,
     Dropped {
         at: Point,
-        files: Vec<PathBuf>,
+        clip: Clip,
     },
 }
 
@@ -421,6 +424,8 @@ pub enum Edit {
     Paste,
     Delete,
     SelectAll,
+    /// Brings what is selected, or the caret, back into sight.
+    Reveal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -599,6 +604,8 @@ pub trait Content {
     fn tall(&self) -> f32 {
         0.0
     }
+    /// Whether something here would take what is dragged over it now.
+    fn takes_drag(&self) -> bool;
     /// The field with the keyboard, while [`Wants::keyboard`] says there is
     /// one.
     fn typing(&self) -> Option<Rc<dyn Typing>>;

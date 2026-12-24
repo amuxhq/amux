@@ -19,7 +19,6 @@ debug-tools = []
 tls = { workspace = true }
 aws-lc-rs = { workspace = true }
 app-core = { workspace = true }
-app-desk = { workspace = true }
 app-driver = { workspace = true }
 app-embedded = { workspace = true }
 app-phone = { workspace = true }
@@ -55,26 +54,6 @@ dispatch2 = { workspace = true }
 gui-ios = { workspace = true }
 objc2 = { workspace = true }
 objc2-foundation = { workspace = true }
-
-# Installing amux is a desktop app's first call; the phone hosts its own
-# runtime and has nothing to install.
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-installer = { workspace = true }
-
-[dev-dependencies]
-app-world = { workspace = true }
-net-harness = { workspace = true }
-os = { workspace = true }
-provider-fakes = { workspace = true }
-ui-state = { workspace = true }
-
-[[test]]
-name = "desk"
-path = "tests/desk.rs"
-
-[[test]]
-name = "seam"
-path = "tests/seam.rs"
 
 [lints]
 workspace = true

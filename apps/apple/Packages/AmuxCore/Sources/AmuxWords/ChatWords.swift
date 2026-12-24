@@ -648,16 +648,9 @@ public enum ChatWords {
     /// name is often a whole task title.
     /// `limit` is a usage limit reached, said where the next message would
     /// be typed, which is the one place it changes anything.
-    /// The device the field is on, which a draft kept while signed out or
-    /// untrusted names.
-    public enum Device: Sendable {
-        case phone
-        case mac
-    }
-
     public static func placeholder(
         _ composer: Composer?, host: String, reach: Reach, connecting: Bool = false,
-        working: Bool, limit: String? = nil, device: Device = .phone
+        working: Bool, limit: String? = nil
     ) -> String {
         // A host still being dialled as the app comes forward is not news:
         // the field reads as it will once it answers.
@@ -680,13 +673,9 @@ public enum ChatWords {
         case .waiting(.detached)?:
             switch reach {
             case .offline(.revoked):
-                return device == .mac
-                    ? String(localized: "\(host) unpaired this Mac · your draft is kept")
-                    : String(localized: "\(host) unpaired this phone · your draft is kept")
+                return String(localized: "\(host) unpaired this phone · your draft is kept")
             case .offline(.signedOut):
-                return device == .mac
-                    ? String(localized: "This Mac is signed out · your draft is kept")
-                    : String(localized: "This phone is signed out · your draft is kept")
+                return String(localized: "This phone is signed out · your draft is kept")
             default:
                 return String(localized: "\(host) is out of reach · your draft is kept")
             }
@@ -700,13 +689,12 @@ public enum ChatWords {
     /// The same from the core's own word on what the composer waits for,
     /// where it gives one.
     public static func placeholder(
-        _ composer: Composer?, wait: ComposerWait?, host: String, working: Bool, limit: String? = nil,
-        device: Device = .phone
+        _ composer: Composer?, wait: ComposerWait?, host: String, working: Bool, limit: String? = nil
     ) -> String {
         let kept = String(localized: "your draft is kept")
         switch wait {
         case nil:
-            return placeholder(composer, host: host, reach: .away, working: working, limit: limit, device: device)
+            return placeholder(composer, host: host, reach: .away, working: working, limit: limit)
         case .catchingUp?:
             return String(localized: "Catching up · \(kept)")
         case .reconnecting?:
@@ -715,13 +703,9 @@ public enum ChatWords {
             let host = named ?? host
             switch away {
             case .deviceRevoked:
-                return device == .mac
-                    ? String(localized: "\(host) unpaired this Mac · \(kept)")
-                    : String(localized: "\(host) unpaired this phone · \(kept)")
+                return String(localized: "\(host) unpaired this phone · \(kept)")
             case .deviceSignedOut:
-                return device == .mac
-                    ? String(localized: "This Mac is signed out · \(kept)")
-                    : String(localized: "This phone is signed out · \(kept)")
+                return String(localized: "This phone is signed out · \(kept)")
             case .offline, .relayNeedsPro:
                 return String(localized: "\(host) is out of reach · \(kept)")
             }
@@ -810,9 +794,6 @@ public enum ChatWords {
     public static let deleteCommentQuestion = String(localized: "Delete this comment?")
 
     public static let deleteCommentDetail = String(localized: "This can’t be undone.")
-
-    /// Over the files of a review that are in no folder, after those that are.
-    public static let topFolder = String(localized: "Top folder")
 
     /// A view's name on the switch between them.
     public static func reviewView(_ view: ReviewView) -> String {
@@ -1543,11 +1524,6 @@ extension SettleWarning {
 extension ActivityKind {
     public var isSubagents: Bool {
         if case .subagents = self { return true }
-        return false
-    }
-
-    public var isBackground: Bool {
-        if case .background = self { return true }
         return false
     }
 }

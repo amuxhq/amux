@@ -58,9 +58,6 @@ public final class TerminalScreen {
         return lines.reversed().flatMap { $0.links.reversed() }.filter { seen.insert($0.target).inserted }
     }
 
-    /// The last column of a row.
-    public var lastColumn: UInt32 { max(1, header?.cols ?? 1) - 1 }
-
     /// How many history rows are above the screen.
     public var scrollback: UInt64 { header?.scrollback ?? 0 }
 

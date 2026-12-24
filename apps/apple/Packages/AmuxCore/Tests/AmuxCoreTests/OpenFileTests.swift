@@ -71,10 +71,10 @@ final class OpenFileTests: XCTestCase {
         let font = NativeFont.monospacedSystemFont(ofSize: 13, weight: .regular)
         let look = NumberedLines.Look(
             font: font, number: font, ink: .black, picked: .blue, wash: 0.1, added: .green, removed: .red)
-        lines.count("a\r\n\nçé\nlast\n", look: look, size: 13, compact: true)
+        lines.count("a\r\n\nçé\nlast\n", look: look, size: 13)
         XCTAssertEqual(lines.starts, [0, 3, 4, 7])
         XCTAssertEqual([0, 2, 3, 4, 6, 11].map(lines.line(at:)), [1, 1, 2, 3, 3, 4])
-        lines.count("", look: look, size: 13, compact: true)
+        lines.count("", look: look, size: 13)
         XCTAssertEqual(lines.starts, [0])
     }
 

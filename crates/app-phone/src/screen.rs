@@ -32,8 +32,8 @@ uniffi::custom_type!(PhoneOffer, PhoneOfferView, {
 
 parts! {
     /// Everything about the phone's screen that no other app has.
-    #[derive(Default)]
-    PhoneFrame by PhonePart {
+    #[derive(Default, uniffi::Record)]
+    PhoneFrame by #[derive(uniffi::Enum)] PhonePart {
         tab: Tab(Tab),
         tabs: Tabs(Vec<PhoneTabView>),
         /// The pages of the tab on show, over its foot, the last on top.

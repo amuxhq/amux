@@ -32,10 +32,10 @@ use crate::release::{buck2_json, find_output, pack_symbols, repository_root, run
 /// The app as Buck2 builds it to ship: Release, with the keys it is to trust,
 /// signed only ad hoc, since a Developer ID signature names this Mac's
 /// certificate, which no build can declare as an input.
-const APP_TARGET: &str = "//apps/apple:AmuxDesk";
-/// A program written in Rust has to be linked here (`--prefer-local`), with
-/// everything it links still from the cache: rustc leaves its symbols beside
-/// it, and not as an output of the build. Swift's are one.
+const APP_TARGET: &str = "//crates/desk-app:mac-app";
+/// The program has to be linked here (`--prefer-local`), with everything it
+/// links still from the cache: rustc leaves its symbols beside it, and not as
+/// an output of the build.
 const HOW: &[&str] = &["--prefer-local"];
 const PLATFORM: &str = "//build/platforms:macos-shipping-release";
 /// The program the manifest names the app's zip by, beside the Mac's amux.
@@ -172,21 +172,14 @@ struct Built {
 /// The Release build of the app, with the committed release keys in it
 /// (build/release.bzl), signed only ad hoc.
 fn build(root: &Path) -> Result<Built, Box<dyn std::error::Error>> {
-    let (program, dsyms) = (
-        format!("{APP_TARGET}[program]"),
-        format!("{APP_TARGET}[dsyms]"),
-    );
-    let targets = [APP_TARGET, &program, &dsyms];
-    let outputs = buck2_json(root, PLATFORM, &targets, HOW)?;
+    let program = format!("{APP_TARGET}[program]");
+    let outputs = buck2_json(root, PLATFORM, &[APP_TARGET, &program], HOW)?;
     let app = find_output(&outputs, APP_TARGET)?;
     if !app.join("Contents/Info.plist").is_file() {
         return Err(format!("Buck2 named {}, which is not an app", app.display()).into());
     }
-    let mut symbols = find_output(&outputs, &dsyms)?.join("Amux.dSYM");
-    if !symbols.is_dir() {
-        let program = find_output(&outputs, &program)?;
-        symbols = PathBuf::from(format!("{}.dSYM", program.display()));
-    }
+    let program = find_output(&outputs, &program)?;
+    let symbols = PathBuf::from(format!("{}.dSYM", program.display()));
     if !symbols.is_dir() {
         return Err(format!(
             "there is no {}: the program was not linked here",

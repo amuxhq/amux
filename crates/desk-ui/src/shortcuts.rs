@@ -70,6 +70,11 @@ fn groups(bar: Vec<Item<Do>>) -> Vec<Group> {
             name,
             shortcut: Some(keys),
             ..
+        }
+        | Item::Words {
+            name,
+            shortcut: Some(keys),
+            ..
         } => Some((name.trim_end_matches('…').to_owned(), keys)),
         _ => None,
     };

@@ -143,8 +143,7 @@ public struct CodeMetrics: Equatable, Sendable {
     public let trailing: CGFloat
     public let indentCap: Int
 
-    /// `compact` for a phone, whose page is a third as wide.
-    public init(size: CGFloat, font: CTFont, digits: Int = 4, compact: Bool) {
+    public init(size: CGFloat, font: CTFont, digits: Int = 4) {
         self.size = size
         var glyph: CGGlyph = 0
         var zero: UniChar = 0x30
@@ -153,12 +152,12 @@ public struct CodeMetrics: Equatable, Sendable {
         CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &size2, 1)
         advance = size2.width > 0 ? size2.width : size * 0.6
         lineHeight = (size * 1.58).rounded()
-        let space: CGFloat = compact ? 11 : 14
-        let least: CGFloat = compact ? size * 2.5 + 11 : size * 2.6 + 16
-        gutter = max(least, CGFloat(digits) * advance * Self.numberScale + space + (compact ? 4 : 8)).rounded(.up)
+        let space: CGFloat = 11
+        let least: CGFloat = size * 2.5 + 11
+        gutter = max(least, CGFloat(digits) * advance * Self.numberScale + space + 4).rounded(.up)
         numberEdge = gutter - space
-        trailing = compact ? 12 : 16
-        indentCap = compact ? 24 : 40
+        trailing = 12
+        indentCap = 24
     }
 
     /// A page of code drawn `width` wide, numbers and all.

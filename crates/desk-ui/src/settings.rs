@@ -1,6 +1,8 @@
 //! The settings, in a window of their own: this device's, the accounts on
 //! it, and its records to save.
 
+use std::sync::Arc;
+
 use app_core::accounts::{LeavingQuestion, ProfileLine, SigningInView};
 use app_core::kit::KeysTarget;
 use app_core::reports::ExportView;
@@ -8,6 +10,7 @@ use app_core::settings::{ExperimentLine, SettingLines, SettingsAct, SettingsPage
 use app_core::{Act, FieldId, Offer as Offered};
 use app_desk::DeskScreen;
 use gui::el::{Align, El, Offer, Opens, column, layers, mark, maybe, nothing, row, scroll, words};
+use gui::paint::Pixels;
 use gui::text::span;
 use gui::window::{Key, KeyPress};
 
@@ -15,6 +18,7 @@ use crate::controls::{
     Controls, Tone, alert, button, dismiss, harmless, small_button, spinner, switch, typed_in,
     waiting,
 };
+use crate::faces::Faces;
 use crate::fields::line_field;
 use crate::forms::{group, noted};
 use crate::menus::for_shortcuts;
@@ -36,7 +40,7 @@ pub fn settings(desk: &DeskScreen, app: &FromApp) -> El<Do> {
     let page = desk.pages.settings.as_ref();
     let shown = match page {
         Some(page) => match &page.settings {
-            Some(lines) => read(desk, page, lines, mac),
+            Some(lines) => read(desk, page, lines, &app.drawn.faces, mac),
             None if page.unread => not_running(),
             None => waiting("Connecting"),
         },
@@ -93,7 +97,13 @@ fn not_running() -> El<Do> {
     .grow_down()
 }
 
-fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool) -> El<Do> {
+fn read(
+    desk: &DeskScreen,
+    page: &SettingsPage,
+    lines: &SettingLines,
+    faces: &Faces,
+    mac: bool,
+) -> El<Do> {
     let stale = "amux isn’t answering, so these may be out of date.";
     let stale = maybe(page.unread.then_some(stale), |said| {
         words(span(said, SMALL, CAUTION))
@@ -116,7 +126,7 @@ fn read(desk: &DeskScreen, page: &SettingsPage, lines: &SettingLines, mac: bool)
         repositories(lines),
         keyboard(mac),
         improve(lines),
-        accounts(desk, mac),
+        accounts(desk, faces, mac),
         experiments(&lines.experiments),
         maybe(export, records),
     ])
@@ -255,7 +265,7 @@ fn improve(lines: &SettingLines) -> El<Do> {
     )
 }
 
-fn accounts(desk: &DeskScreen, mac: bool) -> El<Do> {
+fn accounts(desk: &DeskScreen, faces: &Faces, mac: bool) -> El<Do> {
     let front = desk.pages.account.as_ref();
     let signing = front.and_then(|front| front.signing_in.as_ref());
     let all = desk.pages.accounts.as_ref().map(|it| &it.accounts[..]);
@@ -265,7 +275,7 @@ fn accounts(desk: &DeskScreen, mac: bool) -> El<Do> {
         .iter()
         .map(|it| {
             let signing = signing.filter(|_| it.signing_in || it.in_front);
-            account(it, signing, all.len() > 1, mac)
+            account(it, faces.of(it), signing, all.len() > 1, mac)
         })
         .collect();
     if rows.is_empty() {
@@ -275,7 +285,13 @@ fn accounts(desk: &DeskScreen, mac: bool) -> El<Do> {
 }
 
 /// `others` where it is one of several, and which is in use has to be said.
-fn account(it: &ProfileLine, signing: Option<&SigningInView>, others: bool, mac: bool) -> El<Do> {
+fn account(
+    it: &ProfileLine,
+    picture: Option<&Arc<Pixels>>,
+    signing: Option<&SigningInView>,
+    others: bool,
+    mac: bool,
+) -> El<Do> {
     let name = [&it.name, &it.email, &it.label];
     let name = name.into_iter().find(|name| !name.is_empty());
     let name = name.map_or("", String::as_str);
@@ -309,7 +325,7 @@ fn account(it: &ProfileLine, signing: Option<&SigningInView>, others: bool, mac:
         }),
     ]);
     row([
-        face(name, 28.0),
+        face(name, picture, 28.0),
         column([title.gap(6.0), under]).gap(2.0).grow(),
         row(does).gap(12.0).stiff(),
     ])

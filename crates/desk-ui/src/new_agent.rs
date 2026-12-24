@@ -13,8 +13,8 @@ use gui::el::{
 };
 use gui::geom::rect;
 use gui::text::span;
+use gui::window::Key;
 use gui::window::accesskit::Role;
-use gui::window::{Clip, Key};
 
 use crate::chat::{FOOT, column_in};
 use crate::composer::{attach, chips, frame, message_field, round, with_code};
@@ -75,13 +75,10 @@ pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
         room.put(0, rect(x, middle, width, tall));
         height
     });
-    page.grow().clip().drops(move |files| Do::Attach {
+    page.grow().clip().drops(move |clip| Do::Attach {
         to: to.clone(),
         over: None,
-        clip: Clip {
-            files,
-            ..Clip::default()
-        },
+        clip,
     })
 }
 

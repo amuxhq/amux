@@ -55,21 +55,18 @@ public struct TerminalPicture: Equatable {
     /// hidden or scrolled out of view.
     public var cursor: TerminalCursorView?
     public var selection: TerminalSelection?
-    /// A link drawn underlined: the pointer is over it.
-    public var hovered: TerminalLinkPlace?
     /// Text an input method is composing, drawn underlined at the cursor
     /// until it is typed.
     public var composing = ""
 
     public init(
         lines: [TerminalLine], top: UInt64 = 0, cursor: TerminalCursorView? = nil,
-        selection: TerminalSelection? = nil, hovered: TerminalLinkPlace? = nil
+        selection: TerminalSelection? = nil
     ) {
         self.lines = lines
         self.top = top
         self.cursor = cursor
         self.selection = selection
-        self.hovered = hovered
     }
 
     /// The `count` lines `screen` shows from its own top, or from `top`,
@@ -156,7 +153,6 @@ public struct TerminalPainter {
                 drawText(span, line: index, colour: theme.inks(of: span).text)
             }
         }
-        drawHovered()
         if picture.composing.isEmpty { drawCursor() } else { drawComposing() }
     }
 
@@ -326,16 +322,6 @@ public struct TerminalPainter {
             guard to > from else { continue }
             cg.fill(CGRect(x: x(from), y: y(index), width: CGFloat(to - from) * cell.width, height: cell.height))
         }
-    }
-
-    private func drawHovered() {
-        guard let hovered = picture.hovered, hovered.row >= picture.top else { return }
-        let index = Int(hovered.row - picture.top)
-        guard index < picture.lines.count else { return }
-        let left = x(Int(hovered.link.column))
-        let right = x(Int(hovered.link.column + hovered.link.cells))
-        cg.setFillColor(theme.foreground.cgColor)
-        cg.fill(CGRect(x: left, y: y(index) + metrics.baseline + 2, width: right - left, height: 1))
     }
 
     /// The cursor's bounding rectangle in grid coordinates, or `nil` when no

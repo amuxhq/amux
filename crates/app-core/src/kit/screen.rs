@@ -121,20 +121,22 @@ pub trait Parts {
     fn set(&mut self, part: Self::Part);
 }
 
-/// Writes a set of parts and the enum that carries one of them.
+/// Writes a set of parts and the enum that carries one of them. What else
+/// either derives stands before its name.
 #[macro_export]
 macro_rules! parts {
-    ($(#[$meta:meta])* $whole:ident by $part:ident {
+    ($(#[$meta:meta])* $whole:ident by $(#[$part_meta:meta])* $part:ident {
         $($(#[$about:meta])* $field:ident: $Variant:ident($ty:ty),)*
     }) => {
         $(#[$meta])*
-        #[derive(Clone, Debug, PartialEq, uniffi::Record)]
+        #[derive(Clone, Debug, PartialEq)]
         pub struct $whole {
             $($(#[$about])* pub $field: $ty,)*
         }
 
         #[allow(clippy::large_enum_variant, reason = "made, carried and drawn once")]
-        #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+        $(#[$part_meta])*
+        #[derive(Clone, Debug, PartialEq)]
         pub enum $part {
             $($Variant($ty),)*
         }

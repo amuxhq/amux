@@ -9,7 +9,6 @@ autotests = false
 
 [dependencies]
 app-core = { workspace = true }
-uniffi = { workspace = true }
 
 [dev-dependencies]
 wire = { workspace = true }

@@ -1,8 +1,8 @@
 import CoreGraphics
 
 /// A feed's items stacked by their measured heights, one column, each
-/// starting where the last ended; the arithmetic every Apple client's chat
-/// list places its rows by.
+/// starting where the last ended; the arithmetic the chat's list places its
+/// rows by.
 ///
 /// An item stands at an estimate until it is measured, and is measured
 /// when it first comes near the reader, so a page landing above them is

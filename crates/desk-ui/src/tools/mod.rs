@@ -9,9 +9,11 @@ mod review;
 mod review_files;
 mod terminal;
 
-use app_core::ChatPane;
+use app_core::files::{FileAct, FileFind, FileView, FilesAct, FilesOf};
 use app_core::kit::ChatId;
+use app_core::review::{ReviewAct, ReviewPageView};
 use app_core::terminals::{TerminalItem, TerminalRunState};
+use app_core::{Act, ChatPane};
 use app_desk::{DeskIntent, DeskScreen, Shows, TabView, ToolsAct, ToolsView};
 use gui::brush::Drawing;
 use gui::el::{
@@ -63,6 +65,74 @@ pub fn strip(desk: &DeskScreen, pages: &Pages) -> El<Do> {
     ])
     .gap(4.0)
     .pads([0.0, 0.0, 0.0, 8.0])
+}
+
+/// What is read in front and can be searched for words.
+pub enum Searched<'a> {
+    File(FilesOf, &'a FileView),
+    Review(&'a ChatId, &'a ReviewPageView),
+}
+
+impl Searched<'_> {
+    pub fn in_front(desk: &DeskScreen) -> Option<Searched<'_>> {
+        if let Some(device) = &desk.frame.device {
+            let file = files::file_of(desk, &device.of, &Shows::Files)?;
+            return Some(Searched::File(device.of.clone(), file));
+        }
+        let tools = open(desk)?;
+        let tab = tools.tabs.iter().find(|tab| tab.front)?;
+        match &tab.shows {
+            shows @ (Shows::Files | Shows::File(_)) => {
+                let of = FilesOf::Agent(tools.chat.clone());
+                let file = files::file_of(desk, &of, shows)?;
+                Some(Searched::File(of, file))
+            }
+            Shows::Review => {
+                let page = desk.chats.get(&tools.chat)?;
+                let page = page.parts.review.as_ref()?.page.as_ref()?;
+                Some(Searched::Review(&tools.chat, page))
+            }
+            _ => None,
+        }
+    }
+
+    /// Goes to the next of what was found, or the one before; nothing while
+    /// nothing is searched for.
+    pub fn step(&self, on: bool) -> Option<Do> {
+        let (words, does) = match self {
+            Self::File(of, file) => {
+                let step = FilesAct::File(file.id, FileAct::Find(FileFind::Step(on)));
+                let words = &file.search.as_ref()?.words;
+                (words, Act::Files(of.clone(), step))
+            }
+            Self::Review(chat, page) => {
+                let step = Act::Review((*chat).clone(), ReviewAct::StepFound(on));
+                (&page.search, step)
+            }
+        };
+        (!words.words.text.trim().is_empty()).then(|| does.into())
+    }
+
+    /// Searches it for the first line of some words.
+    pub fn look_for(&self) -> impl Fn(String) -> Do + 'static {
+        let (file, chat) = match self {
+            Self::File(of, file) => (Some((of.clone(), file.id)), None),
+            Self::Review(chat, _) => (None, Some((*chat).clone())),
+        };
+        move |words| {
+            let mut lines = words.lines().map(str::trim);
+            let line = lines.find(|line| !line.is_empty()).unwrap_or_default();
+            let line = line.to_owned();
+            match (&file, &chat) {
+                (Some((of, id)), _) => {
+                    let find = FileAct::Find(FileFind::For(line));
+                    Act::Files(of.clone(), FilesAct::File(*id, find)).into()
+                }
+                (_, Some(chat)) => Act::Review(chat.clone(), ReviewAct::SearchFor(line)).into(),
+                (None, None) => unreachable!("it is one or the other"),
+            }
+        }
+    }
 }
 
 fn open(desk: &DeskScreen) -> Option<&ToolsView> {

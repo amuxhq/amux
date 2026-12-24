@@ -2,6 +2,7 @@
 //! window after anything happens.
 
 use std::cell::{Cell, RefCell};
+use std::ffi::CString;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -243,3 +244,14 @@ define_class!(
         }
     }
 );
+
+/// Writes that something went wrong where Console shows it: an app started by
+/// the system has no other place to say so.
+pub fn log(line: &str) {
+    eprintln!("{line}");
+    if let Ok(line) = CString::new(line) {
+        // SAFETY: both are strings that end, and the one says to read the
+        // other.
+        unsafe { libc::syslog(libc::LOG_ERR, c"%s".as_ptr(), line.as_ptr()) };
+    }
+}

@@ -73,15 +73,15 @@ WINDOWS_SHIPPING = "shipping-build-windows"
 # the Unix code. Skipped with no Linux worker in reach, as check-windows-types is.
 LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platforms:linux-testing-dev"])
 
-# Every Swift module of the iPhone app and the Mac app, their packages and
-# their test bundles, compiled but not linked or run (`just apple-build`):
-# CI builds the apps only in its scheduled full runs (docs/CI.md), and a
-# change to the Rust or the protocol beneath them can break their Swift
-# without touching a file of theirs. Runs immediately after the main
-# test/lint wave so its `-c amux.uniffi_swift_host=true` and `--materializations
-# none` flags never serialize Buck2's daemon against `just test`, and so
-# `macos-testing-dev` is already warm for `uniffi-swift`. Off a Mac those
-# graphs don't configure, so it is skipped and says so.
+# Every Swift module of the iPhone app, its packages and its test bundles,
+# compiled but not linked or run (`just apple-build`): CI builds the app only
+# in its scheduled full runs (docs/CI.md), and a change to the Rust or the
+# protocol beneath it can break its Swift without touching a file of its.
+# Runs immediately after the main test/lint wave so its
+# `-c amux.uniffi_swift_host=true` and `--materializations none` flags never
+# serialize Buck2's daemon against `just test`, and so `macos-testing-dev` is
+# already warm for `uniffi-swift`. Off a Mac that graph doesn't configure, so
+# it is skipped and says so.
 APPLE = "apple-build"
 
 
@@ -126,7 +126,7 @@ def main(patterns: list[str]) -> int:
     if sys.platform == "darwin":
         post_scripts.append((APPLE, [APPLE]))
     else:
-        print(f"premerge: {APPLE} skipped: the Apple apps' Swift compiles only on a Mac", flush=True)
+        print(f"premerge: {APPLE} skipped: the iPhone app's Swift compiles only on a Mac", flush=True)
     started = time.monotonic()
     wall_start = time.time()
     # What the check targets read from outside the checkout is written now,

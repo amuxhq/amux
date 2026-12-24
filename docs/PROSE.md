@@ -71,8 +71,7 @@ hairlines.
 reply or a file can take. `cargo run -p ios-tools -- markdown-fixtures` parses
 it into `markdown-fixtures.json` for clients that draw without the bridge. Each client draws it:
 
-- the Mac: the `chat.markdown` story (`just mac storybook capture --only
-  chat.markdown`), in a window tall enough for the whole feed;
+- the desktop app: the `chat.markdown` story (`just look chat.markdown`);
 - the terminal: the `chat.markdown` story (`just storybook capture`);
 - Android: `just look chat.markdown --android`.
 

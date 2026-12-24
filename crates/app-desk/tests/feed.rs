@@ -221,7 +221,8 @@ fn a_reader_in_the_history_is_told_of_new_rows_and_moved_by_none() {
     assert!(!desk.pane().feed.following);
     assert!(!desk.pane().feed.new_activity);
     let before = desk.read();
-    desk.agent_says("by the way");
+    let chunks = ["by ", "the ", "way"].map(str::to_owned).to_vec();
+    desk.agent_does(&[Step::Text { chunks }, Step::TurnEnd]);
     assert_eq!(desk.read(), before);
     assert!(desk.pane().feed.new_activity);
 

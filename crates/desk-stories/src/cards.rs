@@ -59,14 +59,14 @@ fn full(screens: &Screens) {
         "card.first-size",
         "card.no-room",
     ] {
-        desk.write(screens, name);
+        desk.show(screens, name);
     }
 
     fold(&mut desk, Section::Tasks);
     fold(&mut desk, Section::Subagents);
     let subagents = section(&card_of(&desk), Section::Subagents);
     assert!(subagents.folded && subagents.urgent == Some(Urgent::Waiting));
-    desk.write(screens, "card.folded");
+    desk.show(screens, "card.folded");
 
     // The tool servers are listed with what runs in the background, so a
     // failed one marks that heading.
@@ -82,7 +82,7 @@ fn full(screens: &Screens) {
     assert!(card.sections.iter().all(|line| line.folded));
     let background = section(&card, Section::Background);
     assert_eq!(background.urgent, Some(Urgent::Server));
-    desk.write(screens, "card.folded-all");
+    desk.show(screens, "card.folded-all");
 }
 
 /// Each section with something wrong or finished in it.
@@ -154,7 +154,7 @@ fn trouble(screens: &Screens) {
     assert_eq!(lines.count(), 3);
     assert!(card.jobs[0].stopping);
     assert!(!card.servers[0].needs_auth, "the failed server first");
-    desk.write(screens, "card.trouble");
+    desk.show(screens, "card.trouble");
 }
 
 /// A command the agent leaves running in the background.
@@ -170,7 +170,7 @@ fn same_command(screens: &Screens) {
     stands.say(studio, &agent);
     desk.w.settle();
     assert_eq!(card_of(&desk).jobs[0].words, "just test //crates/ui-view:");
-    desk.write(screens, "card.same-command");
+    desk.show(screens, "card.same-command");
 }
 
 /// A subagent's own card: made on a branch of its parent's, every task
@@ -213,7 +213,7 @@ fn subagent(screens: &Screens) {
     assert_eq!(card.subagents[0].card.agent, tidy);
     let tasks = card.tasks.as_ref().expect("it has tasks");
     assert_eq!(tasks.done, tasks.total);
-    desk.write(screens, "card.subagent");
+    desk.show(screens, "card.subagent");
 }
 
 /// Agents with nothing under way, where only where they work differs.
@@ -222,7 +222,7 @@ fn plain(screens: &Screens) {
     let card = card_of(&desk);
     assert!(card.sections.is_empty());
     assert_eq!(card.works_in.base.as_deref(), Some("main"));
-    desk.write(screens, "card.empty");
+    desk.show(screens, "card.empty");
 
     let mut w = World::new(1);
     let studio = w.machine("Studio");
@@ -231,7 +231,7 @@ fn plain(screens: &Screens) {
     let card = card_of(&desk);
     assert_eq!(card.works_in.branch.as_deref(), Some("main"));
     assert_eq!(card.works_in.base, None, "it is the base itself");
-    desk.write(screens, "card.base-branch");
+    desk.show(screens, "card.base-branch");
 
     let mut w = World::new(1);
     let studio = w.machine("Studio");
@@ -242,7 +242,7 @@ fn plain(screens: &Screens) {
     let mut desk = outside_git(w, studio, studio, "~/scratch");
     let card = card_of(&desk);
     assert!(!card.works_in.repository && card.works_in.here);
-    desk.write(screens, "card.outside-git");
+    desk.show(screens, "card.outside-git");
 }
 
 /// Agents on another device, which this one has no editor for.
@@ -255,7 +255,7 @@ fn elsewhere(screens: &Screens) {
     let mut desk = open_in_amux(w, studio, laptop, "grand-falcon");
     let card = card_of(&desk);
     assert!(!card.works_in.here && card.works_in.repository);
-    desk.write(screens, "card.elsewhere");
+    desk.show(screens, "card.elsewhere");
 
     let mut w = World::new(1);
     let studio = w.machine("Studio");
@@ -266,7 +266,7 @@ fn elsewhere(screens: &Screens) {
     let card = card_of(&desk);
     assert!(!card.works_in.here && !card.works_in.repository);
     assert!(card.sections.is_empty());
-    desk.write(screens, "card.elsewhere-outside-git");
+    desk.show(screens, "card.elsewhere-outside-git");
 
     let agent = desk.agent.clone();
     desk.say("Sort today's notes by project.");
@@ -274,7 +274,7 @@ fn elsewhere(screens: &Screens) {
     studio.say(&tidy, "Find the notes about pairing.");
     desk.w.settle();
     assert_eq!(section(&card_of(&desk), Section::Subagents).count, 1);
-    desk.write(screens, "card.elsewhere-section");
+    desk.show(screens, "card.elsewhere-section");
 }
 
 const CARD_TASKS: &[&str] = &[
@@ -332,7 +332,7 @@ fn outside_git(w: World, studio: Machine, here: Machine, folder: &str) -> Desk {
 fn write_source(studio: Machine, at: &str) {
     studio.write(&format!("{at}crates/app-core/src/card/view.rs"), CARD_VIEW);
     studio.write(
-        &format!("{at}apps/apple/Mac/Sources/ChatCard.swift"),
+        &format!("{at}apps/apple/Amux/Sources/ChatCard.swift"),
         CHAT_CARD,
     );
     studio.write(&format!("{at}docs/guide/chat.md"), GUIDE);
@@ -352,10 +352,10 @@ fn write_changes(studio: Machine, at: &str) {
          SectionView(section, folded: folded.contains(section.section))\n            }\n",
     );
     studio.write(
-        &format!("{at}apps/apple/Mac/Sources/ChatCard.swift"),
+        &format!("{at}apps/apple/Amux/Sources/ChatCard.swift"),
         &swift,
     );
-    let sections = format!("{at}apps/apple/Mac/Sources/CardSections.swift");
+    let sections = format!("{at}apps/apple/Amux/Sources/CardSections.swift");
     studio.write(&sections, CARD_SECTIONS);
     let guide = format!(
         "{GUIDE}\n## What goes on around a chat\n\nBeside the chat, the card lists the agent's \

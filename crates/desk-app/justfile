@@ -25,3 +25,12 @@ run *ARGS:
 # Drive the app where nobody sees it.
 unseen *ARGS:
     {{bounded}} 3600 {{python}} -B scripts/desk.py unseen "$@"
+
+# Opens the built app hidden, against scratch daemons, as the daemon opens the
+# installed one when a device asks this Mac to pair (docs/DESKTOP_UI.md). No
+# test runs it, since the app's icon shows in the Dock meanwhile.
+# Check the app opened for a device asking to pair shows no window.
+[macos]
+ask-launch:
+    "{{just_executable()}}" build
+    app=$({{bounded}} 3600 scripts/built //crates/desk-app:mac-app) && {{bounded}} 300 {{python}} -B scripts/desk-ask-launch.py "$app"

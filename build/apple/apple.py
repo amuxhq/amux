@@ -241,12 +241,10 @@ def platform_keys(sdk: str, minimum: str) -> dict:
     return keys
 
 
-def sign(path: Path, identity: str, grants: str | None) -> None:
-    command = ["codesign", "--force", "--sign", identity, "--timestamp=none",
-               "--generate-entitlement-der"]
-    if grants:
-        command += ["--entitlements", grants]
-    run([*command, str(path)], timeout=300)
+def sign(path: Path) -> None:
+    """Signs it ad hoc."""
+    run(["codesign", "--force", "--sign", "-", "--timestamp=none",
+         "--generate-entitlement-der", str(path)], timeout=300)
 
 
 def resource_bundle(arguments: argparse.Namespace) -> None:
@@ -345,11 +343,11 @@ def bundle(arguments: argparse.Namespace) -> None:
         # Inside out, as codesign requires: what a bundle carries is sealed
         # by the bundle's own signature only once it is signed itself.
         for nested in sorted(resources.glob("*.bundle")):
-            sign(nested, "-", None)
+            sign(nested)
         for nested in sorted(plugins.glob("*")) if plugins.is_dir() else []:
             if not (nested / "_CodeSignature").is_dir() and not (nested / "Contents/_CodeSignature").is_dir():
-                sign(nested, "-", None)
-        sign(out, "-", spec.get("entitlements"))
+                sign(nested)
+        sign(out)
 
 
 # What a UI test runner carries of the platform's test frameworks, as Xcode
@@ -398,9 +396,9 @@ def ui_runner(arguments: argparse.Namespace) -> None:
         if (developer / "usr/lib" / name).is_file():
             copy(developer / "usr/lib" / name, frameworks / name)
     for nested in sorted(frameworks.iterdir()):
-        sign(nested, "-", None)
-    sign(tests, "-", None)
-    sign(runner, "-", None)
+        sign(nested)
+    sign(tests)
+    sign(runner)
     environment = {
         "DYLD_FRAMEWORK_PATH": "__PLATFORMS__/" + platform.name + "/Developer/Library/Frameworks",
         "DYLD_LIBRARY_PATH": "__PLATFORMS__/" + platform.name + "/Developer/usr/lib",

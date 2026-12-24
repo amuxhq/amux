@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 use gui::geom::Point;
-use gui::window::{FilesDrag, Input, Under};
+use gui::window::{Clip, Drag, Input, Under};
 use windows::Win32::Foundation::{POINT, POINTL};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
@@ -88,7 +88,7 @@ impl Drops {
                 page::drag_left(was);
             }
             if let Some(page) = page {
-                self.tell(&window, FilesDrag::Left);
+                self.tell(&window, Drag::Left);
                 return match &*self.data.borrow() {
                     Some(data) => page::drag_came(page, data, keys, here, offered),
                     None => DROPEFFECT_NONE,
@@ -100,9 +100,10 @@ impl Drops {
         }
         self.tell(
             &window,
-            FilesDrag::Over {
+            Drag::Over {
                 at: here,
                 folders: self.folders.get(),
+                words: false,
             },
         );
         self.copies(offered)
@@ -116,9 +117,9 @@ impl Drops {
         }
     }
 
-    fn tell(&self, window: &Inner, files: FilesDrag) {
+    fn tell(&self, window: &Inner, files: Drag) {
         if self.files.get() {
-            window.content.input(Input::Files(files), app::now());
+            window.content.input(Input::Drag(files), app::now());
             app::settle();
         }
     }
@@ -177,7 +178,7 @@ impl IDropTarget_Impl for Drops_Impl {
         }
         match (self.page.take(), self.window.upgrade()) {
             (Some(page), _) => page::drag_left(page),
-            (None, Some(window)) => self.tell(&window, FilesDrag::Left),
+            (None, Some(window)) => self.tell(&window, Drag::Left),
             _ => {}
         }
         *self.data.borrow_mut() = None;
@@ -211,8 +212,11 @@ impl IDropTarget_Impl for Drops_Impl {
             return Ok(());
         }
         if self.files.get() {
-            let files = files(data)?;
-            self.tell(&window, FilesDrag::Dropped { at: here, files });
+            let clip = Clip {
+                files: files(data)?,
+                ..Clip::default()
+            };
+            self.tell(&window, Drag::Dropped { at: here, clip });
         }
         // SAFETY: as above.
         unsafe { *effect = self.copies(offered) };

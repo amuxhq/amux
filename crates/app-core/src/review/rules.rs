@@ -296,6 +296,34 @@ impl Page {
 }
 
 impl Review {
+    /// Chooses the next of what the search found, or the one before.
+    fn choose(&mut self, on: bool) {
+        let found = self.find();
+        let count = found.files.len() + found.definitions.len() + found.lines.len();
+        self.chosen = match (self.chosen, on) {
+            _ if count == 0 => None,
+            (None, true) => Some(0),
+            (None, false) => Some(count - 1),
+            (Some(at), true) => Some((at + 1).min(count - 1)),
+            (Some(at), false) => Some(at.saturating_sub(1)),
+        };
+    }
+
+    /// Goes to the one chosen, or the first.
+    fn go_to_found(&mut self) {
+        let found = self.find();
+        let files = found.files.iter().map(|file| (&file.path, None));
+        let definitions = found.definitions.iter();
+        let definitions = definitions.map(|it| (&it.path, Some(&it.target)));
+        let lines = found.lines.iter().map(|it| (&it.path, Some(&it.target)));
+        let mut all = files.chain(definitions).chain(lines);
+        if let Some((path, row)) = all.nth(self.chosen.unwrap_or(0)) {
+            let to = row.map_or(To::Head, |row| To::Row(row.clone()));
+            self.map = false;
+            self.page.go(path.clone(), to);
+        }
+    }
+
     pub fn act(&mut self, chat: &ChatId, act: ReviewAct, cx: &mut Cx<'_>) -> Vec<News> {
         let mut news = Vec::new();
         if let ReviewAct::Typed(edit) = act {
@@ -316,6 +344,7 @@ impl Review {
                 | ReviewAct::Passing(_)
                 | ReviewAct::Map(_)
                 | ReviewAct::Search(_)
+                | ReviewAct::SearchFor(_)
                 | ReviewAct::ClearSearch
         );
         if !reading {
@@ -396,29 +425,15 @@ impl Review {
                 self.search.clear();
                 self.chosen = None;
             }
-            ReviewAct::Choose(on) => {
-                let found = self.find();
-                let count = found.files.len() + found.definitions.len() + found.lines.len();
-                self.chosen = match (self.chosen, on) {
-                    _ if count == 0 => None,
-                    (None, true) => Some(0),
-                    (None, false) => Some(count - 1),
-                    (Some(at), true) => Some((at + 1).min(count - 1)),
-                    (Some(at), false) => Some(at.saturating_sub(1)),
-                };
+            ReviewAct::SearchFor(words) => {
+                self.search.give(Words::plain(words));
+                self.chosen = None;
             }
-            ReviewAct::GoToFound => {
-                let found = self.find();
-                let files = found.files.iter().map(|file| (&file.path, None));
-                let definitions = found.definitions.iter();
-                let definitions = definitions.map(|it| (&it.path, Some(&it.target)));
-                let lines = found.lines.iter().map(|it| (&it.path, Some(&it.target)));
-                let mut all = files.chain(definitions).chain(lines);
-                if let Some((path, row)) = all.nth(self.chosen.unwrap_or(0)) {
-                    let to = row.map_or(To::Head, |row| To::Row(row.clone()));
-                    self.map = false;
-                    self.page.go(path.clone(), to);
-                }
+            ReviewAct::Choose(on) => self.choose(on),
+            ReviewAct::GoToFound => self.go_to_found(),
+            ReviewAct::StepFound(on) => {
+                self.choose(on);
+                self.go_to_found();
             }
             ReviewAct::Select(row) => self.select(&row),
             ReviewAct::Extend(row) => self.extend(&row),

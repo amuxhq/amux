@@ -3,7 +3,7 @@ name = "desk-stories"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Writes the desktop app's screens, as its core hands them over, for the native storybook to draw"
+description = "Makes the desktop app's screens, each by its core, for its tests and tools to draw"
 publish = false
 
 [dependencies]
@@ -16,7 +16,6 @@ prost = { workspace = true }
 serde_json = { workspace = true }
 ui-state = { workspace = true }
 ui-format = { workspace = true }
-uniffi = { workspace = true }
 wire = { workspace = true }
 
 [lints]

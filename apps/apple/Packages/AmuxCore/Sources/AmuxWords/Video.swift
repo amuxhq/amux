@@ -1,13 +1,8 @@
 import AmuxValues
 import Foundation
 
-#if canImport(UIKit)
 import AVFoundation
 import UIKit
-#elseif canImport(AppKit)
-import AVFoundation
-import AppKit
-#endif
 
 extension BlobRef {
     /// Whether it holds a video: the shared view gives every attached video
@@ -109,8 +104,6 @@ public struct VideoHeader: Equatable, Sendable {
     }
 }
 
-#if canImport(UIKit) || canImport(AppKit)
-
 /// A video drawn as a picture: one of its frames, with a play button on it.
 public enum VideoStill {
     /// A frame near the start, its longer side at most `pixels`; nil where
@@ -175,4 +168,3 @@ public enum VideoStill {
     }
 }
 
-#endif

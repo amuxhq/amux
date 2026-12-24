@@ -1167,7 +1167,7 @@ fn build_macos(
 ) -> Result<Vec<Unstamped>, Box<dyn std::error::Error>> {
     // Link locally in buck-out so rustc's packed `.dSYM` bundle stays beside
     // the binary, while `--prefer-local` still reads cached deps from
-    // NativeLink (shared with the Mac app's bridge) without uploading the
+    // the build cache (shared with the Mac app) without uploading the
     // link.
     let outputs = buck2_json(
         root,

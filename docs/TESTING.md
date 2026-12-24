@@ -5,7 +5,7 @@
 This page is an index. The tests themselves are each crate's Buck2 test targets (`unit`, and `integration`, whose
 modules are its suites); `just --list` is the command surface. The multi-host harness has its own page,
 [TestNet](TESTNET.md), measured performance has [Performance](PERFORMANCE.md), the phones'
-journeys and audits are described in [the iPhone app](IOS.md) and [the Android app](ANDROID.md), the Mac's storybook in [the Mac app](MAC.md), and adversarial testing by agents has
+journeys and audits are described in [the iPhone app](IOS.md) and [the Android app](ANDROID.md), the desktop app's stories and tests in [the desktop app](DESKTOP_UI.md), and adversarial testing by agents has
 [QA](QA.md).
 
 ## The rule
@@ -82,8 +82,8 @@ A fixed seed keeps a run repeatable.
 
 No protocol rule is written twice. The rules live only in the cores' code; there is no abstract model of the
 protocol to keep in step with it and no conformance copy. A property states what must be true and the checker
-runs the real code to find out. The Mac, iPhone and Android apps write none of them again: their native mirrors
-(`AmuxMirror` / `:core:mirror`) apply the `DeskChanges` and `PhoneChanges` the Rust cores compute, and
+runs the real code to find out. The desktop, iPhone and Android apps write none of them again: the desktop's screens are drawn from its core's
+value, the phones' native mirrors (`AmuxMirror` / `:core:mirror`) apply the `PhoneChanges` theirs computes, and
 `app-core`'s, `app-desk`'s and `app-phone`'s tests walk deterministic schedules against `app-world`.
 
 ## A plant round before deletion

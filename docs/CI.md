@@ -34,18 +34,18 @@ The Linux gate runs `just premerge` — every shared Rust core suite (`app-core`
 1. **`plan` (`scripts/ci_green.py plan-nightly`)** on `nova` checks whether a scheduled run's commit already carries a `v*` or `nightly-v*` tag or a completed `Publish the nightly` job; if so, it exits cleanly without spinning up macOS runners. Otherwise it chooses the next patch version above the highest tag (or the manually requested `version`).
 2. **`linux`** runs `just premerge` on `nova`. Nightlies are gated by the Linux gate plus macOS compilation/signing/smoke check — daily macOS/Windows/iPhone test suites run in `verify.yml` and gate stable releases rather than holding up nightlies.
 3. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova` from the cache `land_queue` already warmed.
-4. **`nightly-macos`** runs on a Blacksmith `eu-central` macOS runner (`vars.MACOS_RUNNER`, defaulting to `blacksmith-6vcpu-macos-27`, with `;scheduling=flex` on scheduled runs) backed by Hetzner Object Storage via `forge ci`. It builds `xtask`, `amux-macos-release`, and `AmuxDesk` *before* importing the Developer ID certificate from the `nightly` environment, then signs them and runs a `codesign --verify` + `--help` smoke check.
+4. **`nightly-macos`** runs on a Blacksmith `eu-central` macOS runner (`vars.MACOS_RUNNER`, defaulting to `blacksmith-6vcpu-macos-27`, with `;scheduling=flex` on scheduled runs) backed by Hetzner Object Storage via `forge ci`. It builds `xtask`, `amux-macos-release`, and `//crates/desk-app:mac-app` *before* importing the Developer ID certificate from the `nightly` environment, then signs them and runs a `codesign --verify` + `--help` smoke check.
 5. **`publish-nightly`** (`environment: nightly`) runs `xtask release publish-nightly`, which compares `unstamped.txt` against the latest release and skips publishing if no shipped binary changed; otherwise it tags `nightly-v<version>`, creates a prerelease, and signs `nightly.json`.
 
 See [Release](RELEASE.md#nightly-builds) for manifest signing and distribution.
 
 ### Platform verify
 
-[`verify.yml`](../.github/workflows/verify.yml) runs once daily on `main` (02:00 UTC) and on demand (`gh workflow run verify.yml --ref main -f jobs=mac,iphone,windows`) before cutting a stable release. Because the shared Rust cores are thoroughly tested on Linux in `ci.yml`, macOS and Windows run only OS-seam Rust targets tagged `labels = ["platform"]` alongside native app suites:
+[`verify.yml`](../.github/workflows/verify.yml) runs once daily on `main` (02:00 UTC) and on demand (`gh workflow run verify.yml --ref main -f jobs=mac,iphone,windows`) before cutting a stable release. Because the shared Rust cores are thoroughly tested on Linux in `ci.yml`, macOS and Windows run only OS-seam Rust targets tagged `labels = ["platform"]` alongside the iPhone's own suites:
 
 | Job | Runner | Runs |
 | --- | --- | --- |
-| `macOS` (`mac`) | Blacksmith macOS (`eu-central`, `;scheduling=flex` on schedule) + Hetzner S3 | `just test //crates/... --include platform`, then `//apps/apple:AmuxMac` build + `AmuxMacTests` (off-screen `LiveDesk` point-and-click suite) + `AmuxMacScreensTests` |
+| `macOS` (`mac`) | Blacksmith macOS (`eu-central`, `;scheduling=flex` on schedule) + Hetzner S3 | `just test //crates/... --include platform`, then a build of the Mac app (`//crates/desk-app:mac-app`) |
 | `iPhone` (`iphone`) | Blacksmith macOS (`eu-central`, `;scheduling=flex` on schedule) + Hetzner S3 | Build `ios-sim` targets & smoke tools, boot golden simulator, set `AMUX_SIMULATOR_UDID` dynamically via `forge.py set-env`, run Swift package suites + `AmuxAppTests` + `just ios smoke` (fast 5-story smoke journeys) |
 | `Windows (build)` (`windows-build`) | `nova` self-hosted runner | `just check-windows`, refresh `platform` target AC mtimes after `buck2 kill`, push the `platform` closure one-way to Hetzner S3 via `forge push-s3 --since`, and upload cross-compiled `forge.exe` |
 | `Windows` (`windows-test`) | `windows-latest` + Hetzner S3 | Download `forge.exe`, start `forge.py ci-windows`, and run `FORGE_ENDPOINT=grpc://127.0.0.1:$port just test-windows --include platform` with zero local compiles and zero Tailscale |
@@ -160,7 +160,7 @@ The checks, by the recipe that runs each alone:
 | `shipping-check` | No test crates/features reach shipping desktop, browser, or mobile graphs ([`build/checks/shipping.py`](../build/checks/shipping.py)) |
 | `parity` | `build/crates.bzl` and `third-party/rust/BUCK` match `Cargo.toml` and `Cargo.lock` ([`build/checks/parity.py`](../build/checks/parity.py)) |
 | `check-windows-types` | Type-checks (`[check]` rmeta) every Windows target on Linux concurrently with `just test` |
-| `apple-build` | Compiles every Swift module of the iPhone and Mac apps on macOS (`--materializations none`) |
+| `apple-build` | Compiles every Swift module of the iPhone app on macOS (`--materializations none`) |
 | `test` | Every workspace test whose inputs changed |
 
 ## Checking Windows from a Mac

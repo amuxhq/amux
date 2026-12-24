@@ -34,7 +34,8 @@ services that answer them.
 | `amux tunnel` and `amux forward` | [`crates/amux/src/tunnels.rs`](../crates/amux/src/tunnels.rs) ([command-line verbs](TERMINAL.md#command-line-verbs)) |
 | The preview proxy, its problems and suspension | [`crates/app-driver/src/proxies.rs`](../crates/app-driver/src/proxies.rs); the phone's grace period in [`crates/app-bridge/src/lib.rs`](../crates/app-bridge/src/lib.rs) |
 | What a preview is, its name, links and addresses | [`crates/app-core/src/previews/target.rs`](../crates/app-core/src/previews/target.rs); `.html` pages in [`crates/app-core/src/previews/page_file.rs`](../crates/app-core/src/previews/page_file.rs) |
-| Apple's web view (Mac and iPhone) | `apps/apple/Packages/AmuxCore/Sources/AmuxPreview/`, `CorePreview.swift` (`AmuxShell`) and `PreviewPane.swift` (`AmuxMacScreens`) |
+| The iPhone's web view | `apps/apple/Packages/AmuxCore/Sources/AmuxPreview/` and `CorePreview.swift` (`AmuxShell`) |
+| The desktop app's web view | `page.rs` in [`crates/gui-mac`](../crates/gui-mac/src/page.rs) and [`crates/gui-windows`](../crates/gui-windows/src/page.rs), over [`crates/page-proxy`](../crates/page-proxy/src/lib.rs) |
 | Android's web view | `CorePreview.kt` and `PreviewRules.kt` in `apps/android/shell/` |
 | The workspace id | [Workspaces](WORKSPACES.md#its-id) |
 
@@ -307,9 +308,9 @@ What a person sees and types (`crates/app-core/src/previews/target.rs`):
 
 ## The apps' web views
 
-### Mac and iPhone
+### iPhone
 
-One implementation serves both (`AmuxPreview`):
+In `AmuxPreview`:
 
 - **Web data per workspace.** A `WKWebsiteDataStore` made with the
   workspace id as its identifier, shared by that workspace's tabs, so the
@@ -334,34 +335,24 @@ One implementation serves both (`AmuxPreview`):
   stylesheets that failed to load. It only watches. The first one a page
   makes shows the notice "This page is calling localhost:3000 directly,
   which reaches this iPhone, not desk.", with a link to the guide's section
-  on the developer's fix; on a Mac, which blocks the call, it says so. A Mac
-  that is the agent's own device says nothing, since the call reaches the
-  server it means.
-- **The Mac's content rule.** When the workspace is on another device, a
-  content rule blocks requests to `localhost`, `127.x.x.x`, `[::1]` and
-  `0.0.0.0`, so a hard-coded `localhost:3000` fails cleanly, with the
-  notice, instead of silently reaching the developer's own copy of the
-  server on the Mac. A workspace on the Mac itself goes through the same
-  proxy and tunnel as any other, to its own daemon: one path. The phone
-  needs no rule, since nothing of the developer's listens there.
+  on the developer's fix. Nothing of the developer's listens on a phone, so
+  the call is let go.
 - **Failures.** A failed load shows the proxy's last problem when that was
   about the page's own host and port, else the web view's own error in a
   sentence. Reload and the quiet retries load the address that failed: the
   web view still holds the page before it. A page whose process the system
   took away loads again, unless it has only just done so.
 - **Dialogs.** `alert`, `confirm` and `prompt` draw as the system's own over
-  the page, and on the Mac a file field opens the system's file picker; a
-  web view draws none of these for itself there. The Mac's are headed with the
-  site that asks, and a page out of sight is answered as cancelled. Android's draws the dialogs,
-  and leaves the picker to the app (`PageFilePick`).
-- **App Transport Security.** Both apps' `Info.plist` allow insecure HTTP
+  the page. Android's web view draws them itself, and leaves the file picker
+  to the app (`PageFilePick`).
+- **App Transport Security.** The app's `Info.plist`, as the Mac app's does,
+  allows insecure HTTP
   for `localhost` and its subdomains (`NSExceptionDomains`), with
   `NSAllowsLocalNetworking`. `http://myapp.test` therefore needs HTTPS on
   Apple.
 
-The Mac shows a preview as a Browser tab in the tool window beside Review and
-File, several at once, with a new tab that takes an address. The iPhone
-shows it as a full-screen Browser route beside Review and File, one at a
+The iPhone
+shows a preview as a full-screen Browser route beside Review and File, one at a
 time.
 
 ### Android
@@ -388,9 +379,10 @@ time.
 - The same re-pointing of chat links and navigations, the same observer
   (reporting once per page load) and notice, and the same problems.
 
-### The desktop app in Rust
+### The desktop app
 
-Its pages (`gui-mac` and `gui-windows`, `page.rs`) ask for everything through
+A preview is a Browser tab in the tool window beside Review and Files, several
+at once, with a new tab that takes an address. The pages (`gui-mac` and `gui-windows`, `page.rs`) ask for everything through
 a proxy of the app's own, `crates/page-proxy`, which sits before the
 runtime's:
 

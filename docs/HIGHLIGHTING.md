@@ -155,9 +155,9 @@ code and schema languages (data and markup languages report
   allocations. Each hunk of a patch is coloured independently, and old/new
   sides within a hunk are lexed separately with `highlight_line`. The UniFFI
   exports live in [`crates/app-values/src/code.rs`](../crates/app-values/src/code.rs)
-  rather than `app-bridge` because colouring needs no runtime, so the Mac
-  storybook — which links only `app-values` — colours code identically to the
-  apps ([iPhone](IOS.md), [Mac](MAC.md)).
+  rather than `app-bridge` because colouring needs no runtime, so a
+  storybook that links only `app-values` colours code identically to the
+  app ([iPhone](IOS.md)).
 - **The terminal (`crates/tui/src/code.rs`):** Calls `ui_code` synchronously
   with no unsettled redraw scheduling; maps each `TokenKind` to the theme's
   syntax palette (and over diff tints on edit cards).
@@ -230,6 +230,6 @@ measurements above did not slow down, and the same large review went from
 | `HighlightedCode` JSON shape and span expansion | [`crates/ui-format/src/code.rs`](../crates/ui-format/src/code.rs) | `just test-crate ui-format` |
 | TUI markdown rendering, diff tints, and palette contrast | `crates/tui/src/` | `just test-tui` |
 | Bridge highlighting and values round-trips | [`crates/app-values/src/code.rs`](../crates/app-values/src/code.rs) | `just test-crate app-values` |
-| Swift `CodeHighlightingTests`, `NativeTextTests`, `FilePaneTests` | `apps/apple/` | `just mac test`, `just ios unit` |
+| Swift `CodeHighlightingTests`, `NativeTextTests` | `apps/apple/` | `just ios unit` |
 | Kotlin `CodeHighlightingTest`, `FileScreenTest` | `apps/android/` | Android unit tests |
 | Host review highlighting, definitions, caching, and streaming | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |

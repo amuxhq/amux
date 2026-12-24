@@ -81,5 +81,5 @@ The sheet lands in `target/icons/`. A new drawn icon should read as one of
 the family beside home, agent and needs you at 14 and 18 points.
 
 In the apps the icon is a typed name: `Icon(.needsYou, size: 14)` on the
-Mac and iPhone, `Icon(AmuxIcon.NeedsYou, contentDescription = null)` on
+iPhone, `Icon(AmuxIcon.NeedsYou, contentDescription = null)` on
 Android. Pass `solid` for the place you are on.

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" role="img">
-  <title>Crate graph in layers: apps (tui, apps/apple, apps/android) over the bridge (app-bridge, app-embedded, app-values) and app cores (app-term, app-desk, app-phone, app-driver) over the UI lib (app-core, ui-format, ui-state, client) over shared crates (wire, attachments, terminal-core) beside the daemon side (node, store) and the agent side (the agent binary with its Claude and Codex hosts, interpret, claude-protocol, codex-protocol), plus app-world for deterministic testing. Nothing in the UI lib or app cores depends on node, store, interpret or a provider crate.</title>
+  <title>Crate graph in layers: apps (tui, desk-app, apps/apple, apps/android), the phones' over the bridge (app-bridge, app-embedded, app-values), over app cores (app-term, app-desk, app-phone, app-driver) over the UI lib (app-core, ui-format, ui-state, client) over shared crates (wire, attachments, terminal-core) beside the daemon side (node, store) and the agent side (the agent binary with its Claude and Codex hosts, interpret, claude-protocol, codex-protocol), plus app-world for deterministic testing. Nothing in the UI lib or app cores depends on node, store, interpret or a provider crate.</title>
   <style>
     svg { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
     .box { fill: #6e7681; fill-opacity: 0.06; stroke: #6e7681; stroke-width: 1.2; }
@@ -30,16 +30,21 @@
   <text class="t" x="20" y="39">apps</text>
   <rect class="box" x="120" y="16" width="135" height="36" rx="4"/>
   <text class="t" x="187" y="39" text-anchor="middle">tui</text>
-  <rect class="box" x="275" y="16" width="210" height="36" rx="4"/>
-  <text class="t" x="380" y="39" text-anchor="middle">apps/apple (Mac · iOS)</text>
-  <rect class="box" x="505" y="16" width="215" height="36" rx="4"/>
-  <text class="t" x="612" y="39" text-anchor="middle">apps/android (Kotlin)</text>
+  <rect class="box" x="270" y="16" width="135" height="36" rx="4"/>
+  <text class="t" x="337" y="32" text-anchor="middle">desk-app</text>
+  <text class="s" x="337" y="46" text-anchor="middle">desk-ui · gui</text>
+  <rect class="box" x="420" y="16" width="140" height="36" rx="4"/>
+  <text class="t" x="490" y="32" text-anchor="middle">apps/apple</text>
+  <text class="s" x="490" y="46" text-anchor="middle">iOS, Swift</text>
+  <rect class="box" x="575" y="16" width="145" height="36" rx="4"/>
+  <text class="t" x="647" y="32" text-anchor="middle">apps/android</text>
+  <text class="s" x="647" y="46" text-anchor="middle">Kotlin</text>
 
   <!-- Row 2: bridge -->
   <text class="t" x="20" y="95">bridge</text>
-  <rect class="box" x="275" y="72" width="445" height="38" rx="4"/>
-  <text class="t" x="497" y="91" text-anchor="middle">app-bridge · app-embedded · app-values</text>
-  <text class="s" x="497" y="105" text-anchor="middle">DeskApp · PhoneApp · ReadFile · UniFFI</text>
+  <rect class="box" x="420" y="72" width="300" height="38" rx="4"/>
+  <text class="t" x="570" y="89" text-anchor="middle">app-bridge · app-embedded</text>
+  <text class="s" x="570" y="103" text-anchor="middle">app-values · PhoneApp · UniFFI</text>
 
   <!-- Row 3: app cores & driver -->
   <text class="t" x="20" y="154">app cores</text>
@@ -48,7 +53,7 @@
   <text class="s" x="187" y="167" text-anchor="middle">terminal core</text>
   <rect class="box2" x="270" y="132" width="135" height="40" rx="4"/>
   <text class="t" x="337" y="152" text-anchor="middle">app-desk</text>
-  <text class="s" x="337" y="167" text-anchor="middle">Mac core</text>
+  <text class="s" x="337" y="167" text-anchor="middle">desktop core</text>
   <rect class="box2" x="420" y="132" width="140" height="40" rx="4"/>
   <text class="t" x="490" y="152" text-anchor="middle">app-phone</text>
   <text class="s" x="490" y="167" text-anchor="middle">iOS · Android core</text>
@@ -114,9 +119,9 @@
 
   <!-- Arrows -->
   <path class="arrow" d="M187,52 L187,130" marker-end="url(#ah)"/>
-  <path class="arrow" d="M380,52 L380,70" marker-end="url(#ah)"/>
-  <path class="arrow" d="M612,52 L612,70" marker-end="url(#ah)"/>
-  <path class="arrow" d="M337,110 L337,130" marker-end="url(#ah)"/>
+  <path class="arrow" d="M490,52 L490,70" marker-end="url(#ah)"/>
+  <path class="arrow" d="M647,52 L647,70" marker-end="url(#ah)"/>
+  <path class="arrow" d="M337,52 L337,130" marker-end="url(#ah)"/>
   <path class="arrow" d="M490,110 L490,130" marker-end="url(#ah)"/>
   <path class="arrow" d="M647,110 L647,130" marker-end="url(#ah)"/>
   <path class="arrow" d="M187,172 L187,192" marker-end="url(#ah)"/>

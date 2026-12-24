@@ -173,7 +173,7 @@ draft at the cursor, and the prompt goes out through `SendInput` with the
 reference in its attachments. The terminal attaches a clipboard image or a
 copied file path with Ctrl+V, and both clients turn a paste of eight lines or
 1000 characters into a `text` attachment (`ui_format::pastes_as_attachment`);
-the apps read picked files off the main thread via `DeskApp::file_read` /
+the apps read picked files off the main thread, the phones' handing the bytes to
 `PhoneApp::file_read`, and `app-core` / `app-driver` stores bytes with `PutBlob`.
 The Mac, iPhone and Android apps draw the draft's attachments among its words,
 at the caret, so they name a file by its own hash and show it at once while
@@ -260,8 +260,8 @@ attaching while its daemon is away.
 blob request checks whether the open chat has fetched `hash`, and otherwise
 asks `app-driver` to run `GetBlob`; the rows that show the attachment draw a
 placeholder from the reference and update when the fetch lands. Fetched bytes
-are held in memory for as long as the chat is open. The Mac and phone apps read
-them through `DeskApp::blob` / `PhoneApp::blob`.
+are held in memory for as long as the chat is open. The desktop app reads
+them from its core, and the phones' through `PhoneApp::blob`.
 
 An image at or under `ui_format::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn.
 Its box takes the image's shape from the reference, so it is the same before and after

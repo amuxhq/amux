@@ -20,8 +20,8 @@ Changing a file is an agent's work, or an editor's.
 | The tree, pages, results, choices and problems as values | [`crates/app-core/src/files/tree.rs`](../crates/app-core/src/files/tree.rs) |
 | Matching names | [`crates/ui-format/src/find.rs`](../crates/ui-format/src/find.rs) |
 | A file ready to draw: coloured code, a markdown page, a picture, its functions | [`crates/app-core/src/files/file_page.rs`](../crates/app-core/src/files/file_page.rs) |
-| The apps' look | `DeskApp` and `PhoneApp` in [`crates/app-bridge/src/core.rs`](../crates/app-bridge/src/core.rs) |
-| Drawing it | [the terminal](TERMINAL.md#files), [the Mac](MAC.md#files), [the iPhone](IOS.md#files), [Android](ANDROID.md#files) |
+| The apps' look | `DeskCore` in [`crates/app-desk`](../crates/app-desk/src/lib.rs), and `PhoneApp` in [`crates/app-bridge/src/core.rs`](../crates/app-bridge/src/core.rs) |
+| Drawing it | [the terminal](TERMINAL.md#files), the desktop app in [`crates/desk-ui/src/tools`](../crates/desk-ui/src/tools/files.rs), [the iPhone](IOS.md#files), [Android](ANDROID.md#files) |
 | Limits and their reasons | [parameters](PARAMETERS.md) |
 
 ## One look

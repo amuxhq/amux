@@ -190,6 +190,27 @@ it as the final boundary, with its exit code or, on Unix, the signal that
 ended it, as the end's `exit_code` and `signal`), and
 a kill, which kills the family at once and writes nothing.
 
+The provider gives way to the rest of the machine, and all it runs inherits
+that (`os::process::give_way`): an agent's build must not hold up the daemon
+answering a phone, nor the apps of whoever is at the machine. The agent
+process itself stays at ordinary priority, since a person's words and the
+answer pass through it. macOS starts the provider at utility quality of
+service; a nice value was not enough, as it leaves the build in the same
+scheduling class as amux. Windows starts it at below-normal priority. Linux
+starts it at a nice value of 10 and first in line when memory runs out, then
+moves it into a systemd scope of its own in the `app-amuxagents` slice
+(`os::process::set_apart`): the slice has the processor weight `amux.service`
+has, however many agents run in it. Without systemd, or with one before 253,
+the provider stays in amux's group: those versions kill all of a scope when
+memory runs out, where `amux.service` loses only the process killed. A
+terminal a person opens in amux runs at ordinary priority.
+
+An agent's command that needs amux and finds none running starts it
+([the supervisor](SUPERVISOR.md)), and that amux inherits the agent's lowered
+priority until it is stopped and started from elsewhere. macOS and Linux
+don't let a program raise itself again, so the daemon only says so in its
+log as it starts (`os::process::gives_way`).
+
 | While | What happens | Result |
 |---|---|---|
 | `Running`, no daemon connected | The grace timer runs out | The interpreter writes a daemon-lost boundary; `Draining` (daemon lost) |
@@ -928,7 +949,7 @@ holds its pipe. `amux agent` exits 0 whatever the cause; 1 means it could not st
 | Drain deadline for an orphaned ask | 5 minutes | `agent.drain_secs`, copied into `drain_ms`; the same 5 minutes if the spec leaves it unset |
 | Idle before an agent without a parent suspends, counted from its idle stretch's start and never before its idle compaction settles | 30 minutes (`off` / `0` disables) | `agent.suspend_after`, copied into `AgentSpec.suspend_after_ms` |
 | Facts ring size, across its two segments | 4 MiB | `agent.facts_ring_mib`, copied into `facts_ring_bytes` |
-| A step of the agent's core, before it asks for a dump | 10 ms | the spec's `step_budget_micros` (`Launch.agent_step_budget_micros`, not a configuration key); `StepBudget::AGENT` in `agent-core` if the spec leaves it zero |
+| A step of the agent's core, before it is logged as slow | 10 ms | the spec's `step_budget_micros` (`Launch.agent_step_budget_micros`, not a configuration key); `StepBudget::AGENT` in `agent-core` if the spec leaves it zero |
 | Journal segment size | 1 MiB | `JOURNAL_SEGMENT_BYTES` in `lib.rs` |
 | Provider asked to finish, then killed | 10 s | `PROVIDER_STOP_MS` in `agent-core` |
 | Output collected after a child exits | 300 ms | `TRAILING_OUTPUT` in `provider.rs` |

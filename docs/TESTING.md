@@ -436,16 +436,13 @@ Waits subscribe before they read, return what they saw, and fail on a deadline o
 passes by timing out. An absence is shown by draining to a declared boundary or watching a whole declared window,
 never by one empty poll.
 
-A daemon core reports a step that runs past its budget with a dump. Test installations (node's test support and
-testnet's real hosts) run their daemon and agent cores under `StepBudget::UNLIMITED`
-(`Launch.step_budget` and `Launch.agent_step_budget_micros`): debug builds on a loaded four-core CI runner take
-118 to 143 ms for steps the daemon allows 100 ms, and a dump for that overrun would land in `reports/` while a
-test may be reading it; a step genuinely stuck shows as the test's own timeout. Tests see the tripwire only where
-they set a budget themselves (node's dump tests set 0 µs; a testnet `NetOptions.launch` hook may set any), and
-`just perf` judges the real daemon at its own budget. A test installation's teardown prints any over-budget dump
-and fails only on a broken invariant's. The supervisor tests' stand-in binary gives its supervisor one second;
-the models and the simulated net run every core under `StepBudget::UNLIMITED`, so a verdict is a function of
-its inputs alone.
+Test installations (node's test support and testnet's real hosts) run their daemon and agent cores under
+`StepBudget::UNLIMITED` (`Launch.step_budget` and `Launch.agent_step_budget_micros`), which times no step: a debug
+build's step may work longer than the shipped budget allows, and would be counted in a test of what is counted; a
+step genuinely stuck shows as the test's own timeout. Tests see the tripwire only where they set a budget themselves
+(node's dump tests set 0 µs; a testnet `NetOptions.launch` hook may set any), and `just perf` judges the real daemon
+at its own budget. A test installation's teardown fails on any dump a core asked for. The models and the simulated
+net run every core under `StepBudget::UNLIMITED` too, so a verdict is a function of its inputs alone.
 
 ## Fixtures and goldens
 

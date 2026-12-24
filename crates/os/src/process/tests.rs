@@ -97,6 +97,16 @@ pub(crate) fn helper(role: &str) -> Command {
     command
 }
 
+/// A program told to give way can tell that it does.
+#[test]
+fn a_program_that_gives_way_knows_it() {
+    let mut command = helper("gives-way");
+    give_way(&mut command);
+    let output = command.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(said.contains("@os gives way: true"), "{output:?}");
+}
+
 pub(crate) fn say(line: impl std::fmt::Display) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "@os {line}");
@@ -287,6 +297,7 @@ fn run_role(name: &str, rest: &[&str]) {
             let replaced = exec_or_spawn(helper("say exec'd"), &[]).expect("the successor starts");
             say(format!("spawned {}", replaced.child.id()));
         }
+        "gives-way" => say(format!("gives way: {}", gives_way())),
         "say" => say(format!("said {}", rest.join(" "))),
         "exit-after" => {
             std::thread::sleep(Duration::from_millis(rest[0].parse().expect("ms")));

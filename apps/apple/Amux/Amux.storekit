@@ -32,7 +32,7 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "7.99",
+          "displayPrice" : "9.99",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "amux_pro_monthly",
@@ -57,11 +57,17 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "79.99",
+          "displayPrice" : "99.99",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "amux_pro_yearly",
-          "introductoryOffer" : null,
+          "introductoryOffer" : {
+            "displayPrice" : "79.99",
+            "internalID" : "amux_pro_yearly_first_year",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "payUpFront",
+            "subscriptionPeriod" : "P1Y"
+          },
           "localizations" : [
             {
               "description" : "Reach your agents from anywhere, for a year.",

@@ -126,7 +126,7 @@ pub struct StartOptions {
     /// The directory holding each paired host's replicas' files, by host
     /// and then by agent.
     pub replicas: PathBuf,
-    /// How long one step may take before it is reported with a dump.
+    /// How long one step may work before it is reported.
     pub budget: StepBudget,
     /// The machine has booted since the daemon before this one started: an
     /// agent this start finds gone ended with the machine, not by a fault.
@@ -162,12 +162,12 @@ impl Daemon {
     }
 
     /// One input in, outputs appended. Ends by checking the cheap
-    /// invariants; a violation appends [`Output::Dump`], and so does a step
-    /// that took longer than its budget.
+    /// invariants; a violation appends [`Output::Dump`], and so does a slow
+    /// step ([`DumpReason`]).
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
         // The step's own duration is the one reading of the world a core
-        // makes: it decides nothing but whether to ask for a dump.
-        let started = StepStart::now();
+        // makes: it decides nothing but whether to report it.
+        let started = StepStart::now(self.options.budget);
         let kind = input.kind();
         self.touched = Touched::default();
         // What waited out a WAL checkpoint that has ended goes first, so
@@ -191,9 +191,13 @@ impl Daemon {
         self.follow_touched(out);
         self.arm_on_commit(out);
         let checked = self.check_step_invariants();
-        let budget = self.options.budget;
-        for reason in finish_step(started, budget, 0, Some(kind), checked) {
-            tracing::error!(%reason, input = kind, "a daemon core step asked for a dump");
+        for reason in finish_step(started, Some(kind), checked) {
+            match reason.check() {
+                Some(_) => {
+                    tracing::error!(%reason, input = kind, "a daemon core step asked for a dump")
+                }
+                None => tracing::warn!(%reason, "a slow daemon core step"),
+            }
             out.push(Output::Dump { reason });
         }
     }
@@ -883,7 +887,7 @@ pub struct Pending {
     peers: peers::PeerCalls,
 }
 
-pub use core_ring::{Check, DumpReason, StepBudget, StepStart, Violation, finish_step};
+pub use core_ring::{Check, DumpReason, SlowStep, StepBudget, StepStart, Violation, finish_step};
 
 /// The core's state as a checkpoint holds it, in the order
 /// [`Daemon::checkpoint`] writes it.

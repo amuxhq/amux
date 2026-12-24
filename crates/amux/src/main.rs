@@ -451,6 +451,9 @@ fn main() -> ExitCode {
     // app starts amux from a Grand Central Dispatch worker) would leave
     // this process, and everything it starts, deaf to SIGTERM and SIGINT.
     os::process::unblock_signals();
+    // Every one of amux's own processes stands between a person and an
+    // agent, and most show no window.
+    os::process::answer_promptly();
     let cli = Cli::parse();
     let command = match cli.command {
         Some(command) => command,

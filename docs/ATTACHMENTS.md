@@ -256,7 +256,8 @@ reader. The client's call is never passed on. So a blob behaves like an item: wr
 readable once the reference reaches a client, and the agent can keep
 attaching while its daemon is away.
 
-**Clients.** A chat asks for bytes only when it draws them. In `app-core`, a
+**Clients.** A chat asks for bytes only when it draws them, except those of an
+image whose size it does not know (below). In `app-core`, a
 blob request checks whether the open chat has fetched `hash`, and otherwise
 asks `app-driver` to run `GetBlob`; the rows that show the attachment draw a
 placeholder from the reference and update when the fetch lands. Fetched bytes
@@ -265,8 +266,13 @@ them from its core, and the phones' through `PhoneApp::blob`.
 
 An image at or under `ui_format::THUMBNAIL_SIZE_LIMIT` is fetched when it is drawn.
 Its box takes the image's shape from the reference, so it is the same before and after
-the image lands and nothing around it moves. An image whose reference carries no size
-stays a chip: drawing it would mean guessing its room. A video (`AttachmentView::Video`, a
+the image lands and nothing around it moves. A reference may carry no size: a model that
+writes an element out again can leave it out, and so does an amux from before references had
+one. For those `app-core` reads the image itself, newest first and a few at a time, while the
+chat is open, takes the size from its header and puts it on the row (`SessionFollow::picture_size`),
+so no client does anything for it: the row is a chip until then and the picture after, and
+each client's list keeps the reader's place as it does for any row that grows. An image whose
+header cannot be read, or one over the limit, stays a chip. A video (`AttachmentView::Video`, a
 file whose type or name says it is one) goes by the same limit and stands where
 a picture would, drawn by one of its frames with a play button and its length;
 a tap plays it. On the Mac and the iPhone its size and length are read from the

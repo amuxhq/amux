@@ -479,7 +479,15 @@ impl PathDriver {
                         self.wake.notify_one();
                     }
                     Output::Dump { reason } => {
-                        tracing::error!(%peer, %reason, "a path machine failed a check");
+                        match reason.check() {
+                            Some(_) => {
+                                tracing::error!(%peer, %reason, "a path machine failed a check")
+                            }
+                            None => tracing::warn!(%peer, %reason, "a slow path machine step"),
+                        }
+                        if matches!(reason, core_ring::DumpReason::Waited(_)) {
+                            continue;
+                        }
                         let now_ms = self.epoch.elapsed().as_millis() as u64;
                         let check = reason.check().map_or("", |check| check.id);
                         let admitted =

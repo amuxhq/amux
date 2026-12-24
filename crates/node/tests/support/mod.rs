@@ -93,9 +93,8 @@ impl Install {
             install_path: binary("amux"),
             claude_command: binary("fake-claude").to_string_lossy().into_owned(),
             codex_command: binary("fake-codex").to_string_lossy().into_owned(),
-            // Untimed, daemon and agent cores alike: a loaded debug-build
-            // run stretches ordinary steps past any budget, and a dump for
-            // that overrun would land in `reports/` while a test reads it.
+            // Untimed, daemon and agent cores alike: a debug build's step may
+            // run over a budget set for the shipped one, and be counted.
             step_budget: daemon_core::StepBudget::UNLIMITED,
             agent_step_budget_micros: daemon_core::StepBudget::UNLIMITED.micros,
             ..Launch::default()
@@ -202,8 +201,7 @@ impl Install {
     }
 
     /// The reason of every dump in the installation's reports that the
-    /// daemon core or an agent's core asked for: an invariant it broke, or
-    /// a step over its budget.
+    /// daemon core or an agent's core asked for.
     pub fn core_dumps(&self) -> Vec<String> {
         self.bundles()
             .into_iter()
@@ -238,24 +236,12 @@ impl Drop for Install {
     /// No test leaves a dump the daemon core or an agent's core asked for
     /// because one of its invariants failed: production asserts them, so
     /// such a dump is a bug.
-    /// A test that breaks one on purpose says so first. Dumps for a step
-    /// over its budget are printed and tolerated: an overrun on a loaded
-    /// machine is time the core thread was not running, not work inside the
-    /// step (measured under the desktop flood: step CPU at most 14 ms
-    /// against 100 to 833 ms wall), and a parallel debug-build run on a
-    /// four-core CI runner is exactly that machine.
+    /// A test that breaks one on purpose says so first.
     fn drop(&mut self) {
         if std::thread::panicking() || *self.core_dumps_expected.get_mut() {
             return;
         }
-        let (violations, slow): (Vec<_>, Vec<_>) =
-            self.core_dumps().into_iter().partition(|reason| {
-                reason.starts_with(node::CORE_VIOLATION_DUMP)
-                    || reason.starts_with(node::AGENT_VIOLATION_DUMP)
-            });
-        for reason in &slow {
-            println!("tolerated a dump a core asked for: {reason}");
-        }
+        let violations = self.core_dumps();
         assert!(
             violations.is_empty(),
             "a core asked for dumps for broken invariants: {violations:#?}"

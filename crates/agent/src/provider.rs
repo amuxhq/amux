@@ -163,11 +163,20 @@ fn start_member(
     spawn: impl FnOnce(tokio::process::Command) -> io::Result<tokio::process::Child>,
 ) -> Result<Member, ProviderError> {
     family.prepare(&mut command);
+    // What the provider runs, builds above all, must not hold up amux
+    // answering a device, nor the apps of whoever is at the machine.
+    os::process::give_way(&mut command);
     let mut child = spawn(command).map_err(|source| ProviderError::Spawn {
         command: spec.provider_command.clone(),
         source,
     })?;
     let process = os::process::ProcessRef::of_child(&child).ok();
+    if let Some(pid) = child.id() {
+        let what = what.to_owned();
+        os::process::set_apart(pid as os::Pid, move |error| {
+            eprintln!("amux agent: {what} shares amux's own resource group: {error}");
+        });
+    }
     match family.join(&child) {
         Ok(member) => Ok((child, member, process)),
         Err(source) => {

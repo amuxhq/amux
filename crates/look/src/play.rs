@@ -14,11 +14,23 @@ use gui::paint::Frame;
 use gui::steps::{self, Player, Step};
 use gui::turns::{App, Turns};
 use gui::ui::Ui;
-use gui::window::{Around, Content, Input, Keyboard, Time};
+use gui::window::{Around, Ask, Content, Input, Keyboard, Time, Window};
 
 use crate::{signs, write_png};
 
 const FRAME: Time = Time::from_micros(16_667);
+
+/// The system has a menu to show, which here is said.
+struct Says;
+
+impl Window for Says {
+    fn ask(&self, ask: Ask) {
+        if let Ask::Menu { items, .. } = ask {
+            println!("opens a menu:");
+            steps::say_menu(&items, 1);
+        }
+    }
+}
 
 /// An app of ours with its story's world behind it.
 pub trait Shows: App<Action: Debug> + Sized {
@@ -40,6 +52,8 @@ pub trait Shows: App<Action: Debug> + Sized {
 
 pub struct Shown<A: Shows> {
     turns: Turns<A>,
+    /// Kept for `turns`, which only looks it up.
+    _window: Rc<dyn Window>,
     around: Around,
     now: Time,
     filming: Option<Filming>,
@@ -57,8 +71,11 @@ struct Filming {
 impl<A: Shows> Shown<A> {
     pub fn new(turns: Turns<A>, around: Around) -> Self {
         turns.look(|_, ui| signs::from_system(ui));
+        let window: Rc<dyn Window> = Rc::new(Says);
+        turns.in_window(&window);
         Self {
             turns,
+            _window: window,
             around,
             now: Time::ZERO,
             filming: None,

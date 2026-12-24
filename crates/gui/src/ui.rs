@@ -2809,12 +2809,9 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<ItemDoes<A>>)
     let items = items.iter().filter_map(|item| {
         Some(match item {
             Item::Line => MenuItem::Line,
-            Item::Do {
-                name,
-                offer,
-                ticked,
-                shortcut,
-            } => {
+            Item::Title(said) => MenuItem::Title(said.clone()),
+            Item::Do(it) => {
+                let offer = &it.offer;
                 let off = match offer {
                     Offer::Hidden => return None,
                     Offer::Off(why) => Some(why.clone()),
@@ -2828,10 +2825,12 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<ItemDoes<A>>)
                 );
                 MenuItem::Item {
                     number: from + does.len() as u32 - 1,
-                    name: name.clone(),
+                    name: it.name.clone(),
                     off,
-                    ticked: *ticked,
-                    shortcut: *shortcut,
+                    ticked: it.ticked,
+                    shortcut: it.shortcut,
+                    more: it.more.clone(),
+                    warns: it.warns,
                     edit: None,
                 }
             }
@@ -2852,6 +2851,8 @@ fn numbered<A: Clone>(items: &[Item<A>], from: u32, does: &mut Vec<ItemDoes<A>>)
                     off: (!on).then(String::new),
                     ticked: false,
                     shortcut: *shortcut,
+                    more: None,
+                    warns: false,
                     edit: Some(*edit),
                 }
             }

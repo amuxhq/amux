@@ -259,12 +259,7 @@ fn a_small_button_is_hit_from_beside_it_but_not_through_another() {
 #[test]
 fn the_menu_of_what_is_held_is_told_with_its_place() {
     let screen = |_: &Around, _: &Made| {
-        let item = Item::Do {
-            name: "Settle".to_owned(),
-            offer: Offer::Ready("settle"),
-            ticked: false,
-            shortcut: None,
-        };
+        let item = Item::new("Settle", Offer::Ready("settle"));
         column([button("row", 60.0).round(8.0).second_menu(vec![item])])
     };
     let mut hand = hand(screen);
@@ -698,14 +693,7 @@ fn rows_that_arrive_do_not_move_what_a_finger_holds() {
 /// Words to select in a chat, and a menu of its own for them.
 fn prose(around: &Around, _: &Made) -> El<&'static str> {
     let [_, _, bottom, _] = around.clear();
-    let own = |_: &str| {
-        vec![Item::Do {
-            name: "Quote".to_owned(),
-            offer: Offer::Ready("quote"),
-            ticked: false,
-            shortcut: None,
-        }]
-    };
+    let own = |_: &str| vec![Item::new("Quote", Offer::Ready("quote"))];
     let all = Rc::new((0..30).collect::<Vec<u32>>());
     let row = |at: &u32| layers([say(&format!("alpha{at} beta{at} gamma{at}"))]).height(50.0);
     let rows = list("prose", all, |at| RowId::of(at), row);

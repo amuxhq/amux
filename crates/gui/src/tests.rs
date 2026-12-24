@@ -113,12 +113,7 @@ impl App for Made {
             true => Offer::Ready(Do::Late),
             false => Offer::Hidden,
         };
-        vec![Item::Do {
-            name: "Stop".to_owned(),
-            offer,
-            ticked: false,
-            shortcut: Some(PERIOD),
-        }]
+        vec![Item::new("Stop", offer).keys(Some(PERIOD))]
     }
 
     fn carry_out(&mut self, effect: &'static str, window: &dyn Window) {
@@ -1961,14 +1956,7 @@ fn what_fits_the_first_window_is_there_at_once_and_what_a_later_one_lets_in_come
 #[test]
 fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
     fn view(_: &Made) -> El<Do> {
-        let about = |name: &str| {
-            vec![Item::Do {
-                name: name.to_owned(),
-                offer: Offer::Ready(Do::Count),
-                ticked: false,
-                shortcut: None,
-            }]
-        };
+        let about = |name: &str| vec![Item::new(name, Offer::Ready(Do::Count))];
         let row = |name: &str, on| button(name, Do::Late).on(on).second_menu(about(name));
         column([row("one", false), row("two", true)]).keys(|_| None)
     }

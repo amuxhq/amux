@@ -197,12 +197,7 @@ fn menu(row: &DeviceRow) -> Vec<Item<Do>> {
     let items = items.into_iter().map(|(name, does)| (name, offer(does)));
     items
         .filter(|(_, does)| !matches!(does, Offer::Hidden))
-        .map(|(name, offer)| Item::Do {
-            name: name.to_owned(),
-            offer,
-            ticked: false,
-            shortcut: None,
-        })
+        .map(|(name, offer)| Item::new(name, offer))
         .collect()
 }
 

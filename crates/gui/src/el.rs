@@ -74,12 +74,9 @@ impl<A> Offer<A> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item<A> {
     Line,
-    Do {
-        name: String,
-        offer: Offer<A>,
-        ticked: bool,
-        shortcut: Option<Shortcut>,
-    },
+    /// What the items after it are, up to the next line or title.
+    Title(String),
+    Do(Choice<A>),
     /// One of the system's own commands for words, done by whatever has the
     /// keyboard or is selected.
     Edit {
@@ -89,6 +86,56 @@ pub enum Item<A> {
         shortcut: Option<Shortcut>,
     },
     Under(String, Vec<Item<A>>),
+}
+
+/// Something to choose in a menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice<A> {
+    pub name: String,
+    pub offer: Offer<A>,
+    pub ticked: bool,
+    pub shortcut: Option<Shortcut>,
+    /// A line under the name, which a phone's menus have.
+    pub more: Option<String>,
+    /// It deletes something, or is to be chosen with care: a phone's menu has
+    /// it in red.
+    pub warns: bool,
+}
+
+impl<A> Item<A> {
+    pub fn new(name: impl Into<String>, offer: Offer<A>) -> Self {
+        Self::Do(Choice {
+            name: name.into(),
+            offer,
+            ticked: false,
+            shortcut: None,
+            more: None,
+            warns: false,
+        })
+    }
+
+    pub fn ticked(self, ticked: bool) -> Self {
+        self.with(|it| it.ticked = ticked)
+    }
+
+    pub fn keys(self, shortcut: Option<Shortcut>) -> Self {
+        self.with(|it| it.shortcut = shortcut)
+    }
+
+    pub fn more(self, more: Option<String>) -> Self {
+        self.with(|it| it.more = more)
+    }
+
+    pub fn warns(self, warns: bool) -> Self {
+        self.with(|it| it.warns = warns)
+    }
+
+    fn with(mut self, set: impl FnOnce(&mut Choice<A>)) -> Self {
+        if let Self::Do(it) = &mut self {
+            set(it);
+        }
+        self
+    }
 }
 
 /// What came of an input.

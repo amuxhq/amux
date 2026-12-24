@@ -94,12 +94,7 @@ impl Ask<'_> {
             AskBody::Plan { .. } => icons::LIST_CHECKS,
             _ => icons::SHIELD,
         };
-        let item = |name: &str, does| Item::Do {
-            name: name.to_owned(),
-            offer: offer(does),
-            ticked: false,
-            shortcut: None,
-        };
+        let item = |name: &str, does| Item::new(name, offer(does));
         let items = [("Reply Instead", &self.view.reply), ("Interrupt", stop)];
         let items = items
             .into_iter()
@@ -503,12 +498,7 @@ impl Ask<'_> {
         let mut parts = match &view.entry {
             FormEntry::Toggle { on, turn } => vec![turns(&field.title, *on, turn)],
             FormEntry::OneOf { options, none } => {
-                let item = |name: &str, ticked, does| Item::Do {
-                    name: name.to_owned(),
-                    offer: offer(does),
-                    ticked,
-                    shortcut: None,
-                };
+                let item = |name: &str, ticked, does| Item::new(name, offer(does)).ticked(ticked);
                 let all = || names.iter().zip(options);
                 let picked = all().find(|(_, option)| option.picked);
                 let shown = picked.map_or("Choose", |(name, _)| name);

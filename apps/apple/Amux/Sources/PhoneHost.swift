@@ -27,6 +27,9 @@ final class PhoneHost {
 
     private(set) var phase: Phase = .starting
     private(set) var failedMessage: String?
+    /// The sheet the core's toolkit has something to be in. It can come from
+    /// any page, so it is asked for with every change and followed as itself.
+    private var drawnSheet: DrawnSheetNow?
     /// File currently presented in the full-screen attachment preview viewer.
     var previewURL: URL?
 
@@ -108,10 +111,16 @@ final class PhoneHost {
             PhoneHost.drawsPages ? self?.phone?.drawnPage(page, screen) : nil
         },
         drawnSheet: { [weak self] in
-            guard PhoneHost.drawsPages, let phone = self?.phone else { return nil }
-            return .some(phone.drawnSheet())
+            guard PhoneHost.drawsPages, let self, self.phone != nil else { return nil }
+            return .some(self.drawnSheet)
         }
     )
+
+    private func takeSheet() {
+        guard PhoneHost.drawsPages, let phone else { return }
+        let now = phone.drawnSheet()
+        if now != drawnSheet { drawnSheet = now }
+    }
 
     /// `-drawnPages YES` at launch.
     private static var drawsPages: Bool { UserDefaults.standard.bool(forKey: "drawnPages") }
@@ -167,10 +176,12 @@ final class PhoneHost {
         Signposts.emit(.fleetOpenBegan)
         let phone = Phone(app, mirror: mirror, platform: platform) { [weak self] changes in
             self?.recordSignposts(changes)
+            self?.takeSheet()
         }
         discoveryBox.phone = phone
         platform.phone = phone
         phase = .running(phone)
+        takeSheet()
         if !markedStoreRead, !mirror.shared.agents.isEmpty {
             markedStoreRead = true
             Signposts.emit(.storeReadEnded)

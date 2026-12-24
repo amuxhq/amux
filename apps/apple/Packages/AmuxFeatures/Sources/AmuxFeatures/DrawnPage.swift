@@ -48,7 +48,7 @@ public struct DrawnPage {
 }
 
 /// A sheet to be up, with a drawn page in it.
-public struct DrawnSheetNow {
+public struct DrawnSheetNow: Equatable {
     /// Another's is another sheet, which comes up as this one goes.
     public let id: UInt64
     /// What pulling it down does; none where only what is on it answers it.

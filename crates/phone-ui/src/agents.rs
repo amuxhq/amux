@@ -262,7 +262,10 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
         }
         Entry::NotMade(it, open) => {
             let begins = it.begins.trim_end_matches(['.', '…']);
-            let title = format!("“{begins}…” wasn’t started");
+            let title = match begins {
+                "" => "The agent wasn’t started".to_owned(),
+                begins => format!("“{begins}…” wasn’t started"),
+            };
             let said = [title, notices::not_started(&it.why)];
             note(
                 look,

@@ -53,7 +53,7 @@ impl NewAgent {
                 // The page may have moved on as the person pressed: what
                 // they saw is what they asked for.
                 if may && self.target().as_ref() == Some(&target) {
-                    return vec![self.start(profile, chats, cx)];
+                    return vec![self.start(profile, manner, chats, cx)];
                 }
             }
             NewAgentAct::PutAwayNotices => {
@@ -226,6 +226,10 @@ impl NewAgent {
         if let Err(problem) = page.called() {
             return Err(Why::NotAName(problem));
         }
+        // What is not sent with the start holds nothing up.
+        if !manner.first_message {
+            return Ok(());
+        }
         if !page.message.attached() {
             return Err(Why::StillAttaching);
         }
@@ -241,6 +245,7 @@ impl NewAgent {
     fn start(
         &mut self,
         profile: &ProfileId,
+        manner: &Manner,
         chats: &mut BTreeMap<ChatId, Chat>,
         cx: &mut Cx<'_>,
     ) -> NewAgentNews {
@@ -251,7 +256,7 @@ impl NewAgent {
         let next = self.page.next();
         self.last = Some(next.place());
         let page = std::mem::replace(&mut self.page, next);
-        let start = Start::begin(profile, page, !outside, chats, cx);
+        let start = Start::begin(profile, page, !outside, manner.first_message, chats, cx);
         let chat = start.chat(profile);
         if let (Some(at), Some(asked)) = (chats.get_mut(&chat), asked) {
             at.card.asked_to_run = asked;

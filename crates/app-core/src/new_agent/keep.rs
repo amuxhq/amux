@@ -303,8 +303,13 @@ impl NewAgent {
                         let chat = chat?;
                         chat.composer.parcel(input)
                     });
+                    // With no first message, what is written for the agent
+                    // is in its message box until there is an agent.
+                    let drafted = chat.filter(|_| start.input.is_none());
+                    let drafted = drafted.map(|chat| chat.composer.written());
+                    let message = parcel.or(drafted).unwrap_or(&start.page.message);
                     KeptStart {
-                        page: Some(keep(&start.page, parcel.unwrap_or(&start.page.message))),
+                        page: Some(keep(&start.page, message)),
                         request: Some(start.request.clone()),
                         input: start.input.clone(),
                         made: matches!(start.stage, Stage::Made),

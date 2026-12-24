@@ -1,10 +1,7 @@
 //! The New Agent page: starting a Claude agent, with a picture and a file,
 //! browsing folders, and large text.
 
-use app_core::kit::{FileBytes, Input};
-use app_core::message::{MessageAct, Picked};
-use app_core::new_agent::NewAgentAct;
-use app_core::{Act, FieldId};
+use app_core::FieldId;
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::World;
 
@@ -92,10 +89,6 @@ fn new_agent(screens: &Screens) {
     p.press(&pick_claude);
 
     let profile = p.profile();
-    p.app.type_into(
-        &FieldId::NewAgent(profile.clone()),
-        "The relay drops the first frame after a reconnect. Find out why.",
-    );
     p.app
         .type_into(&FieldId::NewAgentName(profile), "first-frame");
     p.w.settle();
@@ -116,32 +109,6 @@ fn new_agent(screens: &Screens) {
     let choose = page.choose_folder.clone();
     p.write(screens, "new-agent.claude");
     p.write(screens, "new-agent.large-text");
-
-    let profile = p.profile();
-    let picture = |source, name: &str, mime: &str| Picked {
-        source,
-        name: name.to_owned(),
-        mime: mime.to_owned(),
-        size: 4096,
-    };
-    let files = vec![
-        picture(1, "first-frame.png", "image/png"),
-        picture(2, "trace.log", "text/plain"),
-    ];
-    let attach = MessageAct::Attach {
-        files,
-        at: None,
-        over: 0,
-    };
-    p.go(Act::NewAgent(profile.clone(), NewAgentAct::Write(attach)));
-    let read = Ok(FileBytes::of(vec![b'a'; 4096]));
-    p.app.step(Input::FileRead { source: 2, read });
-    p.w.settle();
-    let page = p.app.screen().pages.new_agent.as_ref();
-    let chips = &page.expect("New Agent is open").chips;
-    assert_eq!(chips.len(), 2);
-    assert!(chips.iter().any(|chip| chip.attaching));
-    p.write(screens, "new-agent.attaching");
 
     p.press(&choose);
     let page = p

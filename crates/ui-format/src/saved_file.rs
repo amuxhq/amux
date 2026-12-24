@@ -29,7 +29,6 @@ const ENDINGS: &[(&str, &[&str])] = &[
 /// system picks how to show a file by its ending, and whoever attached it
 /// may have named it in words ("The new page"), so one whose ending says
 /// nothing gets its type's.
-#[uniffi::export]
 pub fn saved_file_name(name: &str, mime: &str) -> String {
     let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let kept: String = last.chars().filter(|c| !c.is_control()).collect();

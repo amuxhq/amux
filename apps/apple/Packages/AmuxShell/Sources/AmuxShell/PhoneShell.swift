@@ -443,20 +443,18 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         self.phone = phone
         self.design = design
 
-        // The tabs are here before there is a core to draw them.
-        func waiting(_ title: String) -> UINavigationController {
+        // The tabs are here before there is a core to draw them, empty: a
+        // title there would go and come back with the page.
+        func waiting() -> UINavigationController {
             let page = UIViewController()
             page.view.backgroundColor = design.ground.uiColor
-            page.title = title
-            return UINavigationController(rootViewController: page)
+            let around = UINavigationController(rootViewController: page)
+            around.navigationBar.prefersLargeTitles = true
+            around.view.tintColor = design.accent.uiColor
+            return around
         }
-        self.agentsNav = waiting(String(localized: "Agents"))
-        agentsNav.navigationBar.prefersLargeTitles = true
-        agentsNav.view.tintColor = design.accent.uiColor
-
-        self.devicesNav = waiting(String(localized: "Devices"))
-        devicesNav.navigationBar.prefersLargeTitles = true
-        devicesNav.view.tintColor = design.accent.uiColor
+        self.agentsNav = waiting()
+        self.devicesNav = waiting()
 
         self.newAgentGlass = FrostedView(
             finish: .glass,

@@ -30,9 +30,6 @@ public struct Design: Sendable, Equatable {
     public let added: Ramp
     public let removed: Ramp
 
-    /// Code's colours, by kind of token.
-    public let syntax: Syntax
-
     public let faces: Faces
     public let metrics: Metrics
     public let type: Typography
@@ -41,8 +38,7 @@ public struct Design: Sendable, Equatable {
     public init(
         name: String, ground: Ramp, raised: Ramp, sunken: Ramp, hairline: Ramp, ink: Ramp,
         inkMuted: Ramp, inkFaint: Ramp, accent: Ramp, onAccent: Ramp, added: Ramp,
-        removed: Ramp, syntax: Syntax, faces: Faces, metrics: Metrics, type: Typography,
-        surfaces: Surfaces
+        removed: Ramp, faces: Faces, metrics: Metrics, type: Typography, surfaces: Surfaces
     ) {
         self.name = name
         self.ground = ground
@@ -56,39 +52,10 @@ public struct Design: Sendable, Equatable {
         self.onAccent = onAccent
         self.added = added
         self.removed = removed
-        self.syntax = syntax
         self.faces = faces
         self.metrics = metrics
         self.type = type
         self.surfaces = surfaces
-    }
-
-    /// The colours code is drawn in, the second exception to the neutral ramp.
-    public struct Syntax: Sendable, Equatable {
-        public let keyword: Ramp
-        public let string: Ramp
-        public let number: Ramp
-        public let type: Ramp
-        public let function: Ramp
-        public let comment: Ramp
-        public let property: Ramp
-        public let `operator`: Ramp
-        public let punctuation: Ramp
-
-        public init(
-            keyword: Ramp, string: Ramp, number: Ramp, type: Ramp, function: Ramp, comment: Ramp,
-            property: Ramp, operator: Ramp, punctuation: Ramp
-        ) {
-            self.keyword = keyword
-            self.string = string
-            self.number = number
-            self.type = type
-            self.function = function
-            self.comment = comment
-            self.property = property
-            self.operator = `operator`
-            self.punctuation = punctuation
-        }
     }
 
     public struct Metrics: Sendable, Equatable {
@@ -172,16 +139,6 @@ public struct Design: Sendable, Equatable {
         onAccent: Ramp(0xFFFFFF, 0xFFFFFF),
         added: Ramp(0x087F51, 0x3DBE7E),
         removed: Ramp(0xCB3544, 0xE05561),
-        syntax: Syntax(
-            keyword: Ramp(0xA626A4, 0xC678DD),
-            string: Ramp(0x1F7220, 0x98C379),
-            number: Ramp(0xAE3F00, 0xD8905A),
-            type: Ramp(0x885A01, 0xE5C07B),
-            function: Ramp(0x2859D7, 0x61AFEF),
-            comment: Ramp(0x62626A, 0x898E98),
-            property: Ramp(0xBB233E, 0xE06C75),
-            operator: Ramp(0x006A87, 0x56B6C2),
-            punctuation: Ramp(0x5E5E66, 0xABB2BF)),
         faces: .geist,
         metrics: Metrics(
             cardRadius: 16, controlRadius: 12, floatRadius: 26,
@@ -200,9 +157,6 @@ public struct Design: Sendable, Equatable {
             ("hairline", hairline), ("ink", ink), ("inkMuted", inkMuted),
             ("inkFaint", inkFaint), ("accent", accent), ("onAccent", onAccent),
             ("added", added), ("removed", removed),
-            ("keyword", syntax.keyword), ("string", syntax.string), ("number", syntax.number),
-            ("type", syntax.type), ("function", syntax.function), ("comment", syntax.comment),
-            ("property", syntax.property), ("operator", syntax.operator), ("punctuation", syntax.punctuation),
         ]
     }
 }

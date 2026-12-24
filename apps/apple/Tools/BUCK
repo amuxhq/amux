@@ -44,7 +44,7 @@ amux_check(
         "python3 -B apps/apple/Tools/strings_lint_test.py && python3 -B apps/apple/Tools/strings_lint.py",
     ],
     srcs = ["noncopy.json", "strings_lint.py", "strings_lint_test.py"],
-    deps = _SWIFT + ["//apps/apple:copy", _PACKAGES + "AmuxTestSupport:copy"],
+    deps = _SWIFT + ["//apps/apple:copy"],
     labels = ["ios-lint"],
 )
 

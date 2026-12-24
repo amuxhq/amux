@@ -607,12 +607,6 @@ impl FileRow {
     }
 }
 
-/// [`FileRow::link`], for the apps.
-#[uniffi::export]
-pub fn file_row_link(file: &FileRow) -> Option<FileLink> {
-    file.link()
-}
-
 /// The file a read step read, as its provider names it.
 fn read_file(held: &Held, kind: &RowKind) -> Option<FileLink> {
     let RowKind::Explore {

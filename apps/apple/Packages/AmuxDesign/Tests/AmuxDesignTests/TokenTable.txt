@@ -13,15 +13,6 @@ accent          #0071C2  #3B90DF
 onAccent        #FFFFFF  #FFFFFF
 added           #087F51  #3DBE7E
 removed         #CB3544  #E05561
-keyword         #A626A4  #C678DD
-string          #1F7220  #98C379
-number          #AE3F00  #D8905A
-type            #885A01  #E5C07B
-function        #2859D7  #61AFEF
-comment         #62626A  #898E98
-property        #BB233E  #E06C75
-operator        #006A87  #56B6C2
-punctuation     #5E5E66  #ABB2BF
 
 metric           value
 cardRadius      16

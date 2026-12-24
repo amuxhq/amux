@@ -73,38 +73,4 @@ open class AmuxViewController: UIViewController {
         }
         return nil
     }
-
-    /// A screen hosted inside another shows its bar through its host, which
-    /// copies this screen's navigation item when the host updates. Call after
-    /// changing the item, so a button that comes later reaches the bar.
-    ///
-    /// The host is only nudged when its bar differs: a host updating hands
-    /// this screen fresh state, and a nudge every time would update the two
-    /// back and forth forever.
-    public func barChanged() {
-        guard let parent, !(parent is UINavigationController),
-              !parent.navigationItem.shows(navigationItem)
-        else { return }
-        parent.setNeedsUpdateProperties()
-    }
-
-    /// Shows a hosted screen's bar as this screen's own.
-    public func copyBar(from child: UIViewController) {
-        let item = navigationItem, shown = child.navigationItem
-        guard !item.shows(shown) else { return }
-        item.title = shown.title
-        item.titleView = shown.titleView
-        item.rightBarButtonItems = shown.rightBarButtonItems
-        item.largeTitleDisplayMode = shown.largeTitleDisplayMode
-        barChanged()
-    }
-}
-
-private extension UINavigationItem {
-    /// Whether this item already shows what a hosted screen's item does.
-    func shows(_ other: UINavigationItem) -> Bool {
-        title == other.title && titleView === other.titleView
-            && rightBarButtonItems == other.rightBarButtonItems
-            && largeTitleDisplayMode == other.largeTitleDisplayMode
-    }
 }

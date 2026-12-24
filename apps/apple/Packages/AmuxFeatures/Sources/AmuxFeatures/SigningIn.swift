@@ -98,8 +98,6 @@ public enum KeyText {
     }
 
     public static func host(_ key: ByteKey) -> String { bytes(key) }
-
-    public static func agent(_ key: AgentKey) -> String { bytes(key.agent) }
 }
 
 /// How phone screens word the core's failure enums.
@@ -112,55 +110,11 @@ public enum PhoneNoticeWords {
         }
     }
 
-    public static func whyNot(_ why: WhyNot, device: String? = nil) -> String {
-        switch why {
-        case .refused(let words): words
-        case .outOfReach(let words):
-            words ?? String(localized: "\(device ?? "The device") can’t be reached.")
-        case .lost: String(localized: "No answer came, so it may or may not have happened.")
-        case .notKnown: String(localized: "It isn’t known whether it happened.")
-        }
-    }
-
-    public static func notStarted(_ why: WhyNot) -> String {
-        switch why {
-        case .refused(let words): String(localized: "It wasn’t started: \(words)")
-        case .outOfReach(let words):
-            String(localized: "It wasn’t started: \(words ?? "its device can’t be reached.")")
-        case .lost: String(localized: "No answer came, so it may or may not have started.")
-        case .notKnown: String(localized: "It isn’t known whether it started.")
-        }
-    }
-
     public static func notDone(_ why: NotDone) -> String {
         switch why {
         case .unreachable: String(localized: "Its device can’t be reached.")
         case .notCarried(let words), .unpaired(let words), .refused(let words): words
         case .mayHaveBeen: String(localized: "No answer came, so it may have been done.")
-        }
-    }
-
-    public static func deletion(_ why: DeletionFailure) -> String {
-        switch why {
-        case .refused(let words): words
-        case .couldNotTell: String(localized: "No answer came, so the account may have been deleted.")
-        case .unrecognised: String(localized: "That isn’t the account’s email.")
-        }
-    }
-
-    public static func seller(_ seller: Seller) -> String {
-        switch seller {
-        case .appStore: String(localized: "the App Store")
-        case .googlePlay: String(localized: "Google Play")
-        case .web: String(localized: "amux.sh")
-        }
-    }
-
-    public static func sellerName(_ seller: Seller) -> String {
-        switch seller {
-        case .appStore: "app-store"
-        case .googlePlay: "google-play"
-        case .web: "web"
         }
     }
 }

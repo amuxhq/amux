@@ -50,19 +50,8 @@ public final class ActionButton: AmuxView {
         applyAppearance()
     }
 
-    public func setTitle(_ title: String, accessibilityLabel: String? = nil) {
-        titleLabel.text = title
-        button.accessibilityLabel = accessibilityLabel ?? title
-    }
-
     public func setEnabled(_ enabled: Bool) {
         button.isEnabled = enabled
-    }
-
-    public func setKind(_ kind: ActionKind) {
-        guard self.kind != kind else { return }
-        self.kind = kind
-        applyAppearance()
     }
 
     public override func applyAppearance() {

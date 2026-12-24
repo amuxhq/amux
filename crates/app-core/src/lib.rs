@@ -85,7 +85,7 @@ pub use feed::rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, NoticeReason, NoticeSeverity,
     PatchHead, PermissionGrant, Placement, PlanVerdict, Resolution, Row, RowKind, TurnClosing,
-    TurnEnding, TurnLine, file_row_link, patch_head,
+    TurnEnding, TurnLine, patch_head,
 };
 pub use feed::run::{
     Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,

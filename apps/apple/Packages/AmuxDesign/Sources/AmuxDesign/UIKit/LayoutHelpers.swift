@@ -47,28 +47,6 @@ public extension UIView {
     }
 
     @discardableResult
-    func pinHorizontal(to other: UIView, leading: CGFloat = 0, trailing: CGFloat = 0) -> [NSLayoutConstraint] {
-        translatesAutoresizingMaskIntoConstraints = false
-        let constraints = [
-            leadingAnchor.constraint(equalTo: other.leadingAnchor, constant: leading),
-            trailingAnchor.constraint(equalTo: other.trailingAnchor, constant: -trailing),
-        ]
-        NSLayoutConstraint.activate(constraints)
-        return constraints
-    }
-
-    @discardableResult
-    func pinVertical(to other: UIView, top: CGFloat = 0, bottom: CGFloat = 0) -> [NSLayoutConstraint] {
-        translatesAutoresizingMaskIntoConstraints = false
-        let constraints = [
-            topAnchor.constraint(equalTo: other.topAnchor, constant: top),
-            bottomAnchor.constraint(equalTo: other.bottomAnchor, constant: -bottom),
-        ]
-        NSLayoutConstraint.activate(constraints)
-        return constraints
-    }
-
-    @discardableResult
     func center(in other: UIView, offset: CGPoint = .zero) -> [NSLayoutConstraint] {
         translatesAutoresizingMaskIntoConstraints = false
         let constraints = [

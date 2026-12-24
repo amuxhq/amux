@@ -3,7 +3,7 @@ name = "app-values"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Pure bridge value types shared by app-bridge, Apple (Swift), and Android (Kotlin) via UniFFI, and the colouring of the code an app draws"
+description = "Pure bridge value types shared by app-bridge, Apple (Swift), and Android (Kotlin) via UniFFI"
 publish = false
 
 [lib]
@@ -13,7 +13,6 @@ crate-type = ["rlib", "staticlib"]
 app-phone = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
-ui-code = { workspace = true }
 ui-state = { workspace = true }
 app-core = { workspace = true }
 ui-format = { workspace = true }

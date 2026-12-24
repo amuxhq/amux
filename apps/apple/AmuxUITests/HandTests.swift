@@ -10,8 +10,9 @@ import XCTest
 /// moves, `step-N.done` says they were made, and `end` ends it.
 ///
 /// Places are in points of the screen. A move is one of
-/// `{"tap": [x, y]}`, `{"hold": [x, y], "for": s}`, `{"type": "words"}`,
-/// `{"wait": s}` and `{"drag": [x, y, x, y], "speed": points a second,
+/// `{"tap": [x, y]}`, `{"twice": [x, y]}`, `{"notice": seconds it is waited
+/// for}`, which taps the banner of a notification,
+/// `{"hold": [x, y], "for": s}`, `{"type": "words"}`, `{"wait": s}` and `{"drag": [x, y, x, y], "speed": points a second,
 /// "rest": seconds held at the end, "after": seconds held before}`.
 final class HandTests: XCTestCase {
     func testFollowTheHand() throws {
@@ -44,6 +45,12 @@ final class HandTests: XCTestCase {
         }
         if let at = numbers("tap") {
             place(at[0], at[1]).tap()
+        } else if let at = numbers("twice") {
+            place(at[0], at[1]).doubleTap()
+        } else if let wait = number("notice") {
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let banner = system.descendants(matching: .any)["NotificationShortLookView"].firstMatch
+            if banner.waitForExistence(timeout: wait) { banner.tap() }
         } else if let at = numbers("hold") {
             place(at[0], at[1]).press(forDuration: number("for") ?? 0.6)
         } else if let words = move["type"] as? String {

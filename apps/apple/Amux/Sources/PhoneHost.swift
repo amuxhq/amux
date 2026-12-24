@@ -102,7 +102,6 @@ final class PhoneHost {
         send: { [weak self] in self?.phone?.send($0) },
         host: { [weak self] in self?.phone?.host($0) },
         blob: { [weak self] in self?.phone?.blob($0) },
-        file: { [weak self] key in self?.phone?.file(key).map(FileText.init) },
         picture: { [weak self] source in self?.platform.picture(source) },
         picked: platform.picked,
         copy: { UIPasteboard.general.string = $0 },
@@ -488,19 +487,6 @@ private final class PhoneCrashes: NSObject, MXMetricManagerSubscriber {
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         let crashes = payloads.flatMap { $0.crashDiagnostics ?? [] }.map { $0.jsonRepresentation() }
         Task { @MainActor [told] in crashes.forEach(told) }
-    }
-}
-
-private extension FileText {
-    init(_ read: ReadFile) {
-        self.init(
-            text: { read.text() },
-            bytes: { read.bytes() },
-            code: { read.code() },
-            prose: { read.prose() },
-            scopes: { read.scopes() },
-            find: { read.find(words: $0) }
-        )
     }
 }
 

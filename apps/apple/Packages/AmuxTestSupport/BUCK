@@ -30,25 +30,9 @@ filegroup(
     visibility = ["PUBLIC"],
 )
 
-[
-    export_file(
-        name = name,
-        src = "Sources/AmuxTestSupport/Resources/" + name,
-        visibility = ["PUBLIC"],
-    )
-    for name in ["DebugCopy.xcstrings", "frozen-frame.png"]
-]
-
 # The Swift sources at their paths in the checkout, for the repository
 # checks that read them (the root BUCK's client-kind-check).
 amux_files(
     name = "swift",
     srcs = glob(["**/*.swift"]),
-)
-
-# The driven build's string catalogue, which the strings lint reads
-# (apps/apple/Tools/BUCK).
-amux_files(
-    name = "copy",
-    srcs = ["Sources/AmuxTestSupport/Resources/DebugCopy.xcstrings"],
 )

@@ -56,7 +56,6 @@ class InventoryBoundary(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.write_catalogue(lint.CATALOGUE, ["Pair", "Hello %@", "friend"])
-        self.write_catalogue(lint.DEBUG_CATALOGUE, ["Report"])
         self.write(lint.EXEMPTIONS, json.dumps({"version": 2, "files": {}}))
         self.source = Path("apps/apple/Packages/AmuxFeatures/Sources/Feature.swift")
         self.write(self.source, r'AmuxLabel("Pair"); AmuxLabel("Hello \(name ?? "friend")")')

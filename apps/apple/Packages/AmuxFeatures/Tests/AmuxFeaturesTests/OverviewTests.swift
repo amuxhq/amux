@@ -6,79 +6,15 @@ import XCTest
 
 @testable import AmuxFeatures
 
-/// What the overview's tab says is live, and when there is no tab at all.
+/// What the overview's tab says is live.
 final class LiveWorkTests: XCTestCase {
-    private func live(
-        tasks: (done: UInt32, total: UInt32)? = nil, jobs: [BackgroundKind] = [], servers: [ServerView] = [],
-        children: [(String, ChildStanding)] = [], changes: ChangeTotals? = nil, terminals: [TerminalItem] = [],
-        phase: PhaseView = .working
-    ) -> LiveWork? {
-        let overview = Overview(
-            tasks: tasks.map { tasks in
-                TasksView(
-                    done: tasks.done, total: tasks.total, current: "",
-                    entries: (0..<tasks.total).map {
-                        TaskLine(subject: "\($0)", mark: $0 < tasks.done ? .done : .todo)
-                    })
-            },
-            jobs: jobs.map { JobRow(step: nil, command: "job", startedAtMs: 0, kind: $0, stop: .unavailable) },
-            failedServers: servers, limitReached: nil)
-        let family = FamilyHeader(
-            parent: nil,
-            children: children.map { FamilyChild(card: agent($0.0), standing: $0.1) },
-            attention: .working, needYou: 0)
-        return LiveWork(
-            card: ChatCard(
-                git: BranchView(name: "main", base: nil), folder: "/src/amux", native: false, changes: changes,
-                overview: overview, family: family, terminals: terminals),
-            phase: phase)
-    }
-
-    private func agent(_ name: String) -> FleetCard {
-        FleetCard(
-            agent: AgentKey(host: [1], agent: Array(name.utf8)), name: name, handle: name, kind: .claude,
-            provider: "claude", providerName: "Claude", attention: .working, state: .working, exitCause: nil,
-            branch: nil, folder: "", repository: nil, phaseSinceMs: 0, host: "studio", hostReach: .online(.direct),
-            place: "amux", placeAndDevice: "amux", familyAttention: .working, members: 1, descendants: 0,
-            backgroundJobs: 0, unseen: false, done: false, closeHeld: false, draft: false, filing: .open, topLevel: false, native: false)
-    }
-
-    func testNothingUnderWayHasNoTab() {
-        XCTAssertNil(live())
-        XCTAssertNil(live(
-            servers: [ServerView(name: "github", error: "", needsAuth: false)],
-            children: [("over", .over), ("broke", .failed), ("gone", .away)],
-            changes: ChangeTotals(files: 5, added: 56, removed: 20),
-            terminals: [
-                TerminalItem(
-                    id: "a", name: "zsh", state: .running, command: "npm run dev", exitCode: nil, lastLine: "", cwd: "",
-                    views: 1, runningSinceMs: 0, usedAtMs: 0)
-            ]), "what the overview also lists is not work under way")
-        XCTAssertNil(live(jobs: [.subagent]), "a provider's subagent is an agent, not a command")
-    }
-
-    func testATaskListIsLiveOnlyWhileTheAgentIsAtIt() {
-        XCTAssertEqual(live(tasks: (3, 7))?.words, "3 of 7 tasks")
-        XCTAssertEqual(live(tasks: (3, 7), phase: .needsYou)?.words, "3 of 7 tasks")
-        XCTAssertNil(live(tasks: (3, 7), phase: .idle))
-        XCTAssertNil(live(tasks: (7, 7)), "a finished list is done with")
-    }
-
-    func testTheOneThingMostWorthKnowingIsSaid() {
-        let busy: [(String, ChildStanding)] = [("docs-sweep", .running), ("store-code", .running)]
-        XCTAssertEqual(live(jobs: [.shell])?.words, "1 in background")
-        XCTAssertEqual(live(jobs: [.shell], children: busy)?.words, "2 subagents")
-        XCTAssertEqual(live(tasks: (0, 2), jobs: [.shell], children: busy)?.words, "0 of 2 tasks")
-        let waiting = live(tasks: (0, 2), jobs: [.shell], children: [("pairing-tests", .waiting)] + busy)
-        XCTAssertEqual(waiting?.words, "pairing-tests needs you")
-        XCTAssertEqual(live(children: [("a", .waiting), ("b", .waiting)])?.words, "2 subagents need you")
-        XCTAssertEqual(live(children: [("", .waiting)])?.words, "A subagent needs you")
-    }
-
-    func testOnlyASubagentWaitingOnThePersonIsTheirTurn() {
-        XCTAssertEqual(live(children: [("a", .waiting)])?.needsYou, true)
-        XCTAssertEqual(live(tasks: (3, 7), phase: .needsYou)?.needsYou, false)
-        XCTAssertEqual(live(jobs: [.shell])?.needsYou, false)
+    func testTheTabSaysTheOneThingMostWorthKnowing() {
+        XCTAssertEqual(LiveWork.tasks(done: 3, total: 7).words, "3 of 7 tasks")
+        XCTAssertEqual(LiveWork.background(1).words, "1 in background")
+        XCTAssertEqual(LiveWork.subagents(2).words, "2 subagents")
+        XCTAssertEqual(LiveWork.waiting(name: "pairing-tests", count: 1).words, "pairing-tests needs you")
+        XCTAssertEqual(LiveWork.waiting(name: "", count: 1).words, "A subagent needs you")
+        XCTAssertEqual(LiveWork.waiting(name: nil, count: 2).words, "2 subagents need you")
     }
 }
 

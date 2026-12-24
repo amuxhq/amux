@@ -15,7 +15,7 @@ use gui::el::{El, nothing};
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
 use jiff::Zoned;
-use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, Written};
+use phone_ui::{Do, Drawn, FromApp, Look, Made, Now, WebNow, Written};
 
 use super::{DrawnField, PageHost, system};
 use crate::PhoneApp;
@@ -53,6 +53,8 @@ impl From {
             drawn: &self.drawn.borrow(),
             searching: self.searching.get(),
             unfolded: &self.unfolded.borrow(),
+            attached: false,
+            web: WebNow::default(),
         };
         phone_ui::page(&self.screen.borrow(), &self.place, &app)
     }
@@ -280,7 +282,7 @@ impl App for Shows {
             Do::PickFiles(_) => self.host.picks(false),
             Do::Report => self.host.reports(),
             Do::Clear(field) => self.host.empties(phone_ui::number(&field)),
-            Do::Fold(_) | Do::EndSearch(_) => {}
+            Do::Web { .. } | Do::Fold(_) | Do::EndSearch(_) => {}
         }
     }
 }

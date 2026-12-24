@@ -17,7 +17,7 @@ use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::{Do, Drawn, FromApp, Look, Now, Written, draws, on_top, page, theme};
+use crate::{Do, Drawn, FromApp, Look, Now, WebNow, Written, draws, hosts, on_top, page, theme};
 
 /// What a page can have folded, by its names there.
 const FOLDS: [&str; 4] = ["done", "finished", "older models", "server sentry"];
@@ -37,7 +37,7 @@ fn said(panicked: &dyn Any) -> String {
 }
 
 /// What is wrong with a page as this phone lays it out.
-fn faults(around: Around, page: El<Do>, fields: &[Written]) -> Vec<String> {
+fn faults(around: Around, page: El<Do>, fields: &[Written], own: Option<u64>) -> Vec<String> {
     let mut ui = Ui::new(theme());
     ui.around(around);
     ui.show(page, Time::ZERO);
@@ -48,6 +48,7 @@ fn faults(around: Around, page: El<Do>, fields: &[Written]) -> Vec<String> {
         Layer::Paint(_) => None,
     });
     // An app would have nothing to put there.
+    let holes = holes.filter(|hole| Some(*hole) != own);
     let holes = holes.filter(|hole| !fields.iter().any(|it| it.number == *hole));
     faults.extend(holes.map(|_| "a field nobody said of what is in it".to_owned()));
     faults
@@ -103,14 +104,18 @@ fn every_page_can_be_shown_and_pressed() {
                         drawn: &drawn,
                         searching: false,
                         unfolded: &unfolded,
+                        attached: false,
+                        web: WebNow::default(),
                     };
                     let shown = [on_top(screen), PhonePlace::Sheet].map(|place| {
                         let shown = page(screen, &place, &from_app);
                         assert_eq!(shown.is_some(), draws(screen, &place), "the app is told");
-                        shown
+                        let own = hosts(&place).map(|it| it.number());
+                        shown.map(|(page, fields)| (page, fields, own))
                     });
                     let shown = shown.into_iter().flatten();
-                    let shown = shown.flat_map(|(page, fields)| faults(around, page, &fields));
+                    let shown =
+                        shown.flat_map(|(page, fields, own)| faults(around, page, &fields, own));
                     shown.collect::<Vec<_>>()
                 });
                 let faults = catch_unwind(laid_out).unwrap_or_else(|why| vec![said(&*why)]);

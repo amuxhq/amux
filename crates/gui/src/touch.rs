@@ -305,6 +305,14 @@ impl<A: Clone + 'static> Ui<A> {
         self.around.phone.fingers.ways()
     }
 
+    /// There is a finger, about where it came down.
+    pub(crate) fn finger_rests(&self) -> bool {
+        self.finger.as_ref().is_some_and(|finger| {
+            let gone = finger.at - finger.from;
+            gone.x.hypot(gone.y) < self.ways().strays
+        })
+    }
+
     pub(crate) fn touch(&mut self, touch: Touch, came: &mut Came<A>) {
         let at = self.in_points(touch.at);
         match touch.how {

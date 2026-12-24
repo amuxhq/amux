@@ -18,6 +18,7 @@ and a development build touches nothing the installed one keeps.
 | `desk-ui` | The screens: functions from a part of that value to a description | the system, the daemon |
 | `ui-parts` | What a phone draws as this app does: prose, code, patches, pictures, icons, and what a chat's rows are and say | which app it is in, or a size or colour of its own |
 | `gui` | The toolkit: layout, text, fields, lists, focus, what a screen reader is told, and the list of what to paint | amux, any system, the clock |
+| `gui-android`, `gui-ios` | A page in a phone app's own view | amux |
 | `gui-mac`, `gui-windows` | A window: its painter, input methods, menus, clipboard and web pages | amux |
 | `desk-app` | The app: joins the others, and does what the core asks of the system | |
 

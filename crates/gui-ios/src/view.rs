@@ -44,9 +44,11 @@ pub struct Inner {
     shown: RefCell<Option<Rc<Frame>>>,
     /// The view changed since it was drawn, whatever the content says.
     stale: Cell<bool>,
-    /// It drew since the display last asked. Of two pictures handed over
-    /// before that, Core Animation may show the first and drop the second, so
-    /// a layout that comes in between leaves the drawing to the next refresh.
+    /// It began to draw since the display last asked. A layout that comes
+    /// before the display asks again leaves the drawing to that: of two
+    /// pictures handed over at once Core Animation may show the first and drop
+    /// the second, and one drawn in the middle of another would leave its
+    /// surfaces over the page.
     drew: Cell<bool>,
     stack: Stack,
     keyboard: OnceCell<Keyboard>,
@@ -543,11 +545,16 @@ impl View {
         if same && !ivars.stale.get() {
             return;
         }
-        let whole = ivars.stack.show(&frame, &ivars.gpu, self.scale(), self);
-        // Tried again at the next refresh where the display had nothing to
-        // draw into.
-        ivars.stale.set(!whole);
+        // Said before it draws: a field taken out of the page lets the keyboard
+        // go, and UIKit lays the page out again in the middle of this.
+        ivars.stale.set(false);
         ivars.drew.set(true);
+        let whole = ivars.stack.show(&frame, &ivars.gpu, self.scale(), self);
+        if !whole {
+            // Tried again at the next refresh, where the display had nothing to
+            // draw into.
+            ivars.stale.set(true);
+        }
         ivars.shown.replace(Some(frame));
         ivars.access.update(&ivars.content);
         self.tell_scroll();

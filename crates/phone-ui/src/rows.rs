@@ -218,11 +218,13 @@ pub fn caps(look: &Look, said: &str) -> El<Do> {
 /// The same with something quieter at its other end, over a group.
 pub fn section(look: &Look, said: &str, beside: Option<String>) -> El<Do> {
     let beside = beside.map_or_else(nothing, |beside| {
-        words(span(beside, look.caption, FAINT)).lines(1).stiff()
+        words(span(beside, look.caption, FAINT))
     });
-    row([caps(look, said).grow(), beside])
-        .gap(8.0)
-        .pad_xy(MARGIN, 0.0)
+    let both = match look.stacks() {
+        true => column([caps(look, said), beside]).gap(2.0),
+        false => row([caps(look, said).grow(), beside.lines(1).stiff()]).gap(8.0),
+    };
+    both.pad_xy(MARGIN, 0.0)
 }
 
 /// What the rows under it are, in a phrase: "Ready to pair".

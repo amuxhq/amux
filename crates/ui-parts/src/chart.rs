@@ -160,12 +160,18 @@ pub fn plot<A>(
             room.put(kid, rect(width + 8.0, y, wide.min(axis), high));
             kid += 1;
         }
+        let mut taken = 0.0_f32;
         for bar in &labelled {
             let (wide, high) = (room.natural(kid), room.height_at(kid, room.width));
-            // Under its bar, but not past either end of the plot.
+            // Under its bar, but not past either end of the plot. One that
+            // would run into the one before it is left out, as large text
+            // makes them.
             let x = slot * (*bar as f32 + 0.5) - wide / 2.0;
             let x = x.min(width - wide).max(0.0);
-            room.put(kid, rect(x, tall + 6.0, wide, high));
+            if x >= taken {
+                room.put(kid, rect(x, tall + 6.0, wide, high));
+                taken = x + wide + 4.0;
+            }
             kid += 1;
         }
         tall + under

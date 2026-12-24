@@ -290,8 +290,8 @@ fn picker<'a>(
     let choices = choices.into_iter().map(|(said, picked, does)| {
         let ink = if picked { on_thumb } else { INK };
         let word = span(said.to_owned(), look.detail.weight(MEDIUM), ink);
-        let one = middle(words(word).lines(1))
-            .height(tall - 2.0 * inside)
+        let one = middle(words(word).lines(2).lines_stand(Align::Middle))
+            .least(0.0, tall - 2.0 * inside)
             .round(round - inside)
             .name(said)
             .role(Role::RadioButton)

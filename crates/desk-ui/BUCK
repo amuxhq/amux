@@ -9,5 +9,12 @@ amux_rust_library(
 # What `just icons` writes, for the root BUCK's icons-check.
 amux_files(
     name = "icons",
-    srcs = ["src/icons.rs"],
+    srcs = ["src/icons.rs", "licenses/Lucide-LICENSE.txt"],
+)
+
+# The icons' licence, which travels with every copy of them.
+export_file(
+    name = "Lucide-LICENSE.txt",
+    src = "licenses/Lucide-LICENSE.txt",
+    visibility = ["PUBLIC"],
 )

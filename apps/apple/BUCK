@@ -336,22 +336,6 @@ apple_bundle(
     visibility = ["PUBLIC"],
 )
 
-# The desktop app written in Rust (crates/desk-app). It has the names and
-# identifiers of the one above, so that it can take its place: a release opens
-# with what that one kept, and is allowed what that one was.
-apple_bundle(
-    name = "AmuxDesk",
-    product_name = "Amux",
-    identifier = mac_build("sh.amux.desktop", "sh.amux.desktop.dev"),
-    binary = mac_build("//crates/desk-app:desk-app-macos-release", "//crates/desk-app:desk-app-bin"),
-    info_plist = "Mac/Info.plist",
-    values = mac_build(mac_values("Amux"), mac_values("amux dev")),
-    resources = copied("Mac", "Assets.xcassets"),
-    app_icon = mac_build("AppIcon", "AppIconDev"),
-    default_target_platform = MAC,
-    visibility = ["PUBLIC"],
-)
-
 # The app's screens by name, drawn from values. It links the screens and the
 # values and not the bridge, so it builds quickly and cannot reach anyone's
 # amux (docs/MAC.md).

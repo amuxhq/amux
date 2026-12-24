@@ -306,7 +306,7 @@ that they touch nothing of the installed app's.
 
 | What | Target |
 |---|---|
-| The Mac bundle, signed ad hoc | `//apps/apple:AmuxDesk` |
+| The Mac bundle, signed ad hoc | `//crates/desk-app:mac-app` |
 | The Windows program, with its icon and manifest | `//crates/desk-app:desk-app-bin` for `windows` or `windows-arm64` |
 | The Mac bundle as it is released | the same for `macos-shipping-release`, built with `--prefer-local` so that its program is linked here and has its symbols beside it |
 | The app nobody sees | `//crates/desk-app:desk-unseen` |

@@ -164,7 +164,7 @@ jobs:
             //crates/desk-app:desk-app-bin //crates/amux:amux
           scripts/buck2 build --target-platforms root//build/platforms:macos-shipping-release \
             --prefer-local //crates/amux:amux-macos-release \
-            //apps/apple:AmuxDesk '//apps/apple:AmuxDesk[dsyms]' '//apps/apple:AmuxDesk[program]'
+            //crates/desk-app:mac-app '//crates/desk-app:mac-app[dsyms]' '//crates/desk-app:mac-app[program]'
       - name: Import the Developer ID certificate
         env:
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}

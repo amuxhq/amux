@@ -32,7 +32,7 @@ use crate::release::{buck2_json, find_output, pack_symbols, repository_root, run
 /// The app as Buck2 builds it to ship: Release, with the keys it is to trust,
 /// signed only ad hoc, since a Developer ID signature names this Mac's
 /// certificate, which no build can declare as an input.
-const APP_TARGET: &str = "//apps/apple:AmuxDesk";
+const APP_TARGET: &str = "//crates/desk-app:mac-app";
 /// A program written in Rust has to be linked here (`--prefer-local`), with
 /// everything it links still from the cache: rustc leaves its symbols beside
 /// it, and not as an output of the build. Swift's are one.

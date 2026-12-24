@@ -1,16 +1,18 @@
 load("//build:rust.bzl", "OPTIMISED", "amux_rust_library", "cargo_deps")
 
-_FONTS = "apps/apple/Packages/AmuxMacScreens"
-
 amux_rust_library(
     deps = cargo_deps(),
-    include = {
-        "//{}:{}".format(_FONTS, font): "{}/{}".format(_FONTS, font)
-        for font in [
-            "Sources/AmuxMacScreens/Resources/Fonts/{}.ttf".format(name)
-            for name in ["Geist", "Geist-Italic", "JetBrainsMono", "JetBrainsMono-Italic"]
-        ]
-    },
+    srcs = glob(["src/**", "fonts/*.ttf"]),
     # The painter without a window goes over every pixel.
     rustc_flags = OPTIMISED,
 )
+
+# The fonts' licences, which travel with every copy of them.
+[
+    export_file(
+        name = licence,
+        src = "fonts/" + licence,
+        visibility = ["PUBLIC"],
+    )
+    for licence in ["OFL-Geist.txt", "OFL-JetBrainsMono.txt"]
+]

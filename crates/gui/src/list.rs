@@ -172,6 +172,7 @@ pub(crate) struct How {
     steps: bool,
     about: f32,
     go: Option<Go>,
+    in_sight: Option<RowId>,
     fades: Option<(f32, Shade)>,
 }
 
@@ -183,6 +184,7 @@ const PLAIN: How = How {
     steps: false,
     about: 60.0,
     go: None,
+    in_sight: None,
     fades: None,
 };
 
@@ -348,6 +350,14 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// This row comes into sight as it is named, and again whenever the list
+    /// is another height after that: a keyboard that comes up does not cover
+    /// what one writes about.
+    pub fn in_sight(mut self, row: Option<RowId>) -> Self {
+        self.how.in_sight = row;
+        self
+    }
+
     /// It has no scroll bar: an end with more past it fades over this much
     /// into what is behind the list.
     pub fn fades(mut self, over: f32, into: Shade) -> Self {
@@ -355,8 +365,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
-    /// Rows that stand at the top for as long as what is under them does, up
-    /// to the next.
+    /// Rows that stand at the top, below any [padding](El::pads) there, for as
+    /// long as what is under them does, up to the next.
     pub fn heads(mut self, head: fn(&T) -> bool) -> Self {
         self.head = Some(head);
         self
@@ -924,6 +934,8 @@ pub(crate) struct Roll<A> {
     aim: Option<Aim>,
     opened: bool,
     went: Option<Id>,
+    /// The row last brought into sight, and how tall the view was then.
+    brought: Option<(RowId, i32)>,
     following: bool,
     /// The row pressed, and in which screen the answer to that is due.
     pressed: Option<(u64, Held)>,
@@ -999,6 +1011,7 @@ impl<A: 'static> Roll<A> {
             held: None,
             aim: None,
             opened: false,
+            brought: None,
             went: how.go.map(|go| go.cause),
             following: how.follows,
             pressed: None,
@@ -1236,7 +1249,7 @@ impl<A: 'static> Roll<A> {
         });
         let within = under.clone().take_while(|(at, ..)| !old.is_head(*at));
         let within = within.map(|(at, y, _)| (*at, *y));
-        let stuck = self.stuck.map(|(at, ..)| (at, 0));
+        let stuck = self.stuck.map(|(at, ..)| (at, self.clear()));
         let under = under.map(|(at, y, _)| (*at, *y));
         let over = placed.iter().rev().filter(|(at, ..)| *at < from);
         let over = over.map(|(at, y, _)| (*at, *y));
@@ -1302,7 +1315,17 @@ impl<A: 'static> Roll<A> {
 
     /// Where what is read starts: under the head that stands at the top.
     fn readable(&self) -> i32 {
-        self.stuck.map_or(0, |(_, y, tall)| (y + tall).max(0))
+        let clear = self.clear();
+        self.stuck
+            .map_or(clear, |(_, y, tall)| (y + tall).max(clear))
+    }
+
+    /// Where a head stays: below what covers the top.
+    fn clear(&self) -> i32 {
+        match self.list.has_heads() {
+            true => self.view.pad[0],
+            false => 0,
+        }
     }
 
     #[cfg(test)]
@@ -1667,21 +1690,22 @@ impl<A: 'static> Roll<A> {
         if !self.list.has_heads() {
             return;
         }
+        let clear = self.clear();
         let placed: Vec<_> = self.placed().collect();
-        let Some((first, ..)) = placed.iter().find(|(_, y, tall)| y + tall > 0) else {
+        let Some((first, ..)) = placed.iter().find(|(_, y, tall)| y + tall > clear) else {
             return;
         };
         let Some(head) = (0..=*first).rev().find(|at| self.list.is_head(*at)) else {
             return;
         };
-        if self.start_of(head) >= 0 {
+        if self.start_of(head) >= i64::from(clear) {
             return;
         }
         let tall = self.measure(ui, head);
         let next = placed
             .iter()
             .find(|(at, ..)| *at > head && self.list.is_head(*at));
-        let y = next.map_or(0, |(_, y, _)| (y - tall).min(0));
+        let y = next.map_or(clear, |(_, y, _)| (y - tall).min(clear));
         self.stuck = Some((head, y, tall));
     }
 
@@ -1981,6 +2005,16 @@ impl<A: 'static> Roll<A> {
                 Some(To::Stay(_)) | None => {}
             }
         }
+        let brings = how.in_sight.map(|row| (row, self.view.height));
+        if self.brought != brings {
+            self.brought = brings;
+            if let Some((row, _)) = brings
+                && let Some(at) = self.find(row)
+                && let Some(y) = self.spot(ui, at, Spot::Near)
+            {
+                self.aim = Some(Aim::Row(at, y));
+            }
+        }
         let Some(go) = how.go.filter(|go| Some(go.cause) != self.went) else {
             return;
         };
@@ -2019,7 +2053,7 @@ impl<A: 'static> Roll<A> {
             true => (0..at).rev().find(|it| self.list.is_head(*it)),
             false => None,
         };
-        let line = head.map_or(0, |head| self.measure(ui, head));
+        let line = self.clear() + head.map_or(0, |head| self.measure(ui, head));
         match spot {
             Spot::Line(below) => Some(line + self.view.px(below)),
             Spot::Third => Some(line.max(self.view.height / 3)),
@@ -2030,7 +2064,7 @@ impl<A: 'static> Roll<A> {
             Spot::Near => {
                 let tall = self.measure(ui, at);
                 let y = self.start_of(at);
-                let last = (self.view.height - tall).max(line);
+                let last = (self.view.height - self.view.pad[1] - tall).max(line);
                 if y >= i64::from(line) && y <= i64::from(last) {
                     return None;
                 }

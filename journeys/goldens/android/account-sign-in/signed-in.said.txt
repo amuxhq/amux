@@ -2,7 +2,6 @@ button Back
 heading Settings
 heading Accounts
 radio ada, 0 devices (selected)
-button Actions for ada, 0 devices
 button Add Account
 heading ada
 button Pro, Subscribed

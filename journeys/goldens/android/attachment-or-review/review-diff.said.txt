@@ -7,7 +7,6 @@ text The changes
 button deploy.sh, 2 added, 1 removed (open)
 button Open the whole file
 button Mark as read
-button Actions for deploy.sh, 2 added, 1 removed
 text line 1: #!/bin/sh
 text line 2: echo deploying
 text line 3, removed: rsync build/ prod:/srv

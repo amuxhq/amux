@@ -3,7 +3,6 @@ text Nothing needs you
 button Search
 button Switch Account, AD | ada
 button desk-work, work
-button Actions for desk-work, work
 button Report a Problem
 button Not Now
 button New Agent

@@ -1,7 +1,6 @@
 //! The marks of the agent programs the apps carry one for. Any other agent
 //! is named in its mark's place, never given one made up for it. Where they
-//! are from, and their licences, is in
-//! `apps/apple/Packages/AmuxCore/Sources/AmuxWords/ProviderMarks-NOTICE.txt`.
+//! are from, and their licences, is in `apps/icons/providers/NOTICE.txt`.
 
 use gui::brush::Drawing;
 use gui::brush::Step::{self, *};

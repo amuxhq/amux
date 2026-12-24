@@ -7,7 +7,7 @@ use crate::kit::{ChatId, Cx, Ms};
 use crate::{News, SettingChange, SettingsView, act_input, setting_input};
 
 /// How long the card's edge says in words what went live.
-const SPEAKS_MS: Ms = 4_000;
+const SPEAKS_MS: Ms = 2_000;
 
 impl Card {
     pub fn act(
@@ -20,6 +20,7 @@ impl Card {
         match act {
             CardAct::Open => self.show(chat, true, cards, cx),
             CardAct::Close => self.show(chat, false, cards, cx),
+            CardAct::GoneOn => self.gone_on(),
             CardAct::Fold(section) => cards.fold(chat, section, cx),
             CardAct::PickFrom(setting) if self.picking == Some(setting) => self.picking = None,
             CardAct::PickFrom(setting) => self.pick_from(setting),
@@ -84,6 +85,11 @@ impl Card {
     /// Opens the list to pick this from.
     pub fn pick_from(&mut self, setting: AgentSetting) {
         self.picking = Some(setting);
+    }
+
+    /// The person has turned to something else, and its edge says no more.
+    pub fn gone_on(&mut self) {
+        self.speaking = None;
     }
 
     fn show(&mut self, chat: &ChatId, open: bool, cards: &mut Cards, cx: &mut Cx<'_>) {

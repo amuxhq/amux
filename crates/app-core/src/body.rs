@@ -272,6 +272,9 @@ impl Body {
                 let Some(chat) = self.chats.get_mut(&id) else {
                     return;
                 };
+                if matches!(act, ComposerAct::Write(_)) {
+                    chat.card.gone_on();
+                }
                 for one in chat.composer.act(&id, act, &chat.around, cx) {
                     self.news.push(News::Composer(id.clone(), one));
                 }

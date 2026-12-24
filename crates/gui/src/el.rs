@@ -1108,7 +1108,8 @@ impl<A> El<A> {
     }
 
     /// The same, and a menu over the selected words offers these before
-    /// Copy.
+    /// Copy. Beside a finger's selection, where there is room for few, Copy is
+    /// first, and what comes after a line here is after all the others.
     pub fn selects_with(mut self, menu: impl Fn(&str) -> Vec<Item<A>> + 'static) -> Self {
         self.says.selects = Some(Some(Rc::new(menu)));
         self

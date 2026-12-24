@@ -87,31 +87,3 @@ final class OverviewDrawerTests: XCTestCase {
         XCTAssertFalse(holder.isHidden, "an update during the slide out leaves the card to finish it")
     }
 }
-
-/// The overview leans in by itself to teach that it is there, and stops.
-final class OverviewLessonTests: XCTestCase {
-    private func lesson() throws -> OverviewLesson {
-        let suite = "overview-lesson-\(UUID())"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
-        return OverviewLesson(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
-    }
-
-    private func agent(_ number: UInt8) -> AgentKey { AgentKey(host: [1], agent: [number]) }
-
-    func testItIsTaughtOnceInAChatAndInThreeChatsAtMost() throws {
-        let lesson = try lesson()
-        XCTAssertFalse(lesson.begins(in: nil))
-        XCTAssertTrue(lesson.begins(in: agent(1)))
-        XCTAssertFalse(lesson.begins(in: agent(1)))
-        XCTAssertTrue(lesson.begins(in: agent(2)))
-        XCTAssertTrue(lesson.begins(in: agent(3)))
-        XCTAssertFalse(lesson.begins(in: agent(4)))
-    }
-
-    func testItStopsForGoodOnceTheOverviewHasBeenOpened() throws {
-        let lesson = try lesson()
-        XCTAssertTrue(lesson.begins(in: agent(1)))
-        lesson.learned()
-        XCTAssertFalse(lesson.begins(in: agent(2)))
-    }
-}

@@ -24,6 +24,8 @@ pub struct Keyboard {
     tied: Retained<UIView>,
     /// It has been over the view, and has not all gone since.
     here: Cell<bool>,
+    /// It was up for another page as this one came, and leaves with that.
+    others: Cell<bool>,
 }
 
 /// How far the keyboard covers a view, in points, and whether that goes on
@@ -54,10 +56,20 @@ impl Keyboard {
         Self {
             tied,
             here: Cell::new(false),
+            others: Cell::new(false),
         }
     }
 
-    pub fn covers(&self, on: &UIView, now: Time) -> Covers {
+    /// The view comes into a window. A keyboard that is up there belongs to the
+    /// page that goes, and slides away with it: this one stands at once as it
+    /// will without.
+    pub fn enters(&self) {
+        self.here.set(false);
+        self.others.set(true);
+    }
+
+    /// How far it covers the view, `ours` where something in that has it.
+    pub fn covers(&self, on: &UIView, ours: bool, now: Time) -> Covers {
         let layer = self.tied.layer();
         let mut top = layer.position().y;
         // With no keyboard the guide is at the bottom of the window, which a
@@ -69,6 +81,12 @@ impl Keyboard {
         let left = left_to_go(&layer, now);
         let moving = left.is_some();
         top += left.unwrap_or(0.0);
+        if self.others.get() && (ours || !up && !moving) {
+            self.others.set(false);
+        }
+        if self.others.get() {
+            return Covers::default();
+        }
         self.here.set(up || self.here.get() && moving);
         if !self.here.get() {
             return Covers::default();

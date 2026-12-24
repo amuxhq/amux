@@ -1079,6 +1079,11 @@ impl<A: Does> Kept<A> for GridKept {
         true
     }
 
+    /// Up and down alone: a finger that goes sideways goes back, as anywhere.
+    fn takes_scroll(&self, by: Point) -> bool {
+        by.y.abs() >= by.x.abs()
+    }
+
     fn ends(&self) -> Option<[Rect; 2]> {
         if self.said.typed == Typing::Here || self.cells.is_none() {
             return None;
@@ -1131,8 +1136,9 @@ impl<A: Does> Kept<A> for GridKept {
             };
             self.item(opens(link), open)
         });
-        link.into_iter()
-            .chain([self.item("Copy", copy)])
+        [self.item("Copy", copy)]
+            .into_iter()
+            .chain(link)
             .chain(self.sending("Send to Chat", rows))
             .collect()
     }

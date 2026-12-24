@@ -502,6 +502,9 @@ impl View {
             preferred: 120.0,
         });
         link.setPaused(true);
+        if let Some(keyboard) = self.ivars().keyboard.get() {
+            keyboard.enters();
+        }
         // In every mode, or it would stop while something else scrolls.
         unsafe { link.addToRunLoop_forMode(&NSRunLoop::currentRunLoop(), NSRunLoopCommonModes) };
         if let Some(before) = self.ivars().link.replace(Some(link)) {
@@ -540,7 +543,7 @@ impl View {
         if scroll.as_ref().is_some_and(|it| it.is_trying()) {
             return;
         }
-        let covers = keyboard.covers(self, now);
+        let covers = keyboard.covers(self, self.holds_keys(), now);
         ivars.laid.set(now);
         ivars.covers.set(covers);
         let (scale, size) = (self.scale(), self.bounds().size);
@@ -788,6 +791,16 @@ impl View {
         }
         let tells = ivars.untold.get().then_some(tells);
         self.schedule(next.into_iter().chain(tells).min());
+    }
+
+    /// Whether one of the hosted views has the keyboard.
+    fn holds_keys(&self) -> bool {
+        let ivars = self.ivars();
+        let HasKeys::Page(number) = ivars.done.borrow().keyboard else {
+            return false;
+        };
+        let hosted = ivars.stack.hosted(number);
+        hosted.is_some_and(|it| it.isFirstResponder())
     }
 
     /// A hosted view takes the keyboard, or lets it go, as the page says. The

@@ -710,16 +710,22 @@ impl<A: Clone + 'static> Ui<A> {
     /// What the menu beside a finger's selection has, made once for each.
     pub(crate) fn picked_items(&mut self) -> Option<Vec<Item<A>>> {
         let words = self.picked_words()?;
-        let mut items = self.picked_says().map_or(Vec::new(), |menu| menu(&words));
-        for (name, edit) in [("Copy", Edit::Copy), ("Select All", Edit::SelectAll)] {
-            items.push(Item::Edit {
-                name: name.to_owned(),
-                edit,
-                on: true,
-                shortcut: None,
-            });
-        }
-        Some(items)
+        let own = self.picked_says().map_or(Vec::new(), |menu| menu(&words));
+        let edits = |name: &str, edit| Item::Edit {
+            name: name.to_owned(),
+            edit,
+            on: true,
+            shortcut: None,
+        };
+        // Copying is what words are mostly selected for, and a phone shows
+        // only the first few of these beside them. A line in it would put
+        // what follows that behind an arrow.
+        let mut own = own.split(|item| matches!(item, Item::Line));
+        let first = own.next().unwrap_or_default().iter().cloned();
+        let rest = own.flatten().cloned();
+        let copy = [edits("Copy", Edit::Copy)].into_iter();
+        let all = [edits("Select All", Edit::SelectAll)];
+        Some(copy.chain(first).chain(all).chain(rest).collect())
     }
 
     /// Tells one selection from another.

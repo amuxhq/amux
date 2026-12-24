@@ -49,6 +49,9 @@ pub enum Overview {
 pub enum CardAct {
     Open,
     Close,
+    /// They scroll the chat, or have its edge under a finger: what that says
+    /// in words has been seen.
+    GoneOn,
     Fold(Section),
     /// Opens the list to pick this from, or closes the one that is open.
     PickFrom(AgentSetting),

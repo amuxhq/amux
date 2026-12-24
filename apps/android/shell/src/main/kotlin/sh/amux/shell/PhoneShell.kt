@@ -410,7 +410,6 @@ private fun FilesPage(
 ) {
     val files = mirror.shared.files[of]
     when (tool) {
-        Tool.Files -> CoreFolder(files, of, "", device, send, back)
         is Tool.Folder -> CoreFolder(files, of, tool.v1, device, send, back)
         is Tool.File -> CoreFile(files, of, tool.v1, device, send, back, file)
         else -> Unit

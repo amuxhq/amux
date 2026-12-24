@@ -271,7 +271,7 @@ class PhoneShellTest {
         mirror.apply(
             PhoneChanges(
                 opened = null,
-                frame = listOf(PhonePart.Stack(mirror.frame.stack.value.dropLast(1) + StackPage(top.id, PhonePage.Tool(id, Tool.Files)))),
+                frame = listOf(PhonePart.Stack(mirror.frame.stack.value.dropLast(1) + StackPage(top.id, PhonePage.Tool(id, Tool.Folder(""))))),
                 shared = emptyList(),
                 effects = emptyList(),
             ),

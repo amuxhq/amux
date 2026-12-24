@@ -48,15 +48,19 @@ pub trait PageHost: Send + Sync {
     /// Shows a page of the web in the person's browser.
     fn opens(&self, url: String);
     /// Asks the person which photos, or else which files, go with what they
-    /// write.
-    fn picks(&self, photos: bool);
+    /// write in this field.
+    fn picks(&self, photos: bool, field: FieldId);
+    /// Empties a field as the person would by hand: what they had written
+    /// goes from it, and it says so to the core.
+    fn clears(&self, field: FieldId);
+    /// The person is done with the search they asked for
+    /// ([`DrawnPage::searches`]).
+    fn search_ended(&self);
     /// These are the fields the page has from now on.
     fn writes_in(&self, fields: Vec<DrawnField>);
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);
-    /// Empties the field of this number, as if the person had.
-    fn empties(&self, number: u64);
     /// Freezes what is on screen and begins a report of it.
     fn reports(&self);
     /// Puts the keyboard away.
@@ -86,10 +90,7 @@ impl DrawnPage {
         host: Arc<dyn PageHost>,
     ) -> Option<Self> {
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        return match phone_ui::draws(&screen, &place) {
-            true => system::Held::new(place, screen, app, host).map(|held| Self { held }),
-            false => None,
-        };
+        return system::Held::new(place, screen, app, host).map(|held| Self { held });
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         {
             let _ = (place, screen, app, host);
@@ -111,11 +112,13 @@ impl DrawnPage {
         0
     }
 
-    /// The person asked, by something of the app's own, to look for something
-    /// in what the page lists.
-    pub fn searches(&self) {
+    /// The person asked for the page's search in the app's own bar, or ended
+    /// it there.
+    pub fn searches(&self, on: bool) {
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        self.held.get_on_main(|it| it.page.searches());
+        self.held.get_on_main(move |it| it.page.searches(on));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = on;
     }
 
     /// Has a `UIView` the person writes in stand where the page has room for

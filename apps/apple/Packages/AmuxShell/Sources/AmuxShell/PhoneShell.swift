@@ -254,7 +254,7 @@ public final class PhoneShellController: AmuxViewController,
         return switch item.page {
         // It has more around its page than a bar, and draws it itself.
         case .chat, .message, .tool(_, .card): own
-        default: DrawnPageScreen.over(own, page: item.page, phone: phone, design: design)
+        default: DrawnPageScreen.drawing(.page(item.page), phone: phone, design: design) { own } ?? own
         }
     }
 
@@ -393,12 +393,13 @@ public final class PhoneShellController: AmuxViewController,
                 guard let self, let current = self.mirror.frame.sheet else { return }
                 self.phone.press(current.putAway)
             }
-            switch sheet.kind {
+            let own: UIViewController = switch sheet.kind {
             case .newAgent:
-                rootVC = NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
+                NewAgentController(mirror: mirror, phone: phone, close: dismiss, design: design)
             case .settings, .accounts:
-                rootVC = YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
+                YouScreenController(mirror: mirror, phone: phone, close: dismiss, design: design)
             }
+            rootVC = DrawnPageScreen.drawing(.sheet, phone: phone, design: design) { own } ?? own
 
         case .pairing:
             rootVC = PairScreenController(mirror: mirror, phone: phone, close: { [weak self] in
@@ -671,7 +672,24 @@ private final class PhoneTabsController: UITabBarController, UITabBarControllerD
         ])
     }
 
+    /// The tabs are here before there is a core to draw them.
+    private func drawTabs() {
+        for (tab, nav) in [(AmuxAppCore.Tab.agents, agentsNav), (.devices, devicesNav)]
+        where !(nav.viewControllers.first is DrawnPageScreen) {
+            let drawn = DrawnPageScreen.drawing(.tab(tab), phone: phone, design: design) { [self] in own(tab) }
+            if let drawn { nav.viewControllers = [drawn] }
+        }
+    }
+
+    private func own(_ tab: AmuxAppCore.Tab) -> UIViewController {
+        switch tab {
+        case .agents: AgentsHomeController(mirror: mirror, scope: .fleet, phone: phone, design: design)
+        case .devices: HostsTabController(mirror: mirror, phone: phone, design: design)
+        }
+    }
+
     func syncFromMirror() {
+        drawTabs()
         let frame = mirror.frame
         let pages = mirror.shared.pages
         let tab = frame.tab

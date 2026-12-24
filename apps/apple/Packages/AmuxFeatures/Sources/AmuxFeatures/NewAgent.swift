@@ -979,6 +979,8 @@ public final class NewAgentController: AmuxViewController,
 @MainActor
 private final class CoreMessageTextView: UITextView, UITextViewDelegate {
     var focusChanged: (Bool) -> Void = { _ in }
+    /// It may want another height.
+    var measured: () -> Void = {}
     var placeholder = "" {
         didSet {
             guard placeholder != oldValue else { return }
@@ -1111,6 +1113,7 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
         if let heightConstraint, abs(heightConstraint.constant - clamped) > 0.5 {
             heightConstraint.constant = clamped
         }
+        measured()
     }
 
     func textViewDidChange(_ textView: UITextView) {
@@ -1122,6 +1125,50 @@ private final class CoreMessageTextView: UITextView, UITextViewDelegate {
 
     func textViewDidBeginEditing(_ textView: UITextView) { focusChanged(true) }
     func textViewDidEndEditing(_ textView: UITextView) { focusChanged(false) }
+}
+
+extension NewAgentController: DrawnPageOwner {
+    func pageField(_ field: FieldId) -> (any PageField)? {
+        if case .newAgent = field { NewAgentPageField(messageTextView) } else { nil }
+    }
+
+    func pick(photos: Bool) { if photos { presentPhotoPicker() } else { presentFilePicker() } }
+}
+
+/// The first message's field on a page that is drawn. The controller goes on
+/// keeping its words.
+private final class NewAgentPageField: UIView, PageField {
+    var measureChanged: (() -> Void)?
+    var focusChanged: ((Bool) -> Void)?
+    private let words: CoreMessageTextView
+
+    init(_ words: CoreMessageTextView) {
+        self.words = words
+        super.init(frame: .zero)
+        words.textContainerInset = .zero
+        addPinnedSubview(words)
+        words.focusChanged = { [weak self] in self?.focusChanged?($0) }
+        words.measured = { [weak self] in self?.measureChanged?() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func show(_ field: DrawnPageField) { words.placeholder = field.hint }
+    func height(forWidth width: CGFloat) -> CGFloat {
+        ceil(words.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+    }
+    func clear() {
+        words.text = ""
+        words.textViewDidChange(words)
+    }
+    func finish() { words.finish() }
+    func leave() { words.resignFirstResponder() }
+
+    override var canBecomeFirstResponder: Bool { words.canBecomeFirstResponder }
+    override var isFirstResponder: Bool { words.isFirstResponder }
+    override func becomeFirstResponder() -> Bool { words.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { words.resignFirstResponder() }
 }
 
 /// Inline chip standing for an attached file inside `CoreMessageTextView`.

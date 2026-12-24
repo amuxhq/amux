@@ -17,7 +17,7 @@ use gui::window::{Around, Bounce, Fingers, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
-use crate::{Do, Drawn, FromApp, Look, Now, WebNow, Written, draws, hosts, on_top, page, theme};
+use crate::{Do, Drawn, FromApp, Look, Now, WebNow, Written, has, hosts, on_top, page, theme};
 
 /// What a page can have folded, by its names there.
 const FOLDS: [&str; 4] = ["done", "finished", "older models", "server sentry"];
@@ -109,7 +109,7 @@ fn every_page_can_be_shown_and_pressed() {
                     };
                     let shown = [on_top(screen), PhonePlace::Sheet].map(|place| {
                         let shown = page(screen, &place, &from_app);
-                        assert_eq!(shown.is_some(), draws(screen, &place), "the app is told");
+                        assert_eq!(shown.is_some(), has(screen, &place), "the app is told");
                         let own = hosts(&place).map(|it| it.number());
                         shown.map(|(page, fields)| (page, fields, own))
                     });

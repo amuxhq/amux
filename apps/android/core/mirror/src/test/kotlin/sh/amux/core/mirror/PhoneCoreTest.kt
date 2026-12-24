@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
-import sh.amux.appphone.PhonePage
+import sh.amux.appphone.PhonePlace
 import sh.amux.bridge.DrawnPage
 import sh.amux.bridge.FileRead
 import sh.amux.bridge.PageHost
@@ -115,7 +115,7 @@ class PhoneCoreTest {
 
         override fun send(intent: PhoneIntent): PhoneChanges = error("not sent here")
         override fun host(news: HostNews): PhoneChanges = error("not said here")
-        override fun page(page: PhonePage, host: PageHost): DrawnPage? = null
+        override fun page(place: PhonePlace, host: PageHost): DrawnPage? = null
         override fun blob(hash: ByteKey): ByteArray? = null
         override fun file(content: ByteKey): ReadFile? = null
         override fun fileRead(source: ULong, read: FileRead) = Unit

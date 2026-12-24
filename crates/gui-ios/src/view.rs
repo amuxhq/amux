@@ -178,6 +178,28 @@ define_class!(
             self.ivars().finger.set(None);
         }
 
+        // A drag that began on a hosted view. UIKit gave that view the touch,
+        // so the page first hears of it here.
+        #[unsafe(method(draggedOver:))]
+        fn dragged_over(&self, pan: &UIPanGestureRecognizer) {
+            let at = pan.locationInView(Some(self));
+            let how = match pan.state() {
+                UIGestureRecognizerState::Began => {
+                    let by = pan.translationInView(Some(self));
+                    self.felt(
+                        CGPoint::new(at.x - by.x, at.y - by.y),
+                        now(),
+                        Touching::Down,
+                    );
+                    Touching::Moved
+                }
+                UIGestureRecognizerState::Changed => Touching::Moved,
+                UIGestureRecognizerState::Ended => Touching::Up,
+                _ => Touching::Taken,
+            };
+            self.felt(at, now(), how);
+        }
+
         // UIKit asks the view a finger is on whether a gesture of a view
         // around it may begin: here, the swipe that goes back.
         #[unsafe(method(gestureRecognizerShouldBegin:))]
@@ -608,11 +630,13 @@ impl View {
     }
 
     fn touched(&self, touch: &UITouch, how: Touching) {
-        self.tell(Input::Touch(Touch {
-            at: self.pixels(touch.locationInView(Some(self))),
-            when: Time::from_secs_f64(touch.timestamp()),
-            how,
-        }));
+        let when = Time::from_secs_f64(touch.timestamp());
+        self.felt(touch.locationInView(Some(self)), when, how);
+    }
+
+    fn felt(&self, at: CGPoint, when: Time, how: Touching) {
+        let at = self.pixels(at);
+        self.tell(Input::Touch(Touch { at, when, how }));
     }
 }
 

@@ -68,6 +68,22 @@ pub fn over(page: El<Do>, screen: &PhoneScreen, id: &ChatId, app: &FromApp) -> E
     page.opens(Opens::Middle, turn.ready().cloned(), what)
 }
 
+/// How long the card stands as it is: how long a job has run is said by the
+/// second at first, then by the minute.
+pub fn stands_for(screen: &PhoneScreen, id: &ChatId, now_ms: i64) -> Option<Time> {
+    let card = screen.chats.get(id)?.card.as_ref().filter(|it| it.open)?;
+    let ran = card
+        .jobs
+        .iter()
+        .map(|it| (now_ms - it.started_at_ms).max(0));
+    let next = ran.map(|ran| {
+        let step = if ran < 60_000 { 1_000 } else { 60_000 };
+        step - ran % step
+    });
+    let next = next.min()?;
+    Some(Time::from_millis(next as u64))
+}
+
 fn card(id: &ChatId, chat: &ChatPane, view: &CardView, app: &FromApp) -> El<Do> {
     let look = app.look;
     let at = &view.works_in;

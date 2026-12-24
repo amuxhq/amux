@@ -13,9 +13,9 @@
 //! of a page is a function too, of [`Look`] and the piece of the value it draws
 //! and nothing more, so that whoever reads it sees all it can depend on. A new
 //! page has a file of its own, or a folder where it has several parts, and one
-//! arm in [`page`] and in [`draws`] (and in [`stands_for`], if it has a clock),
-//! which puts it in `just look` and in the check over every
-//! story (`stories.rs`).
+//! arm in `on_stack` and in [`draws`], or in `in_sheet` for what a sheet holds
+//! (and in [`stands_for`], if it has a clock), which puts it in `just look` and
+//! in the check over every story (`stories.rs`).
 //!
 //! **The page fills the screen and keeps clear of the system.** Its rows go
 //! under the bars and the keyboard, and come out from under them by the
@@ -35,8 +35,9 @@
 //! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
 //! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
-//! asks which phone it is on only for the order its parts stand in. What a finger rests on has `.held(HELD)`.
-//! Nothing is there for a pointer: no hover, no help.
+//! asks which phone it is on only for the order its parts stand in. What a
+//! finger rests on has `.held(HELD)`. Nothing is there for a pointer: no hover,
+//! no help.
 //!
 //! **Pressing** takes the core's own offer: `offer(&view.send)`, which is
 //! ready, off with its reason, or hidden, and a control draws all three. What
@@ -226,7 +227,9 @@ pub fn on_top(screen: &PhoneScreen) -> PhonePlace {
 pub fn stands_for(screen: &PhoneScreen, place: &PhonePlace, now_ms: i64) -> Option<Duration> {
     match place {
         PhonePlace::Page(PhonePage::Chat(id) | PhonePage::Message(id)) => {
-            chat::stands_for(screen, id, now_ms)
+            let chat = chat::stands_for(screen, id, now_ms);
+            let card = overview::stands_for(screen, id, now_ms);
+            chat.into_iter().chain(card).min()
         }
         _ => None,
     }

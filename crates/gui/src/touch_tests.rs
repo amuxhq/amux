@@ -1096,3 +1096,62 @@ fn letting_go_goes_on_at_the_pace_the_finger_had() {
     let even = steps[2..].iter().all(|step| (11.0..=17.0).contains(step));
     assert!(even, "{steps:?}");
 }
+
+#[test]
+fn a_key_held_goes_on_until_it_is_let_go_and_waits_for_a_finger_beside_it() {
+    let mut hand = hand(|_, _| {
+        let key = |name| layers([]).size(100.0, 40.0).name(name);
+        column([
+            key("up").repeats().press(Offer::Ready("up")),
+            key("tab").press(Offer::Ready("tab")),
+        ])
+    });
+    hand.tap(50.0, 20.0);
+    assert_eq!(hand.did(), ["up"], "a tap is once");
+    hand.down(50.0, 20.0);
+    for _ in 0..42 {
+        hand.passes(16);
+    }
+    let held = hand.did().len() - 1;
+    assert_eq!(held, 4, "after 400 ms, and then every 80");
+    hand.to(50.0, 200.0);
+    hand.passes(300);
+    assert_eq!(hand.did().len(), 1 + held);
+    hand.to(50.0, 20.0);
+    for _ in 0..10 {
+        hand.passes(16);
+    }
+    hand.up(50.0, 20.0);
+    hand.passes(16);
+    let back = hand.did().len();
+    assert!(back > 1 + held);
+    hand.passes(1_000);
+    assert_eq!(hand.did().len(), back);
+
+    hand.down(50.0, 60.0);
+    hand.passes(1_000);
+    hand.up(50.0, 60.0);
+    assert_eq!(hand.did()[back..], ["tab"]);
+}
+
+#[test]
+fn a_button_brings_the_keyboard_to_a_view_of_the_systems_and_puts_it_away() {
+    let mut hand = hand(|_, _| {
+        let key = |name| layers([]).size(100.0, 40.0).name(name);
+        column([
+            key("show").hands_keys(Some(7)),
+            key("hide").hands_keys(None),
+            key("tab").press(Offer::Ready("tab")),
+            row([space().size(100.0, 40.0), hosted(7)]).leads_to_field(),
+        ])
+    });
+    let keyboard = |hand: &Hand| hand.turns.wants().keyboard;
+    for y in [20.0, 140.0] {
+        hand.tap(50.0, y);
+        assert_eq!(keyboard(&hand), Keyboard::Page(7), "at {y}");
+        hand.tap(50.0, 100.0);
+        assert_eq!(keyboard(&hand), Keyboard::Page(7), "a key leaves it");
+        hand.tap(50.0, 60.0);
+        assert_eq!(keyboard(&hand), Keyboard::Keys);
+    }
+}

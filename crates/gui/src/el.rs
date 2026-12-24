@@ -294,6 +294,10 @@ pub struct El<A> {
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
     pub press_aside: Option<A>,
+    /// A finger that rests on it does it again and again.
+    pub repeats: bool,
+    /// Pressing it moves the keyboard: to the page of this number, or away.
+    pub hands_keys: Option<Option<u64>>,
     /// Opens when pressed.
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
@@ -341,6 +345,8 @@ impl<A> Says<A> {
         Self {
             press: None,
             press_aside: None,
+            repeats: false,
+            hands_keys: None,
             menu: Vec::new(),
             second: Vec::new(),
             name: None,
@@ -872,6 +878,19 @@ impl<A> El<A> {
     /// the first field in it.
     pub fn leads_to_field(mut self) -> Self {
         self.style.leads_to_field = true;
+        self
+    }
+
+    /// Pressed, it brings the keyboard to the view of the app's own with this
+    /// number ([`hosted`]), or puts it away.
+    pub fn hands_keys(mut self, to: Option<u64>) -> Self {
+        self.says.hands_keys = Some(to);
+        self
+    }
+
+    /// What a press does is done again and again while a finger stays.
+    pub fn repeats(mut self) -> Self {
+        self.says.repeats = true;
         self
     }
 
@@ -1499,13 +1518,14 @@ impl<A> Node<A> {
 
     /// Can be pressed, now or at another time.
     pub fn is_control(&self) -> bool {
-        self.says.press.is_some() || !self.says.menu.is_empty()
+        let says = &self.says;
+        says.press.is_some() || !says.menu.is_empty() || says.hands_keys.is_some()
     }
 
     pub fn is_ready(&self) -> bool {
         match &self.says.press {
             Some(offer) => offer.ready().is_some(),
-            None => !self.says.menu.is_empty(),
+            None => self.is_control(),
         }
     }
 

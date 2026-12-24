@@ -40,6 +40,9 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     /** Opens a menu for the page: [chosen] and then [menuClosed] say what came of it. */
     var openMenu: (PageMenu) -> Unit = {}
 
+    /** Told as rows begin to go under the bar above the page, and as none do any more. */
+    var scrolled: (Boolean) -> Unit = {}
+
     var dark = false
         set(value) = changed(field != value) { field = value }
 
@@ -65,7 +68,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     /** When the frame being made will be seen. */
     private var seen = 0L
-    private val wants = LongArray(5)
+    private val wants = LongArray(6)
     private val sizes = FloatArray(9)
 
     init {
@@ -149,12 +152,14 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     /** Takes in what the page wants now. Called from Rust too, as it has news. */
     fun follow() {
         val (_, had, before, ticks) = wants
+        val under = wants[5]
         Native.wants(page, wants)
         val (frame, has, view, ticked) = wants
         if (had != has || before != view) {
             if (had != 0L) views[before]?.giveKeys?.invoke(false)
             if (has != 0L) views[view]?.giveKeys?.invoke(true)
         }
+        if (wants[5] != under) scrolled(wants[5] != 0L)
         if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         overWords(wants[4] != 0L)
         removeCallbacks(later)

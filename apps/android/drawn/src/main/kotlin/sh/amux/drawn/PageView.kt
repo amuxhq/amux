@@ -13,16 +13,19 @@ import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.accessibility.AccessibilityNodeProvider
 import android.provider.Settings
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -57,6 +60,20 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
      */
     var foot: () -> Int = { 0 }
     var keyboard: () -> Int = { 0 }
+
+    /** It is as tall as what is in it, where there is room for that, rather than as the room it has. */
+    var hugs = false
+
+    /** What a finger moves that pulls down where there is nothing more above: the sheet the page is in. */
+    var sheet: Pulled? = null
+
+    interface Pulled {
+        /** The finger moved this far down, or up where it is below zero. */
+        fun by(down: Float)
+
+        /** It let go, moving down so fast, in pixels a second. */
+        fun ends(down: Float)
+    }
 
     private val painter = Painter(page)
     private val views = HashMap<Long, Hosted>()
@@ -103,7 +120,10 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     }
 
     fun unhost(number: Long) {
-        removeView(views.remove(number)?.view ?: return)
+        val view = views.remove(number)?.view ?: return
+        // It says no more itself.
+        if (wants[1] != 0L && wants[2] == number) Native.hasKeys(page, number, false)
+        removeView(view)
     }
 
     /** A hosted view took the keyboard, or let it go. */
@@ -162,6 +182,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         if (wants[5] != under) scrolled(wants[5] != 0L)
         if (ticks != ticked) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         overWords(wants[4] != 0L)
+        if (hugs && !stale && whole() != whole) requestLayout()
         removeCallbacks(later)
         if (stale) return refresh()
         if (frame < 0) return
@@ -201,11 +222,11 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
     }
 
     /** Tells the page how it stands, if that changed. */
-    private fun stand(now: Long) {
-        if (width == 0 || height == 0) return
+    private fun stand(now: Long, wide: Int = width, tall: Int = height) {
+        if (wide == 0 || tall == 0) return
         val resolver = context.contentResolver
-        sizes[0] = width.toFloat()
-        sizes[1] = height.toFloat()
+        sizes[0] = wide.toFloat()
+        sizes[1] = tall.toFloat()
         sizes[2] = resources.displayMetrics.density
         sizes[5] = foot().toFloat()
         sizes[7] = keyboard().toFloat()
@@ -252,8 +273,21 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     private fun exactly(size: Float) = MeasureSpec.makeMeasureSpec(size.roundToInt(), MeasureSpec.EXACTLY)
 
-    override fun onMeasure(width: Int, height: Int) =
-        setMeasuredDimension(MeasureSpec.getSize(width), MeasureSpec.getSize(height))
+    /** How tall what is in it was, as it was last laid out to be as tall. */
+    private var whole = 0
+
+    private fun whole() = ceil(Native.whole(page)).toInt()
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val wide = MeasureSpec.getSize(widthSpec)
+        var tall = MeasureSpec.getSize(heightSpec)
+        if (hugs) {
+            stand(System.nanoTime(), wide, if (height > 0) height else tall)
+            whole = whole()
+            tall = minOf(tall, whole)
+        }
+        setMeasuredDimension(wide, tall)
+    }
 
     /** Its size changed, or one of the app's views wants to be of another. */
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -362,6 +396,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             MotionEvent.ACTION_DOWN -> {
                 finger = event.getPointerId(0)
                 cameDown = event.x to event.y
+                pulled = null
                 touch(event, 0, DOWN)
                 held = Native.held(page, event.x, event.y)
                 if (held != null) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
@@ -369,6 +404,7 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             MotionEvent.ACTION_MOVE -> {
                 val at = event.findPointerIndex(finger)
                 if (at < 0) return true
+                if (pulls(event, at)) return true
                 // The screen feels a finger more often than it shows a frame,
                 // and each time counts towards how fast it goes.
                 for (past in 0 until event.historySize) {
@@ -389,9 +425,42 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         return true
     }
 
+    /** Where a finger that moves the sheet last was on the screen, and how fast it goes. */
+    private var pulled: Float? = null
+    private val speed = VelocityTracker.obtain()
+
+    /** Whether the finger moves the sheet the page is in, rather than anything on the page. */
+    private fun pulls(event: MotionEvent, at: Int): Boolean {
+        val sheet = sheet ?: return false
+        val y = event.getRawY(at)
+        val last = pulled
+        if (last == null) {
+            val (across, down) = event.getX(at) - cameDown.first to event.getY(at) - cameDown.second
+            if (wants[5] != 0L || down < slop || down < abs(across)) return false
+            letGoOfHold()
+            touch(event, at, TAKEN)
+            speed.clear()
+            follow()
+        } else {
+            sheet.by(y - last)
+        }
+        pulled = y
+        // Where it is on the screen: the page goes with it.
+        val there = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
+        speed.addMovement(there)
+        there.recycle()
+        return true
+    }
+
     private fun ends(event: MotionEvent, at: Int, how: Int) {
         letGoOfHold()
         finger = MotionEvent.INVALID_POINTER_ID
+        if (pulled != null) {
+            pulled = null
+            speed.computeCurrentVelocity(1000)
+            sheet?.ends(speed.yVelocity)
+            return
+        }
         touch(event, at, how)
     }
 
@@ -478,13 +547,30 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
             if (id == HOST_VIEW_ID) {
                 for (place in painter.hosted) views[place.number]?.let { info?.addChild(it.view) }
             }
-            return info
+            return info?.also(::saysMore)
+        }
+
+        /** Takes from the name what Rust put at its end, and says it as Android does. */
+        private fun saysMore(info: AccessibilityNodeInfo) {
+            val said = info.contentDescription?.toString() ?: return
+            val end = said.indexOfFirst { it in UNFOLDED..MORE }
+            if (end < 0) return
+            info.contentDescription = said.take(end)
+            for (mark in said.drop(end).takeWhile { it != MORE }) {
+                info.addAction(if (mark == UNFOLDED) AccessibilityAction.ACTION_COLLAPSE else AccessibilityAction.ACTION_EXPAND)
+            }
+            said.substringAfter(MORE, "").ifEmpty { null }?.let { info.stateDescription = it }
         }
 
         override fun findFocus(of: Int) = Native.accessFocus(page, this@PageView, of)
 
-        override fun performAction(id: Int, action: Int, with: Bundle?): Boolean =
-            Native.accessDoes(page, this@PageView, id, action, with).also { follow() }
+        override fun performAction(id: Int, action: Int, with: Bundle?): Boolean {
+            val does = when (action) {
+                AccessibilityNodeInfo.ACTION_EXPAND, AccessibilityNodeInfo.ACTION_COLLAPSE -> AccessibilityNodeInfo.ACTION_CLICK
+                else -> action
+            }
+            return Native.accessDoes(page, this@PageView, id, does, with).also { follow() }
+        }
     }
 
     private companion object {
@@ -496,6 +582,10 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
         const val MOVED = 1
         const val UP = 2
         const val TAKEN = 3
+
+        // As Rust has them.
+        const val UNFOLDED = '\uE000'
+        const val MORE = '\uE002'
     }
 }
 

@@ -18,6 +18,7 @@ use gui::window::{Around, Bounce, Fingers, Input, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
+use crate::bar::{Button, On, bar};
 use crate::{Do, Drawn, FromApp, Look, Now, WebNow, Written, has, hosts, on_top, page, theme};
 
 /// What a page can have folded, by its names there.
@@ -43,7 +44,9 @@ fn faults(around: Around, page: El<Do>, fields: &[Written], own: Option<u64>) ->
     ui.around(around);
     ui.show(page, Time::ZERO);
     // Somebody wrote at length.
-    let written = fields.iter().filter(|it| matches!(it.field, FieldId::Message(_)));
+    let written = fields
+        .iter()
+        .filter(|it| matches!(it.field, FieldId::Message(_)));
     let written: Vec<_> = written.map(|it| it.number).collect();
     for page in &written {
         let (page, height) = (*page, 400.0);
@@ -121,7 +124,15 @@ fn every_page_can_be_shown_and_pressed() {
                         attached: false,
                         web: WebNow::default(),
                     };
+                    let phone = On {
+                        look: &look,
+                        now: &now,
+                        searching: false,
+                    };
                     let shown = [on_top(screen), PhonePlace::Sheet].map(|place| {
+                        let bar = bar(screen, &place, &phone);
+                        let named = |it: &Button| !it.name.is_empty();
+                        assert!(bar.start.iter().chain(&bar.end).all(named), "{bar:?}");
                         let shown = page(screen, &place, &from_app);
                         assert_eq!(shown.is_some(), has(screen, &place), "the app is told");
                         let own = hosts(&place).map(|it| it.number());

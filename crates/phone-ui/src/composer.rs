@@ -151,8 +151,7 @@ fn waits(
         false => (icons::CLOCK, MUTED, FAINT),
     };
     let size = [look.grown(18.0) + 22.0, look.grown(18.0).max(44.0)];
-    let does =
-        does.map(|(icon, name, does)| icon_button(look, icon, name, size, offer(does)));
+    let does = does.map(|(icon, name, does)| icon_button(look, icon, name, size, offer(does)));
     row([
         mark(icon, look.grown(18.0), ink).stiff(),
         column([
@@ -251,11 +250,7 @@ fn written(look: &Look, id: &ChatId, chat: &ChatPane, keys: Option<u64>, most: f
         maybe(attaching, |said| words(span(said, look.caption, FAINT))),
     ];
     let with = column(with).gap(10.0);
-    let kids = [
-        with,
-        row([field]).cross(Align::Start),
-        controls(look, id, chat),
-    ];
+    let kids = [with, field, controls(look, id, chat)];
     let [top, bottom, gap] = [14.0, 12.0, 10.0];
     // The words scroll in what is left of the height, so that what sends them
     // stays over the keyboard.

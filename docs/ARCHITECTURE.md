@@ -853,6 +853,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`gui`](../crates/gui/src/lib.rs) | A small toolkit for windows drawn by us: describing a screen, layout, text in any script, fields to write in, selecting, input, and the list of what to paint. It knows nothing of amux, of any system or of the clock; `window.rs` and `paint.rs` are its boundary with a system. `cpu.rs` draws without a window, and `seen.rs`, `steps.rs` and `film.rs` say what is on screen, do what a script says and tell frames apart, for `look` and the unseen app. |
 | [`gui-apple`](../crates/gui-apple/src/lib.rs) | What the Mac and the iPhone draw a frame with: Metal, letters by Core Text, and the system's fonts for what the app's have no sign for. |
 | [`gui-mac`](../crates/gui-mac/src/lib.rs) | `gui`'s boundary on the Mac: windows drawn through `gui-apple`, and the keys, input methods, menus, clipboard, VoiceOver and web pages that come with them. Built for the Mac alone. `scripts/buck2 run //crates/gui-mac:sample` opens one to try by hand. |
+| [`gui-ios`](../crates/gui-ios/src/lib.rs) | `gui`'s boundary on the iPhone: a page in a `UIView` of an app's, drawn through `gui-apple`, with its touches, the keyboard's coming and going, menus and VoiceOver, and the app's own native views where the page has room for them. Built for the iPhone alone; [the iPhone app](IOS.md#pages-drawn-by-the-toolkit) says how it is shown. |
 | [`gui-android`](../crates/gui-android/src/lib.rs) | `gui`'s boundary on Android: a page in a view of an app's, packed for Kotlin to draw on its `Canvas`, with the system's fonts, touches, menus and TalkBack. Built for Android alone; its other half is [`apps/android/drawn`](../apps/android/drawn/src/main/kotlin/sh/amux/drawn/PageView.kt). |
 | [`gui-windows`](../crates/gui-windows/src/lib.rs) | The same boundary on Windows: windows drawn with Direct3D and DirectWrite, and the keys, input methods, menus, clipboard, Narrator and web pages that come with them. Built for Windows alone. |
 | [`page-proxy`](../crates/page-proxy/src/lib.rs) | What the desktop app's web pages send every request through, on the Mac and on Windows: names under `localhost` go to the device the page is of, and nothing reaches a server on this one from a page that may not. |
@@ -960,6 +961,7 @@ The allowed sets encode the layering above:
 | `gui-apple` | `gui` | the painter the Mac and the iPhone share, which knows a Metal layer and no window |
 | `gui-android` | `gui` | a page in an Android view; what is shown in it is the caller's |
 | `gui-mac` | `gui`, `gui-apple`, `page-proxy` | the Mac's windows; what is shown in them is the caller's |
+| `gui-ios` | `gui`, `gui-apple` | a page in a view on the iPhone; what is shown in it is the caller's |
 | `gui-windows` | `gui`, `page-proxy` | Windows' windows; what is shown in them is the caller's |
 | `ui-parts` | `app-core`, `gui`, `ui-code`, `ui-format`, `ui-state`, `wire` | what the desktop and the phones draw alike |
 | `desk-ui` | `app-core`, `app-desk`, `gui`, `ui-format`, `ui-parts`, `ui-state`, `wire` | the desktop screens, described from the core's values |

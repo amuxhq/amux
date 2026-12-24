@@ -53,9 +53,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import sh.amux.appcore.Act
-import sh.amux.appphone.PhoneIntent
-import sh.amux.bridge.DrawnPage
-import sh.amux.bridge.PageHost
 import sh.amux.appcore.FeedAct
 import sh.amux.appcore.Offer
 import sh.amux.appcore.OfferView
@@ -109,10 +106,6 @@ fun ChatPage(
     blob: (ByteKey) -> ByteArray?,
     modifier: Modifier = Modifier,
     platform: ComposerPlatform = ComposerPlatform(),
-    /** Makes its page of the core's own drawing; none where it is made here. */
-    drawn: ((PageHost) -> DrawnPage?)? = null,
-    send: (PhoneIntent) -> Unit = {},
-    report: () -> Unit = {},
 ) {
     val colors = AmuxTheme.colors
     // Start at the saved reading position or the newest row when rows are
@@ -140,7 +133,6 @@ fun ChatPage(
     LaunchedEffect(overviewInHand) { if (overviewInHand) focus.clearFocus() }
     var barPx by remember { mutableIntStateOf(0) }
     var dockPx by remember { mutableIntStateOf(0) }
-    var drawnScrolled by remember(chat.id) { mutableStateOf(false) }
     AmuxGround(modifier = modifier.testTag(TestTags.SCREEN_CHAT)) {
         Scaffold(
             // Modal: TalkBack stays on the card.
@@ -148,26 +140,12 @@ fun ChatPage(
             containerColor = Color.Transparent,
             contentColor = colors.ink,
             topBar = {
-                val scrolled by remember { derivedStateOf { drawnScrolled || listState.canScrollBackward } }
+                val scrolled by remember { derivedStateOf { listState.canScrollBackward } }
                 Box(Modifier.onSizeChanged { barPx = it.height }) {
                     ChatPageBar(chat = chat, scrolled = scrolled, back = back, press = press, open = open)
                 }
             },
         ) { padding ->
-            if (drawn != null) {
-                DrawnChat(
-                    chat = chat,
-                    make = drawn,
-                    send = send,
-                    act = act,
-                    blob = blob,
-                    platform = platform,
-                    report = report,
-                    scrolled = { drawnScrolled = it },
-                    modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                )
-                return@Scaffold
-            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -211,42 +189,45 @@ fun ChatPage(
             }
         }
         val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
-        // A page that is not drawn here has the card in it.
-        if (drawn == null) {
-            ChatCardLayer(
-                chat = chat,
-                reveal = reveal,
-                insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
-                dock = with(density) { dockPx.toDp() },
-                press = press,
-                open = open,
-            )
-        }
+        ChatCardLayer(
+            chat = chat,
+            reveal = reveal,
+            insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
+            dock = with(density) { dockPx.toDp() },
+            press = press,
+            open = open,
+        )
         chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press) }
-        // Whether to stop the subagent this chat is of. A job of the agent's
-        // is asked about on the card, under its row.
-        chat.card.value?.stopping?.takeIf { it.job == null }?.let { question ->
-            ReviewConfirm(
-                question = ChatWords.stopJob(chat.agent.value.name),
-                detail = ChatWords.STOP_SUBAGENT_LEAVES,
-                confirm = stringResource(R.string.chat_composer_native_stop),
-                confirmTag = ChatComposerTags.NATIVE_STOP_CONFIRM,
-                onConfirm = { press(question.stop) },
-                onDismiss = { press(question.keep) },
-            )
-        }
-        // The review's drafts are discarded from the composer's chip too,
-        // and the review asks first.
-        (chat.review.value?.question as? ReviewQuestion.Discard)?.let { question ->
-            ReviewConfirm(
-                question = ChatWords.discardDrafts(question.comments.toInt()),
-                detail = ChatWords.DISCARD_DRAFTS_DETAIL,
-                confirm = stringResource(R.string.review_discard_drafts),
-                confirmTag = ChatComposerTags.REVIEW_DISCARD_CONFIRM,
-                onConfirm = { press(question.confirm) },
-                onDismiss = { press(question.cancel) },
-            )
-        }
+        ChatQuestions(chat, press)
+    }
+}
+
+/** What is asked over the whole of a chat before it is done. */
+@Composable
+internal fun ChatQuestions(chat: ChatMirror, press: (Offer) -> Unit) {
+    // Whether to stop the subagent this chat is of. A job of the agent's
+    // is asked about on the card, under its row.
+    chat.card.value?.stopping?.takeIf { it.job == null }?.let { question ->
+        ReviewConfirm(
+            question = ChatWords.stopJob(chat.agent.value.name),
+            detail = ChatWords.STOP_SUBAGENT_LEAVES,
+            confirm = stringResource(R.string.chat_composer_native_stop),
+            confirmTag = ChatComposerTags.NATIVE_STOP_CONFIRM,
+            onConfirm = { press(question.stop) },
+            onDismiss = { press(question.keep) },
+        )
+    }
+    // The review's drafts are discarded from the composer's chip too,
+    // and the review asks first.
+    (chat.review.value?.question as? ReviewQuestion.Discard)?.let { question ->
+        ReviewConfirm(
+            question = ChatWords.discardDrafts(question.comments.toInt()),
+            detail = ChatWords.DISCARD_DRAFTS_DETAIL,
+            confirm = stringResource(R.string.review_discard_drafts),
+            confirmTag = ChatComposerTags.REVIEW_DISCARD_CONFIRM,
+            onConfirm = { press(question.confirm) },
+            onDismiss = { press(question.cancel) },
+        )
     }
 }
 
@@ -271,7 +252,7 @@ private fun NotDone(notDone: NotDoneView, press: (Offer) -> Unit) {
 }
 
 @Composable
-private fun ChatPageBar(
+internal fun ChatPageBar(
     chat: ChatMirror,
     scrolled: Boolean,
     back: (() -> Unit)?,

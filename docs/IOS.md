@@ -363,6 +363,34 @@ its way the last one keeps colouring the lines that still read the same.
 under an edit card's green and red; the Mac's palette is held to the same rule,
 by the same checking code (`CodeContrast`), in the Mac's own tests.
 
+## Pages drawn by the toolkit
+
+A page can be drawn by the core's own toolkit ([Desktop UI](DESKTOP_UI.md))
+rather than by this package's views. It is off unless the app is launched with
+`-drawnPages YES`, and every page not drawn is this package's own, as before.
+
+The app asks `PhoneApp.page(place:host:)` for a `PhonePlace`: a tab, a page of
+the stack, or the sheet. It gives a `DrawnPage`, whose view goes where the
+page's own would, or nothing. `DrawnPages.swift` in the app turns that into the
+`DrawnPage` of `AmuxFeatures`, which knows nothing of the bridge.
+
+- `DrawnPageScreen` shows any page but a chat's. This package's screen for the
+  same page stands behind it, hidden, and still fills the bar and presents what
+  the page asks for, such as the picker for photos. What a page needs of that
+  screen is in `DrawnPageOwner`.
+- `ChatScreenController` shows a chat's page itself, since it has more around
+  it than a bar.
+- **Fields are native.** The page says which it has and where; `PageFields`
+  makes a view for each and gives it back its height. A message keeps the
+  composer's own field, and any other is a `PlainPageField`.
+- **A page takes a new screen after Swift's mirror has it.** `Phone.show`
+  calls `levelPages()` last. A page told sooner would have the app act on what
+  the mirror does not know yet.
+- **`Scroll` in `gui-ios` stands around the page's view.** The page scrolls
+  itself. UIKit fades what is under a bar, answers a tap on the status bar and
+  drags the keyboard away only for a scroll view, so this one stands as far
+  down as the page has scrolled, and takes no finger from it.
+
 ## Accounts and profiles
 
 App startup does not require an account. The phone is one installation of

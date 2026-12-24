@@ -77,6 +77,8 @@ pub struct ReviewPageView {
     pub jump: Option<ReviewJump>,
     /// What is being read.
     pub here: Option<ReviewHere>,
+    /// The map is over the page ([`ReviewAct::Map`]).
+    pub map: bool,
     /// The files whose changed functions and types the map lists: the one
     /// the page rests on, and those the person opened.
     pub outlines: Vec<String>,
@@ -374,6 +376,7 @@ impl Review {
             writing: self.writing_view(ready),
             jump: page.jump.clone(),
             here: self.here(),
+            map: self.map,
             outlines: self.outlines(),
             fresh: page.fresh.clone(),
             comments: self.comment_offers(ready),

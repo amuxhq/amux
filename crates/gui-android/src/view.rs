@@ -23,6 +23,7 @@ use jni::{JNIEnv, JavaVM};
 
 use crate::installed::path_of;
 use crate::pack::{Packed, pack};
+use crate::still;
 
 /// The time now, on the clock every content is told the time by. A touch and
 /// a frame are told by the same one.
@@ -34,6 +35,12 @@ pub fn now() -> Time {
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
     Time::new(now.tv_sec as u64, now.tv_nsec as u32)
 }
+
+/// At the end of a name: that what it folds away shows or does not, and
+/// before more on it, as why it cannot be pressed.
+const UNFOLDED: char = '\u{E000}';
+const FOLDED: char = '\u{E001}';
+const MORE: char = '\u{E002}';
 
 thread_local! {
     static HALVES: Cell<bool> = const { Cell::new(false) };
@@ -166,6 +173,21 @@ impl View {
             let away = at.is_some_and(|at| at.y1 <= 0.0 || at.y0 >= tall);
             if node.role() == Role::WebView || away {
                 node.set_hidden();
+            }
+            // Both of these the adapter keeps to itself, so they go in the
+            // name, which `PageView` takes them from again.
+            let mut said = String::new();
+            if let Some(open) = node.is_expanded() {
+                node.clear_toggled();
+                said.push(if open { UNFOLDED } else { FOLDED });
+            }
+            if let Some(more) = node.description() {
+                said.push(MORE);
+                said.push_str(more);
+            }
+            if !said.is_empty() {
+                let name = node.label().unwrap_or_default().to_owned();
+                node.set_label(name + &said);
             }
         }
         let opens = told
@@ -371,6 +393,7 @@ native! {
     fn attach = Java_sh_amux_drawn_Native_attach(env, view, host: JObject<'a>) {
         let vm = env.get_java_vm().expect("there is one");
         let host = env.new_weak_ref(host).ok().flatten().expect("a view");
+        still::found(&mut env);
         let _ = view.host.set((vm, host));
     }
 
@@ -466,6 +489,11 @@ native! {
         let scrolled = wants.scrolled.into();
         let all = [frame, has, keys, wants.ticks.into(), over, scrolled];
         env.set_long_array_region(&into, 0, &all).expect("six");
+    }
+
+    /// How tall all of it would be at the width it has.
+    fn whole = Java_sh_amux_drawn_Native_whole(env, view) -> jfloat {
+        view.content.tall()
     }
 
     /// The menu beside the words that are selected, if there is to be one.

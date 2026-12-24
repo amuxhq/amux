@@ -11,8 +11,7 @@ use gui_ios::{Scroll, View};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
-use objc2_ui_kit::UIView;
-use phone_ui::Look;
+use phone_ui::{Look, Still};
 
 use super::PageHost;
 use super::drawn::Page;
@@ -59,11 +58,8 @@ impl Held {
         Retained::as_ptr(&self.page.view.scroll) as u64
     }
 
-    pub fn has_field(&self, number: u64, view: u64) {
-        // SAFETY: the app hands over a view it holds meanwhile.
-        if let Some(view) = unsafe { Retained::retain(view as *mut UIView) } {
-            self.page.view.view.host(number, view);
-        }
+    pub fn field_place(&self, number: u64) -> u64 {
+        Retained::as_ptr(&self.page.view.view.host(number)) as u64
     }
 
     pub fn field_gone(&self, number: u64) {
@@ -90,6 +86,11 @@ pub fn elsewhere(does: impl FnOnce() + Send + 'static) {
 
 pub fn on_main(does: impl FnOnce() + Send + 'static) {
     DispatchQueue::main().exec_async(does);
+}
+
+/// None of a video's frames is read here yet: it stands as a file.
+pub fn still(_: &[u8], _: &str, _: u32) -> Option<Still> {
+    None
 }
 
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".

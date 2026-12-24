@@ -8,6 +8,14 @@ protocol DrawnPageOwner {
     /// Its own field, where a plain one would not do.
     func pageField(_ field: FieldId) -> (any PageField)?
     func pick(photos: Bool)
+    /// Back from a page that is part of this one, while it shows.
+    var back: (() -> Void)? { get }
+}
+
+extension DrawnPageOwner {
+    func pageField(_ field: FieldId) -> (any PageField)? { nil }
+    func pick(photos: Bool) {}
+    var back: (() -> Void)? { nil }
 }
 
 /// The screen of a page the core's toolkit draws, where this package has one
@@ -23,6 +31,9 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
     private lazy var search = makeNavIconButton(
         icon: .search, identifier: "page.search", label: String(localized: "Search"), design: design
     ) { [weak self] in self?.search(true) }
+    private lazy var back = makeNavIconButton(
+        icon: .chevronLeft, identifier: "page.back", label: String(localized: "Back"), design: design
+    ) { [weak self] in self?.owner?.back?() }
     private var searching = false
 
     private var owner: (any DrawnPageOwner)? { own as? any DrawnPageOwner }
@@ -68,9 +79,8 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost {
         let shown = own.navigationItem
         // A large title shrinks with a scroll view the system can follow.
         navigationItem.largeTitleDisplayMode = .never
-        if navigationItem.leftBarButtonItems != shown.leftBarButtonItems {
-            navigationItem.leftBarButtonItems = shown.leftBarButtonItems
-        }
+        let left = owner?.back == nil ? shown.leftBarButtonItems : [back]
+        if navigationItem.leftBarButtonItems != left { navigationItem.leftBarButtonItems = left }
         // The page has a search of its own, and only the way in is the bar's.
         if shown.searchController != nil, !searching {
             navigationItem.rightBarButtonItems = [search] + (shown.rightBarButtonItems ?? [])

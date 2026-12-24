@@ -115,7 +115,7 @@ private fun DeviceList(devices: DevicesView, network: NetworkView?, nowMs: Long,
 }
 
 @Composable
-private fun devicesSubtitle(paired: List<DeviceRow>): String? {
+internal fun devicesSubtitle(paired: List<DeviceRow>): String? {
     if (paired.isEmpty()) return null
     // A device still being dialled as the app comes forward counts as
     // reachable, as it was when the app was put away.
@@ -267,7 +267,7 @@ private fun UnpairDialog(question: UnpairQuestion, press: (Offer) -> Unit) {
 
 /** A change to the list that was not made, until it is put away. */
 @Composable
-private fun DevicesProblemDialog(problem: DevicesProblem, press: (Offer) -> Unit) {
+internal fun DevicesProblemDialog(problem: DevicesProblem, press: (Offer) -> Unit) {
     val colors = AmuxTheme.colors
     AlertDialog(
         onDismissRequest = { press(problem.putAway) },

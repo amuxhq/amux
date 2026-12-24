@@ -7,6 +7,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod bar;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod drawn;
 #[cfg(target_os = "ios")]
@@ -19,6 +20,7 @@ use android as system;
 use app_core::FieldId;
 use app_core::kit::Given;
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
+pub use bar::{BarAct, BarButton, BarChanged, BarChoice, BarShows, DrawnBar};
 #[cfg(target_os = "ios")]
 use ios as system;
 
@@ -40,6 +42,31 @@ pub struct DrawnField {
     pub number_wanted: bool,
 }
 
+/// A sheet the app is to put up, with [`PhonePlace::Sheet`] in it.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct DrawnSheet {
+    /// Another's is another sheet, which comes up as this one goes.
+    pub id: u64,
+    /// What pulling it down does, or going back; none where only what is on
+    /// it answers it.
+    pub shuts: Option<PhoneIntent>,
+    /// It takes the whole screen.
+    pub whole: bool,
+}
+
+impl DrawnSheet {
+    /// The one there is to be over everything on the screen, if there is one.
+    pub(crate) fn now(screen: &PhoneScreen) -> Option<Self> {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        return drawn::sheet(screen);
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        {
+            let _ = screen;
+            None
+        }
+    }
+}
+
 /// What a page has the app around it do. Called on the main thread.
 #[uniffi::export(with_foreign)]
 pub trait PageHost: Send + Sync {
@@ -53,11 +80,13 @@ pub trait PageHost: Send + Sync {
     /// Empties a field as the person would by hand: what they had written
     /// goes from it, and it says so to the core.
     fn clears(&self, field: FieldId);
-    /// The person is done with the search they asked for
-    /// ([`DrawnPage::searches`]).
-    fn search_ended(&self);
     /// These are the fields the page has from now on.
     fn writes_in(&self, fields: Vec<DrawnField>);
+    /// This is the bar over the page from now on. First told as the page is
+    /// made.
+    fn bar(&self, bar: DrawnBar);
+    /// Shows the files of the review on the page, to go to one of them.
+    fn shows_review_map(&self);
     /// What is half written in the field is taken as it is: something is
     /// about to be done with its words.
     fn finishes_writing(&self);
@@ -112,22 +141,34 @@ impl DrawnPage {
         0
     }
 
-    /// The person asked for the page's search in the app's own bar, or ended
-    /// it there.
-    pub fn searches(&self, on: bool) {
+    /// Whether it is on screen. One that is not takes in nothing new until it
+    /// is again; the app keeps it so that it is as it was left.
+    pub fn on_screen(&self, on: bool) {
         #[cfg(any(target_os = "ios", target_os = "android"))]
-        self.held.get_on_main(move |it| it.page.searches(on));
+        self.held.get_on_main(move |it| it.page.on_screen(on));
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let _ = on;
     }
 
-    /// Has a `UIView` the person writes in stand where the page has room for
-    /// the field of this number. The page holds it.
-    pub fn has_field(&self, number: u64, view: u64) {
+    /// The screen as it froze for the report the page is of, as a picture's
+    /// file.
+    pub fn froze(&self, picture: Vec<u8>) {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        self.held.get_on_main(move |it| it.page.froze(picture));
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let _ = picture;
+    }
+
+    /// The `UIView` that stands where the page has room for the field of this
+    /// number, for the app to put its own in. The page places what is in it.
+    pub fn field_place(&self, number: u64) -> u64 {
         #[cfg(target_os = "ios")]
-        self.held.get_on_main(|it| it.has_field(number, view));
+        return self.held.get_on_main(|it| it.field_place(number));
         #[cfg(not(target_os = "ios"))]
-        let _ = (number, view);
+        {
+            let _ = number;
+            0
+        }
     }
 
     /// The page has no such field any more.

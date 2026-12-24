@@ -9,7 +9,7 @@ use ui_format::{AttachmentView, LineKind, ProsePart};
 
 use crate::pocket::{ChatPocket, PHONE, PICTURE, Scene, Screens, said};
 
-pub const SCENES: &[Scene] = &[page, since_last, drafts_stale, empty, round];
+pub const SCENES: &[Scene] = &[page, since_last, drafts_stale, drafts_kept, empty, round];
 
 const TEST: &str = "crates/relay/tests/reconnect.rs";
 const LINK: &str = "crates/relay/src/link.rs";
@@ -71,6 +71,16 @@ fn drafts_stale(screens: &Screens) {
     assert_eq!(banners, &[ReviewBanner::ChangedSinceYouStarted]);
     assert!(review_page(&cp).refresh.ready().is_some());
     cp.write(screens, "review.drafts-stale");
+}
+
+/// Comments left for later, while the agent works.
+fn drafts_kept(screens: &Screens) {
+    let mut cp = relay_fix();
+    cp.say("Look for the same race in the phone’s link.");
+    open(&mut cp);
+    comment(&mut cp, SETTLED, TIMEOUT_ASKED);
+    cp.p.back();
+    cp.write(screens, "composer.review");
 }
 
 fn empty(screens: &Screens) {

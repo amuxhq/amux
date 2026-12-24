@@ -13,7 +13,8 @@
 //! of a page is a function too, of [`Look`] and the piece of the value it draws
 //! and nothing more, so that whoever reads it sees all it can depend on. A new
 //! page has a file of its own, or a folder where it has several parts, and one
-//! arm in [`on_show`], which puts it in `just look` and in the check over every
+//! arm in [`page`] and in [`draws`] (and in [`stands_for`], if it has a clock),
+//! which puts it in `just look` and in the check over every
 //! story (`stories.rs`).
 //!
 //! **The page fills the screen and keeps clear of the system.** Its rows go
@@ -34,7 +35,7 @@
 //! `radio`, `segmented`, `round`, `icon_button`, `cross`, `panel`. **Rows**,
 //! the groups they stand in and a sheet's inside are in `rows.rs`. Where the two
 //! systems differ the control does, and asks `look.system` itself; a page
-//! never asks which phone it is on. What a finger rests on has `.held(HELD)`.
+//! asks which phone it is on only for the order its parts stand in. What a finger rests on has `.held(HELD)`.
 //! Nothing is there for a pointer: no hover, no help.
 //!
 //! **Pressing** takes the core's own offer: `offer(&view.send)`, which is
@@ -83,18 +84,23 @@ mod fields;
 mod files;
 mod foot;
 pub mod look;
+mod new_agent;
+mod overview;
 mod review;
 pub mod rows;
 mod step;
 #[cfg(test)]
 mod stories;
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::time::Duration;
 
 pub use agents::agent_menu;
-use app_core::Tool;
+use app_core::card::CardView;
 use app_core::files::FilesOf;
-use app_phone::{PhonePage, PhoneScreen, Tab};
+use app_core::{ChatPane, Tool};
+use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use does::Do;
 pub use drawn::{Drawn, Film, Made, Work};
@@ -113,21 +119,72 @@ pub struct FromApp<'a> {
     /// The person asked for the search of the list of agents, from the
     /// system's bar, and has not ended it ([`Do::EndSearch`]).
     pub searching: bool,
+    /// What the person has unfolded there, by its name ([`Do::Fold`]). It is
+    /// forgotten with the view.
+    pub unfolded: &'a BTreeSet<String>,
 }
 
-/// The page the phone shows now, and its fields; nothing where that page is
-/// not drawn here.
-pub fn on_show(screen: &PhoneScreen, app: &FromApp) -> Option<(El<Do>, Vec<Written>)> {
-    let Some(page) = screen.frame.stack.last() else {
-        return match screen.frame.tab {
-            Tab::Agents => Some((agents::agents(screen, app), agents::written(screen, app))),
-            Tab::Devices => None,
-        };
-    };
-    match &page.page {
-        PhonePage::Chat(id) | PhonePage::Message(id) => {
-            Some((chat(screen, id, app), written(screen, id, app.now)))
+/// What stands in a place and its fields, where that is drawn here and is on
+/// the phone now. The `around` of a sheet is its own.
+pub fn page(
+    screen: &PhoneScreen,
+    place: &PhonePlace,
+    app: &FromApp,
+) -> Option<(El<Do>, Vec<Written>)> {
+    if !draws(screen, place) {
+        return None;
+    }
+    match place {
+        PhonePlace::Tab(Tab::Agents) => {
+            Some((agents::agents(screen, app), agents::written(screen, app)))
         }
+        PhonePlace::Tab(Tab::Devices) => None,
+        PhonePlace::Page(page) => on_stack(screen, page, app),
+        PhonePlace::Sheet => Some(match in_sheet(screen)? {
+            InSheet::NewAgent => (
+                new_agent::new_agent(screen, app),
+                new_agent::written(screen),
+            ),
+            InSheet::Settings(chat, card) => (overview::settings(chat, card, app), Vec::new()),
+        }),
+    }
+}
+
+/// Whether [`page`] has this place now. Where it has not, the app shows a
+/// page of its own, or leaves as it was one that is on its way out.
+pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
+    match place {
+        PhonePlace::Tab(tab) => *tab == Tab::Agents && screen.frame.tab == *tab,
+        PhonePlace::Page(page) => {
+            let drawn = matches!(
+                page,
+                PhonePage::Chat(_)
+                    | PhonePage::Message(_)
+                    | PhonePage::NewAgent
+                    | PhonePage::Tool(_, Tool::Review | Tool::Folder(_) | Tool::File(_))
+                    | PhonePage::DeviceFiles(..)
+                    | PhonePage::Settled
+            );
+            drawn && screen.frame.stack.iter().any(|it| it.page == *page)
+        }
+        PhonePlace::Sheet => in_sheet(screen).is_some(),
+    }
+}
+
+fn on_stack(
+    screen: &PhoneScreen,
+    page: &PhonePage,
+    app: &FromApp,
+) -> Option<(El<Do>, Vec<Written>)> {
+    match page {
+        PhonePage::Chat(id) | PhonePage::Message(id) => {
+            let page = overview::over(chat(screen, id, app), screen, id, app);
+            Some((page, written(screen, id, app.now)))
+        }
+        PhonePage::NewAgent => Some((
+            new_agent::new_agent(screen, app),
+            new_agent::written(screen),
+        )),
         PhonePage::Tool(id, tool @ (Tool::Folder(_) | Tool::File(_))) => {
             of_files(screen, &FilesOf::Agent(id.clone()), tool, app)
         }
@@ -154,6 +211,48 @@ fn of_files(
         Tool::File(id) => {
             let written = files::file_written(screen, of, *id);
             Some((files::file(screen, of, *id, app), written))
+        }
+        _ => None,
+    }
+}
+
+/// What a sheet can hold.
+enum InSheet<'a> {
+    NewAgent,
+    /// What an agent runs on, from its chat.
+    Settings(&'a ChatPane, &'a CardView),
+}
+
+fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
+    if let Some(sheet) = &screen.frame.sheet {
+        return match sheet.kind {
+            SheetKind::NewAgent => Some(InSheet::NewAgent),
+            SheetKind::Settings | SheetKind::Accounts => None,
+        };
+    }
+    let page = screen.frame.stack.last()?;
+    let (PhonePage::Chat(id) | PhonePage::Message(id)) = &page.page else {
+        return None;
+    };
+    let chat = screen.chats.get(id)?;
+    let card = chat.card.as_ref().filter(|it| it.picking.is_some())?;
+    Some(InSheet::Settings(chat, card))
+}
+
+/// What the phone shows now, beneath any sheet.
+pub fn on_top(screen: &PhoneScreen) -> PhonePlace {
+    match screen.frame.stack.last() {
+        Some(top) => PhonePlace::Page(top.page.clone()),
+        None => PhonePlace::Tab(screen.frame.tab),
+    }
+}
+
+/// How long a place stands as it is though nothing happens: a clock on it
+/// says something else then. Nothing where it has none.
+pub fn stands_for(screen: &PhoneScreen, place: &PhonePlace, now_ms: i64) -> Option<Duration> {
+    match place {
+        PhonePlace::Page(PhonePage::Chat(id) | PhonePage::Message(id)) => {
+            chat::stands_for(screen, id, now_ms)
         }
         _ => None,
     }

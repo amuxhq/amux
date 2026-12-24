@@ -298,9 +298,10 @@ fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
         ticked: false,
         shortcut: None,
     };
+    let field = || FieldId::Message(id.clone());
     let attach = round(look, "Attach", mark(icons::PLUS, 21.0, INK), SUNKEN).menu(vec![
-        picks("Photo", Do::PickPhotos(id.clone())),
-        picks("File", Do::PickFiles(id.clone())),
+        picks("Photo", Do::PickPhotos(field())),
+        picks("File", Do::PickFiles(field())),
     ]);
     let runs = maybe(chat.card.as_ref(), |card| {
         let agent = chat.agent.card.as_ref();
@@ -318,7 +319,9 @@ fn controls(look: &Look, id: &ChatId, chat: &ChatPane) -> El<Do> {
         ])
         .gap(10.0)
     };
-    match look.stacks() {
+    // The model has a line to itself well before other things stack: it is
+    // the one that would be cut.
+    match look.text >= 1.3 {
         true => column([row([runs, space()]), buttons(nothing())]).gap(10.0),
         false => buttons(runs),
     }
@@ -356,6 +359,9 @@ fn runs_on(
         }
         rich(said).lines(if look.stacks() { 3 } else { 1 })
     };
+    // Both ways it can be written are there, and it is read once.
+    let read = rest.iter().map(|(one, _)| one.as_str());
+    let read: Vec<_> = [model.as_str()].into_iter().chain(read).collect();
     let words = by_hand_wide(
         [said(&rest, effort), said(&rest[effort..], 0)],
         |room| (0.0, room.natural(0)),
@@ -379,6 +385,7 @@ fn runs_on(
     .round(17.0)
     .fill(SUNKEN)
     .held(HELD)
+    .name(read.join(", "))
     .press(does)
 }
 

@@ -1,0 +1,19 @@
+[package]
+name = "gui-android"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "What an Android view shows of the gui toolkit: JNI, the system's fonts and TalkBack"
+publish = false
+
+[dependencies]
+gui = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+accesskit_android = { workspace = true }
+jni = { workspace = true }
+libc = { workspace = true }
+memmap2 = { workspace = true }
+
+[lints]
+workspace = true

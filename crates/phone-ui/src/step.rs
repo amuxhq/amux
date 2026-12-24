@@ -11,7 +11,7 @@ use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::feed::Run;
 use ui_parts::pictures::whole;
-use ui_parts::prose::prose;
+use ui_parts::prose::{file_menu, prose};
 use ui_parts::said::plural;
 use ui_parts::step::{self, Below, Ink, Line, More, Opens};
 use ui_parts::{icons, middle};
@@ -96,7 +96,7 @@ pub fn cell(look: &Look, icon: El<Do>) -> El<Do> {
 /// The agent is at work here. It fades and does not move.
 pub fn working() -> El<Do> {
     let round = column([]).size(6.0, 6.0).round(3.0).fill(MUTED);
-    round.breathes(Duration::from_millis(850))
+    round.breathes(Duration::from_millis(1700))
 }
 
 fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
@@ -128,8 +128,9 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         match line.file {
             Some((path, opens)) => subject
                 .role(Role::Link)
-                .help(path)
+                .help(path.clone())
                 .round(4.0)
+                .second_menu(file_menu(&path, opens.clone()))
                 .press(Offer::Ready(opens)),
             None => subject,
         }
@@ -197,9 +198,8 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         does => head.round(CONTROL).press(does),
     };
     let head = match line.opens {
-        Opens::Chat => head.name("Open chat"),
         Opens::More(open) => head.on(open).role(Role::DisclosureTriangle),
-        Opens::Nothing => head,
+        Opens::Chat | Opens::Nothing => head,
     };
     let under = |what: El<Do>| column([what]).pads([3.0, 0.0, 0.0, WORDS]);
     let command = maybe(line.command, |command| {

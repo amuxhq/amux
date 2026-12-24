@@ -15,9 +15,8 @@ mod screen;
 
 use app_core::accounts::{AccountsAct, Holder};
 use app_core::asks::Questions;
-use app_core::card::Overview;
+use app_core::card::{CardAct, Overview};
 use app_core::composer::ComposerNews;
-use app_core::card::CardAct;
 use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Keyboard, Kit, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentNews};
@@ -151,6 +150,17 @@ impl PhonePage {
             _ => None,
         }
     }
+}
+
+/// Where on the phone something is shown. Several are there at once: a page
+/// slides over the one beneath, and a sheet stands over both.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PhonePlace {
+    /// What a tab's stack stands on.
+    Tab(Tab),
+    Page(PhonePage),
+    /// Over the tabs and their pages.
+    Sheet,
 }
 
 /// What is shown over the tabs.

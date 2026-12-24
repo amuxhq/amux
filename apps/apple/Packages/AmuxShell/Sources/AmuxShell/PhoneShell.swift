@@ -250,12 +250,22 @@ public final class PhoneShellController: AmuxViewController,
     }
 
     private func makeStackController(for item: StackPage) -> UIViewController {
+        let own = makeOwnController(for: item)
+        return switch item.page {
+        // It has more around its page than a bar, and draws it itself.
+        case .chat, .message, .tool(_, .card): own
+        default: DrawnPageScreen.over(own, page: item.page, phone: phone, design: design)
+        }
+    }
+
+    private func makeOwnController(for item: StackPage) -> UIViewController {
         let leave: @MainActor () -> Void = { [weak self] in
             self?.phone.send(.leave(item.id))
         }
         switch item.page {
         case .chat(let chatId), .message(let chatId):
-            return CoreChatHostController(mirror: mirror, id: chatId, phone: phone, back: leave, design: design)
+            return CoreChatHostController(
+                mirror: mirror, id: chatId, page: item.page, phone: phone, back: leave, design: design)
         case .tool(let chatId, let tool):
             return makeToolController(chatId: chatId, tool: tool, back: leave)
         case .deviceFiles(let of, let tool):
@@ -284,7 +294,8 @@ public final class PhoneShellController: AmuxViewController,
         let subject = FilesSubject(device: device, agent: true, branch: branch)
         switch tool {
         case .card:
-            return CoreChatHostController(mirror: mirror, id: chatId, phone: phone, back: back, design: design)
+            return CoreChatHostController(
+                mirror: mirror, id: chatId, page: .tool(chatId, tool), phone: phone, back: back, design: design)
         case .review:
             return CoreReviewHostController(mirror: mirror, id: chatId, phone: phone, back: back, design: design)
         case .files:
@@ -762,6 +773,7 @@ private final class CoreChatHostController: AmuxViewController,
 {
     private let mirror: PhoneMirror
     private let chatId: ChatId
+    private let page: PhonePage
     private let phone: PhoneDoing
     private let back: @MainActor () -> Void
 
@@ -773,12 +785,14 @@ private final class CoreChatHostController: AmuxViewController,
     init(
         mirror: PhoneMirror,
         id: ChatId,
+        page: PhonePage,
         phone: PhoneDoing,
         back: @escaping @MainActor () -> Void,
         design: Design
     ) {
         self.mirror = mirror
         self.chatId = id
+        self.page = page
         self.phone = phone
         self.back = back
         super.init(design: design)
@@ -808,6 +822,7 @@ private final class CoreChatHostController: AmuxViewController,
             let child = ChatScreenController(
                 chat: chat,
                 id: chatId,
+                page: page,
                 mirror: mirror,
                 phone: phone,
                 back: back,

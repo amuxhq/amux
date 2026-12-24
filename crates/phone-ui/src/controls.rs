@@ -54,7 +54,7 @@ pub fn button(look: &Look, said: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         (_, false) => FAINT,
         (Tone::First, _) => GROUND,
         (Tone::Beside, _) => INK,
-        (Tone::Undoes, _) => REMOVED,
+        (Tone::Undoes, _) => ON_ACCENT,
     };
     let word = words(span(said.to_owned(), look.body.weight(SEMIBOLD), ink)).lines(1);
     let shown = middle(word)
@@ -63,7 +63,8 @@ pub fn button(look: &Look, said: &str, tone: Tone, does: Offer<Do>) -> El<Do> {
         .round(14.0);
     let shown = match (tone, ready) {
         (Tone::First, true) => shown.fill(INK).held(INK.alpha(200, 200)),
-        (Tone::First, false) => shown.fill(SUNKEN),
+        (Tone::Undoes, true) => shown.fill(REMOVED).held(REMOVED.alpha(200, 200)),
+        (Tone::First | Tone::Undoes, false) => shown.fill(SUNKEN),
         _ => shown.border(1.0, LINE).held(HELD),
     };
     shown.press(does)

@@ -76,10 +76,14 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
     let search = maybe(searches(view, app).then_some(()), |()| search(look, view));
-    let entries = entries(screen, view);
+    let entries = entries(screen, view, look.system);
     let clear = [8.0, right, bottom + UNDER, left];
+    // What is found has a place of its own to be scrolled to, so that the
+    // list is where it was once the search is over.
+    let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
+    let key = if narrowed { "found" } else { "agents" };
     let kids = [
-        shown(look, "agents", entries).pads(clear),
+        shown(look, key, entries).pads(clear),
         // The rows go under the bar where nothing else does.
         column([search]).pads([top, right, 0.0, left]).fill(GROUND),
     ];
@@ -143,7 +147,7 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
     .el()
 }
 
-fn entries(screen: &PhoneScreen, view: &AgentListView) -> Vec<Entry> {
+fn entries(screen: &PhoneScreen, view: &AgentListView, system: System) -> Vec<Entry> {
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
     let write = || from_frame(&screen.frame.offers.new_agent);
     let mut all = Vec::new();
@@ -173,7 +177,14 @@ fn entries(screen: &PhoneScreen, view: &AgentListView) -> Vec<Entry> {
         match section.kind {
             SectionKind::Closed if !narrowed => {}
             SectionKind::Working => {
-                all.push(Entry::Working(section.count, offer(&section.fold)));
+                // Android's is not folded; nor is what a search finds.
+                let folds = system == System::Iphone || section.folded;
+                let fold = if folds {
+                    offer(&section.fold)
+                } else {
+                    Offer::Hidden
+                };
+                all.push(Entry::Working(section.count, fold));
                 all.extend(rows.map(Entry::AtWork));
             }
             kind => {
@@ -184,13 +195,17 @@ fn entries(screen: &PhoneScreen, view: &AgentListView) -> Vec<Entry> {
             }
         }
     }
-    // No line where nothing follows, or another part does.
-    let ends = |next: Option<&Entry>| !matches!(next, Some(Entry::Agent(..)));
-    for at in 0..all.len() {
-        let last = ends(all.get(at + 1));
-        if let Entry::Agent(_, ruled) = &mut all[at] {
-            *ruled = !last;
-        }
+    // No line where nothing follows, or another part does; on Android, nor
+    // where the next is of another section.
+    let mut under: Option<Shared<AgentRow>> = None;
+    for entry in all.iter_mut().rev() {
+        let Entry::Agent(row, ruled) = entry else {
+            under = None;
+            continue;
+        };
+        *ruled = (under.as_ref())
+            .is_some_and(|next| system == System::Iphone || next.section == row.section);
+        under = Some(row.clone());
     }
     all
 }
@@ -324,10 +339,7 @@ fn search(look: &Look, view: &AgentListView) -> El<Do> {
     let field = FieldId::AgentSearch(view.profile.clone());
     let clears = match view.search.words.text.is_empty() {
         true => Offer::Hidden,
-        false => {
-            let none = FleetAct::Search(view.search.edit(&Words::default()));
-            Offer::Ready(Act::Fleet(view.profile.clone(), none).into())
-        }
+        false => Offer::Ready(Do::Clear(field.clone())),
     };
     let ends = Do::EndSearch(offer(&view.show_all).ready().cloned().map(Box::new));
     let scopes = view.scopes.iter().map(|it| scope(look, it, view.need_you));

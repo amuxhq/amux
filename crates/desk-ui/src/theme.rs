@@ -2,6 +2,8 @@
 //!
 //! Sizes are in points. A colour is what it is in light, then in dark.
 
+use std::time::Duration;
+
 use gui::color::Shade;
 use gui::el::{El, Shadow, column, words};
 use gui::text::{Type, span};
@@ -181,6 +183,7 @@ pub static LOOK: Look = Look {
         under_head: 2.0,
         starts: 14.0,
         edge: 12.0,
+        cut: 12.0,
         copy: 12.0,
         copies: [28.0, 22.0],
         says: true,
@@ -224,3 +227,6 @@ fn help<A>(said: &str) -> El<A> {
         .round(CONTROL)
         .shadow(FLOATING)
 }
+
+/// How long a dot at work takes to fade and come back: about a calm breath.
+pub const BREATH: Duration = Duration::from_millis(1700);

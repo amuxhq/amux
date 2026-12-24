@@ -130,6 +130,7 @@ impl Look {
                 under_head: 0.0,
                 starts: 12.0,
                 edge: 6.0,
+                cut: 0.0,
                 copy: 16.0 * text,
                 copies: [28.0 * text, 28.0 * text],
                 says: false,
@@ -216,7 +217,7 @@ pub fn theme<A>() -> Theme<A> {
     Theme {
         ground: GROUND,
         ring: ACCENT,
-        dim: Shade::hex(0x000000, 0x000000).alpha(51, 115),
+        dim: Shade::hex(0x000000, 0x000000).alpha(64, 115),
         scroll_bar: INK.alpha(64, 72),
         wash: ACCENT.alpha(64, 96),
         idle_wash: ACCENT.alpha(64, 96),

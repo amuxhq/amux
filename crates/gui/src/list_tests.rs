@@ -832,6 +832,17 @@ fn the_room_around_it_changing_leaves_the_line_and_follows_the_end() {
 }
 
 #[test]
+fn what_comes_in_under_a_list_that_lifts_takes_the_line_read_with_it() {
+    let mut screen = shown(many(0..60, 20.0), |list| chat(list).lifts());
+    screen.wheel(400.0);
+    let stood = screen.row(40);
+    screen.change(|made| made.under = 80.0);
+    assert_eq!(screen.row(40), stood - 80);
+    screen.change(|made| made.under = 0.0);
+    assert_eq!(screen.row(40), stood);
+}
+
+#[test]
 fn what_comes_in_over_a_list_that_may_be_covered_moves_nothing_at_its_start_either() {
     let mut screen = shown(many(0..60, 20.0), |list| list.covered());
     screen.change(|made| made.above = 37.0);
@@ -1588,6 +1599,42 @@ fn a_screen_reader_and_tab_go_on_past_the_edge() {
         place.expect("in place").node.name()
     });
     assert_eq!(focused, "fold 47", "the first in sight was fold 17");
+}
+
+#[test]
+fn a_screen_reader_scrolls_a_screen_at_a_time_to_either_end() {
+    use crate::window::accesskit::{Action, ActionRequest, Role, TreeId};
+    let mut screen = shown(many(0..12, 100.0), plain);
+    let list = |screen: &Screen| {
+        let told = screen.turns.access();
+        let mut nodes = told.nodes.into_iter();
+        let is_list = |role: Role| role == Role::List;
+        let found = nodes.find(|(_, node)| is_list(node.role()));
+        found.expect("it is told of")
+    };
+    let mut turned = |screen: &mut Screen, action| {
+        let mut times = 0;
+        while list(screen).1.supports_action(action) {
+            let request = ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: list(screen).0,
+                data: None,
+            };
+            screen.turns.input(Input::Access(request), screen.now);
+            screen.pass(1000);
+            times += 1;
+            assert!(times < 20, "it gets to an end");
+        }
+        times
+    };
+    assert!(!list(&screen).1.supports_action(Action::ScrollUp));
+    let down = turned(&mut screen, Action::ScrollDown);
+    assert!(down > 2);
+    let (_, node) = list(&screen);
+    assert_eq!(node.scroll_y(), node.scroll_y_max());
+    assert_eq!(turned(&mut screen, Action::ScrollUp), down);
+    assert_eq!(list(&screen).1.scroll_y(), Some(0.0));
 }
 
 #[test]

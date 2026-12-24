@@ -226,6 +226,12 @@ where
         }
     }
 
+    /// The screen last handed over, whole, for what draws from the value
+    /// itself rather than from a copy kept level.
+    pub fn shown(&self) -> Option<Arc<A::Screen>> {
+        self.first().shown.screen.clone()
+    }
+
     /// Reads something of the app too large to be on its screen, such as an
     /// attachment's bytes. The core thread waits meanwhile, so `read` is to
     /// copy out no more than a handle to it.

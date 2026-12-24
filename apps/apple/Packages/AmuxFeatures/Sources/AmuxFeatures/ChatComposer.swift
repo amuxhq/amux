@@ -265,8 +265,7 @@ final class ComposerBoxView: AmuxView {
     var onDiscardReview: (@MainActor () -> Void)?
     var onFocusChanged: (@MainActor (Bool) -> Void)?
 
-    let handle = CoreComposerHandle()
-    let textView: CoreComposerTextView
+    let field: ComposerFieldView
 
     private var chat: ChatMirror
     private let id: ChatId
@@ -281,8 +280,6 @@ final class ComposerBoxView: AmuxView {
     private let reviewChipHolder = UIView()
     private var reviewChipView: ReviewChipUIView?
     private let attachingLabel: AmuxLabel
-    private let fieldContainer = UIView()
-    private let chipOverlay: DraftChipOverlayView
     private let accessibilityModelHolder = UIView()
     private let controlsRow = HStackView(spacing: ComposerBoxView.gap, alignment: .center)
     private let plusButton: AmuxMenuButton
@@ -307,8 +304,7 @@ final class ComposerBoxView: AmuxView {
         self.id = id
         self.phone = phone
         self.frosted = FrostedView(finish: .panel, cornerRadius: design.metrics.floatRadius, design: design)
-        self.textView = CoreComposerTextView(chat: chat, phone: phone, design: design)
-        self.chipOverlay = DraftChipOverlayView(design: design)
+        self.field = ComposerFieldView(chat: chat, phone: phone, design: design)
         self.dictationSentenceLabel = AmuxLabel("", role: .caption, ink: design.inkMuted, lines: 0, design: design)
         let settingsLbl = AmuxLabel(String(localized: "Open Settings"), role: .caption, ink: design.accent, design: design)
         self.dictationSettingsButton = AmuxButton(
@@ -382,18 +378,11 @@ final class ComposerBoxView: AmuxView {
         aboveFieldStack.isHidden = true
 
         // Text view + chip overlay
-        fieldContainer.translatesAutoresizingMaskIntoConstraints = false
-        textView.translatesAutoresizingMaskIntoConstraints = false
-        textView.accessibilityIdentifier = "chat.field"
-        fieldContainer.addPinnedSubview(textView)
-        fieldContainer.addPinnedSubview(chipOverlay)
-        textHeightConstraint = textView.heightAnchor.constraint(equalToConstant: 30)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        textHeightConstraint = field.heightAnchor.constraint(equalToConstant: 30)
         textHeightConstraint.isActive = true
-        handle.view = textView
-        textView.heightChanged = { [weak self] in self?.refreshTextHeight() }
-        textView.chipsMoved = { [weak self] places in self?.chipOverlay.update(chips: places) }
-        textView.focusChanged = { [weak self] has in self?.onFocusChanged?(has) }
-        chipOverlay.onRemove = { [weak self] index in self?.handle.remove(at: index) }
+        field.measureChanged = { [weak self] in self?.refreshTextHeight() }
+        field.focusChanged = { [weak self] has in self?.onFocusChanged?(has) }
 
         // Controls row
         plusButton.constrainSize(width: Self.round, height: Self.round)
@@ -430,7 +419,7 @@ final class ComposerBoxView: AmuxView {
         dictateButton.constrainSize(width: Self.round, height: Self.round)
         dictateButton.onTap = { [weak self] in
             guard let self else { return }
-            self.handle.finish()
+            self.field.handle.finish()
             self.phone.press(self.lastDictateOffer)
         }
 
@@ -460,7 +449,7 @@ final class ComposerBoxView: AmuxView {
         mainStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16)
         mainStack.addArrangedSubview(dictationStack)
         mainStack.addArrangedSubview(aboveFieldStack)
-        mainStack.addArrangedSubview(fieldContainer)
+        mainStack.addArrangedSubview(field)
         mainStack.addArrangedSubview(accessibilityModelHolder)
         mainStack.addArrangedSubview(controlsRow)
         frosted.contentView.addPinnedSubview(mainStack)
@@ -468,10 +457,7 @@ final class ComposerBoxView: AmuxView {
         placeModelButton()
     }
 
-    func resignFieldFocus() {
-        textView.wantsFocus = false
-        textView.resignFirstResponder()
-    }
+    func resignFieldFocus() { field.leave() }
 
     func update(chat: ChatMirror, placeholder: String) {
         self.chat = chat
@@ -483,10 +469,7 @@ final class ComposerBoxView: AmuxView {
             lastPlaceholder = placeholder
             lastChatId = chat.id
 
-            textView.placeholder = placeholder
-            textView.bind(chat)
-            let rawText = composer.field?.words.text ?? ""
-            textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
+            field.update(chat: chat, placeholder: placeholder)
             refreshTextHeight()
         }
 
@@ -553,7 +536,7 @@ final class ComposerBoxView: AmuxView {
                 id: "chat.stop", enabled: offer.ready != nil
             ) { [weak self] in
                 guard let self else { return }
-                self.handle.finish()
+                self.field.handle.finish()
                 self.phone.press(offer)
             }
         case .queue(let offer):
@@ -562,7 +545,7 @@ final class ComposerBoxView: AmuxView {
                 id: "chat.send", enabled: offer.ready != nil
             ) { [weak self] in
                 guard let self else { return }
-                self.handle.finish()
+                self.field.handle.finish()
                 self.phone.press(offer)
                 self.resignFieldFocus()
             }
@@ -572,7 +555,7 @@ final class ComposerBoxView: AmuxView {
                 id: "chat.send", enabled: offer.ready != nil
             ) { [weak self] in
                 guard let self else { return }
-                self.handle.finish()
+                self.field.handle.finish()
                 self.phone.press(offer)
                 self.resignFieldFocus()
             }
@@ -642,8 +625,8 @@ final class ComposerBoxView: AmuxView {
     }
 
     private func refreshTextHeight() {
-        let width = textView.bounds.width > 1 ? textView.bounds.width : max(100, bounds.width - 32)
-        let h = textView.height(forWidth: width, lines: 1...8)
+        let width = field.bounds.width > 1 ? field.bounds.width : max(100, bounds.width - 32)
+        let h = field.height(forWidth: width)
         if abs(textHeightConstraint.constant - h) > 0.5 {
             textHeightConstraint.constant = h
             invalidateIntrinsicContentSize()
@@ -1136,6 +1119,72 @@ final class FootCardView: AmuxView {
         detailLabel.isHidden = detail.isEmpty
         setAmuxReport("chat.foot.\(kind)", label: title, value: ChatWords.withoutCodeMarks(detail))
     }
+}
+
+// MARK: - Field
+
+/// Where a message is written: the words, with the draft's attachments
+/// standing among them. What is around it is its owner's.
+@MainActor
+final class ComposerFieldView: UIView, PageField {
+    let handle = CoreComposerHandle()
+    /// It may want to be of another height.
+    var measureChanged: (() -> Void)?
+    var focusChanged: ((Bool) -> Void)?
+
+    private var width: CGFloat = 0
+    private let textView: CoreComposerTextView
+    private let chipOverlay: DraftChipOverlayView
+
+    init(chat: ChatMirror, phone: PhoneDoing, design: Design) {
+        textView = CoreComposerTextView(chat: chat, phone: phone, design: design)
+        chipOverlay = DraftChipOverlayView(design: design)
+        super.init(frame: .zero)
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        textView.accessibilityIdentifier = "chat.field"
+        addPinnedSubview(textView)
+        addPinnedSubview(chipOverlay)
+        handle.view = textView
+        textView.heightChanged = { [weak self] in self?.measureChanged?() }
+        textView.chipsMoved = { [weak self] places in self?.chipOverlay.update(chips: places) }
+        textView.focusChanged = { [weak self] has in self?.focusChanged?(has) }
+        chipOverlay.onRemove = { [weak self] index in self?.handle.remove(at: index) }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    func update(chat: ChatMirror, placeholder: String) {
+        textView.placeholder = placeholder
+        textView.bind(chat)
+        let rawText = chat.composerStatic.field?.words.text ?? ""
+        textView.setLazyAmuxReport("chat.field", value: rawText.contains("\u{FFFC}") ? rawText.replacingOccurrences(of: "\u{FFFC}", with: "") : rawText) { placeholder }
+    }
+
+    /// The screen it is of keeps it level with the chat.
+    func show(_ field: DrawnPageField) {}
+    func finish() { handle.finish() }
+
+    /// Its first eight lines at most; the rest it scrolls.
+    func height(forWidth width: CGFloat) -> CGFloat { textView.height(forWidth: width, lines: 1...8) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width != width else { return }
+        width = bounds.width
+        measureChanged?()
+    }
+
+    func leave() {
+        textView.wantsFocus = false
+        textView.resignFirstResponder()
+    }
+
+    // The keyboard is the text's.
+    override var canBecomeFirstResponder: Bool { textView.canBecomeFirstResponder }
+    override var isFirstResponder: Bool { textView.isFirstResponder }
+    override func becomeFirstResponder() -> Bool { textView.becomeFirstResponder() }
+    override func resignFirstResponder() -> Bool { textView.resignFirstResponder() }
 }
 
 // MARK: - Core-backed composer text field

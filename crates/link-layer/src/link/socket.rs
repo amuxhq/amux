@@ -1020,6 +1020,7 @@ fn bind_one(ip: IpAddr, port: u16) -> io::Result<std::net::UdpSocket> {
         return bind_claimed(udp_socket(socket2::Domain::for_address(at))?, at);
     }
     match dual_stack_socket() {
+        Ok(_) if port == 0 => bind_any_dual_stack(),
         Ok(socket) => bind_claimed(socket, SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), port)),
         // No IPv6 on this host: IPv4 alone.
         Err(_) => bind_claimed(
@@ -1027,6 +1028,33 @@ fn bind_one(ip: IpAddr, port: u16) -> io::Result<std::net::UdpSocket> {
             SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port),
         ),
     }
+}
+
+/// Binds a dual-stack socket on a port free in both families.
+///
+/// macOS picks the port for an IPv6 socket without looking at the IPv4 ones,
+/// so it can pick a port another program holds there, and that program then
+/// gets the datagrams IPv4 peers send here. Asked for a port by number, it
+/// looks at both and refuses: so the port it picked is asked for again.
+fn bind_any_dual_stack() -> io::Result<std::net::UdpSocket> {
+    /// Each try fails only as often as a port is held on IPv4, so running
+    /// out of them means hardly a port is free.
+    const TRIES: usize = 100;
+    let bind = |port| {
+        bind_claimed(
+            dual_stack_socket()?,
+            SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), port),
+        )
+    };
+    let mut refused = io::ErrorKind::AddrInUse.into();
+    for _ in 0..TRIES {
+        let port = bind(0)?.local_addr()?.port();
+        match bind(port) {
+            Ok(socket) => return Ok(socket),
+            Err(error) => refused = error,
+        }
+    }
+    Err(refused)
 }
 
 fn bind_claimed(socket: socket2::Socket, at: SocketAddr) -> io::Result<std::net::UdpSocket> {
@@ -2864,6 +2892,27 @@ mod tests {
             v6.send_to(b"\x40v6", ("::1", port)).await.unwrap();
             let (_, from) = recv(&*substrate).await;
             assert_eq!(from, v6.local_addr().unwrap());
+        }
+    }
+
+    /// A port another program holds on IPv4 is never the one a listener
+    /// asking for any port gets: what IPv4 peers send there would go to the
+    /// other program.
+    #[test]
+    fn socket_any_port_is_never_one_held_on_ipv4() {
+        let held: Vec<_> = (0..64)
+            .map(|_| std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap())
+            .collect();
+        let ports: Vec<u16> = held
+            .iter()
+            .map(|socket| socket.local_addr().unwrap().port())
+            .collect();
+        // Enough that macOS, choosing blindly among its 16384 ports, lands
+        // on a held one a dozen times.
+        for _ in 0..3000 {
+            let socket = bind_one(Ipv6Addr::UNSPECIFIED.into(), 0).unwrap();
+            let port = socket.local_addr().unwrap().port();
+            assert!(!ports.contains(&port), "bound {port}, held on IPv4");
         }
     }
 

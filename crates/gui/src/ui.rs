@@ -1507,6 +1507,12 @@ impl<A: Clone + 'static> Ui<A> {
                         self.focus(target, true);
                     }
                     accesskit::Action::ScrollIntoView => self.reveal(target),
+                    accesskit::Action::ScrollUp | accesskit::Action::ScrollLeft => {
+                        self.turn_page(target, true);
+                    }
+                    accesskit::Action::ScrollDown | accesskit::Action::ScrollRight => {
+                        self.turn_page(target, false);
+                    }
                     _ => self.tell(target, Input::Access(request), &mut came),
                 }
                 self.dirty = true;
@@ -2015,6 +2021,23 @@ impl<A: Clone + 'static> Ui<A> {
             self.reveal(focus);
         }
         self.dirty = true;
+    }
+
+    /// Scrolls a list or what goes sideways by about what shows of it.
+    fn turn_page(&mut self, id: Id, back: bool) {
+        let still = self.still();
+        if let Some(roll) = self.lists.get(&id) {
+            let key = if back { Key::PageUp } else { Key::PageDown };
+            let press = KeyPress {
+                key,
+                modifiers: Modifiers::default(),
+                repeat: false,
+            };
+            roll.borrow_mut().scroll_key(&press, still, self.now);
+        } else if let Some(aside) = self.sideways.get(&id) {
+            aside.borrow_mut().turn_page(back);
+        }
+        (self.stale, self.dirty) = (true, true);
     }
 
     /// Scrolls what an element is in until all of it shows.

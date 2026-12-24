@@ -39,7 +39,6 @@ pub enum PushFilter {
 pub struct PushStats {
     pub ac_considered: usize,
     pub ac_uploaded: usize,
-    pub ac_already_in_s3: usize,
     pub ac_skipped_incomplete: usize,
     pub cas_total_referenced: usize,
     pub cas_uploaded: usize,
@@ -236,24 +235,21 @@ pub async fn push_to_s3(
     }
 
     // Phase 2: Upload AC entries only after every referenced CAS blob is in S3.
+    // An entry already there is written over: an action whose output differs
+    // from run to run may have run again here since, and what was built from
+    // the new output is only found by a reader who is given that same output.
     let ac_uploaded = Arc::new(AtomicUsize::new(0));
-    let ac_existing = Arc::new(AtomicUsize::new(0));
     let ac_futs = ready_ac.into_iter().map(|(hash, result)| {
         let s3 = Arc::clone(&s3);
         let ac_uploaded = Arc::clone(&ac_uploaded);
-        let ac_existing = Arc::clone(&ac_existing);
         let bytes_uploaded = Arc::clone(&bytes_uploaded);
         async move {
             let key = s3.ac_key(&hash);
-            if s3.exists(&key).await? {
-                ac_existing.fetch_add(1, Ordering::Relaxed);
-                return Ok::<(), anyhow::Error>(());
-            }
             let encoded = Bytes::from(result.encode_to_vec());
             let n = s3.put_bytes(&key, encoded).await?;
             ac_uploaded.fetch_add(1, Ordering::Relaxed);
             bytes_uploaded.fetch_add(n as u64, Ordering::Relaxed);
-            Ok(())
+            Ok::<(), anyhow::Error>(())
         }
     });
     futures_util::future::try_join_all(ac_futs).await?;
@@ -261,7 +257,6 @@ pub async fn push_to_s3(
     stats.cas_uploaded = cas_uploaded.load(Ordering::Relaxed);
     stats.cas_already_in_s3 = cas_existing.load(Ordering::Relaxed);
     stats.ac_uploaded = ac_uploaded.load(Ordering::Relaxed);
-    stats.ac_already_in_s3 = ac_existing.load(Ordering::Relaxed);
     stats.compressed_bytes_uploaded = bytes_uploaded.load(Ordering::Relaxed);
     Ok(stats)
 }

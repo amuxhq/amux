@@ -181,18 +181,14 @@ amux --profile Work dump
 
 ## Reports nobody asks for
 
-When the daemon's core breaks one of its cheap invariants, or a step runs over its budget, the daemon writes a
-report whose `reason` starts `the daemon core: `; a step over its budget names the kind of input it took (`the
-daemon core: a Retain step took 412000 µs, over its budget of 100000 µs`). A chat whose transcript fails its own
+When the daemon's core breaks one of its cheap invariants, the daemon writes a
+report whose `reason` starts `the daemon core: `. A chat whose transcript fails its own
 check when the stream catches up or resets asks for one too, with the reason starting `the client's transcript: `
 and that chat's record inside, its trace cut at the message the check failed at. An agent process whose core breaks
 one of its invariants, or whose interpreter breaks one of its own checks, says so on its stderr (`the agent core: `)
 and asks its daemon for a report over the control connection, sending its [record](#the-agents-record), built then,
 with the ask; the daemon writes the report, reason starting `an agent's core: ` and naming the agent, with that
-record, which it writes even when the agent has exited since. An agent process that takes a step over its budget
-says so on its stderr too and tells its daemon, which counts it (below) and writes no report: the agent core keeps
-no inputs, so its report could not say what made the step slow, and on a busy machine every agent's steps are
-slow. Every interpreter is judged by the same checks
+record, which it writes even when the agent has exited since. Every interpreter is judged by the same checks
 after every step, whatever its kind: every tool result answers a call the interpreter saw
 (`agent.tool_result_without_call`), the provider's exit leaves no turn open and no item streaming
 (`agent.exit_left_open`), an ask that closed is never answered later (`agent.closed_ask_answered`), and every item
@@ -202,25 +198,30 @@ A kind that keeps the turn contract is also judged on its turns: whatever opened
 (`agent.turn_opener_first`), and an item of a finished turn never changes after the turn ends
 (`agent.turn_item_after_end`).
 Every check has a stable id, its core's name and its own (`daemon.generation_fell`, `agent.taken_still_pending`,
-`transcript.window`; a step over budget is `<core>.over_budget`), which is the manifest's `trigger`. The relay, the
+`transcript.window`), which is the manifest's `trigger`. The relay, the
 path machine and the supervisor log the same kind of reason (`the relay core: `, `the supervisor core: `), and the
 relay and the supervisor write a JSON file beside it: the reason, the core's state when the driver's window began,
 every input stepped since (at least the last 256) and the state now. The supervisor writes
 `<data_dir>/reports/supervisor-<unix ms>-<id>.json`; a relay writes `relay-<unix ms>-<id>.json` into `reports/` under its
 `state_dir` (see [running the relay](CLOUD.md#running-the-relay)), and a daemon's own relay core into the
-installation's `reports/`. `just repro` replays either ([reproducing a report](#reproducing-a-report)). Each process
-reports one per kind of reason (one per broken invariant, one for steps over budget) every ten minutes, and the
+installation's `reports/`, on a thread of its own, since no device could connect while that core waited for it.
+`just repro` replays either ([reproducing a report](#reproducing-a-report)). Each process
+reports each broken invariant once every ten minutes, and the
 daemon writes one agent-asked report per broken invariant in the same interval, however many agents ask; the next
-one of that kind says how many were held back since. The daemon's own steps over budget are the exception: one
-report per kind of input a day, since a slow step is as much the machine's load as the code's, and the first
-report of a kind already names the input. Every core times its steps against a budget of its own: the daemon's
-100 ms, the relay's 1 ms, and the agent's and the supervisor's 10 ms. A step during which the machine slept, or
-suspended the process, is not over its budget however long it measured: the core reads the wall clock beside the
-monotonic one when a step starts, and a step over its budget whose wall clock moved on more than a second further
-than its monotonic clock is taken to have spanned the pause.
+one of that kind says how many were held back since.
 
-Each check is also counted as a `check_failed` usage event at most once per check every ten minutes, whatever its
-reports' limit, naming the core, the check's id, whether it was an invariant or a step over budget, and how many
+A slow step is logged and never makes a report: the core's state and inputs don't say why it was slow, and writing
+them takes the drive from a machine that may be short of it. Every core times its steps against a budget of its
+own: the daemon's 100 ms, the relay's and the path machine's 1 ms, and the agent's and the supervisor's 10 ms. A
+budget is of time running on a processor, so a step over it is slow by its own work (`a Retain step took 412000 µs,
+305000 µs of it working, over its budget of 100000 µs`) and is counted (below, as `<core>.over_budget`). A step within its budget that took a
+second or longer waited for the processor or the drive; the log says so with both numbers (`a Retain step took
+1305000 µs, 3000 µs of it working`), and nothing is counted. Windows measures a thread's work too coarsely to
+judge, so only the second kind is seen there. A step during which the machine slept, or suspended the process,
+is neither: the core reads the wall clock beside the monotonic one when a step starts, and one that moved on more
+than a second further than the other is taken to have spanned the pause.
+
+Each check is also counted as a `check_failed` usage event at most once per check every ten minutes, naming the core, the check's id, whether it was an invariant or a step over budget, and how many
 were held back since: no reason text and nothing from the report (see [what amux sends](guide/understand/what-amux-sends.md)). It is sent whenever usage events are, so a check that breaks in
 the field is seen without anybody sending its report.
 
@@ -456,7 +457,7 @@ the repository.
 **A relay's or the supervisor's report** (a `relay-…` or `supervisor-…` JSON file) restores the core at the window's
 start, steps it through every input, and names the first input after which one of the core's own invariants broke
 (`relay.forwards_only_paid_pairs`, `supervisor.no_startable_binary` and the rest), or says that it held and ended in
-the state the report ends with. A step over its budget is the replaying machine's timing and is not judged. The core's checkpoint is its own state as the build that wrote it laid it out, read by no other build: a report from another build whose checkpoint does not decode says so on the daemon core's line, and its agents and chats still replay.
+the state the report ends with. A slow step is the replaying machine's timing and is not judged. The core's checkpoint is its own state as the build that wrote it laid it out, read by no other build: a report from another build whose checkpoint does not decode says so on the daemon core's line, and its agents and chats still replay.
 
 ```text
 == relay-1793660261139-3f2a9c1d.json ==

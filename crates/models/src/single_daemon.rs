@@ -1212,7 +1212,7 @@ pub fn judge_step(daemon: &Daemon, out: &[Output]) -> Option<Broken> {
                 promise: violation.invariant.sentence,
                 detail: violation.detail.clone(),
             },
-            DumpReason::OverBudget { .. } => Broken {
+            DumpReason::OverBudget { .. } | DumpReason::Waited(_) => Broken {
                 promise: NEVER_DUMPS,
                 detail: reason.to_string(),
             },

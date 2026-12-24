@@ -361,6 +361,60 @@ pub(super) fn is_private(path: &Path) -> io::Result<bool> {
     Ok(fs::metadata(path)?.permissions().mode() & 0o077 == 0)
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn leave_out_of_backups(path: &Path) -> io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::ptr;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFURLIsExcludedFromBackupKey: *const c_void;
+        static kCFBooleanTrue: *const c_void;
+        fn CFURLCreateFromFileSystemRepresentation(
+            allocator: *const c_void,
+            path: *const u8,
+            length: isize,
+            is_directory: u8,
+        ) -> *const c_void;
+        fn CFURLSetResourcePropertyForKey(
+            url: *const c_void,
+            key: *const c_void,
+            value: *const c_void,
+            error: *mut *const c_void,
+        ) -> u8;
+        fn CFRelease(object: *const c_void);
+    }
+
+    let folder = u8::from(path.is_dir());
+    let bytes = path.as_os_str().as_bytes();
+    // SAFETY: the bytes and their length, the system's own constants, and
+    // the one reference Create returned, released once.
+    let left_out = unsafe {
+        let url = CFURLCreateFromFileSystemRepresentation(
+            ptr::null(),
+            bytes.as_ptr(),
+            bytes.len() as isize,
+            folder,
+        );
+        if url.is_null() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let set = CFURLSetResourcePropertyForKey(
+            url,
+            kCFURLIsExcludedFromBackupKey,
+            kCFBooleanTrue,
+            ptr::null_mut(),
+        );
+        CFRelease(url);
+        set != 0
+    };
+    match left_out {
+        true => Ok(()),
+        false => Err(io::Error::other("macOS would not leave it out")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,5 +585,21 @@ mod tests {
         for task in spawners {
             task.await.unwrap();
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_folder_left_out_of_backups_is_marked_for_time_machine() {
+        let folder = tempfile::tempdir().unwrap();
+        super::leave_out_of_backups(folder.path()).unwrap();
+        let marks = std::process::Command::new("/usr/bin/xattr")
+            .arg(folder.path())
+            .output()
+            .unwrap();
+        let marks = String::from_utf8_lossy(&marks.stdout);
+        assert!(
+            marks.contains("com.apple.metadata:com_apple_backup_excludeItem"),
+            "{marks}"
+        );
     }
 }

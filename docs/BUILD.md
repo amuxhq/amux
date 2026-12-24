@@ -250,10 +250,24 @@ scripts/py scripts/forge.py install --upstream http://nova:50051
 scripts/py scripts/forge.py status
 ```
 
-Its local CAS holds at most 80 GiB on a Mac (40 GiB on Windows) with coherent
-LRU eviction that never serves an action-cache entry whose blobs were evicted.
+Its local CAS holds at most 80 GiB on a Mac (40 GiB on Windows). Past that it
+deletes the blobs used longest ago until a tenth is free, and never serves an
+action-cache entry whose blobs are gone.
 Adjust the cap with `--cas-gib 40`; `scripts/forge.py` remembers both
 `--upstream` and `--cas-gib` in `~/Library/Caches/amux/forge/settings.json`.
+
+A Buck2 daemon leaves most outputs in the cache and trusts that they, and the
+inputs it uploaded, are still there. It does nothing with an answer that one
+was evicted, and it can't always make one again, so a build that needs it
+fails with "not found in CAS" or "expired in the RE CAS" until the daemon is
+restarted. What keeps that from happening is that asking about a blob counts
+as using it: a running daemon asks about every blob it relies on at least
+every 45 minutes, idle or not (`cas_ttl_secs` and
+`ttl_refresh_frequency_seconds` in [`.buckconfig`](../.buckconfig)), so only a
+store that turns over faster than that loses one. For an output made on the
+upstream server, the Mac's forge passes the question on. `forge` logs each
+eviction with how long ago the newest blob it deleted was last used: when that
+comes near 45 minutes, raise the cap.
 
 Two macOS settings keep it smooth after first install or an `forge` binary
 update:
@@ -480,9 +494,10 @@ When a build goes wrong on a Windows machine:
 
 - **"CAS blob(s) … missing"** (or "not found in either fast or slow
   store") after the build host's cache was wiped is a stale Buck2 daemon:
-  it remembers the blobs it uploaded before the wipe as already there, and
-  so never uploads them again. `scripts/buck2 kill` ends it, and the next
-  build starts a daemon that knows nothing and uploads what's missing.
+  for a while it takes the blobs it uploaded before the wipe to be there
+  still, and outputs it left there are gone for good. `scripts/buck2 kill`
+  ends it, and the next build starts a daemon that knows nothing and uploads
+  what's missing.
 - **Buck2 commands that time out together**, when several start at once
   with no daemon running (`just premerge` starts its scripts beside its
   tests): each finds no daemon, kills the one another has just started and

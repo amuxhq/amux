@@ -611,6 +611,86 @@ async fn proxy_forwards_remote_os_syncs_local_inputs_and_survives_offline() {
     assert_eq!(read_blob(&proxy_ch, &local_out).await, b"offline-ok");
 }
 
+/// The digests of `digests` that the server says it lacks.
+async fn missing(ch: &Channel, digests: &[&DigestKey]) -> Vec<DigestKey> {
+    re::content_addressable_storage_client::ContentAddressableStorageClient::new(ch.clone())
+        .find_missing_blobs(re::FindMissingBlobsRequest {
+            instance_name: "main".to_owned(),
+            blob_digests: digests.iter().map(|digest| digest.to_proto()).collect(),
+            digest_function: re::digest_function::Value::Sha256 as i32,
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .missing_blob_digests
+        .iter()
+        .map(|digest| DigestKey::from_proto(digest).unwrap())
+        .collect()
+}
+
+/// Buck2 leaves an action's outputs where the action ran and asks about
+/// them when another action needs them; told one is missing, it can't
+/// upload it and gives the build up. So what upstream made and still holds
+/// isn't missing, whether it came from running the action or from its cache.
+#[tokio::test]
+async fn proxy_reports_upstream_outputs_missing_only_once_upstream_lost_them() {
+    let upstream_dir = tempfile::tempdir().unwrap();
+    let upstream = TestServer::start(
+        upstream_dir.path(),
+        "linux-sim",
+        64 * 1024 * 1024,
+        RemoteBacking::None,
+        None,
+    )
+    .await;
+    let script = "import os; os.makedirs('dir/sub'); \
+                  open('file', 'w').write('a file'); \
+                  open('dir/sub/nested', 'w').write('a nested file')";
+    for cached in [false, true] {
+        let proxy_dir = tempfile::tempdir().unwrap();
+        let up_client = UpstreamClient::connect_lazy(
+            &format!("http://{}", upstream.addr),
+            "main".to_owned(),
+            "linux-sim".to_owned(),
+            16,
+        )
+        .unwrap();
+        let proxy = TestServer::start(
+            proxy_dir.path(),
+            host_os_family(),
+            64 * 1024 * 1024,
+            RemoteBacking::Upstream(up_client),
+            None,
+        )
+        .await;
+        let ch = proxy.channel().await;
+        let action = build_and_upload_action(
+            &ch,
+            "linux-sim",
+            vec![python_bin(), "-c".to_owned(), script.to_owned()],
+            vec![],
+            vec!["file".to_owned(), "dir".to_owned()],
+            b"outputs",
+        )
+        .await;
+        let response = execute_action(&ch, &action, false).await.unwrap();
+        assert_eq!(response.cached_result, cached);
+        assert_eq!(response.result.unwrap().exit_code, 0);
+
+        let (file, nested) = (hash_bytes(b"a file"), hash_bytes(b"a nested file"));
+        assert!(!proxy.backend.cas.contains(&file), "still only upstream");
+        assert_eq!(missing(&ch, &[&file, &nested]).await, []);
+        // Nobody promised this one, so its owner is asked to upload it.
+        let source = upload_blob(&upstream.channel().await, b"a source").await;
+        assert_eq!(missing(&ch, &[&source]).await, [source]);
+
+        if cached {
+            upstream.backend.cas.remove(&nested.hash);
+            assert_eq!(missing(&ch, &[&file, &nested]).await, [nested]);
+        }
+    }
+}
+
 #[tokio::test]
 async fn ci_mode_s3_zstd_round_trip_and_runtime_env_file_passthrough() {
     let mock_s3 = MockS3::start().await;

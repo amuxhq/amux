@@ -53,6 +53,10 @@ finds every running agent, reads what they did while it was gone, and your
 devices catch up. A chat you had open shows the agent's work as if amux had
 never left.
 
+When the device is busy, agents and the builds and tests they run give way:
+the apps you're using and amux itself come first, so your phone can still
+reach the device while an agent compiles.
+
 An agent waits for amux for a while, five minutes by default. If amux
 doesn't come back in that time, the agent finishes the turn it's on, saves
 it and exits. Nothing is lost. The fleet shows the agent as

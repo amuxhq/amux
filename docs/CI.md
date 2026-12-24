@@ -75,7 +75,7 @@ Every OS-seam test target labelled `platform` runs on Windows unless gated by a 
 
 ### Deep checks
 
-Long-running verification runs every night at 01:00 UTC in [`deep.yml`](../.github/workflows/deep.yml) directly on the `nova` self-hosted runner under `nice -n 15 ionice -c 3` so interactive builds and `land_queue` always preempt it, with no 6-hour hosted job limit and zero Tailscale setup. Each job runs [`scripts/nightly.py`](../scripts/nightly.py) inside `nix develop`:
+Long-running verification runs every night at 01:00 UTC in [`deep.yml`](../.github/workflows/deep.yml) on `nova`, on a runner of their own (`[self-hosted, linux, nova-deep]`), since a runner takes one job at a time and a nightly build should not wait hours for them. They run under `nice -n 15 ionice -c 3` so interactive builds and `land_queue` always preempt it, with no 6-hour hosted job limit and zero Tailscale setup. Each job runs [`scripts/nightly.py`](../scripts/nightly.py) inside `nix develop`:
 
 | Job | Kind | Runs |
 | --- | --- | --- |

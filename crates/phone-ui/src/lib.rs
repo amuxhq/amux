@@ -15,7 +15,8 @@
 //! page has a file of its own, or a folder where it has several parts, and one
 //! arm in [`page`] and in [`draws`] (and in [`stands_for`], if it has a clock),
 //! which puts it in `just look` and in the check over every
-//! story (`stories.rs`).
+//! story (`stories.rs`). What a tab stands on has its arm in [`root`], and the
+//! inside of a sheet in [`on_sheet`].
 //!
 //! **The page fills the screen and keeps clear of the system.** Its rows go
 //! under the bars and the keyboard, and come out from under them by the

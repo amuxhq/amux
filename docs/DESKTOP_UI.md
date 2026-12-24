@@ -137,10 +137,11 @@ this one in `desk-ui/src/words`, the terminal in `tui/src/face/words.rs`, the
 Apple and Android apps in their own languages. They have different room, one
 says "press" where another says "tap", and an icon here is a word there. So a
 new state is worded once in each, and nothing shares a sentence with another
-client by reaching for it. The one exception is a chat, which
-reads the same on every screen we draw: what its rows say is in
-`ui_parts::said`, and what stands around them and the message being written in
-`around` and `writing` beside it. What must read alike everywhere, such as a provider's
+client by reaching for it. The exception is what this app and the phones' drawn
+pages both say, which reads the same on every screen we draw and is in
+`ui-parts`: a chat's rows in `said`, what stands around them and the message
+being written in `around` and `writing`, and an agent's row, its card and a new
+agent in `fleet`, `card` and `new_agent`. What must read alike everywhere, such as a provider's
 own refusal, comes from the core as text.
 
 ## Adding a screen
@@ -231,17 +232,19 @@ the menu is of from the page. The hold that takes a word is timed here.
 A script has fingers too: `tap`, `hold`, `swipe` and `choose`.
 
 **The pages** are in `phone-ui`, a function each: `chat(screen, id, app)` takes
-the phone core's screen and returns an `El<Do>`. How one is written is at the
-top of `phone-ui/src/lib.rs`. The app that shows one draws
+the phone core's screen and returns an `El<Do>`. `page` gives the one for a page
+of the stack, `root` a tab's own and `on_sheet` what is in a sheet, or nothing
+where the app has one of its own. How one is written is at the top of
+`phone-ui/src/lib.rs`. The app that shows one draws
 its own bar over it, says how the phone is in `Around`, and carries out what
 comes back, as `Do` (`phone-ui/src/does.rs`): what the core offered, and the few
-things only an app can do. `written(screen, id, now)` says what each field on
-the page is of, by the number the page gave its place.
+things only an app can do. With a page comes what each field on it is of, by the
+number the page gave its place.
 
 `just look chat.asking --iphone` draws a page, with plain stand-ins for the
 bars, the keyboard and the field; `--android`, `--dark`, `--screen small`,
 `--text 2` and `--keyboard` say on what phone. `phone-ui/src/stories.rs` lays
-out every story of a chat on both.
+out every story on both.
 
 ## Seeing it
 

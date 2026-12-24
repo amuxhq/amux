@@ -58,7 +58,8 @@ pub fn over_foot(
     .grow()
 }
 
-fn floats(look: &Look, what: El<Do>) -> El<Do> {
+/// Something on a ground of its own at the foot, one bar tall.
+pub fn floats(look: &Look, what: El<Do>) -> El<Do> {
     let tall = tall(look);
     let bar = what
         .height(tall)

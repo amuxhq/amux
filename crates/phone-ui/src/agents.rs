@@ -1,6 +1,5 @@
 //! The list of agents, and the page of the settled ones over it.
 
-mod first;
 mod row;
 
 use std::rc::Rc;
@@ -70,12 +69,11 @@ pub fn agents(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let Some(view) = &screen.pages.fleet else {
         return nothing();
     };
-    if first::is(view) {
-        return first::first_run(screen, app);
-    }
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
-    let search = maybe(searches(view, app).then_some(()), |()| search(look, view));
+    let search = maybe(searches(view, app).then_some(()), |()| {
+        search(look, view, app.searching)
+    });
     let entries = entries(screen, view, look.system);
     let clear = [8.0, right, bottom + UNDER, left];
     // What is found has a place of its own to be scrolled to, so that the
@@ -335,7 +333,7 @@ fn empty(look: &Look, title: &str, said: &str, act: El<Do>) -> El<Do> {
 }
 
 /// The words the list is searched for, and what it can be narrowed to.
-fn search(look: &Look, view: &AgentListView) -> El<Do> {
+fn search(look: &Look, view: &AgentListView, opened: bool) -> El<Do> {
     let field = FieldId::AgentSearch(view.profile.clone());
     let clears = match view.search.words.text.is_empty() {
         true => Offer::Hidden,
@@ -344,7 +342,14 @@ fn search(look: &Look, view: &AgentListView) -> El<Do> {
     let ends = Do::EndSearch(offer(&view.show_all).ready().cloned().map(Box::new));
     let scopes = view.scopes.iter().map(|it| scope(look, it, view.need_you));
     column([
-        column([search_field(look, &field, Offer::Ready(ends), clears)]).pad_xy(MARGIN, 0.0),
+        column([search_field(
+            look,
+            &field,
+            opened,
+            Offer::Ready(ends),
+            clears,
+        )])
+        .pad_xy(MARGIN, 0.0),
         sideways("scopes", row(scopes).gap(8.0).pad_xy(MARGIN, 0.0)).role(Role::RadioGroup),
     ])
     .gap(10.0)

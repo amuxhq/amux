@@ -211,8 +211,10 @@ pub struct Ui<A> {
     glance: Glance,
     crossed: Crossed,
     pub(crate) focus: Option<Id>,
-    /// The cause something last took the keyboard for.
-    asked: Option<Id>,
+    /// The cause something last took the keyboard for, and the list it was in
+    /// a row of: that may be out of sight, and is not asking anew as it comes
+    /// back.
+    asked: Option<(Id, Option<Id>)>,
     /// It took the keyboard since this was last read, or had it already.
     pub(crate) given: bool,
     /// Since when things have been lit up, by what for.
@@ -497,8 +499,9 @@ impl<A: Clone + 'static> Ui<A> {
             Kind::Picture(pixels) => (Is::Picture(pixels), Vec::new()),
             Kind::Page(page) => (Is::Page(page), Vec::new()),
             Kind::Scroll(what) => (Is::List(self.rolled(Rc::new(One), id)), vec![*what]),
-            Kind::Sideways(what) => {
-                let aside = self.sideways.entry(id).or_default().clone();
+            Kind::Sideways(what, end) => {
+                let opens = || Rc::new(RefCell::new(Sideways::opens(end)));
+                let aside = self.sideways.entry(id).or_insert_with(opens).clone();
                 (Is::Sideways(aside), vec![*what])
             }
             Kind::List(list) => (Is::List(self.rolled(list, id)), Vec::new()),
@@ -840,15 +843,21 @@ impl<A: Clone + 'static> Ui<A> {
             let place = field.or(first).map(|place| place.node.id);
             self.bring(place.or(stop), self.ringed);
         }
+        if let Some((cause, list)) = self.asked
+            && !list.is_some_and(|list| geometry.find(list).is_some())
+            && !(geometry.places.iter()).any(|it| it.node.says.takes_keys == Some(cause))
+        {
+            self.asked = None;
+        }
         let mut asks = geometry.live_places().filter_map(|place| {
             let cause = place.node.says.takes_keys?;
             Some((cause, place.node.id))
         });
         if let Some((cause, id)) = asks
             .next_back()
-            .filter(|(cause, _)| self.asked != Some(*cause))
+            .filter(|(cause, _)| self.asked.is_none_or(|(asked, _)| asked != *cause))
         {
-            (self.asked, self.given) = (Some(cause), true);
+            (self.asked, self.given) = (Some((cause, self.rows_around(id))), true);
             // A field shows its caret. Whoever goes about by Tab would not
             // see that anything else has the keyboard now.
             let writes = match &geometry.places[geometry.by_id[&id]].node.is {
@@ -1467,14 +1476,7 @@ impl<A: Clone + 'static> Ui<A> {
                 }
             }
             Input::MenuClosed => self.held = None,
-            Input::PageHasKeys(page) => {
-                let found = self.geometry.places.iter();
-                let mut found = found
-                    .filter(|place| matches!(place.node.is, Is::Page(it) if it == page))
-                    .map(|place| place.node.id);
-                let page = found.next_back();
-                self.focus(page, false);
-            }
+            Input::PageHasKeys(page) => self.page_has_keys(page),
             Input::LeftPage { back, .. } => self.tab(back),
             Input::PageTall { page, height } => {
                 let height = height / self.around.scale;
@@ -1684,6 +1686,15 @@ impl<A: Clone + 'static> Ui<A> {
             .is_some_and(|place| place.node.takes_keys())
     }
 
+    fn page_has_keys(&mut self, page: u64) {
+        let found = self.geometry.places.iter();
+        let mut found = found
+            .filter(|place| matches!(place.node.is, Is::Page(it) if it == page))
+            .map(|place| place.node.id);
+        let page = found.next_back();
+        self.focus(page, false);
+    }
+
     /// The field a press beside it is for.
     fn field_of(&self, id: Id) -> Option<Id> {
         let geometry = &self.geometry;
@@ -1694,7 +1705,8 @@ impl<A: Clone + 'static> Ui<A> {
         let mut inside = (around + 1..geometry.places.len())
             .filter(|at| geometry.within(*at).any(|it| it == around))
             .map(|at| &geometry.places[at].node);
-        let field = inside.find(|node| matches!(node.is, Is::Slot(_)) && node.takes_keys());
+        let writes = |node: &&Rc<Node<A>>| matches!(node.is, Is::Slot(_) | Is::Page(_));
+        let field = inside.find(|node| writes(node) && node.takes_keys());
         field.map(|node| node.id)
     }
 
@@ -1734,6 +1746,11 @@ impl<A: Clone + 'static> Ui<A> {
             self.pressed_at = Some((node.id, self.now));
         }
         let says = &node.says;
+        match says.hands_keys {
+            Some(Some(page)) => self.page_has_keys(page),
+            Some(None) => self.focus(None, false),
+            None => {}
+        }
         if let Some(action) = says.press_aside.as_ref().filter(|_| aside) {
             came.actions.push(action.clone());
         } else if let Some(action) = says.press.as_ref().and_then(Offer::ready) {

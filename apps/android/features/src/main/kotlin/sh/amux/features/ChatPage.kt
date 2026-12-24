@@ -207,14 +207,17 @@ fun ChatPage(
             }
         }
         val below = WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
-        ChatCardLayer(
-            chat = chat,
-            reveal = reveal,
-            insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
-            dock = with(density) { dockPx.toDp() },
-            press = press,
-            open = open,
-        )
+        // A page that is not drawn here has the card in it.
+        if (drawn == null) {
+            ChatCardLayer(
+                chat = chat,
+                reveal = reveal,
+                insets = PaddingValues(top = with(density) { barPx.toDp() }, bottom = below),
+                dock = with(density) { dockPx.toDp() },
+                press = press,
+                open = open,
+            )
+        }
         chat.card.value?.let { card -> CoreSettingsSheet(chat, card, press) }
         // Whether to stop the subagent this chat is of. A job of the agent's
         // is asked about on the card, under its row.

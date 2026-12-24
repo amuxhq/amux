@@ -2862,6 +2862,20 @@ impl<A: Clone + 'static> Ui<A> {
         None
     }
 
+    /// The nearest list of rows something is in a row of.
+    pub(crate) fn rows_around(&self, id: Id) -> Option<Id> {
+        let places = &self.geometry.places;
+        let mut at = places[self.geometry.at(id)?].parent;
+        while let Some(here) = at {
+            let is = &places[here].node.is;
+            if matches!(is, Is::List(roll) if roll.borrow().only.is_none()) {
+                return Some(places[here].node.id);
+            }
+            at = places[here].parent;
+        }
+        None
+    }
+
     /// The nearest list something is in, or is.
     pub(crate) fn list_around(&self, id: Id) -> Option<(Id, Rolled<A>)> {
         let places = &self.geometry.places;

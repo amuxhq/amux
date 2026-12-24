@@ -264,7 +264,7 @@ public final class ChatScreenController: AmuxViewController, UIGestureRecognizer
         view.addPinnedSubview(groundView)
 
         // 2. The page, or the rows of one built here
-        drawn = phone.drawnPage(page, self)
+        drawn = phone.drawnPage(.page(page), self)
         if let drawn {
             view.addPinnedSubview(drawn.view)
             drawn.view.topEdgeEffect.style = .soft
@@ -1589,6 +1589,9 @@ extension ChatScreenController: DrawnPageHost {
         dismissKeyboard()
         if photos { onPickPhotos() } else { onPickFiles() }
     }
+
+    public func clear(_ field: FieldId) { pageFields.clear(field) }
+    public func endSearch() {}
 
     public func finishWriting() { pageFields.finish() }
 

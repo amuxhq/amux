@@ -11,6 +11,9 @@ public struct DrawnPage {
     /// It scrolls by itself: to the system it is always amid what it could
     /// show, for a bar over it to fade it.
     public let view: UIScrollView
+    /// The person asked in the bar to look for something on it, or ended that
+    /// there.
+    public let searches: (Bool) -> Void
     /// Has a view stand where the page has a place of this number.
     public let hasField: (UInt64, UIView) -> Void
     /// The page has no such place any more.
@@ -22,12 +25,14 @@ public struct DrawnPage {
 
     public init(
         view: UIScrollView,
+        searches: @escaping (Bool) -> Void,
         hasField: @escaping (UInt64, UIView) -> Void,
         fieldGone: @escaping (UInt64) -> Void,
         fieldTall: @escaping (UInt64, CGFloat) -> Void,
         fieldHasKeyboard: @escaping (UInt64, Bool) -> Void
     ) {
         self.view = view
+        self.searches = searches
         self.hasField = hasField
         self.fieldGone = fieldGone
         self.fieldTall = fieldTall
@@ -66,6 +71,10 @@ public protocol DrawnPageHost: AnyObject {
     func writes(in fields: [DrawnPageField])
     /// Asks which photos, or else which files, go with what is written.
     func pick(photos: Bool)
+    /// Empties a field as the person would.
+    func clear(_ field: FieldId)
+    /// The search the bar asked for is over.
+    func endSearch()
     /// Takes what is half written as it is.
     func finishWriting()
     func leaveField()
@@ -80,6 +89,7 @@ protocol PageField: UIView {
     var focusChanged: ((Bool) -> Void)? { get set }
     func show(_ field: DrawnPageField)
     func height(forWidth width: CGFloat) -> CGFloat
+    func clear()
     func finish()
     func leave()
 }
@@ -104,6 +114,11 @@ final class PageFields {
             views[number] = nil
         }
         fields.forEach(stand)
+    }
+
+    func clear(_ field: FieldId) {
+        guard let number = told.first(where: { $0.field == field })?.number else { return }
+        views[number]?.clear()
     }
 
     func finish() { views.values.forEach { $0.finish() } }
@@ -135,8 +150,8 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     private let phone: PhoneDoing
     private let design: Design
     private let hint = UILabel()
-    /// Words that run over several lines. One line, where they are a secret:
-    /// UIKit hides only those.
+    /// Words that run over several lines, or one line: a form asks for no
+    /// more, and UIKit hides a secret only there.
     private let words = UITextView()
     private let line = UITextField()
     private var field: DrawnPageField
@@ -144,10 +159,13 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     private var held: GivenView?
     private var width: CGFloat = 0
 
-    private var input: UIView & UITextInput { field.secret ? line : words }
+    private let oneLine: Bool
+
+    private var input: UIView & UITextInput { oneLine ? line : words }
 
     init(_ field: DrawnPageField, phone: PhoneDoing, design: Design) {
         self.field = field
+        oneLine = if case .ask(_, _, .form) = field.field { true } else { field.secret }
         self.phone = phone
         self.design = design
         super.init(frame: .zero)
@@ -172,7 +190,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         ])
         dress()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in self.dress() }
-        if !field.secret { makeCore() }
+        if !oneLine { makeCore() }
     }
 
     @available(*, unavailable)
@@ -185,6 +203,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     private func dress() {
         let font = design.uiFont(.body, traits: traitCollection)
         words.keyboardType = field.numeric ? .decimalPad : .default
+        line.keyboardType = words.keyboardType
         words.font = font
         words.textColor = design.ink.uiColor
         words.typingAttributes = plain
@@ -208,7 +227,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         self.field = field
         hint.text = field.hint
         input.accessibilityLabel = field.hint
-        if field.secret {
+        if oneLine {
             if held?.rev != field.given.rev {
                 held = field.given
                 if line.text != field.given.words.text { line.text = field.given.words.text }
@@ -230,7 +249,7 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
     }
 
     private func changed() {
-        hint.isHidden = field.secret ? line.text?.isEmpty == false : words.hasText
+        hint.isHidden = oneLine ? line.text?.isEmpty == false : words.hasText
         measureChanged?()
     }
 
@@ -244,6 +263,16 @@ final class PlainPageField: UIView, PageField, UITextViewDelegate, UITextFieldDe
         guard bounds.width != width else { return }
         width = bounds.width
         measureChanged?()
+    }
+
+    func clear() {
+        if oneLine {
+            line.text = ""
+            lineEdited()
+        } else {
+            words.text = ""
+            textViewDidChange(words)
+        }
     }
 
     func finish() { core?.finish() }

@@ -185,10 +185,10 @@ fn drawn(look: &Look, line: Line<Do>) -> El<Do> {
         Opens::Chat => mark(icons::CHEVRON_RIGHT, look.grown(13.0), FAINT),
         Opens::More(open) => {
             let icon = if open {
-        icons::CHEVRON_DOWN
-    } else {
-        icons::CHEVRON_RIGHT
-    };
+                icons::CHEVRON_DOWN
+            } else {
+                icons::CHEVRON_RIGHT
+            };
             mark(icon, look.grown(13.0), FAINT)
         }
     };

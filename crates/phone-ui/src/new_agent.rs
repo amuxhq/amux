@@ -23,7 +23,7 @@ use crate::controls::{Tone, button, cross};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
-use crate::rows::{PLAIN, BETWEEN_PARTS, chevron, group, line, section, switched};
+use crate::rows::{BETWEEN_PARTS, PLAIN, chevron, group, line, section, switched};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.

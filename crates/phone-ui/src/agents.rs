@@ -152,11 +152,7 @@ fn shown(look: &Rc<Look>, key: &str, entries: Vec<Entry>) -> El<Do> {
     .el()
 }
 
-fn entries(
-    screen: &PhoneScreen,
-    view: &AgentListView,
-    put_away: &BTreeSet<String>,
-) -> Vec<Entry> {
+fn entries(screen: &PhoneScreen, view: &AgentListView, put_away: &BTreeSet<String>) -> Vec<Entry> {
     let narrowed = offer::<_, Do>(&view.show_all).ready().is_some();
     let write = || from_frame(&screen.frame.offers.new_agent);
     let mut all = Vec::new();

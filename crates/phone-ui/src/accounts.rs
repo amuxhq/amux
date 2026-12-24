@@ -112,17 +112,17 @@ pub fn leaving(question: &LeavingQuestion, app: &FromApp) -> El<Do> {
                     typed,
                 ],
                 vec![buttons(
-                        look,
-                        vec![
-                            button(look, "Cancel", Tone::Beside, offer(cancel)),
-                            button(
-                                look,
-                                if deleting { "Deleting…" } else { "Delete" },
-                                Tone::Destroys,
-                                offer(delete),
-                            ),
-                        ],
-                    )],
+                    look,
+                    vec![
+                        button(look, "Cancel", Tone::Beside, offer(cancel)),
+                        button(
+                            look,
+                            if deleting { "Deleting…" } else { "Delete" },
+                            Tone::Destroys,
+                            offer(delete),
+                        ),
+                    ],
+                )],
             )
         }
         LeavingQuestion::Renews {

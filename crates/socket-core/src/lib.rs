@@ -308,6 +308,15 @@ pub const CROWDED_PEERS: usize = 65_536;
 /// enough that a busy link costs nothing.
 pub const ARRIVAL_REPORT_EVERY_MS: u64 = 1_000;
 
+/// How long what a link sends may go unanswered before its path is reported
+/// silent. QUIC answers within a round trip and about 25 ms, and sends again
+/// at growing intervals until it is.
+pub const SILENT_AFTER_MS: u64 = 500;
+/// Packets further apart than this are not taken for one unanswered stretch:
+/// the last packet of an exchange is often an acknowledgement, which is
+/// never answered, and says nothing when the next is sent much later.
+const UNANSWERED_GAP_MS: u64 = 2_000;
+
 /// How much of a link's first flight the socket keeps to send again on a
 /// path that joins it late, as the relay joins once its own connection
 /// exists: the opening packets with the Hello and the first calls, and
@@ -476,6 +485,16 @@ struct PeerState {
     /// path that brings its packets may not take this host's, and the
     /// handshake must not wait on one.
     answer_on: Vec<Path>,
+    /// The packets sent on the path carrying the peer since one last arrived
+    /// there.
+    unanswered: Option<Unanswered>,
+}
+
+/// See [`Peers::sent`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Unanswered {
+    first_ms: u64,
+    last_ms: u64,
 }
 
 /// A link's first flight, while no one path carries it yet.
@@ -542,6 +561,13 @@ pub enum PathEvent<K> {
     /// A QUIC packet from `peer` arrived on `path`; reported at most once
     /// a second per path and peer.
     Arrived {
+        peer: HostId,
+        path: Path,
+    },
+    /// What this host sent `peer` on `path`, which carries it, has gone
+    /// unanswered for [`SILENT_AFTER_MS`]; reported again as often while it
+    /// does.
+    Silent {
         peer: HostId,
         path: Path,
     },
@@ -1312,6 +1338,40 @@ impl<K: Forwarding> Peers<K> {
         }
     }
 
+    /// quinn sends to `destination` now. Reports the path carrying the peer
+    /// silent when nothing has arrived on it since well before: long before
+    /// its next probe is due, the packets themselves say it may be dead.
+    pub fn sent(&mut self, destination: SocketAddr, now_ms: u64) -> Option<PathEvent<K>> {
+        if !self.reporting {
+            return None;
+        }
+        let Some(peer @ Peer::Host(host)) = self.by_stand_in.get(&destination).copied() else {
+            return None;
+        };
+        let held = self.peers.get_mut(&peer)?;
+        let Route::Carrying(path) = held.route else {
+            return None;
+        };
+        let first_ms = held
+            .unanswered
+            .filter(|sent| now_ms.saturating_sub(sent.last_ms) <= UNANSWERED_GAP_MS)
+            .map_or(now_ms, |sent| sent.first_ms);
+        let silent = now_ms.saturating_sub(first_ms) >= SILENT_AFTER_MS;
+        held.unanswered = Some(Unanswered {
+            first_ms: if silent { now_ms } else { first_ms },
+            last_ms: now_ms,
+        });
+        if !silent {
+            return None;
+        }
+        // The next arrival is told at once: it ends the suspicion.
+        self.reported.remove(&(host, path));
+        Some(PathEvent::Silent {
+            peer: host.host,
+            path,
+        })
+    }
+
     /// Where one of quinn's packets for `peer` on `path` goes: as
     /// [`Peers::wire`] says, behind the header naming this host when it
     /// goes straight to a host's address. Never to the relay, which names
@@ -1712,6 +1772,7 @@ impl<K: Forwarding> Peers<K> {
                     connections: VecDeque::new(),
                     ours: VecDeque::new(),
                     answer_on: Vec::new(),
+                    unanswered: None,
                 },
             );
         }
@@ -1886,6 +1947,12 @@ impl<K: Forwarding> Peers<K> {
         if !self.reporting {
             return None;
         }
+        if let Some(held) = self.peers.get_mut(&peer)
+            && let Route::Carrying(carrying) = held.route
+            && same_place(carrying, path)
+        {
+            held.unanswered = None;
+        }
         if self
             .reported
             .get(&(host, path))
@@ -1922,6 +1989,7 @@ impl<K: Forwarding> Peers<K> {
             peer.flight = None;
         }
         peer.route = route;
+        peer.unanswered = None;
         peer.released = flight;
     }
 

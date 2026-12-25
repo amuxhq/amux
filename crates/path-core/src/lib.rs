@@ -28,6 +28,11 @@
 //! - A path fails only when two probes in a row go unanswered, the second
 //!   sent as soon as the first times out: a single lost probe, as a busy
 //!   Wi-Fi network loses now and then, moves nothing.
+//! - The path carrying the link need not wait for its next probe to fail:
+//!   when what the link sends on it goes unanswered ([`Input::Silent`]), it
+//!   is probed at once, and its probes wait only
+//!   [`SILENT_PROBE_TIMEOUT_MS`] until one is answered or a packet arrives
+//!   on it.
 //! - An address stays a candidate however long it goes unanswered: it is
 //!   probed again every [`PROBE_INTERVAL_MS`], so a link that left it for
 //!   the relay returns once it answers. Only the peer no longer listing it
@@ -59,6 +64,9 @@ pub const PROBE_TIMEOUT_MS: u64 = 2_000;
 /// How long after a path's last probe, answered or not, it is probed again
 /// while the link is up.
 pub const PROBE_INTERVAL_MS: u64 = 5_000;
+/// How long a probe of a path gone silent waits, or four of the path's round
+/// trips where those are longer, up to [`PROBE_TIMEOUT_MS`].
+pub const SILENT_PROBE_TIMEOUT_MS: u64 = 500;
 /// How many probes in a row a path misses before it counts as failed.
 pub const MISSES_TO_FAIL: u8 = 2;
 
@@ -108,6 +116,11 @@ pub enum Input {
     PacketArrived {
         path: Path,
     },
+    /// What the link sent on `path` lately has gone unanswered, and nothing
+    /// has arrived on it since.
+    Silent {
+        path: Path,
+    },
     ForwardingUp {
         link: LinkId,
     },
@@ -133,9 +146,10 @@ pub enum Input {
 /// Everything the machine wants done. SendOnAll lasts until the first Carry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Output {
-    /// Send a probe on the path; its answer or its timeout comes back.
+    /// Send a probe on the path; its answer within `timeout_ms` comes back.
     Probe {
         path: Path,
+        timeout_ms: u64,
     },
     /// Put the link's packets on this path alone.
     Carry {
@@ -227,6 +241,9 @@ struct PathState {
     failed: bool,
     /// The network changed since it was last heard.
     stale: bool,
+    /// The link's packets on it went unanswered, and nothing has arrived on
+    /// it since: its probes wait less.
+    silent: bool,
 }
 
 impl PathState {
@@ -315,6 +332,7 @@ impl Paths {
             Input::ProbeAnswered { path, rtt_ms } => self.answered(path.into(), rtt_ms),
             Input::ProbeTimedOut { path } => self.timed_out(path.into()),
             Input::PacketArrived { path } => self.arrived(path, out),
+            Input::Silent { path } => self.silent(path.into(), out),
             Input::ForwardingUp { link } => {
                 self.refused.remove(&link);
                 self.paths.entry(Key::Forwarded(link)).or_default();
@@ -346,6 +364,7 @@ impl Paths {
                 self.carrying = None;
                 for state in self.paths.values_mut() {
                     state.stale = true;
+                    state.silent = false;
                     state.probe_deadline_ms = None;
                     state.misses = 0;
                 }
@@ -483,6 +502,7 @@ impl Paths {
             state.misses = 0;
             state.failed = false;
             state.stale = false;
+            state.silent = false;
         }
     }
 
@@ -496,6 +516,7 @@ impl Paths {
             state.misses = state.misses.saturating_add(1);
             if state.misses >= MISSES_TO_FAIL {
                 state.failed = true;
+                state.silent = false;
             }
         }
     }
@@ -519,9 +540,22 @@ impl Paths {
         let state = self.paths.entry(key).or_default();
         if state.working() {
             state.heard_ms = Some(now_ms);
+            state.silent = false;
             return;
         }
         if state.probe_deadline_ms.is_none() {
+            self.probe(key, out);
+        }
+    }
+
+    /// What the link sends on the path carrying it goes unanswered: probes
+    /// it now, in place of any probe in flight.
+    fn silent(&mut self, key: Key, out: &mut Vec<Output>) {
+        if self.carrying.is_none_or(|carrying| carrying.key != key) || !self.is_working(key) {
+            return;
+        }
+        let state = self.paths.get_mut(&key).expect("a working path");
+        if !std::mem::replace(&mut state.silent, true) {
             self.probe(key, out);
         }
     }
@@ -548,6 +582,7 @@ impl Paths {
     fn network_changed(&mut self, out: &mut Vec<Output>) {
         for state in self.paths.values_mut() {
             state.stale = true;
+            state.silent = false;
             state.probe_deadline_ms = None;
             state.misses = 0;
         }
@@ -660,9 +695,15 @@ impl Paths {
         };
         let now_ms = self.now_ms;
         let state = self.paths.get_mut(&key).expect("a path just named");
-        state.probe_deadline_ms = Some(now_ms + PROBE_TIMEOUT_MS);
+        let timeout_ms = if state.silent {
+            let trips = state.rtt_ms.map_or(0, |rtt_ms| u64::from(rtt_ms) * 4);
+            trips.clamp(SILENT_PROBE_TIMEOUT_MS, PROBE_TIMEOUT_MS)
+        } else {
+            PROBE_TIMEOUT_MS
+        };
+        state.probe_deadline_ms = Some(now_ms + timeout_ms);
         state.probed_ms = Some(now_ms);
-        out.push(Output::Probe { path });
+        out.push(Output::Probe { path, timeout_ms });
     }
 
     /// Chooses the carrying path, or sends on every candidate while none
@@ -849,7 +890,7 @@ mod tests {
     fn probes(out: &[Output]) -> Vec<Path> {
         out.iter()
             .filter_map(|output| match output {
-                Output::Probe { path } => Some(*path),
+                Output::Probe { path, .. } => Some(*path),
                 _ => None,
             })
             .collect()
@@ -954,6 +995,58 @@ mod tests {
             "probed on schedule, and again at once after one miss"
         );
         assert_ne!(paths.carrying(), Some(&Path::Direct(lan())));
+    }
+
+    /// A path whose packets go unanswered is probed at once, and left after
+    /// two misses of half a second long before its next probe was due. One
+    /// that answers, or that a packet arrives on, is asked as patiently as
+    /// before.
+    #[test]
+    fn a_path_gone_silent_is_left_within_a_second() {
+        let on_lan = || {
+            let mut paths = up(true);
+            answer(&mut paths, relayed(), 10);
+            answer(&mut paths, Path::Direct(lan()), 4);
+            tick(&mut paths, 500);
+            paths
+        };
+        let silent = Input::Silent {
+            path: Path::Direct(lan()),
+        };
+
+        let probe = |timeout_ms| Output::Probe {
+            path: Path::Direct(lan()),
+            timeout_ms,
+        };
+
+        let mut paths = on_lan();
+        let out = step(&mut paths, silent.clone());
+        assert!(out.contains(&probe(SILENT_PROBE_TIMEOUT_MS)));
+        let out = tick(&mut paths, 500 + SILENT_PROBE_TIMEOUT_MS);
+        assert!(out.contains(&probe(SILENT_PROBE_TIMEOUT_MS)));
+        assert_eq!(carry(&out), None);
+        let out = tick(&mut paths, 500 + 2 * SILENT_PROBE_TIMEOUT_MS);
+        assert_eq!(carry(&out), Some(relayed()));
+
+        let heard = [
+            Input::ProbeAnswered {
+                path: Path::Direct(lan()),
+                rtt_ms: 4,
+            },
+            Input::PacketArrived {
+                path: Path::Direct(lan()),
+            },
+        ];
+        for heard in heard {
+            let mut paths = on_lan();
+            step(&mut paths, silent.clone());
+            step(&mut paths, heard);
+            for misses in 1..=2 {
+                let out = tick(&mut paths, 500 + misses * SILENT_PROBE_TIMEOUT_MS);
+                assert_eq!(carry(&out), None);
+                assert!(!out.contains(&probe(SILENT_PROBE_TIMEOUT_MS)));
+            }
+        }
     }
 
     /// The relay often answers first, at a link's start and after a network

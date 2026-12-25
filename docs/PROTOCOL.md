@@ -614,7 +614,12 @@ machine probes each candidate every five seconds, the one carrying the link
 too however busy it is: packets arriving on a path say the peer reaches this
 host there, not that this host reaches the peer. A probe unanswered within
 two seconds is sent again at once, and a second miss in a row marks the path
-failed, so one lost probe moves nothing. Only an answered probe lets a path
+failed, so one lost probe moves nothing. The path carrying the link need not
+wait for its next probe: when what the link sends on it has gone unanswered
+for half a second, with nothing arriving on it either, the socket says so and
+the machine probes it at once, twice if need be, half a second each (longer on
+a path whose round trips are). So a link whose path dies while it is in use is
+on another within three seconds. Only an answered probe lets a path
 carry the link, whose packets arriving on another path only prompt a probe
 there. Among working paths, one that skips the forwarders beats a forwarded
 one, then the lowest round trip, then IPv6 over IPv4. The link moves off a

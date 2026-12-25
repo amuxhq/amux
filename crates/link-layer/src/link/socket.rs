@@ -974,15 +974,24 @@ impl AsyncUdpSocket for LinkSocket {
     fn try_send(&self, transmit: &Transmit) -> io::Result<()> {
         // ECN marks are not carried by every path, so none are set.
         let segment = transmit.segment_size.unwrap_or(transmit.contents.len());
+        let now = self.now_ms();
         if segment >= transmit.contents.len() {
-            let sends = self
-                .lock()
-                .peers
-                .transmit(transmit.destination, transmit.contents);
+            let sends = {
+                let mut state = self.lock();
+                if let Some(event) = state.peers.sent(transmit.destination, now) {
+                    state.tell(event);
+                }
+                state
+                    .peers
+                    .transmit(transmit.destination, transmit.contents)
+            };
             return self.send(transmit.destination, transmit.contents, segment, sends);
         }
         let sends: Vec<Sends> = {
             let mut state = self.lock();
+            if let Some(event) = state.peers.sent(transmit.destination, now) {
+                state.tell(event);
+            }
             transmit
                 .contents
                 .chunks(segment)
@@ -1910,6 +1919,27 @@ mod tests {
         assert_eq!((moves.count(), others.count()), (1, 0));
         socket.rebind(Arc::new(Fake::default()));
         assert_eq!((moves.count(), others.count()), (2, 1), "a new network");
+    }
+
+    /// Packets that go unanswered on the path carrying a host report it
+    /// silent, over and over; one arriving there starts afresh. A packet
+    /// sent long after an exchange's last, which nobody answers, does not.
+    #[test]
+    fn socket_reports_a_path_silent_while_nothing_answers_on_it() {
+        let mut peers = Peers::<PathKind>::default();
+        peers.report_arrivals(true);
+        let (host, addr) = (HostId::new_v4(), "192.168.1.9:7000".parse().unwrap());
+        let stand_in = peers.stand_in(host, 0);
+        peers.set_carrying(host, Path::Direct(addr), 0);
+        let mut reports = |at: &[u64]| -> Vec<u64> {
+            let silent = |now: &u64| peers.sent(stand_in, *now).is_some();
+            let told = at.iter().copied().filter(silent).collect();
+            peers.arrived_sent(addr, host, Header::of(&[0x40]), *at.last().unwrap());
+            told
+        };
+        assert_eq!(reports(&[0, 100, 300, 700, 900, 1_500]), vec![700, 1_500]);
+        assert_eq!(reports(&[1_600, 1_900]), Vec::<u64>::new());
+        assert_eq!(reports(&[2_000, 12_000, 12_100]), Vec::<u64>::new());
     }
 
     #[test]

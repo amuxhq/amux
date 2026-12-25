@@ -16,7 +16,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use core_ring::{CarrierKind, PeerAddress, Source};
-use path_core::{ForwardRefusal, Input, LinkId, Output, PROBE_TIMEOUT_MS, Path, Paths};
+use path_core::{ForwardRefusal, Input, LinkId, Output, Path, Paths};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -67,6 +67,7 @@ struct Machine {
 struct Probe {
     nonce: u64,
     sent: Instant,
+    timeout_ms: u64,
 }
 
 impl PathDriver {
@@ -326,6 +327,11 @@ impl PathDriver {
                 };
                 self.step(&mut state, peer, vec![Input::PacketArrived { path }]);
             }
+            PathEvent::Silent { peer, path } => {
+                if state.machines.contains_key(&peer) {
+                    self.step(&mut state, peer, vec![Input::Silent { path }]);
+                }
+            }
             PathEvent::Moved { peer, path } => {
                 if state
                     .machines
@@ -362,7 +368,7 @@ impl PathDriver {
         };
         let probe = machine.probes.remove(&path).expect("just found");
         let rtt = probe.sent.elapsed();
-        if rtt.as_millis() >= u128::from(PROBE_TIMEOUT_MS) {
+        if rtt.as_millis() >= u128::from(probe.timeout_ms) {
             return;
         }
         let rtt_ms = u32::try_from(rtt.as_millis()).unwrap_or(u32::MAX);
@@ -419,7 +425,7 @@ impl PathDriver {
             machine.paths.step(input, &mut out);
             for output in out.drain(..) {
                 match output {
-                    Output::Probe { path } => {
+                    Output::Probe { path, timeout_ms } => {
                         // Fresh and random every time: an answer is taken
                         // from any address, so only the nonce ties it to
                         // this probe, and one that counted up from the last
@@ -430,6 +436,7 @@ impl PathDriver {
                             Probe {
                                 nonce,
                                 sent: Instant::now(),
+                                timeout_ms,
                             },
                         );
                         // A probe that cannot go is a path that did not
@@ -1353,7 +1360,7 @@ mod tests {
             .probes
             .get_mut(&lan)
         {
-            probe.sent = Instant::now() - Duration::from_millis(PROBE_TIMEOUT_MS);
+            probe.sent = Instant::now() - Duration::from_millis(probe.timeout_ms);
         }
         paths.answered(ProbeAnswered {
             from: desk,

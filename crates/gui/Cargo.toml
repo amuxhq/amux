@@ -12,6 +12,8 @@ accesskit = { workspace = true }
 # dictionaries.
 icu_segmenter = { version = "~2.4.0", default-features = false, features = ["compiled_data"] }
 parley = { workspace = true }
+# What is looked up for every element of every frame is by numbers of our own.
+rustc-hash = { workspace = true }
 swash = { workspace = true }
 
 [lints]

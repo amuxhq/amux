@@ -2,7 +2,6 @@
 //! order, from one buffer of quads.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
@@ -14,6 +13,7 @@ use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::*;
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
+use rustc_hash::FxHashMap;
 
 use crate::glyphs::{Fonts, Ink, Letter, STEPS};
 
@@ -32,7 +32,7 @@ pub struct Gpu {
     fonts: RefCell<Fonts>,
     masks: RefCell<Atlas>,
     colours: RefCell<Atlas>,
-    pictures: RefCell<HashMap<u64, (Weak<Pixels>, Texture)>>,
+    pictures: RefCell<FxHashMap<u64, (Weak<Pixels>, Texture)>>,
 }
 
 /// Small pictures side by side in one texture. A full one is left to the
@@ -40,7 +40,7 @@ pub struct Gpu {
 struct Atlas {
     format: MTLPixelFormat,
     texture: Texture,
-    kept: HashMap<Key, Option<Tile>>,
+    kept: FxHashMap<Key, Option<Tile>>,
     /// The row being filled: where the next goes, and how tall the row is.
     next: (usize, usize),
     tall: usize,
@@ -460,7 +460,7 @@ impl Atlas {
         Self {
             format,
             texture: texture(device, format, side, side),
-            kept: HashMap::new(),
+            kept: FxHashMap::default(),
             next: (0, 0),
             tall: 0,
         }

@@ -1446,9 +1446,17 @@ pub(super) fn chat_text(held: &Held, streaming: bool) -> Vec<ProsePart> {
     )
 }
 
+/// A reply starts before its first words come. Until they do it takes no
+/// row: an empty one still takes the space under a message, so what is above
+/// it would move up for a frame or two and then settle back.
 fn prose(held: &Held, complete: bool, working_note: bool) -> RowKind {
+    let text = chat_text(held, !complete);
+    let blank = |part: &ProsePart| matches!(part, ProsePart::Text(text) if text.blocks.is_empty());
+    if text.iter().all(blank) {
+        return RowKind::Hidden;
+    }
     RowKind::Prose {
-        text: chat_text(held, !complete),
+        text,
         streaming: !complete,
         working_note,
     }

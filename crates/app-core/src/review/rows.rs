@@ -23,9 +23,16 @@ struct FileRows {
     rows: ReviewFileRows,
 }
 
+/// The rows of a file nothing moved in are shared, and not gone through.
+impl PartialEq for FileRows {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path && (Arc::ptr_eq(&self.rows, &other.rows) || self.rows == other.rows)
+    }
+}
+
 impl PartialEq for ReviewRows {
     fn eq(&self, other: &Self) -> bool {
-        self.is(other) || self.iter().eq(other.iter())
+        self.is(other) || self.0.files == other.0.files
     }
 }
 

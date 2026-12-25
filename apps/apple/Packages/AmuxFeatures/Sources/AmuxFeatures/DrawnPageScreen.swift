@@ -285,7 +285,17 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         UIView.performWithoutAnimation { drawn.view.layoutIfNeeded() }
     }
 
-    public func writes(in fields: [DrawnPageField]) { self.fields.show(fields) }
+    public func writes(in fields: [DrawnPageField]) {
+        self.fields.show(fields)
+        // One who scrolls what was found has done writing.
+        let finds = fields.contains {
+            switch $0.field {
+            case .findFiles, .reviewSearch: true
+            default: false
+            }
+        }
+        if finds { drawn?.view.keyboardDismissMode = .onDrag }
+    }
     public func clear(_ field: FieldId) { fields.clear(field) }
     public func finishWriting() { fields.finish() }
     public func beginReport() { phone.beginReport() }

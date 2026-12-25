@@ -47,6 +47,16 @@ pub struct AuthenticatedLinkUser {
     pub client_id: String,
     pub expires_at: SystemTime,
     pub tier: crate::Tier,
+    /// The one host the token admits: a sandbox, whose agent can read the
+    /// token and could present it from anywhere. None admits any host of the
+    /// account.
+    pub only_host: Option<HostId>,
+}
+
+impl AuthenticatedLinkUser {
+    fn admits(&self, host: HostId) -> bool {
+        self.only_host.is_none_or(|only| only == host)
+    }
 }
 
 #[tonic::async_trait]
@@ -530,7 +540,7 @@ pub async fn run_link(mut ctx: LinkCtx, carrier: Arc<QuicCarrier>) -> Result<(),
             ctx.link_role = LinkRole::CloudRelay;
         }
         let snapshot = neighbor_snapshot(&ctx, carrier.as_ref()).await;
-        let peer = match accept_peer_hello(&ctx, hello, ctx.authenticated_peer) {
+        let mut peer = match accept_peer_hello(&ctx, hello, ctx.authenticated_peer) {
             Ok(peer) => peer,
             Err(error) => {
                 write_message(&mut sink, &refused_link_close(error)).await?;
@@ -538,6 +548,15 @@ pub async fn run_link(mut ctx: LinkCtx, carrier: Arc<QuicCarrier>) -> Result<(),
                 return Ok(());
             }
         };
+        if let Some(user) = session.as_ref().map(LinkAuthSession::user) {
+            if !user.admits(peer.0.id) {
+                tracing::warn!(host = %peer.0.id, only = ?user.only_host, "a sandbox's token came from another host");
+                write_message(&mut sink, &auth_expired_link_close()).await?;
+                carrier.close(wire::LinkCloseReason::AuthExpired);
+                return Ok(());
+            }
+            peer.0.capabilities.sandbox = user.only_host.is_some();
+        }
         tracing::debug!(
             peer = %peer.0.id,
             runtime_instance = ?peer.1,
@@ -1123,6 +1142,13 @@ async fn handle_control_body(
                 .authenticate_token(&reauth.auth_token)
                 .await
             {
+                Ok(user) if !user.admits(link.peer()) => {
+                    tracing::warn!(host = %link.peer(), only = ?user.only_host, "a sandbox's token came from another host");
+                    ControlAction::ReplyAndClose(
+                        Box::new(auth_expired_link_close()),
+                        wire::LinkCloseReason::AuthExpired,
+                    )
+                }
                 Ok(user) => match auth.apply_reauth(user) {
                     Ok(()) => {
                         // A lapse to free stops the streams through the link
@@ -1591,6 +1617,7 @@ mod tests {
         AuthenticatedLinkUser {
             user_id,
             client_id: "test-client".to_string(),
+            only_host: None,
             expires_at,
             tier,
         }

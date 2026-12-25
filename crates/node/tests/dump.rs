@@ -662,7 +662,7 @@ async fn no_report_carries_a_workspaces_folder_or_its_repository() {
     let agent = runtime
         .spawn(
             wire::CreateAgentRequest {
-                new_workspace: true,
+                new_worktree: Some(wire::NewWorktree::default()),
                 ..create(&repo, &format!("{}-tree", MARKER.to_lowercase()), None)
             },
             None,

@@ -407,6 +407,8 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
     link.sock                 where `amux internal ssh-link` hands in a peer's link over SSH (not on Windows)
     store.sqlite              agents, items, paired hosts, drafts, recent directories, deliveries,
                               notifications; written only by this profile's core
+    shared.sqlite             what the person's devices share: sign-ins, sandbox provider keys, `.env`
+                              files; its values are nowhere else on disk, and never in a report
     core-ring/                the core's newest checkpoint and the inputs since, for dumps and replay
     tickets/                  TLS session tickets this profile's server issued, so a peer resumes
     client-tickets/           tickets other hosts and the relay gave this profile's dials
@@ -831,7 +833,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`sandbox-core`](../crates/sandbox-core/README.md) | Every decision about sandboxes: what a device does next for one, when one sleeps, and what a provider is and says, as data. |
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and servers sandboxes run on, each behind one trait. |
 | [`sandbox-guest`](../crates/sandbox-guest/README.md) | What runs only inside a sandbox. |
-| [`shared-values`](../crates/shared-values/README.md) | The named values a person's devices share, and merging them. |
+| [`shared-values`](../crates/shared-values/README.md) | The named values a person's devices share, merging them, and the file they are kept in. |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, for tests. |
 
 **The UI library** — reaches the daemon only through `client`.
@@ -956,7 +958,7 @@ The allowed sets encode the layering above:
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
 | `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
 | `sandbox-providers` | `sandbox-core` | a provider is asked in its terms, and knows nothing of chats |
-| `shared-values` | `wire` | the list is the daemon's to keep, and never in what a report copies |
+| `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `sandbox-guest` | `sandbox-core`, `shared-values`, `wire` | the daemon runs it when it is a sandbox |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |

@@ -644,7 +644,7 @@ fn settled_in_a_workspace(left: Option<&str>) -> (Home, AgentKey, PathBuf) {
         name: Some("fix-login".to_owned()),
         folder: "~/shop".to_owned(),
         provider: "claude".to_owned(),
-        new_workspace: true,
+        new_worktree: Some(wire::NewWorktree::default()),
         ..Default::default()
     });
     let folder = studio.store(|store| store.agents().unwrap()[0].folder.clone());

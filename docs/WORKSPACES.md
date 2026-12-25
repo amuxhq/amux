@@ -35,7 +35,7 @@ inside its parent's process) is the exception to "every agent": it is in
 its parent's folder but no member, since it has no process to launch and
 goes with its parent, so it never holds, starts or removes a workspace.
 
-`CreateAgentRequest.new_workspace` (`amux new --worktree`, the terminal's
+`CreateAgentRequest.new_worktree` (`amux new --worktree`, the terminal's
 `w` toggle) asks for a new one. It is a wt tree when wt is configured for the
 repository, by wt's own answer (a user-layer configuration counts as well as
 the repository's `.wt.toml`), and a git worktree otherwise. wt is Unix-only,
@@ -109,7 +109,7 @@ lists the agent at once, however long wt's fetch and copying take:
    named `<name>`. The name is the agent's. One whose branch or folder is
    taken gets the next free suffix, as a name another agent holds does, up
    to sixteen tries. A folder outside a repository, one with no branch
-   checked out when the new workspace is a git worktree, or anything wt
+   checked out to start a git worktree from, or anything wt
    refuses fails the call with no agent made.
 2. **Write the row** at the workspace's final folder, its entry saying
    `creating`, and answer the call with it.
@@ -117,8 +117,16 @@ lists the agent at once, however long wt's fetch and copying take:
    inputs, then starts the create hook, which the agent does not wait for.
 4. **Launch the process.**
 
-A new git worktree branches from what the creating folder has checked out.
-A new wt tree does too, unless that folder is on the repository's default
+`NewWorktree.start_from` says where the new branch starts: the repository's
+default branch, another branch, or a pull request, each fetched from
+`origin` as the workspace is made. A branch that cannot be fetched starts
+from what was fetched last or the repository's own, and one with commits
+not pushed yet starts from those. A pull request is kept at
+`refs/amux/pull/<number>`, so its commits do not count as the new branch's
+own when the workspace is removed.
+
+Without `start_from`, a new git worktree branches from what the creating
+folder has checked out. A new wt tree does too, unless that folder is on the repository's default
 branch, when it starts from `origin`'s, freshly fetched; a repository without
 `origin` starts from the folder's commit. A child spawned from its parent's
 branch therefore shares its parent's history, and the parent merges the

@@ -74,13 +74,13 @@ fn planned(path: &str, name: &str) -> Planned {
             repository: "/src/shop".into(),
             name: name.into(),
             branch: name.into(),
-            from: None,
+            from: StartFrom::Checkout,
         },
         base_branch: Some("main".into()),
     }
 }
 
-fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, folder: &str) -> ClientRequest {
+fn create(agent: AgentId, name: Option<&str>, new_worktree: bool, folder: &str) -> ClientRequest {
     ClientRequest::CreateAgent(Box::new(Create {
         parent_incarnation: 0,
         started_by: None,
@@ -88,7 +88,7 @@ fn create(agent: AgentId, name: Option<&str>, new_workspace: bool, folder: &str)
         folder: folder.into(),
         given: name.map(str::to_owned),
         branches: BTreeSet::from(["main".to_owned()]),
-        new_workspace,
+        new_worktree: new_worktree.then_some(StartFrom::Checkout),
         workspace: None,
         recent: None,
         spec: AgentSpec {
@@ -214,7 +214,7 @@ fn workspace_jobs(out: &[Output]) -> Vec<WorkspaceJob> {
 }
 
 #[test]
-fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_claimed() {
+fn a_create_in_a_new_worktree_answers_with_its_row_and_starts_once_made_and_claimed() {
     let mut rig = rig();
     let (call, out) = rig.call(create(LEAD, Some("fix"), true, "/src/shop"));
     assert!(rig.row(LEAD).is_none(), "no row before the plan");
@@ -224,7 +224,8 @@ fn a_create_in_a_new_workspace_answers_with_its_row_and_starts_once_made_and_cla
         job,
         WorkspaceJob::Plan {
             folder: "/src/shop".into(),
-            name: "fix".into()
+            name: "fix".into(),
+            from: StartFrom::Checkout,
         }
     );
 

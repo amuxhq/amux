@@ -126,7 +126,6 @@ sandbox-core = { path = "crates/sandbox-core" }
 sandbox-fakes = { path = "crates/sandbox-fakes" }
 sandbox-guest = { path = "crates/sandbox-guest" }
 sandbox-providers = { path = "crates/sandbox-providers" }
-shared-values = { path = "crates/shared-values" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
 app-core = { path = "crates/app-core" }
@@ -148,6 +147,7 @@ installer = { path = "crates/installer" }
 interpret = { path = "crates/interpret" }
 journal = { path = "crates/journal" }
 models = { path = "crates/models" }
+shared-values = { path = "crates/shared-values" }
 store = { path = "crates/store" }
 wire = { path = "crates/wire", default-features = false }
 settings = { path = "crates/settings" }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspaces::StartFrom;
 
 impl Daemon {
     // --- create and resume -----------------------------------------------------
@@ -20,12 +21,12 @@ impl Daemon {
         let name = self.choose_name(&create, &BTreeSet::new())?;
         let mut create = create;
         create.spec.created_at_ms = self.timers.now_ms as i64;
-        if create.new_workspace {
+        if let Some(from) = create.new_worktree.clone() {
             // The workspace is planned before the row, without touching the
             // network: a folder it cannot be made in fails the create with
             // no agent made, and a name whose folder or branch is taken
             // gets the next free suffix.
-            let job = self.plan_workspace(&create.folder, &name, out);
+            let job = self.plan_workspace(&create.folder, &name, from, out);
             return Ok(Began::Waiting(Doing::Planning {
                 job,
                 create,
@@ -58,8 +59,8 @@ impl Daemon {
     /// The new agent's name. Names are unique on this host, counting exited
     /// agents, which stay addressable by name: a given name already taken
     /// gets the next free suffix, and the caller learns the name from the
-    /// agent it gets back. An unnamed agent's, and with the workspaces
-    /// experiment a new workspace's, is no branch of the repository either,
+    /// agent it gets back. An unnamed agent's, and a
+    /// new worktree's, is no branch of the repository either,
     /// nor any name `taken` holds: one whose workspace's folder or branch
     /// turned out to be taken.
     pub(super) fn choose_name(
@@ -68,7 +69,7 @@ impl Daemon {
         taken: &BTreeSet<String>,
     ) -> Result<String, StoreError> {
         let names = self.own_names()?;
-        let branches = create.given.is_none() || create.new_workspace;
+        let branches = create.given.is_none() || create.new_worktree.is_some();
         let taken = |candidate: &str| {
             names.contains(candidate)
                 || taken.contains(candidate)
@@ -180,7 +181,8 @@ impl Daemon {
             Ok(name) => name,
             Err(error) => return self.finish(agent, Err(error.into()), out),
         };
-        let job = self.plan_workspace(&create.folder, &name, out);
+        let from = create.new_worktree.clone().unwrap_or(StartFrom::Checkout);
+        let job = self.plan_workspace(&create.folder, &name, from, out);
         self.set_doing(
             agent,
             Doing::Planning {

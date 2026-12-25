@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use daemon_core::payload::{ClientRequest, JobResult, Response};
+use daemon_core::workspaces::StartFrom;
 use os::task::aside;
 use store::AgentKey;
 use uuid::Uuid;
@@ -226,14 +227,15 @@ pub(crate) async fn make(
     if let Some(name) = given.as_deref() {
         name_refusal(name)?;
     }
+    let new_worktree = request.new_worktree.map(start_from);
     // A new workspace's name, given or not, is no branch the repository
     // has; the plan checks the rest.
     let branches = match given {
-        Some(_) if !request.new_workspace => Default::default(),
+        Some(_) if new_worktree.is_none() => Default::default(),
         _ => crate::names::branch_names(Path::new(&folder)).await,
     };
     // The workspace an agent in an existing folder joins.
-    let workspace = if !request.new_workspace {
+    let workspace = if new_worktree.is_none() {
         let backends = host.workspaces().clone();
         let folder = folder.clone();
         aside(move || backends.resolve(&folder)).await.ok()
@@ -277,7 +279,7 @@ pub(crate) async fn make(
         folder,
         given,
         branches: branches.into_iter().collect(),
-        new_workspace: request.new_workspace,
+        new_worktree,
         workspace,
         recent,
         spec,
@@ -309,6 +311,17 @@ pub(crate) async fn make(
         created.status_mut().settings = Some(settings);
     }
     Ok(created)
+}
+
+/// Where a new worktree's branch starts, as asked.
+fn start_from(new: wire::NewWorktree) -> StartFrom {
+    use wire::start_from::At;
+    match new.start_from.and_then(|from| from.at) {
+        None => StartFrom::Checkout,
+        Some(At::DefaultBranch(_)) => StartFrom::DefaultBranch,
+        Some(At::Branch(name)) => StartFrom::Branch(name),
+        Some(At::PullRequest(number)) => StartFrom::PullRequest(number),
+    }
 }
 
 /// The conversation a person's continued agent copies. Claude and Codex

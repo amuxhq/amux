@@ -64,10 +64,22 @@ service AgentService {
 // Where new work in a repository starts.
 message StartFrom {
   oneof at {
+    // The repository's default branch, as `origin` has it now.
     Empty default_branch = 1;
+    // A branch, by its name without a remote: as `origin` has it now, or
+    // the repository's own when that has everything origin's does or
+    // origin has none.
     string branch = 2;
+    // A pull request of `origin`, by number, as it is now.
     uint32 pull_request = 3;
   }
+}
+
+// A new worktree, on a new branch named after its agent.
+message NewWorktree {
+  // Where its branch starts; absent, from what the creating folder has
+  // checked out.
+  optional StartFrom start_from = 1;
 }
 
 message CreateAgentRequest {
@@ -105,15 +117,13 @@ message CreateAgentRequest {
   // The first prompt, with attachments: the agent's first turn, written to
   // the provider once it takes input.
   optional PromptSubmission initial_prompt = 7;
-  // Start the agent in a new workspace of folder's repository: a wt tree when
-  // wt is configured for it, else a git worktree. Either is on a new branch
-  // named after the agent, made from whatever folder has checked out. The
-  // host chooses where the workspace lives; the agent's folder is
-  // the workspace. Fails the call, making no agent, when folder is not in a
-  // repository. A name whose branch or folder is taken gets the next free
-  // suffix; the call answers as soon as the agent's row is written and makes
-  // the workspace in the background.
-  bool new_workspace = 8;
+  // Start the agent in a new worktree of folder's repository: a wt tree when
+  // wt is configured for it, else a git worktree. The host chooses where it
+  // lives; the agent's folder is the worktree. Fails the call, making no
+  // agent, when folder is not in a repository. A name whose branch or folder
+  // is taken gets the next free suffix; the call answers as soon as the
+  // agent's row is written and makes the worktree in the background.
+  optional NewWorktree new_worktree = 8;
   // The settings' model, effort and permission are a person's picks, so the
   // host starts its later agents of this provider on them too.
   bool remember_model = 9;

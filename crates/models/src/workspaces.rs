@@ -32,7 +32,7 @@
 //! marked could-not-start. The restarted daemon adds every live agent from
 //! its folder, the running ones first, then sweeps the trees it owns.
 
-use workspace_core::{Input, Key, Kind, MemberId, Output, Plan, Removal, Workspaces};
+use workspace_core::{Input, Key, Kind, MemberId, Output, Plan, Removal, StartFrom, Workspaces};
 
 use crate::{Machine, Property};
 
@@ -236,7 +236,7 @@ fn plan() -> Plan {
         repository: "/source/repo".to_owned(),
         name: "fix".to_owned(),
         branch: "fix".to_owned(),
-        from: None,
+        from: StartFrom::Checkout,
     }
 }
 

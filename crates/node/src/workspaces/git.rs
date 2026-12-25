@@ -1,6 +1,5 @@
 //! Git worktrees amux makes without wt, under the installation's folder by
-//! repository then name, each on a branch named after it, made from what
-//! the creating folder has checked out.
+//! repository then name, each on a branch named after it.
 //!
 //! Each worktree carries `amux-owner` in its private git directory
 //! (`<repository>/.git/worktrees/<name>/amux-owner`), holding the id of the
@@ -12,10 +11,15 @@
 
 use std::path::{Path, PathBuf};
 
-use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved};
+use daemon_core::workspaces::{
+    Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
+};
 use uuid::Uuid;
 
-use super::{Environment, Holder, Maker, canonical_beyond, delete_if_empty, git, refused};
+use super::{
+    Environment, Holder, Maker, canonical_beyond, commit, delete_if_empty, git, refused,
+    start_commit,
+};
 
 /// Where the installation keeps the worktrees it makes, by repository then
 /// agent name.
@@ -75,7 +79,12 @@ impl GitBackend {
 }
 
 impl Maker for GitBackend {
-    fn plan(&self, folder: &Path, name: &str) -> Result<Option<Planned>, PlanRefusal> {
+    fn plan(
+        &self,
+        folder: &Path,
+        name: &str,
+        from: &StartFrom,
+    ) -> Result<Option<Planned>, PlanRefusal> {
         let main = git(
             folder,
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -86,25 +95,32 @@ impl Maker for GitBackend {
             Some(git) if git == ".git" => main.parent().map_or(main.clone(), Path::to_owned),
             _ => main,
         };
-        let base_branch =
-            git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map_err(|_| {
-                refused(
-                    wire::ErrorCode::FailedPrecondition,
-                    format!(
-                        "{} has no branch checked out to start a new one from",
-                        folder.display()
-                    ),
-                )
-            })?;
-        if git(folder, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
-            return Err(refused(
-                wire::ErrorCode::FailedPrecondition,
-                format!(
-                    "{} has no commits yet to start a new workspace from",
-                    folder.display()
-                ),
-            ));
-        }
+        let base_branch = match from {
+            StartFrom::Checkout => {
+                let branch =
+                    git(folder, &["symbolic-ref", "--quiet", "--short", "HEAD"]).map_err(|_| {
+                        refused(
+                            wire::ErrorCode::FailedPrecondition,
+                            format!(
+                                "{} has no branch checked out to start a new one from",
+                                folder.display()
+                            ),
+                        )
+                    })?;
+                if commit(folder, "HEAD").is_none() {
+                    return Err(refused(
+                        wire::ErrorCode::FailedPrecondition,
+                        format!(
+                            "{} has no commits yet to start a new workspace from",
+                            folder.display()
+                        ),
+                    ));
+                }
+                Some(branch)
+            }
+            StartFrom::Branch(name) => Some(name.clone()),
+            StartFrom::DefaultBranch | StartFrom::PullRequest(_) => None,
+        };
         if git(folder, &["check-ref-format", "--branch", name]).is_err() {
             return Err(refused(
                 wire::ErrorCode::FailedPrecondition,
@@ -133,9 +149,9 @@ impl Maker for GitBackend {
                 repository: folder.to_string_lossy().into_owned(),
                 name: name.to_owned(),
                 branch: name.to_owned(),
-                from: None,
+                from: from.clone(),
             },
-            base_branch: Some(base_branch),
+            base_branch,
         }))
     }
 
@@ -150,6 +166,7 @@ impl Maker for GitBackend {
             }
             let path_text = path.to_string_lossy();
             let repository = Path::new(&plan.repository);
+            let start = start_commit(repository, &plan.from)?;
             // Long paths on, so a deep repository's files fit under the
             // installation's folder on Windows; nothing elsewhere.
             git(
@@ -163,7 +180,7 @@ impl Maker for GitBackend {
                     "-b",
                     &plan.branch,
                     &path_text,
-                    plan.from.as_deref().unwrap_or("HEAD"),
+                    &start,
                 ],
             )?;
             let marked = Self::git_dir(path)

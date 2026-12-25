@@ -66,7 +66,10 @@ fn relay_reaches(daemon: &mut Daemon, hosts: &[HostId]) {
             frame: wire::LinkMessage {
                 body: Some(Body::Hello(wire::Hello {
                     host: Some(wire::Host {
-                        capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+                        capabilities: Some(wire::HostCapabilities {
+                            cloud_relay: true,
+                            ..wire::HostCapabilities::default()
+                        }),
                         ..host(&RELAY)
                     }),
                     neighbors: hosts.iter().map(host).collect(),
@@ -191,6 +194,34 @@ fn an_ignored_device_is_listed_apart_whether_or_not_it_is_around() {
     finds(&mut daemon, &[2]);
     assert!(!ignored(&daemon, 2));
     assert!(fresh(&daemon).is_empty());
+}
+
+/// A sandbox started on another device can reach this one's relay before
+/// the two devices have met: it is no computer to pair with meanwhile.
+#[test]
+fn a_sandbox_is_never_offered_for_pairing() {
+    let mut daemon = daemon(&[]);
+    relay_reaches(&mut daemon, &[HostId([2; 16])]);
+    step(
+        &mut daemon,
+        Input::LinkControl {
+            link: LinkId(1),
+            frame: wire::LinkMessage {
+                body: Some(Body::NeighborUp(wire::NeighborUp {
+                    host: Some(wire::Host {
+                        host_id: vec![3; 16],
+                        capabilities: Some(wire::HostCapabilities {
+                            sandbox: true,
+                            ..wire::HostCapabilities::default()
+                        }),
+                        ..Default::default()
+                    }),
+                })),
+            },
+        },
+    );
+    assert!(entry(&daemon, 2).is_some());
+    assert_eq!(entry(&daemon, 3), None);
 }
 
 #[test]

@@ -418,7 +418,7 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
             provider,
             settings: Some(settings),
             args: create.args.clone(),
-            new_workspace: create.worktree,
+            new_worktree: create.worktree.then(Default::default),
             ..CreateAgentRequest::default()
         })
         .await

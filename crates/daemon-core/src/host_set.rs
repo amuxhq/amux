@@ -485,8 +485,9 @@ impl Daemon {
     /// Every host this profile does not trust that discovery finds or a
     /// neighbor announces, by id. A cloud relay a neighbor names is not one,
     /// and nor is a phone, which nothing can dial: nothing pairs with a
-    /// relay, and a phone always does the asking. Nor is another profile of
-    /// this machine.
+    /// relay, and a phone always does the asking. Nor is a sandbox, which
+    /// was given the devices that control it when it was made, nor another
+    /// profile of this machine.
     fn candidate_entries(&self, own_host: &[u8]) -> BTreeMap<Vec<u8>, HostEntry> {
         let untrusted = |host: HostId| {
             host.0.as_slice() != own_host
@@ -513,7 +514,7 @@ impl Daemon {
             });
         }
         for (host, said, relays) in self.routing.catalogue.claimed() {
-            if !untrusted(host) || said.cloud_relay || said.platform.is_phone() {
+            if !untrusted(host) || said.cloud_relay || said.sandbox || said.platform.is_phone() {
                 continue;
             }
             let mut announced_by: Vec<wire::Host> =
@@ -615,6 +616,7 @@ impl Daemon {
             version: said.map(|said| said.version.clone()).unwrap_or_default(),
             capabilities: Some(wire::HostCapabilities {
                 cloud_relay: self.routing.links.is_relay(relay),
+                ..wire::HostCapabilities::default()
             }),
             platform: said.map_or(wire::Platform::Unspecified, |said| said.platform) as i32,
             account_signed_in: said.and_then(|said| said.signed_in),

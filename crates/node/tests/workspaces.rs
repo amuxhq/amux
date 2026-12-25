@@ -102,9 +102,9 @@ fn launch(install: &Install) -> node::Launch {
     launch
 }
 
-fn in_new_workspace(cwd: &Path, name: &str) -> wire::CreateAgentRequest {
+fn in_new_worktree(cwd: &Path, name: &str) -> wire::CreateAgentRequest {
     wire::CreateAgentRequest {
-        new_workspace: true,
+        new_worktree: Some(wire::NewWorktree::default()),
         ..create(cwd, name, None)
     }
 }
@@ -222,7 +222,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     let runtime = runtime(&daemon, &install);
 
     let agent = runtime
-        .spawn(in_new_workspace(&repo, "checkout-fix"), None)
+        .spawn(in_new_worktree(&repo, "checkout-fix"), None)
         .await
         .unwrap();
     let expected = os::fs::canonical(&install.data_dir)
@@ -264,7 +264,7 @@ async fn a_new_worktree_is_answered_first_marked_as_this_hosts_and_goes_with_its
     // A name the repository's branches already have gets the next free
     // suffix, branch and folder alike.
     let clash = runtime
-        .spawn(in_new_workspace(&repo, "main"), None)
+        .spawn(in_new_worktree(&repo, "main"), None)
         .await
         .unwrap();
     assert_eq!(clash.name, "main-2");
@@ -307,7 +307,7 @@ async fn a_dirty_worktree_stays_nobodys_without_consent_and_goes_with_it() {
         let repo = repo.clone();
         async move {
             let agent = runtime
-                .spawn(in_new_workspace(&repo, name), None)
+                .spawn(in_new_worktree(&repo, name), None)
                 .await
                 .unwrap();
             running(&runtime, &agent).await;
@@ -381,7 +381,7 @@ async fn a_new_wt_tree_runs_its_agent_in_its_environment_and_its_hooks_with_its_
     let runtime = runtime(&daemon, &install);
 
     let agent = runtime
-        .spawn(in_new_workspace(&repo, "fix-scroll"), None)
+        .spawn(in_new_worktree(&repo, "fix-scroll"), None)
         .await
         .unwrap();
     let tree = wt_home.join("trees").join("shop").join("fix-scroll");
@@ -454,7 +454,7 @@ stop = "echo stopping >> .wt/ran; sleep 3; echo stopped >> .wt/ran"
     let runtime = runtime(&daemon, &install);
 
     let agent = runtime
-        .spawn(in_new_workspace(&repo, "fix-scroll"), None)
+        .spawn(in_new_worktree(&repo, "fix-scroll"), None)
         .await
         .unwrap();
     let tree = wt_home.join("trees").join("shop").join("fix-scroll");

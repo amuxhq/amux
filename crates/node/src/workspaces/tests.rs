@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal};
+use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal, StartFrom};
 use uuid::Uuid;
 
 use super::Workspaces;
@@ -114,7 +114,9 @@ fn a_worktree_is_planned_made_and_known_as_this_hosts_by_its_marker() {
     let backends = place.backends(HOST);
     run_git(&place.repo(), &["switch", "-q", "-c", "feature"]);
 
-    let planned = backends.plan(&place.repo(), "fix-scroll").unwrap();
+    let planned = backends
+        .plan(&place.repo(), "fix-scroll", &StartFrom::Checkout)
+        .unwrap();
     let path = place.worktrees().join("shop").join("fix-scroll");
     assert_eq!(planned.workspace, key(Kind::Git, &path));
     assert_eq!(planned.plan.branch, "fix-scroll");
@@ -159,7 +161,9 @@ fn a_worktree_is_planned_made_and_known_as_this_hosts_by_its_marker() {
 fn only_the_workspaces_amux_made_count_as_its_own() {
     let place = Place::new();
     let backends = place.backends(HOST);
-    let planned = backends.plan(&place.repo(), "marked").unwrap();
+    let planned = backends
+        .plan(&place.repo(), "marked", &StartFrom::Checkout)
+        .unwrap();
     backends.make(&planned.workspace, &planned.plan).unwrap();
     // An unmarked worktree under the installation's worktrees folder still
     // counts as amux's: nothing else puts a checkout there.
@@ -190,6 +194,67 @@ fn only_the_workspaces_amux_made_count_as_its_own() {
     assert!(!backends.made_by_amux(&canonical(&own)));
 }
 
+/// Where a branch starts is `origin`'s word as the worktree is made, not
+/// what was last fetched or what the creating folder has checked out.
+#[test]
+fn a_worktree_starts_from_the_default_branch_a_branch_or_a_pull_request() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    let origin = place.root.join("origin");
+    run_git(&repo, &["clone", "-q", ".", &origin.to_string_lossy()]);
+    run_git(
+        &repo,
+        &["remote", "add", "origin", &origin.to_string_lossy()],
+    );
+    run_git(&repo, &["fetch", "-q"]);
+    let commit = |at: &Path, what: &str| {
+        run_git(at, &["commit", "-q", "--allow-empty", "-m", what]);
+        run_git(at, &["rev-parse", "HEAD"])
+    };
+    let newer = commit(&origin, "on main since");
+    run_git(&origin, &["switch", "-q", "-c", "theirs"]);
+    let theirs = commit(&origin, "someone's branch");
+    let proposed = commit(&origin, "proposed");
+    run_git(&origin, &["update-ref", "refs/pull/12/head", &proposed]);
+    run_git(&origin, &["reset", "-q", "--hard", "HEAD~1"]);
+    run_git(&repo, &["switch", "-q", "-c", "unpushed"]);
+    let unpushed = commit(&repo, "not pushed");
+
+    let started = |name: &str, from: StartFrom| {
+        let planned = backends.plan(&repo, name, &from).unwrap();
+        backends.make(&planned.workspace, &planned.plan).unwrap();
+        let path = PathBuf::from(&planned.workspace.id);
+        assert_eq!(run_git(&path, &["branch", "--show-current"]), name);
+        (
+            run_git(&path, &["rev-parse", "HEAD"]),
+            planned.base_branch,
+            planned.workspace,
+        )
+    };
+    let (at, base, _) = started("a", StartFrom::DefaultBranch);
+    assert_eq!((at, base), (newer, None));
+    let (at, base, _) = started("b", StartFrom::Branch("theirs".into()));
+    assert_eq!((at, base), (theirs, Some("theirs".to_owned())));
+    let (at, base, _) = started("c", StartFrom::Branch("unpushed".into()));
+    assert_eq!((at, base), (unpushed, Some("unpushed".to_owned())));
+    let (at, base, workspace) = started("d", StartFrom::PullRequest(12));
+    assert_eq!((at, base), (proposed, None));
+    // The pull request's commits are not the branch's own.
+    assert_eq!(backends.delete(&workspace, false), Removal::Removed);
+    assert!(run_git(&repo, &["branch", "--list", "d"]).is_empty());
+
+    for (name, missing) in [
+        ("e", StartFrom::Branch("nowhere".into())),
+        ("f", StartFrom::PullRequest(99)),
+    ] {
+        let planned = backends.plan(&repo, name, &missing).unwrap();
+        assert!(backends.make(&planned.workspace, &planned.plan).is_err());
+        assert!(!Path::new(&planned.workspace.id).exists());
+        assert!(run_git(&repo, &["branch", "--list", name]).is_empty());
+    }
+}
+
 #[test]
 fn a_worktree_plan_is_refused_before_anything_is_made() {
     let place = Place::new();
@@ -197,22 +262,22 @@ fn a_worktree_plan_is_refused_before_anything_is_made() {
     let outside = place.root.join("loose");
     std::fs::create_dir_all(&outside).unwrap();
     assert!(matches!(
-        backends.plan(&outside, "tidy"),
+        backends.plan(&outside, "tidy", &StartFrom::Checkout),
         Err(PlanRefusal::Refused(error)) if error.message.contains("not in a git repository")
     ));
     assert!(matches!(
-        backends.plan(&place.repo(), "main"),
+        backends.plan(&place.repo(), "main", &StartFrom::Checkout),
         Err(PlanRefusal::Taken(why)) if why.contains("a branch named main")
     ));
     let taken = place.worktrees().join("shop").join("there");
     std::fs::create_dir_all(&taken).unwrap();
     assert!(matches!(
-        backends.plan(&place.repo(), "there"),
+        backends.plan(&place.repo(), "there", &StartFrom::Checkout),
         Err(PlanRefusal::Taken(why)) if why.contains("already exists")
     ));
     run_git(&place.repo(), &["switch", "-q", "--detach"]);
     assert!(matches!(
-        backends.plan(&place.repo(), "loose-end"),
+        backends.plan(&place.repo(), "loose-end", &StartFrom::Checkout),
         Err(PlanRefusal::Refused(error)) if error.message.contains("no branch checked out")
     ));
 }
@@ -222,7 +287,9 @@ fn a_clean_worktree_goes_with_its_empty_branch_and_a_dirty_one_stays_nobodys() {
     let place = Place::new();
     let backends = place.backends(HOST);
     let make = |name: &str| {
-        let planned = backends.plan(&place.repo(), name).unwrap();
+        let planned = backends
+            .plan(&place.repo(), name, &StartFrom::Checkout)
+            .unwrap();
         backends.make(&planned.workspace, &planned.plan).unwrap();
         planned.workspace
     };
@@ -282,7 +349,9 @@ fn untracked_files_count_as_changes_whatever_the_repository_shows() {
         &place.repo(),
         &["config", "status.showUntrackedFiles", "no"],
     );
-    let planned = backends.plan(&place.repo(), "draft").unwrap();
+    let planned = backends
+        .plan(&place.repo(), "draft", &StartFrom::Checkout)
+        .unwrap();
     backends.make(&planned.workspace, &planned.plan).unwrap();
     let draft = Path::new(&planned.workspace.id).join("draft.txt");
     std::fs::write(&draft, "draft\n").unwrap();
@@ -315,7 +384,9 @@ fn a_worktree_that_cannot_be_marked_is_undone_with_its_branch() {
         &["config", "core.hooksPath", &hooks.to_string_lossy()],
     );
 
-    let planned = backends.plan(&place.repo(), "unmarked").unwrap();
+    let planned = backends
+        .plan(&place.repo(), "unmarked", &StartFrom::Checkout)
+        .unwrap();
     let made = backends.make(&planned.workspace, &planned.plan);
     assert!(
         made.is_err(),
@@ -343,7 +414,9 @@ fn a_worktree_that_cannot_be_marked_is_undone_with_its_branch() {
 fn a_worktree_whose_metadata_is_held_for_a_moment_still_goes() {
     let place = Place::new();
     let backends = place.backends(HOST);
-    let planned = backends.plan(&place.repo(), "held").unwrap();
+    let planned = backends
+        .plan(&place.repo(), "held", &StartFrom::Checkout)
+        .unwrap();
     backends.make(&planned.workspace, &planned.plan).unwrap();
     let checkout = PathBuf::from(&planned.workspace.id);
     let metadata = PathBuf::from(run_git(&checkout, &["rev-parse", "--absolute-git-dir"]));
@@ -378,7 +451,9 @@ fn a_worktree_whose_metadata_is_held_for_a_moment_still_goes() {
 fn a_change_saved_while_the_removal_waits_is_kept() {
     let place = Place::new();
     let backends = place.backends(HOST);
-    let planned = backends.plan(&place.repo(), "saved").unwrap();
+    let planned = backends
+        .plan(&place.repo(), "saved", &StartFrom::Checkout)
+        .unwrap();
     backends.make(&planned.workspace, &planned.plan).unwrap();
     let checkout = PathBuf::from(&planned.workspace.id);
     let metadata = PathBuf::from(run_git(&checkout, &["rev-parse", "--absolute-git-dir"]));
@@ -470,7 +545,10 @@ stop = "echo stopped >> .wt/ran"
     #[test]
     fn a_repository_without_wt_gets_a_worktree() {
         let place = Place::new();
-        let planned = place.backends(HOST).plan(&place.repo(), "plain").unwrap();
+        let planned = place
+            .backends(HOST)
+            .plan(&place.repo(), "plain", &StartFrom::Checkout)
+            .unwrap();
         assert_eq!(planned.workspace.kind, Kind::Git);
     }
 
@@ -482,7 +560,9 @@ stop = "echo stopped >> .wt/ran"
 
         // On the default branch: the new branch starts from origin's,
         // fetched.
-        let planned = backends.plan(&place.repo(), "fix-scroll").unwrap();
+        let planned = backends
+            .plan(&place.repo(), "fix-scroll", &StartFrom::Checkout)
+            .unwrap();
         let path = place
             .wt_home()
             .join("trees")
@@ -490,7 +570,6 @@ stop = "echo stopped >> .wt/ran"
             .join("fix-scroll");
         assert_eq!(planned.workspace, key(Kind::Wt, &path));
         assert_eq!(planned.plan.branch, "fix-scroll");
-        assert_eq!(planned.plan.from, None);
         assert_eq!(planned.base_branch.as_deref(), Some("main"));
         assert!(!path.exists(), "planning makes nothing");
 
@@ -528,19 +607,23 @@ stop = "echo stopped >> .wt/ran"
 
         // A name the tree has is taken.
         assert!(matches!(
-            backends.plan(&place.repo(), "fix-scroll"),
+            backends.plan(&place.repo(), "fix-scroll", &StartFrom::Checkout),
             Err(PlanRefusal::Taken(_))
         ));
 
         // A folder on another branch starts its new branch from its own
         // commit.
         run_git(&place.repo(), &["switch", "-q", "-c", "feature"]);
-        let child = backends.plan(&place.repo(), "child").unwrap();
-        assert_eq!(
-            child.plan.from.as_deref(),
-            Some(run_git(&place.repo(), &["rev-parse", "HEAD"]).as_str())
-        );
+        let child = backends
+            .plan(&place.repo(), "child", &StartFrom::Checkout)
+            .unwrap();
         assert_eq!(child.base_branch.as_deref(), Some("feature"));
+        std::fs::write(place.repo().join("feature"), "").unwrap();
+        run_git(&place.repo(), &["add", "feature"]);
+        run_git(&place.repo(), &["commit", "-q", "-m", "feature"]);
+        backends.make(&child.workspace, &child.plan).unwrap();
+        assert!(Path::new(&child.workspace.id).join("feature").exists());
+        wait_for(&child.workspace, "created");
     }
 
     #[test]
@@ -548,7 +631,9 @@ stop = "echo stopped >> .wt/ran"
         let place = Place::new();
         configured(&place);
         let backends = std::sync::Arc::new(place.backends(HOST));
-        let planned = backends.plan(&place.repo(), "busy").unwrap();
+        let planned = backends
+            .plan(&place.repo(), "busy", &StartFrom::Checkout)
+            .unwrap();
         backends.make(&planned.workspace, &planned.plan).unwrap();
         let tree = planned.workspace.clone();
         wait_for(&tree, "created");
@@ -587,7 +672,9 @@ stop = "echo stopped >> .wt/ran"
         let place = Place::new();
         configured(&place);
         let winner = place.backends(HOST);
-        let planned = winner.plan(&place.repo(), "shared").unwrap();
+        let planned = winner
+            .plan(&place.repo(), "shared", &StartFrom::Checkout)
+            .unwrap();
         winner.make(&planned.workspace, &planned.plan).unwrap();
         let tree = planned.workspace;
         wait_for(&tree, "created");
@@ -608,7 +695,9 @@ stop = "echo stopped >> .wt/ran"
         configured(&place);
         let backends = place.backends(HOST);
         let make = |name: &str| {
-            let planned = backends.plan(&place.repo(), name).unwrap();
+            let planned = backends
+                .plan(&place.repo(), name, &StartFrom::Checkout)
+                .unwrap();
             backends.make(&planned.workspace, &planned.plan).unwrap();
             wait_for(&planned.workspace, "created");
             planned.workspace
@@ -650,7 +739,9 @@ stop = "echo stopped >> .wt/ran"
         let place = Place::new();
         configured(&place);
         let backends = place.backends(HOST);
-        let planned = backends.plan(&place.repo(), "broken").unwrap();
+        let planned = backends
+            .plan(&place.repo(), "broken", &StartFrom::Checkout)
+            .unwrap();
         backends.make(&planned.workspace, &planned.plan).unwrap();
         wait_for(&planned.workspace, "created");
         std::fs::write(

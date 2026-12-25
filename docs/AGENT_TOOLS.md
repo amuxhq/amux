@@ -271,7 +271,7 @@ What a parent may choose is kept in three kinds, because they differ:
   since only a person makes an agent wait for a plan's approval.
 - **Isolation.** `new_workspace` starts the child in a new worktree of its
   folder's repository, on a branch named after the child, exactly as
-  `CreateAgentRequest.new_workspace` does for a person
+  `CreateAgentRequest.new_worktree` does for a person
   ([new workspaces](PROTOCOL.md#new-workspaces)). It widens nothing.
 
 To compare permissions across providers, the child's host orders them by

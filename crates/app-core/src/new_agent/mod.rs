@@ -97,7 +97,7 @@ pub enum NewAgentAct {
         agent: String,
         pick: NewAgentPick,
     },
-    NewWorkspace(bool),
+    NewWorktree(bool),
     /// Opens the list of agents and their settings to pick from, or closes
     /// it.
     Picking(bool),
@@ -207,7 +207,7 @@ struct Place {
     device: Device,
     folder: Option<Folder>,
     agent: Option<Agent>,
-    new_workspace: bool,
+    new_worktree: bool,
 }
 
 /// What is asked for.
@@ -226,7 +226,7 @@ struct Page {
     /// The model, effort and permission that came with another agent's
     /// settings: nobody picked them, so no later agent starts on them.
     copied: (Option<String>, Option<String>, Option<String>),
-    new_workspace: bool,
+    new_worktree: bool,
     /// The list of agents and their settings is open.
     picking: bool,
     unattached: Option<NotAttached>,

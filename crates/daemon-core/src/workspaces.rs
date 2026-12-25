@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use workspace_core::{Input as Core, MemberId, Output as Wants, Workspaces};
-pub use workspace_core::{Key, Kind, Plan, Removal};
+pub use workspace_core::{Key, Kind, Plan, Removal, StartFrom};
 
 use crate::families::Refusal;
 use crate::ids::{AgentId, JobId};
@@ -46,7 +46,7 @@ pub struct Planned {
     pub workspace: Key,
     pub plan: Plan,
     /// The branch the new one starts from, as the agent's git facts measure
-    /// it: what the creating folder has checked out.
+    /// it; none for the repository's default branch.
     pub base_branch: Option<String>,
 }
 
@@ -63,8 +63,13 @@ pub enum PlanRefusal {
 /// [`JobResult::Workspace`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkspaceJob {
-    /// Plan a new workspace of the repository `folder` is in, named `name`.
-    Plan { folder: String, name: String },
+    /// Plan a new workspace of the repository `folder` is in, named `name`,
+    /// its branch starting at `from`.
+    Plan {
+        folder: String,
+        name: String,
+        from: StartFrom,
+    },
     /// Resolve `folder` to its workspace.
     Resolve { folder: String },
     /// List the workspaces this host made, as they say on disk.
@@ -209,11 +214,13 @@ impl Daemon {
         &mut self,
         folder: &str,
         name: &str,
+        from: StartFrom,
         out: &mut Vec<Output>,
     ) -> JobId {
         let job = WorkspaceJob::Plan {
             folder: folder.to_owned(),
             name: name.to_owned(),
+            from,
         };
         let id = self.workspace_job(job, out);
         // The registry's lane answers to it, not this module.

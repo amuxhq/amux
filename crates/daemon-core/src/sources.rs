@@ -2144,7 +2144,7 @@ mod tests {
         (inventory, source)
     }
 
-    fn far_child(new_workspace: bool) -> ClientRequest {
+    fn far_child(new_worktree: bool) -> ClientRequest {
         ClientRequest::CreateAgent(Box::new(crate::Create {
             parent_incarnation: 1,
             started_by: None,
@@ -2152,7 +2152,7 @@ mod tests {
             folder: "/src".into(),
             given: Some("child".into()),
             branches: BTreeSet::new(),
-            new_workspace,
+            new_worktree: new_worktree.then_some(crate::workspaces::StartFrom::Checkout),
             workspace: None,
             recent: None,
             spec: wire::AgentSpec {
@@ -2215,7 +2215,7 @@ mod tests {
                             repository: "/src".into(),
                             name: "child".into(),
                             branch: "child".into(),
-                            from: None,
+                            from: crate::workspaces::StartFrom::Checkout,
                         },
                         base_branch: Some("main".into()),
                     })),

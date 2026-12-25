@@ -304,7 +304,7 @@ async fn the_preview_says_what_a_delete_would_take() {
     let lead = runtime
         .spawn(
             wire::CreateAgentRequest {
-                new_workspace: true,
+                new_worktree: Some(wire::NewWorktree::default()),
                 ..create(&repo, "checkout-fix", None)
             },
             None,

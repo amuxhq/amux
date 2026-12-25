@@ -299,8 +299,8 @@ fn edge(
         None => "+ Folder".to_owned(),
     };
     let mut place = vec![(folder, setting(Setting::Folder))];
-    if view.new_workspace == Some(true) {
-        let off = NewAgentAct::NewWorkspace(false);
+    if view.new_worktree == Some(true) {
+        let off = NewAgentAct::NewWorktree(false);
         let act = app_core::Act::NewAgent(view.profile.clone(), off);
         place.push((
             "new workspace".to_owned(),

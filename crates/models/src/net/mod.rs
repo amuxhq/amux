@@ -115,7 +115,7 @@ pub fn create(name: &str, spec: wire::AgentSpec) -> ClientRequest {
         folder: spec.folder.clone(),
         given: Some(name.to_owned()),
         branches: Default::default(),
-        new_workspace: false,
+        new_worktree: None,
         workspace: None,
         recent: None,
         // A parent its spec names makes the create in its first life.

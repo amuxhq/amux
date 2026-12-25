@@ -106,8 +106,20 @@ pub struct Plan {
     pub name: String,
     /// The branch it checks out, new.
     pub branch: String,
-    /// What the branch starts from, when not the repository's default.
-    pub from: Option<String>,
+    pub from: StartFrom,
+}
+
+/// Where a new workspace's branch starts.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum StartFrom {
+    /// What the creating folder has checked out.
+    Checkout,
+    /// The repository's default branch, freshly fetched.
+    DefaultBranch,
+    /// A branch, freshly fetched.
+    Branch(String),
+    /// A pull request, by number, freshly fetched.
+    PullRequest(u32),
 }
 
 /// What a delete did.

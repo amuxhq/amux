@@ -618,7 +618,7 @@ impl Server {
                 prompt: Some(prompt),
                 ..Default::default()
             }),
-            new_workspace,
+            new_worktree: new_workspace.then(Default::default),
             ..CreateAgentRequest::default()
         };
         let host = host.map_or_else(Vec::new, |host| host.as_bytes().to_vec());
@@ -810,7 +810,7 @@ fn made_words(made: Spawned, request: &CreateAgentRequest) -> Result<Value, Refu
     settings_into(&mut answer, agent.settings());
     // A new workspace's branch is named after the agent, as its host made
     // it.
-    if request.new_workspace {
+    if request.new_worktree.is_some() {
         answer["branch"] = json!(agent.name);
     }
     Ok(answer)

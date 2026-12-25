@@ -143,9 +143,9 @@ pub(crate) fn open(
         _ => {
             if let On::NewAgent(profile) = on
                 && let Some(view) = new_agent_view(body, profile, manner, cx.told())
-                && let Some(on) = view.new_workspace
+                && let Some(on) = view.new_worktree
             {
-                let act = Act::NewAgent(profile.clone().into(), NewAgentAct::NewWorkspace(!on));
+                let act = Act::NewAgent(profile.clone().into(), NewAgentAct::NewWorktree(!on));
                 body.act(act, cx);
             }
             return Some(None);

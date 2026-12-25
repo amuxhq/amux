@@ -45,7 +45,7 @@ impl NewAgent {
                 self.page.picking = false;
                 self.pick(&agent, &pick);
             }
-            NewAgentAct::NewWorkspace(on) => self.page.new_workspace = on,
+            NewAgentAct::NewWorktree(on) => self.page.new_worktree = on,
             NewAgentAct::Picking(on) => self.page.picking = on,
             NewAgentAct::Like(agent) => self.like(profile, agent, cx.told()),
             NewAgentAct::Start(target) => {
@@ -174,7 +174,7 @@ impl NewAgent {
             name: wire::agents::name_or_id(&row.provider).to_owned(),
             picked: true,
         });
-        self.page.new_workspace = false;
+        self.page.new_worktree = false;
         self.page.why = None;
         self.page.start_afresh();
         let settings = row.status().settings.clone().unwrap_or_default();
@@ -421,7 +421,7 @@ impl Page {
             device: self.device.clone(),
             folder: self.folder.clone(),
             agent: self.agent.clone(),
-            new_workspace: self.new_workspace,
+            new_worktree: self.new_worktree,
         }
     }
 
@@ -430,7 +430,7 @@ impl Page {
             device: place.device,
             folder: place.folder,
             agent: place.agent,
-            new_workspace: place.new_workspace,
+            new_worktree: place.new_worktree,
             ..Self::default()
         }
     }

@@ -63,7 +63,12 @@ members = [
     "crates/redaction",
     "crates/relay-core",
     "crates/replay-support",
+    "crates/sandbox-core",
+    "crates/sandbox-fakes",
+    "crates/sandbox-guest",
+    "crates/sandbox-providers",
     "crates/settings",
+    "crates/shared-values",
     "crates/shot",
     "crates/socket-core",
     "crates/source-tree",
@@ -113,6 +118,11 @@ source-tree = { path = "crates/source-tree" }
 socket-core = { path = "crates/socket-core" }
 supervisor-core = { path = "crates/supervisor-core" }
 workspace-core = { path = "crates/workspace-core" }
+sandbox-core = { path = "crates/sandbox-core" }
+sandbox-fakes = { path = "crates/sandbox-fakes" }
+sandbox-guest = { path = "crates/sandbox-guest" }
+sandbox-providers = { path = "crates/sandbox-providers" }
+shared-values = { path = "crates/shared-values" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
 app-core = { path = "crates/app-core" }

@@ -1,0 +1,13 @@
+[package]
+name = "sandbox-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Every decision about sandboxes, as functions of what is known and the time"
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+
+[lints]
+workspace = true

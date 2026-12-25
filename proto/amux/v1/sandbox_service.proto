@@ -1,0 +1,270 @@
+syntax = "proto3";
+
+package amux.v1;
+
+import "amux/v1/agent_service.proto";
+import "amux/v1/sandbox.proto";
+import "amux/v1/shared_values.proto";
+
+// Everything a client does about sandboxes: the accounts and servers they
+// run on, starting work in one, and the few things a person decides about
+// one. Its chats are ordinary chats of a host whose id is the sandbox's.
+//
+// A local service: answered by the node a client is attached to, which acts
+// on the providers itself, so it works with every other device off. A
+// person may make every call; an agent may only start a task.
+service SandboxService {
+  // Everything about sandboxes, now and again whole on every change.
+  rpc SubscribeSandboxes(SubscribeSandboxesRequest) returns (stream SubscribeSandboxesResponse);
+  // Connects an account or a server. The first message says which; later
+  // ones answer what the responses ask.
+  rpc ConnectSandboxProvider(stream ConnectSandboxProviderRequest) returns (stream ConnectSandboxProviderResponse);
+  rpc DisconnectSandboxProvider(DisconnectSandboxProviderRequest) returns (DisconnectSandboxProviderResponse);
+  // Starts an agent in a sandbox of its own. Answers once the sandbox and
+  // its chat are written down here, before anything is asked of a provider.
+  rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
+  // Wants a sandbox awake while the call is open, and says how that goes.
+  rpc WantAwake(WantAwakeRequest) returns (stream WantAwakeResponse);
+  // Starts a waiting task on a bare machine.
+  rpc StartWithoutSetup(StartWithoutSetupRequest) returns (StartWithoutSetupResponse);
+  // Works out how a repository is set up, afresh.
+  rpc SetUpRepository(SetUpRepositoryRequest) returns (SetUpRepositoryResponse);
+  // Sets the size a repository's new sandboxes get.
+  rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
+  // Moves a sandbox to the next size up, and its repository with it.
+  rpc UseBiggerMachine(UseBiggerMachineRequest) returns (UseBiggerMachineResponse);
+  rpc SleepNow(SleepNowRequest) returns (SleepNowResponse);
+  // What deleting a sandbox would lose. Wakes it to ask.
+  rpc PreviewDeleteSandbox(PreviewDeleteSandboxRequest) returns (PreviewDeleteSandboxResponse);
+  // Deletes a sandbox, with its chats and its machine.
+  rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
+  // Signs a program in for every sandbox, on a sandbox of its own.
+  rpc SignInForSandboxes(stream SignInForSandboxesRequest) returns (stream SignInForSandboxesResponse);
+  rpc SetEnvFile(SetEnvFileRequest) returns (SetEnvFileResponse);
+  // Takes up a machine none of this person's devices knows.
+  rpc RecoverMachine(RecoverMachineRequest) returns (RecoverMachineResponse);
+  // Deletes a machine none of this person's devices knows.
+  rpc DeleteMachine(DeleteMachineRequest) returns (DeleteMachineResponse);
+}
+
+message SubscribeSandboxesRequest {}
+
+message SubscribeSandboxesResponse {
+  repeated SandboxProviderStatus providers = 1;
+  repeated SandboxRepositoryStatus repositories = 2;
+  repeated ProgramSignInStatus sign_ins = 3;
+  repeated SandboxStatus sandboxes = 4;
+  repeated UnknownMachine unknown_machines = 5;
+}
+
+// Why something about sandboxes waits or cannot be done, and so what the
+// person can do about it.
+enum SandboxTrouble {
+  SANDBOX_TROUBLE_UNSPECIFIED = 0;
+  // The provider no longer takes the key.
+  SANDBOX_TROUBLE_SIGN_IN = 1;
+  // The account's plan, credit or limit refuses it.
+  SANDBOX_TROUBLE_PLAN = 2;
+  // As many are awake as may be: it starts when another sleeps.
+  SANDBOX_TROUBLE_TOO_MANY_AWAKE = 3;
+  // The provider is full, slow or down.
+  SANDBOX_TROUBLE_BUSY = 4;
+  // The person's own server is offline.
+  SANDBOX_TROUBLE_SERVER_OFFLINE = 5;
+  // The provider no longer has the machine.
+  SANDBOX_TROUBLE_GONE = 6;
+  // The amux account's plan does not include hosted sandboxes.
+  SANDBOX_TROUBLE_NEEDS_PRO = 7;
+  SANDBOX_TROUBLE_SET_UP_FAILED = 8;
+  SANDBOX_TROUBLE_OUT_OF_MEMORY = 9;
+  SANDBOX_TROUBLE_DISK_NEARLY_FULL = 10;
+}
+
+message SandboxProviderStatus {
+  bytes provider_id = 1;
+  SandboxProviderKind kind = 2;
+  string label = 3;
+  SandboxTrouble trouble = 4;
+  // The provider's own words for the trouble.
+  string said = 5;
+  repeated SandboxSize sizes = 6;
+  SandboxSize default_size = 7;
+}
+
+message SandboxRepositoryStatus {
+  string address = 1;
+  SandboxSize size = 2;
+  bool has_copy = 3;
+  bool has_script = 4;
+  repeated string env_paths = 5;
+}
+
+message ProgramSignInStatus {
+  string program = 1;
+  optional int64 ends_at_ms = 2;
+  bool works = 3;
+}
+
+// Where a sandbox's machine is, as a person would say it.
+enum SandboxPower {
+  SANDBOX_POWER_UNSPECIFIED = 0;
+  SANDBOX_POWER_STARTING = 1;
+  SANDBOX_POWER_AWAKE = 2;
+  SANDBOX_POWER_ASLEEP = 3;
+  SANDBOX_POWER_GONE = 4;
+}
+
+message SandboxStatus {
+  bytes sandbox_id = 1;
+  bytes provider_id = 2;
+  string repository = 3;
+  StartFrom start_from = 4;
+  SandboxPower power = 5;
+  SandboxStep step = 6;
+  SandboxTrouble trouble = 7;
+  string said = 8;
+  SandboxSize size = 9;
+  // It is waiting for its repository's setup, which this sandbox does.
+  bytes waits_for_sandbox_id = 10;
+}
+
+message UnknownMachine {
+  bytes provider_id = 1;
+  string name = 2;
+}
+
+message ConnectSandboxProviderRequest {
+  oneof step {
+    SandboxProviderKind kind = 1;
+    // The key the person made at the provider.
+    string key = 2;
+    // The paired host that is to run the machines.
+    bytes server_host_id = 3;
+  }
+}
+
+message ConnectSandboxProviderResponse {
+  oneof event {
+    // The page the person makes a key on.
+    string key_page = 1;
+    // Connected, under this id.
+    bytes provider_id = 2;
+    // The key was refused, in the provider's words; another may be sent.
+    string refused = 3;
+  }
+}
+
+message DisconnectSandboxProviderRequest {
+  bytes provider_id = 1;
+}
+
+message DisconnectSandboxProviderResponse {}
+
+message StartTaskRequest {
+  // The client picks it, so asking twice makes one.
+  bytes sandbox_id = 1;
+  // Empty: the one last used.
+  bytes provider_id = 2;
+  // `github.com/acme/shop`.
+  string repository = 3;
+  // Absent: the default branch.
+  StartFrom start_from = 4;
+  // With its first message. Its folder is the sandbox's to say.
+  CreateAgentRequest agent = 5;
+}
+
+message StartTaskResponse {}
+
+message WantAwakeRequest {
+  bytes sandbox_id = 1;
+}
+
+message WantAwakeResponse {
+  SandboxPower power = 1;
+  SandboxTrouble trouble = 2;
+  string said = 3;
+}
+
+message StartWithoutSetupRequest {
+  bytes sandbox_id = 1;
+}
+
+message StartWithoutSetupResponse {}
+
+message SetUpRepositoryRequest {
+  string repository = 1;
+  bytes provider_id = 2;
+}
+
+message SetUpRepositoryResponse {}
+
+message SetRepositorySizeRequest {
+  string repository = 1;
+  SandboxSize size = 2;
+}
+
+message SetRepositorySizeResponse {}
+
+message UseBiggerMachineRequest {
+  bytes sandbox_id = 1;
+}
+
+message UseBiggerMachineResponse {}
+
+message SleepNowRequest {
+  bytes sandbox_id = 1;
+}
+
+message SleepNowResponse {}
+
+message PreviewDeleteSandboxRequest {
+  bytes sandbox_id = 1;
+}
+
+message PreviewDeleteSandboxResponse {
+  repeated UnpushedWork unpushed = 1;
+  // It could not be asked, and why: what it holds is not known, and the
+  // person may delete it all the same.
+  optional string unreachable = 2;
+}
+
+message DeleteSandboxRequest {
+  bytes sandbox_id = 1;
+}
+
+message DeleteSandboxResponse {}
+
+message SignInForSandboxesRequest {
+  oneof step {
+    // `claude`, `codex` or `github`. The first message.
+    string program = 1;
+    string typed = 2;
+  }
+}
+
+message SignInForSandboxesResponse {
+  ProgramSignInCard card = 1;
+}
+
+message SetEnvFileRequest {
+  string repository = 1;
+  string path = 2;
+  // Absent: the file is taken away.
+  optional bytes contents = 3;
+}
+
+message SetEnvFileResponse {}
+
+message RecoverMachineRequest {
+  bytes provider_id = 1;
+  string name = 2;
+}
+
+message RecoverMachineResponse {}
+
+message DeleteMachineRequest {
+  bytes provider_id = 1;
+  string name = 2;
+}
+
+message DeleteMachineResponse {}

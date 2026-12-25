@@ -84,6 +84,8 @@ fn trust_a_phone(install: &Install) {
             last_seen_ms: None,
             introduced_by: None,
             seen: true,
+            role: 0,
+            started_for: None,
         })
         .unwrap();
 }

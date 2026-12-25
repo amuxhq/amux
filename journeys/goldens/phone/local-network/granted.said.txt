@@ -1,3 +1,4 @@
+heading Devices
 heading Ready to pair
 button desk, Nearby
 button Agents

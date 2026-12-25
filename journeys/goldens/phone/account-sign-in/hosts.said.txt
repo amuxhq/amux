@@ -1,3 +1,5 @@
+heading Devices
+heading 1 reachable
 button desk, macOS · Relayed
 button Agents
 button Devices (selected)

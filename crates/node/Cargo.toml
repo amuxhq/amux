@@ -13,6 +13,7 @@ autotests = false
 testing = ["link-layer/testing", "os/testing"]
 
 [dependencies]
+vm-core = { workspace = true }
 tls = { workspace = true }
 aws-lc-rs = { workspace = true }
 log-file = { workspace = true }

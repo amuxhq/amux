@@ -1123,6 +1123,7 @@ CRATES = {
             "//crates/shared-values:shared-values",
             "//crates/store:store",
             "//crates/tls:tls",
+            "//crates/vm-core:vm-core",
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
             "//third-party/rust:aws-lc-rs",
@@ -1481,7 +1482,9 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/sandbox-core:sandbox-core",
-            "//third-party/rust:async-trait"
+            "//crates/wire:wire",
+            "//third-party/rust:async-trait",
+            "//third-party/rust:tonic"
         ],
         "when": {},
         "optional": {},

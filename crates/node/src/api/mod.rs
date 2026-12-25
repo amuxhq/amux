@@ -19,6 +19,8 @@ mod host {
     pub(super) mod tunnels;
 }
 mod local;
+#[cfg(unix)]
+mod machines;
 mod peer;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod testing;
@@ -49,6 +51,8 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     host::tunnels::mount(&mut routes, runtime, entry);
     if entry == Entry::Link {
         peer::mount(&mut routes, runtime);
+        #[cfg(unix)]
+        machines::mount(&mut routes);
     }
     routes
 }

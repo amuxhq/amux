@@ -3,6 +3,10 @@
 
 #![forbid(unsafe_code)]
 
+/// Where the root service that holds a server's machines answers, on every
+/// server that has one.
+pub const SOCKET: &str = "/run/amux-vmd.sock";
+
 mod limits;
 mod machine;
 

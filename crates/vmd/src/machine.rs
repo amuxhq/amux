@@ -249,7 +249,11 @@ impl Machine {
             Step::ShutNetwork => self.place.set_network(false)?,
             Step::Wait => std::thread::sleep(Duration::from_millis(20)),
             Step::Pause => {
-                guest::freeze(&self.file("vsock"))?;
+                // Its memory and its disk are of one moment either way. This
+                // is for a start from the disk alone.
+                if let Err(error) = guest::freeze(&self.file("vsock")) {
+                    tracing::warn!(machine = self.name, "not frozen: {error:#}");
+                }
                 firecracker::set_running(&api, false)?;
             }
             Step::Resume => firecracker::set_running(&api, true)?,

@@ -3278,6 +3278,7 @@ dependencies = [
  "tracing-subscriber",
  "ui-format",
  "uuid",
+ "vm-core",
  "windows-sys 0.61.2",
  "wire",
  "wt",
@@ -5072,6 +5073,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "sandbox-core",
+ "tonic",
+ "wire",
 ]
 
 [[package]]

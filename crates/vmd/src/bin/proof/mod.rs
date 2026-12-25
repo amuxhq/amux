@@ -105,12 +105,12 @@ pub async fn main() -> Result<()> {
 pub fn client() -> Client {
     let channel = Endpoint::from_static("http://vmd").connect_with_connector_lazy(
         tower::service_fn(|_| async {
-            tokio::net::UnixStream::connect(vmd::SOCKET)
+            tokio::net::UnixStream::connect(vm_core::SOCKET)
                 .await
                 .map(hyper_util::rt::TokioIo::new)
         }),
     );
-    MachineServiceClient::new(channel)
+    wire::machine_service_client(channel)
 }
 
 pub async fn create(name: &str, memory_mib: u32, copy: Option<&str>) -> Result<()> {

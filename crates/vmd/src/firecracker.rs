@@ -1,6 +1,6 @@
 //! Asking one Firecracker process, over its socket.
 
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};

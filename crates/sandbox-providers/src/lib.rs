@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+mod server;
+
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -9,6 +11,7 @@ use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,
 };
+pub use server::Server;
 
 /// One connected account or server. Each call is one plain request: nothing
 /// here retries, waits for a state or remembers, because what decides does.

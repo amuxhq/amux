@@ -51,8 +51,17 @@ md5sum < /run/noise | cmp - /run/noise.sum
 last=$(cat /run/ledger)
 have=$(runuser -u postgres -- psql -qAtc "select count(*) from ledger where n <= $last")
 [ "$have" = "$last" ] || { echo "the ledger has $have of $last" >&2; exit 1; }
-runuser -u postgres -- pg_amcheck --heapallindexed postgres
+runuser -u postgres -- /usr/lib/postgresql/16/bin/pg_amcheck --heapallindexed postgres
+echo whole
 "#;
+
+/// Asks again only when the service went away, not when the answer is bad.
+async fn check(name: &str) -> Result<()> {
+    let script = format!("({CHECK}) 2>&1 || true");
+    let said = again(|| run(name, &script)).await?;
+    ensure!(said.trim_end().ends_with("whole"), "{said}");
+    Ok(())
+}
 
 struct Look {
     count: u64,

@@ -208,7 +208,7 @@ pub fn turn_off() -> Result<()> {
     clear(Path::new(ROOT))?;
     clear(Path::new(PROGRAMS))?;
     clear(Path::new(UNIT))?;
-    clear(Path::new(crate::SOCKET))?;
+    clear(Path::new(vm_core::SOCKET))?;
     command("systemctl", &["daemon-reload"])?;
     if command("id", &["-u", VM_USER]).is_ok() {
         command("userdel", &[VM_USER])?;

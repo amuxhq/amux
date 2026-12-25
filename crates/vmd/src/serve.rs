@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::AbortHandle;
 use tonic::{Request, Response, Status};
-use wire::machine_service_server::{MachineService, MachineServiceServer};
+use wire::machine_service_server::MachineService;
 use wire::{
     CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
@@ -27,7 +27,6 @@ use crate::machine::{Size, clear};
 use crate::service::{Done, Failed, Power, Service, TOOLS_EVERY, Told};
 use crate::{image, tools};
 
-pub const SOCKET: &str = "/run/amux-vmd.sock";
 /// How long after a download failed it is tried again.
 const TRY_AGAIN: Duration = Duration::from_secs(60);
 
@@ -36,8 +35,8 @@ pub async fn serve() -> Result<()> {
     let service =
         tokio::task::spawn_blocking(|| Service::open(Path::new(crate::setup::ROOT))).await??;
     tokio::spawn(prepare(service.clone(), std::env::current_exe()?));
-    let socket = Path::new(SOCKET);
-    let mut calls = Calls {
+    let socket = Path::new(vm_core::SOCKET);
+    let calls = Calls {
         service: service.clone(),
         requests: Arc::default(),
     };
@@ -52,7 +51,7 @@ pub async fn serve() -> Result<()> {
         Some((listener.accept().await.map(|(stream, _)| stream), listener))
     });
     tonic::transport::Server::builder()
-        .add_service(MachineServiceServer::new(calls))
+        .add_service(wire::machine_service_server(calls))
         .serve_with_incoming(incoming)
         .await?;
     Ok(())

@@ -253,10 +253,13 @@ impl PairedDaemon {
     /// The paired daemon a peer-service call is from, as the link's layer
     /// settled it: see [`Caller::of`].
     pub(crate) fn of<T>(request: &Request<T>) -> Result<Self, Status> {
-        settled(
-            request.extensions(),
-            "no paired daemon was settled for this call",
-        )
+        Self::settled(request.extensions())
+    }
+
+    /// The paired daemon the entry's layer settled in a request's
+    /// `extensions`: see [`PairedDaemon::of`].
+    pub(crate) fn settled(extensions: &http::Extensions) -> Result<Self, Status> {
+        settled(extensions, "no paired daemon was settled for this call")
     }
 
     /// The paired daemon a peer-service call that arrived on a link from

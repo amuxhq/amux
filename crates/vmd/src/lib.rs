@@ -13,5 +13,5 @@ mod service;
 mod setup;
 mod tools;
 
-pub use serve::{SOCKET, serve};
+pub use serve::serve;
 pub use setup::{Choices, Found, ROOT, check, turn_off, turn_on};

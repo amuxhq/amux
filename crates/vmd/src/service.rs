@@ -568,10 +568,7 @@ impl Service {
         }
         Ok(guest::run(
             &held.machine.file("vsock"),
-            script,
-            input,
-            None,
-        )?)
+            script, input)?)
     }
 
     pub fn save_copy(&self, name: &str, copy: &str) -> Done<()> {

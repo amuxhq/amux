@@ -1,0 +1,156 @@
+//! The virtual machines this server holds for sandboxes, for the person's
+//! other devices: MachineService.
+//!
+//! A root service answers it on a socket only this daemon's user may open
+//! (`amux vmd`, `crates/vmd`). A call from a paired daemon asking for itself
+//! is passed to that socket unread, and the answer passed back, so what one
+//! side adds needs nothing here. A computer with no such service answers
+//! that it has none.
+
+use std::convert::Infallible;
+use std::path::Path;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use futures_util::future::BoxFuture;
+use tonic::Status;
+use tonic::body::Body;
+use tonic::codegen::http;
+use tonic::server::NamedService;
+use tonic::service::RoutesBuilder;
+use tonic::transport::Endpoint;
+use tower::{Service, ServiceExt as _};
+
+use super::caller::PairedDaemon;
+
+/// Mounts MachineService, which only links serve.
+pub(in crate::api) fn mount(routes: &mut RoutesBuilder) {
+    routes.add_service(Machines {
+        socket: Arc::from(Path::new(vm_core::SOCKET)),
+    });
+}
+
+#[derive(Clone)]
+struct Machines {
+    socket: Arc<Path>,
+}
+
+impl NamedService for Machines {
+    const NAME: &'static str = "amux.v1.MachineService";
+}
+
+impl Machines {
+    async fn pass(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
+        PairedDaemon::settled(request.extensions())?;
+        if !self.socket.exists() {
+            return Err(Status::failed_precondition(
+                "Sandboxes aren't turned on for this server.",
+            ));
+        }
+        let socket = self.socket.clone();
+        let channel = Endpoint::from_static("http://amux-vmd")
+            .connect_with_connector(tower::service_fn(move |_| {
+                let socket = socket.clone();
+                async move {
+                    tokio::net::UnixStream::connect(&*socket)
+                        .await
+                        .map(hyper_util::rt::TokioIo::new)
+                }
+            }))
+            .await
+            .map_err(|_| Status::unavailable("The server's sandboxes are starting."))?;
+        channel
+            .oneshot(request)
+            .await
+            .map_err(|_| Status::unavailable("The server's sandboxes stopped answering."))
+    }
+}
+
+impl Service<http::Request<Body>> for Machines {
+    type Response = http::Response<Body>;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Self::Response, Infallible>>;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+        let machines = self.clone();
+        Box::pin(async move {
+            Ok(machines
+                .pass(request)
+                .await
+                .unwrap_or_else(Status::into_http))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tonic::codegen::http::HeaderValue;
+
+    use super::*;
+    use crate::HostId;
+
+    /// A service that says which path it was asked.
+    #[derive(Clone)]
+    struct Echo;
+
+    impl NamedService for Echo {
+        const NAME: &'static str = Machines::NAME;
+    }
+
+    impl Service<http::Request<Body>> for Echo {
+        type Response = http::Response<Body>;
+        type Error = Infallible;
+        type Future = std::future::Ready<Result<Self::Response, Infallible>>;
+
+        fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+            let mut answer = http::Response::new(Body::empty());
+            let path = HeaderValue::from_str(request.uri().path()).unwrap();
+            answer.headers_mut().insert("asked", path);
+            std::future::ready(Ok(answer))
+        }
+    }
+
+    fn ask(from: Option<PairedDaemon>) -> http::Request<Body> {
+        let mut request = http::Request::new(Body::empty());
+        *request.uri_mut() = "http://host/amux.v1.MachineService/New".parse().unwrap();
+        if let Some(from) = from {
+            request.extensions_mut().insert(from);
+        }
+        request
+    }
+
+    /// A call no paired daemon was settled for reaches nothing, and one
+    /// that was goes through whatever it asks.
+    #[tokio::test]
+    async fn only_a_paired_daemon_reaches_the_service() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("vmd");
+        let machines = Machines {
+            socket: Arc::from(&*socket),
+        };
+        let paired = PairedDaemon(HostId::nil());
+        let off = machines.clone().pass(ask(Some(paired))).await.unwrap_err();
+        assert_eq!(off.code(), tonic::Code::FailedPrecondition);
+
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let incoming = futures_util::stream::unfold(listener, |listener| async move {
+            Some((listener.accept().await.map(|(stream, _)| stream), listener))
+        });
+        let serving = tonic::transport::Server::builder()
+            .add_service(Echo)
+            .serve_with_incoming(incoming);
+        let serving = tokio::spawn(serving);
+        assert!(machines.clone().pass(ask(None)).await.is_err());
+        let answer = machines.pass(ask(Some(paired))).await.unwrap();
+        assert_eq!(answer.headers()["asked"], "/amux.v1.MachineService/New");
+        serving.abort();
+    }
+}

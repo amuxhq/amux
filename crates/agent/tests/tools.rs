@@ -959,7 +959,7 @@ async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
             ..Default::default()
         }
     );
-    assert!(asked.new_workspace && asked.fork);
+    assert!(asked.new_worktree.is_some() && asked.fork);
     assert_eq!(spawned["model"], "gpt-6-luna");
     assert_eq!(spawned["effort"], "high");
     assert_eq!(spawned["permission"], "read-only");
@@ -1195,7 +1195,7 @@ async fn an_agent_of_the_persons_own_is_made_with_no_parent() {
         panic!("the host resolved, then one create, got {calls:?}");
     };
     assert_eq!(*addressed, to(STUDIO));
-    assert!(asked.top_level && asked.new_workspace && !asked.fork);
+    assert!(asked.top_level && asked.new_worktree.is_some() && !asked.fork);
     assert_eq!(asked.folder, "~/src/app");
     assert_eq!(
         asked.initial_prompt.clone().unwrap().prompt.unwrap().text,

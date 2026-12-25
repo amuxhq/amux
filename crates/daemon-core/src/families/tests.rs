@@ -151,7 +151,7 @@ fn create(agent: AgentId, name: &str, parent: Option<AgentId>) -> ClientRequest 
         folder: "/src".into(),
         given: Some(name.into()),
         branches: BTreeSet::new(),
-        new_workspace: false,
+        new_worktree: None,
         workspace: None,
         recent: None,
         spec: AgentSpec {
@@ -256,7 +256,7 @@ fn a_far_parents_exit_stops_only_a_child_engaged_no_later_than_it() {
             folder: "/src".into(),
             given: Some("helper".into()),
             branches: BTreeSet::new(),
-            new_workspace: false,
+            new_worktree: None,
             workspace: None,
             recent: None,
             spec: AgentSpec {

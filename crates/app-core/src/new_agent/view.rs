@@ -40,7 +40,7 @@ pub struct NewAgentView {
     pub gave_way: Option<String>,
     /// Whether it gets a workspace of its own; absent where it can have
     /// none.
-    pub new_workspace: Option<bool>,
+    pub new_worktree: Option<bool>,
     /// Steps through the permissions that still ask, and planning: the
     /// terminal's Shift+Tab. Tab is never it: it goes on to what is next.
     pub step: Offer,
@@ -177,9 +177,9 @@ impl NewAgent {
             picking: page.picking,
             turn_picker,
             gave_way: page.gave_way.clone(),
-            new_workspace: folder
+            new_worktree: folder
                 .filter(|folder| in_repository(folder, host) != Some(false))
-                .map(|_| page.new_workspace),
+                .map(|_| page.new_worktree),
             step: self.step().map_or(Offer::Hidden, of),
             start,
             unattached: page.unattached.clone(),

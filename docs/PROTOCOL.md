@@ -1251,7 +1251,7 @@ kind asked for is its own word, checked there.
 
 #### New workspaces
 
-`CreateAgent` with `new_workspace` starts the agent in a new workspace: a wt
+`CreateAgent` with `new_worktree` starts the agent in a new workspace: a wt
 tree where wt is configured for the repository, and a git worktree otherwise
 (`worktrees/<repository>/<agent name>`), made after the agent's row rather
 than before it:
@@ -1496,7 +1496,7 @@ for an agent here and for one of a paired host.
     refused with `PERMISSION_DENIED` unless the parent may do anything, and
     then starts on its own default. `settings.mode` and `args` are refused with
     `PERMISSION_DENIED`: they are the person's to choose.
-  - `new_workspace` is taken as from a person.
+  - `new_worktree` is taken as from a person.
   - `fork` starts the child from a copy of the caller's own conversation,
     refused for a caller on another host, a child of another provider, a
     provider that cannot fork (`AgentCapabilities.forks`), and a caller

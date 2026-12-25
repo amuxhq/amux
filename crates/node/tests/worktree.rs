@@ -55,7 +55,7 @@ fn repository(install: &Install) -> PathBuf {
 fn in_worktree(cwd: &Path, name: Option<&str>) -> wire::CreateAgentRequest {
     wire::CreateAgentRequest {
         name: name.map(str::to_owned),
-        new_workspace: true,
+        new_worktree: Some(wire::NewWorktree::default()),
         ..create(cwd, "", None)
     }
 }

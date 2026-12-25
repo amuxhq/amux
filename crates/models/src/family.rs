@@ -975,7 +975,7 @@ fn create(agent: AgentId, name: &str, parent: Option<(HostId, AgentId, u32)>) ->
         folder: "/src".into(),
         given: Some(name.into()),
         branches: BTreeSet::new(),
-        new_workspace: false,
+        new_worktree: None,
         workspace: None,
         recent: None,
         spec: wire::AgentSpec {

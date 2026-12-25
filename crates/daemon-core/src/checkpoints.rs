@@ -453,7 +453,7 @@ mod tests {
                 folder: "/src".into(),
                 given: None,
                 branches: BTreeSet::new(),
-                new_workspace: false,
+                new_worktree: None,
                 workspace: None,
                 recent: None,
                 spec: wire::AgentSpec {

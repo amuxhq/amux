@@ -1065,8 +1065,8 @@ Only `link_layer::link::client_tickets` uses the patched API: it saves each tick
 under `profiles/<id>/client-tickets/<peer>/<SHA-256 of its pinned key>/` (the relay's
 under `client-tickets/relay/<relay name>/`) as it is given, loads a peer's
 tickets when the peer's client configuration is first built
-in a process, and deletes a ticket's file before handing it to a handshake,
-so each is offered once. Dropping the patch is removing the `Cargo.toml`
+in a process, and hands each handshake a copy decoded from it, so one that
+nothing answered can be presented again. Dropping the patch is removing the `Cargo.toml`
 line and having that module keep tickets in memory only: links still
 resume within a process, and a relaunch does a full handshake.
 

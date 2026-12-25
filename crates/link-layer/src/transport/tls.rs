@@ -85,14 +85,11 @@ pub fn relay_quic_client_config_with_roots(
 }
 
 /// The configuration to dial the relay with, trusting `roots`, keeping
-/// the tickets the relay named `server` gives it in `tickets` (loaded into
-/// it now) when given, in memory otherwise.
+/// the tickets the relay gives it in `tickets` when given, in memory
+/// otherwise.
 pub fn relay_quic_client_config_keeping(
     roots: rustls::RootCertStore,
-    tickets: Option<(
-        Arc<crate::link::client_tickets::ClientTickets>,
-        &ServerName<'static>,
-    )>,
+    tickets: Option<Arc<crate::link::client_tickets::ClientTickets>>,
 ) -> Result<quinn::ClientConfig> {
     let mut tls = rustls::ClientConfig::builder_with_provider(tls::links())
         .with_protocol_versions(&[&version::TLS13])
@@ -104,11 +101,11 @@ pub fn relay_quic_client_config_keeping(
     // token in it, as early data.
     tls.enable_early_data = true;
     tls.resumption = match &tickets {
-        Some((tickets, _)) => rustls::client::Resumption::store(tickets.clone()),
+        Some(tickets) => rustls::client::Resumption::store(tickets.clone()),
         None => crate::link::resumption::client_resumption(),
     };
-    if let Some((tickets, server)) = tickets {
-        tickets.load(&tls, server);
+    if let Some(tickets) = tickets {
+        tickets.serve(&tls);
     }
     let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
         .map_err(|error| TransportError::Config(error.to_string()))?;

@@ -23,12 +23,6 @@ use crate::trust::SharedTrustStore;
 
 const CONTROL_QUEUE_CAPACITY: usize = 32;
 pub const DEVICE_SERVER_NAME: &str = "amux-device.local";
-
-/// The name every link to a host is dialled under, as rustls keys its
-/// tickets.
-pub fn device_server_name() -> rustls::pki_types::ServerName<'static> {
-    rustls::pki_types::ServerName::try_from(DEVICE_SERVER_NAME).expect("a valid DNS name")
-}
 // Quinn's first Initial PTO is about one second with its default initial RTT.
 // Two seconds lets one lost handshake packet retransmit without allowing one
 // black-holed DNS candidate to consume the cloud connection's whole dial.
@@ -1962,7 +1956,7 @@ mod tests {
         let addr = server.local_addr().unwrap();
         client.link(&server).await.unwrap();
         assert_eq!(tickets.redeemed(), 0, "the first link has no ticket");
-        assert_eq!(tickets.kept(), 1, "the first link was issued one ticket");
+        assert_eq!(tickets.kept(), 2, "the first link was issued a ticket and a spare");
         server.close(0_u32.into(), b"restart");
         server.endpoint.wait_idle().await;
         drop((server, tickets));
@@ -2012,8 +2006,8 @@ mod tests {
         client().link(&server).await.unwrap();
         assert_eq!(
             saved(&peer_dir),
-            1,
-            "the ticket the link was given is on disk"
+            2,
+            "the tickets the link was given are on disk"
         );
 
         // A new process: a new endpoint, its configurations built afresh.
@@ -2022,17 +2016,61 @@ mod tests {
         assert_eq!(tickets.redeemed(), 1, "the restarted client resumes");
         assert_eq!(
             saved(&peer_dir),
-            1,
-            "the ticket offered left the disk; the one the new link was given took its place"
+            3,
+            "the ticket offered left the disk as the new link's two came"
         );
 
-        // A ticket is offered once: with its file gone and no new one kept,
-        // the next process does a full handshake.
+        // With no ticket kept, the next process does a full handshake.
         for entry in std::fs::read_dir(&peer_dir).unwrap() {
             std::fs::remove_file(entry.unwrap().path()).unwrap();
         }
         client().link(&server).await.unwrap();
         assert_eq!(tickets.redeemed(), 1);
+    }
+
+    /// Dials to a host that is asleep, or where it no longer is, do not
+    /// spend the tickets they present: however many go unanswered, the
+    /// first the host answers resumes.
+    #[tokio::test]
+    async fn dials_nothing_answers_leave_a_ticket_for_the_one_that_is_answered() {
+        let server_identity = DeviceIdentity::for_test(HostId::new_v4());
+        let client = TicketClient::new(&server_identity);
+        let tickets = SessionTickets::in_memory(HOST_TICKETS);
+        let server = ticket_server(
+            &server_identity,
+            &client.identity,
+            &tickets,
+            ANY_PORT.parse().unwrap(),
+        )
+        .await;
+        let profile = tempfile::tempdir().unwrap();
+        let client = TicketClient {
+            endpoint: client.endpoint.keeping(profile.path()),
+            ..client
+        };
+        client.link(&server).await.unwrap();
+
+        let nobody = std::net::UdpSocket::bind(ANY_PORT).unwrap();
+        for _ in 0..5 {
+            let config = client
+                .endpoint
+                .client_config(&client.identity, &client.trust, client.peer)
+                .unwrap();
+            let unanswered = client
+                .endpoint
+                .connect_to(
+                    config,
+                    nobody.local_addr().unwrap(),
+                    Server::Host(client.peer),
+                    DEVICE_SERVER_NAME,
+                )
+                .unwrap()
+                .into_0rtt();
+            assert!(unanswered.is_ok(), "the dial presents a ticket");
+        }
+
+        client.link(&server).await.unwrap();
+        assert_eq!(tickets.redeemed(), 1, "the dial the host answered resumed");
     }
 
     #[tokio::test]
@@ -2065,25 +2103,23 @@ mod tests {
             .join(super::super::resumption::key_dir_name(
                 server_identity.public_key(),
             ));
-        // The host sends a link's ticket once the client's Finished reaches
-        // it: two round trips into a resumed link, one after its early
-        // calls are answered. A process ending sooner keeps no ticket.
-        let kept_its_ticket = || async {
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while saved(&peer_dir) == 0 {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .expect("the link's ticket reaches the disk");
-        };
 
         let launch = client();
         let (_, (carrier, first)) =
             tokio::join!(read_link(&server, 2), resumed_call(&launch, &server));
         assert_eq!(first, EarlyData::None, "the first link has no ticket");
-        kept_its_ticket().await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while saved(&peer_dir) < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the link's ticket and its spare reach the disk");
         carrier.close(wire::LinkCloseReason::UserShutdown);
+        // The host sends a link's tickets once the client's Finished reaches
+        // it: two round trips into a resumed link, one after its early calls
+        // are answered. The first relaunch is gone before then, and the
+        // second has the spare.
         for relaunch in 1..=2 {
             let relaunched = client();
             let (_, (carrier, early)) =
@@ -2094,7 +2130,6 @@ mod tests {
                 "relaunch {relaunch} resumes with its early data taken"
             );
             assert_eq!(tickets.redeemed(), relaunch);
-            kept_its_ticket().await;
             carrier.close(wire::LinkCloseReason::UserShutdown);
         }
     }
@@ -2221,7 +2256,7 @@ mod tests {
         )
         .unwrap();
         client.link(&server).await.unwrap();
-        assert_eq!(tickets.kept(), 1);
+        assert_eq!(tickets.kept(), 2);
 
         trust.write().unwrap().remove(client.identity.host_id);
         let config = client
@@ -2250,7 +2285,7 @@ mod tests {
             "the full handshake refuses the unpaired host's certificate: {refused}"
         );
         assert_eq!(tickets.redeemed(), 0, "the ticket is not honoured");
-        assert_eq!(tickets.kept(), 0, "and is gone from the store");
+        assert_eq!(tickets.kept(), 1, "and is gone from the store");
     }
 
     /// What a host read off one link: for each stream the dialler opened,

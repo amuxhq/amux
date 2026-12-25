@@ -2,43 +2,49 @@
 //! process resumes its first link instead of starting a full handshake.
 //!
 //! This module is the only user of the rustls patch (docs/ARCHITECTURE.md,
-//! "The rustls patch"): a ticket is saved as it is given, loaded when its
-//! peer's client configuration is first built in a process, and deleted
-//! from disk before it is handed to a handshake, so each one is offered
-//! once, as TLS 1.3 asks. Without the patch the store keeps tickets in
-//! memory only.
+//! "The rustls patch"): a ticket is saved as it is given and loaded when its
+//! peer's client configuration is first built in a process. rustls hands a
+//! ticket over by value, so each is held encoded and decoded for the dial
+//! that presents it, which may not be the only one ([`Offers`]).
 
-use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use rustls::client::{ClientSessionMemoryCache, ClientSessionStore, Tls13ClientSessionValue};
+use rustls::client::{
+    ClientSessionMemoryCache, ClientSessionStore, Resumption, Tls13ClientSessionValue,
+};
 use rustls::pki_types::ServerName;
+
+use super::offers::Offers;
 
 /// The directory a profile keeps its client tickets in, one directory per
 /// peer and pinned key beneath it.
 pub const CLIENT_TICKETS_DIR: &str = "client-tickets";
-const TICKET_SUFFIX: &str = ".ticket";
+/// What a ticket's file is named after its number, until a dial presents
+/// it and after.
+const TICKET: &str = "ticket";
+const PRESENTED: &str = "presented";
 
-/// One peer's tickets: every link to a peer names it the same way, so the
-/// store holds tickets for one server name.
+/// One peer's tickets, kept in its own directory: every link to a peer
+/// names it the same way, so the store holds tickets for one server name.
 pub struct ClientTickets {
-    dir: Option<PathBuf>,
-    bound: usize,
-    /// The tickets, oldest first, each with the file it is saved in.
-    tickets: Mutex<VecDeque<Kept>>,
+    dir: PathBuf,
+    tickets: Mutex<Offers<Kept>>,
+    /// The configuration this store serves, which its tickets are bound to
+    /// as they are decoded; without this store in it, which would keep both
+    /// alive for good.
+    config: OnceLock<rustls::ClientConfig>,
     /// Key-exchange hints and TLS 1.2 sessions, which nothing persists.
     rest: ClientSessionMemoryCache,
     next: AtomicU64,
 }
 
 struct Kept {
-    server: ServerName<'static>,
-    value: Tls13ClientSessionValue,
-    file: Option<PathBuf>,
+    encoded: Vec<u8>,
+    file: PathBuf,
 }
 
 impl std::fmt::Debug for ClientTickets {
@@ -51,77 +57,71 @@ impl std::fmt::Debug for ClientTickets {
 }
 
 impl ClientTickets {
-    /// A store saving to `dir` when given, holding at most `bound` tickets.
-    pub fn new(dir: Option<PathBuf>, bound: usize) -> Self {
+    /// A store saving to `dir`, holding at most `bound` tickets not yet
+    /// presented.
+    pub fn new(dir: PathBuf, bound: usize) -> Self {
         Self {
             dir,
-            bound,
-            tickets: Mutex::new(VecDeque::new()),
+            tickets: Mutex::new(Offers::new(bound)),
+            config: OnceLock::new(),
             rest: ClientSessionMemoryCache::new(bound),
             next: AtomicU64::new(0),
         }
     }
 
-    /// Takes in the tickets saved in this store's directory, bound to
-    /// `config`, which must be the configuration this store serves. A
+    /// Serves `config`, with the tickets saved in this store's directory. A
     /// ticket that does not decode is deleted.
-    pub(crate) fn load(&self, config: &rustls::ClientConfig, server: &ServerName<'static>) {
-        let Some(dir) = &self.dir else { return };
-        let Ok(entries) = fs::read_dir(dir) else {
+    pub(crate) fn serve(&self, config: &rustls::ClientConfig) {
+        let config = self.config.get_or_init(|| {
+            let mut config = config.clone();
+            config.resumption = Resumption::disabled();
+            config
+        });
+        let Ok(entries) = fs::read_dir(&self.dir) else {
             return;
         };
-        let mut saved: Vec<(u64, PathBuf)> = entries
+        // Those presented before any that were not, so they go last.
+        let mut saved: Vec<(bool, u64, PathBuf)> = entries
             .filter_map(|entry| {
                 let path = entry.ok()?.path();
-                let name = path.file_name()?.to_str()?;
-                let order = name.strip_suffix(TICKET_SUFFIX)?.parse().ok()?;
-                Some((order, path))
+                let order = path.file_stem()?.to_str()?.parse().ok()?;
+                let fresh = match path.extension()?.to_str()? {
+                    TICKET => true,
+                    PRESENTED => false,
+                    _ => return None,
+                };
+                Some((fresh, order, path))
             })
             .collect();
         saved.sort();
         let mut tickets = lock(&self.tickets);
-        for (order, path) in saved {
+        for (_, order, file) in saved {
             self.next.fetch_max(order + 1, Ordering::Relaxed);
-            let value = fs::read(&path)
-                .ok()
-                .and_then(|bytes| Tls13ClientSessionValue::from_slice(&bytes, config).ok());
-            match value {
-                Some(value) => tickets.push_back(Kept {
-                    server: server.clone(),
-                    value,
-                    file: Some(path),
-                }),
-                None => forget(&path),
-            }
-        }
-        while tickets.len() > self.bound {
-            if let Some(Kept {
-                file: Some(path), ..
-            }) = tickets.pop_front()
-            {
-                forget(&path);
+            match fs::read(&file) {
+                Ok(encoded) if Tls13ClientSessionValue::from_slice(&encoded, config).is_ok() => {
+                    for gone in tickets.given(Kept { encoded, file }) {
+                        forget(&gone.file);
+                    }
+                }
+                _ => forget(&file),
             }
         }
     }
 
-    fn save(&self, value: &Tls13ClientSessionValue) -> Option<PathBuf> {
-        let dir = self.dir.as_ref()?;
-        let path = dir.join(format!(
-            "{}{TICKET_SUFFIX}",
+    fn save(&self, encoded: &[u8]) -> PathBuf {
+        let path = self.dir.join(format!(
+            "{}.{TICKET}",
             self.next.fetch_add(1, Ordering::Relaxed)
         ));
-        let written = fs::create_dir_all(dir)
+        let written = fs::create_dir_all(&self.dir)
             .and_then(|()| private_file(&path))
-            .and_then(|mut file| file.write_all(&value.encode()));
-        match written {
-            Ok(()) => Some(path),
-            Err(error) => {
-                // The ticket still serves this process.
-                tracing::debug!(%error, "a client ticket could not be saved");
-                forget(&path);
-                None
-            }
+            .and_then(|mut file| file.write_all(encoded));
+        if let Err(error) = written {
+            // The ticket still serves this process.
+            tracing::debug!(%error, "a client ticket could not be saved");
+            forget(&path);
         }
+        path
     }
 }
 
@@ -153,39 +153,24 @@ impl ClientSessionStore for ClientTickets {
         self.rest.remove_tls12_session(server);
     }
 
-    fn insert_tls13_ticket(&self, server: ServerName<'static>, value: Tls13ClientSessionValue) {
-        let file = self.save(&value);
-        let mut tickets = lock(&self.tickets);
-        tickets.push_back(Kept {
-            server,
-            value,
-            file,
-        });
-        while tickets.len() > self.bound {
-            if let Some(Kept {
-                file: Some(path), ..
-            }) = tickets.pop_front()
-            {
-                forget(&path);
-            }
+    fn insert_tls13_ticket(&self, _: ServerName<'static>, value: Tls13ClientSessionValue) {
+        let encoded = value.encode();
+        let file = self.save(&encoded);
+        for gone in lock(&self.tickets).given(Kept { encoded, file }) {
+            forget(&gone.file);
         }
     }
 
-    /// The newest ticket for `server`, gone from disk before the handshake
-    /// sees it. One whose file cannot be deleted is not offered: a later
-    /// process would offer it again.
-    fn take_tls13_ticket(&self, server: &ServerName<'static>) -> Option<Tls13ClientSessionValue> {
+    fn take_tls13_ticket(&self, _: &ServerName<'static>) -> Option<Tls13ClientSessionValue> {
+        let config = self.config.get()?;
         let mut tickets = lock(&self.tickets);
-        let at = tickets.iter().rposition(|kept| kept.server == *server)?;
-        let kept = tickets.remove(at)?;
-        if let Some(path) = &kept.file
-            && let Err(error) = fs::remove_file(path)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            tracing::warn!(%error, "a client ticket could not be deleted; not offering it");
-            return None;
+        let kept = tickets.present()?;
+        let presented = kept.file.with_extension(PRESENTED);
+        if kept.file != presented {
+            let _ = fs::rename(&kept.file, &presented);
+            kept.file = presented;
         }
-        Some(kept.value)
+        Tls13ClientSessionValue::from_slice(&kept.encoded, config).ok()
     }
 }
 
@@ -194,9 +179,7 @@ impl ClientSessionStore for ClientTickets {
 pub(crate) fn saved(dir: &Path) -> usize {
     fs::read_dir(dir).map_or(0, |entries| {
         entries
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_name().to_string_lossy().ends_with(TICKET_SUFFIX))
-            .count()
+            .filter_map(Result::ok).count()
     })
 }
 

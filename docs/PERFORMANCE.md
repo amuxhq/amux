@@ -355,10 +355,10 @@ crosses both), the pinned Mac measured a 355 ms median against 1,608 ms before, 
 to 427 ms after the first packet. Both launch budgets are the ungated reconciliation (91.8 ms) plus one gated round
 trip, with 15% over that: 336 ms at home and 566 ms through the relay.
 
-A launch leaves its successor a ticket only once the host sends one, when the phone's handshake finishes: two round
-trips into a resumed link, one after the catch-up. The run keeps each launch open until the next is due, ten
-seconds apart, as a person looking at their fleet does; quit as soon as the fleet reconciled, every other launch
-found no ticket and paid a full handshake (839 ms through the relay).
+A launch leaves its successor new tickets only once the host sends them, when the phone's handshake finishes: two
+round trips into a resumed link, one after the catch-up. A launch quit sooner leaves the spare the one before it was
+given. The run keeps each launch open until the next is due, ten seconds apart, as a person looking at their fleet
+does. A dial with no ticket pays a full handshake: 839 ms through the relay.
 
 `--only cold|reconciliation|opening|streaming|scrolling|idle` takes one group, for working on it; `--baseline` needs a whole run, and
 judges it on the budgets alone, since the baseline it replaces is no reference for its own successor.

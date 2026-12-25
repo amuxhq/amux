@@ -223,7 +223,7 @@ impl DeviceIdentity {
         // early data; other dials wait for the handshake as before.
         tls.enable_early_data = true;
         if let Some(tickets) = tickets {
-            tickets.load(&tls, &crate::link::quic::device_server_name());
+            tickets.serve(&tls);
         }
 
         let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls)
@@ -234,8 +234,8 @@ impl DeviceIdentity {
     }
 }
 
-/// A QUIC server configuration from `tls` that issues one session ticket
-/// per link from `tickets` and accepts early data on it; where `pinning`
+/// A QUIC server configuration from `tls` that issues session tickets from
+/// `tickets` and accepts early data on it; where `pinning`
 /// is given, only to a client presenting a certificate it pins
 /// ([`PinnedSessions`](crate::link::resumption::PinnedSessions)). rustls allows
 /// 0-RTT only while no stateless ticketer is set, so the store keeps
@@ -247,6 +247,7 @@ pub(crate) fn quic_server_config_issuing(
     pinning: Option<SharedTrustStore>,
     liveness: LinkLiveness,
 ) -> Result<quinn::ServerConfig, String> {
+    let hosts = pinning.is_some();
     tls.alpn_protocols = vec![QUIC_ALPN.to_vec()];
     tls.session_storage = match pinning {
         Some(trust) => std::sync::Arc::new(crate::link::resumption::PinnedSessions::new(
@@ -255,9 +256,12 @@ pub(crate) fn quic_server_config_issuing(
         )),
         None => tickets.clone(),
     };
-    // One ticket per link: the client offers one on its next link, and
-    // every ticket issued is an entry the store keeps for a week.
-    tls.send_tls13_tickets = 1;
+    // One for the next link. A host gives a spare, since a link spends its
+    // ticket and brings none where it ends before its handshake does: two
+    // hosts dialling each other at once keep one link and refuse the other.
+    // The relay holds each ticket for a week for every host there is, and
+    // refuses no such link.
+    tls.send_tls13_tickets = if hosts { 2 } else { 1 };
     // QUIC allows nothing between none and unbounded.
     tls.max_early_data_size = u32::MAX;
 
@@ -558,13 +562,29 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
 
 /// The profile's identity: its host id, which is the profile's own id and
 /// public, and the device key kept in its directory, the identity's
-/// secret, made on first use.
+/// secret, made on first use. A new key takes none of the tickets the last
+/// one left: a link resumed with one checks no certificate, so a peer that
+/// pins the old key would go on linking to this host under the new one.
 pub fn load_or_create_device_identity_in(
     data_dir: &Path,
     host_id: HostId,
 ) -> Result<DeviceIdentity, IdentityError> {
     ensure_data_dir(data_dir)?;
-    let private_key_pkcs8 = load_or_create_device_key(&device_key_path(data_dir))?;
+    let key_path = device_key_path(data_dir);
+    if !key_path.try_exists()? {
+        for tickets in [
+            crate::link::resumption::TICKETS_DIR,
+            crate::link::client_tickets::CLIENT_TICKETS_DIR,
+        ] {
+            match std::fs::remove_dir_all(data_dir.join(tickets)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into());
+                }
+                _ => {}
+            }
+        }
+    }
+    let private_key_pkcs8 = load_or_create_device_key(&key_path)?;
     DeviceIdentity::from_parts(host_id, private_key_pkcs8)
 }
 

@@ -7,6 +7,7 @@ mod early;
 pub mod forwarder;
 pub mod framed;
 pub mod link_log;
+mod offers;
 pub mod paths;
 pub mod quic;
 pub mod relaying;

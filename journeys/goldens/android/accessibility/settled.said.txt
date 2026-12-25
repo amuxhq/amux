@@ -4,8 +4,8 @@ button More
 text Check the deployment once.
 button Worked for <t> (folded)
 text The deploy check passed.
+field Reply
 button claude-fake-1, Medium
 button Attach
 button Dictate
 button Send | Nothing is written (off)
-field Reply

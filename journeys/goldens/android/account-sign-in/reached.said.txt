@@ -4,8 +4,8 @@ button More
 text Are you there?
 text Worked for <t>
 text Reached through the relay.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

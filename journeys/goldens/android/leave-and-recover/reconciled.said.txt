@@ -10,8 +10,8 @@ text A second turn arrived while you were away.
 text Pick up where we left off.
 text Worked for <t>
 text Back after the restart.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

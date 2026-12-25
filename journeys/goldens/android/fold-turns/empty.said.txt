@@ -2,8 +2,8 @@ button Back
 button quiet, work
 button More
 text Nothing here yet. Write to the agent below to start.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

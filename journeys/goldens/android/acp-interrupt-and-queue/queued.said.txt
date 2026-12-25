@@ -8,10 +8,6 @@ text Stopped
 text Run the soak.
 text Running the soak.
 text Working  <t>
-button Attach
-button fake-model, Medium
-button Dictate
-button Interrupt
 text Waiting messages
 text Then check the logs.
 text queued
@@ -20,3 +16,7 @@ text And email me.
 text queued
 button Take Back
 field Queue a message
+button Attach
+button fake-model, Medium
+button Dictate
+button Interrupt

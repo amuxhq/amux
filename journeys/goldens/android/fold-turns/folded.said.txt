@@ -15,9 +15,9 @@ text Tidy the stale fixtures.
 button Ended after <t> (folded)
 text Looking for fixtures nothing reads.
 text Claude exited: exit code 1
+text The agent ended. A message resumes it.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-text The agent ended. A message resumes it.
-field Reply

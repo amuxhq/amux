@@ -5,8 +5,8 @@ text Start the long job.
 text Stopped after <t>
 text Starting the long job.
 text Stopped
+field Reply
 button Attach
 button fake-model, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

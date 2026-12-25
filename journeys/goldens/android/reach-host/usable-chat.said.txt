@@ -4,8 +4,8 @@ button More
 text Hello from the phone.
 text Worked for <t>
 text The desk is reachable.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

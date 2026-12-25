@@ -13,9 +13,7 @@ crate-type = ["rlib", "staticlib"]
 app-phone = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
-ui-state = { workspace = true }
 app-core = { workspace = true }
-ui-format = { workspace = true }
 uniffi = { workspace = true }
 wire = { workspace = true }
 

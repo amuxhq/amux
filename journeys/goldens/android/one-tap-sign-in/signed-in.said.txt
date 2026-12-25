@@ -15,7 +15,6 @@ radio Dark
 radio System (selected)
 switch Share Usage | On, Counts and choices. Never your chats, code, or file names. (selected)
 switch Send Automatic Reports | Off, When amux catches its own bug or quits. Never your chats, code, or file names.
-text Name
-text <device>
+text Name, <device>
 button Fingerprint, <key> | Copies it
 heading Help

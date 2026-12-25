@@ -117,7 +117,6 @@ agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
 app-core = { path = "crates/app-core" }
 app-desk = { path = "crates/app-desk" }
-app-bridge = { path = "crates/app-bridge" }
 app-driver = { path = "crates/app-driver" }
 app-embedded = { path = "crates/app-embedded" }
 app-phone = { path = "crates/app-phone" }

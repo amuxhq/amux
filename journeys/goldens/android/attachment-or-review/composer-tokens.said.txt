@@ -5,8 +5,8 @@ button More
 text Nothing here yet. Write to the agent below to start.
 button Review · 1 comment
 button Discard Drafts
+field Reply, Pasted text · 12 lines | Please check⁠⁠against
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send
-field Reply, Pasted text · 12 lines | Please check⁠⁠against

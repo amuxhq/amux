@@ -12,12 +12,12 @@ text deploy log 5: rsync finished with status 0
 text deploy log 6: rsync finished with status 0
 text deploy log 7: rsync finished with status 0
 button Show all 12 lines
-text againstReview · 1 comment
+text against Review · 1 comment
 button Review · 1 comment
 text Worked for <t>
 text I read the review.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

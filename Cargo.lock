@@ -489,8 +489,6 @@ dependencies = [
  "app-phone",
  "serde",
  "thiserror 2.0.20",
- "ui-format",
- "ui-state",
  "uniffi",
  "wire",
 ]

@@ -2,7 +2,7 @@ button Cancel
 heading Report a Problem
 text The screen as it was
 text Drag a box around anything wrong. Each box takes a note.
+field What went wrong? | The desk's agent is listed twice.
 text Not sent: amux.sh could not take this report
 text Includes this screen and amux’s own logs, never your conversations.
 button Retry
-field What went wrong? | The desk's agent is listed twice.

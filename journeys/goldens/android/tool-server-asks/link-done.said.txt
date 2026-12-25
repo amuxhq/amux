@@ -4,8 +4,8 @@ button More
 text Check the relay's error rate.
 button Worked for <t> (folded)
 text I'll read the dashboards another way.
+field Reply
 button Attach
 button gpt-fake, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

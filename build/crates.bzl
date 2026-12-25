@@ -385,8 +385,6 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/app-phone:app-phone",
-            "//crates/ui-format:ui-format",
-            "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:serde",
             "//third-party/rust:thiserror",

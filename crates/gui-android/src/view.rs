@@ -15,7 +15,7 @@ use gui::window::accesskit::{
 };
 use gui::window::{
     Around, Ask, Bounce, Clip, Content, Fingers, Input, Keyboard, MenuItem, MenuOf, Phone,
-    ScrollBars, Time, Touch, Touching, Under, Window, for_fingers,
+    ScrollBars, Time, Touch, Touching, Under, Window, for_fingers, page_name,
 };
 use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray, JObject, JString, JValue, WeakRef};
 use jni::sys::{jboolean, jfloat, jint, jlong};
@@ -170,9 +170,8 @@ impl View {
         self.content.input(input, now());
     }
 
-    /// The page for TalkBack, but for the app's own views in it, which speak
-    /// for themselves, and for the row past each edge: a finger would find it
-    /// under the bars. TalkBack scrolls to it.
+    /// The page for TalkBack, but for the row past each edge: a finger would
+    /// find it under the bars. TalkBack scrolls to it.
     fn told(&self) -> TreeUpdate {
         let mut told = self.content.access();
         let around = self.around.get();
@@ -185,14 +184,18 @@ impl View {
         for (_, node) in &mut told.nodes {
             let at = node.bounds();
             let away = at.is_some_and(|at| at.y1 <= 0.0 || at.y0 >= tall);
-            if node.role() == Role::WebView || away {
+            if away {
                 node.set_hidden();
+            } else if node.role() == Role::WebView {
+                // The app's own view in it speaks for itself.
+                node.set_role(Role::Group);
             }
         }
         let more = told.nodes.iter().filter(|(_, node)| {
             node.is_expanded().is_some()
                 || node.role() == Role::Heading
                 || node.description().is_some()
+                || node.author_id().is_some()
                 || !node.custom_actions().is_empty()
         });
         self.more.replace(more.cloned().collect());
@@ -211,15 +214,27 @@ impl View {
     /// AccessKit does not say on Android whether something is open or a
     /// heading, why it is off, nor what actions there are. TalkBack says
     /// "collapsed" of what can be expanded.
-    fn tell_more(&self, env: &mut JNIEnv, id: jint, info: &JObject) -> jni::errors::Result<()> {
+    fn tell_more(
+        &self,
+        env: &mut JNIEnv,
+        host: &JObject,
+        id: jint,
+        info: &JObject,
+    ) -> jni::errors::Result<()> {
         if info.is_null() {
             return Ok(());
+        }
+        if id == HOST {
+            return self.tell_of_views(env, host, info, None);
         }
         let node = self.meant(env, id);
         let more = self.more.borrow();
         let Some(node) = node.and_then(|node| more.get(&node)) else {
             return Ok(());
         };
+        if let Some(place) = node.author_id() {
+            self.tell_of_views(env, host, info, Some(place))?;
+        }
         if let Some(open) = node.is_expanded() {
             let does = if open { COLLAPSE } else { EXPAND };
             env.call_method(info, "addAction", "(I)V", &[does.into()])?;
@@ -245,6 +260,39 @@ impl View {
             let action = env.new_object(ACTION, "(ILjava/lang/CharSequence;)V", &with)?;
             let kind = format!("(L{ACTION};)V");
             env.call_method(info, "addAction", kind, &[(&action).into()])?;
+        }
+        Ok(())
+    }
+
+    /// Lists the app's own view in this place of the page, so that it is read
+    /// where it stands; with no place, those that the page does not tell of.
+    fn tell_of_views(
+        &self,
+        env: &mut JNIEnv,
+        host: &JObject,
+        info: &JObject,
+        place: Option<&str>,
+    ) -> jni::errors::Result<()> {
+        let more = self.more.borrow();
+        let told: Vec<&str> = more.values().filter_map(|node| node.author_id()).collect();
+        let shown = self.shown.borrow();
+        for layer in shown.iter().flat_map(|frame| &frame.layers) {
+            let Layer::Page(page) = layer else { continue };
+            let name = page_name(page.page);
+            let here = match place {
+                Some(place) => place == name,
+                None => !told.contains(&&*name),
+            };
+            if !here {
+                continue;
+            }
+            let number = [JValue::from(page.page as i64)];
+            let view = env.call_method(host, "hosted", "(J)Landroid/view/View;", &number)?;
+            let view = view.l()?;
+            if !view.is_null() {
+                let kind = "(Landroid/view/View;)V";
+                env.call_method(info, "addChild", kind, &[(&view).into()])?;
+            }
         }
         Ok(())
     }
@@ -302,6 +350,8 @@ impl ActionHandler for Asked {
 }
 
 const ACTION: &str = "android/view/accessibility/AccessibilityNodeInfo$AccessibilityAction";
+/// `AccessibilityNodeProvider.HOST_VIEW_ID`: the `PageView` itself.
+const HOST: jint = -1;
 /// `AccessibilityNodeInfo`'s `ACTION_CLICK`, `ACTION_EXPAND` and
 /// `ACTION_COLLAPSE`.
 const CLICK: jint = 1 << 4;
@@ -664,7 +714,7 @@ native! {
             let mut access = view.access.borrow_mut();
             access.create_accessibility_node_info(first, &mut env, &host, id)
         };
-        view.tell_more(&mut env, id, &info).expect("Java has these");
+        view.tell_more(&mut env, &host, id, &info).expect("Java has these");
         info
     }
 

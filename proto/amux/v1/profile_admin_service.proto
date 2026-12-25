@@ -282,12 +282,19 @@ message UnpairRequest {
   // The paired host to forget.
   bytes host_id = 1;
   // Has every other paired host forget it too, each when it is next
-  // connected.
+  // connected. This is what a person does with a device they lost: it is
+  // removed from the devices that share their sign-ins and control their
+  // sandboxes, and may be one this machine never paired with.
   bool others_too = 2;
 }
 
 message UnpairResponse {
   Peer peer = 1;
+  // Removed from the devices that share the person's secrets: every one it
+  // had, by its name on the shared list (`sign-in/claude`,
+  // `sandbox-provider/<id>`, `env/<repository>/<path>`), which only
+  // replacing it where it came from takes back.
+  repeated string to_replace = 2;
 }
 
 message SetIgnoredRequest {

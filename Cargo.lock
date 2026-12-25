@@ -5245,8 +5245,9 @@ dependencies = [
 name = "shared-values"
 version = "0.1.0"
 dependencies = [
- "serde",
- "wire",
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.20",
 ]
 
 [[package]]

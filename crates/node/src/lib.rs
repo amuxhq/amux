@@ -65,6 +65,7 @@ mod runtime;
 mod seal;
 mod serve;
 mod services;
+pub mod shared;
 pub mod sign_in;
 mod spec;
 mod ssh_machines;

@@ -1,8 +1,8 @@
 //! What a paired daemon asks this host for itself: PeerService.
 //!
 //! Everything a paired daemon needs to keep its copy of this host, a
-//! child's report it hands back, and its person's word of a third device,
-//! to pair with or to forget. Every other call is answered for
+//! child's report it hands back, its person's word of a third device,
+//! to pair with or to forget, and the list the person's devices share. Every other call is answered for
 //! this host's own entry and agents only, never for its copies of other
 //! hosts': what this host knows of a third host is that host's to tell,
 //! and a file held here as a copy is fetched from its own host. Nothing
@@ -18,7 +18,7 @@ use wire::{
     FetchEntriesRequest, FetchEntriesResponse, FetchItemsRequest, FetchItemsResponse,
     FetchMessagesRequest, FetchMessagesResponse, FollowAgentsRequest, FollowAgentsResponse,
     FollowSessionRequest, FollowSessionResponse, IntroduceRequest, IntroduceResponse,
-    UnpairPeerRequest, UnpairPeerResponse,
+    SyncSharedRequest, SyncSharedResponse, UnpairPeerRequest, UnpairPeerResponse,
 };
 
 use crate::api::caller::PairedDaemon;
@@ -54,6 +54,7 @@ fn invalid(why: &str) -> Status {
 impl PeerService for Peer {
     type FollowAgentsStream = EventStream<FollowAgentsResponse>;
     type FollowSessionStream = EventStream<FollowSessionResponse>;
+    type SyncSharedStream = EventStream<SyncSharedResponse>;
 
     /// This host's entry and its own agents, on opening and live.
     async fn follow_agents(
@@ -267,5 +268,15 @@ impl PeerService for Peer {
             .await
             .map_err(status)?;
         Ok(Response::new(UnpairPeerResponse {}))
+    }
+
+    /// The list this person's devices share, for the one calling to follow.
+    async fn sync_shared(
+        &self,
+        request: Request<SyncSharedRequest>,
+    ) -> Result<Response<Self::SyncSharedStream>, Status> {
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        let following = self.runtime()?.sync_shared(from, request.into_inner());
+        Ok(Response::new(following))
     }
 }

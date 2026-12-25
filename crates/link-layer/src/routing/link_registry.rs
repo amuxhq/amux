@@ -858,7 +858,7 @@ mod tests {
             id: Uuid::from_u128(id),
             name: format!("host-{id}"),
             version: "test".to_string(),
-            capabilities: Capabilities { cloud_relay: false },
+            capabilities: Capabilities::default(),
             signed_in: Some(true),
         }
     }

@@ -768,6 +768,7 @@ impl LinkTokenAuthenticator for AccountTokens {
                 .parse()
                 .map_err(|_| tonic::Status::unauthenticated("not an account"))?,
             client_id: "relay-curve".to_owned(),
+            only_host: None,
             expires_at: SystemTime::now() + Duration::from_secs(3600),
             tier: Tier::Pro,
         })

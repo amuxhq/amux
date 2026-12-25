@@ -4381,7 +4381,10 @@ fn the_device_list_places_and_words_every_device_once() {
     let online = |route: wire::RouteKind| Trusted::Online(wire::Online::via(route));
     let relay = wire::Host {
         host_id: b"relay".to_vec(),
-        capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+        capabilities: Some(wire::HostCapabilities {
+            cloud_relay: true,
+            ..wire::HostCapabilities::default()
+        }),
         ..Default::default()
     };
     let studio = wire::Host {

@@ -1,5 +1,6 @@
 pub use relay_core::Tier;
 use serde::Deserialize;
+use uuid::Uuid;
 
 /// Claims from a cloud routing connection token.
 #[derive(Debug, Deserialize)]
@@ -16,4 +17,7 @@ pub struct ConnectionClaims {
     pub exp: u64,
     /// Relay entitlement carried by this token.
     pub tier: Tier,
+    /// The one host that may present it, on a sandbox's token; any host of
+    /// the account may present one that names none.
+    pub host_id: Option<Uuid>,
 }

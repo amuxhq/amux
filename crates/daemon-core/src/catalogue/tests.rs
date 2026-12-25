@@ -44,6 +44,7 @@ fn host(id: HostId) -> wire::Host {
         version: "1.2.3".into(),
         capabilities: Some(wire::HostCapabilities {
             cloud_relay: id == RELAY,
+            ..Default::default()
         }),
         ..Default::default()
     }

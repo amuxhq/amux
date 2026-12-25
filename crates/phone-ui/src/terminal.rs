@@ -130,8 +130,7 @@ fn in_place(
 
 /// Something to say across the page, and what to do about it.
 fn strip(look: &Look, said: String, does: El<Do>) -> El<Do> {
-    let said = words(span(said, look.detail, MUTED));
-    let said = if look.stacks() { said } else { said.lines(1) };
+    let said = words(span(said, look.detail, MUTED)).pad_xy(0.0, 6.0);
     row([said.grow(), does.stiff()])
         .gap(8.0)
         .least(0.0, look.grown(44.0))

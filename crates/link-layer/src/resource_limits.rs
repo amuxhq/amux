@@ -18,6 +18,11 @@ const QUIC_HANDSHAKE_RATE_WINDOW: Duration = Duration::from_secs(60);
 /// relink freely.
 const QUIC_HANDSHAKE_REFUND_LIMIT: usize = 60;
 pub const QUIC_HANDSHAKE_CONCURRENCY: usize = 128;
+/// The same at a relay, where every host dials within seconds of a restart.
+/// A handshake holds its place for a round trip, nearly all of it spent
+/// waiting, so this many let 13,000 a second link from 300 ms away: more
+/// than the relay's processors can do.
+pub const RELAY_HANDSHAKE_CONCURRENCY: usize = 4_096;
 /// How soon one connection attempt may be sent a Retry again. A client that
 /// lost its Retry sends its Initial again only after a probe timeout, about
 /// a second at the start of a connection; anything sooner is a closing
@@ -36,7 +41,8 @@ const QUIC_RETRY_SOURCES: usize = 65_536;
 /// Retry; each source (an IPv4 address, or an IPv6 /64) may start
 /// `QUIC_HANDSHAKE_RATE_LIMIT` attempts a window, a token from an earlier
 /// connection skipping the Retry but not the limit; and at most
-/// `QUIC_HANDSHAKE_CONCURRENCY` handshakes run at once. An attempt that
+/// `QUIC_HANDSHAKE_CONCURRENCY` handshakes run at once, or at a relay
+/// `RELAY_HANDSHAKE_CONCURRENCY`. An attempt that
 /// brings up a link, a paired host's or a signed-in one's, is given back
 /// to its source, up to `QUIC_HANDSHAKE_REFUND_LIMIT` a window, so a phone
 /// opened again and again, each launch dialling afresh, is never shut

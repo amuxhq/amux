@@ -19,7 +19,9 @@ use link_layer::link::relaying::Relaying;
 use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
 use link_layer::link::socket::{LinkSocket, Path, PathId};
 use link_layer::link::{LinkCtx, LinkEndpoint, QuicCarrier, run_link};
-use link_layer::resource_limits::{Admitted, HandshakeAdmission};
+use link_layer::resource_limits::{
+    Admitted, HandshakeAdmission, QUIC_HANDSHAKE_RATE_LIMIT, RELAY_HANDSHAKE_CONCURRENCY,
+};
 use link_layer::routing::{Capabilities, LiveLocalHost, local_host};
 use link_layer::transport::tcp_incoming;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -138,7 +140,10 @@ impl CloudLinkServer {
                 identity,
                 local_host,
                 accounts,
-                admission: HandshakeAdmission::default(),
+                admission: HandshakeAdmission::with_limits(
+                    QUIC_HANDSHAKE_RATE_LIMIT,
+                    RELAY_HANDSHAKE_CONCURRENCY,
+                ),
             }),
         }
     }
@@ -336,10 +341,7 @@ impl CloudLinkServer {
     pub fn with_handshake_rate_limit(mut self, rate: usize) -> Self {
         Arc::get_mut(&mut self.inner)
             .expect("set before the relay serves")
-            .admission = HandshakeAdmission::with_limits(
-            rate,
-            link_layer::resource_limits::QUIC_HANDSHAKE_CONCURRENCY,
-        );
+            .admission = HandshakeAdmission::with_limits(rate, RELAY_HANDSHAKE_CONCURRENCY);
         self
     }
 

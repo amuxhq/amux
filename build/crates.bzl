@@ -1339,6 +1339,7 @@ CRATES = {
             "//third-party/rust:tokio",
             "//third-party/rust:tokio-rustls",
             "//third-party/rust:tonic",
+            "//third-party/rust:tracing-subscriber",
             "//third-party/rust:uuid"
         ],
         "when": {

@@ -69,6 +69,13 @@ amux_rust_binary(
     tool = True,
 )
 
+amux_rust_binary(
+    name = "relay-load",
+    crate_root = "src/bin/relay_load.rs",
+    deps = DEPS,
+    tool = True,
+)
+
 # The live lanes, which Cargo builds only with `--features live`: the
 # `live` label keeps them out of `just test`, and `just live` runs them.
 amux_rust_test(

@@ -249,6 +249,13 @@ impl RelayHost {
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::NotConnected, error))
     }
 
+    /// What QUIC measured of the end-to-end link to `peer`, for a report
+    /// to print.
+    pub fn path_stats(&self, peer: HostId) -> Option<String> {
+        let peers = self.peers.borrow();
+        peers.get(&peer).map(|carrier| carrier.path_stats())
+    }
+
     /// The next stream a peer opened to this host, or None once the host
     /// is shutting down.
     pub async fn accept(&self) -> Option<ByteStream> {

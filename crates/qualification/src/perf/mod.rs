@@ -5,6 +5,7 @@ use std::io;
 pub mod flood;
 pub mod phone;
 pub mod relay;
+pub mod relay_load;
 mod report;
 pub mod warmer;
 pub use os::system::{MemoryMetric, MemorySample};

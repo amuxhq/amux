@@ -620,6 +620,16 @@ bench-phone *ARGS:
 relay-curve *ARGS:
     set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 2400 cargo build --locked --release -p qualification --bin relay-curve --features perf; {{bounded}} 1200 target/release/relay-curve "$@"
 
+# Loads a relay in a process of its own on this Linux machine, over loopback or
+# an emulated line, and says what it cost (docs/PERFORMANCE.md, "The relay
+# under load"); arguments are scripts/relay_load.py's without the binary.
+relay-load *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    load=$({{bounded}} 3600 scripts/built //crates/qualification:relay-load --target-platforms=root//build/platforms:{{host_platform}}-testing-release)
+    exec {{bounded}} 1200 scripts/py -B scripts/relay_load.py --binary "$load" "$@"
+
 # The chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"): the same
 # seeded chats played into each client and measured through it, three runs
 # by default, medians to target/bench/<client>.json with a table. By hand

@@ -2,7 +2,7 @@ button Back
 heading site
 text desk
 button More
+field Address | localhost:41873
 button Back | No page before this one (off)
 button Forward | No page after this one (off)
 button Reload
-field Address | localhost:41873

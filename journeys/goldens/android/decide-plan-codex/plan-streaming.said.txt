@@ -11,8 +11,8 @@ text Point the daemon at it.
 text 3.
 text Delete the old journal.
 text Working  <t>
+field Queue a message
 button Attach
 button gpt-fake, Medium, Custom, Plan
 button Dictate
 button Interrupt
-field Queue a message

@@ -9,8 +9,8 @@ text case two FAILED
 text Why does this fail?
 text Worked for <t>
 text The check fails on its second case: the fixture is out of date.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

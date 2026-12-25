@@ -11,10 +11,10 @@ button Stopped after <t> (folded)
 text Publish the notes.
 button Failed after <t> (folded)
 text Invalid API key · Please run /login
+text Claude needs you to sign in
+text Sign-in failed · fake@example.com\nRun claude and sign in with /login on desk.\nSigned in elsewhere? Send a message to try again.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-text Claude needs you to sign in
-text Sign-in failed · fake@example.com\nRun claude and sign in with /login on desk.\nSigned in elsewhere? Send a message to try again.
-field Reply

@@ -10,8 +10,8 @@ text The suite passed.
 text Clean the build folder.
 button Worked for <t> (folded)
 text I left the build folder alone.
+field Reply
 button Attach
 button fake-model, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

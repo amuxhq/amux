@@ -14,8 +14,8 @@ text The nightly build is running in the background; I'll say when it finishes.
 button Background task finished: Run the nightly build (folded)
 text Worked for <t>
 text The nightly build finished: all 214 tests passed.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

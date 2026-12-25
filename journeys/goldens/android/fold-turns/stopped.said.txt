@@ -12,8 +12,8 @@ button Worked for <t> (folded)
 text Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
 text Soak the relay for an hour.
 button Stopped after <t> (folded)
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

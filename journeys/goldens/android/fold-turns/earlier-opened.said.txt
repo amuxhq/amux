@@ -20,8 +20,8 @@ text Check every README's links
 text <t>
 text $ scripts/check-links crates/*/README.md
 button Go to newest
+field Queue a message
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Interrupt
-field Queue a message

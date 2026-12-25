@@ -13,8 +13,8 @@ text You replied
 text Let me see both palettes on the desk first.
 text I'll leave the palette for later.
 button Go to newest
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

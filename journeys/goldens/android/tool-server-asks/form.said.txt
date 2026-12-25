@@ -7,9 +7,9 @@ heading linear needs details
 button More
 text Linear needs a few details before it can create the issue.
 text Title *
+field Title
 button Team *: Choose
 text Estimate
+field Estimate
 button Submit | Something is missing (off)
 button Decline
-field Title
-field Estimate

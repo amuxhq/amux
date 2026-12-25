@@ -2,8 +2,8 @@ button Back
 button builder, work
 button More
 text Nothing here yet. Write to the agent below to start.
+field Reply, $ sh ./check.sh · exit 3 | ⁠⁠
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send
-field Reply, $ sh ./check.sh · exit 3 | ⁠⁠

@@ -7,9 +7,9 @@ heading linear needs details
 button More
 text Linear needs a few details before it can create the issue.
 text Title *
+field Title | Reconnect flake in e2e
 button Team *: FOX
 text Estimate
+field Estimate | 3
 button Submit
 button Decline
-field Title | Reconnect flake in e2e
-field Estimate | 3

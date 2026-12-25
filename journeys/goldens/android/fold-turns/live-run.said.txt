@@ -9,8 +9,8 @@ button Ran 1 command (folded)
 text Lint the store crate
 text <t>
 text $ cargo clippy -p store -- -D warnings
+field Queue a message
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Interrupt
-field Queue a message

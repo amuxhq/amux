@@ -14,9 +14,9 @@ text Invalid API key · Please run /login
 text Start the nightly build in the background.
 button Worked for <t> (folded)
 text The nightly build is running in the background; I'll say when it finishes.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply
 button Overview | 1 in background

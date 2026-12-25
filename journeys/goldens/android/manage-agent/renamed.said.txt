@@ -4,8 +4,8 @@ button More
 text Say hello.
 text Worked for <t>
 text Ready when you are.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

@@ -9,5 +9,5 @@ heading Question
 button More
 text Reply in your own words
 button Back
-button Send Reply
 field Reply in your own words | Let me see both palettes on the desk first.
+button Send Reply

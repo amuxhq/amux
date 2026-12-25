@@ -4,8 +4,8 @@ button More
 text Check last night's backup.
 text Worked for <t>
 text Last night's backup finished with no errors.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-field Reply

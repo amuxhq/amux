@@ -17,9 +17,9 @@ text The store's 48 tests pass, the lint is clean and the working tree has no ch
 text Draft the release notes for 0.11.
 text Mention the store reset too.
 button Go to newest
+text The agent ended. A message resumes it.
+field Reply
 button Attach
 button claude-fake-1, Medium
 button Dictate
 button Send | Nothing is written (off)
-text The agent ended. A message resumes it.
-field Reply

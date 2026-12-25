@@ -254,7 +254,7 @@ Measured on 2026-12-25 on a 14-core i5-13500 with Linux 6.12, the relay on 8 har
 | 10,000 hosts idle | 0.17 cores, 816 MiB (83 KiB a link) | linked in 3.4 s, 64 dialling at once |
 | 10,000 hosts dialling within 5 s, 100 ms away | 7.3 processor seconds | all linked, half within 0.33 s, 99% within 0.6 s |
 | 1,000 hosts, 100 KB/s each, 95 MiB/s in all | 0.7 cores, nothing dropped | median 1.7 ms late, 99th percentile 15 to 27 ms |
-| 100 hosts as fast as they go | 1.3 cores | 1,750 MiB/s |
+| 100 hosts as fast as they go | 1.3 cores | 1,500 to 1,750 MiB/s, run to run |
 | 1,000 hosts as fast as they go | 1.3 cores | 1,090 MiB/s |
 
 A server's gigabit card carries about 110 MiB/s of this, so there the card is full long before the relay is busy. What

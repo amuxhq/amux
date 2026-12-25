@@ -295,7 +295,7 @@ fn preview_delete_reports_workspace_removal_and_uncommitted_files() {
     studio.write("app/main.rs", "fn main() {}\n");
     studio.repo("app");
     let agent = studio.start_agent(wire::CreateAgentRequest {
-        new_workspace: true,
+        new_worktree: Some(wire::NewWorktree::default()),
         folder: "~/app".to_owned(),
         ..create("fix-login", None)
     });

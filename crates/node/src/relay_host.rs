@@ -140,7 +140,7 @@ impl RelayHost {
             id,
             "relay-host",
             crate::version(),
-            Capabilities { cloud_relay: false },
+            Capabilities::default(),
             true,
         );
         let ctx = LinkCtx::new_live(LiveLocalHost::new(host), Arc::new(LinkRegistry::new(id)));

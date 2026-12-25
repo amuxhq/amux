@@ -190,8 +190,8 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         }
         None => place,
     };
-    let workspace = maybe(page.new_workspace, |on| {
-        let turn = Act::NewAgent(page.profile.clone(), NewAgentAct::NewWorkspace(!on));
+    let workspace = maybe(page.new_worktree, |on| {
+        let turn = Act::NewAgent(page.profile.clone(), NewAgentAct::NewWorktree(!on));
         row([
             small_switch(on),
             words(span(said::WORKSPACE, BODY, SECONDARY)).lines(1),

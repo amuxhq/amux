@@ -333,7 +333,7 @@ fn the_shells_of_a_workspace_end_with_its_last_agent_without_touching_standalone
     let agent = studio.start_agent(wire::CreateAgentRequest {
         name: Some("fix-login".to_owned()),
         provider: "claude".to_owned(),
-        new_workspace: true,
+        new_worktree: Some(wire::NewWorktree::default()),
         folder: "~/app".to_owned(),
         ..wire::CreateAgentRequest::default()
     });

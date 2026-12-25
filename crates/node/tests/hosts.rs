@@ -24,7 +24,7 @@ async fn remote_entry_carries_version_and_capabilities() {
     let _link = laptop_edge.link_in_process(&desk_edge).unwrap();
     assert!(wait_for_route(&laptop_edge, desk_host, PATIENCE).await);
 
-    let expected = wire::HostCapabilities { cloud_relay: false };
+    let expected = wire::HostCapabilities::default();
     assert_eq!(desk_edge.capabilities(), expected, "the desk's own word");
     until(
         "the laptop to list the desk's version and capabilities",

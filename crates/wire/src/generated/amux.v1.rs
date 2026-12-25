@@ -366,6 +366,12 @@ pub struct HostCapabilities {
     /// The host serves as a cloud relay.
     #[prost(bool, tag = "1")]
     pub cloud_relay: bool,
+    /// The host is a sandbox: a machine rented for an agent, which controls it.
+    /// A relay sets this from the host's credential, whatever the host says of
+    /// itself, so a device that has not heard of the sandbox yet never offers to
+    /// pair with it.
+    #[prost(bool, tag = "2")]
+    pub sandbox: bool,
 }
 impl ::prost::Name for HostCapabilities {
     const NAME: &'static str = "HostCapabilities";
@@ -8232,10 +8238,15 @@ pub struct StartFrom {
 pub mod start_from {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum At {
+        /// The repository's default branch, as `origin` has it now.
         #[prost(message, tag = "1")]
         DefaultBranch(super::Empty),
+        /// A branch, by its name without a remote: as `origin` has it now, or
+        /// the repository's own when that has everything origin's does or
+        /// origin has none.
         #[prost(string, tag = "2")]
         Branch(::prost::alloc::string::String),
+        /// A pull request of `origin`, by number, as it is now.
         #[prost(uint32, tag = "3")]
         PullRequest(u32),
     }
@@ -8248,6 +8259,24 @@ impl ::prost::Name for StartFrom {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.StartFrom".into()
+    }
+}
+/// A new worktree, on a new branch named after its agent.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NewWorktree {
+    /// Where its branch starts; absent, from what the creating folder has
+    /// checked out.
+    #[prost(message, optional, tag = "1")]
+    pub start_from: ::core::option::Option<StartFrom>,
+}
+impl ::prost::Name for NewWorktree {
+    const NAME: &'static str = "NewWorktree";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.NewWorktree".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.NewWorktree".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -8293,16 +8322,14 @@ pub struct CreateAgentRequest {
     /// the provider once it takes input.
     #[prost(message, optional, tag = "7")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Start the agent in a new workspace of folder's repository: a wt tree when
-    /// wt is configured for it, else a git worktree. Either is on a new branch
-    /// named after the agent, made from whatever folder has checked out. The
-    /// host chooses where the workspace lives; the agent's folder is
-    /// the workspace. Fails the call, making no agent, when folder is not in a
-    /// repository. A name whose branch or folder is taken gets the next free
-    /// suffix; the call answers as soon as the agent's row is written and makes
-    /// the workspace in the background.
-    #[prost(bool, tag = "8")]
-    pub new_workspace: bool,
+    /// Start the agent in a new worktree of folder's repository: a wt tree when
+    /// wt is configured for it, else a git worktree. The host chooses where it
+    /// lives; the agent's folder is the worktree. Fails the call, making no
+    /// agent, when folder is not in a repository. A name whose branch or folder
+    /// is taken gets the next free suffix; the call answers as soon as the
+    /// agent's row is written and makes the worktree in the background.
+    #[prost(message, optional, tag = "8")]
+    pub new_worktree: ::core::option::Option<NewWorktree>,
     /// The settings' model, effort and permission are a person's picks, so the
     /// host starts its later agents of this provider on them too.
     #[prost(bool, tag = "9")]

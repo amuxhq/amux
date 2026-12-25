@@ -119,7 +119,7 @@ process makes a spawn's call under the same rule.
 | --- | --- | --- | --- |
 | `list_agents` | none | `{"agents": [...]}`, one row per agent the person has not settled | `InventoryService.SubscribeInventory`, read to `CaughtUp` |
 | `list_hosts` | none | `{"hosts": [...]}`, the trusted hosts and what each offers | the same inventory, then `HostService.GetCatalogue` addressed to each host that can answer |
-| `start_subagent` | `agent`, `task`, `name?`, `host?`, `cwd?`, `model?`, `effort?`, `permission?`, `new_workspace?`, `fork?` | the child's name, id and settings, and a `next` line | `ResolveHost` for a named host, then `CreateAgent` addressed to it, made by the agent process |
+| `start_subagent` | `agent`, `task`, `name?`, `host?`, `cwd?`, `model?`, `effort?`, `permission?`, `workspace?`, `branch?`, `pull_request?`, `fork?` | the child's name, id and settings, and a `next` line | `ResolveHost` for a named host, then `CreateAgent` addressed to it, made by the agent process |
 | `start_agent` | as `start_subagent`, but no `fork` | the agent's name, id and settings | `ResolveHost` for a named host, then `CreateAgent` with `top_level` addressed to it |
 | `message_agent` | `to`, `text` | `{"id": "<envelope id>"}` once the recipient has the message | `ResolveAgent`, then `SendMessage` addressed to the recipient's host |
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
@@ -269,10 +269,14 @@ What a parent may choose is kept in three kinds, because they differ:
   agent, and no child starts planning: it starts on its provider's mode that
   does not plan (Claude's and Antigravity's `default`, OpenCode's `build`),
   since only a person makes an agent wait for a plan's approval.
-- **Isolation.** `new_workspace` starts the child in a new worktree of its
+- **Isolation.** `workspace` is `here` (the default), `new_worktree` or
+  `new_sandbox`. `new_worktree` starts the child in a new worktree of its
   folder's repository, on a branch named after the child, exactly as
-  `CreateAgentRequest.new_workspace` does for a person
-  ([new workspaces](PROTOCOL.md#new-workspaces)). It widens nothing.
+  `CreateAgentRequest.new_worktree` does for a person
+  ([new workspaces](PROTOCOL.md#new-workspaces)); `branch` or
+  `pull_request` says where that branch starts, else it is what the folder
+  has checked out. It widens nothing. `new_sandbox` is refused as not
+  available yet.
 
 To compare permissions across providers, the child's host orders them by
 how much each lets an agent do without a person, by what each does rather

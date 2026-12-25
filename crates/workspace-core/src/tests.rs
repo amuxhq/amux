@@ -16,7 +16,7 @@ fn plan() -> Plan {
         repository: "/source/amux".to_owned(),
         name: "fix".to_owned(),
         branch: "fix".to_owned(),
-        from: None,
+        from: StartFrom::Checkout,
     }
 }
 

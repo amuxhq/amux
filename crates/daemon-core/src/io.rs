@@ -1029,7 +1029,7 @@ mod tests {
                     folder: "/src".into(),
                     given: None,
                     branches: ["main".to_owned()].into(),
-                    new_workspace: true,
+                    new_worktree: Some(crate::workspaces::StartFrom::PullRequest(7)),
                     workspace: None,
                     recent: None,
                     spec: wire::AgentSpec {

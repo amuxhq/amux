@@ -941,8 +941,8 @@ async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
         .ok(
             "start_subagent",
             json!({ "agent": "codex", "task": "Scout it.", "name": "scout", "model": "gpt-6-luna",
-                    "effort": "high", "permission": "read-only", "new_workspace": true,
-                    "fork": true }),
+                    "effort": "high", "permission": "read-only", "workspace": "new_worktree",
+                    "pull_request": 12, "fork": true }),
         )
         .await;
     let calls = fleet.calls();
@@ -959,7 +959,14 @@ async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
             ..Default::default()
         }
     );
-    assert!(asked.new_workspace && asked.fork);
+    let start_from = wire::StartFrom {
+        at: Some(wire::start_from::At::PullRequest(12)),
+    };
+    assert_eq!(
+        asked.new_worktree.clone().unwrap().start_from,
+        Some(start_from)
+    );
+    assert!(asked.fork);
     assert_eq!(spawned["model"], "gpt-6-luna");
     assert_eq!(spawned["effort"], "high");
     assert_eq!(spawned["permission"], "read-only");
@@ -1173,6 +1180,33 @@ async fn a_spawn_goes_through_the_agent_process_which_asks_the_daemon_once() {
     assert_eq!(severed.calls().len(), 1, "asked once");
 }
 
+/// Where a start works is refused in words the model can act on, and starts
+/// nothing: a sandbox, which is not there yet, and a branch that would
+/// otherwise be dropped without a word.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_that_cannot_be_given_starts_nothing() {
+    let mut mcp = Mcp::start().await;
+    let fleet = fleet();
+    let _daemon = Daemon::listen(&mcp.dir, fleet.clone());
+    for (place, words) in [
+        (json!({ "workspace": "new_sandbox" }), "not available yet"),
+        (json!({ "workspace": "elsewhere" }), "workspace is"),
+        (json!({ "branch": "main" }), "with workspace new_worktree"),
+        (
+            json!({ "workspace": "new_worktree", "branch": "main", "pull_request": 3 }),
+            "not both",
+        ),
+    ] {
+        let mut arguments = json!({ "agent": "codex", "task": "Scout it." });
+        for (key, value) in place.as_object().unwrap() {
+            arguments[key] = value.clone();
+        }
+        let refused = mcp.refused("start_subagent", arguments).await;
+        assert!(refused.contains(words), "{refused}");
+    }
+    assert!(fleet.calls().is_empty());
+}
+
 /// An agent of the person's own is asked of the daemon directly: the agent
 /// process hears of no child to wait for, and the answer tells of no report.
 /// It takes what a subagent does but a copy of the conversation, and answers
@@ -1187,7 +1221,7 @@ async fn an_agent_of_the_persons_own_is_made_with_no_parent() {
             "start_agent",
             json!({ "agent": "codex", "task": "Plan it.", "name": "planner", "host": "studio",
                     "cwd": "~/src/app", "model": "gpt-6-luna", "effort": "high",
-                    "new_workspace": true }),
+                    "workspace": "new_worktree" }),
         )
         .await;
     let calls = fleet.calls();
@@ -1195,7 +1229,7 @@ async fn an_agent_of_the_persons_own_is_made_with_no_parent() {
         panic!("the host resolved, then one create, got {calls:?}");
     };
     assert_eq!(*addressed, to(STUDIO));
-    assert!(asked.top_level && asked.new_workspace && !asked.fork);
+    assert!(asked.top_level && asked.new_worktree.is_some() && !asked.fork);
     assert_eq!(asked.folder, "~/src/app");
     assert_eq!(
         asked.initial_prompt.clone().unwrap().prompt.unwrap().text,

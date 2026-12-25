@@ -178,7 +178,10 @@ fn empty_and_refused(screens: &Screens) {
 fn on_the_account_free(screens: &Screens) {
     let relay = wire::Host {
         host_id: b"relay".to_vec(),
-        capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+        capabilities: Some(wire::HostCapabilities {
+            cloud_relay: true,
+            ..wire::HostCapabilities::default()
+        }),
         ..Default::default()
     };
     let paired_mac = wire::HostEntry::trusted_host(
@@ -327,7 +330,10 @@ fn already_paired(screens: &Screens) {
 fn needs_pro(screens: &Screens) {
     let relay = wire::Host {
         host_id: b"relay".to_vec(),
-        capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+        capabilities: Some(wire::HostCapabilities {
+            cloud_relay: true,
+            ..wire::HostCapabilities::default()
+        }),
         ..Default::default()
     };
     let laptop = wire::HostEntry {

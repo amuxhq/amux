@@ -327,7 +327,7 @@ impl Start {
                     // The first time worked. With a workspace the device
                     // says the same of a folder in its way, so there the
                     // list of agents decides.
-                    if !self.request.new_workspace {
+                    if self.request.new_worktree.is_none() {
                         return Some(Became::Made(None));
                     }
                     self.lost(profile, cx.told());
@@ -374,7 +374,7 @@ impl Page {
                 prompt: Some(message.prompt()),
                 ..Default::default()
             }),
-            new_workspace: self.new_workspace && workspaces,
+            new_worktree: (self.new_worktree && workspaces).then(Default::default),
             remember_model: picked(&self.chosen.model, &self.copied.0),
             remember_effort: picked(&self.chosen.effort, &self.copied.1),
             remember_permission: picked(&self.chosen.permission, &self.copied.2),

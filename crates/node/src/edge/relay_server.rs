@@ -93,6 +93,7 @@ impl LinkTokenAuthenticator for JwtCloudLinkAuthenticator {
             client_id: claims.client_id,
             expires_at,
             tier: claims.tier,
+            only_host: claims.host_id,
         })
     }
 }
@@ -123,7 +124,10 @@ impl CloudLinkServer {
             identity.host_id,
             wire::HostName::lossy(&identity.name).as_str(),
             crate::version(),
-            Capabilities { cloud_relay: true },
+            Capabilities {
+                cloud_relay: true,
+                ..Capabilities::default()
+            },
             false,
         ));
         let relaying = Relaying::new(identity.host_id);
@@ -542,8 +546,9 @@ mod tests {
 
     const NAME: &str = "relay.test";
 
-    /// A token is `account/tier`: the account it names on the plan it
-    /// names.
+    /// A token is `account/tier`, the account it names on the plan it
+    /// names, or `account/tier/host`, a sandbox's, which only that host may
+    /// present.
     struct Tokens;
 
     #[tonic::async_trait]
@@ -552,9 +557,10 @@ mod tests {
             &self,
             token: &str,
         ) -> Result<AuthenticatedLinkUser, tonic::Status> {
-            let (user, tier) = token
-                .split_once('/')
-                .ok_or_else(|| tonic::Status::unauthenticated("not a token"))?;
+            let mut parts = token.split('/');
+            let (Some(user), Some(tier)) = (parts.next(), parts.next()) else {
+                return Err(tonic::Status::unauthenticated("not a token"));
+            };
             Ok(AuthenticatedLinkUser {
                 user_id: user
                     .parse()
@@ -562,6 +568,7 @@ mod tests {
                 client_id: "relay-test".to_owned(),
                 expires_at: SystemTime::now() + Duration::from_secs(3600),
                 tier: if tier == "pro" { Tier::Pro } else { Tier::Free },
+                only_host: parts.next().map(|host| host.parse().unwrap()),
             })
         }
     }
@@ -656,7 +663,7 @@ mod tests {
             id,
             "test-host",
             crate::version(),
-            Capabilities { cloud_relay: false },
+            Capabilities::default(),
             true,
         );
         let ctx = LinkCtx::new_live(LiveLocalHost::new(host), registry);
@@ -1026,6 +1033,174 @@ mod tests {
         relay.serving.close();
     }
 
+    /// A host's raw link to the relay: the connection and its control stream.
+    struct RawLink {
+        _carrier: Arc<QuicCarrier>,
+        sink: link_layer::link::ControlSink,
+        source: link_layer::link::ControlSource,
+    }
+
+    impl RawLink {
+        async fn say(&mut self, body: wire::link_message::Body) {
+            let message = wire::LinkMessage { body: Some(body) };
+            link_layer::link::write_message(&mut self.sink, &message)
+                .await
+                .unwrap();
+        }
+
+        async fn hear(&mut self) -> wire::link_message::Body {
+            let next = link_layer::link::read_message(&mut self.source);
+            tokio::time::timeout(Duration::from_secs(10), next)
+                .await
+                .expect("the relay says something in time")
+                .unwrap()
+                .expect("the control stream is open")
+                .body
+                .unwrap()
+        }
+    }
+
+    fn test_host(id: HostId, capabilities: Capabilities) -> link_layer::routing::Host {
+        local_host(id, "test-host", crate::version(), capabilities, true)
+    }
+
+    /// `host` says Hello to the relay with `token`; the relay's answer.
+    async fn say_hello(
+        relay: &Running,
+        endpoint: &LinkEndpoint,
+        host: &link_layer::routing::Host,
+        token: &str,
+    ) -> (RawLink, wire::link_message::Body) {
+        let carrier = Arc::new(
+            QuicCarrier::connect_relay_with_config(
+                endpoint,
+                relay.serving.udp_addr().unwrap(),
+                NAME,
+                relay.client.clone(),
+            )
+            .await
+            .unwrap(),
+        );
+        let (sink, source) = carrier.control();
+        let mut link = RawLink {
+            _carrier: carrier,
+            sink,
+            source,
+        };
+        link.say(wire::link_message::Body::Hello(wire::Hello {
+            host: Some(link_layer::routing::host_to_wire(host)),
+            auth_token: Some(token.to_owned()),
+            runtime_instance_id: link_layer::routing::RuntimeInstance::random().to_wire(),
+            ..Default::default()
+        }))
+        .await;
+        let answer = link.hear().await;
+        (link, answer)
+    }
+
+    /// A sandbox's agent can read its token, and could present it from any
+    /// machine it likes: the relay takes it from the sandbox alone.
+    mod sandboxes {
+        use link_layer::link::run::LinkTokenAuthenticator as _;
+        use wire::link_message::Body;
+
+        use super::*;
+
+        fn endpoint() -> LinkEndpoint {
+            LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap()
+        }
+
+        fn refused(answer: &Body) -> bool {
+            matches!(answer, Body::LinkClose(close)
+                if close.reason() == wire::LinkCloseReason::AuthExpired)
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn of_two_hosts_presenting_one_sandboxs_token_only_the_sandbox_links() {
+            let relay = relay().await;
+            let account = Uuid::new_v4();
+            let sandbox = test_host(HostId::new_v4(), Capabilities::default());
+            let elsewhere = test_host(HostId::new_v4(), Capabilities::default());
+            let token = format!("{account}/pro/{}", sandbox.id);
+            assert_eq!(
+                Tokens.authenticate_token(&token).await.unwrap().only_host,
+                Some(sandbox.id)
+            );
+
+            let near = endpoint();
+            let (_link, answer) = say_hello(&relay, &near, &sandbox, &token).await;
+            assert!(matches!(answer, Body::HelloAck(_)), "{answer:?}");
+            let far = endpoint();
+            let (_other, answer) = say_hello(&relay, &far, &elsewhere, &token).await;
+            assert!(refused(&answer), "{answer:?}");
+
+            assert_eq!(relay.server.user_links(account).await, [(sandbox.id, 1)]);
+            relay.serving.close();
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn a_link_already_up_cannot_go_on_with_another_hosts_token() {
+            let relay = relay().await;
+            let account = Uuid::new_v4();
+            let host = test_host(HostId::new_v4(), Capabilities::default());
+            let endpoint = endpoint();
+            let (mut link, answer) =
+                say_hello(&relay, &endpoint, &host, &format!("{account}/pro")).await;
+            assert!(matches!(answer, Body::HelloAck(_)), "{answer:?}");
+
+            link.say(Body::Reauth(wire::Reauth {
+                auth_token: format!("{account}/pro/{}", HostId::new_v4()),
+            }))
+            .await;
+
+            let answer = link.hear().await;
+            assert!(refused(&answer), "{answer:?}");
+            relay.serving.close();
+        }
+
+        /// A device that has not heard of a sandbox would offer to pair with
+        /// it. It is told by the relay, which reads the token: an agent
+        /// controls what the sandbox says of itself.
+        #[tokio::test(flavor = "multi_thread")]
+        async fn devices_are_told_which_hosts_are_sandboxes_by_their_tokens_not_their_word() {
+            let relay = relay().await;
+            let account = Uuid::new_v4();
+            let phone = test_host(HostId::new_v4(), Capabilities::default());
+            let phones = endpoint();
+            let (mut phone, _) =
+                say_hello(&relay, &phones, &phone, &format!("{account}/pro")).await;
+
+            let silent = test_host(HostId::new_v4(), Capabilities::default());
+            let boastful = test_host(
+                HostId::new_v4(),
+                Capabilities {
+                    sandbox: true,
+                    ..Capabilities::default()
+                },
+            );
+            let (first, second) = (endpoint(), endpoint());
+            let mut links = Vec::new();
+            for (endpoint, host, token, sandbox) in [
+                (
+                    &first,
+                    &silent,
+                    format!("{account}/pro/{}", silent.id),
+                    true,
+                ),
+                (&second, &boastful, format!("{account}/pro"), false),
+            ] {
+                links.push(say_hello(&relay, endpoint, host, &token).await);
+                let Body::NeighborUp(wire::NeighborUp { host: Some(up) }) = phone.hear().await
+                else {
+                    panic!("the phone is told the host came up");
+                };
+                assert_eq!(up.host_id, host.id.as_bytes());
+                assert_eq!(up.capabilities.unwrap().sandbox, sandbox);
+            }
+            relay.serving.close();
+        }
+    }
+
     /// What the relay tells a host of where it sees it, read off the
     /// host's own control stream.
     mod addresses {
@@ -1039,51 +1214,16 @@ mod tests {
             relay: &Running,
             endpoint: &LinkEndpoint,
             token: &str,
-        ) -> (
-            Arc<QuicCarrier>,
-            wire::Hello,
-            link_layer::link::ControlSink,
-            link_layer::link::ControlSource,
-        ) {
-            let carrier = Arc::new(
-                QuicCarrier::connect_relay_with_config(
-                    endpoint,
-                    relay.serving.udp_addr().unwrap(),
-                    NAME,
-                    relay.client.clone(),
-                )
-                .await
-                .unwrap(),
-            );
-            let (mut sink, mut source) = carrier.control();
-            let host = local_host(
-                HostId::new_v4(),
-                "test-host",
-                crate::version(),
-                Capabilities::default(),
-                true,
-            );
-            write_message(
-                &mut sink,
-                &wire::LinkMessage {
-                    body: Some(wire::link_message::Body::Hello(wire::Hello {
-                        host: Some(link_layer::routing::host_to_wire(&host)),
-                        auth_token: Some(token.to_owned()),
-                        runtime_instance_id: link_layer::routing::RuntimeInstance::random()
-                            .to_wire(),
-                        ..Default::default()
-                    })),
-                },
-            )
-            .await
-            .unwrap();
-            let Some(wire::link_message::Body::HelloAck(wire::HelloAck {
+        ) -> (RawLink, wire::Hello) {
+            let host = test_host(HostId::new_v4(), Capabilities::default());
+            let (link, answer) = say_hello(relay, endpoint, &host, token).await;
+            let wire::link_message::Body::HelloAck(wire::HelloAck {
                 accepted: Some(accepted),
-            })) = read_message(&mut source).await.unwrap().unwrap().body
+            }) = answer
             else {
                 panic!("the relay accepts the host");
             };
-            (carrier, accepted, sink, source)
+            (link, accepted)
         }
 
         /// The next ObservedAddress the relay sends within `patience`.
@@ -1129,7 +1269,7 @@ mod tests {
         async fn a_paid_host_is_told_where_the_relay_sees_it_and_told_again_when_that_moves() {
             let relay = relay().await;
             let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
-            let (_carrier, accepted, mut sink, mut source) =
+            let (mut link, accepted) =
                 hello(&relay, &endpoint, &format!("{}/pro", Uuid::new_v4())).await;
             let first = endpoint.local_addr().unwrap().to_string();
             assert_eq!(accepted.observed_addr.as_deref(), Some(first.as_str()));
@@ -1138,16 +1278,18 @@ mod tests {
                 "the relay lists nothing of its own"
             );
             assert_eq!(
-                observed(&mut source, OBSERVED_PATIENCE).await,
+                observed(&mut link.source, OBSERVED_PATIENCE).await,
                 None,
                 "nothing moved"
             );
 
-            move_host(&endpoint, &mut sink).await;
+            move_host(&endpoint, &mut link.sink).await;
             let moved = endpoint.local_addr().unwrap().to_string();
             assert_ne!(moved, first);
             assert_eq!(
-                observed(&mut source, OBSERVED_PATIENCE).await.as_deref(),
+                observed(&mut link.source, OBSERVED_PATIENCE)
+                    .await
+                    .as_deref(),
                 Some(moved.as_str())
             );
             relay.serving.close();
@@ -1157,11 +1299,11 @@ mod tests {
         async fn a_free_host_is_never_told_where_the_relay_sees_it() {
             let relay = relay().await;
             let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
-            let (_carrier, accepted, mut sink, mut source) =
+            let (mut link, accepted) =
                 hello(&relay, &endpoint, &format!("{}/free", Uuid::new_v4())).await;
             assert_eq!(accepted.observed_addr, None);
-            move_host(&endpoint, &mut sink).await;
-            assert_eq!(observed(&mut source, OBSERVED_PATIENCE).await, None);
+            move_host(&endpoint, &mut link.sink).await;
+            assert_eq!(observed(&mut link.source, OBSERVED_PATIENCE).await, None);
             relay.serving.close();
         }
 

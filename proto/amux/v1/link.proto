@@ -143,6 +143,11 @@ message SignInTicket {
 message HostCapabilities {
   // The host serves as a cloud relay.
   bool cloud_relay = 1;
+  // The host is a sandbox: a machine rented for an agent, which controls it.
+  // A relay sets this from the host's credential, whatever the host says of
+  // itself, so a device that has not heard of the sandbox yet never offers to
+  // pair with it.
+  bool sandbox = 2;
 }
 
 // "The link is closed now, here's why." No grace period: a receiver treats

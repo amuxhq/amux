@@ -518,7 +518,7 @@ fn settled_in_a_workspace() -> (Window, AgentKey, String) {
         name: Some("fix-scroll".to_owned()),
         folder: "~/src/amux".to_owned(),
         provider: "claude".to_owned(),
-        new_workspace: true,
+        new_worktree: Some(wire::NewWorktree::default()),
         ..Default::default()
     });
     let done = "The feed no longer jumps when a row grows above it.";

@@ -87,7 +87,7 @@ async fn a_delete_takes_uncommitted_work_only_with_consent() {
             let agent = host
                 .agents(who)
                 .create_agent(wire::CreateAgentRequest {
-                    new_workspace: true,
+                    new_worktree: Some(wire::NewWorktree::default()),
                     ..create(&repo, &name, None)
                 })
                 .await

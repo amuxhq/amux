@@ -482,7 +482,7 @@ fn an_agent_is_created_in_a_new_worktree() {
             provider: wire::agents::CLAUDE.into(),
             folder: "~/work".into(),
             name: Some("fixer".into()),
-            new_workspace: true,
+            new_worktree: Some(wire::NewWorktree::default()),
             ..Default::default()
         },
     ))

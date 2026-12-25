@@ -499,6 +499,7 @@ fn agent(agent: Agent) -> Agent {
         started_by: agent.started_by,
         unseen_turn: agent.unseen_turn,
         unseen_failed: agent.unseen_failed,
+        ended_at_revision: agent.ended_at_revision,
     }
 }
 

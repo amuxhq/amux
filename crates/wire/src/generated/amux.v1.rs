@@ -5285,6 +5285,12 @@ pub struct Agent {
     /// The person's review of its changes; absent while there is none.
     #[prost(message, optional, tag = "21")]
     pub review: ::core::option::Option<AgentReview>,
+    /// Set by its own host on an exited agent: the revision its conversation
+    /// ends at, as CaughtUp would say it. A copy whose cursor is there has all
+    /// of it and need not ask. Zero on a live agent, whose conversation moves
+    /// on, and on a copy's row.
+    #[prost(uint64, tag = "22")]
+    pub ended_at_revision: u64,
     /// What experiments say about the agent, each entry keyed by an
     /// experiment's version (e.g. "sample/1") and holding an encoded
     /// amux.experimental message. A build reads and writes only the entries of

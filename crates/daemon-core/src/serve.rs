@@ -871,6 +871,12 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         }),
         unseen_turn: row.unseen_turn,
         unseen_failed: row.unseen_failed,
+        // A copy mints no revisions, so its row says zero.
+        ended_at_revision: if row.lifecycle == wire::Lifecycle::Exited as i32 {
+            row.next_revision.saturating_sub(1)
+        } else {
+            0
+        },
     }
 }
 

@@ -339,13 +339,20 @@ app's own start. It waits until the screen is first read, which is after a launc
 Where reconciliation goes, over a gate that holds each packet 100 ms (a 200 ms round trip): one round trip. A
 launch resumes each host's link with the TLS ticket and address-validation token its last process kept, so no Retry
 and no full handshake intervene, and its first flight carries the link's Hello, the inventory subscription and every
-remembered session's subscription as early data, on every remembered path and through the relay at once; the host
+live agent's subscription as early data, on every remembered path and through the relay at once; the host
 answers with the catch-up beside its handshake. The phone's link log times each host's catch-up 213 to 219 ms after
 the link's first packet, and the reconciliation mark reads a 162 ms median, since the first flight leaves while the
 store is still being read. Before, a launch took four round trips, about 760 ms (797 ms in the run this work started
 from): two for the QUIC handshake, since a listener answers an address it has not seen with a Retry; one for the
 link's Hello and HelloAck; and one for the inventory. A stream to a paired host is plain, with no handshake inside and
-no wait to be accepted, and one Session channel per host carries every agent's subscription. The test gate itself
+no wait to be accepted, and one Session channel per host carries every agent's subscription.
+
+A launch with nothing new carries about 9 KB for a host, both ways together, most of it the resumed handshake; about
+30 bytes for each agent in the host's listing; and about 200 for each live agent's subscription. An exited agent held
+whole costs its line in the listing alone. A full handshake adds some 20 KB of keys and signatures. Counted on a link
+between two hosts in one process, with none, 15 and 45 agents (2026-12-25).
+
+The test gate itself
 passes datagrams in the order they came: held each on its own timer, two sent in the same millisecond could swap
 places, and a packet overtaking the handshake it followed was dropped and counted lost, costing a round trip a
 household network never does.

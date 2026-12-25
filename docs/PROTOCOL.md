@@ -688,9 +688,13 @@ none, so a host gives two at each handshake. The relay gives one. Client
 tickets are written and read through a patched rustls
 ([architecture](ARCHITECTURE.md#the-rustls-patch)).
 
-**Tokens.** A listener also gives each client two QUIC address-validation
-tokens, which a client keeps beside its tickets (`client-tokens/`), so a
-relaunch's first packets skip the listener's Retry round trip. The profile
+**Tokens.** A listener with more than half its handshakes free takes a dial
+from any address at once. A busier one first asks an address it does not know
+to prove itself with a QUIC Retry, a round trip. A listener gives each client
+two address-validation tokens that skip it, which the client keeps beside its
+tickets and by the same rule (`client-tokens/`). A token is good from the
+address it was given to, so it is no help to a phone that changed networks;
+taking the dial at once is. The profile
 keeps its relay token across launches and renews it hourly (see
 [the cloud](CLOUD.md)), so a launch does not wait on the account service.
 
@@ -718,16 +722,6 @@ spent), the dialler opens the same streams again in the same order, control
 first, and writes the same calls as ordinary data once the handshake
 completes.
 
-**The resumed identity.** A resumed handshake presents no certificate: the
-ticket names the key the host proved when it was issued. The listener holds
-the link's early streams until its daemon core has decided that key is still
-the one pinned for the host the `Hello` names; a host whose pin was removed
-is refused with the revocation close (`USER_REVOKED`) before any early call
-is served, and the dialler reads it as the revocation.
-
-### Link control
-
-The connector opens the first bidirectional stream as control. Each control
 **Through the relay.** The relay reads a host's `Hello` as it arrives, before
 that link's handshake finishes, and lets go on the packets for other hosts it
 held behind it. A launch through the relay therefore waits one round trip to
@@ -740,6 +734,16 @@ ticket would save. A relay reached over TCP carries the `Hello` as early data
 inside TCP's and TLS's own two round trips. Pairing sends none, as neither
 side knows the other yet.
 
+**The resumed identity.** A resumed handshake presents no certificate: the
+ticket names the key the host proved when it was issued. The listener holds
+the link's early streams until its daemon core has decided that key is still
+the one pinned for the host the `Hello` names; a host whose pin was removed
+is refused with the revocation close (`USER_REVOKED`) before any early call
+is served, and the dialler reads it as the revocation.
+
+### Link control
+
+The connector opens the first bidirectional stream as control. Each control
 message is protobuf encoded after a big-endian `u32` byte length and is bounded
 by `MESSAGE_SIZE_LIMIT` (16 MiB), save the first in each direction, the `Hello`
 or the `HelloAck`, which is read before anything has checked its sender and is

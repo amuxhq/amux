@@ -287,19 +287,33 @@ impl CloudLinkServer {
                 let service = service.clone();
                 let socket = endpoint.socket.clone();
                 connection_tasks.spawn(async move {
-                    let accepted = tokio::time::timeout(handshake_timeout, incoming).await;
-                    drop(permit);
-                    let connection = match accepted {
-                        Ok(Ok(connection)) => connection,
-                        Ok(Err(error)) => {
+                    let connecting = match incoming.accept() {
+                        Ok(connecting) => connecting,
+                        Err(error) => {
                             tracing::warn!(peer = %addr, error = %error, "cloud QUIC handshake failed");
                             service.inner.relaying.not_admitted(stand_in);
                             return;
                         }
-                        Err(_) => {
+                    };
+                    // A host with a ticket sends its Hello as early data, and
+                    // its packets for other hosts behind it, held until the
+                    // Hello admits it: read before the handshake finishes,
+                    // both go on a round trip sooner. The Hello's token says
+                    // whose link it is, so the handshake proves nothing the
+                    // relay waits for, and each ticket is honoured once, so
+                    // early data sent again by anyone is not read.
+                    let (connection, handshaken) = connecting
+                        .into_0rtt()
+                        .unwrap_or_else(|_| unreachable!("an accepted connection is usable at once"));
+                    let handshaking = connection.clone();
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        if tokio::time::timeout(handshake_timeout, handshaken)
+                            .await
+                            .is_err()
+                        {
                             tracing::warn!(peer = %addr, "cloud QUIC handshake timed out");
-                            service.inner.relaying.not_admitted(stand_in);
-                            return;
+                            handshaking.close(0_u32.into(), b"handshake timed out");
                         }
                     };
                     let carrier = match stream {

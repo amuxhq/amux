@@ -1836,11 +1836,21 @@ async fn revoked_ticket_refused_with_the_revocation() {
 /// so its next launch can resume. On the driven clock, signed in once
 /// `ttl` is the credentials' lifetime.
 async fn linked_through_the_relay(ttl: std::time::Duration) -> Net {
+    linked_through_the_relay_as(ttl, off_the_relay("desk"), off_the_relay("laptop")).await
+}
+
+/// [`linked_through_the_relay`], with the desk and the laptop declared as
+/// given.
+async fn linked_through_the_relay_as(
+    ttl: std::time::Duration,
+    desk: HostDecl,
+    laptop: HostDecl,
+) -> Net {
     let net = Net::start_with(
         Topology::new()
             .relay(&["ada"])
-            .host_decl(off_the_relay("desk"))
-            .host_decl(off_the_relay("laptop"))
+            .host_decl(desk)
+            .host_decl(laptop)
             .agent(worker_saying("said through the relay")),
         net_harness::NetOptions {
             clock: net_harness::ClockMode::Driven,
@@ -1944,6 +1954,43 @@ async fn hold_buffer_released_on_admission_carries_the_first_flight() {
     );
     streams_live(&net, &["laptop"], "worker", "said through the relay").await;
     still_relayed(&net, "laptop", "desk");
+    net.shutdown().await.unwrap();
+}
+
+/// A relaunch through the relay waits on nothing but the way to the desk
+/// and back: the relay reads the laptop's Hello as it arrives, before that
+/// link's handshake has finished, and lets the first flight behind it go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn relaunch_through_the_relay_catches_up_in_one_round_trip() {
+    // The gate that slows a host's way to the relay stands where a router
+    // would.
+    let unrouted = |name| HostDecl {
+        router: None,
+        ..off_the_relay(name)
+    };
+    let mut net = linked_through_the_relay_as(WEEK, unrouted("desk"), unrouted("laptop")).await;
+    let slow = net_harness::Faults {
+        delay: ONE_WAY,
+        ..net_harness::Faults::default()
+    };
+    net.set_net_faults("laptop", slow).unwrap();
+    let round_trip = 2 * ONE_WAY.as_millis();
+    let mark = relaunch(&mut net, "laptop").await;
+    let caught_up = logged(&net, "laptop", "desk", LinkTransition::CaughtUp, mark).await;
+    assert_eq!(caught_up.path, PathKind::RelayUdp);
+    assert_eq!(
+        caught_up.early_data,
+        node::link_log::EarlyData::Accepted,
+        "the laptop's own flight: {caught_up:?}"
+    );
+    let ms = caught_up
+        .first_packet_to_catch_up_ms
+        .expect("the catch-up timed");
+    println!("through the relay: caught up {ms} ms after the first packet, one round trip {round_trip} ms");
+    assert!(
+        u128::from(ms) < 2 * round_trip,
+        "within one round trip of the first packet: {ms} ms"
+    );
     net.shutdown().await.unwrap();
 }
 

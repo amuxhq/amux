@@ -722,6 +722,18 @@ is served, and the dialler reads it as the revocation.
 ### Link control
 
 The connector opens the first bidirectional stream as control. Each control
+**Through the relay.** The relay reads a host's `Hello` as it arrives, before
+that link's handshake finishes, and lets go on the packets for other hosts it
+held behind it. A launch through the relay therefore waits one round trip to
+the far host, and none for the relay's own link.
+
+**Where a dial has no early data.** The first to a host, and the first after
+a week apart. A link over SSH does a full handshake: its bytes wait on ssh
+signing in and starting the far end, several round trips, before the one a
+ticket would save. A relay reached over TCP carries the `Hello` as early data
+inside TCP's and TLS's own two round trips. Pairing sends none, as neither
+side knows the other yet.
+
 message is protobuf encoded after a big-endian `u32` byte length and is bounded
 by `MESSAGE_SIZE_LIMIT` (16 MiB), save the first in each direction, the `Hello`
 or the `HelloAck`, which is read before anything has checked its sender and is

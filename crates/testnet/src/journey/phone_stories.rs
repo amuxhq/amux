@@ -219,11 +219,19 @@ fn selected(native: bool, smoke: bool, named: Vec<String>) -> Result<Vec<String>
 
 // --- reading the phone ---------------------------------------------------
 
+/// Where a device the phone could pair with was found. An account says more
+/// than being near, so it is what is said where both are so.
+const FOUND: [&str; 2] = ["Nearby", "On your account"];
+
+fn only_found(row: &str, name: &str) -> bool {
+    FOUND.iter().any(|by| row == format!("{name}, {by}"))
+}
+
 /// The phone lists `name` as a device it is paired with, rather than one it
-/// has only found nearby.
+/// has only found.
 fn trusted_as(drawn: &Drawn, name: &str) -> Result<(), String> {
     let row = drawn.get(name).and_then(|row| row["name"].as_str());
-    if drawn.on("hosts") && row.is_some_and(|row| row != format!("{name}, Nearby")) {
+    if drawn.on("hosts") && row.is_some_and(|row| !only_found(row, name)) {
         Ok(())
     } else {
         Err(format!("the phone does not list {name} as paired: {row:?}"))
@@ -461,7 +469,7 @@ pub(super) fn compare_with<D: Driver>(journey: &mut D, host: &str) -> Result<(),
     journey.tab(Tab::Devices)?;
     journey.found(host)?;
     journey.wait(
-        |drawn| drawn.on("hosts") && drawn.has(&format!("{host}, Nearby")),
+        |drawn| drawn.on("hosts") && drawn.names().any(|name| only_found(name, host)),
         &format!("{host} found"),
     )?;
     journey.perform(host, "Pair")?;

@@ -26,11 +26,13 @@ enum DoorHeard {
     static func all() -> [One] {
         guard let window = DoorWindow.current else { return [] }
         let found = ([window] + DoorWindow.others.reversed()).flatMap(all(in:))
-        // The tab bar's own buttons say no more than its tabs do. What is
-        // presented covers them.
+        // The tab bar's own buttons say no more than its tabs do; a page's title
+        // may be a tab's name too. What is presented covers them.
         let presents = window.rootViewController?.presentedViewController.map { !$0.isBeingDismissed } ?? false
         let tabs = presents ? [] : TabSource.tabs(in: window)
-        return found.filter { one in !tabs.contains { $0.said.name == one.said.name } } + tabs
+        return found.filter { one in
+            one.said.role != "button" || !tabs.contains { $0.said.name == one.said.name }
+        } + tabs
     }
 
     static func all(in window: UIWindow) -> [One] {

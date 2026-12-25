@@ -1,0 +1,314 @@
+//! What a device decides, against the pretend provider's rules: the
+//! machine is a daemon that links a moment after it is told what to be.
+
+use std::time::Duration;
+
+use sandbox_core::device::{Asked, Device, Do, Done, Entry, Ms, Next, Seen};
+use sandbox_core::provider::{From, MachineName, Power, ProviderError};
+
+use crate::rules::{Answer, Call, Effect, Fault, Rules, Traits, Verb};
+
+/// How long a machine that was told what to be takes to link.
+const LINKS_AFTER: Ms = 3_000;
+
+struct World {
+    rules: Rules,
+    entry: Entry,
+    now: Ms,
+    /// When each told machine links, which it never does while `mute`.
+    links_at: Option<Ms>,
+    mute: bool,
+    resting: bool,
+    done: Vec<Do>,
+}
+
+impl World {
+    fn new(traits: Traits) -> World {
+        World {
+            rules: Rules::new(traits),
+            entry: Entry::default(),
+            now: 1_000,
+            links_at: None,
+            mute: false,
+            resting: false,
+            done: Vec::new(),
+        }
+    }
+
+    fn at(&self) -> Duration {
+        Duration::from_millis(self.now)
+    }
+
+    fn effects(&mut self, effects: Vec<Effect>) {
+        for effect in effects {
+            if let Effect::Freeze { .. } | Effect::Kill { .. } = effect {
+                self.links_at = None;
+            }
+        }
+    }
+
+    fn linked(&self) -> bool {
+        self.links_at.is_some_and(|at| at <= self.now)
+    }
+
+    fn seen(&self, wanted: bool) -> Seen {
+        Seen {
+            wanted,
+            linked: self.linked(),
+            resting: self.linked() && self.resting,
+            busy: self.linked() && !self.resting,
+        }
+    }
+
+    fn call(&mut self, call: Call) -> Result<Answer, ProviderError> {
+        let (answer, effects) = self.rules.ask(self.at(), &call);
+        self.effects(effects);
+        answer
+    }
+
+    fn does(&mut self, what: &Do) -> Result<Done, ProviderError> {
+        self.done.push(what.clone());
+        match what.clone() {
+            Do::Name => {
+                self.entry.asked = Some(Asked {
+                    name: MachineName(format!("amux-a-{}", self.now)),
+                    from: From::Base,
+                    size: self.rules.facts().default_size,
+                    seen: false,
+                });
+            }
+            Do::KeepSeen => self.entry.asked.as_mut().unwrap().seen = true,
+            Do::List => {
+                return match self.call(Call::List)? {
+                    Answer::Listing(listing) => Ok(Done::Listed(listing)),
+                    other => panic!("{other:?}"),
+                };
+            }
+            Do::Create(asked) => {
+                self.call(Call::Create {
+                    name: asked.name,
+                    from: asked.from,
+                    size: asked.size,
+                })?;
+            }
+            Do::Start(id, size) => {
+                self.call(Call::Start { id, size })?;
+            }
+            Do::Stop(id) => {
+                self.call(Call::Stop { id })?;
+            }
+            Do::Delete(id) => {
+                self.call(Call::Delete { id })?;
+            }
+            Do::SetDeadline(id, from_now) => {
+                self.call(Call::SetDeadline { id, from_now })?;
+            }
+            Do::Tell { id, .. } => {
+                self.call(Call::Run { id })?;
+                self.resting = false;
+                if !self.mute && self.links_at.is_none() {
+                    self.links_at = Some(self.now + LINKS_AFTER);
+                }
+            }
+            Do::Forget => {}
+        }
+        Ok(Done::Done)
+    }
+
+    /// Lets `device` act, wanting the sandbox or not, until `until` holds or
+    /// `patience` has gone by. Answers how long it took.
+    fn run(
+        &mut self,
+        device: &mut Device,
+        wanted: bool,
+        patience: Ms,
+        until: impl Fn(&World) -> bool,
+    ) -> Option<Ms> {
+        let from = self.now;
+        let most = self.done.len() + 5_000;
+        while self.now <= from + patience {
+            let passed = self.rules.pass(self.at());
+            self.effects(passed);
+            assert!(self.done.len() < most, "it goes round without end");
+            if until(self) {
+                return Some(self.now - from);
+            }
+            let facts = self.rules.facts().clone();
+            match device.next(&self.entry, self.seen(wanted), &facts, self.now) {
+                Next::Do(what) => match self.does(&what) {
+                    Ok(done) => device.did(&self.entry, &facts, done, self.now),
+                    Err(error) => device.failed(error, self.now),
+                },
+                Next::Wait(at) => {
+                    let links = self.links_at.filter(|at| *at > self.now);
+                    self.now = at.min(links.unwrap_or(at)).max(self.now + 1);
+                }
+                Next::Rest => self.now += 500,
+            }
+        }
+        None
+    }
+
+    fn power(&self) -> Option<Power> {
+        let (answer, _) = self.rules.clone().ask(self.at(), &Call::List);
+        match answer {
+            Ok(Answer::Listing(listing)) => listing.machines.first().map(|machine| machine.power),
+            _ => None,
+        }
+    }
+}
+
+const PATIENCE: Ms = 10 * 60_000;
+
+/// Whatever answer is lost on the way up, one machine is made and it links.
+#[test]
+fn whichever_answer_is_lost_one_machine_comes_up() {
+    for verb in [Verb::List, Verb::Create, Verb::Run] {
+        for fault in [
+            Fault::NeverHeard,
+            Fault::AnswerLost,
+            Fault::Late(Duration::from_secs(30)),
+        ] {
+            let mut world = World::new(crate::like_boat());
+            world.rules.go_wrong(verb, fault);
+            let took = world.run(&mut Device::default(), true, PATIENCE, World::linked);
+            assert!(
+                took.is_some_and(|took| took < 60_000),
+                "{verb:?} {fault:?}: {took:?}"
+            );
+            // Whatever was late has arrived.
+            let _ = world.run(&mut Device::default(), true, 60_000, |_| false);
+            assert_eq!(world.rules.created.len(), 1, "{verb:?} {fault:?}");
+        }
+    }
+}
+
+/// A device that loses all it knew part way, at every step of the way, or
+/// one that takes over from another there, does not make a second machine.
+#[test]
+fn a_device_that_starts_over_at_any_step_makes_no_second_machine() {
+    for steps in 0..8 {
+        let mut world = World::new(crate::like_boat());
+        let _ = world.run(&mut Device::default(), true, PATIENCE, |world| {
+            world.done.len() == steps || world.linked()
+        });
+        assert!(
+            world
+                .run(&mut Device::default(), true, PATIENCE, World::linked)
+                .is_some()
+        );
+        assert_eq!(world.rules.created.len(), 1, "after {steps} steps");
+    }
+}
+
+#[test]
+fn a_sleeping_machine_is_started_and_told_and_one_falling_asleep_too() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    for asleep_for in [0, 5_000, 60_000, 20 * 60_000] {
+        world.resting = true;
+        let id = world
+            .rules
+            .id(&world.entry.asked.as_ref().unwrap().name)
+            .unwrap();
+        world.call(Call::Stop { id }).unwrap();
+        world.done.clear();
+        let _ = world.run(&mut device, false, asleep_for, |_| false);
+        assert!(world.done.is_empty(), "nobody wanted it: {:?}", world.done);
+        let took = world
+            .run(&mut device, true, PATIENCE, |world| {
+                world.linked() && !world.resting
+            })
+            .unwrap();
+        assert!(took < 15_000, "{asleep_for} ms asleep took {took}");
+        // It is told once it is up even when its link came back by itself.
+        let _ = world.run(&mut device, true, 10_000, |_| false);
+        assert!(world.done.iter().any(|did| matches!(did, Do::Tell { .. })));
+    }
+    assert_eq!(world.rules.created.len(), 1);
+}
+
+/// Gone is believed only of a machine that was there, from a proper answer,
+/// and no other is made in its place.
+#[test]
+fn a_machine_that_vanished_is_not_made_again() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let id = world
+        .rules
+        .id(&world.entry.asked.as_ref().unwrap().name)
+        .unwrap();
+    let effects = world.rules.vanish(&id);
+    world.effects(effects);
+    world.links_at = None;
+
+    world.rules.refuse(Some(ProviderError::SignIn {
+        said: "revoked".into(),
+    }));
+    let _ = world.run(&mut device, true, PATIENCE, |_| false);
+    assert!(matches!(
+        device.trouble(),
+        Some(ProviderError::SignIn { .. })
+    ));
+    world.rules.refuse(None);
+    let _ = world.run(&mut device, true, PATIENCE, |_| false);
+    assert_eq!(device.trouble(), Some(&ProviderError::Gone));
+    assert_eq!(world.rules.created.len(), 1);
+}
+
+#[test]
+fn a_deleted_sandbox_leaves_no_machine_when_the_delete_went_wrong() {
+    for fault in [Fault::NeverHeard, Fault::AnswerLost] {
+        let mut world = World::new(crate::like_boat());
+        let mut device = Device::default();
+        world
+            .run(&mut device, true, PATIENCE, World::linked)
+            .unwrap();
+        world.entry.deleted = true;
+        world.rules.go_wrong(Verb::Delete, fault);
+        let forgot = |world: &World| world.done.last() == Some(&Do::Forget);
+        assert!(world.run(&mut device, false, PATIENCE, forgot).is_some());
+        assert_eq!(world.power(), None);
+    }
+}
+
+/// One that runs and never links is restarted once, then left running and
+/// told again now and then.
+#[test]
+fn a_machine_that_never_links_is_restarted_once() {
+    let mut world = World::new(crate::like_boat());
+    world.mute = true;
+    let _ = world.run(&mut Device::default(), true, 3 * PATIENCE, |_| false);
+    let tells = world.done.iter().filter_map(|did| match did {
+        Do::Tell { fresh_token, .. } => Some(*fresh_token),
+        _ => None,
+    });
+    let tells: Vec<bool> = tells.collect();
+    assert!(!tells[0], "its first token is as good as any");
+    assert!(tells[1], "one it never linked with may have been ended");
+    let stops = world.done.iter().filter(|did| matches!(did, Do::Stop(_)));
+    assert_eq!(stops.count(), 1);
+    assert_eq!(world.power(), Some(Power::Running));
+}
+
+/// Where a machine cannot stop itself, a linked device does it once it
+/// rests, and moves its deadline while it works.
+#[test]
+fn a_device_stops_and_keeps_up_a_machine_that_cannot_itself() {
+    let mut world = World::new(crate::like_e2b());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let _ = world.run(&mut device, false, 5 * 60 * 60_000, |_| false);
+    assert_eq!(world.power(), Some(Power::Running), "it was at work");
+    world.resting = true;
+    let _ = world.run(&mut device, false, 5_000, |_| false);
+    assert_eq!(world.power(), Some(Power::Asleep));
+}

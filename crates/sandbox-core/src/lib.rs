@@ -5,4 +5,6 @@
 
 #![forbid(unsafe_code)]
 
+pub mod chores;
+pub mod device;
 pub mod provider;

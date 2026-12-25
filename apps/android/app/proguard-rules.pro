@@ -18,18 +18,8 @@
 -dontwarn java.awt.**
 
 # UniFFI JNA direct-mapped native entry points and structs.
--keep class sh.amux.wire.UniffiLib { *; }
--keep class sh.amux.wire.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.uistate.UniffiLib { *; }
--keep class sh.amux.uistate.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.uiformat.UniffiLib { *; }
--keep class sh.amux.uiformat.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.appcore.UniffiLib { *; }
--keep class sh.amux.appcore.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.appvalues.UniffiLib { *; }
--keep class sh.amux.appvalues.IntegrityCheckingUniffiLib { *; }
--keep class sh.amux.bridge.UniffiLib { *; }
--keep class sh.amux.bridge.IntegrityCheckingUniffiLib { *; }
+-keep class sh.amux.**.UniffiLib { *; }
+-keep class sh.amux.**.IntegrityCheckingUniffiLib { *; }
 -keep class sh.amux.bridge.PhoneApp { *; }
 -keep class sh.amux.**$ByValue { *; }
 -keep class sh.amux.**$ByReference { *; }

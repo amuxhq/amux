@@ -41,7 +41,7 @@
 -keep class sh.amux.appphone.PhoneOpened {
     public *;
 }
--keep class sh.amux.appcore.Pages {
+-keep class sh.amux.appcore.NativePages {
     public *;
 }
 -keep class sh.amux.appcore.AgentListView {

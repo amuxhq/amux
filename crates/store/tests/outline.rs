@@ -1154,3 +1154,20 @@ fn a_sweep_to_no_floor_removes_an_outlined_turn_whose_last_item_it_does_not_hold
     let page = copy.entries(&agent(), None, 10, ALL).unwrap();
     assert!(page.entries.is_empty(), "{:?}", shapes(&page.entries));
 }
+
+/// What a turn presented outside its reply travels with its entry, so a
+/// reader of the outline can draw it without the turn's work.
+#[test]
+fn a_turns_entry_carries_the_items_holding_what_it_presented() {
+    let mut origin = origin();
+    origin.open(1);
+    let mut ended = end(1, &["p1"], &["a1"]);
+    ended.presented = vec!["made".into()];
+    origin.commit(Step {
+        items: vec![item("made", 1), item("w1", 1), item("a1", 1)],
+        turns: vec![ended],
+        ..Step::default()
+    });
+    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 1@1 [p1 a1 made]"]);
+}

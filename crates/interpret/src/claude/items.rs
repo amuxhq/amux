@@ -1710,6 +1710,7 @@ impl<T> Tool<T> {
             };
             let input = serde_json::from_str(&self.input).unwrap_or(Value::Null);
             draft.attachments = self.attached.clone();
+            draft.presents = !self.attached.is_empty();
             item_body(claude_item::Kind::Tool(ClaudeToolCall {
                 name: self.name.clone(),
                 input: Some(tool_input(&self.name, &self.server, &input, "")),

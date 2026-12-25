@@ -9,10 +9,11 @@ use std::sync::Arc;
 use app_core::feed::fold::Feed;
 use app_core::{
     AskRow, CallPhase, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice,
-    TurnEnding, earlier_work_id, feed, feed_changes, feed_rows, feed_with, settle_fold,
-    turn_line_id,
+    TurnEnding, earlier_work_id, feed, feed_changes, feed_rows, feed_with, presented_id,
+    settle_fold, turn_line_id,
 };
 use prost::Message as _;
+use ui_format::{AttachmentView, ProsePart};
 use ui_state::{Msg, SessionState, Unread};
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -31,6 +32,8 @@ struct Chat {
     first: u64,
     /// The end the next turn to end exited under, for an exited turn.
     exit: Option<wire::IncarnationEnd>,
+    /// What the next turn to end says it presented.
+    presented: Vec<String>,
     /// The rows of folded turns each feed built, which the next reuses: every
     /// feed read here is checked against one built afresh.
     cache: std::cell::RefCell<FeedCache>,
@@ -70,6 +73,7 @@ impl Chat {
             turns: 0,
             first: 0,
             exit: None,
+            presented: Vec::new(),
             cache: std::cell::RefCell::default(),
         }
     }
@@ -153,6 +157,7 @@ impl Chat {
             opened_by: keys(opened_by),
             steers: keys(steers),
             answer: keys(answer),
+            presented: std::mem::take(&mut self.presented),
             body: if body == wire::TurnBody::default() {
                 Vec::new()
             } else {
@@ -165,6 +170,7 @@ impl Chat {
             .iter()
             .chain(&record.steers)
             .chain(&record.answer)
+            .chain(&record.presented)
             .filter_map(|key| self.state.transcript().get(key))
             .map(|held| held.item.clone())
             .collect();
@@ -1743,4 +1749,85 @@ fn a_reset_reusing_a_turns_revisions_draws_the_new_words() {
     let feed = chat.feed(&FoldState::default());
     assert!(says(&feed, "the new answer"), "{:?}", feed.rows);
     assert!(!says(&feed, "the old answer"));
+}
+
+/// A step holding a file it presented, named `name`.
+fn presenting(name: &str) -> Item {
+    let mut step = item(0, &It::Run("make", 0));
+    step.attachments = vec![picture(name)];
+    step
+}
+
+fn picture(name: &str) -> wire::Attachment {
+    wire::Attachment {
+        of: Some(wire::attachment::Of::Image(wire::BlobRef {
+            hash: name.as_bytes().to_vec(),
+            name: name.to_owned(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+fn drawn_files(feed: &Feed, id: &str) -> Vec<String> {
+    match &row(feed, id).kind {
+        RowKind::Prose { text, .. } => text
+            .iter()
+            .filter_map(|part| match part {
+                ProsePart::Attachment(AttachmentView::Image(file)) => Some(file.name.clone()),
+                _ => None,
+            })
+            .collect(),
+        other => panic!("not words: {other:?}"),
+    }
+}
+
+#[test]
+fn what_a_folded_turn_presented_stays_in_view_above_its_answer() {
+    let mut chat = Chat::new();
+    chat.open();
+    let asked = chat.add(It::Prompt("draw it"));
+    let first = chat.put(presenting("one.png"));
+    let second = chat.put(presenting("two.png"));
+    let answer = chat.add(It::Say("There."));
+    chat.presented = vec![first.clone(), second.clone()];
+    chat.end(TurnOutcome::Completed, "", &[&asked], &[], &[&answer]);
+
+    let under = [presented_id(&first), presented_id(&second)];
+    let [one, two] = under.clone();
+    assert_eq!(
+        chat.folded(),
+        [
+            asked.clone(),
+            turn_line_id(1),
+            one.clone(),
+            two,
+            answer.clone()
+        ]
+    );
+    assert_eq!(
+        drawn_files(&chat.feed(&FoldState::default()), &one),
+        ["one.png"]
+    );
+    // Its steps draw no file of their own, so opened it stays under the line.
+    let opened = chat.opened(&[1]);
+    assert_eq!(
+        opened[1..4],
+        [turn_line_id(1), under[0].clone(), under[1].clone()]
+    );
+}
+
+#[test]
+fn a_presented_file_the_answer_names_draws_in_the_answer_alone() {
+    let mut chat = Chat::new();
+    chat.open();
+    let asked = chat.add(It::Prompt("draw it"));
+    let made = chat.put(presenting("one.png"));
+    let mut reply = item(0, &It::Say("\u{FFFC}"));
+    reply.attachments = vec![picture("one.png")];
+    let answer = chat.put(reply);
+    chat.presented = vec![made];
+    chat.end(TurnOutcome::Completed, "", &[&asked], &[], &[&answer]);
+
+    assert_eq!(chat.folded(), [asked, turn_line_id(1), answer]);
 }

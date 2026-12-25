@@ -269,6 +269,7 @@ CREATE TABLE turns (
   exit_detail         TEXT,              -- ended exited: the cause's own words, when it has any
   exit_code           INTEGER,           -- ended exited: the provider's exit code, when it gave one
   exit_signal         INTEGER,           -- ended exited: the signal that ended the provider, when one did
+  presented           BLOB,              -- item keys, length-delimited, oldest first
   PRIMARY KEY (origin_host, agent_id, turn)
 ) STRICT;
 CREATE INDEX turns_by_position ON turns (origin_host, agent_id, first_position);
@@ -396,7 +397,8 @@ CREATE TRIGGER turn_pools_insert AFTER INSERT ON turns BEGIN
   INSERT INTO item_pools (origin_host, bytes) VALUES (
     NEW.origin_host,
     IFNULL(length(NEW.opened_by), 0) + IFNULL(length(NEW.steers), 0)
-      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.body), 0) + 48
+      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.presented), 0)
+      + IFNULL(length(NEW.body), 0) + 48
   )
   ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
 END;
@@ -406,9 +408,11 @@ WHEN NEW.origin_host = OLD.origin_host
 BEGIN
   UPDATE item_pools SET bytes = bytes + (
     IFNULL(length(NEW.opened_by), 0) + IFNULL(length(NEW.steers), 0)
-      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.body), 0)
+      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.presented), 0)
+      + IFNULL(length(NEW.body), 0)
     - IFNULL(length(OLD.opened_by), 0) - IFNULL(length(OLD.steers), 0)
-      - IFNULL(length(OLD.answer), 0) - IFNULL(length(OLD.body), 0)
+      - IFNULL(length(OLD.answer), 0) - IFNULL(length(OLD.presented), 0)
+      - IFNULL(length(OLD.body), 0)
   ) WHERE origin_host = NEW.origin_host;
 END;
 
@@ -417,12 +421,14 @@ WHEN NEW.origin_host != OLD.origin_host
 BEGIN
   UPDATE item_pools SET bytes = bytes - (
     IFNULL(length(OLD.opened_by), 0) + IFNULL(length(OLD.steers), 0)
-      + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.body), 0) + 48
+      + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.presented), 0)
+      + IFNULL(length(OLD.body), 0) + 48
   ) WHERE origin_host = OLD.origin_host;
   INSERT INTO item_pools (origin_host, bytes) VALUES (
     NEW.origin_host,
     IFNULL(length(NEW.opened_by), 0) + IFNULL(length(NEW.steers), 0)
-      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.body), 0) + 48
+      + IFNULL(length(NEW.answer), 0) + IFNULL(length(NEW.presented), 0)
+      + IFNULL(length(NEW.body), 0) + 48
   )
   ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
 END;
@@ -430,7 +436,8 @@ END;
 CREATE TRIGGER turn_pools_delete AFTER DELETE ON turns BEGIN
   UPDATE item_pools SET bytes = bytes - (
     IFNULL(length(OLD.opened_by), 0) + IFNULL(length(OLD.steers), 0)
-      + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.body), 0) + 48
+      + IFNULL(length(OLD.answer), 0) + IFNULL(length(OLD.presented), 0)
+      + IFNULL(length(OLD.body), 0) + 48
   ) WHERE origin_host = OLD.origin_host;
 END;
 "#,

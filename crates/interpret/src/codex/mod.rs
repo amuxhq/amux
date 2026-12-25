@@ -421,6 +421,10 @@ pub(super) struct WorkState {
     work: Option<Work>,
     text: String,
     turn: String,
+    /// What it presented: a generated image's picture, or what amux's attach
+    /// tool stored.
+    #[serde(default, with = "serde_pb::msgs")]
+    attachments: Vec<wire::Attachment>,
 }
 
 /// An image step as it stood when its picture was asked for.
@@ -1106,32 +1110,29 @@ impl State {
 
     fn emit_work(&mut self, emit: &mut Emit, key: &str) {
         if let Some(state) = self.works.get(key).cloned() {
-            self.emit_state(emit, key, state, Vec::new());
+            self.emit_state(emit, key, state);
         }
     }
 
     /// The picture of an image step, read since the step finished: the step
     /// is written again with it. Nothing is written where there was none.
     fn picture(&mut self, emit: &mut Emit, item: &str, picture: Option<wire::BlobRef>) {
-        let (Some(awaited), Some(picture)) = (self.pictures.remove(item), picture) else {
+        let (Some(mut awaited), Some(picture)) = (self.pictures.remove(item), picture) else {
             return;
         };
-        let attachment = wire::Attachment {
+        awaited.work.attachments = vec![wire::Attachment {
             of: Some(wire::attachment::Of::Image(picture)),
             ..Default::default()
-        };
+        }];
+        if let Some(work) = self.works.get_mut(item) {
+            work.attachments.clone_from(&awaited.work.attachments);
+        }
         self.speaking = awaited.child;
-        self.emit_state(emit, item, awaited.work, vec![attachment]);
+        self.emit_state(emit, item, awaited.work);
         self.speaking = None;
     }
 
-    fn emit_state(
-        &mut self,
-        emit: &mut Emit,
-        key: &str,
-        state: WorkState,
-        attachments: Vec<wire::Attachment>,
-    ) {
+    fn emit_state(&mut self, emit: &mut Emit, key: &str, state: WorkState) {
         let Some(work) = state.work else {
             return;
         };
@@ -1141,7 +1142,8 @@ impl State {
             ItemDraft {
                 key: key.to_owned(),
                 text: state.text,
-                attachments,
+                presents: !state.attachments.is_empty(),
+                attachments: state.attachments,
                 body: item_body(codex_item::Kind::Work(work)),
                 at_ms: Some(state.at_ms),
                 complete,

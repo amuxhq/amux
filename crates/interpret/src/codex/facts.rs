@@ -1427,6 +1427,7 @@ impl State {
                     }),
                     text: String::new(),
                     turn: params.turn_id,
+                    attachments: Vec::new(),
                 },
             );
             self.emit_work(emit, &item_id);
@@ -2670,6 +2671,22 @@ impl State {
             ThreadItem::McpToolCall(call) => call.duration_ms,
             _ => None,
         };
+        // amux's attach tool answers the element of what it stored, which
+        // names the blob by this host's path: its step carries the
+        // attachment instead, as Claude's does.
+        let mut attachments = prior
+            .as_ref()
+            .map(|prior| prior.attachments.clone())
+            .unwrap_or_default();
+        if let (ThreadItem::McpToolCall(call), work::Of::Mcp(mcp)) = (item, &mut of)
+            && crate::is_attach_tool(&call.server, &call.tool)
+        {
+            let (_, attached) = crate::shared::parse_reply(said(call));
+            if !attached.is_empty() {
+                attachments = attached;
+                mcp.result_json.clear();
+            }
+        }
         let at_ms = started.or(at_ms).unwrap_or(self.shared.now_ms());
         let ended_at_ms = if completed {
             ended_at_ms
@@ -2697,6 +2714,7 @@ impl State {
                 }),
                 text,
                 turn: prior.map_or_else(|| turn.to_owned(), |prior| prior.turn),
+                attachments,
             },
         );
         if completed {
@@ -3108,6 +3126,19 @@ pub(super) fn turn_outcome(status: &TurnStatus) -> TurnOutcome {
         TurnStatus::Failed => TurnOutcome::Failed,
         _ => TurnOutcome::Unspecified,
     }
+}
+
+/// The words of a tool-server call's result.
+fn said(call: &McpToolCallItem) -> String {
+    let blocks = call
+        .result
+        .as_ref()
+        .and_then(|result| result.content.as_ref());
+    let words = blocks.into_iter().flatten();
+    words
+        .filter_map(|block| block["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A tool-server call's work.

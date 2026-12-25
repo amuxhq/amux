@@ -2093,6 +2093,9 @@ fn render_turn(turn: &wire::Turn) -> String {
         if !turn.steers.is_empty() {
             open.push_str(&format!(" steers={}", keys(&turn.steers)));
         }
+        if !turn.presented.is_empty() {
+            open.push_str(&format!(" presented={}", keys(&turn.presented)));
+        }
         return open;
     };
     let outcome = wire::TurnOutcome::try_from(turn.outcome).map_or("?".to_owned(), |outcome| {
@@ -2103,12 +2106,16 @@ fn render_turn(turn: &wire::Turn) -> String {
     });
     let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap_or_default();
     format!(
-        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}{}",
+        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}{}{}",
         turn.id,
         turn.started_at_ms,
         keys(&turn.opened_by),
         keys(&turn.steers),
         keys(&turn.answer),
+        match turn.presented.is_empty() {
+            true => String::new(),
+            false => format!(" presented={}", keys(&turn.presented)),
+        },
         body.duration_ms
             .map(|ms| format!(" measured={ms}"))
             .unwrap_or_default(),

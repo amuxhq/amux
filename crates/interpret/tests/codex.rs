@@ -5164,6 +5164,32 @@ fn a_generated_image_is_written_again_with_the_picture_read_for_it() {
         }]
     ));
     assert!(read.broken.is_none(), "{:?}", read.broken);
+    let [turn] = &ended_turns(&[turn_ends(&mut agent)])[..] else {
+        panic!("one turn ends");
+    };
+    assert_eq!(turn.presented, ["i1"]);
+}
+
+#[test]
+fn a_file_attached_with_amuxs_tool_is_on_its_step_and_named_on_the_turn() {
+    let mut agent = Driven::started();
+    agent.rpc(
+        json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+    );
+    let element = format!(
+        r#"<amux-attachment kind="image" hash="sha256:{}" name="shot.png" mime="image/png" size="4" path="/b"/>"#,
+        "07".repeat(32)
+    );
+    let attached = agent.rpc(image_completed(json!({"type": "mcpToolCall", "id": "c1",
+        "server": "amux", "tool": "attach_file", "status": "completed",
+        "arguments": {"path": "shot.png"},
+        "result": {"content": [{"type": "text", "text": element}]}})));
+    let item = attached.step.items.iter().find(|item| item.key == "c1");
+    assert_eq!(item.expect("the call's step").attachments.len(), 1);
+    let [turn] = &ended_turns(&[turn_ends(&mut agent)])[..] else {
+        panic!("one turn ends");
+    };
+    assert_eq!(turn.presented, ["c1"]);
 }
 
 /// What an agent looked at is not presented to the person.

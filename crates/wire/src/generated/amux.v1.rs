@@ -2461,6 +2461,12 @@ pub struct Turn {
     /// was killed or gone, which it does without reading or writing a body.
     #[prost(message, optional, tag = "12")]
     pub exit: ::core::option::Option<IncarnationEnd>,
+    /// The keys of the items that hold something the agent presented to the
+    /// person outside its reply (a generated image, a file it attached), oldest
+    /// first. Written as each joins, and whole with the end. A folded turn draws
+    /// what they hold.
+    #[prost(string, repeated, tag = "13")]
+    pub presented: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for Turn {
     const NAME: &'static str = "Turn";

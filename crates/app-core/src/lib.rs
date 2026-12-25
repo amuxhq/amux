@@ -77,7 +77,7 @@ pub use devices::list::{
 pub use devices::pairing::{PairEnd, name_taken_words, pairing_digits};
 pub use feed::fold::{
     FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed, feed_changes,
-    feed_rows, feed_with, settle_fold, toggle_turn, turn_line_id,
+    feed_rows, feed_with, presented_id, settle_fold, toggle_turn, turn_line_id,
 };
 pub use feed::inputs::{act_input, create_request};
 pub use feed::live::{LiveRow, live_row, newest_row};

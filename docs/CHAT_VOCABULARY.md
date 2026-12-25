@@ -260,7 +260,9 @@ agent says each one is:
 
 - **Messages and thinking** are `Prose` and `Thinking`; your prompt is `Prompt`, with withdraw on a queued one
   and send-now only where the agent's capabilities say `sends_now`. An image, audio or file the agent presents in
-  a message is an attachment at its place in the `Prose`; one inside a tool call is not drawn.
+  a message is an attachment at its place in the `Prose`; one inside a tool call is not drawn there. What
+  `attach_file` or image generation presented and the reply does not show stands under the finished turn's
+  line, as a `Prose` of its attachments alone.
 - **A tool call** goes by its kind: a read, search or fetch is `Explore` (a search names its title, a read or
   fetch the first place the call names, else its title; a title that only repeats the tool's name, as agents
   title a call just begun, is left off); an execute is `Command`, its command the one the interpreter read from

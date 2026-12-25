@@ -137,13 +137,14 @@ impl HeldTurn {
     }
 
     /// The keys of what a folded turn draws: its openers, its steers, its
-    /// answer, in that order.
+    /// answer, and what holds the things it presented.
     pub fn shown(&self) -> impl Iterator<Item = &Key> {
         self.record
             .opened_by
             .iter()
             .chain(&self.record.steers)
             .chain(&self.record.answer)
+            .chain(&self.record.presented)
     }
 
     /// The failure's words, from the record's body.

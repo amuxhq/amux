@@ -1700,6 +1700,7 @@ impl State {
             ItemDraft {
                 key: tool_key(id),
                 text,
+                presents: !attachments.is_empty(),
                 attachments,
                 body: item_body(acp_item::Kind::Tool(tool)),
                 complete,

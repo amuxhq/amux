@@ -20,7 +20,7 @@ use wire::ForwardRefusal;
 
 use super::forwarder::{ForwardLinks, Forwarded, Forwarder, HoldLimits, LinkLimits};
 use super::link_log::PathKind;
-use super::socket::{ForwardSink, HostKey, LinkSocket};
+use super::socket::{FORWARD_HEADER, ForwardSink, HostKey, LinkSocket};
 use crate::HostId;
 use crate::routing::LinkOutputTx;
 
@@ -541,7 +541,12 @@ impl RelayLinks {
 }
 
 impl ForwardLinks for RelayLinks {
-    fn send(&self, link: core_ring::LinkId, datagram: &[u8]) -> std::io::Result<()> {
+    fn send(
+        &self,
+        link: core_ring::LinkId,
+        datagrams: &[u8],
+        segment: usize,
+    ) -> std::io::Result<()> {
         let stand_in = self.current(link).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotConnected, "the link is gone")
         })?;
@@ -550,7 +555,7 @@ impl ForwardLinks for RelayLinks {
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::NotConnected, "the socket is gone")
             })?
-            .send_raw(stand_in, datagram)
+            .send_raw(stand_in, datagrams, segment)
     }
 
     fn refuse(&self, link: core_ring::LinkId, dst: HostId, reason: ForwardRefusal) {
@@ -594,13 +599,13 @@ struct Arrivals {
 }
 
 impl ForwardSink for Arrivals {
-    fn arrived(&self, sender: SocketAddr, dst: HostId, payload: &[u8]) {
-        self.carry(self.links.sender(sender), sender, dst, payload);
+    fn arrived(&self, sender: SocketAddr, dst: HostId, datagrams: &mut [u8], segment: usize) {
+        self.carry(self.links.sender(sender), sender, dst, datagrams, segment);
     }
 }
 
 impl Arrivals {
-    /// Carries a packet from `sender` on the link `found` there a moment
+    /// Carries packets from `sender` on the link `found` there a moment
     /// ago. A host started again links from the address its last link
     /// still holds, and the registry puts the one in the other's place on
     /// another thread while the new link's first packets arrive: the link
@@ -615,7 +620,8 @@ impl Arrivals {
         found: Option<(core_ring::LinkId, bool)>,
         sender: SocketAddr,
         dst: HostId,
-        payload: &[u8],
+        datagrams: &mut [u8],
+        segment: usize,
     ) {
         if let Some((link, moved)) = found {
             // Packets from the new address that came before quinn moved
@@ -624,7 +630,7 @@ impl Arrivals {
                 self.forwarder.on_admitted(link, sender);
             }
             let gave_way = matches!(
-                self.forwarder.on_packet(link, dst, payload),
+                self.forwarder.on_packets(link, dst, datagrams, segment),
                 Forwarded::Dropped(_)
             ) && self.links.at(sender) != Some(link);
             if !gave_way {
@@ -632,7 +638,10 @@ impl Arrivals {
             }
             tracing::debug!(%sender, "a forwarded packet's link gave way as it arrived");
         }
-        self.forwarder.hold(sender, dst, payload);
+        for datagram in datagrams.chunks(segment) {
+            self.forwarder
+                .hold(sender, dst, &datagram[FORWARD_HEADER..]);
+        }
         if let Some(link) = self.links.at(sender) {
             self.forwarder.on_admitted(link, sender);
         }
@@ -654,7 +663,9 @@ mod tests {
     use super::*;
     use crate::identity::DeviceIdentity;
     use crate::link::quic::{DEVICE_SERVER_NAME, LinkEndpoint, QuicCarrier};
-    use crate::link::socket::{Datagrams, LinkId, Path, encode_delivered, encode_forwarded};
+    use crate::link::socket::{
+        Datagrams, LinkId, Path, encode_delivered, encode_forwarded, one_datagram,
+    };
     use crate::trust::{SharedTrustStore, TrustStore};
 
     /// A short-header QUIC packet: the fixed bit set.
@@ -682,12 +693,14 @@ mod tests {
         fn poll_recv(
             &self,
             _cx: &mut Context<'_>,
-            buf: &mut [u8],
-        ) -> Poll<std::io::Result<(usize, SocketAddr)>> {
+            bufs: &mut [IoSliceMut<'_>],
+            meta: &mut [RecvMeta],
+        ) -> Poll<std::io::Result<usize>> {
             match lock(&self.incoming).pop_front() {
                 Some((from, datagram)) => {
-                    buf[..datagram.len()].copy_from_slice(&datagram);
-                    Poll::Ready(Ok((datagram.len(), from)))
+                    bufs[0][..datagram.len()].copy_from_slice(&datagram);
+                    meta[0] = one_datagram(from, datagram.len());
+                    Poll::Ready(Ok(1))
                 }
                 None => Poll::Pending,
             }
@@ -986,7 +999,9 @@ mod tests {
             };
             let found = found_the_old_link.then_some((core_ring::LinkId(1), false));
             let _second = launch(2);
-            arrivals.carry(found, laptop_at, stayer, b"\x40first");
+            let mut first = encode_forwarded(stayer, b"\x40first");
+            let segment = first.len();
+            arrivals.carry(found, laptop_at, stayer, &mut first, segment);
             assert_eq!(
                 net.take_sent(),
                 vec![(stayer_lan, encode_delivered(laptop, b"\x40first"))],

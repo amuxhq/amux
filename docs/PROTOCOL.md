@@ -549,6 +549,13 @@ stand-in whichever path brought them, so a path change is invisible to quinn
 and to every stream on the link. A send or receive error on the socket is a
 lost packet, never a dead link.
 
+Where the system can (Linux), one send holds several packets for a peer and
+one receive several from an address, each still a datagram on the wire behind
+its own header. A forwarder rewrites the headers of a run for one host where
+they lie and sends it on whole. One receive may hold several peers' packets,
+since a forwarder delivers them all from its own address; quinn is given each
+peer's separately and in order.
+
 The socket tells its own datagrams from QUIC by the fixed bit, which QUIC sets
 in every packet's first byte; ours clear it and name their kind there:
 

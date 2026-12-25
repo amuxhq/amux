@@ -154,11 +154,45 @@ pub fn encode_sent(sender: HostId, payload: &[u8]) -> Vec<u8> {
 }
 
 fn encode_behind_header(kind: u8, host: HostId, payload: &[u8]) -> Vec<u8> {
-    let mut datagram = Vec::with_capacity(FORWARD_HEADER + payload.len());
-    datagram.push(kind);
-    datagram.extend_from_slice(host.as_bytes());
-    datagram.extend_from_slice(payload);
-    datagram
+    encode_each_behind_header(kind, host, payload, payload.len())
+}
+
+/// Each `segment` bytes of `payloads`, the last perhaps shorter, behind a
+/// header of its own.
+fn encode_each_behind_header(kind: u8, host: HostId, payloads: &[u8], segment: usize) -> Vec<u8> {
+    let count = payloads.len().div_ceil(segment.max(1));
+    let mut datagrams = Vec::with_capacity(FORWARD_HEADER * count + payloads.len());
+    for payload in payloads.chunks(segment.max(1)) {
+        datagrams.push(kind);
+        datagrams.extend_from_slice(host.as_bytes());
+        datagrams.extend_from_slice(payload);
+    }
+    datagrams
+}
+
+/// [`encode_forwarded`] for datagrams back to back, each of `segment`
+/// bytes but the last, which may be shorter.
+pub fn encode_each_forwarded(dst: HostId, payloads: &[u8], segment: usize) -> Vec<u8> {
+    encode_each_behind_header(KIND_FORWARDED, dst, payloads, segment)
+}
+
+/// [`encode_sent`] for datagrams back to back, as
+/// [`encode_each_forwarded`] takes them.
+pub fn encode_each_sent(sender: HostId, payloads: &[u8], segment: usize) -> Vec<u8> {
+    encode_each_behind_header(KIND_SENT, sender, payloads, segment)
+}
+
+/// Turns datagrams that arrived to be forwarded into ones a forwarder
+/// delivers from `sender`, where they lie: each `segment` bytes, headers
+/// included, but the last, which may be shorter. The header is the same
+/// size both ways, so nothing moves.
+pub fn deliver_in_place(sender: HostId, datagrams: &mut [u8], segment: usize) {
+    for datagram in datagrams.chunks_mut(segment.max(FORWARD_HEADER)) {
+        if let Some(header) = datagram.first_chunk_mut::<FORWARD_HEADER>() {
+            header[0] = KIND_DELIVERED;
+            header[1..].copy_from_slice(sender.as_bytes());
+        }
+    }
 }
 
 pub fn encode_probe(from: HostId, nonce: u64) -> [u8; PROBE_LEN] {

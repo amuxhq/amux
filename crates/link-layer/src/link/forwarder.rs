@@ -34,7 +34,7 @@ use relay_core::{Input, Output, Relay};
 use tokio::time::Instant;
 use wire::ForwardRefusal;
 
-use super::socket::{LinkId, encode_delivered};
+use super::socket::{FORWARD_HEADER, LinkId, deliver_in_place, encode_forwarded};
 use crate::HostId;
 
 /// What the forwarder keeps of packets from senders not yet admitted.
@@ -81,10 +81,11 @@ impl LinkLimits {
 
 /// Where the forwarder's packets and refusals go: the driver's links.
 pub trait ForwardLinks: Send + Sync + 'static {
-    /// Puts one datagram on `link`'s path to its host. Queues and never
-    /// waits; a link that cannot take it now drops it, as a full UDP
-    /// buffer would.
-    fn send(&self, link: LinkId, datagram: &[u8]) -> io::Result<()>;
+    /// Puts datagrams, back to back and each of `segment` bytes but the
+    /// last, which may be shorter, on `link`'s path to its host. Queues and
+    /// never waits; a link that cannot take them now drops them, as a full
+    /// UDP buffer would.
+    fn send(&self, link: LinkId, datagrams: &[u8], segment: usize) -> io::Result<()>;
     /// Writes `ForwardRefused` naming `dst` on `link`'s control stream.
     fn refuse(&self, link: LinkId, dst: HostId, reason: ForwardRefusal);
     /// The core asked for a dump while deciding a packet.
@@ -245,7 +246,7 @@ impl Allowance {
         }
     }
 
-    fn spend(&mut self, limits: LinkLimits, now_ms: u64, len: usize) -> bool {
+    fn spend(&mut self, limits: LinkLimits, now_ms: u64, packets: usize, len: usize) -> bool {
         let elapsed = now_ms.saturating_sub(self.at_ms);
         self.at_ms = self.at_ms.max(now_ms);
         let refill = |held: u64, per_s: u64| {
@@ -255,10 +256,11 @@ impl Allowance {
         self.packets = refill(self.packets, limits.packets_per_s);
         self.bytes = refill(self.bytes, limits.bytes_per_s);
         let bytes = (len as u64).saturating_mul(1_000);
-        if self.packets < 1_000 || self.bytes < bytes {
+        let packets = (packets as u64).saturating_mul(1_000);
+        if self.packets < packets || self.bytes < bytes {
             return false;
         }
-        self.packets -= 1_000;
+        self.packets -= packets;
         self.bytes -= bytes;
         true
     }
@@ -410,11 +412,30 @@ impl Forwarder {
         out
     }
 
-    /// Forwards, holds or drops one packet arriving on an admitted link,
-    /// with its header already read: `dst` is the host it names and
-    /// `payload` the QUIC packet behind it.
-    pub fn on_packet(&self, from: LinkId, dst: HostId, payload: &[u8]) -> Forwarded {
+    /// Forwards, holds or drops one packet that arrived on an admitted
+    /// link and was held: `dst` is the host its header named and `payload`
+    /// the QUIC packet behind it.
+    fn on_packet(&self, from: LinkId, dst: HostId, payload: &[u8]) -> Forwarded {
+        let mut datagram = encode_forwarded(dst, payload);
+        let segment = datagram.len();
+        self.on_packets(from, dst, &mut datagram, segment)
+    }
+
+    /// Forwards or drops packets arriving on an admitted link, back to back
+    /// and all for `dst`, the host their headers name: each of `segment`
+    /// bytes with its header but the last, which may be shorter. Their
+    /// headers are rewritten where they lie, so they go on in one send as
+    /// they came in one receive.
+    pub fn on_packets(
+        &self,
+        from: LinkId,
+        dst: HostId,
+        datagrams: &mut [u8],
+        segment: usize,
+    ) -> Forwarded {
         let now_ms = self.now_ms();
+        let count = datagrams.len().div_ceil(segment);
+        let bytes = datagrams.len() - count * FORWARD_HEADER;
         let refused = {
             let mut state = self.lock();
             let limits = self.link_limits;
@@ -422,13 +443,14 @@ impl Forwarder {
                 .allowances
                 .entry(from)
                 .or_insert_with(|| Allowance::full(limits, now_ms))
-                .spend(limits, now_ms, payload.len());
+                .spend(limits, now_ms, count, bytes);
             if !allowed {
                 return Forwarded::Dropped(ForwardRefusal::RateLimited);
             }
             if let Some(pair) = state.pairs.get(&(from, dst)).copied() {
+                state.hold.counts.forwarded += count as u64;
                 drop(state);
-                return self.send(pair, payload);
+                return self.send(pair, datagrams, segment);
             }
             match state.refused.get(&(from, dst)) {
                 Some(&(reason, at)) if now_ms < at.saturating_add(REFUSAL_REPEAT_MS) => {
@@ -446,10 +468,11 @@ impl Forwarder {
             },
         ]);
         self.tell(tell);
-        let state = self.lock();
+        let mut state = self.lock();
         if let Some(pair) = state.pairs.get(&(from, dst)).copied() {
+            state.hold.counts.forwarded += count as u64;
             drop(state);
-            return self.send(pair, payload);
+            return self.send(pair, datagrams, segment);
         }
         // Refused now, or refused within the window the core keeps (it may
         // have been told before this forwarder's cache saw it), or the
@@ -524,7 +547,7 @@ impl Forwarder {
             (held, waiting)
         };
         for datagram in waiting {
-            let _ = self.links.send(link, &datagram);
+            let _ = self.links.send(link, &datagram, datagram.len());
         }
         for packet in held {
             self.on_packet(link, packet.dst, &packet.payload);
@@ -553,20 +576,24 @@ impl Forwarder {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn send(&self, pair: Pair, payload: &[u8]) -> Forwarded {
-        let datagram = encode_delivered(pair.source, payload);
-        match self.links.send(pair.to, &datagram) {
-            Ok(()) => {
-                self.lock().hold.counts.forwarded += 1;
-                Forwarded::Sent
-            }
-            // Paired, so up in the core: its connection is moments from
-            // being registered, or its going is about to be stepped.
-            Err(error) if error.kind() == io::ErrorKind::NotConnected => {
-                self.wait_for(pair.to, datagram)
-            }
-            Err(_) => Forwarded::Dropped(ForwardRefusal::NoRoute),
+    /// Sends packets already counted as forwarded, and counts them back
+    /// where they were not.
+    fn send(&self, pair: Pair, datagrams: &mut [u8], segment: usize) -> Forwarded {
+        deliver_in_place(pair.source, datagrams, segment);
+        let Err(error) = self.links.send(pair.to, datagrams, segment) else {
+            return Forwarded::Sent;
+        };
+        self.lock().hold.counts.forwarded -= datagrams.len().div_ceil(segment) as u64;
+        // Paired, so up in the core: its connection is moments from being
+        // registered, or its going is about to be stepped.
+        if error.kind() == io::ErrorKind::NotConnected {
+            return datagrams
+                .chunks(segment)
+                .map(|datagram| self.wait_for(pair.to, datagram.to_vec()))
+                .last()
+                .unwrap_or(Forwarded::Sent);
         }
+        Forwarded::Dropped(ForwardRefusal::NoRoute)
     }
 
     /// Keeps `datagram` for `link` until the driver registers it, within
@@ -577,7 +604,7 @@ impl Forwarder {
         let mut state = self.lock();
         if state.registered.contains(&link) {
             drop(state);
-            return match self.links.send(link, &datagram) {
+            return match self.links.send(link, &datagram, datagram.len()) {
                 Ok(()) => {
                     self.lock().hold.counts.forwarded += 1;
                     Forwarded::Sent
@@ -805,6 +832,7 @@ mod tests {
     use relay_core::{Tier, UserId};
 
     use super::*;
+    use crate::link::socket::encode_delivered;
 
     const ALICE: UserId = UserId([1; 16]);
     const BOB: UserId = UserId([2; 16]);
@@ -837,7 +865,7 @@ mod tests {
     }
 
     impl ForwardLinks for Links {
-        fn send(&self, link: LinkId, datagram: &[u8]) -> io::Result<()> {
+        fn send(&self, link: LinkId, datagram: &[u8], _: usize) -> io::Result<()> {
             if self.unregistered.lock().unwrap().contains(&link) {
                 return Err(io::Error::new(io::ErrorKind::NotConnected, "unregistered"));
             }

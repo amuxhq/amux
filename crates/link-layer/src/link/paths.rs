@@ -649,12 +649,13 @@ async fn sleep_until(at: Option<Instant>) {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
+    use std::io::{self, IoSliceMut};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::{Context, Poll};
     use std::time::Duration;
 
     use core_ring::trust::PairingUpdate;
+    use quinn::udp::RecvMeta;
 
     use super::*;
     use crate::identity::DeviceIdentity;
@@ -699,14 +700,20 @@ mod tests {
         fn poll_recv(
             &self,
             cx: &mut Context<'_>,
-            buf: &mut [u8],
-        ) -> Poll<io::Result<(usize, SocketAddr)>> {
+            bufs: &mut [IoSliceMut<'_>],
+            meta: &mut [RecvMeta],
+        ) -> Poll<io::Result<usize>> {
+            // One buffer at a time, so one from the cut path goes alone.
             loop {
-                match self.inner.poll_recv(cx, buf) {
-                    Poll::Ready(Ok((_, from))) if self.cuts(from) => {}
+                match self.inner.poll_recv(cx, &mut bufs[..1], &mut meta[..1]) {
+                    Poll::Ready(Ok(1)) if self.cuts(meta[0].addr) => {}
                     other => return other,
                 }
             }
+        }
+
+        fn receive_segments(&self) -> usize {
+            self.inner.receive_segments()
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {

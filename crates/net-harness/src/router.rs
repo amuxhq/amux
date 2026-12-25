@@ -10,14 +10,15 @@
 //! public port.
 
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, IoSliceMut};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use node::socket::Datagrams;
+use node::socket::{Datagrams, one_datagram};
+use quinn::udp::RecvMeta;
 use tokio::io::ReadBuf;
 use tokio::net::UdpSocket;
 use tokio::time::Instant;
@@ -227,8 +228,9 @@ impl Datagrams for Router {
     fn poll_recv(
         &self,
         cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>> {
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         loop {
             let sockets: Vec<Arc<UdpSocket>> = {
                 let mut table = self.lock();
@@ -243,7 +245,7 @@ impl Datagrams for Router {
             let mut arrived = None;
             'sockets: for socket in &sockets {
                 for _ in 0..ERRORS_READ_PAST {
-                    let mut read = ReadBuf::new(buf);
+                    let mut read = ReadBuf::new(&mut bufs[0]);
                     match socket.poll_recv_from(cx, &mut read) {
                         Poll::Ready(Ok(from)) => {
                             arrived = Some((socket.clone(), read.filled().len(), from));
@@ -266,7 +268,8 @@ impl Datagrams for Router {
                 return Poll::Pending;
             };
             if self.admits(&mut self.lock(), &socket, from) {
-                return Poll::Ready(Ok((len, from)));
+                meta[0] = one_datagram(from, len);
+                return Poll::Ready(Ok(1));
             }
         }
     }
@@ -315,12 +318,13 @@ impl Datagrams for Attached {
     fn poll_recv(
         &self,
         cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>> {
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         if self.is_cut() {
             return Poll::Pending;
         }
-        self.router.poll_recv(cx, buf)
+        self.router.poll_recv(cx, bufs, meta)
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -347,16 +351,17 @@ mod tests {
 
     async fn recv(router: &Router, within: Duration) -> Option<(Vec<u8>, SocketAddr)> {
         let mut buf = [0u8; 1500];
+        let mut meta = [RecvMeta::default()];
         tokio::time::timeout(
             within,
-            std::future::poll_fn(|cx| router.poll_recv(cx, &mut buf)),
+            std::future::poll_fn(|cx| {
+                router.poll_recv(cx, &mut [IoSliceMut::new(&mut buf)], &mut meta)
+            }),
         )
         .await
-        .ok()
-        .map(|result| {
-            let (len, from) = result.unwrap();
-            (buf[..len].to_vec(), from)
-        })
+        .ok()?
+        .unwrap();
+        Some((buf[..meta[0].len].to_vec(), meta[0].addr))
     }
 
     async fn socket() -> UdpSocket {

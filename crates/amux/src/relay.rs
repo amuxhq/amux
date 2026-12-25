@@ -169,7 +169,7 @@ async fn serve(
         .with_context(|| format!("listening on TCP {tcp_addr}"))?;
     tracing::info!(addr = %tcp_addr, "listening for cloud TLS carriers");
     let udp_addr = SocketAddr::from(([0, 0, 0, 0], config.udp_port.unwrap_or(config.tcp_port)));
-    let udp = std::net::UdpSocket::bind(udp_addr)
+    let udp = node::socket::LinkSocket::bind_relay(udp_addr)
         .with_context(|| format!("listening on UDP {udp_addr}"))?;
     tracing::info!(addr = %udp_addr, "listening for cloud QUIC carriers");
     println!(

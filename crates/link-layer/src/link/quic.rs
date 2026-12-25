@@ -1156,17 +1156,22 @@ impl Datagrams for SlowArrivals {
     fn poll_recv(
         &self,
         cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>> {
+        bufs: &mut [io::IoSliceMut<'_>],
+        meta: &mut [quinn::udp::RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         let mut held = self.held.lock().expect("the queue");
-        let mut datagram = [0_u8; 2048];
+        let mut gathered = vec![0_u8; usize::from(u16::MAX)];
+        let mut came = [quinn::udp::RecvMeta::default()];
         loop {
-            match self.inner.poll_recv(cx, &mut datagram) {
-                Poll::Ready(Ok((len, from))) => held.arrived.push_back((
-                    tokio::time::Instant::now() + self.delay,
-                    datagram[..len].to_vec(),
-                    from,
-                )),
+            let mut one = [io::IoSliceMut::new(&mut gathered)];
+            match self.inner.poll_recv(cx, &mut one, &mut came) {
+                Poll::Ready(Ok(_)) => {
+                    let due = tokio::time::Instant::now() + self.delay;
+                    let [came] = came;
+                    for datagram in gathered[..came.len].chunks(came.stride.max(1)) {
+                        held.arrived.push_back((due, datagram.to_vec(), came.addr));
+                    }
+                }
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending => break,
             }
@@ -1184,8 +1189,9 @@ impl Datagrams for SlowArrivals {
             }
         }
         let (_, bytes, from) = held.arrived.pop_front().expect("a held datagram");
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        Poll::Ready(Ok((bytes.len(), from)))
+        bufs[0][..bytes.len()].copy_from_slice(&bytes);
+        meta[0] = super::socket::one_datagram(from, bytes.len());
+        Poll::Ready(Ok(1))
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {

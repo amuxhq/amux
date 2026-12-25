@@ -31,7 +31,7 @@ The Linux gate runs `just premerge` — every shared Rust core suite (`app-core`
 
 [`nightly-release.yml`](../.github/workflows/nightly-release.yml) cuts `nightly-v<version>` twice daily on `main` (and on demand via `workflow_dispatch`):
 
-1. **`plan` (`scripts/ci_green.py plan-nightly`)** on `nova` checks whether a scheduled run's commit already carries a `v*` or `nightly-v*` tag or a completed `Publish the nightly` job; if so, it exits cleanly without spinning up macOS runners. Otherwise it chooses the next patch version above the highest tag (or the manually requested `version`).
+1. **`plan` (`scripts/ci_green.py plan-nightly`)** on `nova` checks whether a scheduled run's commit already carries a `v*` or `nightly-v*` tag or a completed `Publish the nightly` job; if so, it exits cleanly without spinning up macOS runners. Otherwise it chooses the next patch version above the highest tag (or the manually requested `version`). `scripts/phone_nightly.py plan` then leaves out a phone app whose sources are those of the last one uploaded.
 2. **`linux`** runs `just premerge` on `nova`. Nightlies are gated by the Linux gate plus macOS compilation/signing/smoke check — daily macOS/Windows/iPhone test suites run in `verify.yml` and gate stable releases rather than holding up nightlies.
 3. **`apple-nova`** compiles all the Rust and C in the Mac's and the iPhone's programs on `nova` ([Apple builds](BUILD.md#apple-builds)) and pushes it one way to Hetzner S3 with `forge push-s3`, as the Windows tests get theirs. No Mac in CI can reach `nova`.
 4. **`nightly-nova`** builds and packages Linux and Windows release artifacts (`xtask release build-nova`) on `nova`, beside the Mac's job.

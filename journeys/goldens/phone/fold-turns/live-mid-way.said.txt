@@ -1,0 +1,15 @@
+button Back
+button quiet, work
+button More
+text Read every crate's README and check their links.
+button Earlier work (folded)
+button Read files (folded)
+text Every README is read; checking their links now.
+text Check every README's links
+text <t>
+text $ scripts/check-links crates/*/README.md
+field Queue a message
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Interrupt

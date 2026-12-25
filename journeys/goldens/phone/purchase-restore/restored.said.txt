@@ -1,0 +1,7 @@
+button Back
+heading Reach your agents anywhere
+text Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it.
+text Pro is on for this account
+text A subscription bought in the App Store or on amux.sh carries over across your devices.
+text Your other devices follow within a few minutes.
+button Manage Subscription

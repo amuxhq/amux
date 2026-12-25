@@ -1,0 +1,14 @@
+button Back
+button asker, work
+button More
+text Get ready.
+text Worked for <t>
+text Ready to deploy.
+text Deploy it.
+button Worked for <t> (folded)
+text Deployed to production.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

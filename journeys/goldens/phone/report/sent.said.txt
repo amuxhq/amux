@@ -1,0 +1,5 @@
+button Cancel
+heading Report a Problem
+heading Report sent
+text Quote report-1 if you write to us about it.
+button Copy Reference

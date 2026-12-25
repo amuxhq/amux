@@ -1,0 +1,20 @@
+heading Settings
+button Close
+heading Accounts
+button ada, 0 devices (selected)
+button Add Account
+heading ada
+button Pro, Subscribed
+button Sign Out
+button Remove from This Phone
+button Delete Account
+heading This phone
+text Appearance
+button Light
+button Dark
+button System (selected)
+switch Share Usage (selected)
+switch Send Automatic Reports
+button Notifications, Off
+text Name, <device>
+button Fingerprint, <key>

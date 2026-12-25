@@ -1,0 +1,12 @@
+button Back
+button worker, work
+button More
+text Run the soak.
+text Also log the peak.
+button Worked for <t> (folded)
+text The run finished.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

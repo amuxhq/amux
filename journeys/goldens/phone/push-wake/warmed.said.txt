@@ -1,0 +1,12 @@
+button Back
+button asker, desk · away
+button More
+text Get ready.
+text Worked for <t>
+text Ready to deploy.
+text Deploy it.
+heading Wants to run a command
+text deploy --prod
+button Always allow Bash In this project, from now on
+button Allow
+button Deny…

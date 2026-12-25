@@ -1,0 +1,7 @@
+button Back
+heading Reach your agents anywhere
+text Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it.
+text Your purchase is not confirmed yet
+text Your purchase is saved, and the app retries confirmation with amux.sh when it next opens.
+button Retry
+button Restore Purchases

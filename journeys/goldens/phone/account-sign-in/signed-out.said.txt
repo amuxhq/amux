@@ -1,0 +1,19 @@
+heading Settings
+button Close
+heading Accounts
+button Sign In
+text With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over.
+heading This phone
+text Appearance
+button Light
+button Dark
+button System (selected)
+switch Share Usage (selected)
+switch Send Automatic Reports
+button Notifications, Off
+text Name, <device>
+button Fingerprint, <key>
+heading Help
+button Contact Support
+button Report a Problem
+button Export Diagnostics

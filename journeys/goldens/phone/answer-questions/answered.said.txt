@@ -1,0 +1,11 @@
+button Back
+button asker, work
+button More
+text Add a settings screen.
+button Worked for <t> (folded)
+text Thanks, I'll build it that way.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

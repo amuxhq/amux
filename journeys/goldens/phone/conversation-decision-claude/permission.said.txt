@@ -1,0 +1,10 @@
+button Back
+button decision-claude, work
+button More
+text Check the deployment once.
+heading Wants to run a command
+button More
+text deploy --check
+button Always allow Bash In this project, from now on
+button Allow
+button Deny…

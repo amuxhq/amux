@@ -1,0 +1,5 @@
+heading No devices yet
+text A device running amux on this network appears here, ready to pair.
+text Open amux on a device on this network to pair it, or scan the code it shows with the Camera app.
+button Agents
+button Devices (selected)

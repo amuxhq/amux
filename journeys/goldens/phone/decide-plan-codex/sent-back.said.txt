@@ -1,0 +1,33 @@
+button Back
+button planner-codex, work
+button More
+text 1.
+text Copy the journal to the new store.
+text 2.
+text Point the daemon at it.
+text 3.
+text Delete the old journal.
+text Implement the plan.
+text Worked for <t>
+text Moving the journal as planned.
+text Rotate the logs.
+text Worked for <t>
+text Plan sent back
+text Rotate the logs
+text Keep a month of logs, compressed.
+text 1.
+text Rotate the daemon's log every night.
+text 2.
+text Delete logs older than a week.
+text Keep a month of logs, compressed.
+text Plan proposed
+text Rotate the logs
+text 1.
+text Rotate the daemon's log every night.
+text 2.
+text Compress rotated logs.
+text 3.
+text Delete logs older than a month.
+heading Plan ready
+button Approve
+button Send Back…

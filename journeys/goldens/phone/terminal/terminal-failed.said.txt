@@ -1,0 +1,12 @@
+button Back
+heading work, /private/tmp/amux-phone-journey/net/desk/work
+button Terminals
+button More
+text Terminal | work $ git status --short\n M deploy.sh\n?? check.sh\nwork $ sh ./check.sh\ncase one ok\ncase two FAILED\nwork $
+button Tab
+button Right arrow
+button Up arrow
+button Control C
+button Escape
+button Control
+button Hide keyboard

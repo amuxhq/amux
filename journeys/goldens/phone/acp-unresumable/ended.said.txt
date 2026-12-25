@@ -1,0 +1,7 @@
+button Back
+button oneshot, work
+button More
+text Do one thing.
+text Worked for <t>
+text Done here.
+text Ended · Fake ACP Agent can’t reopen this conversation

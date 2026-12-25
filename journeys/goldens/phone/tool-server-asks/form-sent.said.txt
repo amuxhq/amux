@@ -1,0 +1,11 @@
+button Back
+button filer, work
+button More
+text File the reconnect flake.
+button Worked for <t> (folded)
+text Filed it in Linear.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

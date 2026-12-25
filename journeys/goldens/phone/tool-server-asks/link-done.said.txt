@@ -1,0 +1,11 @@
+button Back
+button linker, work
+button More
+text Check the relay's error rate.
+button Worked for <t> (folded)
+text I'll read the dashboards another way.
+field Reply
+button Attach
+button gpt-fake, Medium
+button Dictate
+button Send (off)

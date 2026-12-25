@@ -1,0 +1,17 @@
+button Back
+button keeper, work
+button More
+text Remember this recovery turn.
+text Worked for <t>
+text The recovery state is safely stored.
+text Carry on.
+text Worked for <t>
+text A second turn arrived while you were away.
+text Pick up where we left off.
+text Worked for <t>
+text Back after the restart.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

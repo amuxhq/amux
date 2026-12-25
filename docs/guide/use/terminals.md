@@ -10,7 +10,7 @@ agent is working in, from whichever device you have in front of you. The
 shell runs on the agent's device, so it has that device's tools and files,
 and it's the same terminal wherever you open it.
 
-You open terminals from the Mac app and from your phone. The terminal app
+You open terminals from the Mac and Windows apps and from your phone. The terminal app
 doesn't open them: you're in a terminal already.
 
 ## Open a terminal

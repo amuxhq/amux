@@ -24,8 +24,8 @@ release VERSION *ARGS:
     shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 7200 cargo run --locked -q -p xtask -- release cut {{VERSION}} "$@"
 
 # `just amux deploy 0.8.0` signs the release's binaries with the keychain's
-# key and publishes the stable manifest, with the install scripts and
-# Amux.dmg; `--channel nightly` and
+# key and publishes the stable manifest, with the install scripts, and makes
+# the release what amux.sh's download links offer; `--channel nightly` and
 # `--rollout 10` choose who takes it, and `--key-file PATH` signs with the
 # backup instead.
 # Put a cut release in front of a channel.
@@ -33,8 +33,8 @@ deploy VERSION *ARGS:
     shift; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo run --locked -q -p xtask -- release deploy {{VERSION}} "$@"
 
 # `just amux windows-app 0.90.0 FOLDER` builds the Windows app for x64 and Arm64
-# on the build host and packs it into FOLDER, to try it: releases don't have
-# it yet (docs/RELEASE.md, "The Windows app"), and nothing is uploaded.
+# on the build host and packs it into FOLDER, to try one that is in no release
+# (docs/RELEASE.md, "The Windows app"). Nothing is uploaded.
 # Pack the Windows app alone.
 windows-app VERSION FOLDER:
     {{bounded}} 3600 cargo run --locked -q -p xtask -- release build-windows-app {{VERSION}} --out {{FOLDER}}

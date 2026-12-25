@@ -18,7 +18,9 @@
 //!   SHA-256 disagrees with the local tag's recorded digests or
 //!   `checksums.txt`, signs `<channel>.json` with the operator's ML-DSA-87
 //!   release key, uploads it to the release and publishes it to amux.sh
-//!   (with the tagged install scripts and `Amux.dmg` on `stable`).
+//!   (with the tagged install scripts on `stable`). `stable` also makes it
+//!   GitHub's latest release and gives it `Amux.dmg` and `Amux.exe`, the
+//!   names amux.sh's download links go on to.
 //!
 //! A nightly is the same release cut by CI's full run in three jobs:
 //! `build-nova` (Linux and Windows on the build host), `build-macos` (the
@@ -44,8 +46,8 @@
 //! xtask release pull-nightly --to FILE
 //! ```
 //!
-//! `build-windows-app` packs the Windows app, which releases don't have yet
-//! (`windows_app.rs`).
+//! `build-windows-app` packs the Windows app alone, to try one that is in no
+//! release (`windows_app.rs`).
 //!
 //! `pull-nightly` is the build host's half: amux.sh serves what it writes
 //! (docs/RELEASE.md, "Nightly builds").
@@ -319,7 +321,7 @@ pub fn unchanged(ours: &BTreeMap<String, String>, theirs: &BTreeMap<String, Stri
 fn unstamped_names() -> Vec<&'static str> {
     let mut names: Vec<&str> = BINARIES.to_vec();
     names.push(mac::PROGRAM);
-    names.extend(windows_app::released().iter().map(|it| it.unstamped));
+    names.extend(windows_app::BUILDS.iter().map(|it| it.unstamped));
     names
 }
 
@@ -342,7 +344,7 @@ fn write_checksums(out: &Path, files: &[String]) -> Result<String, Box<dyn std::
 fn shipped(version: &str, dmg: bool) -> Vec<String> {
     let mut files: Vec<String> = BINARIES.iter().map(|name| (*name).to_owned()).collect();
     files.push(mac::zip_name(version));
-    files.extend(windows_app::released().iter().map(|it| it.program(version)));
+    files.extend(windows_app::BUILDS.iter().map(|it| it.program(version)));
     if dmg {
         files.push(mac::dmg_name(version));
     }
@@ -491,10 +493,8 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     unstamped.extend(build_linux(&build_root, &out, &version)?);
     println!("building Windows release (x86_64-pc-windows-msvc) via build host...");
     unstamped.extend(build_windows(&build_root, &out, &version)?);
-    if !windows_app::released().is_empty() {
-        println!("building the Windows app via build host...");
-        unstamped.extend(windows_app::pack(&build_root, &out, &version)?);
-    }
+    println!("building the Windows app via build host...");
+    unstamped.extend(windows_app::pack(&build_root, &out, &version)?);
     println!("building macOS release (aarch64-apple-darwin) locally...");
     unstamped.extend(build_macos(&build_root, &out, &version, &identity)?);
     println!("building the Mac app locally...");
@@ -524,6 +524,9 @@ fn cut(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
         "create".to_owned(),
         tag.clone(),
         "--generate-notes".to_owned(),
+        // Downloads come from the latest release, which a deploy to stable
+        // makes this one.
+        "--latest=false".to_owned(),
     ];
     gh_args.extend(release_files(&out, &version, true));
     let gh_refs: Vec<&str> = gh_args.iter().map(String::as_str).collect();
@@ -537,7 +540,7 @@ fn release_files(out: &Path, version: &str, dmg: bool) -> Vec<String> {
     let mut names = shipped(version, dmg);
     names.extend(SYMBOLS.iter().map(|name| (*name).to_owned()));
     names.push(mac::symbols_name(version));
-    names.extend(windows_app::released().iter().map(|it| it.symbols(version)));
+    names.extend(windows_app::BUILDS.iter().map(|it| it.symbols(version)));
     names.push("checksums.txt".to_owned());
     names.push(UNSTAMPED.to_owned());
     names
@@ -570,9 +573,7 @@ fn build_nova(version: &str, out: &Path) -> Result<(), Box<dyn std::error::Error
     std::fs::create_dir_all(out)?;
     let mut unstamped = build_linux(&root, out, &version)?;
     unstamped.extend(build_windows(&root, out, &version)?);
-    if !windows_app::released().is_empty() {
-        unstamped.extend(windows_app::pack(&root, out, &version)?);
-    }
+    unstamped.extend(windows_app::pack(&root, out, &version)?);
     write_unstamped(out, &unstamped, "")
 }
 
@@ -960,7 +961,7 @@ pub(crate) fn manifest_targets(
         }))
         .chain([(release::beside_key(MAC_TARGET, mac::PROGRAM), zip)])
         .chain(
-            windows_app::released()
+            windows_app::BUILDS
                 .iter()
                 .map(|it| (it.key(), it.program(version))),
         );
@@ -1360,8 +1361,10 @@ fn options(rest: &[&str]) -> Result<Options, Box<dyn std::error::Error>> {
 /// manifest names against the digests recorded in the local annotated tag
 /// `v<version>` and `checksums.txt`, signs `<channel>.json` with the
 /// release key, uploads it to the release and publishes it to amux.sh
-/// (with the tag's install scripts and the notarized `Amux.dmg` on
-/// `stable`).
+/// (with the tag's install scripts on `stable`). On `stable` the release is
+/// also what a browser downloads: it becomes GitHub's latest and has the
+/// notarized `Amux.dmg` and `Amux.exe`, names that stay the same from one
+/// version to the next.
 fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let options = options(rest)?;
     let version = version.strip_prefix('v').unwrap_or(version);
@@ -1416,10 +1419,11 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
     let json = serde_json::to_string_pretty(&manifest)?;
 
     let mut beside = Vec::new();
+    let mut downloads = Vec::new();
     if options.channel == "stable" {
         beside.extend(tagged_installers(&root, &commit, &staging)?);
-        // Amux.dmg is what a browser downloads, so stable only ever serves
-        // one with Apple's ticket stapled to it.
+        // A browser downloads it, so stable only ever serves one with
+        // Apple's ticket stapled to it.
         let dmg = mac::dmg_name(version);
         fetch_verified(&tag, &dmg, &staging, &expected, &checksums)?;
         if !mac::notarized(&staging.join(&dmg)) {
@@ -1429,14 +1433,12 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
             )
             .into());
         }
-        let named = staging.join("Amux.dmg");
-        std::fs::copy(staging.join(&dmg), &named)?;
-        beside.push(named);
-        // The first is what a person downloads.
-        if let Some(app) = windows_app::released().first() {
-            let named = staging.join("Amux.exe");
-            std::fs::copy(staging.join(app.program(version)), &named)?;
-            beside.push(named);
+        // The first Windows build is what a person downloads.
+        let exe = windows_app::BUILDS[0].program(version);
+        for (file, name) in [(dmg, "Amux.dmg"), (exe, "Amux.exe")] {
+            let named = staging.join(name);
+            std::fs::copy(staging.join(file), &named)?;
+            downloads.push(named.to_string_lossy().into_owned());
         }
     }
 
@@ -1452,6 +1454,10 @@ fn deploy(version: &str, rest: &[&str]) -> Result<(), Box<dyn std::error::Error>
         &file.to_string_lossy(),
         "--clobber",
     ])?;
+    if let [dmg, exe] = &downloads[..] {
+        gh(&["release", "upload", &tag, dmg, exe, "--clobber"])?;
+        gh(&["release", "edit", &tag, "--latest"])?;
+    }
     println!(
         "deployed {tag} to {}{} on the release; publishing to amux.sh",
         options.channel,
@@ -1846,7 +1852,8 @@ mod tests {
             &recorded_digests(&format!("{ONE}  amux-linux-x86_64\n{ONE}  amux-mac\n"))
         ));
         assert!(!unchanged(&BTreeMap::new(), &BTreeMap::new()));
-        assert_eq!(unstamped_names().len(), BINARIES.len() + 1);
+        let apps = 1 + windows_app::BUILDS.len();
+        assert_eq!(unstamped_names().len(), BINARIES.len() + apps);
     }
 
     /// One manifest names every platform's amux, Windows' launcher and the
@@ -1864,7 +1871,9 @@ mod tests {
             [
                 "aarch64-apple-darwin",
                 "aarch64-apple-darwin/amux-mac",
+                "aarch64-pc-windows-msvc/amux-desk",
                 "x86_64-pc-windows-msvc",
+                "x86_64-pc-windows-msvc/amux-desk",
                 "x86_64-pc-windows-msvc/amux-launch",
                 "x86_64-unknown-linux-gnu",
             ]
@@ -1875,7 +1884,13 @@ mod tests {
             "https://github.com/o/r/releases/download/nightly-v1.2.3/Amux-1.2.3.zip"
         );
         assert_eq!(app.version, "1.2.3");
-        assert!(asked.contains(&"Amux-1.2.3.zip".to_owned()));
+        for file in [
+            "Amux-1.2.3.zip",
+            "Amux-1.2.3-x64.exe",
+            "Amux-1.2.3-arm64.exe",
+        ] {
+            assert!(asked.contains(&file.to_owned()), "{file}");
+        }
     }
 
     /// The build host serves the newest release that carries a nightly

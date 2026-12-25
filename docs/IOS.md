@@ -182,8 +182,7 @@ person, else the agent's tasks while it works, its subagents still going, or
 its background jobs. Changed files, servers and open terminals never bring the
 tab up, so a tab always means something is under way. The first time the tab
 shows in a chat the card leans in with it, to teach the drag; it does so in
-three chats at most, and never again once the overview has been opened
-(`OverviewLesson`). The tab, the card and the screen's right edge each take a
+three chats at most, and never again once the overview has been opened. The tab, the card and the screen's right edge each take a
 drag (`OverviewTabView`, `OverviewDrawerView`, and an edge pan in
 `OverviewSlide`), and the card settles open past a third of the way or on a quick
 flick (`OverviewReveal`); while the card is open the system's swipe back is

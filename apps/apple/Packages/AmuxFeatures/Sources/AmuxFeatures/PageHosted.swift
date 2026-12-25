@@ -37,7 +37,8 @@ final class PageHosted: NSObject {
         guard case .keys(let number, let chat, let view) = hosts else { return }
         let typing = TerminalTyping()
         typing.press = { phone.act(.terminals(chat, .key(view: view, press: $0))) }
-        typing.focusChanged = { page.fieldHasKeyboard(number, $0) }
+        // The page holds the view that holds this.
+        typing.focusChanged = { [weak self] in self?.page.fieldHasKeyboard(number, $0) }
         typing.pastes = { [weak self] in self?.paste() }
         put(typing, at: number)
         keyboardConnected()

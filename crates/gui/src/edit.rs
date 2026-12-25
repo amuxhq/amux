@@ -269,10 +269,6 @@ impl Writing {
         std::mem::take(&mut self.out)
     }
 
-    pub fn has_edits(&self) -> bool {
-        !self.out.is_empty()
-    }
-
     // Counting as the systems do.
 
     pub fn units(&self, at: usize) -> usize {
@@ -540,14 +536,6 @@ impl Writing {
         self.splice(range, &step.now);
         self.done.push(step);
         self.apart = true;
-    }
-
-    pub fn can_undo(&self) -> bool {
-        !self.done.is_empty()
-    }
-
-    pub fn can_redo(&self) -> bool {
-        !self.undone.is_empty()
     }
 
     // Composing.

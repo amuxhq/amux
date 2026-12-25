@@ -511,7 +511,7 @@ drafts, a counter, whether the tree has moved since the latest snapshot, and
 the review's id. Every write to the review is one store transaction, one rise
 of the counter and one row published; the turn-end check changes only
 `moved`, and leaves the counter. A review started over has a new id and
-counts afresh, so a client compares id and counter together (`RowMark`):
+counts afresh, so a client compares id and counter together:
 
 - a new id or counter: the client reads the review again, read-only;
 - only `moved`: the page says the tree changed under its snapshot, and
@@ -594,7 +594,7 @@ Mac and the iPhone exactly as the rows are placed:
   differ are marked, by an in-house longest common subsequence over words,
   since every client builds the formatting layer.
 - **The apps.** The desktop app reads the review page from its core. The phones'
-  read it from theirs (`PhoneApp`), which Android also mirrors in `:core:mirror` (`CoreReview.kt`).
+  read it from theirs (`PhoneApp`).
   `app-core` emits incremental updates on batches, folds and edits, and accepts
   viewport-prioritized file requests (`ReviewAct`).
   - Search in a review (`app_core::find_in_change`) looks through the change's
@@ -605,16 +605,9 @@ Mac and the iPhone exactly as the rows are placed:
     written. The page is one of the toolkit's lists
     (`desk-ui/src/tools/review.rs`), which lays out and draws only the rows in
     view.
-  - **iPhone**: the same kind of list, in `phone-ui/src/review.rs`. A line held
-    for a moment starts a selection, which follows the finger through the file
-    it began in and scrolls the page near its edges.
-  - **Android** (`ReviewScreen.kt`, `ReviewRows.kt`, `CoreReview.kt`) uses
-    an O(F) `ReviewSectionIndex` driving sectioned Compose `LazyColumn`
-    `stickyHeader` + `items(count = ...)` intervals (~F intervals instead of N
-    per-row `item` calls), decoupled selection observation, single-`BasicText`
-    code rows with native `drawBehind` gutter drawing and precomputed syntax
-    `SpanStyle` tables, O(F) single-file patch splicing with lazy row maps, and
-    viewport-prioritized fetching.
+  - **The phones**: the same kind of list, in `phone-ui/src/review.rs`. A line
+    held for a moment starts a selection, which follows the finger through the
+    file it began in and scrolls the page near its edges.
 - **Colour means one thing.** Green and red say what was added and removed,
   and nothing else on the page is either; blue marks only what the person did:
   the lines they picked, the comment they wrote, the words they searched for.

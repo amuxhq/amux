@@ -114,8 +114,8 @@ public final class PhoneShellController: AmuxViewController,
         // 2. Reconcile navigation stack (`frame.stack`).
         reconcileStack(frame.stack)
 
-        // 3. Not-made banner.
-        if let notMade = frame.notMade {
+        // 3. Not-made banner. The list of agents has a row for it.
+        if let notMade = frame.notMade, !(frame.stack.isEmpty && frame.tab == .agents) {
             let reason = notMadeReason(notMade.why)
             notMadeDetail.text = reason
             notMadeOpenButton.isHidden = frame.offers.newAgent.intent == nil

@@ -120,6 +120,3 @@ val AgentKey.hostId: HostId?
 
 val AgentKey.agentUuid: UUID?
     get() = HostId.fromBytes(agent)?.uuid
-
-fun AgentKey.formattedId(): String =
-    agentUuid?.toString()?.lowercase() ?: hexEncode(agent)

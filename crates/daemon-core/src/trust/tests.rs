@@ -119,6 +119,9 @@ fn a_full_entry() -> TrustEntry {
         last_seen_ms: Some(1_700_000_100_000),
         introduced_by: Some(HostId([3; 16])),
         seen: false,
+        role: Role::Sandbox {
+            started_for: Some([4; 16]),
+        },
     }
 }
 

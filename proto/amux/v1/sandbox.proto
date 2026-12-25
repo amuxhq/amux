@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package amux.v1;
+
+import "amux/v1/agent_service.proto";
+import "amux/v1/shared_values.proto";
+
+// A sandbox: a machine of its own for one piece of work, running this same
+// daemon as a host its person's devices control.
+
+// Everything a sandbox is told, by whichever device last started it, on the
+// input of `amux internal sandbox apply`. It says how the sandbox should be
+// now, so it is given at the first start and after every wake, and giving
+// it twice changes nothing.
+message SandboxConfig {
+  // The host id this machine answers as. A disk carrying another sandbox's
+  // identity throws that away first.
+  bytes sandbox_id = 1;
+  // The machine's name at its provider.
+  string machine = 2;
+  // The devices that control it, and the sign-ins and .env files it may
+  // have. Each is kept by its own stamp, so a device that missed a removal
+  // cannot undo it by sending something newer beside it.
+  repeated SharedValue values = 3;
+  CloudToken cloud = 4;
+  SandboxRepository repository = 5;
+  // Absent: the repository's own .agents/setup, if it has one.
+  SetUpScript set_up = 6;
+  // What to do first. Absent once it has been taken.
+  oneof work {
+    CreateAgentRequest task = 7;
+    SetUpWork set_up_work = 8;
+    CheckWork check = 9;
+  }
+  // The provider's commands, run inside: what puts the machine to sleep,
+  // when it can do that itself, and what keeps it awake, run again and
+  // again while the sandbox is busy.
+  optional string sleep_with = 10;
+  optional string stay_awake_with = 11;
+  // How long with nothing going on before it sleeps.
+  uint32 idle_seconds = 12;
+  // The sender's clock as it sent this: a machine's own stands still while
+  // it sleeps.
+  int64 sent_at_ms = 13;
+}
+
+message SandboxRepository {
+  // `github.com/acme/shop`.
+  string address = 1;
+  StartFrom start_from = 2;
+  string git_name = 3;
+  string git_email = 4;
+}
+
+// Be the chat that works out how to set the repository up.
+message SetUpWork {
+  // The chat, with its first message.
+  CreateAgentRequest agent = 1;
+}
+
+// Prove the repository's set-up script on a machine no agent has been on.
+message CheckWork {}
+
+// Where a sandbox is on its way to an agent at work.
+enum SandboxStep {
+  SANDBOX_STEP_UNSPECIFIED = 0;
+  // The repository is being cloned or fetched, and checked out.
+  SANDBOX_STEP_CLONING = 1;
+  SANDBOX_STEP_SETTING_UP = 2;
+  SANDBOX_STEP_READY = 3;
+  // It could not get ready; SandboxState.said has the end of the output.
+  SANDBOX_STEP_FAILED = 4;
+}
+
+// What would be lost with the machine, in one folder there.
+message UnpushedWork {
+  string folder = 1;
+  // Paths changed or untracked.
+  uint32 changed_files = 2;
+  uint32 stashes = 3;
+  // Commits on local branches that no remote has, by branch.
+  repeated UnpushedBranch branches = 4;
+}
+
+message UnpushedBranch {
+  string name = 1;
+  uint32 commits = 2;
+}
+
+// What a sandbox says of itself.
+message SandboxState {
+  SandboxStep step = 1;
+  string said = 2;
+  // It has nothing to do and takes no more messages: whoever can stop it
+  // may.
+  bool resting = 3;
+  // A turn, a command, setup or a hold keeps it awake.
+  bool busy = 4;
+  repeated UnpushedWork unpushed = 5;
+  // Something ran out of memory here since it started.
+  bool out_of_memory = 6;
+  bool disk_nearly_full = 7;
+}
+
+// One step of signing a program in, as a card a person answers.
+message ProgramSignInCard {
+  oneof state {
+    // Open this page.
+    ProgramSignInPage page = 1;
+    // Signed in; the sandbox's devices have it, or soon will.
+    bool done = 2;
+    // It ended without a sign-in, in the program's words.
+    string failed = 3;
+  }
+}
+
+message ProgramSignInPage {
+  string url = 1;
+  // A code the page asks for; empty when it asks for none.
+  string code = 2;
+  // The page ends with something to paste back.
+  bool wants_answer = 3;
+}

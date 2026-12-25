@@ -1,0 +1,161 @@
+syntax = "proto3";
+
+package amux.v1;
+
+import "amux/v1/agent_service.proto";
+import "amux/v1/link.proto";
+
+// The small list of named values a person's own devices share with each
+// other, and what each name's value holds.
+//
+// Two devices that meet end up with the same list: the newest change to a
+// name wins, whole, and a deleted name stays as a mark of its deletion. A
+// sandbox is given the few of these it may have, under the same names and
+// stamps, and takes them by the same rule.
+//
+//   device/<host id>             SharedDevice
+//   sandbox-provider/<id>        SharedSandboxProvider
+//   sign-in/<program>            SharedSignIn
+//   env/<repository>/<path>      SharedEnvFile
+//   repository/<address>         SharedRepository
+//   sandbox/<id>                 SharedSandbox
+//
+// Ids in names are written as a call's authority writes a host's.
+
+// When a value was changed and by which host. The later wins; between two
+// of the same moment, the greater host id.
+message Stamp {
+  int64 at_ms = 1;
+  bytes host_id = 2;
+}
+
+message SharedValue {
+  string name = 1;
+  Stamp stamp = 2;
+  // The encoded message the name calls for; absent once the name is
+  // deleted. At most 64 KiB.
+  optional bytes value = 3;
+}
+
+// One of the person's own devices. A removed device is a deleted value.
+message SharedDevice {
+  string name = 1;
+  // The key it is pinned under.
+  bytes pubkey = 2;
+  Platform platform = 3;
+  // The key its notifications are sealed to, when it wants them.
+  optional bytes push_key = 4;
+  // The person lets it hold sign-ins and provider keys.
+  bool holds_sign_ins = 5;
+}
+
+enum SandboxProviderKind {
+  SANDBOX_PROVIDER_KIND_UNSPECIFIED = 0;
+  SANDBOX_PROVIDER_KIND_BOAT = 1;
+  SANDBOX_PROVIDER_KIND_SPRITES = 2;
+  SANDBOX_PROVIDER_KIND_E2B = 3;
+  // The person's own server, a paired host.
+  SANDBOX_PROVIDER_KIND_SERVER = 4;
+}
+
+// An account or server sandboxes run on.
+message SharedSandboxProvider {
+  SandboxProviderKind kind = 1;
+  // What opens the account. Empty for the person's own server, which answers
+  // a paired device.
+  string key = 2;
+  // The account as the provider names it, or the server's name.
+  string label = 3;
+  // The paired host that runs the machines, for the person's own server.
+  bytes server_host_id = 4;
+  // What this person's machines are marked with in the account, in their
+  // names, so nobody else's there are ever touched. Up to six lowercase
+  // letters and digits, picked as the account is connected.
+  string mark = 5;
+}
+
+// What a sandbox may have of one program's sign-in: `claude`, `codex`,
+// `github`, or an ACP agent's id.
+message SharedSignIn {
+  string secret = 1;
+  // When it stops working, for one that does.
+  optional int64 ends_at_ms = 2;
+  // The host that gets the next one before then; empty when none does.
+  bytes renewed_by_host_id = 3;
+}
+
+message SharedEnvFile {
+  bytes contents = 1;
+}
+
+message SandboxSize {
+  uint32 cpus = 1;
+  uint32 memory_gb = 2;
+}
+
+// How a repository is made ready to run.
+message SetUpScript {
+  // Run once on a disk, and again by a task whose inputs differ.
+  string setup = 1;
+  // Run after every start of the machine.
+  string resume = 2;
+  // Commands that show the project works.
+  repeated string checks = 3;
+  // Files beyond the lockfiles that decide what the script installs.
+  repeated string inputs = 4;
+}
+
+// A saved disk with a repository ready to run, at one provider.
+message PreparedCopy {
+  bytes provider_id = 1;
+  // Its name at the provider.
+  string name = 2;
+  // A hash of what decided its contents: a task whose checkout hashes
+  // otherwise runs setup again.
+  string inputs_hash = 3;
+  int64 made_at_ms = 4;
+}
+
+// What the person's devices know of one repository, by its address
+// (`github.com/acme/shop`).
+message SharedRepository {
+  // The provider its last sandbox was started on.
+  bytes provider_id = 1;
+  // The size its new sandboxes get; absent, the provider's default.
+  SandboxSize size = 2;
+  SetUpScript set_up = 3;
+  repeated PreparedCopy copies = 4;
+}
+
+// One sandbox, from the moment a person asks for it until they delete its
+// chat. Its id is its host id.
+message SharedSandbox {
+  string repository = 1;
+  bytes provider_id = 2;
+  StartFrom start_from = 3;
+  // Absent on a sandbox of the person's own server.
+  CloudToken cloud = 4;
+  // What was asked of the provider, kept before it is first asked, so a
+  // device that asks again asks for the same machine. Absent until a
+  // device is about to.
+  SandboxMachine machine = 5;
+  // The key the machine answers under, once it has said.
+  bytes pubkey = 6;
+}
+
+// What reaches the relay and sends pushes for one sandbox, and does nothing
+// else at the account service.
+message CloudToken {
+  // The account service it is good at: `https://amux.sh`.
+  string service = 1;
+  string token = 2;
+}
+
+message SandboxMachine {
+  string name = 1;
+  SandboxSize size = 2;
+  // The copy it is made from; empty for the provider's base.
+  string copy = 3;
+  // The provider has listed it. Not listed after this, it is lost.
+  bool seen = 4;
+}

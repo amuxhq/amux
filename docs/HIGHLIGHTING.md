@@ -221,5 +221,4 @@ measurements above did not slow down, and the same large review went from
 | Block, patch (per-side & per-hunk), and file packing | [`crates/ui-code/src/lib.rs`](../crates/ui-code/src/lib.rs) | `just test-crate ui-code` |
 | `HighlightedCode` JSON shape and span expansion | [`crates/ui-format/src/code.rs`](../crates/ui-format/src/code.rs) | `just test-crate ui-format` |
 | TUI markdown rendering, diff tints, and palette contrast | `crates/tui/src/` | `just test-tui` |
-| Kotlin `CodeHighlightingTest`, `FileScreenTest` | `apps/android/` | Android unit tests |
 | Host review highlighting, definitions, caching, and streaming | [`crates/node/tests/review_files.rs`](../crates/node/tests/review_files.rs) | `just test-crate node` |

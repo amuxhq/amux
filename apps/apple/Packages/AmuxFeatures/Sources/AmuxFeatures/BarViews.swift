@@ -141,12 +141,10 @@ final class ChatTitleButton: AmuxView {
 
     private let button: AmuxButton
     private let nameLabel: AmuxLabel
-    private let dashedIcon: AmuxIconView
     private let placeLabel: AmuxLabel
 
     override init(design: Design = .app, frame: CGRect = .zero) {
         self.nameLabel = AmuxLabel("", role: .bodyEmphasis, ink: design.ink, lines: 1, design: design)
-        self.dashedIcon = AmuxIconView(.circleDashed, size: 12, fixed: true, tint: design.inkFaint.uiColor)
         self.placeLabel = AmuxLabel("", role: .caption, ink: design.inkMuted, lines: 1, design: design)
         self.button = AmuxButton(label: "", style: .control, design: design)
         super.init(design: design, frame: frame)
@@ -155,12 +153,10 @@ final class ChatTitleButton: AmuxView {
 
         nameLabel.lineBreakMode = .byTruncatingTail
         placeLabel.lineBreakMode = .byTruncatingTail
-        dashedIcon.isHidden = true
 
         let chev = AmuxIconView(.chevronRight, size: 13, fixed: true, tint: design.inkFaint.uiColor)
         let topRow = HStackView(spacing: 3, alignment: .center, arrangedSubviews: [nameLabel, chev])
-        let bottomRow = HStackView(spacing: Space.xs, alignment: .center, arrangedSubviews: [dashedIcon, placeLabel])
-        let stack = VStackView(spacing: 0, alignment: .leading, arrangedSubviews: [topRow, bottomRow])
+        let stack = VStackView(spacing: 0, alignment: .leading, arrangedSubviews: [topRow, placeLabel])
         stack.maximumContentSizeCategory = .extraLarge
 
         button.setContent(stack, insets: UIEdgeInsets(top: 0, left: Space.s, bottom: 0, right: Space.s))
@@ -169,23 +165,11 @@ final class ChatTitleButton: AmuxView {
         widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
     }
 
-    func update(
-        agentName: String,
-        placeLine: String,
-        dashed: Bool,
-        overviewOpen: Bool
-    ) {
-        nameLabel.text = agentName
-        dashedIcon.isHidden = !dashed
-        placeLabel.text = placeLine
-        button.accessibilityLabel = "\(agentName), \(placeLine)"
-        button.accessibilityHint = overviewOpen
-            ? String(localized: "Back to the chat")
-            : String(localized: "Opens the overview")
-    }
-
     func update(name: String, under: String) {
-        update(agentName: name, placeLine: under, dashed: false, overviewOpen: false)
+        nameLabel.text = name
+        placeLabel.text = under
+        button.accessibilityLabel = "\(name), \(under)"
+        button.accessibilityHint = String(localized: "Opens the overview")
     }
 }
 
@@ -219,21 +203,12 @@ final class ChatChangesButton: AmuxView {
         heightAnchor.constraint(equalToConstant: 36).isActive = true
     }
 
-    func update(changes: ChangeTotals) {
-        update(
-            added: changes.added, removed: changes.removed,
-            label: ChatWords.changes(files: Int(changes.files), added: changes.added, removed: changes.removed))
-    }
-
     func update(added: UInt32, removed: UInt32, label: String) {
         addedLabel.text = "+\(added)"
         removedLabel.text = "\u{2212}\(removed)"
         button.accessibilityLabel = label
     }
 }
-
-// What stands among and around a review's code, as native UIKit views:
-// the page, map, files, and a sent review's round share these views.
 
 /// "+18 −28" in the diff's own green and red, leaving out a side that
 /// changed nothing.

@@ -437,8 +437,7 @@ the guide says so. Each file is served as its extension says (`page_mime`).
 ## Measured costs
 
 Measured on the phone's single transport thread, in a debug build with both
-channel ends in one process (`crates/app-bridge/tests/bridge.rs`, which
-holds them to loose bounds):
+channel ends in one process:
 
 | What | Measured |
 | --- | --- |

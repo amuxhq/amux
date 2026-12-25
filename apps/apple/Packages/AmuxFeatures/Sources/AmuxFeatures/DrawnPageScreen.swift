@@ -38,7 +38,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     private var hosted: PageHosted?
     /// A chat's overview, which comes in over its page.
     private var slide: OverviewSlide?
-    private var overviewCard: DrawnOverviewCard?
+    private var madeCard: DrawnOverviewCard?
     private lazy var overviewStands = LaidOutView { [weak self] in self?.slide?.sync() }
 
     private init(_ place: PhonePlace, mirror: PhoneMirror, phone: PhoneDoing, design: Design) {
@@ -207,17 +207,15 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         return view.bounds.height - view.safeAreaInsets.bottom - ends - 8
     }
 
-    func overviewCard(room: CGFloat?) -> any OverviewCard {
-        if let made = overviewCard { return made }
+    func overviewCard() -> any OverviewCard {
+        if let made = madeCard { return made }
         guard let made = DrawnOverviewCard.of(overviewOf, phone: phone, over: self, design: design) else {
             preconditionFailure("the core draws a chat's page and not its overview")
         }
         made.resized = { [weak self] in self?.slide?.cardResized() }
-        overviewCard = made
+        madeCard = made
         return made
     }
-
-    func overviewTurned() {}
 
     // MARK: - What the page asks
 

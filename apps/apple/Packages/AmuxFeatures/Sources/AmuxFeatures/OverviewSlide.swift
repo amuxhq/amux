@@ -14,10 +14,8 @@ protocol OverviewUnder: UIViewController {
     /// screen's safe room, for the tab to stand over.
     var overviewStandsOver: CGFloat { get }
     /// The card with what is on it now, made where there is none.
-    func overviewCard(room: CGFloat?) -> any OverviewCard
-    /// The person turned to the overview.
+    func overviewCard() -> any OverviewCard
     func leaveField()
-    func overviewTurned()
 }
 
 /// What comes in: it is asked its height by `systemLayoutSizeFitting`.
@@ -128,7 +126,6 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
         leaning?.cancel()
         reveal = OverviewReveal(open: open)
         if open { showCard() } else { card?.setActive(false) }
-        under.overviewTurned()
         sync(animated: true)
         if tellCore, let now = under.overview, now.open != open {
             phone.act(.card(under.overviewOf, open ? .open : .close))
@@ -184,10 +181,7 @@ final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
 
     private func showCard() {
         guard under.overview != nil else { return }
-        let view = under.view!
-        let room = view.bounds.height > 0
-            ? view.bounds.height - view.safeAreaInsets.top - view.safeAreaInsets.bottom - 18 : nil
-        let card = under.overviewCard(room: room)
+        let card = under.overviewCard()
         self.card = card
         drawer.setCard(card)
         card.setActive(true)

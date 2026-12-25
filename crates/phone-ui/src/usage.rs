@@ -427,7 +427,7 @@ fn lists(view: &UsagePage, activity: &ActivityPage, look: &Look) -> Vec<El<Do>> 
             }
             column([
                 section(look, title, None),
-                group(look, AFTER_LEAD - PLAIN + 0.0, rows),
+                group(look, AFTER_LEAD - PLAIN, rows),
             ])
             .gap(8.0)
         })

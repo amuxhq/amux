@@ -23,7 +23,6 @@ use crate::files::{changes, heading, lit, note, searches};
 use crate::foot::over_foot;
 use crate::look::*;
 
-/// The room at a file's start for what opens it.
 /// Between the ground of the file being read and the page's edge.
 const IN: f32 = 8.0;
 

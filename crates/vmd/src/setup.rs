@@ -169,11 +169,12 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
 Description=Virtual machines for amux sandboxes
 After=network-online.target nftables.service docker.service firewalld.service ufw.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart={PROGRAMS}/amux vmd
 Restart=always
-RestartSec=1
+RestartSec=100ms
 UMask=0077
 
 [Install]

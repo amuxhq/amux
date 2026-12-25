@@ -1,5 +1,7 @@
+mod sleeps;
+
 use std::io::Write as _;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use tonic::transport::{Channel, Endpoint};
@@ -17,6 +19,7 @@ pub async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter("vmd=debug")
         .without_time()
+        .with_ansi(false)
         .with_writer(std::io::stderr)
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -89,6 +92,11 @@ pub async fn main() -> Result<()> {
                 .await?;
             Ok(())
         }
+        ["cycles", machines, rounds, memory_mib] => {
+            sleeps::cycles(machines.parse()?, rounds.parse()?, memory_mib.parse()?).await
+        }
+        ["cuts", rounds, memory_mib] => sleeps::cuts(rounds.parse()?, memory_mib.parse()?).await,
+        ["many", count, memory_mib] => sleeps::many(count.parse()?, memory_mib.parse()?).await,
         _ => bail!("see docs/SANDBOX_SERVERS.md"),
     }
 }
@@ -169,18 +177,4 @@ pub async fn power(name: &str) -> Result<MachinePower> {
         .into_inner();
     let machine = all.machines.into_iter().find(|each| each.name == name);
     Ok(machine.context("no such machine")?.power())
-}
-
-pub async fn until(name: &str, wanted: MachinePower, within: Duration) -> Result<()> {
-    let started = Instant::now();
-    loop {
-        let now = power(name).await;
-        if matches!(now, Ok(power) if power == wanted) {
-            return Ok(());
-        }
-        if started.elapsed() > within {
-            bail!("{name} is {now:?}, not {wanted:?}");
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
 }

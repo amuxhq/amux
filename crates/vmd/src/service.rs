@@ -228,15 +228,9 @@ impl Service {
             let name = entry?.file_name().to_string_lossy().into_owned();
             let (machine, made) =
                 Machine::open(&service.shared, &name).with_context(|| name.clone())?;
-            // One that was falling asleep goes on to; anything else with a
-            // process stays awake.
-            let want = match machine.process()? {
-                Process::None | Process::Paused => Want::Asleep,
-                Process::Empty | Process::Running => Want::Awake,
-            };
             let held = Held::new(machine, made);
             lock(&service.machines).insert(name, held.clone());
-            service.carry(&held, want);
+            service.carry_on(&held);
         }
         Ok(service)
     }
@@ -383,9 +377,36 @@ impl Service {
             work.want = want;
             work.under_way += 1;
         }
+        self.go(held, |_| Ok(()));
+    }
+
+    /// Finishes what the last service was doing with a machine. One that was
+    /// falling asleep goes on to; anything else with a process stays awake.
+    /// It may take a while to say which it is, when it is being saved.
+    fn carry_on(self: &Arc<Self>, held: &Arc<Held>) {
+        {
+            let mut work = lock(&held.work);
+            work.under_way += 1;
+            if held.machine.place.is_alive() {
+                work.want = Want::Awake;
+            }
+        }
+        self.go(held, |held| {
+            if held.machine.process()? == Process::Paused {
+                lock(&held.work).want = Want::Asleep;
+            }
+            Ok(())
+        });
+    }
+
+    fn go(
+        self: &Arc<Self>,
+        held: &Arc<Held>,
+        first: impl FnOnce(&Held) -> Result<()> + Send + 'static,
+    ) {
         let (service, held) = (self.clone(), held.clone());
         std::thread::spawn(move || {
-            let done = service.drive(&held);
+            let done = first(&held).and_then(|()| service.drive(&held));
             let mut work = lock(&held.work);
             work.under_way -= 1;
             work.counted = false;

@@ -1986,7 +1986,9 @@ async fn relaunch_through_the_relay_catches_up_in_one_round_trip() {
     let ms = caught_up
         .first_packet_to_catch_up_ms
         .expect("the catch-up timed");
-    println!("through the relay: caught up {ms} ms after the first packet, one round trip {round_trip} ms");
+    println!(
+        "through the relay: caught up {ms} ms after the first packet, one round trip {round_trip} ms"
+    );
     assert!(
         u128::from(ms) < 2 * round_trip,
         "within one round trip of the first packet: {ms} ms"

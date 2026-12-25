@@ -177,10 +177,7 @@ impl ClientSessionStore for ClientTickets {
 /// How many tickets `dir` holds on disk, for tests.
 #[cfg(test)]
 pub(crate) fn saved(dir: &Path) -> usize {
-    fs::read_dir(dir).map_or(0, |entries| {
-        entries
-            .filter_map(Result::ok).count()
-    })
+    fs::read_dir(dir).map_or(0, |entries| entries.filter_map(Result::ok).count())
 }
 
 fn forget(path: &Path) {

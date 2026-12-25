@@ -1956,7 +1956,11 @@ mod tests {
         let addr = server.local_addr().unwrap();
         client.link(&server).await.unwrap();
         assert_eq!(tickets.redeemed(), 0, "the first link has no ticket");
-        assert_eq!(tickets.kept(), 2, "the first link was issued a ticket and a spare");
+        assert_eq!(
+            tickets.kept(),
+            2,
+            "the first link was issued a ticket and a spare"
+        );
         server.close(0_u32.into(), b"restart");
         server.endpoint.wait_idle().await;
         drop((server, tickets));

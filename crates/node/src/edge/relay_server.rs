@@ -815,7 +815,11 @@ mod tests {
         let relay = relay().await;
         let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
         endpoint
-            .connect_with(relay.client.clone(), relay.serving.udp_addr().unwrap(), NAME)
+            .connect_with(
+                relay.client.clone(),
+                relay.serving.udp_addr().unwrap(),
+                NAME,
+            )
             .unwrap()
             .await
             .unwrap();

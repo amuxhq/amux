@@ -492,28 +492,16 @@ mod tests {
         let mut retries = admission(2);
         // The attempt that answered its Retry was counted then.
         assert_eq!(retries.admit_at("peer", 1, start), Admission::Retry);
-        assert_eq!(
-            retries.take_on_at("peer", 1, start),
-            Admission::Retry
-        );
+        assert_eq!(retries.take_on_at("peer", 1, start), Admission::Retry);
         // Attempts needing no Retry count as new ones.
-        assert_eq!(
-            retries.take_on_at("peer", 2, start),
-            Admission::Retry
-        );
-        assert_eq!(
-            retries.take_on_at("peer", 3, start),
-            Admission::Refused
-        );
+        assert_eq!(retries.take_on_at("peer", 2, start), Admission::Retry);
+        assert_eq!(retries.take_on_at("peer", 3, start), Admission::Refused);
         assert_eq!(retries.admit_at("peer", 4, start), Admission::Refused);
         // Each that brought up a link is given back.
         retries.refund("peer", 1);
         retries.refund("peer", 2);
         for attempt in 3..5 {
-            assert_eq!(
-                retries.take_on_at("peer", attempt, start),
-                Admission::Retry
-            );
+            assert_eq!(retries.take_on_at("peer", attempt, start), Admission::Retry);
         }
         assert_eq!(retries.admit_at("peer", 5, start), Admission::Refused);
     }

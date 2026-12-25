@@ -599,22 +599,30 @@ class PageView(context: Context, private val page: Long, private val holds: Any)
 
     fun opens(menu: PageMenu) = openMenu(menu)
 
+    /** The app's view in the page's place of this number, for TalkBack. */
+    fun hosted(number: Long): View? = views[number]?.view
+
     // TalkBack.
 
-    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
-        Native.accessHover(page, this, event.actionMasked, event.x, event.y) || super.dispatchHoverEvent(event)
+    private var hoversView = false
+
+    /** AccessKit takes every hover as its own, so one over a hosted view is kept from it. */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        val gone = event.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+        val over = !gone && Native.isView(page, event.x, event.y)
+        val left = hoversView && !over
+        hoversView = over
+        // Each is told when the finger leaves it for the other.
+        val does = if (over) MotionEvent.ACTION_HOVER_EXIT else event.actionMasked
+        val drawn = Native.accessHover(page, this, does, event.x, event.y)
+        return if (over || left) super.dispatchHoverEvent(event) || drawn else drawn
+    }
 
     override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodes
 
     private val nodes = object : AccessibilityNodeProvider() {
-        override fun createAccessibilityNodeInfo(id: Int): AccessibilityNodeInfo? {
-            val info = Native.accessNode(page, this@PageView, id)
-            // The app's own views speak for themselves, after the page.
-            if (id == HOST_VIEW_ID) {
-                for (place in painter.hosted) views[place.number]?.let { info?.addChild(it.view) }
-            }
-            return info
-        }
+        override fun createAccessibilityNodeInfo(id: Int): AccessibilityNodeInfo? =
+            Native.accessNode(page, this@PageView, id)
 
         override fun findFocus(of: Int) = Native.accessFocus(page, this@PageView, of)
 

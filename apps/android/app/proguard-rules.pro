@@ -35,6 +35,6 @@
 -keep class sh.amux.**$ByReference { *; }
 
 # What crates/gui-android calls, by name.
--keep class sh.amux.drawn.PageView { void copy(java.lang.String); void follow(); void opens(sh.amux.drawn.PageMenu); java.lang.String pasted(); }
+-keep class sh.amux.drawn.PageView { void copy(java.lang.String); void follow(); void opens(sh.amux.drawn.PageMenu); java.lang.String pasted(); android.view.View hosted(long); }
 -keep class sh.amux.drawn.PageMenu { *; }
 -keep class sh.amux.drawn.Stills { *; }

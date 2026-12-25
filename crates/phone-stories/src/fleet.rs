@@ -91,7 +91,10 @@ fn first_run(screens: &Screens) {
     // 5. fleet.first-run-on-the-account-free: unpaired, free plan, relay-only candidate.
     let relay = wire::Host {
         host_id: b"relay".to_vec(),
-        capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+        capabilities: Some(wire::HostCapabilities {
+            cloud_relay: true,
+            ..wire::HostCapabilities::default()
+        }),
         ..Default::default()
     };
     let on_account = wire::HostEntry {

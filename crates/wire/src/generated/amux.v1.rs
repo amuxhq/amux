@@ -366,6 +366,12 @@ pub struct HostCapabilities {
     /// The host serves as a cloud relay.
     #[prost(bool, tag = "1")]
     pub cloud_relay: bool,
+    /// The host is a sandbox: a machine rented for an agent, which controls it.
+    /// A relay sets this from the host's credential, whatever the host says of
+    /// itself, so a device that has not heard of the sandbox yet never offers to
+    /// pair with it.
+    #[prost(bool, tag = "2")]
+    pub sandbox: bool,
 }
 impl ::prost::Name for HostCapabilities {
     const NAME: &'static str = "HostCapabilities";

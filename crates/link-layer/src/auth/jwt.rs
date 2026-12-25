@@ -87,6 +87,7 @@ struct RawConnectionClaims {
     iss: String,
     aud: Audience,
     tier: Option<serde_json::Value>,
+    host_id: Option<uuid::Uuid>,
 }
 
 /// A JWT's `aud`: one audience, or a list of them.
@@ -210,6 +211,7 @@ impl JwtValidator {
             port: raw.port,
             exp: raw.exp,
             tier,
+            host_id: raw.host_id,
         };
 
         if claims.client_id.is_empty() {
@@ -459,6 +461,25 @@ mod tests {
         let free = token(with(claims(FAR_FUTURE), "tier", "free".into()));
         let claims = validator.validate(&free, "relay", 9443).await.unwrap();
         assert_eq!(claims.tier, Tier::Free);
+    }
+
+    #[tokio::test]
+    async fn a_token_naming_a_host_is_read_as_that_hosts_alone() {
+        let validator = validator(Arc::new(agent_dir::SystemClock)).await;
+        let host = "0193a3c0-0000-7000-8000-000000000001";
+
+        let anyones = token(claims(FAR_FUTURE));
+        let read = validator.validate(&anyones, "relay", 9443).await.unwrap();
+        assert_eq!(read.host_id, None);
+        let sandboxes = token(with(claims(FAR_FUTURE), "host_id", host.into()));
+        let read = validator.validate(&sandboxes, "relay", 9443).await.unwrap();
+        assert_eq!(read.host_id, Some(host.parse().unwrap()));
+        // A host it cannot read must not make it everyone's.
+        let unread = token(with(claims(FAR_FUTURE), "host_id", "a sandbox".into()));
+        assert!(matches!(
+            validator.validate(&unread, "relay", 9443).await,
+            Err(JwtError::Malformed)
+        ));
     }
 
     #[tokio::test]

@@ -527,6 +527,7 @@ impl LinkTokenAuthenticator for Presented {
             client_id: "cli".to_owned(),
             expires_at: SystemTime::UNIX_EPOCH + Duration::from_millis(minted.expires_ms as u64),
             tier: minted.tier,
+            only_host: None,
         })
     }
 }

@@ -30,6 +30,7 @@ pub struct Said {
     pub name: String,
     pub version: String,
     pub cloud_relay: bool,
+    pub sandbox: bool,
     pub platform: wire::Platform,
     pub signed_in: Option<bool>,
 }
@@ -41,6 +42,7 @@ impl Said {
             name: host.name.clone(),
             version: host.version.clone(),
             cloud_relay: capabilities.cloud_relay,
+            sandbox: capabilities.sandbox,
             platform: host.platform(),
             signed_in: host.account_signed_in,
         }
@@ -49,6 +51,7 @@ impl Said {
     pub fn capabilities(&self) -> wire::HostCapabilities {
         wire::HostCapabilities {
             cloud_relay: self.cloud_relay,
+            sandbox: self.sandbox,
         }
     }
 }

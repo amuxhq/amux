@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use accesskit_ios::{Adapter, CGPoint as Place};
 use block2::RcBlock;
 use gui::window::accesskit::{
-    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler,
+    Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node,
     NodeId, Role, TreeId, TreeUpdate,
 };
 use gui::window::{Content, Fingers, Input, for_fingers, page_name};
@@ -39,6 +39,7 @@ fn told(content: &Rc<dyn Content>, scale: f32, places: &RefCell<HashSet<String>>
     let mut places = places.borrow_mut();
     places.clear();
     for (id, node) in &mut told.nodes {
+        fingers_scroll(node);
         if let Some(name) = node.author_id().filter(|_| node.role() == Role::WebView) {
             places.insert(name.to_owned());
             // What it is in would else count as having nothing in it.
@@ -50,6 +51,34 @@ fn told(content: &Rc<dyn Content>, scale: f32, places: &RefCell<HashSet<String>>
         }
     }
     told
+}
+
+/// AccessKit's iOS side takes a scroll for the way a finger moves, and a page
+/// for the way the reader goes: a finger moving up goes down the page.
+fn other_way(scroll: Action) -> Action {
+    match scroll {
+        Action::ScrollUp => Action::ScrollDown,
+        Action::ScrollDown => Action::ScrollUp,
+        Action::ScrollLeft => Action::ScrollRight,
+        Action::ScrollRight => Action::ScrollLeft,
+        other => other,
+    }
+}
+
+fn fingers_scroll(node: &mut Node) {
+    let ways = [
+        Action::ScrollUp,
+        Action::ScrollDown,
+        Action::ScrollLeft,
+        Action::ScrollRight,
+    ];
+    let offered = ways.map(|way| node.supports_action(way));
+    for way in ways {
+        node.remove_action(way);
+    }
+    for (way, _) in ways.iter().zip(offered).filter(|(_, offered)| *offered) {
+        node.add_action(other_way(*way));
+    }
 }
 
 /// How AccessKit's elements list what is in them.
@@ -179,7 +208,8 @@ impl ActivationHandler for First {
 struct Acts(Weak<View>);
 
 impl ActionHandler for Acts {
-    fn do_action(&mut self, request: ActionRequest) {
+    fn do_action(&mut self, mut request: ActionRequest) {
+        request.action = other_way(request.action);
         if let Some(view) = self.0.load() {
             view.tell(Input::Access(request));
         }

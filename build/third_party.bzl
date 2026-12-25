@@ -48,9 +48,16 @@ load(
 # it ships, keeping the target, SDK and mode: `macos-testing-dev` and the
 # `exec-macos` execution platform both become `macos-shipping-dev`.
 #
+# A release for this Mac's own tools (`macos-testing-release`, what the
+# benchmarks start) stays as it is: what ships compiles on Linux
+# (`on_linux_for_apple`) and those tools on the Mac, and neither compiler
+# reads the other's libraries.
+#
 # The new configuration takes the name of the target platform it equals,
 # so it is that platform's configuration, not one that only looks like it.
 _PLATFORMS = "root//build/platforms:"
+
+_COMPILED_ON_MAC = _PLATFORMS + "macos-testing-release"
 
 _THIRD_PARTY_PLATFORM = {
     _PLATFORMS + "{}-{}-{}".format(target, purpose, mode): _PLATFORMS + "{}-shipping-{}".format(target, mode)
@@ -71,7 +78,8 @@ _THIRD_PARTY_PLATFORM.update({
 def _third_party_platform_impl(platform: PlatformInfo, refs: struct) -> PlatformInfo:
     constraints = dict(platform.configuration.constraints)
     value = refs.shipping[ConstraintValueInfo]
-    constraints[value.setting.label] = value
+    if platform.label != _COMPILED_ON_MAC:
+        constraints[value.setting.label] = value
 
     # The prelude marks the configuration of a crate's build script with
     # the platform the script is building for, which the script's own
@@ -86,7 +94,7 @@ def _third_party_platform_impl(platform: PlatformInfo, refs: struct) -> Platform
         # A platform not named above (one made by another transition) gets
         # a name of its own; once transitioned it is left as it is, so the
         # name doesn't grow along a chain of crates.
-        label = _THIRD_PARTY_PLATFORM.get(platform.label, platform.label + "-shipping"),
+        label = platform.label if platform.label == _COMPILED_ON_MAC else _THIRD_PARTY_PLATFORM.get(platform.label, platform.label + "-shipping"),
         configuration = ConfigurationInfo(constraints = constraints, values = platform.configuration.values),
     )
 

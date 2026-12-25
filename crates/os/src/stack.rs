@@ -159,12 +159,23 @@ mod tests {
     #[test]
     fn the_calls_name_this_programs_own_functions_innermost_first() {
         let calls = caller();
-        let start = |function: fn() -> Vec<u64>| {
-            (function as *const () as usize - platform::base().unwrap()) as u64
+        let base = platform::base().unwrap();
+        // Which of these three an address is in: they can lie side by side
+        // in the file, so it is the nearest one that starts before it.
+        let functions = [
+            platform::walk as *const () as usize - base,
+            self::calls as *const () as usize - base,
+            caller as *const () as usize - base,
+        ];
+        let within = |at: u64, function: usize| {
+            let nearest = functions
+                .iter()
+                .filter(|start| **start <= at as usize)
+                .max();
+            nearest == Some(&function) && at as usize - function < 4096
         };
-        let within = |at: u64, function| (start(function)..start(function) + 4096).contains(&at);
-        let own = calls.iter().position(|at| within(*at, self::calls));
-        let its_caller = calls.iter().position(|at| within(*at, caller));
+        let own = calls.iter().position(|at| within(*at, functions[1]));
+        let its_caller = calls.iter().position(|at| within(*at, functions[2]));
         assert!(own.is_some() && its_caller.is_some(), "{calls:x?}");
         assert!(own <= its_caller, "{calls:x?}");
         assert!(calls.len() > 2, "{calls:x?}");

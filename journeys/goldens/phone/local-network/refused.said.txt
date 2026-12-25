@@ -1,3 +1,4 @@
+heading Devices
 heading amux can’t see this network
 text Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings.
 button Open Settings

@@ -1088,6 +1088,12 @@ amux's nightly, nor the other phone's.
   workflow's run number, so it only rises and no commit records it. A nightly
   whose upload already went through can't be uploaded again by re-running the
   job: start a new run.
+- **An app that hasn't changed** is not built or uploaded by a scheduled run.
+  The plan hashes everything Buck2 would build each app from and compares it
+  with what the last uploaded nightly was made from, which that run records
+  for 90 days, as long as TestFlight offers a build. A change to docs or
+  another platform's app uploads nothing; one to a shared crate uploads both,
+  even when the app comes out the same. A run started by hand always uploads.
 - **The iPhone app** is linked and signed on GitHub's Mac runner. The
   certificate is imported only once everything is built. The `.ipa` carries
   its symbols to Apple, and the run keeps a copy for 90 days, as long as

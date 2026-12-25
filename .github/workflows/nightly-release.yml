@@ -44,6 +44,10 @@ jobs:
     outputs:
       run: ${{ steps.plan.outputs.run }}
       version: ${{ steps.plan.outputs.version }}
+      iphone: ${{ steps.phones.outputs.iphone }}
+      iphone-source: ${{ steps.phones.outputs.iphone-source }}
+      android: ${{ steps.phones.outputs.android }}
+      android-source: ${{ steps.phones.outputs.android-source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +62,17 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_REHEARSE: ${{ inputs.rehearse }}
         run: nix develop .#ci --command scripts/py scripts/ci_green.py plan-nightly
+      # A phone app the testers already have is not built again.
+      - name: Plan the phone apps
+        id: phones
+        if: steps.plan.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_SCHEDULED: ${{ inputs.scheduled }}
+        run: nix develop .#ci --command scripts/py scripts/phone_nightly.py plan
+      - name: Stop Buck2
+        if: always()
+        run: nix develop .#ci --command scripts/bounded 15 scripts/buck2 kill || true
 
   linux:
     name: Linux gate
@@ -255,7 +270,7 @@ jobs:
   nightly-iphone:
     name: Nightly build (iPhone)
     needs: [plan, apple-nova]
-    if: needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
+    if: needs.plan.outputs.iphone == 'true' && needs.apple-nova.result == 'success'
     runs-on: xcode-27
     timeout-minutes: 120
     environment: ${{ !inputs.rehearse && 'nightly' || '' }}
@@ -331,6 +346,18 @@ jobs:
       - name: Delete the keychain
         if: always() && !inputs.rehearse
         run: security delete-keychain "$RUNNER_TEMP/nightly.keychain-db" || true
+      - name: Record what it was made from
+        if: ${{ !inputs.rehearse }}
+        env:
+          SOURCE: ${{ needs.plan.outputs.iphone-source }}
+        run: echo "$SOURCE" > "$RUNNER_TEMP/iphone-uploaded"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.rehearse }}
+        with:
+          name: iphone-uploaded
+          path: ${{ runner.temp }}/iphone-uploaded
+          retention-days: 90
+          if-no-files-found: error
       # Kept as long as TestFlight offers the build.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !inputs.rehearse }}
@@ -360,7 +387,7 @@ jobs:
   nightly-android:
     name: Nightly build (Android)
     needs: [plan, nightly-nova]
-    if: needs.plan.outputs.run == 'true' && needs.nightly-nova.result == 'success'
+    if: needs.plan.outputs.android == 'true' && needs.nightly-nova.result == 'success'
     runs-on: [self-hosted, linux, nova]
     timeout-minutes: 60
     environment: ${{ !inputs.rehearse && 'nightly' || '' }}
@@ -420,6 +447,16 @@ jobs:
           git config --local amux.credentials "$PWD/scripts/ci-credential"
           scripts/py scripts/phone_nightly.py android-upload \
             "$VERSION" "$((1000 + GITHUB_RUN_NUMBER))" "$RUNNER_TEMP/android"
+      - name: Record what it was made from
+        env:
+          SOURCE: ${{ needs.plan.outputs.android-source }}
+        run: echo "$SOURCE" > "$RUNNER_TEMP/android-uploaded"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-uploaded
+          path: ${{ runner.temp }}/android-uploaded
+          retention-days: 90
+          if-no-files-found: error
 
   publish-nightly:
     name: Publish the nightly

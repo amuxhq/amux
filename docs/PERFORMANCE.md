@@ -249,64 +249,56 @@ never reach the phone, rather than reporting a number about an idle screen or a 
 
 | Metric | Group | What is measured | Budget | Worst | Tolerance |
 | --- | --- | --- | --- | --- | --- |
-| `cold first frame` | cold | Kernel process start to the first presented frame carrying the remembered fleet's rows, the app terminated between the five launches, the machines up | 1300 ms | 1350 ms | 15% |
-| `cold store read` | cold | Inside each of those launches, the store's own share: the embedded node's start (opening every profile's store, the listener, the identity) plus the profile on screen opening its fleet from the store and catching up with it, before any host is reached; the main thread's wait between the two is not counted | 50 ms | | 15% |
-| `cold fleet render` | cold | From the fleet on screen having caught up with its store to the first presented frame carrying its rows: building the home from what the store held, and the rest of the shell's first frame around it | 350 ms | | 15% |
-| `reconciliation at 0 ms` | reconciliation | From that point to the first presented frame after every trusted machine's agents were current with the machine, over loopback | 350 ms | | 15% |
-| `reconciliation at 100 ms` | reconciliation | The same, with every gate holding each packet 100 ms | 600 ms | | 15% |
-| `reconciliation through the relay at 100 ms` | reconciliation | The same, the phone away from home: signed in to the machines' account at the served relay, every direct dial lost, and every way to the relay, the phone's and each machine's, holding each packet 100 ms | 566 ms | | 15% |
-| `opening hitch time` | opening | Missed frame time per second from just before a tap on the working agent's row on home until 2.5 s later: the chat's push, its transcript's first build and its activity line starting. The push is the render server's; what this counts is the main thread's stall building the page, during which nothing it animates moves | 140 ms/s | | ceiling only |
-| `opening main-thread CPU` | opening | The main thread's share of one core over the same 2.5 s | 20 % | | 15% |
+| `cold first frame` | cold | Kernel process start to the first presented frame carrying the remembered fleet's rows, the app terminated between the five launches, the machines up | 2050 ms | 2100 ms | 15% |
+| `cold store read` | cold | Inside each of those launches, the store's own share: the embedded node's start (opening every profile's store, the listener, the identity) plus the profile on screen opening its fleet from the store and catching up with it, before any host is reached; the main thread's wait between the two is not counted | 160 ms | | 15% |
+| `cold fleet render` | cold | From the fleet on screen having caught up with its store to the first presented frame carrying its rows: building the home from what the store held, and the rest of the shell's first frame around it | 130 ms | | ceiling only |
+| `reconciliation at 0 ms` | reconciliation | From that point to the first presented frame after every trusted machine's agents were current with the machine, over loopback | 130 ms | | ceiling only |
+| `reconciliation at 100 ms` | reconciliation | The same, with every gate holding each packet 100 ms | 250 ms | | ceiling only |
+| `reconciliation through the relay at 100 ms` | reconciliation | The same, the phone away from home: signed in to the machines' account at the served relay, every direct dial lost, and every way to the relay, the phone's and each machine's, holding each packet 100 ms | 400 ms | | ceiling only |
+| `opening hitch time` | opening | Missed frame time per second from just before a tap on the working agent's row on home until 2.5 s later: the chat's push, its transcript's first build and its activity line starting. The push is the render server's; what this counts is the main thread's stall building the page, during which nothing it animates moves | 70 ms/s | | ceiling only |
+| `opening main-thread CPU` | opening | The main thread's share of one core over the same 2.5 s | 10 % | | 15% |
+| `opening slowest frame` | opening | What the most expensive frame drawn over the same 2.5 s cost the main thread, waits left out | 16 ms | | ceiling only |
+| `returning hitch time` | opening | Missed frame time per second over the 1.5 s in which the chat is left for home again. Home gave up its drawing while it was covered, so it is drawn anew | 70 ms/s | | ceiling only |
+| `returning slowest frame` | opening | What the most expensive frame of the same 1.5 s cost the main thread, waits left out | 4 ms | | ceiling only |
 | `streaming hitch time` | streaming | Missed frame time per second while fifty rows a second arrive for twenty seconds into the conversation on screen, resting at its tail | 5 ms/s | | ceiling only |
-| `streaming main-thread CPU` | streaming | The main thread's share of one core over the same stream | 60 % | | 15% |
-| `streaming footprint` | streaming | The process's footprint at the end of the stream | 120 MB | | 10% |
+| `streaming main-thread CPU` | streaming | The main thread's share of one core over the same stream | 20 % | | 15% |
+| `streaming footprint` | streaming | The process's footprint at the end of the stream | 70 MB | | 10% |
+| `streaming frame work` | streaming | What a drawn frame cost the main thread over the same stream, the slowest in twenty | 3 ms | | ceiling only |
+| `streaming power` | streaming | What the system reckons the process's CPU drew over the same stream; the display and the GPU are not in it, and a simulator says nothing | 250 mW | | ceiling only |
+| `scrolling chat hitch time` | scrolling | Missed frame time per second while a thumb flicks back through the long conversation and forth again for ten seconds | 5 ms/s | | ceiling only |
+| `scrolling chat frame work` | scrolling | What a drawn frame cost the main thread meanwhile, the slowest in twenty | 4 ms | | ceiling only |
+| `scrolling home hitch time` | scrolling | The same on home, over the forty agents | 5 ms/s | | ceiling only |
+| `scrolling home frame work` | scrolling | The same on home | 4 ms | | ceiling only |
+| `scrolling power` | scrolling | What the process's CPU drew while the conversation was flicked | 120 mW | | ceiling only |
 | `idle transcript commits` | idle | Rows the chat on screen took over five seconds with nothing arriving, after a two-second settle | 0 count | 0 | 0% |
-| `idle display ticks` | idle | Display refreshes the app asked for over the same five seconds | 0 count | 0 | 0% |
-| `idle main-thread CPU` | idle | The main thread's share of one core over the same five seconds, the agent on screen working with nothing arriving: what a never-ending animation costs, which neither count sees | 8 % | | ceiling only |
-| `idle home main-thread CPU` | idle | The same on home, after the launch has reconciled and before the conversation opens, the fleet's agents working | 8 % | | ceiling only |
+| `idle frames drawn` | idle | Frames a second the app's toolkit drew over the same five seconds, the agent on screen working: its mark moves | 1 /s | | ceiling only |
+| `idle power` | idle | What the process's CPU drew over the same five seconds | 5 mW | | ceiling only |
+| `idle main-thread CPU` | idle | The main thread's share of one core over the same five seconds, the agent on screen working with nothing arriving: what a never-ending animation costs, which neither count sees | 3 % | | ceiling only |
+| `idle home main-thread CPU` | idle | The same on home, after the launch has reconciled and before the conversation opens, the fleet's agents working | 3 % | | ceiling only |
 
-The cold-start budgets are a simulator's: an empty app linking the frameworks this one links (measured as an empty
-SwiftUI app) drew its first frame at about 414 ms on the pinned simulator, so the gate is the floor plus room for the app's own work, and the
-400 ms a phone is asked for stays on the physical-phone checklist in [the iPhone app](IOS.md). The simulator reports
-60 Hz and composites through the Mac's display, so hitch time is display-link missed-frame accounting, a proxy for a
-device's hitch metric. The store read was first measured at about 270 ms on the pinned Mac, of which the node's own
-start was 25 ms and the fleet's open one; the rest was the main thread, busy building the shell, taking its time to
-hear that the node was up, which the two intervals now leave out. The fleet-render budget is what the main thread's
-work between the store read and the first frame should take: the home built from the store's rows, and the rest of
-the shell's first frame, which waits for the same thread.
+The pages are drawn by our own toolkit on the main thread, so three things are asked of it directly in the builds a
+driver can drive (`crates/gui-ios/src/meter.rs`): how many frames it drew, what each cost the main thread in work, and
+how long each took with its waits. A frame has 8.3 ms at 120 Hz. The scrolling group moves a page by a finger's own
+path, `DoorBench.swift`'s `Thumb` flicking it as somebody skimming does. That thumb is felt by the page alone and not by UIKit's scroll view, so the work UIKit does for a drag of its own is not in the numbers, and the search field over home stays behind when the list is pulled past its top, as it does under no real finger. The driver reads the screen as VoiceOver
+would, which has the toolkit describe every page again as it moves; that is paused while anything is measured, since
+hardly anyone's phone does it. Power is the system's own reckoning of what the process's CPU drew
+(`TASK_POWER_INFO_V2`), without the display or the GPU; the notes carry the GPU's share of the time and every thread's
+CPU beside it.
 
-Where a cold launch goes, from the marks (the run prints them per launch): about 300 ms before
-`main` is reached, loading the images; about 100 ms of UIKit building the scene before the app's composition is
-asked for, which an empty app pays too; the composition itself in 2 ms; then the main thread building the shell's
-first frame, which is where the app's own time is. The shell builds the tab somebody is looking at, and a tab is
-built when first reached for and kept from then; the home's rows are built as they come near the screen. Those two
-took the shell from about 430 ms to about 230 ms on the pinned Mac, of which the home with forty remembered rows is
-about 80. What was left, measured while the screens were drawn by SwiftUI, was a navigation stack, a tab bar and a
-home being built for the first time, with no one item a profile points at. An Instruments profile of the launch on the pinned Mac puts the main thread's
-heavy leaves in the loader (270 ms: symbol comparisons, load-command walks, and 85 ms of dyld_sim re-pointing the
-shared cache's exports at the host, which a device's loader does not do) and in the Swift runtime's conformance and
-metadata work, with no function of ours among them; the budget on the simulator was 650 ms median and 700 worst,
-set from that profile. The home's polish put it under the system's chrome (a tab bar, a navigation bar with a large
-title and buttons, a search field, filter chips and callout cards) and redrew its rows, which took the first frame
-from about 640 ms to between 740 and 785 across runs on the pinned Mac. Taking those four pieces of chrome out
-together brings it back to about 680: roughly 60 ms is the system's chrome, about 30 of it before the fleet opens
-while the main thread builds the tab bar, and 40 is the redrawn list. No one piece is larger than the 40 ms by which
-two runs of the same build differ. The budget is now 850 ms median and 900 worst, and the fleet render's 250: that
-cost, with room for the 40 to 60 ms by which runs of one build move on this Mac. A phone has budgets of its own
-(below).
+Every budget is a measured median with room over it: a third to a half more for times and shares, and more where a
+figure is so small that one run doubles it. The simulator's cold-start budgets are mostly its own loader: about 1.5 s
+of the 1.8 s pass before `main` is reached, which a phone does in 12 ms. The simulator reports 60 Hz and composites
+through the Mac's display, so hitch time is display-link missed-frame accounting, a proxy for a device's hitch metric.
+The 400 ms a phone is asked for stays on the physical-phone checklist in [the iPhone app](IOS.md).
 
-The fleet is a system list, for the system's swipe actions and row menus, and on the simulator that list costs what
-the hand-built one did not. Fifteen launches and fifteen openings of each build, measured back to back on the pinned
-Mac: the fleet render took 317 ms against 228 with the hand-built list and the first frame 1218 against 1120, and
-opening a chat cost 120 ms/s of hitch time against 100. Rows that skip unchanged redraws, rows without their swipe
-actions and menus, and a list without its animation each moved none of it; the hand-built list in its place took
-back nearly all of it, so it is the list's own. On an iPhone 14 Pro the same comparison put no cost on the first
-frame (a fleet render of 54 ms either way) and about 22 ms/s on opening, inside the phone's budgets. The simulator's
-first frame, fleet render, reconciliation at 0 and 100 ms and opening hitch budgets were raised by those amounts:
-950 and 1000 ms, 350, 350 and 500 ms, and 140 ms/s; at 100 ms the hosts answer before or after the slower first
-frame from run to run, so that one measured between 280 and 545 ms, all five launches of a run landing the same way. The first frame on the simulator has also grown with the app. On a quiet Mac the commit that recorded the 761 ms baseline on 26 October still took 806 ms, while the build just before the system list took 1121: about 315 ms in the app's own code, spread across loading the binary (298 to 419 ms), the app's start and the way to the fleet, with no one commit yet named. An iPhone 14 Pro's first frame stayed within 20 ms of its baseline over the same commits, so this is accepted as the simulator's cost for now. The first frame's budget is 1300 ms median and 1350 worst, reconciliation at 100 ms 600 ms, and the baseline is a quiet run of the system list, taken in the slower of that metric's two modes so that either passes its drift check. The list is not redrawn while a chat covers it: the home shows a
-still copy of the fleet until it is back on screen, without which streaming missed 5.8 ms/s of frames on the
-simulator.
+The run prints the marks of every launch. The core starts beside the main thread, about 70 ms on a phone, and the
+page's first frame is drawn while the agents are still being read, so they come with the frame after it. Holding the
+first page back until they are known was tried and shows them no sooner (298 against 297 ms from the app's start on
+the simulator). Whether they make one frame or the next moves the fleet render and the reconciliations by a whole
+step from launch to launch, so those are held to their budgets and not to drift.
+
+The driver turns the system's accessibility on to read the screen, and loading it takes the simulator longer than the
+app's own start. It waits until the screen is first read, which is after a launch was measured.
 
 Where reconciliation goes, over a gate that holds each packet 100 ms (a 200 ms round trip): one round trip. A
 launch resumes each host's link with the TLS ticket and address-validation token its last process kept, so no Retry
@@ -332,7 +324,7 @@ trips into a resumed link, one after the catch-up. The run keeps each launch ope
 seconds apart, as a person looking at their fleet does; quit as soon as the fleet reconciled, every other launch
 found no ticket and paid a full handshake (839 ms through the relay).
 
-`--only cold|reconciliation|opening|streaming|idle` takes one group, for working on it; `--baseline` needs a whole run, and
+`--only cold|reconciliation|opening|streaming|scrolling|idle` takes one group, for working on it; `--baseline` needs a whole run, and
 judges it on the budgets alone, since the baseline it replaces is no reference for its own successor.
 `--trace <path>.trace` records an Instruments trace through the first sample of one group (`--during`, streaming
 unless named; `--template`, Time Profiler unless named), for finding where the main thread's time goes. On the
@@ -374,7 +366,9 @@ phone's address there, and the served net takes `--client-ip` for the Mac's, whe
 and a second listener for the account service listen (a Mac cannot reach its own address on that link, so the
 hosts keep loopback). Nothing listens on Wi-Fi. A run installs over the app already there and launches it with
 `-amux-fresh-start`, which forgets the app's files, caches and settings as an uninstall would but keeps the local
-network permission, so the system never asks for it with nobody there to answer. Before measuring, the door's
+network permission, so the system never asks for it with nobody there to answer. That is the person's own app if
+they use the phone: with `AMUX_IOS_BUNDLE_ID=sh.amux.app.perf` set, the build is an app of its own, Amux Perf, and
+theirs is not touched. It asks for the local network once, on its first launch. Before measuring, the door's
 `condition` verb reports the thermal state and Low Power Mode; a phone that is seriously hot or saving power is
 refused, and a fair thermal state is noted in the report.
 
@@ -396,41 +390,44 @@ the app itself, the one way a launch's trace is symbolicated, which moves the la
 | --- | --- |
 | `iphone-14-pro` | `iPhone15,2` |
 
-Each phone's budgets are its first measurement with the simulator's headroom over it: the cold first frame with the
-simulator's room in milliseconds, since a share of 200 ms is inside one launch's spread; the reconciliations by the
-simulator's rule, the ungated launch plus the gated round trip with 15% over; the rest the simulator's budget over
-its baseline as a share. Units, groups and tolerances are the simulator's.
+Each phone's budgets are its own measurements with the same room over them. Units, groups and tolerances are the
+simulator's.
 
 | Metric | Phone | Budget | Worst |
 | --- | --- | --- | --- |
 | `cold first frame` | `iphone-14-pro` | 260 ms | 310 ms |
-| `cold store read` | `iphone-14-pro` | 50 ms | |
-| `cold fleet render` | `iphone-14-pro` | 60 ms | |
-| `reconciliation at 0 ms` | `iphone-14-pro` | 60 ms | |
-| `reconciliation at 100 ms` | `iphone-14-pro` | 283 ms | |
-| `reconciliation through the relay at 100 ms` | `iphone-14-pro` | 513 ms | |
-| `opening hitch time` | `iphone-14-pro` | 120 ms/s | |
-| `opening main-thread CPU` | `iphone-14-pro` | 25 % | |
+| `cold store read` | `iphone-14-pro` | 160 ms | |
+| `cold fleet render` | `iphone-14-pro` | 90 ms | |
+| `reconciliation at 0 ms` | `iphone-14-pro` | 90 ms | |
+| `reconciliation at 100 ms` | `iphone-14-pro` | 300 ms | |
+| `reconciliation through the relay at 100 ms` | `iphone-14-pro` | 530 ms | |
+| `opening hitch time` | `iphone-14-pro` | 75 ms/s | |
+| `opening main-thread CPU` | `iphone-14-pro` | 12 % | |
+| `opening slowest frame` | `iphone-14-pro` | 14 ms | |
+| `returning hitch time` | `iphone-14-pro` | 90 ms/s | |
+| `returning slowest frame` | `iphone-14-pro` | 4 ms | |
 | `streaming hitch time` | `iphone-14-pro` | 5 ms/s | |
-| `streaming main-thread CPU` | `iphone-14-pro` | 60 % | |
-| `streaming footprint` | `iphone-14-pro` | 100 MB | |
+| `streaming main-thread CPU` | `iphone-14-pro` | 30 % | |
+| `streaming footprint` | `iphone-14-pro` | 110 MB | |
+| `streaming frame work` | `iphone-14-pro` | 3 ms | |
+| `streaming power` | `iphone-14-pro` | 60 mW | |
+| `scrolling chat hitch time` | `iphone-14-pro` | 5 ms/s | |
+| `scrolling chat frame work` | `iphone-14-pro` | 4 ms | |
+| `scrolling home hitch time` | `iphone-14-pro` | 8 ms/s | |
+| `scrolling home frame work` | `iphone-14-pro` | 4 ms | |
+| `scrolling power` | `iphone-14-pro` | 40 mW | |
 | `idle transcript commits` | `iphone-14-pro` | 0 count | 0 |
-| `idle display ticks` | `iphone-14-pro` | 0 count | 0 |
-| `idle main-thread CPU` | `iphone-14-pro` | 8 % | |
-| `idle home main-thread CPU` | `iphone-14-pro` | 8 % | |
+| `idle frames drawn` | `iphone-14-pro` | 1 /s | |
+| `idle power` | `iphone-14-pro` | 3 mW | |
+| `idle main-thread CPU` | `iphone-14-pro` | 3 % | |
+| `idle home main-thread CPU` | `iphone-14-pro` | 3 % | |
 
-On the iPhone 14 Pro (iOS 27.0), measured while the screens were drawn by SwiftUI, the first frame came about 200 ms
-after the process started, against 790 on the pinned Mac's simulator: the device's loader does not re-point a shared
-cache, and most of what remained was UIKit's scene and SwiftUI's first render, with dressing the navigation bars (about
-15 ms), registering the bundled fonts (about 12) and building the shell and the home (about 22) the largest pieces of
-ours. The node's start is not on the
-first frame's path; its first flight to every host leaves 2 ms after it listens, and the app's composition (and so
-the node) is built as the app finishes launching rather than when the root view first asks for it. A working agent's
-marks and the chat's activity line were redrawn by SwiftUI on every display frame, at 120 Hz, re-laying out the
-composer around the line: a working chat with nothing arriving held the main thread near 31% busy, and home with a
-working fleet near 32%. Drawn into a canvas on a clock capped at 60 Hz, with the line's elapsed time on a clock of
-its own that ticks once a second, they halved (about 16.5%), the rest being SwiftUI's per-frame update of a view
-hierarchy with one animation in it. Run by Core Animation from the same curves they leave the main thread at about 2% in a working chat and 4% on home.
+On the iPhone 14 Pro (iOS 27.3) the first frame with the agents came 190 ms after the process started over fifteen
+launches, where the app whose pages SwiftUI drew took 169 on the same phone the same day. While a chat streams, the
+main thread is 19% busy against 31% and the process draws 28 mW against about 120, with no missed frames against 2.5 to
+3.7 ms/s; it holds 90 MB against 58, most of the difference being the surfaces of the page in front. What moves on
+its own, an agent's mark or a chat's activity line, is Core Animation's to run: with nothing arriving the app draws
+no frame and the main thread is about 1% busy.
 
 ## The chat benchmarks
 
@@ -445,7 +442,7 @@ just bench-tui               # the terminal client
 just bench-wire              # the daemon's bytes, on this host and on a copy
 just bench-core              # an app's core: what its main thread waits for
 just bench-android           # the Android app on the pinned emulator
-just bench-phone             # the iPhone app on the leased golden simulator
+just bench-phone             # the iPhone app on the leased golden simulator, or a phone with --device
 just bench                   # every one this machine can
 just bench-tui --runs 5      # more runs; three by default
 just bench-chats             # the benchmark chats as JSON, in target/bench/chats, to read
@@ -487,7 +484,7 @@ that the opens measure stays the same from run to run.
 | `open cold <chat>` | A client that has opened no chat yet opens one. Measures the time to the first frame that shows the newest turn's words, the longest stretch the client's main thread is busy until then, and the bytes the client receives by that frame and over the next second of quiet |
 | `open warm <chat>` | The same, for a chat this client opened before and left. The iPhone opens it from home, five times a run |
 | `switch short to long`, `switch long to short` | Going from one open chat to the other. The terminal client and the Mac go there directly; the phones go back through the fleet. The Apple clients switch five times each way a run |
-| `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Apple clients. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
+| `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Mac. The iPhone's scrolling is measured by its own suite. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
 | `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
 | `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 8.3 ms of a 120 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
 | `stream into long, marks still` | Android only: the same stream again with every mark at work held still, so the breath's cost and the stream's are told apart |

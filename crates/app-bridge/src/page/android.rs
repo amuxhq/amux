@@ -6,6 +6,7 @@ use std::sync::Arc;
 use app_phone::{PhonePlace, PhoneScreen};
 use gui_android::View;
 pub use gui_android::{Installed, OnMain, halves, now, on_main};
+use jiff::tz::TimeZone;
 use phone_ui::{Look, Still};
 
 use super::PageHost;
@@ -13,6 +14,10 @@ use super::drawn::Page;
 use crate::PhoneApp;
 
 pub const LEAVES_FIELD_ON_SEND: bool = false;
+
+pub fn zone() -> TimeZone {
+    TimeZone::system()
+}
 
 /// What a page's view is made of.
 pub struct Shown(Rc<View>);

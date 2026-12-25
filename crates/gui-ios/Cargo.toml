@@ -6,6 +6,11 @@ license.workspace = true
 description = "A view in an iPhone app for the gui toolkit: UIKit, Metal and Core Text"
 publish = false
 
+[features]
+default = []
+# What a driving build measures and moves a page by, and a shipping one lacks.
+debug-tools = []
+
 [dependencies]
 gui = { workspace = true }
 

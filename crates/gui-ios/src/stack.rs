@@ -5,9 +5,9 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gui::geom::{Rect, Round};
-use gui::paint::{Frame, Layer, PagePlace};
-use gui_apple::{Gpu, Painted};
+use gui::geom::{Rect, Round, rect};
+use gui::paint::{Frame, Layer, PagePlace, Paint};
+use gui_apple::{Gpu, Painted, Shows};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{
@@ -57,8 +57,12 @@ impl Stack {
             match (piece, layer) {
                 (Piece::Paint(surface), _) => {
                     let metal = surface.metal();
-                    metal.setFrame(on.bounds());
-                    whole &= surface.ivars().show(&metal, frame, at, gpu, scale, true);
+                    let part = part_of(frame, at);
+                    metal.setFrame(points(part, scale));
+                    whole &=
+                        surface
+                            .ivars()
+                            .show(&metal, Shows { frame, at, part }, gpu, scale, true);
                 }
                 (Piece::Hosted(_, clip), Layer::Page(place)) => clip.place(place, scale),
                 (Piece::Hosted(..), Layer::Paint(_)) => {}
@@ -136,6 +140,17 @@ impl Stack {
                 surface.ivars().forget();
             }
         }
+    }
+
+    /// Gives up what was drawn, and the memory of it. The native views stay.
+    pub fn let_go(&self) {
+        self.pieces.borrow_mut().retain(|piece| match piece {
+            Piece::Paint(surface) => {
+                surface.removeFromSuperview();
+                false
+            }
+            Piece::Hosted(..) => true,
+        });
     }
 
     /// The view a native one stands in.
@@ -286,6 +301,31 @@ impl Clip {
             hosted.setNeedsLayout();
         }
     }
+}
+
+/// What of the frame a layer is painted over: all of it for the lowest, and
+/// for one over a native view a strip that holds what is on it, or the few
+/// buttons beside a field would take the memory of whole screens.
+fn part_of(frame: &Frame, at: usize) -> Rect {
+    // A strip that moves or grows a little keeps the memory it has.
+    const STEP: f32 = 64.0;
+    let (width, height) = (frame.width as f32, frame.height as f32);
+    let all = rect(0.0, 0.0, width, height);
+    let Some(Layer::Paint(paints)) = frame.layers.get(at).filter(|_| at > 0) else {
+        return all;
+    };
+    let breaths = frame.breaths.iter().filter(|it| it.layer == at);
+    let reaches = paints
+        .iter()
+        .map(Paint::reach)
+        .chain(breaths.map(|it| it.at));
+    let ends = reaches.map(|it| it.both(all)).filter(|it| !it.is_empty());
+    let ends = ends.map(|it| [it.y, it.bottom()]);
+    let [top, bottom] = ends
+        .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+        .unwrap_or_default();
+    let tall = (((bottom - top) / STEP).ceil().max(1.0) * STEP).min(height);
+    rect(0.0, top.floor().min(height - tall), width, tall)
 }
 
 /// From the view's pixels to its points.

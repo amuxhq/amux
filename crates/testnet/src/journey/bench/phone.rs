@@ -16,8 +16,11 @@ use super::{
     settle_stream, start_stream, write_topology,
 };
 use crate::journey::android_bench::host_model;
+use crate::journey::device::connected;
 use crate::journey::driver::Driver as _;
-use crate::journey::phone::{Launch, PhoneJourney, Setup, Target, ask, golden_device};
+use crate::journey::phone::{
+    Launch, PhoneJourney, Setup, Target, ask, device_app_name, golden_device,
+};
 use crate::journey::root;
 
 /// The optimised app `just bench-phone` builds, as the phone's performance
@@ -25,11 +28,10 @@ use crate::journey::root;
 const APP: &str = "target/ios/Measured-iphonesimulator/Amux.app";
 /// Warm opens, switches and folded parts taken in a run.
 const REPEATS: usize = 5;
-const PAGES: usize = 20;
 const STREAM_SECONDS: f64 = 30.0;
 
-pub(crate) fn run(runs: usize) -> ExitCode {
-    match measure(runs) {
+pub(crate) fn run(runs: usize, device: bool) -> ExitCode {
+    match measure(runs, device) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("bench-phone: {error}");
@@ -38,8 +40,13 @@ pub(crate) fn run(runs: usize) -> ExitCode {
     }
 }
 
-fn measure(runs: usize) -> Result<(), String> {
-    let app = root().join(APP);
+fn measure(runs: usize, device: bool) -> Result<(), String> {
+    let app = match device {
+        true => root()
+            .join("target/ios/Measured-iphoneos")
+            .join(device_app_name()),
+        false => root().join(APP),
+    };
     if !app.is_dir() {
         return Err(format!(
             "{} is not built; `just bench-phone` builds it",
@@ -48,7 +55,14 @@ fn measure(runs: usize) -> Result<(), String> {
     }
     let output = Output::new("phone")?;
     let topology = write_topology(&output.work, runs)?;
-    let (device, udid) = golden_device()?;
+    let (device, target) = if device {
+        let phone = connected()?;
+        let named = format!("{} (iOS {})", phone.model, phone.os_version);
+        (named, Target::Phone(phone))
+    } else {
+        let (device, udid) = golden_device()?;
+        (device, Target::Simulator(udid))
+    };
     let mut journey = PhoneJourney::serve(
         Setup {
             topology,
@@ -56,7 +70,7 @@ fn measure(runs: usize) -> Result<(), String> {
             goldens: output.client.clone(),
             app,
         },
-        &Target::Simulator(udid),
+        &target,
     )?;
     // Measured as it ships, glass and all.
     journey.flat = false;
@@ -84,8 +98,8 @@ fn measure(runs: usize) -> Result<(), String> {
          built in release, so its first opens are cold"
     ));
     recorder.note(
-        "warm opens are from home, switches back through home; scroll back is up to 20 pages; \
-         the phone folds runs of steps but not finished turns today, so its folded part is a run",
+        "warm opens are from home, switches back through home; the phone folds runs of \
+         steps but not finished turns today, so its folded part is a run",
     );
     report(
         &recorder,
@@ -99,9 +113,8 @@ fn one_run(journey: &mut PhoneJourney) -> Result<Vec<Sample>, String> {
     journey.launch(Launch {
         ..Launch::default()
     })?;
-    let (pairing, link) = journey.pairing_link(HOST)?;
-    journey.pair(&link)?;
-    pairing.wait(Duration::from_secs(30))?;
+    let gate = journey.gate(HOST)?;
+    journey.pair_through(HOST, &gate)?;
     for agent in [LONG, SHORT, STREAM] {
         journey.app_within(
             json!({"kind": "awaitAgent", "agent": agent, "seconds": 120}),
@@ -169,14 +182,6 @@ fn one_run(journey: &mut PhoneJourney) -> Result<Vec<Sample>, String> {
     take(
         "open folded long",
         &step(journey, "expand", None, Some(REPEATS))?,
-    );
-
-    // 4. Back through the long chat's history, from a fresh page.
-    step(journey, "home", None, None)?;
-    step(journey, "open", Some(LONG), None)?;
-    take(
-        "scroll back long",
-        &step(journey, "scroll", None, Some(PAGES))?,
     );
 
     // Idle: five seconds with the long chat open at rest.

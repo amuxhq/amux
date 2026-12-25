@@ -47,26 +47,35 @@ pub fn agent(look: &Look, it: &AgentRow, ruled: bool) -> El<Do> {
         maybe(stands, |stands| badge(look, stands)),
     ])
     .gap(6.0)
-    .least(0.0, 22.0);
+    .least(0.0, 22.0)
+    // The badge is the wider: out by half of that, it is centred over the
+    // provider's mark.
+    .pads([
+        0.0,
+        MARGIN - (badge_side(look) - provider_side(look)) / 2.0,
+        0.0,
+        MARGIN,
+    ]);
     let called = span(name(card).to_owned(), look.name, ink);
     let called = words(called).lines(if large { 2 } else { 1 });
-    let provider =
-        match card.native {
-            // Its parent's row names it.
-            true => nothing(),
-            false => provider_mark(&card.provider, look.grown(13.0).min(20.0), INK).unwrap_or_else(
-                || words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1),
-            ),
-        };
+    let called = row([called]).pad_xy(MARGIN, 0.0);
+    let provider = match card.native {
+        // Its parent's row names it.
+        true => nothing(),
+        false => provider_mark(&card.provider, provider_side(look), INK).unwrap_or_else(|| {
+            words(span(card.provider_name.clone(), look.caption, FAINT)).lines(1)
+        }),
+    };
     let said = maybe(line(fleet), |(said, caution)| {
         let ink = if caution { ACCENT } else { MUTED };
         own_words(look, &fleet.second_line, &said, ink).lines(if needs || large { 2 } else { 1 })
     });
     let below = row([said, space(), provider.stiff()])
         .gap(4.0)
-        .least(0.0, look.grown(19.0));
+        .least(0.0, look.grown(19.0))
+        .pad_xy(MARGIN, 0.0);
     let shown = column([place, called, below]).gap(3.0);
-    let shown = shown.pad_xy(MARGIN, 12.0).least(0.0, 64.0);
+    let shown = shown.pad_xy(0.0, 12.0).least(0.0, 64.0);
     column([
         pressed(it, shown),
         maybe(ruled.then_some(()), |()| {
@@ -114,6 +123,14 @@ fn pressed(it: &AgentRow, shown: El<Do>) -> El<Do> {
     swipes(row_of, before, after)
 }
 
+fn badge_side(look: &Look) -> f32 {
+    look.grown(22.0).min(36.0)
+}
+
+fn provider_side(look: &Look) -> f32 {
+    look.grown(13.0).min(20.0)
+}
+
 fn badge(look: &Look, stands: Stands) -> El<Do> {
     let ink = match stands {
         Stands::NeedsYou => ACCENT,
@@ -122,7 +139,7 @@ fn badge(look: &Look, stands: Stands) -> El<Do> {
         Stands::Working | Stands::Starting | Stands::Offline | Stands::Draft => FAINT,
     };
     let needs = stands == Stands::NeedsYou;
-    let side = look.grown(22.0).min(36.0);
+    let side = badge_side(look);
     middle(mark(stands.icon(), side * 0.64, ink))
         .size(side, side)
         .round(side / 2.0)

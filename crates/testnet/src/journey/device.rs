@@ -60,7 +60,9 @@ impl LinkHold {
                 "--name",
                 "sh.amux.journey.hold-link",
             ])
-            .args(["--timeout", "86400"])
+            // Its session ends after five minutes unless told otherwise, whatever
+            // the timeout, and the link goes with it.
+            .args(["--session-timeout", "86400", "--timeout", "86400"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

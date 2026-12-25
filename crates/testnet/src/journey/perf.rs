@@ -62,27 +62,34 @@ const MACHINES: &[(&str, &str)] = &[("Mac14,6", "pinned-mac")];
 const PHONES: &[EnrolledPhone] = &[EnrolledPhone {
     model: "iPhone15,2",
     name: "iphone-14-pro",
-    // Its first measurement with the simulator's headroom over it: the cold
-    // frame with the simulator's room in milliseconds (a share of 200 ms is
-    // inside one launch's spread), the reconciliations by the simulator's
-    // rule (the ungated launch plus the gated round trip, with 15% over),
-    // and the rest the simulator's budget over its baseline as a share.
+    // What it measured, with room over it as on the simulator.
     budgets: &[
         ("cold first frame", 260.0, Some(310.0)),
-        ("cold store read", 50.0, None),
-        ("cold fleet render", 60.0, None),
-        ("reconciliation at 0 ms", 60.0, None),
-        ("reconciliation at 100 ms", 283.0, None),
-        ("reconciliation through the relay at 100 ms", 513.0, None),
-        ("opening hitch time", 120.0, None),
-        ("opening main-thread CPU", 25.0, None),
+        ("cold store read", 160.0, None),
+        ("cold fleet render", 90.0, None),
+        ("reconciliation at 0 ms", 90.0, None),
+        ("reconciliation at 100 ms", 300.0, None),
+        ("reconciliation through the relay at 100 ms", 530.0, None),
+        ("opening hitch time", 75.0, None),
+        ("opening main-thread CPU", 12.0, None),
+        ("opening slowest frame", 14.0, None),
+        ("returning hitch time", 90.0, None),
+        ("returning slowest frame", 4.0, None),
         ("streaming hitch time", 5.0, None),
-        ("streaming main-thread CPU", 60.0, None),
-        ("streaming footprint", 100.0, None),
+        ("streaming main-thread CPU", 30.0, None),
+        ("streaming footprint", 110.0, None),
+        ("streaming frame work", 3.0, None),
+        ("streaming power", 60.0, None),
+        ("scrolling chat hitch time", 5.0, None),
+        ("scrolling chat frame work", 4.0, None),
+        ("scrolling home hitch time", 8.0, None),
+        ("scrolling home frame work", 4.0, None),
+        ("scrolling power", 40.0, None),
         ("idle transcript commits", 0.0, Some(0.0)),
-        ("idle display ticks", 0.0, Some(0.0)),
-        ("idle main-thread CPU", 8.0, None),
-        ("idle home main-thread CPU", 8.0, None),
+        ("idle frames drawn", 1.0, None),
+        ("idle power", 3.0, None),
+        ("idle main-thread CPU", 3.0, None),
+        ("idle home main-thread CPU", 3.0, None),
     ],
 }];
 
@@ -127,9 +134,12 @@ const STREAM_SECONDS: f64 = 20.0;
 /// Rows in each streamed burst, as `qualification::perf::phone` writes them.
 const STREAM_ROWS: i64 = 1_000;
 const IDLE_SECONDS: f64 = 5.0;
+/// How long a page is flicked through, half of it back and half forth.
+const SCROLL_SECONDS: f64 = 10.0;
 /// How long a chat's opening is watched from just before the tap: the
 /// push, the transcript's first build and its settling.
 const OPENING_SECONDS: f64 = 2.5;
+const RETURNING_SECONDS: f64 = 1.5;
 const LATENCIES_MS: [u64; 2] = [0, 100];
 /// A machine admits ten QUIC handshakes a minute from one address (its
 /// guard against a flood), and every launch here is one handshake to each
@@ -150,6 +160,7 @@ pub(crate) enum Group {
     Reconciliation,
     Opening,
     Streaming,
+    Scrolling,
     Idle,
 }
 
@@ -160,6 +171,7 @@ impl Group {
             Group::Reconciliation => "reconciliation",
             Group::Opening => "opening",
             Group::Streaming => "streaming",
+            Group::Scrolling => "scrolling",
             Group::Idle => "idle",
         }
     }
@@ -202,24 +214,16 @@ const fn budget(
     }
 }
 
-// The cold first frame's budget is set from a profile of the launch on the
-// pinned Mac: 300 ms loading images, of which 270 is the simulator's loader
-// on the main thread (85 of it dyld_sim re-pointing the shared cache at the
-// host, which a device does not do), 100 of UIKit building the scene, then
-// SwiftUI building a navigation stack, a tab bar and a home for the first
-// time; nothing of ours is among the heavy leaves. The home's system chrome
-// and its redrawn rows added about 100 ms to that, split in
-// docs/PERFORMANCE.md. The app's own growth since then added about 315 ms
-// more on the simulator and next to nothing on a phone, also in
-// docs/PERFORMANCE.md, so the budget is set from what the simulator measures
-// now. A phone has budgets of its own, in `PHONES`.
+// What the pinned Mac's simulator measured, with room over it
+// (docs/PERFORMANCE.md). Most of the cold first frame is the simulator's own
+// loader. A phone has budgets of its own, in `PHONES`.
 const BUDGETS: &[Budget] = &[
     budget(
         "cold first frame",
         "ms",
         Group::Cold,
-        1300.0,
-        Some(1350.0),
+        2050.0,
+        Some(2100.0),
         Some(15),
     ),
     // The store read is forty rows from SQLite and the node's own start;
@@ -228,59 +232,45 @@ const BUDGETS: &[Budget] = &[
     // waits for the same thread. Each is a part of the first frame, and a
     // part's budget cannot be looser than what a person would feel in the
     // whole.
-    budget("cold store read", "ms", Group::Cold, 50.0, None, Some(15)),
-    budget(
-        "cold fleet render",
-        "ms",
-        Group::Cold,
-        350.0,
-        None,
-        Some(15),
-    ),
-    // At 0 ms the fleet is current by the first frame, so this is the fleet
-    // render's budget. On the same network the fleet should be current
-    // within a few frames of the first one. A launch resumes every link with its first calls as
-    // early data, so over a gate it should cost one round trip more than the
-    // ungated launch: the budget is the ungated median the starting product
-    // measured (91.8 ms) plus the gated round trip, with the recipe's 15%
-    // over that. Through the relay the round trip crosses both gated legs,
-    // 400 ms; on the same network it is 200 ms.
+    budget("cold store read", "ms", Group::Cold, 160.0, None, Some(15)),
+    budget("cold fleet render", "ms", Group::Cold, 130.0, None, None),
+    // The fleet is current with the first frame that has it, or one or two
+    // after, and which moves from launch to launch: these and the fleet
+    // render are held to their ceilings and not to drift. A launch resumes
+    // every link with its first calls as early data, so over a gate it
+    // costs one round trip at most.
     budget(
         "reconciliation at 0 ms",
         "ms",
         Group::Reconciliation,
-        350.0,
+        130.0,
         None,
-        Some(15),
+        None,
     ),
     budget(
         "reconciliation at 100 ms",
         "ms",
         Group::Reconciliation,
-        600.0,
+        250.0,
         None,
-        Some(15),
+        None,
     ),
     budget(
         "reconciliation through the relay at 100 ms",
         "ms",
         Group::Reconciliation,
-        566.0,
+        400.0,
         None,
-        Some(15),
+        None,
     ),
     // Opening a chat whose agent is working, from home. The push is played
-    // by the render server, but the main thread spends about 200 ms building
-    // and laying out the page and its first rows, and the display link's
-    // hitch time is that stall: anything the main thread animates stops for
-    // it. The first measurement read 78 ms/s and 12.5%; the ceiling holds a
-    // stall half as long again, and the 20 ms/s the system list under the
-    // chat adds (docs/PERFORMANCE.md).
+    // by the render server; the hitches are the main thread building the
+    // page and what the system does for a push of its own.
     budget(
         "opening hitch time",
         "ms/s",
         Group::Opening,
-        140.0,
+        70.0,
         None,
         None,
     ),
@@ -288,9 +278,33 @@ const BUDGETS: &[Budget] = &[
         "opening main-thread CPU",
         "%",
         Group::Opening,
-        20.0,
+        10.0,
         None,
         Some(15),
+    ),
+    budget(
+        "opening slowest frame",
+        "ms",
+        Group::Opening,
+        16.0,
+        None,
+        None,
+    ),
+    budget(
+        "returning hitch time",
+        "ms/s",
+        Group::Opening,
+        70.0,
+        None,
+        None,
+    ),
+    budget(
+        "returning slowest frame",
+        "ms",
+        Group::Opening,
+        4.0,
+        None,
+        None,
     ),
     budget(
         "streaming hitch time",
@@ -304,7 +318,7 @@ const BUDGETS: &[Budget] = &[
         "streaming main-thread CPU",
         "%",
         Group::Streaming,
-        60.0,
+        20.0,
         None,
         Some(15),
     ),
@@ -314,10 +328,54 @@ const BUDGETS: &[Budget] = &[
         "streaming footprint",
         "MB",
         Group::Streaming,
-        120.0,
+        70.0,
         None,
         Some(10),
     ),
+    budget(
+        "streaming frame work",
+        "ms",
+        Group::Streaming,
+        3.0,
+        None,
+        None,
+    ),
+    budget("streaming power", "mW", Group::Streaming, 250.0, None, None),
+    // A thumb flicking the page in front over and over, which nothing but
+    // drawing every frame in time makes smooth.
+    budget(
+        "scrolling chat hitch time",
+        "ms/s",
+        Group::Scrolling,
+        5.0,
+        None,
+        None,
+    ),
+    budget(
+        "scrolling chat frame work",
+        "ms",
+        Group::Scrolling,
+        4.0,
+        None,
+        None,
+    ),
+    budget(
+        "scrolling home hitch time",
+        "ms/s",
+        Group::Scrolling,
+        5.0,
+        None,
+        None,
+    ),
+    budget(
+        "scrolling home frame work",
+        "ms",
+        Group::Scrolling,
+        4.0,
+        None,
+        None,
+    ),
+    budget("scrolling power", "mW", Group::Scrolling, 120.0, None, None),
     budget(
         "idle transcript commits",
         "count",
@@ -326,28 +384,16 @@ const BUDGETS: &[Budget] = &[
         Some(0.0),
         Some(0),
     ),
-    budget(
-        "idle display ticks",
-        "count",
-        Group::Idle,
-        0.0,
-        Some(0.0),
-        Some(0),
-    ),
-    // What the two counts cannot see: a SwiftUI animation that never stops
-    // (a `TimelineView` driving a working mark or the activity line) keeps
-    // the main thread busy on every display frame without asking for a tick
-    // or committing a row. Held to a ceiling alone. With the motion run by
-    // Core Animation, what is left is the one-second clock of the activity
-    // line's words and the run's own frame counter (about 2% in a chat, 3%
-    // on home); one animation back on SwiftUI's clock costs about 16% on a
-    // phone and would cross it.
-    budget("idle main-thread CPU", "%", Group::Idle, 8.0, None, None),
+    budget("idle frames drawn", "/s", Group::Idle, 1.0, None, None),
+    budget("idle power", "mW", Group::Idle, 5.0, None, None),
+    // The working marks move for as long as an agent works, and Core
+    // Animation moves them: nothing here is to be drawn for it.
+    budget("idle main-thread CPU", "%", Group::Idle, 3.0, None, None),
     budget(
         "idle home main-thread CPU",
         "%",
         Group::Idle,
-        8.0,
+        3.0,
         None,
         None,
     ),
@@ -526,14 +572,8 @@ impl Run {
     /// all of them.
     fn gate_the_machines(&mut self) -> Result<(), String> {
         for host in HOSTS {
-            let reply = self.journey.request(
-                Control::LanGate {
-                    host: host.to_owned(),
-                },
-                None,
-            )?;
-            let addr = reply["addr"].as_str().ok_or("the gate has no address")?;
-            self.gates.insert(host, addr.to_owned());
+            let gate = self.journey.gate(host)?;
+            self.gates.insert(host, gate);
         }
         Ok(())
     }
@@ -620,33 +660,7 @@ impl Run {
     /// link after it cross the gate.
     fn pair_through_the_gates(&mut self) -> Result<(), String> {
         for host in HOSTS {
-            let (mut pairing, link) = self.journey.pairing_link(host)?;
-            let gated = gated_link(&link, &self.gates[host])?;
-            let deadline = Instant::now() + Duration::from_secs(60);
-            let mut warned = false;
-            loop {
-                match self.journey.pair(&gated) {
-                    Ok(_) => break,
-                    Err(super::phone::AppError::Refused(error)) => {
-                        if Instant::now() > deadline {
-                            pairing.kill();
-                            return Err(error);
-                        }
-                        if !warned {
-                            eprintln!(
-                                "waiting for phone to discover {host} over Bonjour (if Local Network prompt is shown, tap Allow)..."
-                            );
-                            warned = true;
-                        }
-                        std::thread::sleep(Duration::from_secs(2));
-                    }
-                    Err(error) => {
-                        pairing.kill();
-                        return Err(error.into());
-                    }
-                }
-            }
-            pairing.wait(Duration::from_secs(30))?;
+            self.journey.pair_through(host, &self.gates[host])?;
         }
         let agents = (0..FLEET_AGENTS)
             .map(|at| format!("agent-{at:02}"))
@@ -936,16 +950,19 @@ impl Run {
                 self.finish_profiler(profiler)?;
             }
             let commits = measured["transcriptCommits"].as_f64().unwrap_or_default();
-            let ticks = measured["idleTicks"].as_f64().unwrap_or_default();
+            let drawn = measured["drawnFrames"].as_f64().unwrap_or_default() / IDLE_SECONDS;
+            let power = measured["cpuMilliwatts"].as_f64().unwrap_or_default();
             let cpu = measured["mainThreadCpuPercent"]
                 .as_f64()
                 .unwrap_or_default();
             self.sample("idle transcript commits", commits);
-            self.sample("idle display ticks", ticks);
+            self.sample("idle frames drawn", drawn);
+            self.sample("idle power", power);
             self.sample("idle main-thread CPU", cpu);
             self.note(format!(
-                "idle {}: {commits} commits, {ticks} ticks, main thread {cpu:.1}% over {IDLE_SECONDS:.0} s",
-                attempt + 1
+                "idle {}: {commits} commits, main thread {cpu:.1}%, {}",
+                attempt + 1,
+                spent(&measured)
             ));
         }
         Ok(())
@@ -994,7 +1011,7 @@ impl Run {
                 self.finish_profiler(profiler)?;
             }
             self.journey.wait(composes, "the chat")?;
-            self.journey.back()?;
+            self.returning(attempt)?;
             let hitch = measurement["hitchMsPerS"].as_f64().unwrap_or_default();
             let cpu = measurement["mainThreadCpuPercent"]
                 .as_f64()
@@ -1002,8 +1019,10 @@ impl Run {
             let frames = measurement["frames"].as_f64().unwrap_or_default();
             self.sample("opening hitch time", hitch);
             self.sample("opening main-thread CPU", cpu);
+            self.sample("opening slowest frame", frame_work(&measurement)[2]);
             self.note(format!(
-                "opening {attempt}: {frames} frames, hitch {hitch:.2} ms/s, main thread {cpu:.1}% over {OPENING_SECONDS} s"
+                "opening {attempt}: {frames} frames, hitch {hitch:.2} ms/s, main thread {cpu:.1}% over {OPENING_SECONDS} s, {}",
+                spent(&measurement)
             ));
         }
         // Left on: the conversation is opened next, by a tap that needs
@@ -1012,9 +1031,31 @@ impl Run {
         Ok(())
     }
 
+    /// From the open chat back to home, which was not drawn meanwhile.
+    fn returning(&mut self, attempt: usize) -> Result<(), String> {
+        std::thread::sleep(Duration::from_secs(1));
+        let door = self.journey.door();
+        let goes = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            ask(door, &json!({"kind": "back"}), Duration::from_secs(30))
+        });
+        let measurement = self.measure(RETURNING_SECONDS)?;
+        goes.join()
+            .map_err(|_| "the way back panicked".to_owned())??;
+        let hitch = measurement["hitchMsPerS"].as_f64().unwrap_or_default();
+        self.sample("returning hitch time", hitch);
+        self.sample("returning slowest frame", frame_work(&measurement)[2]);
+        self.note(format!(
+            "returning {attempt}: hitch {hitch:.2} ms/s over {RETURNING_SECONDS} s, {}",
+            spent(&measurement)
+        ));
+        Ok(())
+    }
+
     /// Home with nothing arriving, after the same settle: what the main
     /// thread costs while somebody looks at a fleet whose agents work.
     fn idle_home(&mut self) -> Result<(), String> {
+        back_to_row(&mut self.journey, STREAM_AGENT)?;
         for attempt in 0..SAMPLES {
             std::thread::sleep(Duration::from_secs(2));
             let measured = self.measure(IDLE_SECONDS)?;
@@ -1023,8 +1064,9 @@ impl Run {
                 .unwrap_or_default();
             self.sample("idle home main-thread CPU", cpu);
             self.note(format!(
-                "idle home {}: main thread {cpu:.1}% over {IDLE_SECONDS:.0} s",
-                attempt + 1
+                "idle home {}: main thread {cpu:.1}%, {}",
+                attempt + 1,
+                spent(&measured)
             ));
         }
         Ok(())
@@ -1067,13 +1109,68 @@ impl Run {
             self.sample("streaming hitch time", reading("hitchMsPerS"));
             self.sample("streaming main-thread CPU", reading("mainThreadCpuPercent"));
             self.sample("streaming footprint", reading("footprintMB"));
+            self.sample("streaming frame work", frame_work(&measured)[1]);
+            self.sample("streaming power", reading("cpuMilliwatts"));
             self.note(format!(
-                "stream {}: {arrived} rows, {} frames, hitch {:.2} ms/s, CPU {:.1}%, footprint {:.1} MB",
+                "stream {}: {arrived} rows, {} frames, hitch {:.2} ms/s, CPU {:.1}%, footprint {:.1} MB, {}",
                 attempt + 1,
                 measured["frames"],
                 reading("hitchMsPerS"),
                 reading("mainThreadCpuPercent"),
                 reading("footprintMB"),
+                spent(&measured),
+            ));
+        }
+        Ok(())
+    }
+
+    /// The page in front flicked back and forth, measured on another
+    /// connection meanwhile. Only the first page of a run is recorded.
+    fn scrolling(&mut self, page: &'static str) -> Result<(), String> {
+        for attempt in 0..SAMPLES {
+            std::thread::sleep(Duration::from_secs(1));
+            let profiler = if self.traces(Group::Scrolling) {
+                Some(self.start_profiler(SCROLL_SECONDS + 4.0, Watch::App)?)
+            } else {
+                None
+            };
+            let door = self.journey.door();
+            let flicks = json!({"kind": "bench", "action": "fling", "seconds": SCROLL_SECONDS});
+            let flicking = std::thread::spawn(move || {
+                ask(
+                    door,
+                    &flicks,
+                    Duration::from_secs_f64(SCROLL_SECONDS + 30.0),
+                )
+            });
+            let measured = self.measure(SCROLL_SECONDS)?;
+            let flicked = flicking
+                .join()
+                .map_err(|_| "the flicking panicked".to_owned())??;
+            if flicked["kind"] != "benchmark" {
+                return Err(format!("nothing was flicked: {flicked}"));
+            }
+            if let Some(profiler) = profiler {
+                self.finish_profiler(profiler)?;
+            }
+            let hitch = measured["hitchMsPerS"].as_f64().unwrap_or_default();
+            let work = frame_work(&measured)[1];
+            if page == "home" {
+                self.sample("scrolling home hitch time", hitch);
+                self.sample("scrolling home frame work", work);
+            } else {
+                self.sample("scrolling chat hitch time", hitch);
+                self.sample("scrolling chat frame work", work);
+                let power = measured["cpuMilliwatts"].as_f64().unwrap_or_default();
+                self.sample("scrolling power", power);
+            }
+            self.note(format!(
+                "scrolling {page} {}: hitch {hitch:.2} ms/s, main thread {:.1}%, {}",
+                attempt + 1,
+                measured["mainThreadCpuPercent"]
+                    .as_f64()
+                    .unwrap_or_default(),
+                spent(&measured)
             ));
         }
         Ok(())
@@ -1308,7 +1405,13 @@ impl Run {
             self.relay_launches(LATENCIES_MS[LATENCIES_MS.len() - 1])?;
             self.come_home()?;
         }
-        if self.takes(Group::Idle) || self.takes(Group::Opening) || self.takes(Group::Streaming) {
+        let after_launch = [
+            Group::Idle,
+            Group::Opening,
+            Group::Scrolling,
+            Group::Streaming,
+        ];
+        if after_launch.into_iter().any(|group| self.takes(group)) {
             self.journey.quit()?;
             self.space_launches();
             self.relaunch()?;
@@ -1319,6 +1422,13 @@ impl Run {
             if self.takes(Group::Opening) {
                 self.openings()?;
             }
+            // Before the page it leaves scrolled is left for good, and the
+            // chat's own flicking is the one recorded.
+            let trace = self.trace.take();
+            if self.takes(Group::Scrolling) {
+                self.scrolling("home")?;
+            }
+            self.trace = trace;
             self.open_the_conversation()?;
             self.check_condition("before idle and streaming")?;
             if self.takes(Group::Idle) {
@@ -1328,9 +1438,45 @@ impl Run {
                 self.streaming()?;
                 self.check_condition("after streaming")?;
             }
+            // Last: it leaves the chat somewhere in the middle.
+            if self.takes(Group::Scrolling) {
+                self.scrolling("chat")?;
+                self.check_condition("after scrolling")?;
+            }
         }
         Ok(())
     }
+}
+
+/// What a drawn frame cost the main thread, in milliseconds: the middle one,
+/// the slowest in twenty and the slowest.
+fn frame_work(measured: &Value) -> [f64; 3] {
+    three(&measured["frameWork"])
+}
+
+fn three(of: &Value) -> [f64; 3] {
+    [0, 1, 2].map(|at| of[at].as_f64().unwrap_or_default())
+}
+
+/// The rest of what a stretch took, for the report's notes.
+fn spent(measured: &Value) -> String {
+    let reading = |key: &str| measured[key].as_f64().unwrap_or_default();
+    let spread = |key: &str| {
+        let [middle, slow, slowest] = three(&measured[key]);
+        format!("{middle:.1}/{slow:.1}/{slowest:.1}")
+    };
+    format!(
+        "drew {:.0} frames in {:.0} s, each (middle/1 in 20/slowest ms) work {}, make {}, show {}; \
+         all threads {:.1}%, CPU {:.0} mW, GPU {:.1}%",
+        reading("drawnFrames"),
+        reading("seconds"),
+        spread("frameWork"),
+        spread("frameMake"),
+        spread("frameShow"),
+        reading("processCpuPercent"),
+        reading("cpuMilliwatts"),
+        reading("gpuPercent"),
+    )
 }
 
 fn exited_within(child: &mut Child, within: Duration) -> bool {
@@ -1402,31 +1548,6 @@ fn export_tables(trace: &Path) -> Result<Vec<String>, String> {
         }
     }
     Ok(exported)
-}
-
-/// The pairing link with the gate's address in place of the machine's.
-fn gated_link(link: &str, gate: &str) -> Result<String, String> {
-    let (page, _) = link
-        .split_once("/p#")
-        .ok_or_else(|| format!("the pairing link {link} is no pairing page"))?;
-    let mut invitation =
-        node::parse_pair_link(link).map_err(|error| format!("the pairing link: {error}"))?;
-    let gate: std::net::SocketAddr = gate
-        .parse()
-        .map_err(|error| format!("the gate {gate}: {error}"))?;
-    match gate.ip() {
-        std::net::IpAddr::V4(ip) => {
-            invitation.port = gate.port();
-            invitation.addrs = vec![ip];
-        }
-        std::net::IpAddr::V6(_) => {
-            // Binary QR links carry IPv4 addresses only; over the USB IPv6
-            // link, FrontAdvert advertises each host's gate over Bonjour.
-            invitation.port = 0;
-            invitation.addrs.clear();
-        }
-    }
-    Ok(node::qr_link(page, &invitation))
 }
 
 // --- judging -------------------------------------------------------------
@@ -2211,7 +2332,7 @@ mod tests {
             name: "desk".to_owned(),
         };
         let link = node::qr_link("http://127.0.0.1:9", &invitation);
-        let rewritten = gated_link(&link, "127.0.0.1:6000").unwrap();
+        let rewritten = crate::journey::phone::gated_link(&link, "127.0.0.1:6000").unwrap();
         assert!(
             rewritten.starts_with("http://127.0.0.1:9/p#"),
             "{rewritten}"
@@ -2252,7 +2373,7 @@ mod tests {
         let metrics: Vec<&str> = verdict.results.iter().map(|result| result.metric).collect();
         assert_eq!(metrics, ["cold first frame"]);
         let verdict = judge(
-            &samples(&[("cold first frame", &[400.0, 610.0, 520.0, 530.0, 1400.0])]),
+            &samples(&[("cold first frame", &[400.0, 610.0, 520.0, 530.0, 2400.0])]),
             BUDGETS,
             None,
             &[],
@@ -2347,7 +2468,7 @@ mod tests {
     #[test]
     fn a_count_metric_has_no_slack() {
         let verdict = judge(
-            &samples(&[("idle display ticks", &[0.0, 0.0, 1.0, 0.0, 0.0])]),
+            &samples(&[("idle transcript commits", &[0.0, 0.0, 1.0, 0.0, 0.0])]),
             BUDGETS,
             None,
             &[],

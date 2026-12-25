@@ -7,7 +7,7 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
-use gui::geom::{Rect, rect};
+use gui::geom::{Point, Rect, rect};
 use gui::paint::{Data, Paint, Picture, Pixels, Rgba, Shape, Text, What};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
@@ -158,18 +158,19 @@ impl Gpu {
         SHARED.with_borrow_mut(|it| it.get_or_insert_with(|| Rc::new(Self::new())).clone())
     }
 
-    /// Draws `paints` over `ground` into the layer's next picture, which
+    /// Draws `paints` over `ground` into the layer's next picture, which has
+    /// the part of the frame from `from` on, as large as the picture is. It
     /// shows with the Core Animation transaction under way, so what it draws
     /// and where the window's views stand change in the same step. False when
     /// the layer had none to give, as while the display sleeps.
-    pub fn draw(&self, layer: &CAMetalLayer, ground: Rgba, paints: &[Paint]) -> bool {
+    pub fn draw(&self, layer: &CAMetalLayer, from: Point, ground: Rgba, paints: &[Paint]) -> bool {
         // A picture lent and not given back is kept from the layer, which then
         // makes another.
         autoreleasepool(|_| {
             let Some(drawable) = layer.nextDrawable() else {
                 return false;
             };
-            let commands = self.encode(&drawable.texture(), ground, paints);
+            let commands = self.encode(&drawable.texture(), from, ground, paints);
             commands.commit();
             commands.waitUntilScheduled();
             drawable.present();
@@ -180,6 +181,7 @@ impl Gpu {
     fn encode(
         &self,
         target: &ProtocolObject<dyn MTLTexture>,
+        from: Point,
         ground: Rgba,
         paints: &[Paint],
     ) -> Retained<ProtocolObject<dyn MTLCommandBuffer>> {
@@ -201,13 +203,14 @@ impl Gpu {
             .renderCommandEncoderWithDescriptor(&pass)
             .expect("a pass with a target encodes");
         if !drawing.quads.is_empty() {
-            let size = [target.width() as f32, target.height() as f32];
+            let (width, height) = (target.width() as f32, target.height() as f32);
+            let shows = [from.x, from.y, width, height];
             let quads = self.buffer(&drawing.quads);
             let paints = self.buffer(&drawing.paints);
             encoder.setRenderPipelineState(&self.pipeline);
             unsafe {
                 encoder.setVertexBuffer_offset_atIndex(Some(&quads), 0, 0);
-                encoder.setVertexBytes_length_atIndex(NonNull::from(&size).cast(), 8, 2);
+                encoder.setVertexBytes_length_atIndex(NonNull::from(&shows).cast(), 16, 2);
                 encoder.setFragmentBuffer_offset_atIndex(Some(&paints), 0, 0);
                 encoder.setFragmentTexture_atIndex(Some(&self.masks.borrow().texture), 0);
                 encoder.setFragmentTexture_atIndex(Some(&self.colours.borrow().texture), 1);
@@ -598,7 +601,7 @@ mod tests {
         let [Layer::Paint(paints)] = &frame.layers[..] else {
             panic!("one layer");
         };
-        let commands = gpu.encode(&target, frame.ground, paints);
+        let commands = gpu.encode(&target, Point::default(), frame.ground, paints);
         commands.commit();
         commands.waitUntilCompleted();
         let mut pixels = vec![0; width * height * 4];

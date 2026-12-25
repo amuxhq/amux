@@ -7,13 +7,15 @@ import UIKit
 @MainActor
 enum DoorHeard {
     /// The system names much of what it draws only while something reads the
-    /// screen, so this says that something does, in this app alone.
-    static func begin() {
+    /// screen, so this says that something does, in this app alone. It loads a
+    /// good deal to do so, which no person's phone does as the app opens, so
+    /// it waits until something is first read.
+    private static let reading: Void = {
         guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
               let symbol = dlsym(library, "_AXSSetAutomationEnabled")
         else { return }
         unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(1)
-    }
+    }()
 
     struct One {
         let node: NSObject
@@ -24,6 +26,7 @@ enum DoorHeard {
     /// Everything heard, in the order VoiceOver goes through it: what is
     /// presented over the app after what it leaves of the app.
     static func all() -> [One] {
+        reading
         guard let window = DoorWindow.current else { return [] }
         let found = ([window] + DoorWindow.others.reversed()).flatMap(all(in:))
         // The tab bar's own buttons say no more than its tabs do; a page's title

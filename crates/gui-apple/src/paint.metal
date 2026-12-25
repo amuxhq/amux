@@ -36,12 +36,12 @@ struct Corner {
 
 vertex Corner corner(
     uint vertex_id [[vertex_id]], uint instance [[instance_id]], constant Quad *quads [[buffer(0)]],
-    constant float2 &size [[buffer(2)]]) {
+    constant float4 &shows [[buffer(2)]]) {
     constant Quad &quad = quads[instance];
     float2 unit = float2(vertex_id & 1, vertex_id >> 1);
     Corner out;
     out.place = quad.at.xy + unit * quad.at.zw;
-    out.position = float4(out.place / size * float2(2, -2) + float2(-1, 1), 0, 1);
+    out.position = float4((out.place - shows.xy) / shows.zw * float2(2, -2) + float2(-1, 1), 0, 1);
     out.texel = quad.from.xy + unit * quad.from.zw;
     out.paint = quad.paint;
     out.kind = quad.kind;

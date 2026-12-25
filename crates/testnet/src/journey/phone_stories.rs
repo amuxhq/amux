@@ -538,11 +538,12 @@ pub(super) fn open_agent<D: Driver>(journey: &mut D, name: &str) -> Result<(), S
 }
 
 /// The fleet with the agent's row in sight, which is looked for from the top
-/// of the list down: it keeps the place it was left at.
+/// of the list down: it keeps the place it was left at. An agent at work
+/// stands at the list's end.
 pub(super) fn back_to_row<D: Driver>(journey: &mut D, agent: &str) -> Result<(), String> {
     journey.wait(|drawn| drawn.on("agents"), "the fleet")?;
     let deadline = Instant::now() + Duration::from_secs(60);
-    for direction in ["top", "down", "down", "down"].iter().cycle() {
+    for direction in ["top", "down", "down", "down", "bottom"].iter().cycle() {
         journey.app(json!({"kind": "settle"}))?;
         let drawn = journey.elements()?;
         if drawn.has(agent) {

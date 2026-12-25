@@ -11308,6 +11308,7 @@ third_party_rust_library(
         "NSSet",
         "NSString",
         "NSThread",
+        "NSTimeZone",
         "NSTimer",
         "NSURL",
         "NSURLError",

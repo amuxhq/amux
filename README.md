@@ -91,10 +91,11 @@ or use the [gRPC API](proto/amux/v1) from your language of choice.
 
 ## How amux works
 
-**Fast on every device.** All amux apps are native and share a Rust core.
-Your phone shows the last agent list, then fetches only what changed. On an
-iPhone 14 Pro running iOS 27, the median time from cold launch to the first
-list was [201 ms](https://amux.sh/iphone-14-pro-ios27.json).
+**Native, with no Electron.** All amux apps are native and share a Rust core.
+The Mac app and its background service take up
+[72 MB](https://amux.sh/performance.json), about a tenth of a typical desktop
+AI app. On an iPhone 14 Pro, amux opens with your agents on screen in about
+0.2 seconds.
 
 **Keep work and personal separate.** [Switch profiles](docs/guide/understand/how-amux-works.md#accounts-and-profiles)
 without disconnecting either one. Each has its own agents, history and paired

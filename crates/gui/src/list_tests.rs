@@ -446,6 +446,21 @@ fn a_reader_at_the_end_stays_there_as_rows_come_and_one_in_history_does_not_move
 }
 
 #[test]
+fn what_streams_in_at_the_end_is_told_of_once_it_pauses() {
+    let mut screen = shown(many(0..50, 20.0), chat);
+    screen.pass(300);
+    let so_far = screen.made(|made| made.told.len());
+    for id in 50..70 {
+        screen.push(many(id..id + 1, 20.0));
+        screen.pass(20);
+    }
+    assert_eq!(screen.made(|made| made.told.len()), so_far);
+    screen.pass(250);
+    assert_eq!(screen.made(|made| made.told.len()), so_far + 1);
+    assert_eq!(screen.told().row, Some(55), "the top of what shows now");
+}
+
+#[test]
 fn a_reader_who_comes_within_the_slack_follows_again_at_once() {
     let mut screen = shown(many(0..50, 20.0), chat);
     screen.wheel(100.0);

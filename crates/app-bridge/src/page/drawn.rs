@@ -17,7 +17,7 @@ use gui::el::{El, Offer, nothing};
 use gui::geom::Rect;
 use gui::turns::{App, Turns};
 use gui::window::{Around, Ask, Clip, Time, Window};
-use jiff::Zoned;
+use jiff::Timestamp;
 use phone_ui::bar::{Bar, Button, Choice, Does, On, Shows as Seen, bar};
 use phone_ui::{Do, Drawn, FromApp, Hosts, Kept, Look, Made, Now, WebNow, Written};
 
@@ -67,7 +67,7 @@ struct From {
 impl From {
     fn now(&self) -> Now {
         Now {
-            at: Zoned::now(),
+            at: Timestamp::now().to_zoned(system::zone()),
             halves: self.halves.get(),
         }
     }

@@ -636,10 +636,13 @@ pub(crate) struct Told {
 }
 
 impl Told {
-    /// It is the same but for how far down the row the reader is.
+    /// It is the same but for how far down the row the reader is, and for
+    /// which row that is while the list goes along with what comes at its end:
+    /// they have gone nowhere.
     fn nearly(&self, other: &Self) -> bool {
+        let follows = self.at_end && other.at_end;
         let of = |it: &Self| {
-            let row = it.row.map(|it| it.1);
+            let row = it.row.filter(|_| !follows).map(|it| it.1);
             (it.at_end, row, it.before, it.went, it.by_reader)
         };
         of(self) == of(other)
@@ -991,6 +994,9 @@ pub(crate) struct Roll<A> {
     /// When the reader last moved it, and whether their fingers are on it.
     moved: Option<Time>,
     fingers: bool,
+    /// The row it was at as it was last laid out, and since when: at the end
+    /// rows that come take it along.
+    since: Option<(RowId, Time)>,
     /// What moved it since it was last laid out, if the reader did.
     pushed: Option<Scrolling>,
     /// What is left of moves that were not whole pixels.
@@ -1073,6 +1079,7 @@ impl<A: 'static> Roll<A> {
             drag: None,
             picking: None,
             settled: Time::ZERO,
+            since: None,
             told: None,
             now_at: None,
             said: Vec::new(),
@@ -2011,12 +2018,23 @@ impl<A: 'static> Roll<A> {
         self.is_held() || self.drag.is_some() || self.moved.is_some_and(|moved| now < moved + rests)
     }
 
+    /// Until when it counts as taken along by the rows that come.
+    fn carried(&self) -> Option<Time> {
+        let since = self.since.filter(|_| self.following && self.told.is_some());
+        since.map(|(_, since)| since + RESTS)
+    }
+
     /// Works out what there would be to say of where the reader is.
     fn look(&mut self, now: Time) {
         if !self.list.tells() {
             return;
         }
-        let told = self.reads(now);
+        let mut told = self.reads(now);
+        let row = told.row.map(|it| it.1);
+        if self.since.map(|it| it.0) != row {
+            self.since = row.map(|row| (row, now));
+        }
+        told.rests &= self.carried().is_none_or(|until| now >= until);
         let news = match &self.told {
             None => true,
             Some(was) if told.rests => !was.is(&told),
@@ -2847,12 +2865,16 @@ impl<A: 'static> Roll<A> {
         if runs {
             return Some(Time::ZERO);
         }
-        let moved = self.moved?;
+        let carried = self.carried().filter(|at| *at > self.settled);
+        let Some(moved) = self.moved else {
+            return carried;
+        };
         let rests = moved + if self.fingers { LOST } else { RESTS };
         let fades = moved + BAR_STAYS;
         let fading = !always && self.settled >= fades && self.settled < fades + BAR_FADES;
         let times = [rests, fades, fades + BAR_FADES];
         let times = times.into_iter().filter(|at| *at > self.settled);
+        let times = times.chain(carried);
         times.chain(fading.then_some(Time::ZERO)).min()
     }
 

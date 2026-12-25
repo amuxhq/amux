@@ -49,10 +49,28 @@ public struct Measurement: Codable, Sendable, Equatable {
     public let idleTicks: Int
     /// Rows a chat on screen took from the runtime; an idle chat takes none.
     public let transcriptCommits: Int
+    /// Every thread's share of one core.
+    public let processCpuPercent: Double
+    /// What the system reckons the process's CPU drew, in milliwatts; the
+    /// display and the GPU are not in it. Zero where it doesn't say, as on a
+    /// simulator.
+    public let cpuMilliwatts: Double
+    /// Percent of the stretch the GPU worked for the process.
+    public let gpuPercent: Double
+    /// Frames the app's own toolkit drew, a screen at rest drawing none.
+    public let drawnFrames: Int
+    /// What a drawn frame cost the main thread, in milliseconds of its work:
+    /// the middle one, the slowest in twenty, and the slowest.
+    public let frameWork: [Double]
+    /// The same of how long each took to make, waits and all, and then to
+    /// hand over.
+    public let frameMake: [Double]
+    public let frameShow: [Double]
 
     public init(
         seconds: Double, frames: Int, hitchMsPerS: Double, mainThreadCpuPercent: Double,
-        footprintMB: Double, idleTicks: Int, transcriptCommits: Int
+        footprintMB: Double, idleTicks: Int, transcriptCommits: Int,
+        power: PowerWatch.Drawn, frameCosts: [Double]
     ) {
         self.seconds = seconds
         self.frames = frames
@@ -61,6 +79,60 @@ public struct Measurement: Codable, Sendable, Equatable {
         self.footprintMB = footprintMB
         self.idleTicks = idleTicks
         self.transcriptCommits = transcriptCommits
+        processCpuPercent = power.cpuPercent
+        cpuMilliwatts = power.cpuMilliwatts
+        gpuPercent = power.gpuPercent
+        drawnFrames = frameCosts.count / 3
+        func spread(_ of: Int) -> [Double] {
+            let sorted = stride(from: of, to: frameCosts.count, by: 3).map { frameCosts[$0] }.sorted()
+            guard let slowest = sorted.last else { return [0, 0, 0] }
+            return [sorted[sorted.count / 2], sorted[sorted.count * 19 / 20], slowest]
+        }
+        frameMake = spread(0)
+        frameShow = spread(1)
+        frameWork = spread(2)
+    }
+}
+
+/// What the whole process drew between two readings, as the system accounts
+/// for it.
+public struct PowerWatch: Sendable {
+    public struct Drawn: Sendable {
+        let cpuPercent: Double
+        let cpuMilliwatts: Double
+        let gpuPercent: Double
+    }
+
+    private let began = Self.reading()
+
+    public init() {}
+
+    public func drawn() -> Drawn {
+        let ended = Self.reading()
+        let seconds = max(ended.wall - began.wall, 0.001)
+        return Drawn(
+            cpuPercent: (ended.cpu - began.cpu) / seconds * 100,
+            cpuMilliwatts: Double(ended.nanojoules &- began.nanojoules) / 1e6 / seconds,
+            gpuPercent: Double(ended.gpu &- began.gpu) / 1e9 / seconds * 100)
+    }
+
+    private static func reading() -> (wall: CFTimeInterval, cpu: Double, nanojoules: UInt64, gpu: UInt64) {
+        var used = rusage()
+        getrusage(RUSAGE_SELF, &used)
+        let cpu = Double(used.ru_utime.tv_sec + used.ru_stime.tv_sec)
+            + Double(used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1e6
+        var info = task_power_info_v2_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_power_info_v2_data_t>.size / MemoryLayout<natural_t>.size)
+        let read = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_POWER_INFO_V2), $0, &count)
+            }
+        }
+        let known = read == KERN_SUCCESS
+        return (
+            CACurrentMediaTime(), cpu, known ? info.task_energy : 0,
+            known ? info.gpu_energy.task_gpu_utilisation : 0)
     }
 }
 

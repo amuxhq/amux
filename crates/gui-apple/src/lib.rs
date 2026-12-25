@@ -14,5 +14,5 @@ pub mod video;
 
 pub use installed::Installed;
 pub use metal::Gpu;
-pub use painted::Painted;
+pub use painted::{Painted, Shows};
 pub use pixels::pixels_of;

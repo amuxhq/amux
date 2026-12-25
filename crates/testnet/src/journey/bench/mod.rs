@@ -57,6 +57,8 @@ pub(crate) fn write_topology(work: &Path, runs: usize) -> Result<PathBuf, String
     let mut topology = Topology::new().host_decl(HostDecl {
         name: HOST.to_owned(),
         lan: true,
+        // A phone on a cable finds it by no other way.
+        bonjour: true,
         ..HostDecl::default()
     });
     let streams = std::iter::repeat_n(streaming(), runs);

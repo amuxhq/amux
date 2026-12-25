@@ -38,7 +38,8 @@ final class DoorHost {
     @ObservationIgnored private var held: UIBackgroundTaskIdentifier = .invalid
 
     func adopt(_ delegate: AppDelegate) {
-        DoorHeard.begin()
+        // A run on a phone has nobody there to keep it from locking.
+        UIApplication.shared.isIdleTimerDisabled = true
         self.delegate = delegate
         host = delegate.host
     }
@@ -372,6 +373,10 @@ final class DoorHost {
         let cpu = CPUWatch()
         let idleTicks = Signposts.count(.idleTick)
         let commits = Signposts.count(.transcriptCommit)
+        DrawnPages.measures(true)
+        defer { DrawnPages.measures(false) }
+        _ = DrawnPages.frameCosts()
+        let power = PowerWatch()
         watch.start()
         try? await Task.sleep(for: .seconds(seconds))
         let hitch = watch.stop()
@@ -379,7 +384,8 @@ final class DoorHost {
             seconds: seconds, frames: watch.frames, hitchMsPerS: hitch,
             mainThreadCpuPercent: cpu.percent(), footprintMB: Footprint.megabytes(),
             idleTicks: Signposts.count(.idleTick) - idleTicks,
-            transcriptCommits: Signposts.count(.transcriptCommit) - commits))
+            transcriptCommits: Signposts.count(.transcriptCommit) - commits,
+            power: power.drawn(), frameCosts: DrawnPages.frameCosts()))
     }
 
     private func reading(_ agent: String) -> DoorReply {

@@ -29,6 +29,9 @@ pub struct Access {
     adapter: OnceCell<Adapter>,
     /// The names of the places for native views that the page was told with.
     places: Rc<RefCell<HashSet<String>>>,
+    /// It was not told of what was drawn while a driver measured.
+    #[cfg(feature = "debug-tools")]
+    missed: std::cell::Cell<bool>,
 }
 
 /// The page for VoiceOver, on a screen this many pixels to the point. What
@@ -224,6 +227,10 @@ impl DeactivationHandler for Ends {
 
 impl Access {
     fn adapter(&self, view: &View) -> &Adapter {
+        #[cfg(feature = "debug-tools")]
+        if !crate::meter::is_unheard() && self.missed.take() {
+            self.update(view.content(), view.scale() as f32);
+        }
         self.adapter.get_or_init(|| {
             let first = First(
                 view.content().clone(),
@@ -263,6 +270,10 @@ impl Access {
     }
 
     pub fn update(&self, content: &Rc<dyn Content>, scale: f32) {
+        #[cfg(feature = "debug-tools")]
+        if crate::meter::is_unheard() {
+            return self.missed.set(true);
+        }
         let adapter = self.adapter.get();
         let events =
             adapter.and_then(|it| it.update_if_active(|| told(content, scale, &self.places)));

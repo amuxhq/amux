@@ -61,12 +61,14 @@ sends a client secret or asks for scopes.
 | `/api/auth/logout` | POST | app, profile runtime | Revokes the session the bearer names, at once and for every endpoint. A profile's sign-out calls it first, waiting at most ten seconds; a failure is logged and the sign-out goes ahead. The app calls it for a session no profile kept. |
 | `/api/me` | GET | app, profile runtime | Who the session belongs to: `sub`, `email`, `name`, `picture`. `sub` is the account identifier everything else is keyed by. The runtime reads it when a profile is bound, where a `401` refuses the sign-in, and again after every relay credential it fetches, so a renamed account or a new picture reaches clients within the hour. The app reads it before deleting an account. |
 | `/api/graphql` | POST | app | The access read, below: what the account has bought, for the screens that show it. A daemon does not make it. |
-| `/api/connect` | GET | profile runtime | A relay credential, below. |
+| `/api/connect` | GET | profile runtime | A relay credential, below. A sandbox's own token is taken here too. |
+| `/api/sandboxes` | POST | profile runtime | A token for one sandbox: `{"host_id": "<uuid>"}` answers `{"token": "amuxsbx_..."}`. `403` without Pro. Asking again gives another, and the earlier ones stay good. See [A sandbox's token](#a-sandboxs-token). |
+| `/api/sandboxes/{host_id}` | DELETE | profile runtime | Ends every token that sandbox has. `204`, with or without Pro, and when it had none. |
 | `/api/purchases` | POST | app | A purchase the App Store signed, below. |
 | `/api/account` | DELETE | app | Deletes the account. `409` while a subscription is still set to renew. |
 | `/api/billing/stripe/portal` | POST | app | A one-time link to stop a web subscription, asked for only when a deletion is blocked, because the link expires. |
 | `/api/reports` | POST | profile runtime | A report bundle, below. |
-| `/api/push` | POST | profile runtime | A push to the account's phones, below. |
+| `/api/push` | POST | profile runtime | A push to the account's phones, below. A sandbox's own token is taken here too. |
 | `/api/events` | POST | profile runtime | Usage events, batched per host, with the account's bearer when the profile is signed in to this service and none otherwise. `202` on success; the runtime retries `408`, `429` and `5xx` twice and drops anything else. The body and every event are in [what amux sends](guide/understand/what-amux-sends.md); the events are the `Event` type in [`crates/analytics`](../crates/analytics/src/lib.rs), whose test fails when that page misses one. A development build sends nowhere unless `AMUX_ANALYTICS_URL` names a base URL, for trying the uploader against a server of your own; `DO_NOT_TRACK` and the setting still turn it off. |
 | `/.well-known/openid-configuration/jwks` | GET | relay | The keys relay credentials are signed with. |
 
@@ -114,6 +116,33 @@ is what the relay enforces, so it is what a client reads to say whether the
 relay carries this machine's connections. The daemon does not read what the
 account bought, where, or when it renews: that is the access read, which the
 client that shows a subscription makes itself.
+
+## A sandbox's token
+
+A sandbox runs agents with nobody watching, and an agent there can read
+whatever its daemon holds. So a sandbox is never signed in: a session token in
+it would let an agent act as the person, up to deleting the account. A
+signed-in device asks amux.sh for a token of the sandbox's own
+(`Edge::new_sandbox_token`) and hands it over as a `CloudToken`, which also
+names the service it is for.
+
+`/api/connect` and `/api/push` take that token, and nothing else does: a new
+endpoint refuses it unless it says otherwise. The sandbox's daemon uses it for
+those two (`Edge::use_cloud_token`) wherever a computer uses its session.
+What else wants a session, such as reports, usage events and tickets for other
+devices, finds none.
+
+The daemon holds the token in memory, and whoever starts it hands the token
+over each time. The relay credential the token gets is kept in the profile
+like any other.
+
+A token does not expire. It ends when a device ends it
+(`Edge::end_sandbox_tokens`), when the person changes their password or signs
+out everywhere, or with the account. A sandbox whose token ended can't mend
+that itself, so a device asks for a new one and hands it over; the running
+daemon then links afresh with it. Ending a token does not call back a relay
+credential already fetched with it, which is good until it expires, within a
+week.
 
 ## The access read
 
@@ -195,6 +224,14 @@ fetched with a ten-second timeout and kept for an hour. It requires the
 audience `amux_token`, the account service's URL as the issuer, and an expiry,
 and checks that the `host` and `port` claims name the relay it arrived at. Its other claims are `sub` (the account), `client_id`
 (the kind of client whose session asked for it) and `tier`.
+
+A credential fetched with a sandbox's token has one more, `host_id`: the relay
+refuses it from any other host, when the link opens and at each renewal. It
+goes by the id the host says it has and asks for no proof, so this keeps a
+sandbox to its own place in the list; what it can reach there is still decided
+by the keys its peers pinned. The relay also marks the link's host as a
+sandbox to the account's others, whatever the host says of itself, and none
+of them offers it for pairing.
 
 The tier decides what the relay carries:
 
@@ -345,7 +382,7 @@ carries it without being able to read it.
 The phone registers its device token under its account with `PUT
 /api/devices/{hostId}`, one row per profile, and removes it with `DELETE` when
 notifications go off. A daemon with something to say posts `POST /api/push`
-with the profile's session token:
+with the profile's session token, or a sandbox's own:
 
 ```json
 { "id": "<32 hex chars>", "recipients": [ { "host_id": "<uuid>", "sealed": "<base64>" } ] }

@@ -1,0 +1,186 @@
+use std::io::Write as _;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail};
+use tonic::transport::{Channel, Endpoint};
+use wire::machine_service_client::MachineServiceClient;
+use wire::{
+    CreateVirtualMachineRequest, DeleteMachineCopyRequest, DeleteVirtualMachineRequest,
+    DescribeMachinesRequest, ListMachinesRequest, MachinePower, MachineSize, RunInMachineRequest,
+    SaveMachineCopyRequest, StartVirtualMachineRequest, StopVirtualMachineRequest,
+};
+
+pub type Client = MachineServiceClient<Channel>;
+
+#[tokio::main]
+pub async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter("vmd=debug")
+        .without_time()
+        .with_writer(std::io::stderr)
+        .init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args[..] {
+        ["vmd"] => vmd::serve().await,
+        ["check"] => {
+            println!("{:?}", vmd::check()?);
+            Ok(())
+        }
+        ["on", image, memory_mib, disk_gib] => {
+            let choices = vmd::Choices {
+                memory_mib: memory_mib.parse()?,
+                disk_bytes: disk_gib.parse::<u64>()? << 30,
+                image: image.into(),
+                owner: 0,
+                amux: std::env::current_exe()?,
+            };
+            vmd::turn_on(&choices, |said| println!("{said}")).await
+        }
+        ["off"] => vmd::turn_off(),
+        ["describe"] => {
+            println!(
+                "{:#?}",
+                client()
+                    .describe_machines(DescribeMachinesRequest {})
+                    .await?
+            );
+            Ok(())
+        }
+        ["list"] => {
+            let all = client()
+                .list_machines(ListMachinesRequest {})
+                .await?
+                .into_inner();
+            for each in all.machines {
+                println!(
+                    "{} {:?} {} {}",
+                    each.name,
+                    each.power(),
+                    each.address,
+                    each.problem
+                );
+            }
+            println!("copies: {:?}", all.copies);
+            Ok(())
+        }
+        ["create", name, memory_mib] => create(name, memory_mib.parse()?, None).await,
+        ["create", name, memory_mib, copy] => create(name, memory_mib.parse()?, Some(copy)).await,
+        ["start", name] => start(name).await,
+        ["stop", name] => stop(name).await,
+        ["delete", name] => delete(name).await,
+        ["run", name, script] => {
+            let started = Instant::now();
+            let output = run(name, script).await?;
+            println!("{output}[{:.3}s]", started.elapsed().as_secs_f64());
+            Ok(())
+        }
+        ["copy", name, copy] => {
+            let (name, copy) = (name.into(), copy.into());
+            client()
+                .save_machine_copy(SaveMachineCopyRequest { name, copy })
+                .await?;
+            Ok(())
+        }
+        ["uncopy", copy] => {
+            let copy = copy.into();
+            client()
+                .delete_machine_copy(DeleteMachineCopyRequest { copy })
+                .await?;
+            Ok(())
+        }
+        _ => bail!("see docs/SANDBOX_SERVERS.md"),
+    }
+}
+
+/// A connection made afresh for each call, as the service comes and goes.
+pub fn client() -> Client {
+    let channel = Endpoint::from_static("http://vmd").connect_with_connector_lazy(
+        tower::service_fn(|_| async {
+            tokio::net::UnixStream::connect(vmd::SOCKET)
+                .await
+                .map(hyper_util::rt::TokioIo::new)
+        }),
+    );
+    MachineServiceClient::new(channel)
+}
+
+pub async fn create(name: &str, memory_mib: u32, copy: Option<&str>) -> Result<()> {
+    let request = CreateVirtualMachineRequest {
+        name: name.into(),
+        size: Some(MachineSize {
+            cpus: 2,
+            memory_mib,
+        }),
+        copy: copy.map(str::to_owned),
+    };
+    client().create_virtual_machine(request).await?;
+    Ok(())
+}
+
+pub async fn start(name: &str) -> Result<()> {
+    let all = client()
+        .list_machines(ListMachinesRequest {})
+        .await?
+        .into_inner();
+    let machine = all.machines.into_iter().find(|each| each.name == name);
+    let size = machine.context("no such machine")?.size;
+    let name = name.into();
+    client()
+        .start_virtual_machine(StartVirtualMachineRequest { name, size })
+        .await?;
+    Ok(())
+}
+
+pub async fn stop(name: &str) -> Result<()> {
+    let name = name.into();
+    client()
+        .stop_virtual_machine(StopVirtualMachineRequest { name })
+        .await?;
+    Ok(())
+}
+
+pub async fn delete(name: &str) -> Result<()> {
+    let name = name.into();
+    client()
+        .delete_virtual_machine(DeleteVirtualMachineRequest { name })
+        .await?;
+    Ok(())
+}
+
+pub async fn run(name: &str, script: &str) -> Result<String> {
+    let request = RunInMachineRequest {
+        name: name.into(),
+        script: script.into(),
+        input: Vec::new(),
+    };
+    let output = client().run_in_machine(request).await?.into_inner();
+    std::io::stderr().write_all(&output.stderr)?;
+    if output.exit_code != 0 {
+        bail!("it answered {}", output.exit_code);
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+pub async fn power(name: &str) -> Result<MachinePower> {
+    let all = client()
+        .list_machines(ListMachinesRequest {})
+        .await?
+        .into_inner();
+    let machine = all.machines.into_iter().find(|each| each.name == name);
+    Ok(machine.context("no such machine")?.power())
+}
+
+pub async fn until(name: &str, wanted: MachinePower, within: Duration) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        let now = power(name).await;
+        if matches!(now, Ok(power) if power == wanted) {
+            return Ok(());
+        }
+        if started.elapsed() > within {
+            bail!("{name} is {now:?}, not {wanted:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}

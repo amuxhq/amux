@@ -944,6 +944,19 @@ fn a_reader_at_the_start_sees_what_comes_first_where_the_list_is_read_from_there
     let stood = screen.row(1);
     screen.put_first(many(101..102, 20.0));
     assert_eq!(screen.row(1), stood, "one who went down stays put");
+
+    let mut lines = many(0..50, 20.0);
+    lines[0].notice = true;
+    let mut screen = shown(lines, from_start);
+    let grows = |screen: &mut Screen, height: f32| {
+        screen.change(move |made| made.change(0, |line| line.blocks = vec![(0, Block::Box(height))]));
+    };
+    grows(&mut screen, 60.0);
+    assert_eq!([screen.row(0), screen.row(1)], [0, 60]);
+    screen.wheel(-70.0);
+    let stood = screen.row(3);
+    grows(&mut screen, 90.0);
+    assert_eq!(screen.row(3), stood, "nor does a notice move them");
 }
 
 // Pressing what opens and closes.

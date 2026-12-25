@@ -303,8 +303,9 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
-    /// A reader at its very start sees what comes before the first row, which
-    /// moves the others down. One who went down keeps their line.
+    /// A reader at its very start sees what comes before the first row, or in a
+    /// [notice](Self::notices) there, which moves the others down. One who
+    /// went down keeps their line.
     pub fn from_start(mut self) -> Self {
         self.how.from_start = true;
         self
@@ -1180,7 +1181,9 @@ impl<A: 'static> Roll<A> {
             next.is_some_and(|(row, next)| next > row + 1)
         });
         self.hold_on(&*old, goes);
-        if at_start && was > 0 && goes(0) != Some(0) {
+        // A notice does not hold them, and would grow out of sight.
+        let first = |at| goes(at) == Some(at) && !(list.is_notice(at) && !same(at));
+        if at_start && was > 0 && !first(0) {
             self.aim = self.aim.or(Some(Aim::Start));
         }
         self.near.retain(|_, near| {

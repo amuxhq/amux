@@ -272,6 +272,7 @@ fn code_rows(
     .heads(|entry| entry.row().is_some_and(is_head))
     .notices(|entry| *entry == Entry::Above)
     .about(style.set.tall())
+    .from_start()
     .in_sight(about.map(RowId::of))
     .go(jump)
     .tells(move |reading| vec![act(&told, reads(&reading, asked))]);

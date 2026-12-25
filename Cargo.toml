@@ -352,6 +352,7 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # for where words end in Chinese, Japanese, Thai, Lao, Khmer and Burmese.
 parley = { version = "0.14", default-features = false, features = ["std", "complex-scripts"] }
 # Draws glyphs and icons on the processor, for pictures without a window.
+rustc-hash = "2.1.3"
 swash = "0.2.11"
 # The system clipboard, for pasting an image or a file into a chat draft.
 arboard = "3.6"

@@ -7,9 +7,10 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
+
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use crate::brush::{Brush, Stretch};
 use crate::color::Shade;
@@ -79,7 +80,7 @@ const RING: f32 = 2.0;
 /// this.
 pub struct Geometry<A> {
     pub(crate) places: Vec<Place<A>>,
-    by_id: HashMap<Id, usize>,
+    by_id: FxHashMap<Id, usize>,
     /// What is open over the screen, from the lowest up. Its places come
     /// after all of what is below it.
     layers: Vec<Layer<A>>,
@@ -160,22 +161,22 @@ pub struct Ui<A> {
     painted: Time,
 
     // Kept by id.
-    pub(crate) parts: HashMap<Id, KeptPart<A>>,
-    words: HashMap<Id, Rc<RefCell<Words>>>,
-    pub(crate) slots: HashMap<Id, (Filled<A>, Rc<dyn Any>)>,
-    pub(crate) lists: HashMap<Id, Rolled<A>>,
-    pub(crate) sideways: HashMap<Id, Rc<RefCell<Sideways>>>,
-    pub(crate) swipes: HashMap<Id, Rc<RefCell<Swipe>>>,
-    motions: HashMap<(Id, usize), Motion>,
+    pub(crate) parts: FxHashMap<Id, KeptPart<A>>,
+    words: FxHashMap<Id, Rc<RefCell<Words>>>,
+    pub(crate) slots: FxHashMap<Id, (Filled<A>, Rc<dyn Any>)>,
+    pub(crate) lists: FxHashMap<Id, Rolled<A>>,
+    pub(crate) sideways: FxHashMap<Id, Rc<RefCell<Sideways>>>,
+    pub(crate) swipes: FxHashMap<Id, Rc<RefCell<Swipe>>>,
+    motions: FxHashMap<(Id, usize), Motion>,
     /// Something may be elsewhere than when it was last eased.
     easing: bool,
     /// Something was lit up in what was drawn last, so there is more to draw.
     flashing: bool,
     /// What last made a thing that slides move.
-    causes: HashMap<Id, u64>,
+    causes: FxHashMap<Id, u64>,
     /// Heights that ease and are as large as what is in them, each with the
     /// width it had.
-    fits: HashMap<Id, (f32, Motion)>,
+    fits: FxHashMap<Id, (f32, Motion)>,
 
     pub(crate) pointer: Option<Point>,
     pub(crate) picked: Option<Picked>,
@@ -192,7 +193,7 @@ pub struct Ui<A> {
     /// has been something.
     pub(crate) announced: (u32, Rc<str>),
     /// What each thing that announces was about as it was last laid out.
-    heard: HashMap<Id, Id>,
+    heard: FxHashMap<Id, Id>,
     /// The menu beside words a finger selected, and which words those were.
     beside: Option<WordsMenu<A>>,
     /// What a finger is on, or was a moment ago.
@@ -234,11 +235,11 @@ pub struct Ui<A> {
     /// It took the keyboard since this was last read, or had it already.
     pub(crate) given: bool,
     /// Since when things have been lit up, by what for.
-    lit: HashMap<u64, Time>,
+    lit: FxHashMap<u64, Time>,
     /// What was pressed last, and when.
     pressed_at: Option<(Id, Time)>,
     /// What has said that it appeared.
-    appeared: HashSet<Id>,
+    appeared: FxHashSet<Id>,
     /// The focus came by Tab, and is shown.
     ringed: bool,
     /// The layers that are open, each with what had the keyboard before and
@@ -395,19 +396,19 @@ impl<A: Clone + 'static> Ui<A> {
             frame: Rc::default(),
             dirty: true,
             painted: Time::ZERO,
-            parts: HashMap::new(),
-            words: HashMap::new(),
-            slots: HashMap::new(),
-            lists: HashMap::new(),
-            sideways: HashMap::new(),
-            swipes: HashMap::new(),
+            parts: FxHashMap::default(),
+            words: FxHashMap::default(),
+            slots: FxHashMap::default(),
+            lists: FxHashMap::default(),
+            sideways: FxHashMap::default(),
+            swipes: FxHashMap::default(),
             aside: None,
             puts_back: false,
-            motions: HashMap::new(),
+            motions: FxHashMap::default(),
             easing: true,
             flashing: false,
-            causes: HashMap::new(),
-            fits: HashMap::new(),
+            causes: FxHashMap::default(),
+            fits: FxHashMap::default(),
             pointer: None,
             picked: None,
             pressed: None,
@@ -417,7 +418,7 @@ impl<A: Clone + 'static> Ui<A> {
             coast: None,
             ticks: 0,
             announced: (0, "".into()),
-            heard: HashMap::new(),
+            heard: FxHashMap::default(),
             beside: None,
             menu: Vec::new(),
             lit_up: None,
@@ -435,9 +436,9 @@ impl<A: Clone + 'static> Ui<A> {
             focus: None,
             asked: None,
             given: false,
-            lit: HashMap::new(),
+            lit: FxHashMap::default(),
             pressed_at: None,
-            appeared: HashSet::new(),
+            appeared: FxHashSet::default(),
             ringed: false,
             returns: Vec::new(),
             drops_on: None,
@@ -544,7 +545,7 @@ impl<A: Clone + 'static> Ui<A> {
         };
         if cfg!(debug_assertions) {
             let keyed = kids.iter().filter_map(|kid| Some((kid.key?, kid)));
-            let mut seen = HashMap::new();
+            let mut seen = FxHashMap::default();
             for (key, kid) in keyed {
                 if let Some(other) = seen.insert(key, kid.says.from) {
                     let from = kid.says.from;
@@ -703,7 +704,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     fn announce(&mut self) {
         let geometry = self.geometry.clone();
-        let mut heard = HashMap::new();
+        let mut heard = FxHashMap::default();
         for place in geometry.live_places() {
             let Some((what, words)) = &place.node.says.announces else {
                 continue;
@@ -1224,7 +1225,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Adds what is in rows that are near the reader but not in place, and
     /// what is kept for those further off.
-    fn near(&self, here: &mut HashSet<Id>) {
+    fn near(&self, here: &mut FxHashSet<Id>) {
         let mut left: Vec<_> = self.lists.iter().collect();
         loop {
             let (now, later): (Vec<_>, Vec<_>) =
@@ -1239,7 +1240,7 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Lets go of what was kept for things no longer on screen.
     fn let_go(&mut self) {
-        let mut here: HashSet<Id> = self.geometry.places.iter().map(|it| it.node.id).collect();
+        let mut here: FxHashSet<Id> = self.geometry.places.iter().map(|it| it.node.id).collect();
         self.near(&mut here);
         self.parts.retain(|id, _| here.contains(id));
         let gone = self.slots.keys().filter(|id| !here.contains(id));
@@ -3042,7 +3043,7 @@ fn leaving_within<A>(places: &[Place<A>], at: usize) -> bool {
 /// Two of one key would be one: a second field takes up the words, the caret
 /// and the undo of the first.
 fn two_slots<A>(places: &[Place<A>]) {
-    let mut seen = HashMap::new();
+    let mut seen = FxHashMap::default();
     for (at, place) in places.iter().enumerate() {
         let from = place.node.says.from;
         if matches!(place.node.is, Is::Slot(_))
@@ -3176,7 +3177,7 @@ impl<A> Geometry<A> {
         let mut open = open.filter(|layer| !places[layer.from].node.leaving.get());
         let from = open.next().map_or(0, |layer| layer.from);
         let mut live: Vec<bool> = Vec::with_capacity(places.len());
-        let mut by_id = HashMap::with_capacity(places.len());
+        let mut by_id = FxHashMap::with_capacity_and_hasher(places.len(), FxBuildHasher);
         for (at, place) in places.iter().enumerate() {
             let node = &place.node;
             let own = at >= from && !node.leaving.get() && !node.style.on_drag;

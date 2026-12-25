@@ -714,6 +714,7 @@ CRATES = {
             "//third-party/rust:accesskit",
             "//third-party/rust:icu_segmenter",
             "//third-party/rust:parley",
+            "//third-party/rust:rustc-hash",
             "//third-party/rust:swash"
         ],
         "when": {},
@@ -753,7 +754,8 @@ CRATES = {
                 "//third-party/rust:objc2-core-text",
                 "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-metal",
-                "//third-party/rust:objc2-quartz-core"
+                "//third-party/rust:objc2-quartz-core",
+                "//third-party/rust:rustc-hash"
             ]
         },
         "optional": {},

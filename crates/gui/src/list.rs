@@ -17,12 +17,14 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::hash::Hash;
 use std::ops::{Deref, Range};
 use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::coast::{Bends, Coast, Pull, Room};
 use crate::color::Shade;
@@ -960,7 +962,7 @@ pub(crate) struct Roll<A> {
     list: Rc<dyn Listed<A>>,
     /// How tall each row was when it was last measured, or is about.
     tall: Heights,
-    near: HashMap<RowId, Near<A>>,
+    near: FxHashMap<RowId, Near<A>>,
     /// What is kept by id in rows that are no longer near, so that a row come
     /// back to is as it was left.
     resting: VecDeque<(RowId, Vec<Id>)>,
@@ -1049,7 +1051,7 @@ impl<A: 'static> Roll<A> {
         Self {
             id,
             tall: Heights::default(),
-            near: HashMap::new(),
+            near: FxHashMap::default(),
             resting: VecDeque::new(),
             only: None,
             view: View::default(),
@@ -1158,11 +1160,11 @@ impl<A: 'static> Roll<A> {
         // Of those that are nowhere near nobody sees that they changed.
         let differs = head + tail < was.max(now);
         let changed = differs || self.near.values().any(|near| !same(near.at));
-        let mut gone: HashMap<RowId, usize> = HashMap::new();
+        let mut gone: FxHashMap<RowId, usize> = FxHashMap::default();
         for at in head..was - tail {
             gone.insert(old.id(at), at);
         }
-        let mut came: HashMap<usize, usize> = HashMap::new();
+        let mut came: FxHashMap<usize, usize> = FxHashMap::default();
         let about = self.about();
         let tall: Vec<i32> = (head..now - tail)
             .map(|at| match gone.remove(&list.id(at)) {
@@ -1989,8 +1991,8 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Everything in the rows that are near, and what is kept for the rest.
-    pub fn ids(&self, here: &mut HashSet<Id>) {
-        fn all<A>(node: &Node<A>, here: &mut HashSet<Id>) {
+    pub fn ids(&self, here: &mut FxHashSet<Id>) {
+        fn all<A>(node: &Node<A>, here: &mut FxHashSet<Id>) {
             here.insert(node.id);
             for kid in node.kids.iter().chain(node.float.iter().map(|it| &it.what)) {
                 all(kid, here);

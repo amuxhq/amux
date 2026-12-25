@@ -247,22 +247,39 @@ fn sending_takes_a_reader_to_the_newest_row() {
 }
 
 #[test]
+fn reading_on_within_a_message_leaves_the_screen_as_it_is() {
+    let mut desk = at_the_desk();
+    desk.talk(3);
+    desk.scroll_to("question 1", 0);
+    let before = desk.pane().clone();
+    desk.scroll_to("answer 1", -12);
+    assert!(*desk.pane() == before, "nothing on screen shows where");
+    desk.scroll_to("question 2", 0);
+    assert_ne!(desk.pane().ruler.at, before.ruler.at);
+    assert!(*desk.pane() != before, "the ruler shows which message");
+}
+
+#[test]
 fn a_chat_left_while_reading_back_opens_where_it_was_left() {
     let mut desk = at_the_desk();
     desk.talk(3);
     desk.scroll_to("question 2", -12);
-    let left = desk.pane().feed.left_at.clone();
+    let left = desk.pane().feed.left_at.spot.clone();
     assert_eq!(left.as_ref().map(|spot| spot.below), Some(-12));
     let chat = desk.chat.clone();
     desk.leave();
     desk.w.advance(4 * 60_000);
     desk.open(&chat);
-    assert_eq!(desk.pane().feed.left_at, left);
+    assert_eq!(desk.pane().feed.left_at.spot, left);
 
     desk.leave();
     desk.w.advance(5 * 60_000);
     desk.open(&chat);
-    assert_eq!(desk.pane().feed.left_at, None, "long after, the newest");
+    assert_eq!(
+        desk.pane().feed.left_at.spot,
+        None,
+        "long after, the newest"
+    );
     assert!(desk.pane().feed.following);
 }
 

@@ -175,7 +175,7 @@ impl ChatFace {
         }
         // A chat opened again goes back to where its reader left it.
         if self.told.is_none()
-            && let Some(left) = &pane.feed.left_at
+            && let Some(left) = &pane.feed.left_at.spot
             && self.rows.index(&left.row).is_some()
         {
             self.anchor = Anchor::Top {

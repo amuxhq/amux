@@ -21,7 +21,7 @@ use wire::{
     SyncSharedRequest, SyncSharedResponse, UnpairPeerRequest, UnpairPeerResponse,
 };
 
-use crate::api::caller::PairedDaemon;
+use crate::api::caller::{OnlyAbout, PairedDaemon};
 use crate::grpc::{EventStream, agent_id, status, upgrade, wire_error};
 use crate::pairing;
 use crate::runtime::ProfileRuntime;
@@ -186,6 +186,7 @@ impl PeerService for Peer {
         request: Request<FetchBlobRequest>,
     ) -> Result<Response<FetchBlobResponse>, Status> {
         PairedDaemon::of(&request)?;
+        OnlyAbout::check(&request, &request.get_ref().agent_id)?;
         let request = request.into_inner();
         agent_id(&request.agent_id)?;
         let runtime = self.runtime()?;
@@ -213,6 +214,7 @@ impl PeerService for Peer {
         request: Request<DeliverReportRequest>,
     ) -> Result<Response<DeliverReportResponse>, Status> {
         let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        OnlyAbout::check(&request, &request.get_ref().parent_agent_id)?;
         let request = request.into_inner();
         if request.id.is_empty() {
             return Err(invalid(

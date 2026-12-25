@@ -478,7 +478,16 @@ impl Daemon {
             store: Box::new(self.trust.store.clone()),
             changed: changed.map(|(host, changed)| (HostId(*host.as_bytes()), changed)),
         }));
-        self.trusted_if_moved(self.trust.store.paired_hosts(), out);
+        // A sandbox answers the devices that control it and follows none of
+        // them: they would refuse it.
+        let followed = self
+            .trust
+            .store
+            .entries()
+            .filter(|(_, entry)| entry.role != Role::Controller)
+            .map(|(host, _)| HostId(*host.as_bytes()))
+            .collect();
+        self.trusted_if_moved(followed, out);
     }
 
     /// A link of a paired host's own came up, or its last went down.

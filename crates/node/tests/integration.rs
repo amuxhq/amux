@@ -31,6 +31,7 @@ mod replication_calls;
 mod resumption;
 mod review_files;
 mod reviews;
+mod sandboxed;
 mod settings;
 mod shared;
 mod signing_in;

@@ -1,0 +1,400 @@
+//! What a device does next for one sandbox.
+//!
+//! It asks the provider what is there, makes one call, and asks again, so
+//! there is no progress to keep: a device that restarts, or another that
+//! takes over, reads the same things and does the same next thing. All that
+//! outlives a call is in the sandbox's shared entry ([`Entry`]): what was
+//! asked for, kept before it was asked, and whether it was ever there.
+//!
+//! Every wait is here too. [`Device::next`] answers one thing to do, or
+//! when to ask it again.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::provider::{Facts, From, Listing, MachineName, MachineRef, Power, ProviderError, Size};
+
+/// Milliseconds on the clock of whoever asks.
+pub type Ms = u64;
+
+/// How long between looks at a machine that is on its way to running.
+const LOOK: Ms = 1_000;
+/// How long between looks at one that runs, and has not linked yet.
+const LOOK_FOR_LINK: Ms = 5_000;
+/// How long a machine that was told what it should be has to link before it
+/// is told again.
+const TELL_AGAIN: Ms = 60_000;
+/// How long a machine may run and never link before it is restarted, once.
+const RESTART: Ms = 3 * 60_000;
+/// The waits after a provider that was busy.
+const FIRST_WAIT: Ms = 2_000;
+const LONGEST_WAIT: Ms = 60_000;
+
+/// What was asked of the provider for this sandbox.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Asked {
+    pub name: MachineName,
+    pub from: From,
+    pub size: Size,
+    /// The provider has had it. Not there after this, it is lost, and a new
+    /// one would be another machine with none of its work.
+    pub seen: bool,
+}
+
+/// The sandbox's shared entry, as far as deciding needs it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Entry {
+    pub asked: Option<Asked>,
+    /// Its chat was deleted.
+    pub deleted: bool,
+}
+
+/// What this device sees of the sandbox apart from its provider.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Seen {
+    /// Something here is waiting for it, or using it.
+    pub wanted: bool,
+    /// There is a link to it.
+    pub linked: bool,
+    /// It says it has nothing to do and may be stopped.
+    pub resting: bool,
+    /// It says it is at work.
+    pub busy: bool,
+}
+
+/// One thing to do. Whoever does it answers with [`Device::did`] or
+/// [`Device::failed`], and asks again.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Do {
+    /// Pick a machine's name and what it is to be, and keep them in the
+    /// sandbox's entry.
+    Name,
+    /// Keep in the entry that the provider has had it.
+    KeepSeen,
+    List,
+    Create(Asked),
+    Start(MachineRef, Size),
+    Stop(MachineRef),
+    Delete(MachineRef),
+    SetDeadline(MachineRef, Duration),
+    /// Run the command that tells the machine how it should be now. With
+    /// `fresh_token`, get it a new one from the account service first: it
+    /// was told before and never linked, which is how a token that was ended
+    /// (the person changed their password, or signed out everywhere) looks
+    /// from here.
+    Tell {
+        id: MachineRef,
+        fresh_token: bool,
+    },
+    /// It is deleted, and the provider does not have it: forget it.
+    Forget,
+}
+
+/// What [`Device::next`] answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    Do(Do),
+    /// Nothing before then, unless something changes.
+    Wait(Ms),
+    /// Nothing, until something changes.
+    Rest,
+}
+
+/// How a [`Do`] that worked came out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Done {
+    Done,
+    Listed(Listing),
+}
+
+/// Where the machine is, as last seen.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+enum View {
+    #[default]
+    Unknown,
+    Absent,
+    There(MachineRef, Power),
+}
+
+/// What this device is in the middle of for one sandbox. All of it can be
+/// lost: it is found out again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Device {
+    view: View,
+    doing: Option<Do>,
+    not_before: Ms,
+    wait: Ms,
+    /// This device started it, or has news for it, and has not told it yet.
+    owes: bool,
+    /// When it was last told, since it last came up.
+    told_at: Option<Ms>,
+    /// When it was first seen running, since it last came up.
+    up_at: Option<Ms>,
+    /// It has linked since it last came up.
+    has_linked: bool,
+    /// It is being restarted for never linking: it is let all the way down.
+    restarting: bool,
+    restarted: bool,
+    /// It said it was resting when last asked.
+    rests: bool,
+    deadline_at: Option<Ms>,
+    trouble: Option<ProviderError>,
+}
+
+impl Device {
+    /// What stands in the way, by the provider's last answer.
+    pub fn trouble(&self) -> Option<&ProviderError> {
+        self.trouble.as_ref()
+    }
+
+    /// Where the machine was when the provider last said.
+    pub fn power(&self) -> Option<Power> {
+        match self.view {
+            View::There(_, power) => Some(power),
+            View::Unknown | View::Absent => None,
+        }
+    }
+
+    /// What a machine is told has changed: it is told again, if it is up.
+    pub fn has_news(&mut self) {
+        self.owes = true;
+    }
+
+    /// The person asked for it again, or changed something at the provider:
+    /// what waited is tried now.
+    pub fn try_now(&mut self) {
+        self.not_before = 0;
+        self.wait = 0;
+    }
+
+    /// What to do now. Doing nothing changes nothing, so it may be asked at
+    /// any time.
+    pub fn next(&mut self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {
+        if self.doing.is_some() {
+            return Next::Rest;
+        }
+        if seen.linked {
+            self.has_linked = true;
+            self.restarted = false;
+        }
+        // Told what it should be before it came to rest: telling it again is
+        // what has it take messages.
+        let rests = seen.linked && seen.resting;
+        if rests && !self.rests {
+            self.told_at = None;
+        }
+        self.rests = rests;
+        let next = self.decide(entry, seen, facts, now);
+        if let Next::Do(what) = next {
+            if now < self.not_before {
+                return Next::Wait(self.not_before);
+            }
+            self.doing = Some(what.clone());
+            return Next::Do(what);
+        }
+        next
+    }
+
+    fn decide(&self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {
+        let Some(asked) = &entry.asked else {
+            return match (entry.deleted, seen.wanted) {
+                (true, _) => Next::Do(Do::Forget),
+                (false, true) => Next::Do(Do::Name),
+                (false, false) => Next::Rest,
+            };
+        };
+        if entry.deleted {
+            return Next::Do(match &self.view {
+                View::Unknown => Do::List,
+                View::Absent => Do::Forget,
+                View::There(id, _) => Do::Delete(id.clone()),
+            });
+        }
+        if seen.linked && !seen.resting {
+            return self.look_after(seen, facts, now);
+        }
+        if !seen.wanted {
+            // One that cannot stop itself is stopped from here.
+            let stops = seen.linked && seen.resting && facts.sleeps_itself.is_none();
+            return match (&self.view, stops) {
+                (View::Unknown, true) => Next::Do(Do::List),
+                (View::There(id, Power::Running), true) => Next::Do(Do::Stop(id.clone())),
+                _ => Next::Rest,
+            };
+        }
+        match &self.view {
+            View::Unknown => Next::Do(Do::List),
+            View::Absent if asked.seen => Next::Rest,
+            View::Absent => Next::Do(Do::Create(asked.clone())),
+            View::There(..) if !asked.seen => Next::Do(Do::KeepSeen),
+            View::There(_, Power::Stopping) if self.restarting => Next::Do(Do::List),
+            View::There(id, Power::Asleep | Power::Stopping | Power::Broken) => {
+                Next::Do(Do::Start(id.clone(), asked.size))
+            }
+            View::There(_, Power::Starting) => Next::Do(Do::List),
+            View::There(id, Power::Running) => {
+                let Some(told_at) = self.told_at else {
+                    return Next::Do(Do::Tell {
+                        id: id.clone(),
+                        fresh_token: false,
+                    });
+                };
+                let up_at = self.up_at.unwrap_or(told_at);
+                if !self.has_linked && !self.restarted && now >= up_at + RESTART {
+                    return Next::Do(Do::Stop(id.clone()));
+                }
+                if now >= told_at + TELL_AGAIN {
+                    return Next::Do(Do::Tell {
+                        id: id.clone(),
+                        fresh_token: true,
+                    });
+                }
+                Next::Do(Do::List)
+            }
+        }
+    }
+
+    /// What a machine that is linked and up still needs from here.
+    fn look_after(&self, seen: Seen, facts: &Facts, now: Ms) -> Next {
+        // A device moves the deadline only where the sandbox cannot.
+        let deadline = facts
+            .deadline
+            .filter(|_| facts.stays_awake.is_none() && seen.busy);
+        let due = deadline.map(|ahead| {
+            let half = ahead.as_millis() as Ms / 2;
+            self.deadline_at.map_or(0, |at| at.saturating_sub(half))
+        });
+        let extend = due.is_some_and(|due| due <= now);
+        if !self.owes && !extend {
+            return due.map_or(Next::Rest, Next::Wait);
+        }
+        Next::Do(match (&self.view, deadline) {
+            (View::There(id, _), _) if self.owes => Do::Tell {
+                id: id.clone(),
+                fresh_token: false,
+            },
+            (View::There(id, _), Some(ahead)) => Do::SetDeadline(id.clone(), ahead),
+            _ => Do::List,
+        })
+    }
+
+    /// What was asked for with [`Next::Do`] worked.
+    pub fn did(&mut self, entry: &Entry, facts: &Facts, done: Done, now: Ms) {
+        let Some(what) = self.doing.take() else {
+            return;
+        };
+        self.wait = 0;
+        self.not_before = 0;
+        self.trouble = None;
+        match (what, done) {
+            (Do::List, Done::Listed(listing)) => self.listed(entry, &listing, now),
+            (Do::Create(_) | Do::Start(..), _) => {
+                self.came_up();
+                self.restarting = false;
+                self.owes = true;
+                self.deadline_at = facts.deadline.map(|ahead| now + ahead.as_millis() as Ms);
+            }
+            (Do::Stop(_), _) => {
+                self.restarting = !self.has_linked;
+                self.restarted |= self.restarting;
+                self.came_up();
+            }
+            (Do::Delete(_), _) => self.view = View::Unknown,
+            (Do::SetDeadline(_, ahead), _) => {
+                self.deadline_at = Some(now + ahead.as_millis() as Ms);
+            }
+            (Do::Tell { .. }, _) => {
+                self.owes = false;
+                self.told_at = Some(now);
+                self.not_before = now + LOOK;
+            }
+            (Do::Name | Do::KeepSeen | Do::Forget | Do::List, _) => {}
+        }
+    }
+
+    /// What was asked for with [`Next::Do`] did not work, or no answer came.
+    pub fn failed(&mut self, error: ProviderError, now: Ms) {
+        let what = self.doing.take();
+        // Whatever was tried may have been done: what is there is looked at
+        // before anything else is.
+        self.view = View::Unknown;
+        self.wait = (self.wait * 2).clamp(FIRST_WAIT, LONGEST_WAIT);
+        match &error {
+            // What it was to be made from is not there. Asking again will not
+            // bring that back.
+            ProviderError::Gone if matches!(what, Some(Do::Create(_))) => {
+                self.wait = LONGEST_WAIT;
+            }
+            ProviderError::Gone => {
+                // Said of the machine: the list is what settles it.
+                self.wait = 0;
+                self.not_before = now;
+                return;
+            }
+            ProviderError::Busy {
+                retry_after: Some(after),
+                ..
+            } => self.wait = self.wait.max(after.as_millis() as Ms),
+            // A machine that only just came up takes no command yet, which
+            // is no trouble to tell anybody of.
+            ProviderError::Busy { .. } if matches!(what, Some(Do::Tell { .. })) => {
+                self.wait = LOOK;
+                self.not_before = now + LOOK;
+                return;
+            }
+            ProviderError::SignIn { .. } | ProviderError::Plan { .. } => self.wait = LONGEST_WAIT,
+            ProviderError::TooManyAwake { .. } | ProviderError::Busy { .. } => {}
+        }
+        self.not_before = now + self.wait;
+        self.trouble = Some(error);
+    }
+
+    fn listed(&mut self, entry: &Entry, listing: &Listing, now: Ms) {
+        let asked = entry.asked.as_ref();
+        let Some(machine) = asked.and_then(|asked| listing.machine(&asked.name)) else {
+            self.view = View::Absent;
+            if asked.is_some_and(|asked| asked.seen) && !entry.deleted {
+                self.trouble = Some(ProviderError::Gone);
+            }
+            return;
+        };
+        self.view = View::There(machine.id.clone(), machine.power);
+        match machine.power {
+            Power::Running => {
+                self.up_at.get_or_insert(now);
+                if self.told_at.is_some() {
+                    self.not_before = now + LOOK_FOR_LINK;
+                }
+            }
+            // It went down since it was told anything.
+            Power::Asleep => self.went_down(),
+            Power::Stopping => {
+                self.went_down();
+                if self.restarting {
+                    self.not_before = now + LOOK;
+                }
+            }
+            Power::Starting => self.not_before = now + LOOK,
+            Power::Broken => {
+                self.went_down();
+                self.trouble = Some(ProviderError::Busy {
+                    retry_after: None,
+                    said: machine.said.clone(),
+                });
+            }
+        }
+    }
+
+    fn went_down(&mut self) {
+        self.told_at = None;
+        self.up_at = None;
+        self.has_linked = false;
+    }
+
+    /// It is on its way up or down: nothing seen of it before counts.
+    fn came_up(&mut self) {
+        self.went_down();
+        self.view = View::Unknown;
+    }
+}

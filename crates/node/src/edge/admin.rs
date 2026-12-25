@@ -13,8 +13,8 @@ use super::Edge;
 use super::account::Login;
 use crate::account_service::OverHttps;
 use crate::grpc::status;
-use crate::pairing;
 use crate::runtime::ProfileRuntime;
+use crate::{HostId, pairing};
 
 impl Edge {
     /// The profile's runtime, whose core pairs and holds trust.
@@ -79,19 +79,25 @@ impl Edge {
         Ok(())
     }
 
-    /// Trusts another edge as a sandbox this device controls, as starting one
-    /// would, for tests of what a sandbox may ask.
-    #[doc(hidden)]
-    pub async fn trust_as_sandbox(&self, sandbox: &Edge) -> Result<(), Status> {
-        let trust = ClientRequest::ChangeTrust(TrustChange::Assign {
-            host: sandbox.host_id(),
-            pubkey: sandbox.public_key().to_vec(),
-            name: sandbox.host_name(),
-            platform: wire::Platform::Linux,
+    /// Trusts `host` as what `role` says it is, by the key an authenticated
+    /// source gave for it: what its provider said of a sandbox, or what a
+    /// sandbox was told of the devices that control it.
+    pub async fn assign(
+        &self,
+        host: HostId,
+        pubkey: Vec<u8>,
+        name: String,
+        role: Role,
+    ) -> Result<(), Status> {
+        let assign = ClientRequest::ChangeTrust(TrustChange::Assign {
+            host,
+            pubkey,
+            name,
+            platform: wire::Platform::Unspecified,
             push_key: None,
-            role: Role::Sandbox { started_for: None },
+            role,
         });
-        pairing::ask(self, trust).await.map_err(status)?;
+        pairing::ask(self, assign).await.map_err(status)?;
         Ok(())
     }
 

@@ -1584,7 +1584,12 @@ impl CoreThread {
                         .spawn(move || terminals.end_workspace_blocking(&folder));
                 }
             }
-            ShellWork::Trust { store, .. } => *self.trust.write().unwrap() = *store,
+            ShellWork::Trust { store, changed } => {
+                if let Some((host, daemon_core::trust::TrustChanged::Paired(_))) = changed {
+                    runtime.device_paired(link_layer::routing::host_from_core(host));
+                }
+                *self.trust.write().unwrap() = *store;
+            }
             ShellWork::PairingStatus(status) => {
                 self.asks.send_replace(status);
             }

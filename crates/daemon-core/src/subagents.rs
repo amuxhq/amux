@@ -487,7 +487,7 @@ mod tests {
                 folder: "/src".into(),
                 given: Some(name.into()),
                 branches: BTreeSet::new(),
-                new_workspace: false,
+                new_worktree: None,
                 workspace: None,
                 recent: None,
                 spec: AgentSpec {
@@ -744,7 +744,7 @@ mod tests {
             folder: "/src".into(),
             given: Some("helper".into()),
             branches: BTreeSet::new(),
-            new_workspace: false,
+            new_worktree: None,
             workspace: None,
             recent: None,
             spec: AgentSpec {

@@ -27,11 +27,14 @@
 //! driver calls it off the core's thread.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use daemon_core::workspaces::{
-    Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, WorkspaceDone, WorkspaceJob,
+    Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom, WorkspaceDone,
+    WorkspaceJob,
 };
 use uuid::Uuid;
 
@@ -76,10 +79,15 @@ impl Environment {
 
 /// What makes, starts and removes the workspaces of one kind.
 pub(crate) trait Maker: Send + Sync {
-    /// A new workspace named `name` of the repository `folder` is in,
-    /// checked against what is on this machine without the network; none
+    /// A new workspace named `name` of the repository `folder` is in, its
+    /// branch starting at `from`, checked against what is on this machine without the network; none
     /// when this kind makes no workspace for that repository.
-    fn plan(&self, folder: &Path, name: &str) -> Result<Option<Planned>, PlanRefusal>;
+    fn plan(
+        &self,
+        folder: &Path,
+        name: &str,
+        from: &StartFrom,
+    ) -> Result<Option<Planned>, PlanRefusal>;
     /// Makes the workspace by its plan, owned by this host. A setup it
     /// starts may go on after it returns.
     fn make(&self, workspace: &Key, plan: &Plan) -> Result<(), String>;
@@ -160,21 +168,35 @@ impl Workspaces {
     }
 
     /// Plans a new workspace named `name` of the repository `folder` is in:
-    /// a wt tree when wt is configured for it, else a git worktree.
-    pub fn plan(&self, folder: &Path, name: &str) -> Result<Planned, PlanRefusal> {
+    /// a wt tree when wt is configured for it, else a git worktree. Its
+    /// branch starts at `from`, which is fetched as it is made.
+    pub fn plan(
+        &self,
+        folder: &Path,
+        name: &str,
+        from: &StartFrom,
+    ) -> Result<Planned, PlanRefusal> {
         if toplevel(folder).is_none() {
             return Err(refused(
                 wire::ErrorCode::FailedPrecondition,
                 format!("{} is not in a git repository", folder.display()),
             ));
         }
+        if let StartFrom::Branch(branch) = from
+            && git(folder, &["check-ref-format", "--branch", branch]).is_err()
+        {
+            return Err(refused(
+                wire::ErrorCode::FailedPrecondition,
+                format!("{branch:?} cannot be a branch name"),
+            ));
+        }
         // out of scope on Windows: wt
         #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
-        if let Some(planned) = self.wt.plan(folder, name)? {
+        if let Some(planned) = self.wt.plan(folder, name, from)? {
             return Ok(planned);
         }
         self.git
-            .plan(folder, name)?
+            .plan(folder, name, from)?
             .ok_or_else(|| refused(wire::ErrorCode::Internal, "no backend makes it".into()))
     }
 
@@ -285,8 +307,8 @@ impl Workspaces {
 /// to. A claim taken here is one that waited for a stop hook.
 pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
     match job {
-        WorkspaceJob::Plan { folder, name } => {
-            WorkspaceDone::Planned(backends.plan(Path::new(&folder), &name))
+        WorkspaceJob::Plan { folder, name, from } => {
+            WorkspaceDone::Planned(backends.plan(Path::new(&folder), &name, &from))
         }
         WorkspaceJob::Resolve { folder } => WorkspaceDone::Resolved {
             resolved: backends.resolve(&folder),
@@ -377,6 +399,126 @@ pub(crate) fn canonical_beyond(path: &Path) -> PathBuf {
             _ => return path.to_owned(),
         }
     }
+}
+
+/// How long a fetch may take before what was fetched last is used instead.
+const FETCH_PATIENCE: Duration = Duration::from_secs(60);
+
+/// Fetches `from` of the repository's `origin` into the ref `to`. It asks
+/// nobody for a password: there is nobody at the daemon's terminal.
+fn fetch(repository: &Path, from: &str, to: &str) -> Result<(), String> {
+    let refspec = format!("+{from}:{to}");
+    let mut fetching = Command::new(git_facts::program())
+        .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"])
+        .args(["origin", &refspec])
+        .current_dir(repository)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .spawn()
+        .map_err(|error| format!("running git: {error}"))?;
+    let started = Instant::now();
+    let status = loop {
+        match fetching.try_wait().map_err(|error| error.to_string())? {
+            Some(status) => break status,
+            None if started.elapsed() > FETCH_PATIENCE => {
+                let _ = fetching.kill();
+                let _ = fetching.wait();
+                return Err(format!("fetching {from} from origin took too long"));
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let mut said = String::new();
+    if let Some(mut stderr) = fetching.stderr.take() {
+        let _ = stderr.read_to_string(&mut said);
+    }
+    Err(format!("fetching {from} from origin: {}", said.trim()))
+}
+
+/// The commit `name` names, when there is one.
+fn commit(repository: &Path, name: &str) -> Option<String> {
+    let name = format!("{name}^{{commit}}");
+    git(repository, &["rev-parse", "--verify", "--quiet", &name]).ok()
+}
+
+/// The commit a new branch of the repository `folder` is in starts from,
+/// fetched first when `origin` is where it is. Offline, what was fetched
+/// last serves for a branch.
+pub(crate) fn start_commit(folder: &Path, from: &StartFrom) -> Result<String, String> {
+    match from {
+        StartFrom::Checkout => {
+            commit(folder, "HEAD").ok_or_else(|| "nothing is checked out to start from".to_owned())
+        }
+        StartFrom::DefaultBranch => {
+            let name = default_branch(folder)
+                .ok_or_else(|| "the repository has no default branch".to_owned())?;
+            let fetched = fetch_branch(folder, &name);
+            commit(folder, &format!("refs/remotes/origin/{name}"))
+                .or_else(|| commit(folder, &format!("refs/heads/{name}")))
+                .ok_or_else(|| no_branch(&name, fetched))
+        }
+        StartFrom::Branch(name) => {
+            let fetched = fetch_branch(folder, name);
+            let theirs = commit(folder, &format!("refs/remotes/origin/{name}"));
+            let own = commit(folder, &format!("refs/heads/{name}"));
+            match (own, theirs) {
+                // Ahead of origin's: it has commits not pushed yet.
+                (Some(own), Some(theirs))
+                    if git(folder, &["merge-base", "--is-ancestor", &theirs, &own]).is_ok() =>
+                {
+                    Ok(own)
+                }
+                (own, theirs) => theirs.or(own).ok_or_else(|| no_branch(name, fetched)),
+            }
+        }
+        StartFrom::PullRequest(number) => {
+            // Under a ref of amux's own, so its commits count as kept
+            // elsewhere and a branch nobody added to goes with its worktree.
+            let kept = format!("refs/amux/pull/{number}");
+            fetch(folder, &format!("refs/pull/{number}/head"), &kept)?;
+            commit(folder, &kept).ok_or_else(|| format!("pull request {number} has no commits"))
+        }
+    }
+}
+
+fn fetch_branch(repository: &Path, name: &str) -> Result<(), String> {
+    git(repository, &["remote", "get-url", "origin"])?;
+    fetch(
+        repository,
+        &format!("refs/heads/{name}"),
+        &format!("refs/remotes/origin/{name}"),
+    )
+}
+
+fn no_branch(name: &str, fetched: Result<(), String>) -> String {
+    let why = fetched.err().map(|why| format!(": {why}"));
+    format!("there is no branch {name}{}", why.unwrap_or_default())
+}
+
+/// The repository's default branch: `origin`'s, else `main` or `master`,
+/// whichever there is.
+fn default_branch(repository: &Path) -> Option<String> {
+    let origin = [
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "refs/remotes/origin/HEAD",
+    ];
+    if let Ok(named) = git(repository, &origin) {
+        return named.strip_prefix("origin/").map(str::to_owned);
+    }
+    ["main", "master"]
+        .into_iter()
+        .find(|name| {
+            commit(repository, &format!("refs/heads/{name}")).is_some()
+                || commit(repository, &format!("refs/remotes/origin/{name}")).is_some()
+        })
+        .map(str::to_owned)
 }
 
 /// What `folder` has checked out, and where a branch made from it starts:

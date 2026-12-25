@@ -380,7 +380,7 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
     let page = desk.app.screen().pages.new_agent.clone();
     let page = page.expect("the New Agent page is open");
     assert_eq!(page.folder.map(|folder| folder.path), Some(src));
-    assert!(page.new_workspace.is_some(), "it is in a repository");
+    assert!(page.new_worktree.is_some(), "it is in a repository");
 }
 
 #[test]

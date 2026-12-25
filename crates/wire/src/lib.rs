@@ -229,6 +229,7 @@ pub mod permissions;
 #[cfg(test)]
 mod pinned;
 mod said;
+mod secrets;
 mod usage;
 pub use amux::v1::*;
 pub use authority::{authority, format_uuid, host_of_authority, parse_uuid};
@@ -1000,6 +1001,15 @@ mod tests {
         "OutsideChats",
         "Step",
         "LinkMessage",
+        // On the input of the command that sets a sandbox up.
+        "SandboxConfig",
+        // What each shared value's name says its bytes are.
+        "SharedDevice",
+        "SharedSandboxProvider",
+        "SharedSignIn",
+        "SharedEnvFile",
+        "SharedRepository",
+        "SharedSandbox",
         // Named, not encoded: an ErrorInfo's reason is a value's name.
         "ErrorReason",
         // Why a pairing ended, in the details of the status that ended it.
@@ -1025,6 +1035,16 @@ mod tests {
         "TerminalConnect",
         "TerminalControlRequest",
         "TerminalControlEvent",
+        // What a sandbox is told as it starts, on a command's input.
+        "SandboxConfig",
+        // The values on the list a person's devices share.
+        "SharedDevice",
+        "SharedStanding",
+        "SharedSandboxProvider",
+        "SharedSignIn",
+        "SharedEnvFile",
+        "SharedRepository",
+        "SharedSandbox",
         // Named, not encoded: the bits of a number.
         "TerminalMod",
         "TerminalStyleFlag",

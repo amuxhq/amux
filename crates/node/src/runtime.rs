@@ -530,6 +530,8 @@ pub struct ProfileRuntime {
     pub(crate) daemon_log: Option<PathBuf>,
     pub(crate) supervisor_log: Option<PathBuf>,
     pub(crate) reporting: crate::reports::Reporting,
+    /// What the person's devices share, kept apart from the core and store.
+    pub(crate) shared: Arc<crate::shared::Shared>,
     /// The workspaces agents run in: the backends that make, hold, start,
     /// stop and remove them, and the worktrees made without the
     /// workspaces experiment.
@@ -774,6 +776,8 @@ pub struct Profile {
     pub dir: PathBuf,
     /// The profile's store, open.
     pub store: Sqlite,
+    /// The list its devices share, open.
+    pub shared: Arc<crate::shared::Shared>,
     pub launch: Launch,
     pub clock: Arc<dyn Clock>,
     pub push: Arc<dyn PushSender>,
@@ -808,6 +812,7 @@ impl ProfileRuntime {
             rebooted,
             dir,
             store,
+            shared,
             launch,
             clock,
             push,
@@ -867,6 +872,7 @@ impl ProfileRuntime {
             daemon_log,
             supervisor_log,
             reporting,
+            shared,
             workspaces,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
@@ -1600,7 +1606,8 @@ impl ProfileRuntime {
     /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
-        self.background.lock().unwrap().push(retention);
+        let sharing = self.start_sharing();
+        self.background.lock().unwrap().extend([retention, sharing]);
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();
             self.background.lock().unwrap().push(check_ins);

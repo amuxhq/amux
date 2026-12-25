@@ -67,7 +67,7 @@ async fn create(net: &Net, name: &str) -> wire::Agent {
             name: Some(name.to_owned()),
             folder: site.to_string_lossy().into_owned(),
             provider: wire::agents::CLAUDE.into(),
-            new_workspace: true,
+            new_worktree: Some(wire::NewWorktree::default()),
             ..wire::CreateAgentRequest::default()
         })
         .await

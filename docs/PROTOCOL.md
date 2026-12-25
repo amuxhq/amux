@@ -332,6 +332,37 @@ everywhere and pairing it again ends with it paired. The word may arrive days
 later, so it says when the person unpaired the device, and a host that has
 paired with it since keeps it.
 
+### The list a person's devices share
+
+A phone can start a sandbox with every computer off only if it holds what the
+sandbox needs, so a person's devices share a small list of names and values:
+sign-ins, sandbox provider keys, `.env` files, and what is known of each
+sandbox and repository
+([`shared_values.proto`](../proto/amux/v1/shared_values.proto)). The rule for
+merging it is [`shared-values`](../crates/shared-values/README.md)'s: the
+newest change to a name wins, and a deletion is kept.
+
+While two devices are linked each follows the other's (`SyncShared`): it says
+the stamp of every name it holds, is sent what is newer, and then every
+change. The list never passes through the profile's core or store, because a
+report carries the core's inputs and a copy of the store.
+
+**Who is given it.** A phone or a person's computer on the same account is. A
+Linux server, and any device off the account, is asked about once, on the
+device that would give it; the answer is itself on the list
+(`standing/<host id>`), so one answer does for all. A device that is given
+nothing hears nothing: its call stays open and silent, and it is sent the list
+if the answer changes. A server signed in to no account has nobody at it to
+ask, so it believes a paired device that follows its list. A sandbox is never
+given the list, only the few values it needs.
+
+**Losing a device.** Unpairing one with `others_too`, when it was given the
+list, also marks it removed there. Every other device unpairs it as it hears,
+one it alone was paired with included, and no sandbox lists it as a device
+that controls it. The answer names every secret the device had that has not
+been replaced since: nothing takes back what it already holds. Pairing with it
+again clears the mark.
+
 ### Over SSH
 
 `AddOverSsh` adds a machine nobody is at: one SSH session installs amux where
@@ -1173,7 +1204,7 @@ calls in full):
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
 | Host | `AgentService` (an agent's lifecycle, input, messages, files put), `HostService` (catalogues, pinning folders, what its agents used, its accounts' limits and resets), `ReviewService` (an agent's changes and a person's review of them), `FileService` (the host's folders and files, and the text in them) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
-| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`) | A host, to a paired daemon asking for itself | Link streams only |
+| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchMessages`, `FetchBlob`, `DeliverReport`, `Introduce`, `UnpairPeer`, `SyncShared`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from
@@ -1251,7 +1282,7 @@ kind asked for is its own word, checked there.
 
 #### New workspaces
 
-`CreateAgent` with `new_workspace` starts the agent in a new workspace: a wt
+`CreateAgent` with `new_worktree` starts the agent in a new workspace: a wt
 tree where wt is configured for the repository, and a git worktree otherwise
 (`worktrees/<repository>/<agent name>`), made after the agent's row rather
 than before it:
@@ -1496,7 +1527,7 @@ for an agent here and for one of a paired host.
     refused with `PERMISSION_DENIED` unless the parent may do anything, and
     then starts on its own default. `settings.mode` and `args` are refused with
     `PERMISSION_DENIED`: they are the person's to choose.
-  - `new_workspace` is taken as from a person.
+  - `new_worktree` is taken as from a person.
   - `fork` starts the child from a copy of the caller's own conversation,
     refused for a caller on another host, a child of another provider, a
     provider that cannot fork (`AgentCapabilities.forks`), and a caller

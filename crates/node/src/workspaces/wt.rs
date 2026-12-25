@@ -15,10 +15,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved};
+use daemon_core::workspaces::{
+    Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
+};
 use uuid::Uuid;
 
-use super::{Environment, Holder, Maker, branch_start, canonical_beyond, delete_if_empty, refused};
+use super::{
+    Environment, Holder, Maker, branch_start, canonical_beyond, delete_if_empty, refused,
+    start_commit,
+};
 
 /// The wt trees of one host.
 pub struct WtBackend {
@@ -74,7 +79,12 @@ fn canonical(path: &Path) -> String {
 }
 
 impl Maker for WtBackend {
-    fn plan(&self, folder: &Path, name: &str) -> Result<Option<Planned>, PlanRefusal> {
+    fn plan(
+        &self,
+        folder: &Path,
+        name: &str,
+        from: &StartFrom,
+    ) -> Result<Option<Planned>, PlanRefusal> {
         let wt = self.open().map_err(|error| {
             refused(wire::ErrorCode::FailedPrecondition, format!("wt: {error}"))
         })?;
@@ -89,7 +99,11 @@ impl Maker for WtBackend {
                 ));
             }
         };
-        let (base_branch, from) = branch_start(folder);
+        let base_branch = match from {
+            StartFrom::Checkout => branch_start(folder).0,
+            StartFrom::Branch(name) => Some(name.clone()),
+            StartFrom::DefaultBranch | StartFrom::PullRequest(_) => None,
+        };
         Ok(Some(Planned {
             workspace: Key {
                 kind: Kind::Wt,
@@ -101,7 +115,7 @@ impl Maker for WtBackend {
                 repository: folder.to_string_lossy().into_owned(),
                 name: planned.name,
                 branch: planned.branch,
-                from,
+                from: from.clone(),
             },
             base_branch,
         }))
@@ -123,8 +137,16 @@ impl Maker for WtBackend {
                     planned.path.display()
                 )));
             }
+            // wt starts a tree from the default branch, freshly fetched,
+            // when it is told nothing.
+            let repository = Path::new(&plan.repository);
+            let from = match &plan.from {
+                StartFrom::Checkout => branch_start(repository).1,
+                StartFrom::DefaultBranch => None,
+                from => Some(start_commit(repository, from).map_err(::wt::Error::Conflict)?),
+            };
             let options = ::wt::NewTree {
-                from: plan.from.clone(),
+                from,
                 fetch: true,
                 fresh_branch: true,
                 owner: Some(self.owner.clone()),

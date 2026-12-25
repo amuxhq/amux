@@ -233,7 +233,7 @@ it and answers from its copy, so the caller's call is never passed on.
 
 | Call | Answers with | Meaning |
 | --- | --- | --- |
-| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_workspace` the host checks the plan first, answers with the row at its final folder, and makes the worktree or wt tree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
+| `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_worktree` the host checks the plan first, answers with the row at its final folder, and makes the worktree or wt tree after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `MarkSeen` | nothing | The person has been shown the agent's turns up to the one named, so its row's `unseen_turn` clears unless a later one ended since ([seen turns](PROTOCOL.md#seen-turns)). Refused to an agent |
@@ -304,6 +304,7 @@ never for its copies of others:
 | `DeliverReport` | nothing | A child's report to its parent here. The child is one of the calling host's agents; the report is for one incarnation of the parent, dropped when the parent is gone, has exited, or is in a run that incarnation is not of, and never wakes it |
 | `Introduce` | `STORED`, `ALREADY_PAIRED` or `REFUSED` | The caller's person had this host paired with the device named too, by its identity and key ([introductions](PROTOCOL.md#introductions)) |
 | `UnpairPeer` | nothing | The caller's person had this host forget the device named too. One it does not trust is done already |
+| `SyncShared` | stream of `SharedValue` | What is newer in the list the person's devices share than the caller holds, then every change ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
 
 Each local read has its feed here: the inventory from `FollowAgents`, a
 conversation from `FollowSession`, older pages from `FetchEntries` and
@@ -328,7 +329,7 @@ message CreateAgentRequest {
   AgentSettings settings = 5;                 // model, effort, permission, mode
   repeated string args = 6;                   // a person's only
   optional PromptSubmission initial_prompt = 7;
-  bool new_workspace = 8;
+  optional NewWorktree new_worktree = 8;      // where its branch starts
   bool remember_model = 9;
   bool remember_effort = 10;
   bool remember_permission = 11;

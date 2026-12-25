@@ -757,7 +757,7 @@ async fn a_phone_asks_a_desk_what_deleting_a_workspace_agent_would_take() {
             name: Some("fix-header".into()),
             folder: site.to_string_lossy().into_owned(),
             provider: wire::agents::CLAUDE.into(),
-            new_workspace: true,
+            new_worktree: Some(wire::NewWorktree::default()),
             ..Default::default()
         })
         .await

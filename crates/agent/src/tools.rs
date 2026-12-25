@@ -156,7 +156,8 @@ acceptEdits, auto and bypassPermissions); left out, it is yours for your own pro
 start is refused if its model or host does not offer yours: pick a model that takes it, or name \
 a narrower one), else the widest of its own that does no more than yours. It is never wider \
 than yours; while you plan, yours is the one you go back to. It starts working, never planning. \
-new_workspace starts it in a new git worktree on a branch named after it. fork starts it from a \
+workspace new_worktree starts it in a new git worktree, on a branch named after it made from what \
+its folder has checked out, or from the branch or pull_request you name. fork starts it from a \
 copy of your conversation so far, with task as its next message: only for the same provider \
 as yours, on this host. When it finishes, its last message arrives as a new message in the \
 main conversation of the amux agent these tools belong to (a provider subagent of yours that \
@@ -170,8 +171,8 @@ to you, stop_subagent does not reach it, and it stays when you are settled or de
 you can message the other by name with message_agent. It starts with nothing of your \
 conversation, so task says all it needs to know. The rest is as start_subagent: the same agents, \
 hosts, models, efforts and permissions, as list_hosts lists them, and a permission never wider \
-than yours, which it gets when none is named. new_workspace starts it in a new git worktree on a \
-branch named after it. Tell the person the name it answers with.";
+than yours, which it gets when none is named. workspace, branch and pull_request are as there too. \
+Tell the person the name it answers with.";
 const STOP: &str = "Stop one of your own subagents now, done with it: its turn is \
 cancelled, it ends, and so do the agents it started. Its history stays, and a later \
 message_agent from you starts it again.";
@@ -589,7 +590,7 @@ impl Server {
         // as this agent's host states it on the call. Left out, the host
         // gives it the same as this agent's.
         let permission = optional(arguments, "permission");
-        let new_workspace = flag(arguments, "new_workspace")?;
+        let new_worktree = new_worktree(arguments)?;
         let folder = optional(arguments, "cwd").unwrap_or_else(|| match host {
             // A named host may be this one or another, and the host decides:
             // this agent's directory here, a refusal asking for a folder
@@ -618,7 +619,7 @@ impl Server {
                 prompt: Some(prompt),
                 ..Default::default()
             }),
-            new_workspace,
+            new_worktree,
             ..CreateAgentRequest::default()
         };
         let host = host.map_or_else(Vec::new, |host| host.as_bytes().to_vec());
@@ -810,7 +811,7 @@ fn made_words(made: Spawned, request: &CreateAgentRequest) -> Result<Value, Refu
     settings_into(&mut answer, agent.settings());
     // A new workspace's branch is named after the agent, as its host made
     // it.
-    if request.new_workspace {
+    if request.new_worktree.is_some() {
         answer["branch"] = json!(agent.name);
     }
     Ok(answer)
@@ -1285,6 +1286,46 @@ fn flag(arguments: &Value, name: &str) -> Result<bool, Refusal> {
     }
 }
 
+/// The worktree a start asks for, and where its branch starts; none for one
+/// that works in its folder itself.
+fn new_worktree(arguments: &Value) -> Result<Option<wire::NewWorktree>, Refusal> {
+    use wire::start_from::At;
+    let branch = optional(arguments, "branch").map(At::Branch);
+    let pull_request = match &arguments["pull_request"] {
+        Value::Null => None,
+        number => Some(At::PullRequest(
+            number
+                .as_u64()
+                .and_then(|number| u32::try_from(number).ok())
+                .filter(|number| *number > 0)
+                .ok_or_else(|| Refusal("pull_request is a pull request's number".to_owned()))?,
+        )),
+    };
+    if branch.is_some() && pull_request.is_some() {
+        return Err(Refusal(
+            "a worktree starts from a branch or a pull request, not both".to_owned(),
+        ));
+    }
+    let at = branch.or(pull_request);
+    match optional(arguments, "workspace").as_deref() {
+        None | Some("here") if at.is_some() => Err(Refusal(
+            "branch and pull_request say where a new worktree starts: name them with \
+             workspace new_worktree"
+                .to_owned(),
+        )),
+        None | Some("here") => Ok(None),
+        Some("new_worktree") => Ok(Some(wire::NewWorktree {
+            start_from: at.map(|at| wire::StartFrom { at: Some(at) }),
+        })),
+        Some("new_sandbox") => Err(Refusal(
+            "starting an agent in a new sandbox is not available yet".to_owned(),
+        )),
+        Some(_) => Err(Refusal(
+            "workspace is here, new_worktree or new_sandbox".to_owned(),
+        )),
+    }
+}
+
 fn required(arguments: &Value, name: &str) -> Result<String, Refusal> {
     optional(arguments, name).ok_or_else(|| Refusal(format!("{name} is required")))
 }
@@ -1359,7 +1400,9 @@ fn definitions() -> Value {
         "model": { "type": "string", "description": "A model the agent offers on that host, as list_hosts names it; the host's default when omitted." },
         "effort": { "type": "string", "description": "An effort the model takes, as list_hosts names it; the host's default when omitted." },
         "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours." },
-        "new_workspace": { "type": "boolean", "description": "Start it in a new git worktree of cwd's repository, on a branch named after it." },
+        "workspace": { "type": "string", "enum": ["here", "new_worktree", "new_sandbox"], "description": "Where it works: in cwd itself (here, when omitted), in a new git worktree of cwd's repository on a branch named after it, or in a new sandbox, which is not available yet." },
+        "branch": { "type": "string", "description": "With new_worktree: the branch its own starts from. What cwd has checked out when omitted." },
+        "pull_request": { "type": "integer", "minimum": 1, "description": "With new_worktree: the number of the pull request its branch starts from, instead of a branch." },
     });
     let mut child = start.clone();
     child["task"]["description"] =

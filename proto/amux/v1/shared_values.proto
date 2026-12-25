@@ -14,6 +14,7 @@ import "amux/v1/link.proto";
 // stamps, and takes them by the same rule.
 //
 //   device/<host id>             SharedDevice
+//   standing/<host id>           SharedStanding
 //   sandbox-provider/<id>        SharedSandboxProvider
 //   sign-in/<program>            SharedSignIn
 //   env/<repository>/<path>      SharedEnvFile
@@ -29,6 +30,12 @@ message Stamp {
   bytes host_id = 2;
 }
 
+// A name a device holds, and how new.
+message SharedStamp {
+  string name = 1;
+  Stamp stamp = 2;
+}
+
 message SharedValue {
   string name = 1;
   Stamp stamp = 2;
@@ -37,7 +44,7 @@ message SharedValue {
   optional bytes value = 3;
 }
 
-// One of the person's own devices. A removed device is a deleted value.
+// What one of the person's own devices is, as it says itself.
 message SharedDevice {
   string name = 1;
   // The key it is pinned under.
@@ -45,8 +52,24 @@ message SharedDevice {
   Platform platform = 3;
   // The key its notifications are sealed to, when it wants them.
   optional bytes push_key = 4;
-  // The person lets it hold sign-ins and provider keys.
-  bool holds_sign_ins = 5;
+}
+
+enum DeviceStanding {
+  DEVICE_STANDING_UNSPECIFIED = 0;
+  // Theirs, and it may hold every sign-in and provider key.
+  DEVICE_STANDING_YOURS = 1;
+  DEVICE_STANDING_NOT_YOURS = 2;
+  // Theirs and lost: every other device forgets it, and it controls no
+  // sandbox.
+  DEVICE_STANDING_REMOVED = 3;
+}
+
+// What the person said of a device. A name apart from what the device says
+// of itself, because only the newest change to a name is kept: a lost phone
+// that does not know it was removed may still write what it is, and must not
+// undo its removal by it.
+message SharedStanding {
+  DeviceStanding standing = 1;
 }
 
 enum SandboxProviderKind {

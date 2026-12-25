@@ -74,7 +74,7 @@ struct KeptPage {
     #[prost(message, optional, tag = "10")]
     copied: Option<wire::AgentSettings>,
     #[prost(bool, tag = "11")]
-    new_workspace: bool,
+    new_worktree: bool,
     #[prost(oneof = "KeptWhy", tags = "12, 13, 14, 15")]
     why: Option<KeptWhy>,
     #[prost(message, optional, tag = "16")]
@@ -364,7 +364,7 @@ impl KeptPage {
                 permission: page.copied.2.clone(),
                 ..wire::AgentSettings::default()
             }),
-            new_workspace: page.new_workspace,
+            new_worktree: page.new_worktree,
             why: page.why.clone().map(|why| match why {
                 WhyNot::Refused(words) => KeptWhy::Refused(words),
                 WhyNot::OutOfReach(words) => KeptWhy::OutOfReach(words.unwrap_or_default()),
@@ -400,7 +400,7 @@ impl KeptPage {
                 mode: chosen.mode,
             },
             copied: (copied.model, copied.effort, copied.permission),
-            new_workspace: self.new_workspace,
+            new_worktree: self.new_worktree,
             why: self.why.map(|why| match why {
                 KeptWhy::Refused(words) => WhyNot::Refused(words),
                 KeptWhy::OutOfReach(words) => {

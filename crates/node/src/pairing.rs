@@ -315,6 +315,7 @@ pub async fn unpair(
         .ok_or_else(|| wire_error(ErrorCode::Internal, "the core unpaired nothing"))?;
     Ok(wire::UnpairResponse {
         peer: Some(peer(host, &removed)),
+        ..Default::default()
     })
 }
 

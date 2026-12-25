@@ -432,7 +432,7 @@ impl SimNet {
             folder: cwd,
             given: Some(decl.name.clone()),
             branches: Default::default(),
-            new_workspace: false,
+            new_worktree: None,
             workspace: None,
             recent: None,
             spec,

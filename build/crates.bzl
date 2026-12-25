@@ -1509,12 +1509,14 @@ CRATES = {
     "shared-values": {
         "version": "0.1.0",
         "deps": [
-            "//crates/wire:wire",
-            "//third-party/rust:serde"
+            "//third-party/rust:rusqlite",
+            "//third-party/rust:thiserror"
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
     },
     "shot": {
         "version": "0.4.0",

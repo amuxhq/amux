@@ -219,7 +219,7 @@ mod tests {
             host_id: HostId::from_u128(7).as_bytes().to_vec(),
             name: name.to_owned(),
             version: "0.9.0".to_owned(),
-            capabilities: Some(Capabilities { cloud_relay: false }),
+            capabilities: Some(Capabilities::default()),
             account_signed_in: None,
             platform: wire::Platform::Macos as i32,
         }
@@ -269,7 +269,10 @@ mod tests {
             host_id: HostId::from_u128(id).as_bytes().to_vec(),
             name: "\u{1d54f}".repeat(wire::MAX_HOST_NAME_CHARS),
             version: "9".repeat(MAX_VERSION_BYTES),
-            capabilities: Some(Capabilities { cloud_relay: true }),
+            capabilities: Some(Capabilities {
+                cloud_relay: true,
+                ..Capabilities::default()
+            }),
             account_signed_in: Some(true),
             platform: wire::Platform::Macos as i32,
         };

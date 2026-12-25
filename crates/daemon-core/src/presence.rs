@@ -489,7 +489,10 @@ mod tests {
         assert_eq!(view(&daemon, RELAY).presence, Presence::Offline);
 
         let relay = wire::Host {
-            capabilities: Some(wire::HostCapabilities { cloud_relay: true }),
+            capabilities: Some(wire::HostCapabilities {
+                cloud_relay: true,
+                ..wire::HostCapabilities::default()
+            }),
             ..host(HostId([8; 16]))
         };
         up(&mut daemon, 2, LAPTOP, CarrierKind::Direct);

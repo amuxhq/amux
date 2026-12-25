@@ -313,10 +313,40 @@ pub(crate) fn quic_transport_base() -> quinn::TransportConfig {
 /// Every QUIC endpoint's config. None offers to grease the fixed bit: the
 /// link socket tells its own datagrams from QUIC by that bit, and a peer
 /// clears it only when offered.
+///
+/// Connection ids are eight random bytes. quinn's own are three behind a
+/// hash of them, and it hands a new client one it does not check against
+/// those in use: at a thousand links about one new client in three thousand
+/// was given another link's, its handshake went to that link and it timed
+/// out (quinn-rs/quinn#3033).
 pub fn quic_endpoint_config() -> quinn::EndpointConfig {
     let mut config = quinn::EndpointConfig::default();
     config.grease_quic_bit(false);
+    config.cid_generator(|| Box::new(RandomConnectionIds));
     config
+}
+
+/// See [`quic_endpoint_config`].
+struct RandomConnectionIds;
+
+impl RandomConnectionIds {
+    const LEN: usize = 8;
+}
+
+impl quinn::ConnectionIdGenerator for RandomConnectionIds {
+    fn generate_cid(&mut self) -> quinn::ConnectionId {
+        let mut id = [0; Self::LEN];
+        aws_lc_rs::rand::fill(&mut id).expect("the system's randomness");
+        quinn::ConnectionId::new(&id)
+    }
+
+    fn cid_len(&self) -> usize {
+        Self::LEN
+    }
+
+    fn cid_lifetime(&self) -> Option<std::time::Duration> {
+        None
+    }
 }
 
 pub fn host_id_for_certificate(

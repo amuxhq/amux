@@ -45,11 +45,15 @@ journal = { workspace = true }
 link-layer = { workspace = true }
 prost = { workspace = true }
 reqwest = { workspace = true }
+sandbox-core = { workspace = true }
+sandbox-guest = { workspace = true }
+sandbox-providers = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 settings = { workspace = true }
 sha2 = { workspace = true }
+shared-values = { workspace = true }
 store = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }

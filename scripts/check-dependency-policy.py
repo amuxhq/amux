@@ -26,13 +26,17 @@ ROOT = Path(__file__).resolve().parents[1]
 # inputs and outputs, so none may reach a runtime, a socket or a lock. Their
 # edges are a ceiling (subset check), not an exact mirror.
 CORES_ALLOWED_LOCAL = {
-    "daemon-core": {"attachments", "core-ring", "journal", "store", "wire", "workspace-core"},
+    "daemon-core": {
+        "attachments", "core-ring", "journal", "sandbox-core", "store", "wire", "workspace-core",
+    },
     "relay-core": {"core-ring", "wire"},
     "path-core": {"core-ring", "wire"},
     "socket-core": {"path-core"},
     "agent-core": {"core-ring", "interpret", "journal", "wire"},
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
+    "sandbox-core": set(),
+    "shared-values": {"wire"},
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw. Colouring a file is pure
     # work on its text, which a native calls off the core's lock.
@@ -81,6 +85,7 @@ TEST_SUPPORT = {
     "qualification",
     "provider-fakes",
     "provider-script",
+    "sandbox-fakes",
     "fake-amux",
     "shot",
     "look",

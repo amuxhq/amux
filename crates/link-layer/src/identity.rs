@@ -708,6 +708,7 @@ mod tests {
                 last_seen_ms: None,
                 introduced_by: None,
                 seen: true,
+                role: Default::default(),
             },
         );
         store

@@ -66,6 +66,11 @@ pub struct TrustedHost {
     pub introduced_by: Option<Vec<u8>>,
     /// A person has looked at the device list since it was introduced.
     pub seen: bool,
+    /// What the host is to this one, by the daemon core's number for it; 0
+    /// is another of the person's own devices.
+    pub role: i64,
+    /// The agent here a sandbox was started for, when one asked for it.
+    pub started_for: Option<Vec<u8>>,
 }
 
 /// A host this profile is not paired with and still knows something of:

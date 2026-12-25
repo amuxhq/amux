@@ -1115,6 +1115,8 @@ async fn a_long_command_nobody_watched_is_pushed() {
             last_seen_ms: None,
             introduced_by: None,
             seen: true,
+            role: 0,
+            started_for: None,
         })
         .unwrap();
     let agent = agent_in(&install, "builder", &install.path("code"));

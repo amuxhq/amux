@@ -192,6 +192,8 @@ mod tests {
                     last_seen_ms: None,
                     introduced_by: None,
                     seen: true,
+                    role: 0,
+                    started_for: None,
                 })
                 .unwrap();
             drop(store);

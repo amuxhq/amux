@@ -61,6 +61,15 @@ service AgentService {
   rpc PutBlob(PutBlobRequest) returns (PutBlobResponse);
 }
 
+// Where new work in a repository starts.
+message StartFrom {
+  oneof at {
+    Empty default_branch = 1;
+    string branch = 2;
+    uint32 pull_request = 3;
+  }
+}
+
 message CreateAgentRequest {
   bytes agent_id = 1;
   // Lowercase letters, digits and hyphens, starting with a letter or digit

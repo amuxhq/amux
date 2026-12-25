@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 pub use core_ring::trust::{
-    PUBKEY_LEN, PairingUpdate, Reachability, TrustChange, TrustEntry, TrustError, TrustStore,
+    PUBKEY_LEN, PairingUpdate, Reachability, Role, TrustChange, TrustEntry, TrustError, TrustStore,
     validate_pubkey,
 };
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,15 @@ fn entry_to_row(entry: &TrustEntry, host_id: Uuid) -> TrustedHost {
         last_seen_ms: entry.last_seen_ms,
         introduced_by: entry.introduced_by.map(|host| host.0.to_vec()),
         seen: entry.seen,
+        role: match entry.role {
+            Role::Peer => 0,
+            Role::Sandbox { .. } => 1,
+            Role::Controller => 2,
+        },
+        started_for: match entry.role {
+            Role::Sandbox { started_for } => started_for.map(|agent| agent.to_vec()),
+            Role::Peer | Role::Controller => None,
+        },
     }
 }
 
@@ -134,6 +143,19 @@ fn entry_from_row(row: &TrustedHost) -> Result<(Uuid, TrustEntry), String> {
         last_seen_ms: row.last_seen_ms,
         introduced_by: row.introduced_by.as_deref().and_then(HostId::from_slice),
         seen: row.seen,
+        // A number this build does not know is read as no role at all, so
+        // the row is left out rather than trusted for more than it was given.
+        role: match row.role {
+            0 => Role::Peer,
+            1 => Role::Sandbox {
+                started_for: row
+                    .started_for
+                    .as_deref()
+                    .and_then(|agent| agent.try_into().ok()),
+            },
+            2 => Role::Controller,
+            other => return Err(format!("unknown role {other}")),
+        },
     };
     Ok((host, entry))
 }
@@ -294,6 +316,34 @@ impl Daemon {
                     staged.remember_on_the_account(*host);
                 }
                 paired.map(TrustChanged::Paired)
+            }
+            TrustChange::Assign {
+                host,
+                pubkey,
+                name,
+                platform,
+                push_key,
+                role,
+            } => {
+                let assigned = staged.upsert_paired_peer(*host, pubkey.clone(), name.clone(), None);
+                staged.remember_platform(*host, *platform);
+                staged.remember_push_key(*host, push_key.clone());
+                staged.assign_role(*host, *role);
+                match assigned {
+                    // Told again after every wake, and nothing to do then.
+                    Ok(PairingUpdate::Updated)
+                        if staged.entry(*host) == self.trust.store.entry(*host) =>
+                    {
+                        Ok(TrustChanged::Unchanged)
+                    }
+                    Ok(update) => {
+                        if update == PairingUpdate::Inserted {
+                            staged.paired_at(*host, self.timers.now_ms as i64);
+                        }
+                        Ok(TrustChanged::Paired(update))
+                    }
+                    Err(error) => Err(error),
+                }
             }
             TrustChange::Remove { host, .. } => staged
                 .remove(*host)

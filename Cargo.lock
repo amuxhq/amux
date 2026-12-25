@@ -1345,6 +1345,7 @@ dependencies = [
  "journal",
  "postcard",
  "prost",
+ "sandbox-core",
  "serde",
  "serde_json",
  "store",
@@ -3252,11 +3253,15 @@ dependencies = [
  "replay-support",
  "reqwest",
  "rustls",
+ "sandbox-core",
+ "sandbox-guest",
+ "sandbox-providers",
  "semver",
  "serde",
  "serde_json",
  "settings",
  "sha2",
+ "shared-values",
  "source-tree",
  "store",
  "supervisor-core",
@@ -5037,6 +5042,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "sandbox-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "sandbox-fakes"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "sandbox-core",
+ "sandbox-providers",
+]
+
+[[package]]
+name = "sandbox-guest"
+version = "0.1.0"
+dependencies = [
+ "sandbox-core",
+ "shared-values",
+ "wire",
+]
+
+[[package]]
+name = "sandbox-providers"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "sandbox-core",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5201,6 +5239,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
+]
+
+[[package]]
+name = "shared-values"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "wire",
 ]
 
 [[package]]

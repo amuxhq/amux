@@ -19,9 +19,6 @@ use std::path::Path;
 
 use crate::release::{Unstamped, buck2_json, copy_writable, digest_of, find_output, stamp_pe};
 
-/// Whether releases have the app. While they don't, no release, nightly or
-/// manifest names it, and only `xtask release build-windows-app` packs it.
-const RELEASED: bool = false;
 /// The program the manifest names the app by, which the app looks for
 /// (`crates/installer/src/update.rs`).
 const PROGRAM: &str = "amux-desk";
@@ -37,7 +34,7 @@ pub struct Build {
 }
 
 /// What a person downloads comes first.
-const BUILDS: [Build; 2] = [
+pub const BUILDS: [Build; 2] = [
     Build {
         target: "x86_64-pc-windows-msvc",
         platform: "root//build/platforms:windows-shipping-release",
@@ -64,14 +61,6 @@ impl Build {
     /// Its entry in the manifest.
     pub fn key(&self) -> String {
         release::beside_key(self.target, PROGRAM)
-    }
-}
-
-/// The builds a release has, which are none until it has the app.
-pub fn released() -> &'static [Build] {
-    match RELEASED {
-        true => &BUILDS,
-        false => &[],
     }
 }
 

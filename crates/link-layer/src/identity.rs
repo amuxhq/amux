@@ -275,6 +275,11 @@ pub(crate) fn quic_server_config_issuing(
 /// its way is the congestion control's to say, not this limit's.
 const STREAM_WINDOW: u32 = 8 * 1024 * 1024;
 
+/// The round trip a link assumes until it measures one, which says how soon
+/// a lost opening packet is sent again: after three of these. Chromium's
+/// QUIC assumes as much. RFC 9002's 333 ms has every such loss wait a second.
+const INITIAL_RTT: std::time::Duration = std::time::Duration::from_millis(100);
+
 pub(crate) fn quic_transport_config(
     liveness: LinkLiveness,
 ) -> std::sync::Arc<quinn::TransportConfig> {
@@ -297,6 +302,7 @@ pub(crate) fn quic_transport_config(
         ))
         .max_concurrent_bidi_streams(64_u32.into())
         .max_concurrent_uni_streams(0_u32.into())
+        .initial_rtt(INITIAL_RTT)
         .stream_receive_window(STREAM_WINDOW.into())
         .congestion_controller_factory(std::sync::Arc::new(congestion));
     std::sync::Arc::new(transport)

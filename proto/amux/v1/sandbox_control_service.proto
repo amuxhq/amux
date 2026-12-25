@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package amux.v1;
+
+import "amux/v1/sandbox.proto";
+
+// What a device asks a sandbox it controls that no ordinary computer is
+// ever asked.
+//
+// Served on link streams only, by a daemon that is a sandbox, and answered
+// only to a paired daemon asking for itself that the sandbox trusts as a
+// controller. Everything else a device does with a sandbox's chats uses the
+// services every host has.
+service SandboxControlService {
+  // What the sandbox says of itself, now and on every change.
+  rpc WatchSandbox(WatchSandboxRequest) returns (stream WatchSandboxResponse);
+  // Keeps it awake while the call is open: the person is typing in one of
+  // its chats, or has one of its terminals open. Refused with UNAVAILABLE
+  // once it is going to sleep. The one answer says it is held.
+  rpc HoldAwake(HoldAwakeRequest) returns (stream HoldAwakeResponse);
+  // Signs a program in there with the person's answers: Claude, Codex or
+  // GitHub, for someone with no computer to do it on.
+  rpc SignInProgram(stream SignInProgramRequest) returns (stream SignInProgramResponse);
+}
+
+message WatchSandboxRequest {}
+
+message WatchSandboxResponse {
+  SandboxState state = 1;
+}
+
+message HoldAwakeRequest {}
+
+message HoldAwakeResponse {}
+
+message SignInProgramRequest {
+  oneof step {
+    // Begin, for `claude`, `codex` or `github`. The first message.
+    string program = 1;
+    // What the person pasted or typed.
+    string typed = 2;
+  }
+}
+
+message SignInProgramResponse {
+  ProgramSignInCard card = 1;
+}

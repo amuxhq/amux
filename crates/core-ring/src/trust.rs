@@ -35,6 +35,26 @@ pub enum Reachability {
     },
 }
 
+/// What a trusted host is to this one, which decides what each may ask of
+/// the other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Role {
+    /// Another computer or phone of the person's: each does what the other
+    /// asks.
+    #[default]
+    Peer,
+    /// A sandbox this device controls. An agent with the run of its machine
+    /// lives there, so nothing it asks is done, but for what it reports to
+    /// the agent it was started for.
+    Sandbox {
+        /// The agent here that asked for the sandbox, when one did. Kept
+        /// from when it was started: the sandbox could name any.
+        started_for: Option<[u8; 16]>,
+    },
+    /// A device that controls this host, which is a sandbox.
+    Controller,
+}
+
 /// What the profile knows of one paired host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TrustEntry {
@@ -72,6 +92,7 @@ pub struct TrustEntry {
     pub introduced_by: Option<HostId>,
     /// A person has looked at the device list since it was introduced.
     pub seen: bool,
+    pub role: Role,
 }
 
 /// The paired hosts by id.
@@ -251,6 +272,17 @@ impl TrustStore {
         }
     }
 
+    /// What `host_id` is to this host, once trusted.
+    pub fn role(&self, host_id: Uuid) -> Option<Role> {
+        self.entries.get(&host_id).map(|entry| entry.role)
+    }
+
+    pub fn assign_role(&mut self, host_id: Uuid, role: Role) {
+        if let Some(entry) = self.entries.get_mut(&host_id) {
+            entry.role = role;
+        }
+    }
+
     pub fn remove(&mut self, host_id: Uuid) -> Option<TrustEntry> {
         self.entries.remove(&host_id)
     }
@@ -394,6 +426,7 @@ impl TrustEntry {
             last_seen_ms: None,
             introduced_by: None,
             seen: true,
+            role: Role::Peer,
         };
         if let Some(reachability) = reachability {
             entry.reached(reachability);
@@ -435,6 +468,16 @@ pub enum TrustChange {
         platform: wire::Platform,
         reachability: Option<Reachability>,
         introduced_by: Option<HostId>,
+    },
+    /// Trust `host` under `pubkey` in a role no pairing gives: a sandbox
+    /// this device controls, or a device that controls this sandbox.
+    Assign {
+        host: Uuid,
+        pubkey: Vec<u8>,
+        name: String,
+        platform: wire::Platform,
+        push_key: Option<Vec<u8>>,
+        role: Role,
     },
     /// Forget `host`, and with `others_too` have the other paired hosts
     /// forget it as well.
@@ -479,6 +522,7 @@ impl TrustChange {
     pub fn host(&self) -> Uuid {
         match self {
             TrustChange::Pair { host, .. }
+            | TrustChange::Assign { host, .. }
             | TrustChange::Remove { host, .. }
             | TrustChange::Forget { host, .. }
             | TrustChange::DirectAddrs { host, .. }

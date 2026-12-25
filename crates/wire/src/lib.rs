@@ -131,6 +131,24 @@ pub mod amux {
             TunnelService
         );
         sized_service!(
+            sandbox_service_client,
+            sandbox_service_server,
+            sandbox_service_client,
+            SandboxServiceClient,
+            sandbox_service_server,
+            SandboxServiceServer,
+            SandboxService
+        );
+        sized_service!(
+            sandbox_control_service_client,
+            sandbox_control_service_server,
+            sandbox_control_service_client,
+            SandboxControlServiceClient,
+            sandbox_control_service_server,
+            SandboxControlServiceServer,
+            SandboxControlService
+        );
+        sized_service!(
             peer_service_client,
             peer_service_server,
             peer_service_client,

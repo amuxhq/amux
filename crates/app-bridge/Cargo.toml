@@ -13,7 +13,7 @@ crate-type = ["rlib", "staticlib", "cdylib"]
 [features]
 default = []
 # Affordances a driving build carries and a shipping build must not.
-debug-tools = []
+debug-tools = ["gui-ios/debug-tools"]
 
 [dependencies]
 tls = { workspace = true }

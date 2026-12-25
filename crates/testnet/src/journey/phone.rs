@@ -442,6 +442,48 @@ pub(crate) struct PhoneJourney {
 }
 
 impl PhoneJourney {
+    /// A gate in front of a host's LAN listener, to be dialled in its place.
+    pub(crate) fn gate(&mut self, host: &str) -> Result<String, String> {
+        let gate = Control::LanGate {
+            host: host.to_owned(),
+        };
+        let reply = self.request(gate, None)?;
+        let addr = reply["addr"].as_str().ok_or("the gate has no address")?;
+        Ok(addr.to_owned())
+    }
+
+    /// Pairs with a host by the link it prints, with its gate's address in
+    /// place of its own, so the pairing and every link after it cross the gate.
+    pub(crate) fn pair_through(&mut self, host: &str, gate: &str) -> Result<(), String> {
+        let (mut pairing, link) = self.pairing_link(host)?;
+        let gated = gated_link(&link, gate)?;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut warned = false;
+        loop {
+            match self.pair(&gated) {
+                Ok(_) => break,
+                Err(AppError::Refused(error)) => {
+                    if Instant::now() > deadline {
+                        pairing.kill();
+                        return Err(error);
+                    }
+                    if !warned {
+                        eprintln!(
+                            "waiting for phone to discover {host} over Bonjour (if Local Network prompt is shown, tap Allow)..."
+                        );
+                        warned = true;
+                    }
+                    std::thread::sleep(Duration::from_secs(2));
+                }
+                Err(error) => {
+                    pairing.kill();
+                    return Err(error.into());
+                }
+            }
+        }
+        pairing.wait(Duration::from_secs(30))
+    }
+
     pub(crate) fn start(story: &Story, target: &Target) -> Result<PhoneJourney, String> {
         let root = root();
         let declared = story
@@ -1120,6 +1162,31 @@ pub(crate) fn ask(
         )));
     }
     Ok(reply)
+}
+
+/// The pairing link with the gate's address in place of the machine's.
+pub(crate) fn gated_link(link: &str, gate: &str) -> Result<String, String> {
+    let (page, _) = link
+        .split_once("/p#")
+        .ok_or_else(|| format!("the pairing link {link} is no pairing page"))?;
+    let mut invitation =
+        node::parse_pair_link(link).map_err(|error| format!("the pairing link: {error}"))?;
+    let gate: SocketAddr = gate
+        .parse()
+        .map_err(|error| format!("the gate {gate}: {error}"))?;
+    match gate {
+        SocketAddr::V4(gate) => {
+            invitation.port = gate.port();
+            invitation.addrs = vec![*gate.ip()];
+        }
+        SocketAddr::V6(_) => {
+            // Binary QR links carry IPv4 addresses only; over the USB IPv6
+            // link, FrontAdvert advertises each host's gate over Bonjour.
+            invitation.port = 0;
+            invitation.addrs.clear();
+        }
+    }
+    Ok(node::qr_link(page, &invitation))
 }
 
 #[cfg(test)]

@@ -100,7 +100,7 @@ impl Paint {
 
     /// The whole pixels it touches, or for words about those: a letter may
     /// reach a little further out than its own size.
-    pub(crate) fn reach(&self) -> Rect {
+    pub fn reach(&self) -> Rect {
         let at = match &self.what {
             What::Shape(shape) => shape.at.rect.inset(-3.0 * shape.soft),
             What::Picture(picture) => picture.at.rect,

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gui::geom::Rect;
+use gui::geom::{Point, Rect, point};
 use gui::paint::{FAINTEST, Frame, Layer, Paint, Rgba};
 use objc2::rc::Retained;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
@@ -18,11 +18,21 @@ use objc2_quartz_core::{
 
 use crate::metal::Gpu;
 
+/// What a Metal layer is to show.
+#[derive(Clone, Copy)]
+pub struct Shows<'a> {
+    pub frame: &'a Rc<Frame>,
+    /// Which of the frame's layers.
+    pub at: usize,
+    /// What of the frame it stands over, in whole pixels.
+    pub part: Rect,
+}
+
 /// What a Metal layer shows, to draw it again only when that is another.
 #[derive(Default)]
 pub struct Painted {
-    /// The frame it last drew a layer of, and which.
-    last: RefCell<Option<(Rc<Frame>, usize)>>,
+    /// The frame it last drew a layer of, which, and the part of it.
+    last: RefCell<Option<(Rc<Frame>, usize, Rect)>>,
     /// What breathes on it, each with what was drawn into it.
     breaths: RefCell<Vec<(Retained<CAMetalLayer>, Option<Paint>)>>,
 }
@@ -51,28 +61,21 @@ impl Painted {
     pub fn show(
         &self,
         layer: &CAMetalLayer,
-        frame: &Rc<Frame>,
-        at: usize,
+        shows: Shows<'_>,
         gpu: &Gpu,
         scale: f64,
         within: bool,
     ) -> bool {
         layer.setPresentsWithTransaction(within);
-        let drawn = self.draw(layer, frame, at, gpu, scale);
-        self.breathe(layer, frame, at, gpu, scale, within) && drawn
+        let drawn = self.draw(layer, shows, gpu, scale);
+        self.breathe(layer, shows, gpu, scale, within) && drawn
     }
 
-    fn draw(
-        &self,
-        layer: &CAMetalLayer,
-        frame: &Rc<Frame>,
-        at: usize,
-        gpu: &Gpu,
-        scale: f64,
-    ) -> bool {
+    fn draw(&self, layer: &CAMetalLayer, shows: Shows<'_>, gpu: &Gpu, scale: f64) -> bool {
+        let Shows { frame, at, part } = shows;
         let ground = if at == 0 { frame.ground } else { Rgba::CLEAR };
-        let same = self.last.borrow().as_ref().is_some_and(|(last, was)| {
-            (last.width, last.height) == (frame.width, frame.height)
+        let same = self.last.borrow().as_ref().is_some_and(|(last, was, had)| {
+            *had == part
                 && (if *was == 0 { last.ground } else { Rgba::CLEAR }) == ground
                 && last.layers.get(*was) == frame.layers.get(at)
         });
@@ -82,13 +85,13 @@ impl Painted {
             };
             layer.setContentsScale(scale);
             layer.setOpaque(ground.0[3] == 255);
-            layer.setDrawableSize(CGSize::new(frame.width.into(), frame.height.into()));
-            if !gpu.draw(layer, ground, paints) {
+            layer.setDrawableSize(CGSize::new(part.width.into(), part.height.into()));
+            if !gpu.draw(layer, point(part.x, part.y), ground, paints) {
                 self.last.replace(None);
                 return false;
             }
         }
-        self.last.replace(Some((frame.clone(), at)));
+        self.last.replace(Some((frame.clone(), at, part)));
         true
     }
 
@@ -97,12 +100,12 @@ impl Painted {
     fn breathe(
         &self,
         on: &CAMetalLayer,
-        frame: &Frame,
-        at: usize,
+        shows: Shows<'_>,
         gpu: &Gpu,
         scale: f64,
         within: bool,
     ) -> bool {
+        let Shows { frame, at, part } = shows;
         let mut breaths = self.breaths.borrow_mut();
         let (mut many, mut whole) = (0, true);
         for breath in frame.breaths.iter().filter(|it| it.layer == at) {
@@ -120,17 +123,22 @@ impl Painted {
             } = breath.at;
             // On a Mac a layer counts from the bottom.
             let y = match cfg!(target_os = "macos") {
-                true => frame.height as f32 - breath.at.bottom(),
-                false => breath.at.y,
+                true => part.bottom() - breath.at.bottom(),
+                false => breath.at.y - part.y,
             };
-            let [x, y, wide, high] = [x, y, width, height].map(|it| f64::from(it) / scale);
+            let [x, y, wide, high] = [x - part.x, y, width, height].map(|it| f64::from(it) / scale);
             layer.setFrame(CGRect::new(CGPoint::new(x, y), CGSize::new(wide, high)));
             layer.setContentsScale(scale);
             fade(layer, breath.over);
             if drawn.as_ref() != Some(&breath.paint) {
                 layer.setPresentsWithTransaction(within);
                 layer.setDrawableSize(CGSize::new(width.into(), height.into()));
-                let drew = gpu.draw(layer, Rgba::CLEAR, std::slice::from_ref(&breath.paint));
+                let drew = gpu.draw(
+                    layer,
+                    Point::default(),
+                    Rgba::CLEAR,
+                    std::slice::from_ref(&breath.paint),
+                );
                 *drawn = drew.then(|| breath.paint.clone());
                 whole &= drew;
             }

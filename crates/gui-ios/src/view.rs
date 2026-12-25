@@ -17,6 +17,8 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send, sel,
 };
 use objc2_core_foundation::{CGPoint, CGRect};
+#[cfg(feature = "debug-tools")]
+use objc2_foundation::NSNumber;
 use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSObjectProtocol, NSRunLoop,
     NSRunLoopCommonModes, NSSet, NSString, NSTimer,
@@ -279,6 +281,38 @@ define_class!(
         }
     }
 
+    /// What a driver finds by name.
+    impl View {
+        /// A finger is here: 0 as it comes down, 1 as it moves, 2 as it lifts.
+        #[cfg(feature = "debug-tools")]
+        #[unsafe(method(driverFeels:how:))]
+        fn driver_feels(&self, at: CGPoint, how: isize) {
+            let how = match how {
+                0 => Touching::Down,
+                1 => Touching::Moved,
+                _ => Touching::Up,
+            };
+            self.felt(at, now(), how);
+        }
+
+        /// Whether nothing is told to a screen reader for now.
+        #[cfg(feature = "debug-tools")]
+        #[unsafe(method(driverMeasures:))]
+        fn driver_measures(on: bool) {
+            crate::meter::unheard(on);
+        }
+
+        /// What every frame since this was last asked cost: three numbers for
+        /// each, as [`crate::meter::Cost`] has them.
+        #[cfg(feature = "debug-tools")]
+        #[unsafe(method_id(driverFrames))]
+        fn driver_frames() -> Retained<NSArray<NSNumber>> {
+            let costs = crate::meter::take();
+            let costs = costs.iter().flat_map(|it| [it.make, it.show, it.work]);
+            NSArray::from_retained_slice(&costs.map(NSNumber::new_f64).collect::<Vec<_>>())
+        }
+    }
+
     /// What VoiceOver reads.
     impl View {
         #[unsafe(method(isAccessibilityElement))]
@@ -523,6 +557,11 @@ impl View {
             link.invalidate();
         }
         self.stop_waiting();
+        // A page under another would keep the memory of a few full screens. It
+        // is drawn again as it comes back, before it is seen.
+        self.ivars().stack.let_go();
+        self.ivars().stale.set(true);
+        self.ivars().drew.set(false);
     }
 
     pub(crate) fn scale(&self) -> f64 {
@@ -667,7 +706,11 @@ impl View {
         if ivars.around.get().is_none() {
             return;
         }
+        #[cfg(feature = "debug-tools")]
+        let (began, worked) = (self::now(), crate::meter::worked());
         let frame = ivars.content.frame(now);
+        #[cfg(feature = "debug-tools")]
+        let made = self::now();
         let same = ivars
             .shown
             .borrow()
@@ -681,6 +724,12 @@ impl View {
         ivars.stale.set(false);
         ivars.drew.set(true);
         let whole = ivars.stack.show(&frame, &ivars.gpu, self.scale(), self);
+        #[cfg(feature = "debug-tools")]
+        crate::meter::drew(crate::meter::Cost {
+            make: (made - began).as_secs_f64() * 1e3,
+            show: (self::now() - made).as_secs_f64() * 1e3,
+            work: crate::meter::worked() - worked,
+        });
         if !whole {
             // Tried again at the next refresh, where the display had nothing to
             // draw into.

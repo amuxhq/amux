@@ -4,9 +4,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use gui::geom::{Rect, Round};
+use gui::geom::{Rect, Round, rect};
 use gui::paint::{Frame, Layer, PagePlace};
-use gui_apple::{Gpu, Painted};
+use gui_apple::{Gpu, Painted, Shows};
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
@@ -56,7 +56,18 @@ impl Stack {
                 (Piece::Paint(surface), _) => {
                     let (metal, within) = (surface.metal(), !self.moving.get());
                     let drawn = surface.ivars();
-                    whole &= drawn.show(&metal, frame, at, gpu, scale, within);
+                    let all = rect(0.0, 0.0, frame.width as f32, frame.height as f32);
+                    whole &= drawn.show(
+                        &metal,
+                        Shows {
+                            frame,
+                            at,
+                            part: all,
+                        },
+                        gpu,
+                        scale,
+                        within,
+                    );
                 }
                 (Piece::Page(_, clip), Layer::Page(place)) => clip.place(place, scale),
                 (Piece::Page(..), Layer::Paint(_)) => {}

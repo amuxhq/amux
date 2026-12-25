@@ -93,6 +93,9 @@ enum Suite {
     BenchPhone {
         #[arg(long, default_value_t = 3)]
         runs: usize,
+        /// On the iPhone plugged into this Mac instead.
+        #[arg(long)]
+        device: bool,
     },
     /// What the desktop app costs: starting, memory, idling, long chats, a
     /// large file and a large review; medians of `runs` runs, written to
@@ -194,7 +197,7 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
             cases,
             hold,
         }),
-        Suite::BenchPhone { runs } => bench::phone::run(runs),
+        Suite::BenchPhone { runs, device } => bench::phone::run(runs, device),
         Suite::Perf {
             describe,
             only,

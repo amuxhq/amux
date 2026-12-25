@@ -42,8 +42,8 @@ extension DoorHost {
             return .benchmark(values)
         case "expand":
             return await expand(count: count ?? 5, phone: phone, meter: meter)
-        case "scroll":
-            return await scroll(pages: count ?? 20, phone: phone, meter: meter)
+        case "fling":
+            return await fling(seconds: seconds ?? 5)
         case "idle":
             return await idle(seconds: seconds ?? 5, meter: meter)
         case "watch":
@@ -164,47 +164,13 @@ extension DoorHost {
         ])
     }
 
-    private func scroll(pages: Int, phone: Phone, meter: BenchMeter) async -> DoorReply {
-        guard let (chatId, chat) = shownChat else { return .error("no chat on show") }
-        guard let feed = BenchMeter.pages().first(where: { $0.contentSize.height > $0.bounds.height })
-        else { return .error("no list on show") }
-        let bytesBefore = bytesReceived()
-        var times: [Double] = []
-        var longest: Double = 0
-        var overBudget = 0
-        while times.count < pages, chat.parts.feed.hasOlder {
-            await meter.quiet()
-            let held = chat.rows.count
-            let drawn = FirstFrame { chat.rows.count > held }
-            meter.start()
-            let began = BenchMeter.now
-            var moves = 0
-            while drawn.at == nil, moves < 200 {
-                let top = -feed.adjustedContentInset.top
-                if feed.contentOffset.y > top + 1 {
-                    phone.send(.act(.feed(chatId, .reading(newest: false, at: nil))))
-                    feed.setContentOffset(CGPoint(x: feed.contentOffset.x, y: top), animated: false)
-                }
-                try? await Task.sleep(for: .milliseconds(16))
-                moves += 1
-            }
-            let landed = await drawn.wait(seconds: 0)
-            guard landed else { _ = meter.stop(); break }
-            await meter.quiet()
-            let span = meter.stop()
-            times.append(((drawn.at ?? began) - began) * 1000)
-            longest = max(longest, span.longest)
-            overBudget += span.over
-        }
-        return .benchmark([
-            "pages": Double(times.count),
-            "time per page": BenchMeter.median(times),
-            "slowest page": times.max() ?? 0,
-            "longest main-thread stretch": longest * 1000,
-            "frames over budget": Double(overBudget),
-            "bytes received": Double(bytesReceived() - bytesBefore),
-            "reached the start": chat.parts.feed.hasOlder ? 0 : 1,
-        ])
+    /// A thumb on the page in front, flicked again and again: back through it
+    /// for the first half of the stretch, then forth.
+    private func fling(seconds: Double) async -> DoorReply {
+        guard let page = DrawnPages.inFront() else { return .error("no drawn page on show") }
+        let thumb = Thumb(page, seconds: seconds)
+        await thumb.flicks()
+        return .benchmark(["flicks": Double(thumb.flicked)])
     }
 
     private func idle(seconds: Double, meter: BenchMeter) async -> DoorReply {
@@ -389,5 +355,103 @@ final class FirstFrame {
         if let observer { CFRunLoopObserverInvalidate(observer) }
         observer = nil
         return at != nil
+    }
+}
+
+/// The toolkit's pages, by what their view answers a driver.
+@MainActor
+enum DrawnPages {
+    static func inFront() -> UIView? {
+        func last(_ view: UIView) -> UIView? {
+            if view.isHidden || view.alpha == 0 { return nil }
+            if let found = view.subviews.reversed().lazy.compactMap(last).first { return found }
+            let shows = view.window.map { view.convert(view.bounds, to: nil).intersects($0.bounds) }
+            return NSStringFromClass(type(of: view)) == "AmuxPageView" && shows == true ? view : nil
+        }
+        return DoorWindow.current.flatMap(last)
+    }
+
+    /// Three numbers for each frame drawn since this was last asked.
+    static func frameCosts() -> [Double] {
+        let asks = NSSelectorFromString("driverFrames")
+        guard let pages = NSClassFromString("AmuxPageView") as? NSObject.Type, pages.responds(to: asks)
+        else { return [] }
+        return pages.perform(asks)?.takeUnretainedValue() as? [Double] ?? []
+    }
+
+    /// Whether the pages keep from telling a screen reader of what they draw,
+    /// which they do for the driver alone.
+    static func measures(_ on: Bool) {
+        let asks = NSSelectorFromString("driverMeasures:")
+        guard let pages = NSClassFromString("AmuxPageView"), let method = class_getClassMethod(pages, asks)
+        else { return }
+        typealias Measures = @convention(c) (AnyClass, Selector, Bool) -> Void
+        unsafeBitCast(method_getImplementation(method), to: Measures.self)(pages, asks, on)
+    }
+
+    static func feels(_ page: UIView, _ at: CGPoint, how: Int) {
+        let asks = NSSelectorFromString("driverFeels:how:")
+        guard let does = page.method(for: asks) else { return }
+        typealias Feels = @convention(c) (UIView, Selector, CGPoint, Int) -> Void
+        unsafeBitCast(does, to: Feels.self)(page, asks, at, how)
+    }
+}
+
+/// A finger that flicks a page as a person reading fast does: half the page
+/// in an eighth of a second, let go, and again once it has coasted a while.
+@MainActor
+final class Thumb: NSObject {
+    private static let drags: CFTimeInterval = 0.125
+    private static let again: CFTimeInterval = 0.9
+
+    private let page: UIView
+    private let ends: CFTimeInterval
+    private let turns: CFTimeInterval
+    private var down: CFTimeInterval?
+    private var next: CFTimeInterval
+    private var back = true
+    private var link: CADisplayLink?
+    private var done: CheckedContinuation<Void, Never>?
+    private(set) var flicked = 0
+
+    init(_ page: UIView, seconds: Double) {
+        self.page = page
+        let now = CACurrentMediaTime()
+        (next, turns, ends) = (now, now + seconds / 2, now + seconds)
+    }
+
+    func flicks() async {
+        await withCheckedContinuation { done in
+            self.done = done
+            let link = CADisplayLink(target: self, selector: #selector(moves))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+    }
+
+    @objc private func moves() {
+        let now = CACurrentMediaTime()
+        if let down {
+            let gone = min((now - down) / Self.drags, 1)
+            DrawnPages.feels(page, at(gone), how: gone < 1 ? 1 : 2)
+            guard gone >= 1 else { return }
+            (self.down, next) = (nil, down + Self.again)
+            flicked += 1
+        } else if now >= ends {
+            link?.invalidate()
+            link = nil
+            done?.resume()
+            done = nil
+        } else if now >= next {
+            back = now < turns
+            down = now
+            DrawnPages.feels(page, at(0), how: 0)
+        }
+    }
+
+    private func at(_ gone: Double) -> CGPoint {
+        let (from, to) = back ? (0.3, 0.8) : (0.75, 0.25)
+        return CGPoint(x: page.bounds.midX, y: page.bounds.height * (from + (to - from) * gone))
     }
 }

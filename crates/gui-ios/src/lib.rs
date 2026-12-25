@@ -14,6 +14,8 @@
 mod access;
 mod keyboard;
 mod menu;
+#[cfg(feature = "debug-tools")]
+mod meter;
 mod scroll;
 mod stack;
 mod view;

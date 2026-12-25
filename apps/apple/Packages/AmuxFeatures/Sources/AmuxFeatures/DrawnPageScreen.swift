@@ -225,7 +225,7 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         refresh.sync(on: drawn?.view)
         showSearch()
         hideEmptyBar()
-        measureBar()
+        measureSoon()
     }
 
     /// A question on a sheet of its own has nothing in its bar, which would
@@ -242,8 +242,16 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
 
     private func measureAgain() {
         measured = nil
-        measureBar()
+        switch search.state {
+        case .aside: measureSoon()
+        // It goes along with what the search does, in the same animation.
+        case .opening, .open, .closing: measureBar()
+        }
     }
+
+    /// With the next layout: as the first page comes up its bar changes a few
+    /// times over, and each measure lays all of the bar out twice.
+    private func measureSoon() { viewIfLoaded?.setNeedsLayout() }
 
     /// A bar with a large title has another height for each place the page can
     /// be at. UIKit tells only the one it has now, so it is asked for those at
@@ -277,9 +285,11 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
         }
         let (tallest, least) = (foot(-1000), foot(1000))
         let above = search.pullsIn
-        drawn.barTried(nil)
         folding = FoldingBar(foot: tallest - above, title: tallest - above - least, above: above)
+        // Told first, or a page that comes up would be seen under the folded
+        // bar for a moment.
         drawn.underBar(folding)
+        drawn.barTried(nil)
         UIView.performWithoutAnimation { drawn.view.layoutIfNeeded() }
     }
 

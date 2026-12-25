@@ -598,7 +598,8 @@ bench-desk *ARGS:
     exec {{bounded}} 7200 "$testnet" journey bench-desk "$app" "$@"
 
 # The same benchmarks on the iPhone app, the optimised Measured build on the
-# leased golden simulator; writes target/bench/phone.json.
+# leased golden simulator, or with `--device` on the iPhone plugged into this
+# Mac, signed as `just ios perf --device` is; writes target/bench/phone.json.
 # Measure how chats feel in the iPhone app.
 bench-phone *ARGS:
     #!/usr/bin/env sh
@@ -608,7 +609,9 @@ bench-phone *ARGS:
     TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries "$release")
     testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin "$release")
     export TESTNET_BINARIES
-    {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured
+    device=; for argument in "$@"; do [ "$argument" = --device ] && device=--device; done
+    {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured $device
+    if [ -n "$device" ]; then exec {{bounded}} 7200 "$testnet" journey bench-phone "$@"; fi
     exec scripts/with iphone -- {{bounded}} 7200 "$testnet" journey bench-phone "$@"
 
 # Records the loopback scaling curve of the production relay at 10, 100 and

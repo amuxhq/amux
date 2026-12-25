@@ -1,5 +1,6 @@
 //! A page on an iPhone.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -9,9 +10,10 @@ pub use dispatch2::MainThreadBound as OnMain;
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use gui_ios::{Bar, Scroll, View, video};
 pub use gui_ios::{Installed, now};
+use jiff::tz::TimeZone;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_foundation::{NSDateFormatter, NSLocale, ns_string};
+use objc2_foundation::{NSDateFormatter, NSLocale, NSTimeZone, ns_string};
 use phone_ui::{Look, OVERVIEW_TAB, Still};
 
 use super::drawn::Page;
@@ -132,6 +134,23 @@ pub fn still(bytes: &[u8], ending: &str, longest: u32) -> Option<Still> {
     let _ = std::fs::remove_file(&file);
     let (pixels, seconds) = read?;
     Some(Still { pixels, seconds })
+}
+
+/// Where the phone is. What `jiff` would read that from the system keeps from
+/// an app.
+pub fn zone() -> TimeZone {
+    thread_local!(static LAST: RefCell<Option<(String, TimeZone)>> = const { RefCell::new(None) });
+    let here = NSTimeZone::localTimeZone();
+    let name = here.name().to_string();
+    LAST.with_borrow_mut(|last| match last {
+        Some((was, zone)) if *was == name => zone.clone(),
+        _ => {
+            let zone = TimeZone::tzif(&name, &here.data().to_vec());
+            let zone = zone.unwrap_or(TimeZone::UTC);
+            *last = Some((name, zone.clone()));
+            zone
+        }
+    })
 }
 
 /// Whether the person has the time written as "3:04 PM" rather than "15:04".

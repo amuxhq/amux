@@ -19,11 +19,13 @@ use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tonic::Status;
 use wire::{
-    HostEntry, SharedDevice, SharedEntry, SharedStamp, SyncSharedRequest, SyncSharedResponse,
+    DeviceStanding as Standing, HostEntry, SharedDevice, SharedStamp, SharedValue,
+    SyncSharedRequest, SyncSharedResponse,
 };
 
 use super::devices::{
-    Sharing, Standing, device_name, devices, sharing, standing_name, still_to_replace,
+    Sharing, device_name, devices, sharing, standing, standing_name, standing_value,
+    still_to_replace,
 };
 use super::{Shared, SharedError};
 use crate::grpc::EventStream;
@@ -39,7 +41,7 @@ const AGAIN_AT_MOST_MS: i64 = 60_000;
 fn wire_stamp(stamp: Stamp) -> wire::Stamp {
     wire::Stamp {
         at_ms: stamp.at_ms,
-        host_id: stamp.by.to_vec(),
+        host_id: stamp.host.to_vec(),
     }
 }
 
@@ -47,11 +49,11 @@ fn read_stamp(stamp: Option<wire::Stamp>) -> Option<Stamp> {
     let stamp = stamp?;
     Some(Stamp {
         at_ms: stamp.at_ms,
-        by: stamp.host_id.try_into().ok()?,
+        host: stamp.host_id.try_into().ok()?,
     })
 }
 
-fn read_entry(entry: SharedEntry) -> Option<(String, Entry)> {
+fn read_entry(entry: SharedValue) -> Option<(String, Entry)> {
     let stamp = read_stamp(entry.stamp)?;
     let value = entry.value;
     Some((entry.name, Entry { stamp, value }))
@@ -80,17 +82,18 @@ impl ProfileRuntime {
         let Some((on_account, platform)) = paired else {
             return Sharing::NotShared;
         };
-        let standing = self.shared.read(|list| Standing::of(list, host));
-        sharing(standing, on_account, platform)
+        let said = self.shared.read(|list| standing(list, host));
+        sharing(said, on_account, platform)
     }
 
     /// The person said whether `host` is theirs.
     pub fn say_yours(&self, host: HostId, yours: bool) -> Result<(), SharedError> {
-        let standing = match yours {
+        let said = match yours {
             true => Standing::Yours,
             false => Standing::NotYours,
         };
-        self.shared.set(&standing_name(host), standing.value())?;
+        self.shared
+            .set(&standing_name(host), standing_value(said))?;
         Ok(())
     }
 
@@ -125,7 +128,7 @@ impl ProfileRuntime {
         };
         if removing {
             self.shared
-                .set(&standing_name(host), Standing::Removed.value())
+                .set(&standing_name(host), standing_value(Standing::Removed))
                 .map_err(|error| error.to_wire())?;
             unpaired.to_replace = self.shared.read(|list| still_to_replace(list, host));
         }
@@ -136,7 +139,7 @@ impl ProfileRuntime {
     /// judged as any other. Before anything else hears of the pairing, or
     /// the removal would undo it.
     pub(crate) fn device_paired(&self, host: HostId) {
-        let removed = self.shared.read(|list| Standing::of(list, host)) == Some(Standing::Removed);
+        let removed = self.shared.read(|list| standing(list, host)) == Some(Standing::Removed);
         if removed && let Err(error) = self.shared.delete(&standing_name(host)) {
             tracing::warn!(%error, %host, "a device paired again still counts as removed");
         }
@@ -222,7 +225,7 @@ impl ProfileRuntime {
     }
 
     /// Whether this device wants pushes, and the key they are sealed to.
-    pub(crate) fn describe_push_key(&self, push_key: Option<wire::PushKey>) {
+    pub(crate) fn describe_push_key(&self, push_key: Option<Vec<u8>>) {
         let name = device_name(self.host());
         let held = self.shared.read(|list| {
             list.get(&name)
@@ -246,7 +249,7 @@ impl ProfileRuntime {
     async fn forget_removed_devices(&self) {
         let Some(edge) = self.edge() else { return };
         for (host, name, _) in edge.trusted() {
-            if self.shared.read(|list| Standing::of(list, host)) != Some(Standing::Removed) {
+            if self.shared.read(|list| standing(list, host)) != Some(Standing::Removed) {
                 continue;
             }
             match edge.unpair(host.as_bytes(), false).await {
@@ -281,12 +284,12 @@ impl ProfileRuntime {
             sending,
             |mut sending| async move {
                 let (name, entry) = sending.next().await?;
-                let entry = SharedEntry {
+                let value = SharedValue {
                     name,
                     stamp: Some(wire_stamp(entry.stamp)),
                     value: entry.value,
                 };
-                let response = SyncSharedResponse { entry: Some(entry) };
+                let response = SyncSharedResponse { value: Some(value) };
                 Some((Ok(response), sending))
             },
         ))
@@ -379,7 +382,7 @@ async fn follow_once(runtime: &Weak<ProfileRuntime>, host: HostId) -> Result<boo
     let mut stream = client.peer.sync_shared(request).await?.into_inner();
     let mut heard = false;
     while let Some(response) = stream.message().await? {
-        if let Some(change) = response.entry.and_then(read_entry) {
+        if let Some(change) = response.value.and_then(read_entry) {
             shared
                 .take(vec![change])
                 .map_err(|error| Status::internal(error.to_string()))?;

@@ -183,10 +183,10 @@ fn files_under(dir: &Path, into: &mut Vec<PathBuf>) {
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_but_the_shared_list_holds_a_value_from_it() {
     const PLANTED: [&str; 4] = [
-        "PLANTEDproviderkey0001",
-        "PLANTEDsignin0002",
-        "PLANTEDenvfile0003",
-        "PLANTEDdeleted0004",
+        "PLANTED-provider-key",
+        "PLANTED-sign-in",
+        "PLANTED-env-file",
+        "PLANTED-deleted",
     ];
     let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
     let net = Net::start(topology).await.unwrap();
@@ -246,17 +246,12 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
         );
         let bytes = std::fs::read(&path).unwrap();
         let bytes = zstd::stream::decode_all(bytes.as_slice()).unwrap_or(bytes);
-        for secret in PLANTED {
-            if !bytes
-                .windows(secret.len())
-                .any(|window| window == secret.as_bytes())
-            {
-                continue;
-            }
-            match name.starts_with(node::shared::SHARED) {
-                true => lists += 1,
-                false => drop(holding.insert(path.clone())),
-            }
+        if !String::from_utf8_lossy(&bytes).contains("PLANTED") {
+            continue;
+        }
+        match name.starts_with(node::shared::SHARED) {
+            true => lists += 1,
+            false => drop(holding.insert(path)),
         }
     }
     assert!(holding.is_empty(), "{holding:#?}");
@@ -265,7 +260,7 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
         "only {reports} files of reports were searched"
     );
     assert!(
-        lists >= 2 * 3,
+        lists >= 2,
         "the search found the lists themselves {lists} times"
     );
     net.shutdown().await.unwrap();

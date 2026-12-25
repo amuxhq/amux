@@ -25,7 +25,7 @@ pub const MAX_VALUE: usize = 64 << 10;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Stamp {
     pub at_ms: i64,
-    pub by: [u8; 16],
+    pub host: [u8; 16],
 }
 
 /// A name's newest change: its value, or none once it was deleted.
@@ -108,7 +108,7 @@ impl List {
             now_ms.max(held.stamp.at_ms.saturating_add(1))
         });
         Ok(Some(Entry {
-            stamp: Stamp { at_ms, by },
+            stamp: Stamp { at_ms, host: by },
             value,
         }))
     }

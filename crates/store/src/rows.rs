@@ -1738,7 +1738,7 @@ impl Rows<'_> {
     pub(crate) fn trusted_hosts(&self) -> Result<Vec<TrustedHost>, StoreError> {
         let mut read = self.conn.prepare_cached(
             "SELECT host_id, pubkey, name, on_account, signed_in, platform, ssh, direct, listed, \
-             push_key, paired_at_ms, last_seen_ms, introduced_by, seen \
+             push_key, paired_at_ms, last_seen_ms, introduced_by, seen, role, started_for \
              FROM trusted_hosts ORDER BY host_id",
         )?;
         let hosts = read
@@ -1758,6 +1758,8 @@ impl Rows<'_> {
                     last_seen_ms: row.get(11)?,
                     introduced_by: row.get(12)?,
                     seen: row.get(13)?,
+                    role: row.get(14)?,
+                    started_for: row.get(15)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -1769,14 +1771,15 @@ impl Rows<'_> {
             .prepare_cached(
                 "INSERT INTO trusted_hosts (host_id, pubkey, name, on_account, \
                  signed_in, platform, ssh, direct, listed, push_key, paired_at_ms, last_seen_ms, \
-                 introduced_by, seen) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+                 introduced_by, seen, role, started_for) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16) \
                  ON CONFLICT (host_id) DO UPDATE SET pubkey = excluded.pubkey, \
                  name = excluded.name, on_account = excluded.on_account, signed_in = excluded.signed_in, \
                  platform = excluded.platform, ssh = excluded.ssh, direct = excluded.direct, \
                  listed = excluded.listed, push_key = excluded.push_key, \
                  paired_at_ms = excluded.paired_at_ms, last_seen_ms = excluded.last_seen_ms, \
-                 introduced_by = excluded.introduced_by, seen = excluded.seen",
+                 introduced_by = excluded.introduced_by, seen = excluded.seen, \
+                 role = excluded.role, started_for = excluded.started_for",
             )?
             .execute(params![
                 host.host_id,
@@ -1793,6 +1796,8 @@ impl Rows<'_> {
                 host.last_seen_ms,
                 host.introduced_by,
                 host.seen,
+                host.role,
+                host.started_for,
             ])?;
         self.remove_known_device(&host.host_id)
     }

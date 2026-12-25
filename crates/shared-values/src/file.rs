@@ -81,7 +81,7 @@ impl SharedFile {
             }
             tx.execute(
                 "INSERT OR REPLACE INTO shared (name, value, at_ms, by_host) VALUES (?1, ?2, ?3, ?4)",
-                (&name, &entry.value, entry.stamp.at_ms, entry.stamp.by),
+                (&name, &entry.value, entry.stamp.at_ms, entry.stamp.host),
             )?;
             list.take(name.clone(), entry);
             taken.push(name);
@@ -99,7 +99,7 @@ fn read(conn: &Connection) -> Result<List, rusqlite::Error> {
     while let Some(row) = rows.next()? {
         let stamp = Stamp {
             at_ms: row.get(2)?,
-            by: row.get(3)?,
+            host: row.get(3)?,
         };
         let value = row.get(1)?;
         list.take(row.get(0)?, Entry { stamp, value });

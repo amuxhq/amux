@@ -539,6 +539,7 @@ CRATES = {
             "//crates/attachments:attachments",
             "//crates/core-ring:core-ring",
             "//crates/journal:journal",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/store:store",
             "//crates/wire:wire",
             "//crates/workspace-core:workspace-core",
@@ -1115,6 +1116,9 @@ CRATES = {
             "//crates/os:os",
             "//crates/redaction:redaction",
             "//crates/release:release",
+            "//crates/sandbox-core:sandbox-core",
+            "//crates/sandbox-guest:sandbox-guest",
+            "//crates/sandbox-providers:sandbox-providers",
             "//crates/settings:settings",
             "//crates/shared-values:shared-values",
             "//crates/store:store",
@@ -1441,6 +1445,47 @@ CRATES = {
             "//third-party/rust:tokio",
             "//third-party/rust:uuid"
         ]
+    },
+    "sandbox-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:serde"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "sandbox-fakes": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/sandbox-core:sandbox-core",
+            "//crates/sandbox-providers:sandbox-providers",
+            "//third-party/rust:async-trait"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "sandbox-guest": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/sandbox-core:sandbox-core",
+            "//crates/shared-values:shared-values",
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "sandbox-providers": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/sandbox-core:sandbox-core",
+            "//third-party/rust:async-trait"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "settings": {
         "version": "0.1.0",

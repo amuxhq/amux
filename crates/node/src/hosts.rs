@@ -55,7 +55,7 @@ impl ProfileRuntime {
     /// start, so nothing here is kept.
     pub fn want_notifications(&self, public_key: Option<Vec<u8>>) {
         *self.push_key.lock().unwrap() = public_key;
-        self.describe_push_key(self.push_key());
+        self.describe_push_key(self.push_key.lock().unwrap().clone());
         self.tell_own_host();
     }
 

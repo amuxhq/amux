@@ -407,6 +407,8 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
     link.sock                 where `amux internal ssh-link` hands in a peer's link over SSH (not on Windows)
     store.sqlite              agents, items, paired hosts, drafts, recent directories, deliveries,
                               notifications; written only by this profile's core
+    shared.sqlite             what the person's devices share: sign-ins, sandbox provider keys, `.env`
+                              files; its values are nowhere else on disk, and never in a report
     core-ring/                the core's newest checkpoint and the inputs since, for dumps and replay
     tickets/                  TLS session tickets this profile's server issued, so a peer resumes
     client-tickets/           tickets other hosts and the relay gave this profile's dials
@@ -828,6 +830,11 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | [`supervisor-core`](../crates/supervisor-core/README.md) | The supervisor's update decisions: which binary to fetch, start, set aside, go with or roll back to. |
 | [`terminal-core`](../crates/terminal-core/src/lib.rs) | One terminal: the emulator, the commands its shell marks, what each view is sent and who has the size, and when a close ends the shell. See [terminals](TERMINALS.md). |
 | [`workspace-core`](../crates/workspace-core/README.md) | The workspace lifecycle: when a workspace is made, claimed, started, stopped and removed, and when a member may launch. Composed into `daemon-core`. |
+| [`sandbox-core`](../crates/sandbox-core/README.md) | Every decision about sandboxes: what a device does next for one, when one sleeps, and what a provider is and says, as data. |
+| [`sandbox-providers`](../crates/sandbox-providers/README.md) | The accounts and servers sandboxes run on, each behind one trait. |
+| [`sandbox-guest`](../crates/sandbox-guest/README.md) | What runs only inside a sandbox. |
+| [`shared-values`](../crates/shared-values/README.md) | The named values a person's devices share, merging them, and the file they are kept in. |
+| [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider whose machines are real daemons in folders, for tests. |
 
 **The UI library** — reaches the daemon only through `client`.
 
@@ -941,7 +948,7 @@ The allowed sets encode the layering above:
 | `preview` | `attachments`, `wire` | |
 | `core-ring` | `journal`, `os`, `wire` | a core's input ring, in segments named as the journal's are; `os` only for how long a step's thread ran, which it judges a step's budget by: its drivers hand it the durable write (`os::fs::write_durably`) its checkpoints are put in place with, since a core touches no drive; it also holds what more than one core names the same way (a host, a link, where a candidate address came from), so the link cores share them with the daemon's core without depending on it |
 | `interpret` | `acp-protocol`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `wire` | the pure step, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
-| `daemon-core` | at most `core-ring`, `journal`, `store`, `wire`, `workspace-core` | holds the store, reads journals, records its inputs, and composes the workspace core |
+| `daemon-core` | at most `core-ring`, `journal`, `sandbox-core`, `store`, `wire`, `workspace-core` | holds the store, reads journals, records its inputs, and composes the workspace core |
 | `relay-core` | at most `core-ring`, `wire` | names hosts and links and reports dumps as the daemon core does, through the ring's crate, which holds what the cores share, so a change to the daemon's core does not rebuild it |
 | `path-core` | at most `core-ring`, `wire` | names links and reports dumps the same way, and takes the forwarding refusal from the message types |
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
@@ -949,9 +956,13 @@ The allowed sets encode the layering above:
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
 | `terminal-core` | at most `ghostty-vt`, `wire` | the emulator is part of its state; it names no host or link and has no dump |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
+| `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
+| `sandbox-providers` | `sandbox-core` | a provider is asked in its terms, and knows nothing of chats |
+| `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
+| `sandbox-guest` | `sandbox-core`, `shared-values`, `wire` | the daemon runs it when it is a sandbox |
 | `agent` | `acp-protocol`, `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
 | `link-layer` | `agent-dir`, `analytics`, `core-ring`, `os`, `path-core`, `relay-core`, `socket-core`, `tls`, `wire` | the driver of the relay and path cores and everything a link is made of; no settings or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it. `daemon-core` for the types it speaks to that core in, which brings `store` and `journal` into its graph unused |
-| `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `settings`, `store`, `supervisor-core`, `tls`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
+| `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `sandbox-core`, `sandbox-guest`, `sandbox-providers`, `settings`, `shared-values`, `store`, `supervisor-core`, `tls`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
 | `ui-state` → `wire`; `ui-format` → `attachments`, `preview`, `wire`; `ui-code` → `highlight`, `ui-format` | | the shared model and formatting library; `ui-format` stays free of highlighting and session/fleet state so clients that draw no code (such as the browser extension) do not pull them in; each client that draws code colours what it parses out of a chat through `ui-code` |
 | `app-core` → at most `attachments`, `highlight`, `ui-code`, `ui-format`, `ui-state`, `wire`; `app-desk`, `app-phone`, `app-term` → at most `app-core`; `app-driver` → `app-core`, `client`, `wire` | | what all four apps decide, held to the cores' rule (no async runtime or locks); and the driver that waits on daemon calls for them, which may link the async runtime |

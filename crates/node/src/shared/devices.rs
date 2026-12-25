@@ -8,7 +8,7 @@
 
 use prost::Message as _;
 use shared_values::{List, Stamp};
-use wire::SharedDevice;
+use wire::{DeviceStanding as Standing, SharedDevice, SharedStanding};
 
 use crate::HostId;
 
@@ -18,35 +18,15 @@ const STANDING: &str = "standing/";
 /// What may hold a secret a lost device had, each under its own name.
 const SECRETS: [&str; 3] = ["sign-in/", "sandbox-provider/", "env/"];
 
-/// What the person said of a device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Standing {
-    /// It is theirs, and may hold everything on the list.
-    Yours,
-    NotYours,
-    /// It was theirs and is lost: every device forgets it.
-    Removed,
+/// What the person said of `host`, when they have.
+pub fn standing(list: &List, host: HostId) -> Option<Standing> {
+    let said = SharedStanding::decode(list.get(&standing_name(host))?).ok()?;
+    Some(said.standing()).filter(|said| *said != Standing::Unspecified)
 }
 
-impl Standing {
-    fn word(self) -> &'static str {
-        match self {
-            Self::Yours => "yours",
-            Self::NotYours => "not yours",
-            Self::Removed => "removed",
-        }
-    }
-
-    pub(super) fn value(self) -> Vec<u8> {
-        self.word().as_bytes().to_vec()
-    }
-
-    pub fn of(list: &List, host: HostId) -> Option<Standing> {
-        let said = list.get(&standing_name(host))?;
-        [Self::Yours, Self::NotYours, Self::Removed]
-            .into_iter()
-            .find(|standing| standing.word().as_bytes() == said)
-    }
+pub(super) fn standing_value(standing: Standing) -> Vec<u8> {
+    let standing = standing as i32;
+    SharedStanding { standing }.encode_to_vec()
 }
 
 pub(super) fn standing_name(host: HostId) -> String {
@@ -74,8 +54,8 @@ pub fn sharing(standing: Option<Standing>, on_account: bool, platform: wire::Pla
     match standing {
         Some(Standing::Yours) => Sharing::Shared,
         Some(Standing::NotYours | Standing::Removed) => Sharing::NotShared,
-        None if on_account && platform != wire::Platform::Linux => Sharing::Shared,
-        None => Sharing::Ask,
+        _ if on_account && platform != wire::Platform::Linux => Sharing::Shared,
+        _ => Sharing::Ask,
     }
 }
 
@@ -86,7 +66,7 @@ pub fn devices(list: &List) -> Vec<(HostId, SharedDevice)> {
         .filter_map(|(id, _, value)| Some((id.parse().ok()?, SharedDevice::decode(value).ok()?)))
         .filter(|(host, _)| {
             !matches!(
-                Standing::of(list, *host),
+                standing(list, *host),
                 Some(Standing::Removed | Standing::NotYours)
             )
         })
@@ -96,7 +76,7 @@ pub fn devices(list: &List) -> Vec<(HostId, SharedDevice)> {
 /// The secrets the removed device `host` had that have not been replaced
 /// since, by name: what the person is to replace where each came from.
 pub fn still_to_replace(list: &List, host: HostId) -> Vec<String> {
-    let removed = match (Standing::of(list, host), list.entry(&standing_name(host))) {
+    let removed = match (standing(list, host), list.entry(&standing_name(host))) {
         (Some(Standing::Removed), Some(entry)) => entry.stamp,
         _ => return Vec::new(),
     };
@@ -164,7 +144,7 @@ mod tests {
         assert_eq!(devices(&list).len(), 1);
         assert!(still_to_replace(&list, PHONE).is_empty());
 
-        let removed = Standing::Removed.value();
+        let removed = standing_value(Standing::Removed);
         set(&mut list, &standing_name(PHONE), Some(&removed), 10);
         let renamed = SharedDevice {
             name: "renamed".to_owned(),

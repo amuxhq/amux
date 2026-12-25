@@ -6,7 +6,7 @@ import "amux/v1/inventory.proto";
 import "amux/v1/pairing_service.proto";
 import "amux/v1/records.proto";
 import "amux/v1/session.proto";
-import "amux/v1/shared.proto";
+import "amux/v1/shared_values.proto";
 
 // What one daemon asks a paired daemon for itself: everything it needs to
 // keep its copy of that host, a child's report to its parent, and the word
@@ -62,7 +62,7 @@ service PeerService {
   // The list the person's devices share: what is newer here than the caller
   // holds, then every change while the call is open. Each of two linked
   // devices follows the other. One this host has not been told is its
-  // person's own hears nothing until it is, and a sandbox is refused.
+  // person's own hears nothing until it is, and a sandbox never does.
   rpc SyncShared(SyncSharedRequest) returns (stream SyncSharedResponse);
 }
 
@@ -188,5 +188,5 @@ message SyncSharedRequest {
 }
 
 message SyncSharedResponse {
-  SharedEntry entry = 1;
+  SharedValue value = 1;
 }

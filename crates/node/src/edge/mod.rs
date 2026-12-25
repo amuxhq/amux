@@ -758,11 +758,13 @@ impl Edge {
     }
 
     /// Whether the paired `host` is on this profile's account, as far as the
-    /// relay ever said, and what it runs; none when it is not paired.
+    /// relay ever said, and what it runs; none for one that is not paired as
+    /// an ordinary device, which a sandbox never is.
     pub(crate) fn on_account(&self, host: HostId) -> Option<(bool, wire::Platform)> {
         let store = self.trust.read().unwrap();
         let entry = store.entry(host)?;
-        Some((entry.on_account, entry.platform))
+        let device = entry.role == daemon_core::trust::Role::Peer;
+        device.then_some((entry.on_account, entry.platform))
     }
 
     /// How new calls to a host go now.

@@ -322,6 +322,8 @@ fn trusted(host: &[u8], name: &str) -> store::TrustedHost {
         last_seen_ms: None,
         introduced_by: None,
         seen: true,
+        role: 0,
+        started_for: None,
     }
 }
 
@@ -1112,6 +1114,8 @@ fn redact_clears_trusted_host_addresses_and_custom_provider_ids() {
             last_seen_ms: None,
             introduced_by: None,
             seen: true,
+            role: 0,
+            started_for: None,
         })
         .unwrap();
     let agent = AgentKey::new(OWN, b"custom-agent".to_vec());

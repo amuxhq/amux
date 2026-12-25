@@ -1,0 +1,67 @@
+//! The accounts and servers sandboxes run on, each behind one trait.
+
+#![forbid(unsafe_code)]
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use sandbox_core::provider::{
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
+    ProviderError, RunOutput, SavedCopy, Size,
+};
+
+/// One connected account or server. Each call is one plain request: nothing
+/// here retries, waits for a state or remembers, because what decides does.
+#[async_trait]
+pub trait SandboxProvider: Send + Sync {
+    fn facts(&self) -> Facts;
+
+    /// Whether the key is good, and whose it is.
+    async fn check(&self) -> Result<Account, ProviderError>;
+
+    /// Every machine and copy whose name starts `amux-`, however many
+    /// pages the provider answers in.
+    async fn list(&self) -> Result<Listing, ProviderError>;
+
+    /// Asks for a machine called `name`. Asked again with everything the
+    /// same, it answers the machine that is there, and never makes a second.
+    async fn create(
+        &self,
+        name: &MachineName,
+        from: &From,
+        size: Size,
+    ) -> Result<Machine, ProviderError>;
+
+    /// Starts a sleeping machine, at `size` where one can change. Answers
+    /// once the start is under way; one already running is left as it is.
+    async fn start(&self, id: &MachineRef, size: Size) -> Result<(), ProviderError>;
+
+    /// Puts a machine to sleep with everything written to its disk whole.
+    /// Answers once that is under way.
+    async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError>;
+
+    /// Deletes a machine, in whatever state. One already gone is success.
+    async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError>;
+
+    /// Moves the time the provider stops the machine at to `from_now`.
+    async fn set_deadline(&self, id: &MachineRef, from_now: Duration) -> Result<(), ProviderError>;
+
+    /// Runs `script` as root with `input` on its standard input, and waits
+    /// for it. `input` holds secrets, so it never appears in a command line,
+    /// a log or a file others can read. A script that fails is an answer,
+    /// not an error.
+    async fn run(
+        &self,
+        id: &MachineRef,
+        script: &str,
+        input: &[u8],
+    ) -> Result<RunOutput, ProviderError>;
+
+    /// Saves the machine's disk as `name`. The machine may be stopped by it,
+    /// and may be what the copy is kept in: it is not used again.
+    async fn save_copy(&self, id: &MachineRef, name: &CopyName)
+    -> Result<SavedCopy, ProviderError>;
+
+    /// Deletes a copy. One already gone is success.
+    async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError>;
+}

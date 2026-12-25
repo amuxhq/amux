@@ -1,0 +1,195 @@
+//! What a provider is asked for and says, as data. The trait that asks is
+//! `sandbox-providers`'; the deciding is this crate's.
+
+use std::fmt;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+/// What every machine and copy amux makes is named with first.
+pub const NAME_PREFIX: &str = "amux-";
+
+/// A machine's name at its provider: `amux-<mark>-<sandbox id>-<random>`.
+/// It is picked and kept before the machine is first asked for, so asking
+/// again finds the machine a lost answer was about.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MachineName(pub String);
+
+impl MachineName {
+    /// The name of a new machine for the sandbox `sandbox`, in an account
+    /// where this person's machines are marked `mark`. `random` tells it
+    /// from an earlier machine of the same sandbox.
+    pub fn new(mark: &str, sandbox: &[u8; 16], random: u32) -> Self {
+        let id: String = sandbox.iter().map(|byte| format!("{byte:02x}")).collect();
+        MachineName(format!("{NAME_PREFIX}{mark}-{id}-{random:08x}"))
+    }
+
+    /// Whether the name carries `mark`: it is one of this person's.
+    pub fn is_marked(&self, mark: &str) -> bool {
+        self.0
+            .strip_prefix(NAME_PREFIX)
+            .and_then(|rest| rest.strip_prefix(mark))
+            .is_some_and(|rest| rest.starts_with('-'))
+    }
+}
+
+impl fmt::Display for MachineName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A saved disk's name, ours as a machine's is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CopyName(pub String);
+
+/// A machine by the provider's own id for it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MachineRef(pub String);
+
+/// A saved disk by the provider's own id for it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CopyRef(pub String);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Size {
+    pub cpus: u32,
+    pub memory_gb: u32,
+}
+
+/// What a new machine's disk starts as.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum From {
+    /// Ubuntu with Docker and the common languages.
+    Base,
+    Copy(CopyRef),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Machine {
+    pub id: MachineRef,
+    pub name: MachineName,
+    pub power: Power,
+    /// The provider's own word for its state.
+    pub said: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Power {
+    Starting,
+    Running,
+    Stopping,
+    Asleep,
+    /// It neither runs nor can be started, and the provider still lists it.
+    Broken,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedCopy {
+    pub id: CopyRef,
+    pub name: CopyName,
+}
+
+/// Every machine and copy in the account whose name is amux's. Whole: one
+/// not in it does not exist.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listing {
+    pub machines: Vec<Machine>,
+    pub copies: Vec<SavedCopy>,
+}
+
+impl Listing {
+    pub fn machine(&self, name: &MachineName) -> Option<&Machine> {
+        self.machines.iter().find(|machine| machine.name == *name)
+    }
+}
+
+/// The account a key opened.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    /// As the provider names it.
+    pub label: String,
+}
+
+/// What a script run inside a machine left.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunOutput {
+    pub exit_code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Why a provider did not do what it was asked: four, because there are four
+/// things to do about it. `said` is in the provider's own words.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProviderError {
+    /// It no longer takes the key: the person connects it again.
+    SignIn { said: String },
+    /// The plan, the credit or a limit refuses it: the person changes
+    /// something there, or sleeps another.
+    Plan { said: String },
+    /// Wait and ask again. Also anything not understood.
+    Busy {
+        retry_after: Option<Duration>,
+        said: String,
+    },
+    /// It answered properly, and there is no such machine.
+    Gone,
+}
+
+impl fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProviderError::SignIn { said }
+            | ProviderError::Plan { said }
+            | ProviderError::Busy { said, .. } => f.write_str(said),
+            ProviderError::Gone => f.write_str("the provider no longer has it"),
+        }
+    }
+}
+
+impl std::error::Error for ProviderError {}
+
+/// What differs between providers, as data, so what decides has no special
+/// cases.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Facts {
+    /// How far ahead the time is set at which the provider stops a machine
+    /// whatever it is doing. None where nothing is paid for being awake.
+    pub deadline: Option<Duration>,
+    /// The command, run inside, that puts the machine to sleep. None where
+    /// it cannot do that itself and a device must.
+    pub sleeps_itself: Option<String>,
+    /// The command, run inside again and again while the sandbox is busy,
+    /// that keeps the machine awake or moves its deadline.
+    pub stays_awake: Option<String>,
+    /// How long with nothing going on before a sandbox sleeps.
+    pub idle: Duration,
+    /// A disk left longer than this may be cleared.
+    pub touch_every: Option<Duration>,
+    /// The size a machine gets when nobody chose.
+    pub default_size: Size,
+    /// Every size a new machine can have, smallest first.
+    pub sizes: Vec<Size>,
+    /// A machine takes the size it is started at. Where it does not, a size
+    /// is for good.
+    pub resizes: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A mark that another person's begins with is not theirs.
+    #[test]
+    fn a_name_is_ours_by_its_whole_mark() {
+        let name = MachineName::new("ab12", &[0xc4; 16], 7);
+        assert_eq!(
+            name.0,
+            "amux-ab12-c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4-00000007"
+        );
+        assert!(name.is_marked("ab12"));
+        assert!(!name.is_marked("ab1"));
+        assert!(!MachineName("web-ab12-1".into()).is_marked("ab12"));
+    }
+}

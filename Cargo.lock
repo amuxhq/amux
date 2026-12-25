@@ -1345,6 +1345,7 @@ dependencies = [
  "journal",
  "postcard",
  "prost",
+ "sandbox-core",
  "serde",
  "serde_json",
  "store",
@@ -3252,6 +3253,9 @@ dependencies = [
  "replay-support",
  "reqwest",
  "rustls",
+ "sandbox-core",
+ "sandbox-guest",
+ "sandbox-providers",
  "semver",
  "serde",
  "serde_json",
@@ -5035,6 +5039,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "sandbox-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "sandbox-fakes"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "sandbox-core",
+ "sandbox-providers",
+]
+
+[[package]]
+name = "sandbox-guest"
+version = "0.1.0"
+dependencies = [
+ "sandbox-core",
+ "shared-values",
+ "wire",
+]
+
+[[package]]
+name = "sandbox-providers"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "sandbox-core",
 ]
 
 [[package]]

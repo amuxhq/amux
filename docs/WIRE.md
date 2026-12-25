@@ -304,6 +304,7 @@ never for its copies of others:
 | `DeliverReport` | nothing | A child's report to its parent here. The child is one of the calling host's agents; the report is for one incarnation of the parent, dropped when the parent is gone, has exited, or is in a run that incarnation is not of, and never wakes it |
 | `Introduce` | `STORED`, `ALREADY_PAIRED` or `REFUSED` | The caller's person had this host paired with the device named too, by its identity and key ([introductions](PROTOCOL.md#introductions)) |
 | `UnpairPeer` | nothing | The caller's person had this host forget the device named too. One it does not trust is done already |
+| `SyncShared` | stream of `SharedValue` | What is newer in the list the person's devices share than the caller holds, then every change ([the shared list](PROTOCOL.md#the-list-a-persons-devices-share)) |
 
 Each local read has its feed here: the inventory from `FollowAgents`, a
 conversation from `FollowSession`, older pages from `FetchEntries` and

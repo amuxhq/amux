@@ -23,7 +23,10 @@ application channels on separate native streams.
 | `terminal_process.proto` | The terminal process's spec and its `sock` IPC frames between daemon and `amux internal terminal` |
 | `tunnel_service.proto` | `TunnelService`, a host service: opening TCP tunnels to ports on a paired host |
 | `peer_service.proto` | `PeerService`, served on links only: what a paired daemon asks for itself to keep its copy of this host, a child's report, and what is newer in the list the person's devices share |
-| `shared.proto` | The list of names and values one person's devices share: a name's newest change, and its stamp |
+| `sandbox.proto` | what a sandbox is told as it starts or wakes, and what it says of itself |
+| `sandbox_control_service.proto` | `SandboxControlService`, served on links by a sandbox to the devices that control it |
+| `sandbox_service.proto` | `SandboxService`, a local service: the providers sandboxes run on, starting work in one, and what a person decides about one |
+| `shared_values.proto` | the named values a person's devices share with each other, and what each name holds |
 | `caller.proto` | `Caller`: who a call carried to another host is for, in the `amux-caller-bin` header |
 | `session.proto` | What a conversation is streamed and driven with: session events, input and its verdict, the composer's draft |
 | `installation_service.proto` | `InstallationService`: the installation and its profiles |

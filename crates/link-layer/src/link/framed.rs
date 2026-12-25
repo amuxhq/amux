@@ -6,12 +6,13 @@
 //! same stand-in whichever path carries the link, so a link can start on
 //! TCP and move to UDP without noticing.
 
-use std::io;
+use std::io::{self, IoSliceMut};
 use std::net::{Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+use quinn::udp::RecvMeta;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::{mpsc, watch};
 
@@ -135,8 +136,9 @@ impl Datagrams for StreamOnly {
     fn poll_recv(
         &self,
         _: &mut Context<'_>,
-        _: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>> {
+        _: &mut [IoSliceMut<'_>],
+        _: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         Poll::Pending
     }
 
@@ -495,8 +497,9 @@ mod tests {
             fn poll_recv(
                 &self,
                 _: &mut Context<'_>,
-                _: &mut [u8],
-            ) -> Poll<io::Result<(usize, std::net::SocketAddr)>> {
+                _: &mut [IoSliceMut<'_>],
+                _: &mut [RecvMeta],
+            ) -> Poll<io::Result<usize>> {
                 Poll::Pending
             }
             fn local_addr(&self) -> io::Result<std::net::SocketAddr> {

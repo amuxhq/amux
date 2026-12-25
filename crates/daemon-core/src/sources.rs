@@ -519,10 +519,11 @@ impl Daemon {
 
     /// Begins a host's inventory session: the number its sources are keyed
     /// by until its stream ends. Under the `Listed` policy this also opens
-    /// a source for every agent the store remembers of the host, so their
-    /// calls leave with the inventory's; the session is confirmed when the
-    /// inventory catches up, and an agent it no longer lists is dropped
-    /// then, source and all. `resume` is the session of a stream that
+    /// a source for every live agent the store remembers of the host, so
+    /// their calls leave with the inventory's; the session is confirmed when
+    /// the inventory catches up, and an agent it no longer lists is dropped
+    /// then, source and all. An exited one waits for the listing, which says
+    /// whether its copy is short of anything. `resume` is the session of a stream that
     /// lagged: its sources stay current across the fresh listing.
     ///
     /// Also notes this host's own agents whose parent lives on `host`, as
@@ -555,16 +556,9 @@ impl Daemon {
         });
         self.sources.following.insert(host, session);
         if self.sources.policy == SourcePolicy::Listed {
-            for row in rows.iter().filter(|row| row.agent.host == host.0) {
-                let key = Key::from(&row.agent);
-                if self.sources.open.contains_key(&key) || self.sources.settled.contains(&key) {
-                    continue;
-                }
-                self.open_source_in(&row.agent, host, session, out);
-                // An exited agent's source only settles it; the sweep
-                // would otherwise open it again for that.
-                if row.lifecycle == wire::Lifecycle::Exited as i32 {
-                    self.sources.settling.insert(key);
+            for row in &rows {
+                if self.followed_at_once(row, host) {
+                    self.open_source_in(&row.agent, host, session, out);
                 }
             }
         }
@@ -589,6 +583,14 @@ impl Daemon {
             listed: BTreeMap::new(),
             children,
         }));
+    }
+
+    /// Whether `row` is an agent of `host`'s that a source opens for with the
+    /// host's inventory, before its listing is in.
+    fn followed_at_once(&self, row: &AgentRow, host: HostId) -> bool {
+        row.agent.host == host.0
+            && row.lifecycle != wire::Lifecycle::Exited as i32
+            && !self.sources.open.contains_key(&Key::from(&row.agent))
     }
 
     /// The host is followed no more: its trust ended.
@@ -846,9 +848,12 @@ impl Daemon {
                 .as_ref()
                 .is_some_and(AgentRow::is_closed);
             if agent.filing == settled && !was_closed {
-                newly_closed.push(key);
+                newly_closed.push(key.clone());
             }
             self.put_replica_row(agent, out)?;
+            if agent.lifecycle == wire::Lifecycle::Exited as i32 {
+                self.settle_if_whole(&key, agent.ended_at_revision, generation, out)?;
+            }
         }
         for child in children {
             let child = child.agent_key();
@@ -886,6 +891,33 @@ impl Daemon {
         // what it is to be told.
         self.deliveries_due();
         self.introductions_due();
+        Ok(())
+    }
+
+    /// Settles an exited agent whose copy already runs to `end`, where its
+    /// host lists its conversation as ending under `generation`: no source
+    /// opens for it, and its subscribers hear the rows are current. Most of a
+    /// fleet is agents long done with, and asking after each took most of
+    /// what a launch with nothing new sent and read.
+    fn settle_if_whole(
+        &mut self,
+        key: &AgentKey,
+        end: u64,
+        generation: Option<u64>,
+        out: &mut Vec<Output>,
+    ) -> Result<(), StoreError> {
+        let held = Key::from(key);
+        let whole = self.store.agent(key)?.is_some_and(|row| {
+            row.complete_from_order.is_some()
+                && row.source_cursor == end
+                && generation == Some(row.source_generation)
+        });
+        if whole && !self.sources.open.contains_key(&held) {
+            self.sources.settled.insert(held);
+            self.store.set_marker(key, Some(Marker::CaughtUp));
+            let caught_up = session_event::Of::CaughtUp(wire::CaughtUp { revision: end });
+            self.publish_session(key, Arc::new(event(caught_up)), out);
+        }
         Ok(())
     }
 
@@ -1116,8 +1148,8 @@ impl Daemon {
 
     /// The calls this host makes of each trusted host as it begins
     /// following it, as they stand now: the host's inventory and, under the
-    /// `Listed` policy, a FollowSession from its cursor for every agent of the
-    /// host's the store holds and no source feeds yet. A launch sends them
+    /// `Listed` policy, a FollowSession from its cursor for every live agent of
+    /// the host's the store holds and no source feeds yet. A launch sends them
     /// with the host's link before it is up, so the calls the core makes
     /// once it is up find their answers already arriving.
     pub fn first_flight(&self) -> Vec<(HostId, Vec<PeerRequest>)> {
@@ -1128,13 +1160,7 @@ impl Daemon {
             .map(|host| {
                 let mut calls = vec![PeerRequest::FollowAgents];
                 if self.sources.policy == SourcePolicy::Listed {
-                    for row in rows.iter().filter(|row| row.agent.host == host.0) {
-                        let key = Key::from(&row.agent);
-                        if self.sources.open.contains_key(&key)
-                            || self.sources.settled.contains(&key)
-                        {
-                            continue;
-                        }
+                    for row in rows.iter().filter(|row| self.followed_at_once(row, *host)) {
                         calls.push(PeerRequest::FollowSession(self.follow_request(row)));
                     }
                 }
@@ -3598,6 +3624,56 @@ mod tests {
             vec![(HostId(PEER), vec![PeerRequest::FollowAgents])],
             "an agent a source feeds is not asked for again"
         );
+    }
+
+    /// A launch holding all of an exited agent's conversation asks its host
+    /// nothing about it, and serves it as current once the listing says it
+    /// ends where the copy does. One short of its end, or taken under
+    /// another generation, is asked for then.
+    #[test]
+    fn an_exited_agent_held_whole_is_not_asked_after() {
+        let exited = Agent {
+            ended_at_revision: 9,
+            ..listed(wire::Lifecycle::Exited)
+        };
+        for (held_to, generation, asked) in [(9, 3, false), (8, 3, true), (9, 2, true)] {
+            let mut daemon = daemon();
+            daemon.store.put_agent(&from_wire(&exited)).unwrap();
+            for absorbed in [
+                Absorb::Reset {
+                    tail: Vec::new(),
+                    turns: Vec::new(),
+                    snapshot: wire::Snapshot::default(),
+                    generation,
+                    marks: None,
+                },
+                Absorb::CaughtUp(held_to),
+            ] {
+                daemon.store.absorb(&key(), absorbed).unwrap();
+            }
+            // Which rows are current is not kept across processes.
+            daemon.store.set_marker(&key(), None);
+            let inventory = following(&mut daemon);
+            let host = HostEntry {
+                generation: 3,
+                ..HostEntry::default()
+            };
+            let mut out = Vec::new();
+            for of in [
+                inventory_event::Of::Host(host),
+                inventory_event::Of::Agent(exited.clone()),
+                inventory_event::Of::CaughtUp(CaughtUp::default()),
+            ] {
+                out.extend(step(&mut daemon, inventory_event(inventory, of)));
+            }
+            let what = format!("held to {held_to} under generation {generation}");
+            assert_eq!(!calls(&out).is_empty(), asked, "{what}");
+            assert_eq!(
+                daemon.store.markers().get(&key()) == Some(&Marker::CaughtUp),
+                !asked,
+                "{what}"
+            );
+        }
     }
 
     #[test]

@@ -50,7 +50,7 @@ properties` lists every one. The main machines:
 | [Presence](#chapter-3-presence), [routing](#chapter-4-routing-and-failover) | presence and routing | presence from links; a claimed host is dialled; a host with a working route eventually reads online |
 | [Replica rows](JOURNAL_AND_STORE.md#own-rows-and-replica-rows) | replication | the block is contiguous; the block agrees with the origin; no row survives from another generation; the cursor is complete; a whole turn is the origin's; a finished turn never changes; a replica whose origin and link fall quiet becomes current |
 | [The family rule](#the-family-rule) | family and deliveries | no child is deleted by a stale listing; an outbox row is deleted only on accept; each report reaches its parent exactly once; nothing is owed after unpair; every descendant of a stopped parent eventually stops on every reachable host |
-| [Paths](#the-link-socket-and-its-paths) | the path machine | a path carries the link only after a probe on it was answered; the link never leaves a working path for another within the hold-down; the relay path stays ready while the link is direct; after a lapse no packet goes on a path across networks; if any path works the link eventually uses one |
+| [Paths](#the-link-socket-and-its-paths) | the path machine | a path carries the link only after a probe on it was answered; the link leaves a working path only for one that skips the forwarders it goes through; the relay path stays ready while the link is direct; after a lapse no packet goes on a path across networks; if any path works the link eventually uses one |
 | [Forwarding](#chapter-6-relay-forwarding-and-entitlement) | forwarding per pair | packets flow between two links only while both are up, on one account and paid, or both pinned; nothing is forwarded for a link not yet admitted, held packets included; a lapse or expiry removes every pair through the link and tells both ends |
 | All of them at once | composed net | several daemons and their agents, every machine's promises judged together under link, crash and loss faults |
 
@@ -537,6 +537,15 @@ handshake through it pins both hosts' keys as a direct one does; the far
 daemon takes the peer from the key it presented and refuses one it does not
 trust.
 
+How much a link may have on its way is each end's own choice, and no part of
+the wire. Both use Copa (`crates/link-layer/src/link/congestion.rs`), which reads the
+queue its packets build at the slowest hop from the round trip and keeps it a
+few packets long, so a chat on the link does not wait behind an upload on it,
+and a packet lost to a poor radio does not slow it. Cubic, QUIC's usual
+choice, fills that queue before it slows. The socket tells the control when
+the link's packets move to another path, or the network under it changes, so
+the new path is not judged by the old one's round trip.
+
 ### The link socket and its paths
 
 A profile has one UDP socket, bound to `[::]` dual-stack (`0.0.0.0` where the
@@ -548,6 +557,13 @@ the path carrying that peer's link. Arrivals are mapped back to the peer's
 stand-in whichever path brought them, so a path change is invisible to quinn
 and to every stream on the link. A send or receive error on the socket is a
 lost packet, never a dead link.
+
+Where the system can (Linux), one send holds several packets for a peer and
+one receive several from an address, each still a datagram on the wire behind
+its own header. A forwarder rewrites the headers of a run for one host where
+they lie and sends it on whole. One receive may hold several peers' packets,
+since a forwarder delivers them all from its own address; quinn is given each
+peer's separately and in order.
 
 The socket tells its own datagrams from QUIC by the fixed bit, which QUIC sets
 in every packet's first byte; ours clear it and name their kind there:
@@ -598,13 +614,19 @@ machine probes each candidate every five seconds, the one carrying the link
 too however busy it is: packets arriving on a path say the peer reaches this
 host there, not that this host reaches the peer. A probe unanswered within
 two seconds is sent again at once, and a second miss in a row marks the path
-failed, so one lost probe moves nothing. Only an answered probe lets a path
+failed, so one lost probe moves nothing. The path carrying the link need not
+wait for its next probe: when what the link sends on it has gone unanswered
+for half a second, with nothing arriving on it either, the socket says so and
+the machine probes it at once, twice if need be, half a second each (longer on
+a path whose round trips are). So a link whose path dies while it is in use is
+on another within three seconds. Only an answered probe lets a path
 carry the link, whose packets arriving on another path only prompt a probe
 there. Among working paths, one that skips the forwarders beats a forwarded
 one, then the lowest round trip, then IPv6 over IPv4. The link moves off a
-working path only to a better kind, from forwarded to direct, and only once
-it has carried for the three-second hold-down, so two working paths never
-trade it back and forth; a path that stops working is left at once. While the
+working path only to a better kind, from forwarded to direct, as soon as one
+answers; a path that stops working is left at once. Since a direct path is
+left only after two missed probes, two paths cannot trade the link back and
+forth faster than those take. While the
 link is direct the relay's path keeps being probed, so it is ready the moment
 the direct one fails. An address that falls silent is kept and probed until
 the peer stops listing it, so a link returns to it after an outage of any
@@ -652,17 +674,27 @@ profile's in `profiles/<id>/tickets`, the relay's beside its certificate.
 Each ticket is single-use, honoured for seven days, and sealed under a key
 replaced daily. A client keeps the tickets it is given on disk too, per peer
 and pinned key under `profiles/<id>/client-tickets/` (the relay's per relay
-name), and deletes each from disk before presenting it, so a ticket is never
-offered twice. A ticket from a key the profile no longer pins is never
-offered. The listener sends a link's ticket once the client's Finished
-reaches it: two round trips into a resumed link, one after its early calls
-are answered. A process that ends sooner keeps no ticket, and its next
-launch does a full handshake. Client tickets are written and read through a patched rustls
+name). A dial presents the newest it has not presented yet. One presented is
+kept until the peer gives a new one, and presented again when nothing else is
+left, since a host that is asleep, or no longer at the address dialled, never
+saw it; one the host has seen before costs nothing over a dial with none. A
+ticket from a key the profile no longer pins is never offered, and a host
+that makes itself a new device key drops every ticket the old one left. The
+listener sends a link's tickets once the client's Finished reaches it: two
+round trips into a resumed link, one after its early calls are answered. A
+link that ends sooner, because the process does or because two hosts dialled
+each other at once and kept the other's link, has spent a ticket and brings
+none, so a host gives two at each handshake. The relay gives one. Client
+tickets are written and read through a patched rustls
 ([architecture](ARCHITECTURE.md#the-rustls-patch)).
 
-**Tokens.** A listener also gives each client two QUIC address-validation
-tokens, which a client keeps beside its tickets (`client-tokens/`), so a
-relaunch's first packets skip the listener's Retry round trip. The profile
+**Tokens.** A listener with more than half its handshakes free takes a dial
+from any address at once. A busier one first asks an address it does not know
+to prove itself with a QUIC Retry, a round trip. A listener gives each client
+two address-validation tokens that skip it, which the client keeps beside its
+tickets and by the same rule (`client-tokens/`). A token is good from the
+address it was given to, so it is no help to a phone that changed networks;
+taking the dial at once is. The profile
 keeps its relay token across launches and renews it hourly (see
 [the cloud](CLOUD.md)), so a launch does not wait on the account service.
 
@@ -689,6 +721,18 @@ If the far end refuses the early data (it lost the ticket, or the ticket was
 spent), the dialler opens the same streams again in the same order, control
 first, and writes the same calls as ordinary data once the handshake
 completes.
+
+**Through the relay.** The relay reads a host's `Hello` as it arrives, before
+that link's handshake finishes, and lets go on the packets for other hosts it
+held behind it. A launch through the relay therefore waits one round trip to
+the far host, and none for the relay's own link.
+
+**Where a dial has no early data.** The first to a host, and the first after
+a week apart. A link over SSH does a full handshake: its bytes wait on ssh
+signing in and starting the far end, several round trips, before the one a
+ticket would save. A relay reached over TCP carries the `Hello` as early data
+inside TCP's and TLS's own two round trips. Pairing sends none, as neither
+side knows the other yet.
 
 **The resumed identity.** A resumed handshake presents no certificate: the
 ticket names the key the host proved when it was issued. The listener holds

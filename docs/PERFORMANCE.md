@@ -224,7 +224,43 @@ at 2.6, 26 and 280 ms and the 99th percentile at a thousand 1.1 s. Forwarded, it
 1,854, 2,643 and 3,207 links a second, and the median open falls to 1.6, 11 and 111 ms, the 99th percentile at a
 thousand to 139 ms. Throughput over UDP stays well under TCP's at every level: each forwarded 1,200-byte datagram
 crosses the relay's one UDP socket in and out with a system call of its own, and macOS offers no segmentation
-offload, where each TCP leg is a stream of its own written in 64 KiB batches.
+offload, where each TCP leg is a stream of its own written in 64 KiB batches. On Linux, which
+offers both, the relay sends and receives runs of packets in one call, and UDP carries more than TCP does.
+
+## The relay under load
+
+`just relay-load CASE...` answers what the curve cannot: what the relay itself costs, how many hosts it holds, and what
+the people on it feel when it or their own line is full. It runs on Linux only. The relay and the hosts are processes of
+their own on processors of their own (`crates/qualification/src/perf/relay_load.rs`, `scripts/relay_load.py`), and with
+`--line` in network namespaces of their own, joined by a link of the delay, speed, queue and loss given. Each case is one
+quoted argument:
+
+```sh
+just relay-load "--hosts 10000 --idle"                                # what a held link costs
+just relay-load "--hosts 1000 --rate 100000 --message 1000"           # how late messages come; each host 100 KB a second
+just relay-load "--hosts 1000 --bulk"                                 # every pair as fast as it goes
+just relay-load --line delay=50 "--hosts 10000 --within 5"            # all of them dialling in 5 s, as after a restart
+just relay-load --line delay=15,rate=20mbit,limit=850 "--hosts 2 --heavy 1 --rate 10000 --message 500"
+                                                                      # a chat beside an upload on a home's line
+```
+
+A message is timed from when it was due, not from when it was written, so a sender held up counts the wait. `--rival`
+adds a TCP upload by the system's own TCP on the same line.
+
+Measured on 2026-12-25 on a 14-core i5-13500 with Linux 6.12, the relay on 8 hardware threads and the hosts on 12:
+
+| Case | Relay | Hosts |
+| --- | --- | --- |
+| 10,000 hosts idle | 0.17 cores, 816 MiB (83 KiB a link) | linked in 3.4 s, 64 dialling at once |
+| 10,000 hosts dialling within 5 s, 100 ms away | 7.3 processor seconds | all linked, half within 0.33 s, 99% within 0.6 s |
+| 1,000 hosts, 100 KB/s each, 95 MiB/s in all | 0.7 cores, nothing dropped | median 1.7 ms late, 99th percentile 15 to 27 ms |
+| 100 hosts as fast as they go | 1.3 cores | 1,500 to 1,750 MiB/s, run to run |
+| 1,000 hosts as fast as they go | 1.3 cores | 1,090 MiB/s |
+
+A server's gigabit card carries about 110 MiB/s of this, so there the card is full long before the relay is busy. What
+runs out next is packets: the relay receives and forwards on one thread, which 10,000 hosts sending a small packet each
+ten times a second fill at about 80 MiB/s, each packet then a receive and a send of its own. A machine with a faster
+card needs that split over several sockets first.
 
 ## The phone
 
@@ -303,13 +339,20 @@ app's own start. It waits until the screen is first read, which is after a launc
 Where reconciliation goes, over a gate that holds each packet 100 ms (a 200 ms round trip): one round trip. A
 launch resumes each host's link with the TLS ticket and address-validation token its last process kept, so no Retry
 and no full handshake intervene, and its first flight carries the link's Hello, the inventory subscription and every
-remembered session's subscription as early data, on every remembered path and through the relay at once; the host
+live agent's subscription as early data, on every remembered path and through the relay at once; the host
 answers with the catch-up beside its handshake. The phone's link log times each host's catch-up 213 to 219 ms after
 the link's first packet, and the reconciliation mark reads a 162 ms median, since the first flight leaves while the
 store is still being read. Before, a launch took four round trips, about 760 ms (797 ms in the run this work started
 from): two for the QUIC handshake, since a listener answers an address it has not seen with a Retry; one for the
 link's Hello and HelloAck; and one for the inventory. A stream to a paired host is plain, with no handshake inside and
-no wait to be accepted, and one Session channel per host carries every agent's subscription. The test gate itself
+no wait to be accepted, and one Session channel per host carries every agent's subscription.
+
+A launch with nothing new carries about 9 KB for a host, both ways together, most of it the resumed handshake; about
+30 bytes for each agent in the host's listing; and about 200 for each live agent's subscription. An exited agent held
+whole costs its line in the listing alone. A full handshake adds some 20 KB of keys and signatures. Counted on a link
+between two hosts in one process, with none, 15 and 45 agents (2026-12-25).
+
+The test gate itself
 passes datagrams in the order they came: held each on its own timer, two sent in the same millisecond could swap
 places, and a packet overtaking the handshake it followed was dropped and counted lost, costing a round trip a
 household network never does.
@@ -319,10 +362,10 @@ crosses both), the pinned Mac measured a 355 ms median against 1,608 ms before, 
 to 427 ms after the first packet. Both launch budgets are the ungated reconciliation (91.8 ms) plus one gated round
 trip, with 15% over that: 336 ms at home and 566 ms through the relay.
 
-A launch leaves its successor a ticket only once the host sends one, when the phone's handshake finishes: two round
-trips into a resumed link, one after the catch-up. The run keeps each launch open until the next is due, ten
-seconds apart, as a person looking at their fleet does; quit as soon as the fleet reconciled, every other launch
-found no ticket and paid a full handshake (839 ms through the relay).
+A launch leaves its successor new tickets only once the host sends them, when the phone's handshake finishes: two
+round trips into a resumed link, one after the catch-up. A launch quit sooner leaves the spare the one before it was
+given. The run keeps each launch open until the next is due, ten seconds apart, as a person looking at their fleet
+does. A dial with no ticket pays a full handshake: 839 ms through the relay.
 
 `--only cold|reconciliation|opening|streaming|scrolling|idle` takes one group, for working on it; `--baseline` needs a whole run, and
 judges it on the budgets alone, since the baseline it replaces is no reference for its own successor.

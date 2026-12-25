@@ -19,7 +19,9 @@ use link_layer::link::relaying::Relaying;
 use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
 use link_layer::link::socket::{LinkSocket, Path, PathId};
 use link_layer::link::{LinkCtx, LinkEndpoint, QuicCarrier, run_link};
-use link_layer::resource_limits::{Admitted, HandshakeAdmission};
+use link_layer::resource_limits::{
+    Admitted, HandshakeAdmission, QUIC_HANDSHAKE_RATE_LIMIT, RELAY_HANDSHAKE_CONCURRENCY,
+};
 use link_layer::routing::{Capabilities, LiveLocalHost, local_host};
 use link_layer::transport::tcp_incoming;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -138,7 +140,10 @@ impl CloudLinkServer {
                 identity,
                 local_host,
                 accounts,
-                admission: HandshakeAdmission::default(),
+                admission: HandshakeAdmission::with_limits(
+                    QUIC_HANDSHAKE_RATE_LIMIT,
+                    RELAY_HANDSHAKE_CONCURRENCY,
+                ),
             }),
         }
     }
@@ -282,21 +287,35 @@ impl CloudLinkServer {
                 let service = service.clone();
                 let socket = endpoint.socket.clone();
                 connection_tasks.spawn(async move {
-                    let accepted = tokio::time::timeout(handshake_timeout, incoming).await;
-                    drop(permit);
-                    let connection = match accepted {
-                        Ok(Ok(connection)) => connection,
-                        Ok(Err(error)) => {
+                    let connecting = match incoming.accept() {
+                        Ok(connecting) => connecting,
+                        Err(error) => {
                             tracing::warn!(peer = %addr, error = %error, "cloud QUIC handshake failed");
                             service.inner.relaying.not_admitted(stand_in);
                             return;
                         }
-                        Err(_) => {
-                            tracing::warn!(peer = %addr, "cloud QUIC handshake timed out");
-                            service.inner.relaying.not_admitted(stand_in);
-                            return;
-                        }
                     };
+                    // A host with a ticket sends its Hello as early data, and
+                    // its packets for other hosts behind it, held until the
+                    // Hello admits it: read before the handshake finishes,
+                    // both go on a round trip sooner. The Hello's token says
+                    // whose link it is, so the handshake proves nothing the
+                    // relay waits for, and each ticket is honoured once, so
+                    // early data sent again by anyone is not read.
+                    let (connection, handshaken) = connecting
+                        .into_0rtt()
+                        .unwrap_or_else(|_| unreachable!("an accepted connection is usable at once"));
+                    let handshaking = connection.clone();
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        if tokio::time::timeout(handshake_timeout, handshaken)
+                            .await
+                            .is_err()
+                        {
+                            tracing::warn!(peer = %addr, "cloud QUIC handshake timed out");
+                            handshaking.close(0_u32.into(), b"handshake timed out");
+                        }
+                    });
                     let carrier = match stream {
                         Some(stream) => {
                             let _ = stream.send(connection.clone());
@@ -330,16 +349,13 @@ impl CloudLinkServer {
     }
 
     /// The relay with another per-source handshake limit, before it
-    /// serves: a test's lower one, or a benchmark's higher one where every
-    /// host dials from the same loopback address.
+    /// serves: a benchmark's higher one, where every host dials from the
+    /// same loopback address.
     #[doc(hidden)]
     pub fn with_handshake_rate_limit(mut self, rate: usize) -> Self {
         Arc::get_mut(&mut self.inner)
             .expect("set before the relay serves")
-            .admission = HandshakeAdmission::with_limits(
-            rate,
-            link_layer::resource_limits::QUIC_HANDSHAKE_CONCURRENCY,
-        );
+            .admission = HandshakeAdmission::with_limits(rate, RELAY_HANDSHAKE_CONCURRENCY);
         self
     }
 
@@ -567,11 +583,18 @@ mod tests {
     }
 
     async fn relay() -> Running {
-        relay_limited(link_layer::resource_limits::QUIC_HANDSHAKE_RATE_LIMIT).await
+        relay_limited(QUIC_HANDSHAKE_RATE_LIMIT, RELAY_HANDSHAKE_CONCURRENCY).await
     }
 
-    /// A relay taking `rate` handshakes a window from each source.
-    async fn relay_limited(rate: usize) -> Running {
+    /// A relay busy enough to ask every sender to prove its address: the
+    /// one handshake it runs at once leaves none free.
+    async fn busy_relay() -> Running {
+        relay_limited(QUIC_HANDSHAKE_RATE_LIMIT, 1).await
+    }
+
+    /// A relay taking `rate` handshakes a window from each source, and
+    /// `concurrency` at once.
+    async fn relay_limited(rate: usize, concurrency: usize) -> Running {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).unwrap();
         let der = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
@@ -588,7 +611,7 @@ mod tests {
         let mut roots = rustls::RootCertStore::empty();
         roots.add(der).unwrap();
         let client = link_layer::transport::relay_quic_client_config_with_roots(roots).unwrap();
-        let server = CloudLinkServer::new(
+        let mut server = CloudLinkServer::new(
             RelayIdentity {
                 host_id: HostId::new_v4(),
                 name: NAME.to_owned(),
@@ -596,8 +619,9 @@ mod tests {
                 clock: Arc::new(SystemClock),
             },
             None,
-        )
-        .with_handshake_rate_limit(rate);
+        );
+        Arc::get_mut(&mut server.inner).unwrap().admission =
+            HandshakeAdmission::with_limits(rate, concurrency);
         let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let tcp = listener.local_addr().unwrap();
@@ -784,11 +808,30 @@ mod tests {
         relay.serving.close();
     }
 
+    /// A host at an address new to the relay, as a phone is that changed
+    /// networks, is taken on without a round trip to prove it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_relay_with_handshakes_to_spare_asks_for_no_retry() {
+        let relay = relay().await;
+        let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
+        endpoint
+            .connect_with(
+                relay.client.clone(),
+                relay.serving.udp_addr().unwrap(),
+                NAME,
+            )
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(relay.server.retries_sent(), 0);
+        relay.serving.close();
+    }
+
     /// A host the relay validated with a Retry comes back with the token
     /// it was given and is answered at once.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_returning_to_the_relay_skips_its_retry() {
-        let relay = relay().await;
+        let relay = busy_relay().await;
         let udp_addr = relay.serving.udp_addr().unwrap();
         let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
         let first = endpoint
@@ -826,7 +869,7 @@ mod tests {
     /// process, kept in its profile, and is answered at once.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_relaunched_host_presents_the_relays_validation_token_from_disk() {
-        let relay = relay().await;
+        let relay = busy_relay().await;
         let udp_addr = relay.serving.udp_addr().unwrap();
         let profile = tempfile::tempdir().unwrap();
         let process = || {
@@ -881,7 +924,7 @@ mod tests {
     /// all a token names.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_returning_from_a_new_port_skips_its_retry() {
-        let relay = relay().await;
+        let relay = busy_relay().await;
         let udp_addr = relay.serving.udp_addr().unwrap();
         let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
         let first = endpoint
@@ -926,7 +969,7 @@ mod tests {
     /// past it is refused at once rather than left to time out.
     #[tokio::test(flavor = "multi_thread")]
     async fn relay_admission_gives_linked_handshakes_back_and_refuses_the_rest() {
-        let relay = relay_limited(1).await;
+        let relay = relay_limited(1, RELAY_HANDSHAKE_CONCURRENCY).await;
         let udp_addr = relay.serving.udp_addr().unwrap();
         let endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
         let id = HostId::new_v4();

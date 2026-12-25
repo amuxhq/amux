@@ -4,7 +4,7 @@
 use models::{Bounds, PathModel, check, walk};
 
 /// Each CI world, by name.
-fn ci_worlds() -> [(&'static str, PathModel); 3] {
+fn ci_worlds() -> [(&'static str, PathModel); 4] {
     [
         ("the addresses and the network", PathModel::ci()),
         ("the peer's own packets", PathModel::ci_arrivals()),
@@ -12,6 +12,7 @@ fn ci_worlds() -> [(&'static str, PathModel); 3] {
             "answers, refusals and forgotten addresses",
             PathModel::ci_answers(),
         ),
+        ("packets unanswered", PathModel::ci_silences()),
     ]
 }
 
@@ -36,6 +37,7 @@ fn a_walk_through_a_world_with_everything_breaks_no_path_promise() {
         forwarding_drops: 1,
         outages: 1,
         arrivals: 1,
+        silences: 1,
         second_forwarder: 1,
         framed: true,
         ..PathModel::ci_answers()
@@ -53,6 +55,7 @@ fn every_path_machine_promise_holds_at_nightly_bounds() {
         PathModel::nightly(),
         PathModel::nightly_arrivals(),
         PathModel::nightly_answers(),
+        PathModel::nightly_silences(),
     ] {
         let verdict = check(&model, Bounds::exhaustive().threads(models::threads()));
         println!("{verdict}");

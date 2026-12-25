@@ -743,7 +743,11 @@ with one it sends what was revised since when that weighs no more than a tail ma
 the origin's replay until the `CaughtUp` that ends it and then absorbs it in
 one go, so a stream that dies midway never leaves the block half-replaced.
 The origin sends that `CaughtUp` as soon as the replay is out, so the copy
-waits on nothing but the bytes.
+waits on nothing but the bytes. An exited agent has no source once its copy is
+whole. Its row in the origin's inventory says the revision its conversation
+ends at (`Agent.ended_at_revision`), so a daemon that starts again, or whose
+link comes back, asks only after those its copies fall short of, and once the
+listing is in. Live agents' sources open with the listing.
 
 **The block.** A replica's rows for an agent are either empty or one
 contiguous block ending at the origin's newest row, and only the agent's source

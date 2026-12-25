@@ -6,9 +6,10 @@
 //! frames; the client keeps them per server and presents one on its next
 //! connection from that address, which the listener then takes as
 //! validated and answers at once. A token is honoured once, and only from
-//! the IP address it was given to.
+//! the IP address it was given to; which one a dial presents is
+//! [`Offers`]' to say.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -17,6 +18,7 @@ use std::{fmt, fs, io};
 
 use bytes::Bytes;
 
+use super::offers::Offers;
 use super::resumption::file_name;
 use crate::HostId;
 
@@ -118,7 +120,7 @@ pub struct ServerTokens {
 
 #[derive(Default)]
 struct Servers {
-    tokens: HashMap<Server, VecDeque<Bytes>>,
+    tokens: HashMap<Server, Offers<Bytes>>,
     /// The servers whose saved tokens this process has read.
     read: HashSet<Server>,
 }
@@ -155,33 +157,25 @@ impl ServerTokens {
 
     /// `server`'s tokens, with those an earlier process saved read in the
     /// first time.
-    fn of<'a>(&self, servers: &'a mut Servers, server: &Server) -> Option<&'a mut VecDeque<Bytes>> {
+    fn of<'a>(&self, servers: &'a mut Servers, server: &Server) -> Option<&'a mut Offers<Bytes>> {
         if servers.read.insert(server.clone())
             && let Some(file) = self.file(server)
             && let Ok(bytes) = fs::read(&file)
         {
             let saved = decode(&bytes);
-            if !saved.is_empty() {
+            if saved.len() > 0 {
                 servers.tokens.insert(server.clone(), saved);
             }
         }
         servers.tokens.get_mut(server)
     }
 
-    /// Writes `server`'s tokens over its file, or deletes the file when
-    /// none are left. Not synced: a token a crash loses costs one Retry.
-    fn save(&self, server: &Server, tokens: Option<&VecDeque<Bytes>>) {
-        let Some(file) = self.file(server) else {
-            return;
-        };
-        let written = match tokens.filter(|tokens| !tokens.is_empty()) {
-            None => match fs::remove_file(&file) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            },
-            Some(tokens) => write_replacing(&file, &encode(tokens)),
-        };
-        if let Err(error) = written {
+    /// Writes `server`'s tokens over its file. Not synced: a token a crash
+    /// loses costs one Retry.
+    fn save(&self, server: &Server, tokens: &Offers<Bytes>) {
+        if let Some(file) = self.file(server)
+            && let Err(error) = write_replacing(&file, &encode(tokens))
+        {
             tracing::debug!(%error, "address-validation tokens could not be saved");
         }
     }
@@ -201,35 +195,32 @@ impl quinn::TokenStore for ForServer {
             && let Some(evicted) = servers.tokens.keys().next().cloned()
         {
             servers.tokens.remove(&evicted);
-            store.save(&evicted, None);
+            if let Some(file) = store.file(&evicted) {
+                let _ = fs::remove_file(file);
+            }
         }
-        let tokens = servers.tokens.entry(self.server.clone()).or_default();
-        if tokens.len() >= TOKENS_PER_SERVER {
-            tokens.pop_front();
-        }
-        tokens.push_back(token);
-        store.save(&self.server, Some(tokens));
+        let tokens = servers
+            .tokens
+            .entry(self.server.clone())
+            .or_insert_with(|| Offers::new(TOKENS_PER_SERVER));
+        tokens.given(token);
+        store.save(&self.server, tokens);
     }
 
-    /// The newest token, gone from disk before the dial presents it, as a
-    /// token is honoured once.
     fn take(&self, _: &str) -> Option<Bytes> {
         let store = &self.tokens;
         let mut servers = lock(&store.servers);
         let tokens = store.of(&mut servers, &self.server)?;
-        let token = tokens.pop_back();
-        store.save(&self.server, Some(tokens));
-        if tokens.is_empty() {
-            servers.tokens.remove(&self.server);
-        }
+        let token = tokens.present().cloned();
+        store.save(&self.server, tokens);
         token
     }
 }
 
 /// Each token behind its two-byte length.
-fn encode(tokens: &VecDeque<Bytes>) -> Vec<u8> {
+fn encode(tokens: &Offers<Bytes>) -> Vec<u8> {
     let mut bytes = Vec::new();
-    for token in tokens {
+    for token in tokens.iter() {
         let Ok(len) = u16::try_from(token.len()) else {
             continue;
         };
@@ -241,17 +232,14 @@ fn encode(tokens: &VecDeque<Bytes>) -> Vec<u8> {
 
 /// The tokens in `bytes`, as many as are whole, the newest
 /// [`TOKENS_PER_SERVER`].
-fn decode(mut bytes: &[u8]) -> VecDeque<Bytes> {
-    let mut tokens = VecDeque::new();
+fn decode(mut bytes: &[u8]) -> Offers<Bytes> {
+    let mut tokens = Offers::new(TOKENS_PER_SERVER);
     while let [high, low, rest @ ..] = bytes {
         let len = usize::from(u16::from_be_bytes([*high, *low]));
         let Some((token, rest)) = rest.split_at_checked(len) else {
             break;
         };
-        if tokens.len() >= TOKENS_PER_SERVER {
-            tokens.pop_front();
-        }
-        tokens.push_back(Bytes::copy_from_slice(token));
+        tokens.given(Bytes::copy_from_slice(token));
         bytes = rest;
     }
     tokens
@@ -297,14 +285,13 @@ mod tests {
             .insert("amux-device.local", Bytes::from_static(b"relay"));
         assert_eq!(tokens.for_server(desk).take("amux-device.local"), None);
         assert_eq!(
-            tokens.for_server(relay.clone()).take("another name"),
+            tokens.for_server(relay).take("another name"),
             Some(Bytes::from_static(b"relay"))
         );
-        assert_eq!(tokens.for_server(relay).take("amux-device.local"), None);
     }
 
     #[test]
-    fn validation_tokens_kept_on_disk_are_presented_by_the_next_process_once() {
+    fn the_next_process_presents_first_the_tokens_the_last_had_not() {
         let dir = tempfile::tempdir().unwrap();
         let desk = Server::Host(HostId::new_v4());
         let relay = Server::Relay("relay.example".to_owned());
@@ -335,21 +322,19 @@ mod tests {
             "a server known only by its address is kept in memory"
         );
 
-        // What the second process took is gone from disk for the third.
         let third = process();
-        assert_eq!(
-            third.for_server(desk.clone()).take(""),
-            Some(Bytes::from_static(b"older"))
-        );
-        assert_eq!(third.for_server(desk.clone()).take(""), None);
-        assert_eq!(
-            process().for_server(desk).take(""),
-            None,
-            "each token is presented once"
-        );
-        assert_eq!(
-            process().for_server(relay).take(""),
-            Some(Bytes::from_static(b"older"))
-        );
+        for server in [desk, relay] {
+            assert_eq!(
+                third.for_server(server.clone()).take(""),
+                Some(Bytes::from_static(b"older"))
+            );
+            third
+                .for_server(server.clone())
+                .insert("", Bytes::from_static(b"newest"));
+            assert_eq!(
+                process().for_server(server).take(""),
+                Some(Bytes::from_static(b"newest"))
+            );
+        }
     }
 }

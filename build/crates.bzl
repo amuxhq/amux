@@ -937,6 +937,7 @@ CRATES = {
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
             "//third-party/rust:quinn",
+            "//third-party/rust:quinn-proto",
             "//third-party/rust:rcgen",
             "//third-party/rust:reqwest",
             "//third-party/rust:rustls",
@@ -1339,6 +1340,7 @@ CRATES = {
             "//third-party/rust:tokio",
             "//third-party/rust:tokio-rustls",
             "//third-party/rust:tonic",
+            "//third-party/rust:tracing-subscriber",
             "//third-party/rust:uuid"
         ],
         "when": {

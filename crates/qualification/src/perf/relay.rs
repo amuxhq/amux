@@ -65,12 +65,15 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// where every host dials from loopback: more than any level dials.
 const BENCHMARK_HANDSHAKE_RATE: usize = 1_000_000;
 const PHASE_TIMEOUT: Duration = Duration::from_secs(180);
-/// How many hosts dial at once: the relay finishes 128 handshakes at a time
-/// and refuses none, so this only bounds the dialling side's sockets.
+/// How many hosts dial at once: fewer than the handshakes a relay takes on
+/// at a time, so none is refused and what is timed is how fast it does them.
 pub const DIAL_CONCURRENCY: usize = 64;
 const CHUNK: usize = 64 * 1024;
 /// How long a round waits after the relay has dropped its last link.
 const TEARDOWN_SETTLE: Duration = Duration::from_millis(250);
+/// Any port on loopback.
+const LOOPBACK: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 0);
 const PING: u8 = b'p';
 const BULK: u8 = b'b';
 
@@ -414,12 +417,14 @@ async fn measure(
     if !connections.is_multiple_of(2) {
         bail!("hosts come in pairs; {connections} connections is odd");
     }
-    let relay = relay_runtime.spawn(Relay::start(options.carrier)).await??;
+    let relay = relay_runtime
+        .spawn(Relay::start(options.carrier, LOOPBACK))
+        .await??;
     let accounts = (0..connections / 2)
         .map(|_| Uuid::new_v4())
         .collect::<Vec<_>>();
     let linking = Instant::now();
-    let hosts = tokio::time::timeout(PHASE_TIMEOUT, relay.link_hosts(&accounts))
+    let hosts = tokio::time::timeout(PHASE_TIMEOUT, relay.dialled.link_hosts(&accounts))
         .await
         .map_err(|_| anyhow!("hosts did not all link to the relay"))??;
     // Every host's connect returns once the relay has accepted its link.
@@ -522,7 +527,7 @@ async fn measure(
 /// Pins each pair's keys to each other and dials the link between them
 /// through the relay, [`DIAL_CONCURRENCY`] at once: hosts 2k and 2k+1 are a
 /// pair, and 2k dials.
-async fn link_pairs(hosts: &[Arc<RelayHost>]) -> Result<()> {
+pub(super) async fn link_pairs(hosts: &[Arc<RelayHost>]) -> Result<()> {
     let (pairs, _) = hosts.as_chunks::<2>();
     for [near, far] in pairs {
         near.trust(far)?;
@@ -575,22 +580,60 @@ async fn answer(mut stream: ByteStream, received: Arc<AtomicU64>) {
 
 /// The production relay on loopback with a stand-in for the cloud's
 /// credentials: a token is the account it names.
-struct Relay {
+pub(super) struct Relay {
     server: CloudLinkServer,
+    pub(super) dialled: Arc<Dialled>,
+    serving: node::RelayServing,
+}
+
+/// What a host needs to dial a relay, which another process may run.
+pub(super) struct Dialled {
     carrier: Carrier,
     /// The relay's TCP listener and its UDP socket.
     tcp: SocketAddr,
     udp: SocketAddr,
+    /// The relay's certificate, DER.
+    pub(super) certificate: Vec<u8>,
     /// The QUIC handshake each host makes inside its TLS stream.
     quic_client: quinn::ClientConfig,
     /// The roots each host over UDP trusts the relay by.
     roots: rustls::RootCertStore,
     connector: tokio_rustls::TlsConnector,
-    serving: node::RelayServing,
+}
+
+impl Dialled {
+    pub(super) fn new(
+        carrier: Carrier,
+        tcp: SocketAddr,
+        udp: SocketAddr,
+        certificate: Vec<u8>,
+    ) -> Result<Self> {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(certificate.clone().into())?;
+        let quic_client = node::harness::relay_quic_client_config_with_roots(roots.clone())
+            .context("the relay's QUIC client configuration")?;
+        let client = rustls::ClientConfig::builder_with_provider(tls::links())
+            .with_protocol_versions(&[&rustls::version::TLS13])?
+            .with_root_certificates(roots.clone())
+            .with_no_client_auth();
+        Ok(Self {
+            carrier,
+            tcp,
+            udp,
+            certificate,
+            quic_client,
+            roots,
+            connector: tokio_rustls::TlsConnector::from(Arc::new(client)),
+        })
+    }
+
+    pub(super) fn addrs(&self) -> (SocketAddr, SocketAddr) {
+        (self.tcp, self.udp)
+    }
 }
 
 impl Relay {
-    async fn start(carrier: Carrier) -> Result<Self> {
+    pub(super) async fn start(carrier: Carrier, bind: SocketAddr) -> Result<Self> {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec![RELAY_NAME.to_owned()])
                 .context("make the relay's certificate")?;
@@ -605,14 +648,6 @@ impl Relay {
             &node::SessionTickets::in_memory(node::RELAY_TICKETS),
         )
         .context("the relay's QUIC configuration")?;
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(cert.der().clone())?;
-        let quic_client = node::harness::relay_quic_client_config_with_roots(roots.clone())
-            .context("the relay's QUIC client configuration")?;
-        let client = rustls::ClientConfig::builder_with_provider(tls::links())
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_root_certificates(roots.clone())
-            .with_no_client_auth();
         let server = CloudLinkServer::new(
             RelayIdentity {
                 host_id: Uuid::new_v4(),
@@ -624,66 +659,38 @@ impl Relay {
             None,
         )
         .with_handshake_rate_limit(BENCHMARK_HANDSHAKE_RATE);
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let listener = TcpListener::bind(bind).await?;
         let tcp = listener.local_addr()?;
-        let udp = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let udp = node::socket::LinkSocket::bind_relay(bind)?;
         let serving = server.serve_tls(udp, listener, acceptor, quic, HANDSHAKE_TIMEOUT)?;
+        let dialled = Dialled::new(carrier, tcp, serving.udp_addr()?, cert.der().to_vec())?;
         Ok(Self {
             server,
-            carrier,
-            tcp,
-            udp: serving.udp_addr()?,
-            quic_client,
-            roots,
-            connector: tokio_rustls::TlsConnector::from(Arc::new(client)),
+            dialled: Arc::new(dialled),
             serving,
         })
     }
+}
 
+impl Dialled {
     /// Links two hosts per account, `DIAL_CONCURRENCY` dialling at once,
     /// in account order: hosts 2k and 2k+1 are account k's.
-    async fn link_hosts(&self, accounts: &[Uuid]) -> Result<Vec<Arc<RelayHost>>> {
+    pub(super) async fn link_hosts(
+        self: &Arc<Self>,
+        accounts: &[Uuid],
+    ) -> Result<Vec<Arc<RelayHost>>> {
         let slots = Arc::new(Semaphore::new(DIAL_CONCURRENCY));
         let mut dialling = JoinSet::new();
-        for (index, account) in accounts
+        for (index, &account) in accounts
             .iter()
             .flat_map(|account| [account, account])
             .enumerate()
         {
             let slots = slots.clone();
-            let connector = self.connector.clone();
-            let quic_client = match self.carrier {
-                Carrier::TlsOverTcp => self.quic_client.clone(),
-                // A host keeps the relay's tickets to itself, as a deployed
-                // host does: from one shared store every host after the
-                // first resumes with a ticket another host was given.
-                Carrier::QuicOverUdp => {
-                    node::harness::relay_quic_client_config_with_roots(self.roots.clone())
-                        .context("the relay's QUIC client configuration")?
-                }
-            };
-            let (carrier, tcp, udp) = (self.carrier, self.tcp, self.udp);
-            let token = account.to_string();
-            let expires_at = SystemTime::now() + Duration::from_secs(3600);
+            let relay = self.clone();
             dialling.spawn(async move {
                 let _slot = slots.acquire_owned().await?;
-                let host = match carrier {
-                    Carrier::TlsOverTcp => {
-                        let tcp = TcpStream::connect(tcp).await?;
-                        tcp.set_nodelay(true)?;
-                        let tls = connector
-                            .connect(RELAY_NAME.try_into()?, tcp)
-                            .await
-                            .context("TLS handshake with the relay")?;
-                        RelayHost::connect(tls, quic_client, RELAY_NAME, token, expires_at).await
-                    }
-                    Carrier::QuicOverUdp => {
-                        RelayHost::connect_udp(udp, quic_client, RELAY_NAME, token, expires_at)
-                            .await
-                    }
-                }
-                .context("link to the relay")?;
-                Ok::<_, anyhow::Error>((index, Arc::new(host)))
+                Ok::<_, anyhow::Error>((index, Arc::new(relay.link_host(account).await?)))
             });
         }
         let mut hosts = Vec::with_capacity(accounts.len() * 2);
@@ -694,6 +701,37 @@ impl Relay {
         Ok(hosts.into_iter().map(|(_, host)| host).collect())
     }
 
+    /// Links a new host of `account`'s to the relay.
+    pub(super) async fn link_host(&self, account: Uuid) -> Result<RelayHost> {
+        let token = account.to_string();
+        let expires_at = SystemTime::now() + Duration::from_secs(3600);
+        match self.carrier {
+            Carrier::TlsOverTcp => {
+                let tcp = TcpStream::connect(self.tcp).await?;
+                tcp.set_nodelay(true)?;
+                let tls = self
+                    .connector
+                    .connect(RELAY_NAME.try_into()?, tcp)
+                    .await
+                    .context("TLS handshake with the relay")?;
+                let quic_client = self.quic_client.clone();
+                RelayHost::connect(tls, quic_client, RELAY_NAME, token, expires_at).await
+            }
+            Carrier::QuicOverUdp => {
+                // A host keeps the relay's tickets to itself, as a deployed
+                // host does: from one shared store every host after the
+                // first resumes with a ticket another host was given.
+                let quic_client =
+                    node::harness::relay_quic_client_config_with_roots(self.roots.clone())
+                        .context("the relay's QUIC client configuration")?;
+                RelayHost::connect_udp(self.udp, quic_client, RELAY_NAME, token, expires_at).await
+            }
+        }
+        .context("link to the relay")
+    }
+}
+
+impl Relay {
     async fn wait_for_pairs(&self, accounts: &[Uuid]) {
         for account in accounts {
             while self.server.user_links(*account).await.len() < 2 {
@@ -701,9 +739,7 @@ impl Relay {
             }
         }
     }
-}
 
-impl Relay {
     async fn wait_for_no_links(&self, accounts: &[Uuid]) {
         for account in accounts {
             while !self.server.user_links(*account).await.is_empty() {
@@ -739,7 +775,7 @@ impl LinkTokenAuthenticator for AccountTokens {
 }
 
 /// Nearest-rank percentile of sorted durations, in milliseconds.
-fn percentile(sorted: &[Duration], quantile: f64) -> f64 {
+pub(super) fn percentile(sorted: &[Duration], quantile: f64) -> f64 {
     if sorted.is_empty() {
         return f64::NAN;
     }

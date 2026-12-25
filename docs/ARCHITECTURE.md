@@ -821,7 +821,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 |---|---|
 | [`daemon-core`](../crates/daemon-core/README.md) | The daemon as one function of its state and an input; it owns the profile store. |
 | [`relay-core`](../crates/relay-core/README.md) | The relay's admission and forwarding decisions, naming hosts and links as the daemon core does. |
-| [`path-core`](../crates/path-core/README.md) | Which path one link's packets take: candidates, probes, the carrying path and its hold-down, and which paths the account's plan allows. |
+| [`path-core`](../crates/path-core/README.md) | Which path one link's packets take: candidates, probes, the carrying path, and which paths the account's plan allows. |
 | [`socket-core`](../crates/socket-core/README.md) | Who the link socket's stand-ins stand for, where each peer's packets go, and where a dial's first flight goes again; the time is an input. |
 | [`agent-core`](../crates/agent-core/README.md) | The agent process around its interpreter: incarnation, timers, queue and the open ask. |
 | [`core-ring`](../crates/core-ring/src/lib.rs) | The bounded ring of a core's inputs since its last checkpoint, in segments beside their checkpoints; the agent process's facts ring is one. |
@@ -1065,8 +1065,8 @@ Only `link_layer::link::client_tickets` uses the patched API: it saves each tick
 under `profiles/<id>/client-tickets/<peer>/<SHA-256 of its pinned key>/` (the relay's
 under `client-tickets/relay/<relay name>/`) as it is given, loads a peer's
 tickets when the peer's client configuration is first built
-in a process, and deletes a ticket's file before handing it to a handshake,
-so each is offered once. Dropping the patch is removing the `Cargo.toml`
+in a process, and hands each handshake a copy decoded from it, so one that
+nothing answered can be presented again. Dropping the patch is removing the `Cargo.toml`
 line and having that module keep tickets in memory only: links still
 resume within a process, and a relaunch does a full handshake.
 

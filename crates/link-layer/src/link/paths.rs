@@ -16,7 +16,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use core_ring::{CarrierKind, PeerAddress, Source};
-use path_core::{ForwardRefusal, Input, LinkId, Output, PROBE_TIMEOUT_MS, Path, Paths};
+use path_core::{ForwardRefusal, Input, LinkId, Output, Path, Paths};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -67,6 +67,7 @@ struct Machine {
 struct Probe {
     nonce: u64,
     sent: Instant,
+    timeout_ms: u64,
 }
 
 impl PathDriver {
@@ -326,6 +327,11 @@ impl PathDriver {
                 };
                 self.step(&mut state, peer, vec![Input::PacketArrived { path }]);
             }
+            PathEvent::Silent { peer, path } => {
+                if state.machines.contains_key(&peer) {
+                    self.step(&mut state, peer, vec![Input::Silent { path }]);
+                }
+            }
             PathEvent::Moved { peer, path } => {
                 if state
                     .machines
@@ -362,7 +368,7 @@ impl PathDriver {
         };
         let probe = machine.probes.remove(&path).expect("just found");
         let rtt = probe.sent.elapsed();
-        if rtt.as_millis() >= u128::from(PROBE_TIMEOUT_MS) {
+        if rtt.as_millis() >= u128::from(probe.timeout_ms) {
             return;
         }
         let rtt_ms = u32::try_from(rtt.as_millis()).unwrap_or(u32::MAX);
@@ -419,7 +425,7 @@ impl PathDriver {
             machine.paths.step(input, &mut out);
             for output in out.drain(..) {
                 match output {
-                    Output::Probe { path } => {
+                    Output::Probe { path, timeout_ms } => {
                         // Fresh and random every time: an answer is taken
                         // from any address, so only the nonce ties it to
                         // this probe, and one that counted up from the last
@@ -430,6 +436,7 @@ impl PathDriver {
                             Probe {
                                 nonce,
                                 sent: Instant::now(),
+                                timeout_ms,
                             },
                         );
                         // A probe that cannot go is a path that did not
@@ -649,12 +656,13 @@ async fn sleep_until(at: Option<Instant>) {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
+    use std::io::{self, IoSliceMut};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::{Context, Poll};
     use std::time::Duration;
 
     use core_ring::trust::PairingUpdate;
+    use quinn::udp::RecvMeta;
 
     use super::*;
     use crate::identity::DeviceIdentity;
@@ -699,14 +707,20 @@ mod tests {
         fn poll_recv(
             &self,
             cx: &mut Context<'_>,
-            buf: &mut [u8],
-        ) -> Poll<io::Result<(usize, SocketAddr)>> {
+            bufs: &mut [IoSliceMut<'_>],
+            meta: &mut [RecvMeta],
+        ) -> Poll<io::Result<usize>> {
+            // One buffer at a time, so one from the cut path goes alone.
             loop {
-                match self.inner.poll_recv(cx, buf) {
-                    Poll::Ready(Ok((_, from))) if self.cuts(from) => {}
+                match self.inner.poll_recv(cx, &mut bufs[..1], &mut meta[..1]) {
+                    Poll::Ready(Ok(1)) if self.cuts(meta[0].addr) => {}
                     other => return other,
                 }
             }
+        }
+
+        fn receive_segments(&self) -> usize {
+            self.inner.receive_segments()
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -1346,7 +1360,7 @@ mod tests {
             .probes
             .get_mut(&lan)
         {
-            probe.sent = Instant::now() - Duration::from_millis(PROBE_TIMEOUT_MS);
+            probe.sent = Instant::now() - Duration::from_millis(probe.timeout_ms);
         }
         paths.answered(ProbeAnswered {
             from: desk,

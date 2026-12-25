@@ -31,7 +31,7 @@ use std::time::{Duration, SystemTime};
 
 use aws_lc_rs::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
-use rustls::pki_types::{ServerName, TrustAnchor};
+use rustls::pki_types::TrustAnchor;
 
 use super::client_tickets::ClientTickets;
 use crate::HostId;
@@ -686,22 +686,13 @@ impl PeerResumption {
             return Ok(config.clone());
         }
         let anchors = roots.roots.clone();
-        let tickets = match (&self.dir, ServerName::try_from(server_name.to_owned())) {
-            (Some(dir), Ok(server)) => Some((
-                Arc::new(ClientTickets::new(
-                    Some(dir.join(RELAY_TICKETS_DIR).join(file_name(server_name))),
-                    CLIENT_TICKETS,
-                )),
-                server,
-            )),
-            _ => None,
-        };
-        let config = crate::transport::relay_quic_client_config_keeping(
-            roots,
-            tickets
-                .as_ref()
-                .map(|(tickets, server)| (tickets.clone(), server)),
-        )?;
+        let tickets = self.dir.as_ref().map(|dir| {
+            Arc::new(ClientTickets::new(
+                dir.join(RELAY_TICKETS_DIR).join(file_name(server_name)),
+                CLIENT_TICKETS,
+            ))
+        });
+        let config = crate::transport::relay_quic_client_config_keeping(roots, tickets)?;
         relays.insert(server_name.to_owned(), (anchors, config.clone()));
         Ok(config)
     }
@@ -741,7 +732,7 @@ impl PeerResumption {
                     }
                 }
             }
-            Arc::new(ClientTickets::new(Some(key_dir), CLIENT_TICKETS))
+            Arc::new(ClientTickets::new(key_dir, CLIENT_TICKETS))
         });
         let config = identity.quic_client_config_keeping(trust.clone(), peer, tickets)?;
         configs.insert(peer, (pinned, config.clone()));

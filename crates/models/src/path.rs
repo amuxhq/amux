@@ -35,9 +35,9 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use path_core::{
-    CARRIES_ONLY_ANSWERED, ForwardRefusal, HOLD_DOWN_MS, Input, LinkId,
-    NO_CROSS_NETWORK_AFTER_LAPSE, NO_SWING, Output, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS, Path,
-    PathId, Paths, RELAY_READY_WHILE_DIRECT, Source, StepBudget,
+    CARRIES_ONLY_ANSWERED, ForwardRefusal, Input, LinkId, NO_CROSS_NETWORK_AFTER_LAPSE, NO_SWING,
+    Output, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS, Path, PathId, Paths, RELAY_READY_WHILE_DIRECT,
+    Source, StepBudget,
 };
 
 use crate::{Machine, Property};
@@ -117,6 +117,9 @@ pub struct PathModel {
     pub outages: u8,
     /// Packets of the link arriving on a path that works.
     pub arrivals: u8,
+    /// Times the link's packets on the path carrying it go unanswered: that
+    /// path may be dead, or have lost a few.
+    pub silences: u8,
     /// Addresses the peer stops listing.
     pub forgets: u8,
     /// Answers that come with no probe of the path outstanding: late,
@@ -148,6 +151,7 @@ impl PathModel {
             forwarding_drops: 1,
             outages: 1,
             arrivals: 0,
+            silences: 0,
             forgets: 0,
             stale_answers: 0,
             refusals: 0,
@@ -188,6 +192,31 @@ impl PathModel {
             refusals: 1,
             ipv6: true,
             ..Self::ci()
+        }
+    }
+
+    /// The bounds `just test` explores for the link's packets going
+    /// unanswered, on a path that died and on one that only lost some: the
+    /// local address going silent, a packet arriving, a probe lost and the
+    /// plan changing around it. The network and the relay link stay put.
+    pub fn ci_silences() -> Self {
+        Self {
+            network_changes: 0,
+            forwarding_drops: 0,
+            silences: 2,
+            arrivals: 1,
+            ..Self::ci()
+        }
+    }
+
+    /// The nightly bounds of [`PathModel::ci_silences`]: the network may
+    /// change and the relay link drop.
+    pub fn nightly_silences() -> Self {
+        Self {
+            network_changes: 1,
+            forwarding_drops: 1,
+            silences: 1,
+            ..Self::ci_silences()
         }
     }
 
@@ -271,6 +300,8 @@ pub enum Action {
     StaleAnswer(Path),
     /// One of the link's packets arrives on a path that works.
     Arrive(Path),
+    /// The link's packets on the path carrying it go unanswered.
+    Silent(Path),
     /// The relay refuses the link's packets for a reason other than the
     /// plan.
     RelayRefusesFor(ForwardRefusal),
@@ -319,6 +350,7 @@ struct Used {
     outages: u8,
     outage_ticks: u8,
     arrivals: u8,
+    silences: u8,
     forgets: u8,
     stale_answers: u8,
     refusals: u8,
@@ -334,10 +366,10 @@ pub struct State {
     /// The addresses the machine has been told and not dropped.
     learned: BTreeSet<Candidate>,
     /// Each probe the machine sent and the world has not answered, lost or
-    /// let time out, with when it went.
+    /// let time out, with when it times out.
     in_flight: BTreeMap<Path, u64>,
     /// Each probe the world will never answer that the machine still waits
-    /// on, with when it went: an answer on its path now would be taken for
+    /// on, with when it times out: an answer on its path now would be taken for
     /// its own, so none comes (the driver passes only the outstanding
     /// probe's nonce). Kept only at bounds with stale answers.
     lost: BTreeMap<Path, u64>,
@@ -355,8 +387,6 @@ pub struct State {
     /// changing, the plan bought): a probe sent and not yet answered counts
     /// for nothing.
     relay_ready_ms: Option<u64>,
-    /// The path carrying the link, and since when.
-    since: Option<(PathKey, u64)>,
     /// The paths whose last probe was lost, timed out or refused, until one
     /// on them is answered.
     failed: BTreeSet<PathKey>,
@@ -403,7 +433,7 @@ pub struct State {
     /// The first time it carried the link on a path no probe was answered on.
     unanswered: Option<String>,
     /// The first time it left a path that still worked, as far as it could
-    /// know, for another within the hold-down.
+    /// know, for one no better: any but a direct path in a forwarder's place.
     swung: Option<String>,
     /// The first time it chose an IPv4 address while an IPv6 one as near
     /// was working.
@@ -576,11 +606,11 @@ impl PathModel {
         s.paths.step(input, &mut out);
         for output in out {
             match output {
-                Output::Probe { path } => {
+                Output::Probe { path, timeout_ms } => {
                     if s.crosses(path) && s.crossed.is_none() {
                         s.crossed = Some(format!("probed {path:?} after {label}"));
                     }
-                    s.in_flight.insert(path, s.now_ms);
+                    s.in_flight.insert(path, s.now_ms + timeout_ms);
                     s.lost.remove(&path);
                 }
                 Output::Carry { path } => {
@@ -637,19 +667,11 @@ impl PathModel {
         }
         if let (Some(from), Some(to)) = (before, after)
             && PathKey::from(from) != PathKey::from(to)
-            && let Some((_, since)) = s.since
             && s.still_working(from)
-            && s.now_ms < since + HOLD_DOWN_MS
+            && !(from.is_forwarded() && !to.is_forwarded())
             && s.swung.is_none()
         {
-            s.swung = Some(format!(
-                "left {from:?} for {to:?} {} ms after it began carrying, on {label}",
-                s.now_ms - since
-            ));
-        }
-        let carried = after.map(PathKey::from);
-        if carried != s.since.map(|(key, _)| key) {
-            s.since = carried.map(|key| (key, s.now_ms));
+            s.swung = Some(format!("left {from:?} for {to:?} on {label}"));
         }
         let still: Vec<Path> = s
             .carrying()
@@ -676,7 +698,7 @@ impl PathModel {
             .in_flight
             .iter()
             .filter(|(path, _)| s.works(**path))
-            .map(|(_, sent)| sent + PROBE_TIMEOUT_MS)
+            .map(|(_, deadline)| *deadline)
             .min();
         s.armed
             .filter(|at| left && *at > s.now_ms && answerable.is_none_or(|deadline| *at < deadline))
@@ -698,7 +720,6 @@ impl Machine for PathModel {
             answered: BTreeSet::new(),
             on_all: Vec::new(),
             relay_ready_ms: None,
-            since: None,
             failed: BTreeSet::new(),
             on_lan: true,
             lan_silent: false,
@@ -807,6 +828,13 @@ impl Machine for PathModel {
                 );
             }
         }
+        if (world || s.lan_silent)
+            && !s.rested
+            && s.used.silences < self.silences
+            && let Some(path) = s.carrying()
+        {
+            out.push(Action::Silent(path));
+        }
         for path in s.in_flight.keys() {
             if s.works(*path) {
                 out.push(Action::Answer(*path));
@@ -901,6 +929,10 @@ impl Machine for PathModel {
                 }
                 Input::PacketArrived { path: *path }
             }
+            Action::Silent(path) => {
+                next.used.silences += 1;
+                Input::Silent { path: *path }
+            }
             // The machine stops waiting on the relay's probe.
             Action::RelayRefusesFor(reason) => {
                 next.used.refusals += 1;
@@ -932,14 +964,14 @@ impl Machine for PathModel {
                 let expired: Vec<Path> = next
                     .in_flight
                     .iter()
-                    .filter(|(_, sent)| **sent + PROBE_TIMEOUT_MS <= now)
+                    .filter(|(_, deadline)| **deadline <= now)
                     .map(|(path, _)| *path)
                     .collect();
                 for path in expired {
                     next.in_flight.remove(&path);
                     next.missed(path);
                 }
-                next.lost.retain(|_, sent| *sent + PROBE_TIMEOUT_MS > now);
+                next.lost.retain(|_, deadline| *deadline > now);
                 Input::Tick { now_ms: now }
             }
             Action::NetworkChanged => {

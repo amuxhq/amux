@@ -221,6 +221,16 @@ impl Machine {
         Self::from_model(observed_model()?, observed_os())
     }
 
+    /// This machine, enrolled or not: for a run nothing is recorded or
+    /// judged from.
+    pub fn observed() -> Result<Self, PerfError> {
+        Ok(Self {
+            name: "unenrolled",
+            model: observed_model()?,
+            os: observed_os(),
+        })
+    }
+
     fn from_model(model: String, os: String) -> Result<Self, PerfError> {
         let row = MACHINES
             .iter()

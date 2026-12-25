@@ -154,11 +154,45 @@ pub fn encode_sent(sender: HostId, payload: &[u8]) -> Vec<u8> {
 }
 
 fn encode_behind_header(kind: u8, host: HostId, payload: &[u8]) -> Vec<u8> {
-    let mut datagram = Vec::with_capacity(FORWARD_HEADER + payload.len());
-    datagram.push(kind);
-    datagram.extend_from_slice(host.as_bytes());
-    datagram.extend_from_slice(payload);
-    datagram
+    encode_each_behind_header(kind, host, payload, payload.len())
+}
+
+/// Each `segment` bytes of `payloads`, the last perhaps shorter, behind a
+/// header of its own.
+fn encode_each_behind_header(kind: u8, host: HostId, payloads: &[u8], segment: usize) -> Vec<u8> {
+    let count = payloads.len().div_ceil(segment.max(1));
+    let mut datagrams = Vec::with_capacity(FORWARD_HEADER * count + payloads.len());
+    for payload in payloads.chunks(segment.max(1)) {
+        datagrams.push(kind);
+        datagrams.extend_from_slice(host.as_bytes());
+        datagrams.extend_from_slice(payload);
+    }
+    datagrams
+}
+
+/// [`encode_forwarded`] for datagrams back to back, each of `segment`
+/// bytes but the last, which may be shorter.
+pub fn encode_each_forwarded(dst: HostId, payloads: &[u8], segment: usize) -> Vec<u8> {
+    encode_each_behind_header(KIND_FORWARDED, dst, payloads, segment)
+}
+
+/// [`encode_sent`] for datagrams back to back, as
+/// [`encode_each_forwarded`] takes them.
+pub fn encode_each_sent(sender: HostId, payloads: &[u8], segment: usize) -> Vec<u8> {
+    encode_each_behind_header(KIND_SENT, sender, payloads, segment)
+}
+
+/// Turns datagrams that arrived to be forwarded into ones a forwarder
+/// delivers from `sender`, where they lie: each `segment` bytes, headers
+/// included, but the last, which may be shorter. The header is the same
+/// size both ways, so nothing moves.
+pub fn deliver_in_place(sender: HostId, datagrams: &mut [u8], segment: usize) {
+    for datagram in datagrams.chunks_mut(segment.max(FORWARD_HEADER)) {
+        if let Some(header) = datagram.first_chunk_mut::<FORWARD_HEADER>() {
+            header[0] = KIND_DELIVERED;
+            header[1..].copy_from_slice(sender.as_bytes());
+        }
+    }
 }
 
 pub fn encode_probe(from: HostId, nonce: u64) -> [u8; PROBE_LEN] {
@@ -273,6 +307,15 @@ pub const CROWDED_PEERS: usize = 65_536;
 /// machines: often enough to keep a working path from being probed, rare
 /// enough that a busy link costs nothing.
 pub const ARRIVAL_REPORT_EVERY_MS: u64 = 1_000;
+
+/// How long what a link sends may go unanswered before its path is reported
+/// silent. QUIC answers within a round trip and about 25 ms, and sends again
+/// at growing intervals until it is.
+pub const SILENT_AFTER_MS: u64 = 500;
+/// Packets further apart than this are not taken for one unanswered stretch:
+/// the last packet of an exchange is often an acknowledgement, which is
+/// never answered, and says nothing when the next is sent much later.
+const UNANSWERED_GAP_MS: u64 = 2_000;
 
 /// How much of a link's first flight the socket keeps to send again on a
 /// path that joins it late, as the relay joins once its own connection
@@ -442,6 +485,16 @@ struct PeerState {
     /// path that brings its packets may not take this host's, and the
     /// handshake must not wait on one.
     answer_on: Vec<Path>,
+    /// The packets sent on the path carrying the peer since one last arrived
+    /// there.
+    unanswered: Option<Unanswered>,
+}
+
+/// See [`Peers::sent`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Unanswered {
+    first_ms: u64,
+    last_ms: u64,
 }
 
 /// A link's first flight, while no one path carries it yet.
@@ -508,6 +561,13 @@ pub enum PathEvent<K> {
     /// A QUIC packet from `peer` arrived on `path`; reported at most once
     /// a second per path and peer.
     Arrived {
+        peer: HostId,
+        path: Path,
+    },
+    /// What this host sent `peer` on `path`, which carries it, has gone
+    /// unanswered for [`SILENT_AFTER_MS`]; reported again as often while it
+    /// does.
+    Silent {
         peer: HostId,
         path: Path,
     },
@@ -1278,6 +1338,40 @@ impl<K: Forwarding> Peers<K> {
         }
     }
 
+    /// quinn sends to `destination` now. Reports the path carrying the peer
+    /// silent when nothing has arrived on it since well before: long before
+    /// its next probe is due, the packets themselves say it may be dead.
+    pub fn sent(&mut self, destination: SocketAddr, now_ms: u64) -> Option<PathEvent<K>> {
+        if !self.reporting {
+            return None;
+        }
+        let Some(peer @ Peer::Host(host)) = self.by_stand_in.get(&destination).copied() else {
+            return None;
+        };
+        let held = self.peers.get_mut(&peer)?;
+        let Route::Carrying(path) = held.route else {
+            return None;
+        };
+        let first_ms = held
+            .unanswered
+            .filter(|sent| now_ms.saturating_sub(sent.last_ms) <= UNANSWERED_GAP_MS)
+            .map_or(now_ms, |sent| sent.first_ms);
+        let silent = now_ms.saturating_sub(first_ms) >= SILENT_AFTER_MS;
+        held.unanswered = Some(Unanswered {
+            first_ms: if silent { now_ms } else { first_ms },
+            last_ms: now_ms,
+        });
+        if !silent {
+            return None;
+        }
+        // The next arrival is told at once: it ends the suspicion.
+        self.reported.remove(&(host, path));
+        Some(PathEvent::Silent {
+            peer: host.host,
+            path,
+        })
+    }
+
     /// Where one of quinn's packets for `peer` on `path` goes: as
     /// [`Peers::wire`] says, behind the header naming this host when it
     /// goes straight to a host's address. Never to the relay, which names
@@ -1678,6 +1772,7 @@ impl<K: Forwarding> Peers<K> {
                     connections: VecDeque::new(),
                     ours: VecDeque::new(),
                     answer_on: Vec::new(),
+                    unanswered: None,
                 },
             );
         }
@@ -1852,6 +1947,12 @@ impl<K: Forwarding> Peers<K> {
         if !self.reporting {
             return None;
         }
+        if let Some(held) = self.peers.get_mut(&peer)
+            && let Route::Carrying(carrying) = held.route
+            && same_place(carrying, path)
+        {
+            held.unanswered = None;
+        }
         if self
             .reported
             .get(&(host, path))
@@ -1888,6 +1989,7 @@ impl<K: Forwarding> Peers<K> {
             peer.flight = None;
         }
         peer.route = route;
+        peer.unanswered = None;
         peer.released = flight;
     }
 

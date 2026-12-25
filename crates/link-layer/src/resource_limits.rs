@@ -18,6 +18,11 @@ const QUIC_HANDSHAKE_RATE_WINDOW: Duration = Duration::from_secs(60);
 /// relink freely.
 const QUIC_HANDSHAKE_REFUND_LIMIT: usize = 60;
 pub const QUIC_HANDSHAKE_CONCURRENCY: usize = 128;
+/// The same at a relay, where every host dials within seconds of a restart.
+/// A handshake holds its place for a round trip, nearly all of it spent
+/// waiting, so this many let 13,000 a second link from 300 ms away: more
+/// than the relay's processors can do.
+pub const RELAY_HANDSHAKE_CONCURRENCY: usize = 4_096;
 /// How soon one connection attempt may be sent a Retry again. A client that
 /// lost its Retry sends its Initial again only after a probe timeout, about
 /// a second at the start of a connection; anything sooner is a closing
@@ -32,21 +37,30 @@ const QUIC_RETRY_SOURCES: usize = 65_536;
 
 /// Which QUIC handshakes a listener takes on, before quinn allocates any
 /// connection or TLS state for them: the daemon's listener and the relay's
-/// decide alike. A sender whose address is unproven is answered with a
-/// Retry; each source (an IPv4 address, or an IPv6 /64) may start
-/// `QUIC_HANDSHAKE_RATE_LIMIT` attempts a window, a token from an earlier
-/// connection skipping the Retry but not the limit; and at most
-/// `QUIC_HANDSHAKE_CONCURRENCY` handshakes run at once. An attempt that
-/// brings up a link, a paired host's or a signed-in one's, is given back
-/// to its source, up to `QUIC_HANDSHAKE_REFUND_LIMIT` a window, so a phone
-/// opened again and again, each launch dialling afresh, is never shut
-/// out, while a stranger's attempts all count. A sender whose address needs no proof (one carried
-/// by a forwarder that admitted it, or over a byte stream it opened) skips
-/// the Retry and the per-source limit, not the concurrency.
+/// decide alike.
+///
+/// A sender whose address is unproven is answered with a Retry, which costs
+/// its dial a round trip, only once it would leave less than half the
+/// handshakes a listener runs at once free. Senders at addresses not their own can take that half and
+/// no more, and QUIC sends an unproven address at most three times what came
+/// from it.
+///
+/// Each source (an IPv4 address, or an IPv6 /64) may start
+/// `QUIC_HANDSHAKE_RATE_LIMIT` attempts a window, and at most
+/// `QUIC_HANDSHAKE_CONCURRENCY` handshakes run at once, or at a relay
+/// `RELAY_HANDSHAKE_CONCURRENCY`. An attempt that brings up a link, a paired
+/// host's or a signed-in one's, is given back to its source, up to
+/// `QUIC_HANDSHAKE_REFUND_LIMIT` a window, so a phone opened again and
+/// again, each launch dialling afresh, is never shut out, while a stranger's
+/// attempts all count. A sender whose address needs no proof (one carried by
+/// a forwarder that admitted it, or over a byte stream it opened) skips the
+/// Retry and the per-source limit, not the concurrency.
 #[derive(Debug)]
 pub struct HandshakeAdmission {
     retries: Arc<Mutex<Attempts>>,
     slots: Arc<Semaphore>,
+    /// How many handshakes run at once.
+    concurrency: usize,
     retries_sent: AtomicU64,
     limited: AtomicU64,
 }
@@ -67,6 +81,7 @@ impl HandshakeAdmission {
                 QUIC_RETRY_REPEAT_INTERVAL,
             ))),
             slots: Arc::new(Semaphore::new(concurrency)),
+            concurrency,
             retries_sent: AtomicU64::new(0),
             limited: AtomicU64::new(0),
         }
@@ -87,14 +102,16 @@ impl HandshakeAdmission {
             let attempt = incoming.orig_dst_cid();
             let counted = counted_source(source.ip());
             let mut retries = lock(&self.retries);
-            let admission = if incoming.remote_address_validated() {
-                retries.admit_validated(counted, attempt)
+            let taken_on = incoming.remote_address_validated()
+                || self.slots.available_permits().saturating_sub(1) * 2 >= self.concurrency;
+            let admission = if taken_on {
+                retries.take_on(counted, attempt)
             } else {
                 retries.admit(counted, attempt)
             };
             drop(retries);
             match admission {
-                Admission::Retry if incoming.remote_address_validated() => {
+                Admission::Retry if taken_on => {
                     spent = Some(Spent {
                         retries: self.retries.clone(),
                         source: counted,
@@ -301,15 +318,14 @@ where
         Admission::Retry
     }
 
-    /// Whether to take a sender that proved its address without a Retry
-    /// just now: by answering one, an attempt counted when the Retry went
-    /// out, or by a token from an earlier connection, counted now as a new
-    /// one. A token skips the round trip, never the limit.
-    fn admit_validated(&mut self, source: K, attempt: A) -> Admission {
-        self.admit_validated_at(source, attempt, Instant::now())
+    /// Whether to take on a sender's attempt with no Retry to send: one
+    /// that answered its Retry, counted when that went out, or one that
+    /// needs none, counted now.
+    fn take_on(&mut self, source: K, attempt: A) -> Admission {
+        self.take_on_at(source, attempt, Instant::now())
     }
 
-    fn admit_validated_at(&mut self, source: K, attempt: A, now: Instant) -> Admission {
+    fn take_on_at(&mut self, source: K, attempt: A, now: Instant) -> Admission {
         self.prune(now);
         let attempts = self.entries.entry(source.clone()).or_default();
         if attempts.iter().any(|known| known.id == attempt) {
@@ -471,33 +487,21 @@ mod tests {
     }
 
     #[test]
-    fn a_token_skips_the_retry_but_not_the_limit_until_its_attempt_is_given_back() {
+    fn an_attempt_taken_on_without_a_retry_counts_until_it_is_given_back() {
         let start = Instant::now();
         let mut retries = admission(2);
         // The attempt that answered its Retry was counted then.
         assert_eq!(retries.admit_at("peer", 1, start), Admission::Retry);
-        assert_eq!(
-            retries.admit_validated_at("peer", 1, start),
-            Admission::Retry
-        );
-        // Attempts presenting tokens count as new ones.
-        assert_eq!(
-            retries.admit_validated_at("peer", 2, start),
-            Admission::Retry
-        );
-        assert_eq!(
-            retries.admit_validated_at("peer", 3, start),
-            Admission::Refused
-        );
+        assert_eq!(retries.take_on_at("peer", 1, start), Admission::Retry);
+        // Attempts needing no Retry count as new ones.
+        assert_eq!(retries.take_on_at("peer", 2, start), Admission::Retry);
+        assert_eq!(retries.take_on_at("peer", 3, start), Admission::Refused);
         assert_eq!(retries.admit_at("peer", 4, start), Admission::Refused);
         // Each that brought up a link is given back.
         retries.refund("peer", 1);
         retries.refund("peer", 2);
         for attempt in 3..5 {
-            assert_eq!(
-                retries.admit_validated_at("peer", attempt, start),
-                Admission::Retry
-            );
+            assert_eq!(retries.take_on_at("peer", attempt, start), Admission::Retry);
         }
         assert_eq!(retries.admit_at("peer", 5, start), Admission::Refused);
     }

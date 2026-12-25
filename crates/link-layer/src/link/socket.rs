@@ -24,11 +24,12 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::task::{Context, Poll, Waker};
 
 pub use path_core::{LinkId, Path, PathId};
-use quinn::udp::{RecvMeta, Transmit};
+use quinn::udp::{RecvMeta, Transmit, UdpSocketState};
 use quinn::{AsyncUdpSocket, UdpPoller};
 pub use socket_core::{
-    Account, FORWARD_HEADER, HostKey, MAX_DATAGRAM, Malformed, PacketKind, encode_delivered,
-    encode_forwarded, encode_probe, encode_probe_answer, encode_sent, parse,
+    Account, FORWARD_HEADER, HostKey, MAX_DATAGRAM, Malformed, PacketKind, deliver_in_place,
+    encode_delivered, encode_each_forwarded, encode_each_sent, encode_forwarded, encode_probe,
+    encode_probe_answer, encode_sent, parse,
 };
 use socket_core::{
     Again, Arrival, Header, Heard, NoPath, Peer, Peers, Transmit as Sends, Wire, WireTo,
@@ -36,6 +37,7 @@ use socket_core::{
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use super::congestion::{Moves, WeakMoves};
 use super::framed::FramedKind;
 use super::link_log::PathKind;
 use crate::HostId;
@@ -51,16 +53,50 @@ pub trait Datagrams: Send + Sync + 'static {
         let _ = cx;
         Poll::Ready(Ok(()))
     }
+    /// Sends datagrams back to back in `datagrams`, each of `segment` bytes
+    /// but the last, which may be shorter: in one system call where
+    /// [`Datagrams::send_segments`] says more than one may go at once.
+    fn send_each(&self, datagrams: &[u8], segment: usize, to: SocketAddr) -> io::Result<()> {
+        for datagram in datagrams.chunks(segment) {
+            self.send_to(datagram, to)?;
+        }
+        Ok(())
+    }
+    /// Receives into as many of `bufs` as it can without waiting, saying in
+    /// `meta` what each holds: datagrams back to back from one sender where
+    /// [`Datagrams::receive_segments`] says one may hold several.
     fn poll_recv(
         &self,
         cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>>;
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>>;
+    /// How many datagrams one send may hold.
+    fn send_segments(&self) -> usize {
+        1
+    }
+    /// How many datagrams one receive buffer may be given: a substrate over
+    /// another says what that one does, or quinn's buffers are too small.
+    fn receive_segments(&self) -> usize {
+        1
+    }
     fn local_addr(&self) -> io::Result<SocketAddr>;
     /// Binds afresh where it was bound, after the network changed under
     /// it: true when it did, false when it is not the socket's to bind.
     fn rebind(&self) -> io::Result<bool> {
         Ok(false)
+    }
+}
+
+/// What a receive buffer holding the one datagram `from` sent is said to
+/// hold.
+pub fn one_datagram(from: SocketAddr, len: usize) -> RecvMeta {
+    RecvMeta {
+        addr: from,
+        len,
+        stride: len,
+        ecn: None,
+        dst_ip: None,
     }
 }
 
@@ -101,10 +137,12 @@ pub trait FramedIo: Send + Sync + 'static {
 }
 
 /// Where a forwarder's socket hands the packets other hosts send it to
-/// forward: each with the stand-in of the sender, the host its header
-/// names and the packet behind the header.
+/// forward: datagrams back to back from the sender with this stand-in, all
+/// for the host their headers name, each of `segment` bytes but the last,
+/// which may be shorter. The headers are still on them, and the sink's to
+/// rewrite.
 pub trait ForwardSink: Send + Sync + 'static {
-    fn arrived(&self, sender: SocketAddr, dst: HostId, payload: &[u8]);
+    fn arrived(&self, sender: SocketAddr, dst: HostId, datagrams: &mut [u8], segment: usize);
 }
 
 /// A probe's answer arrived; the nonce names the path it was sent on.
@@ -131,14 +169,50 @@ struct State {
     peers: Peers<PathKind>,
     framed: HashMap<PathId, Arc<dyn FramedIo>>,
     inbound: VecDeque<(PathId, Vec<u8>)>,
+    /// What arrived in one buffer beside another peer's packets, which quinn
+    /// must be given on its own; it goes to quinn before anything newer.
+    apart: VecDeque<Run>,
     recv_waker: Option<Waker>,
     probe_answers: Option<mpsc::UnboundedSender<ProbeAnswered>>,
     path_events: Option<mpsc::UnboundedSender<PathEvent>>,
+    /// The links that are to hear when the peer at their stand-in moves.
+    moves: Vec<(SocketAddr, WeakMoves)>,
     forward_sink: Option<Arc<dyn ForwardSink>>,
 }
 
+/// Packets back to back that one peer sent.
+struct Run {
+    stand_in: SocketAddr,
+    /// The size of every packet but the last, which may be shorter.
+    stride: usize,
+    packets: Vec<u8>,
+}
+
+impl Run {
+    /// Whether a packet of `len` bytes from `stand_in` can follow the ones
+    /// here.
+    fn takes(&self, stand_in: SocketAddr, len: usize) -> bool {
+        self.stand_in == stand_in
+            && len <= self.stride
+            && self.packets.len().is_multiple_of(self.stride)
+            && self.packets.len() + len <= usize::from(u16::MAX)
+    }
+}
+
 impl State {
+    /// `peer`'s packets go another way from now on.
+    fn moved(&mut self, peer: HostId) {
+        for (stand_in, moves) in &self.moves {
+            if self.peers.peer_of(*stand_in) == Some(peer) {
+                moves.moved();
+            }
+        }
+    }
+
     fn tell(&mut self, event: PathEvent) {
+        if let PathEvent::Moved { peer, .. } = event {
+            self.moved(peer);
+        }
         if let Some(events) = &self.path_events
             && events.send(event).is_err()
         {
@@ -217,6 +291,16 @@ impl LinkSocket {
         Ok(Arc::new(Udp::new(socket, false)?))
     }
 
+    /// A UDP socket for a relay at `bind`.
+    pub fn bind_relay(bind: SocketAddr) -> io::Result<std::net::UdpSocket> {
+        let socket = std::net::UdpSocket::bind(bind)?;
+        widen(
+            &socket2::Socket::from(socket.try_clone()?),
+            RELAY_RECEIVE_BUFFER,
+        );
+        Ok(socket)
+    }
+
     pub fn own(&self) -> HostId {
         self.own
     }
@@ -233,19 +317,28 @@ impl LinkSocket {
             .substrate
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = substrate;
-        if let Some(waker) = self.lock().recv_waker.take() {
-            waker.wake();
-        }
+        self.rebound();
     }
 
     /// Binds the substrate afresh on its port, where it is the socket's own
     /// OS socket; stand-ins and routes stay.
     pub fn rebind_in_place(&self) -> io::Result<bool> {
         let rebound = self.substrate().rebind()?;
-        if rebound && let Some(waker) = self.lock().recv_waker.take() {
-            waker.wake();
+        if rebound {
+            self.rebound();
         }
         Ok(rebound)
+    }
+
+    /// The network under every path changed.
+    fn rebound(&self) {
+        let mut state = self.lock();
+        for (_, moves) in &state.moves {
+            moves.moved();
+        }
+        if let Some(waker) = state.recv_waker.take() {
+            waker.wake();
+        }
     }
 
     fn substrate(&self) -> Arc<dyn Datagrams> {
@@ -359,7 +452,20 @@ impl LinkSocket {
     /// Carries `peer`'s packets on one path.
     pub fn set_carrying(&self, peer: HostId, path: Path) {
         let now = self.now_ms();
-        self.lock().peers.set_carrying(peer, path, now);
+        let mut state = self.lock();
+        let before = state.peers.carrying(peer);
+        state.peers.set_carrying(peer, path, now);
+        if before.is_some_and(|before| before != path) {
+            state.moved(peer);
+        }
+    }
+
+    /// Counts in `moves` each time the packets of the peer behind
+    /// `stand_in` go another way, or the network under the socket changes.
+    pub fn count_moves(&self, stand_in: SocketAddr, moves: &Moves) {
+        let mut state = self.lock();
+        state.moves.retain(|(_, moves)| !moves.is_gone());
+        state.moves.push((stand_in, moves.downgrade()));
     }
 
     /// Sends none of `peer`'s packets until a path is named again; see
@@ -526,10 +632,16 @@ impl LinkSocket {
 
     /// Sends a datagram as it is, not through quinn, on the path carrying
     /// the peer behind `stand_in`: how a forwarder puts a packet it
-    /// forwards on the destination's link.
-    pub fn send_raw(&self, stand_in: SocketAddr, datagram: &[u8]) -> io::Result<()> {
+    /// forwards on the destination's link. `datagrams` holds one after
+    /// another, each of `segment` bytes but the last.
+    pub fn send_raw(
+        &self,
+        stand_in: SocketAddr,
+        datagrams: &[u8],
+        segment: usize,
+    ) -> io::Result<()> {
         let wire = self.lock().peers.raw(stand_in).map_err(no_path)?;
-        self.put(wire, datagram)
+        self.put_each(wire, datagrams, segment)
     }
 
     /// Sends a probe to `peer` on `path`; its answer comes back on
@@ -600,25 +712,33 @@ impl LinkSocket {
     /// Puts one datagram on the wire where [`Peers`] said it goes, behind
     /// the forwarding header when it goes to a forwarder.
     fn put(&self, wire: Wire, packet: &[u8]) -> io::Result<()> {
+        self.put_each(wire, packet, packet.len())
+    }
+
+    /// [`LinkSocket::put`] for packets back to back, each of `segment`
+    /// bytes but the last, which may be shorter.
+    fn put_each(&self, wire: Wire, packets: &[u8], segment: usize) -> io::Result<()> {
         let behind;
-        let datagram = match (wire.behind, wire.signed) {
+        let (datagrams, segment) = match (wire.behind, wire.signed) {
             (Some(host), _) => {
-                behind = encode_forwarded(host, packet);
-                &behind[..]
+                behind = encode_each_forwarded(host, packets, segment);
+                (&behind[..], segment + FORWARD_HEADER)
             }
             (None, true) => {
-                behind = encode_sent(self.own, packet);
-                &behind[..]
+                behind = encode_each_sent(self.own, packets, segment);
+                (&behind[..], segment + FORWARD_HEADER)
             }
-            (None, false) => packet,
+            (None, false) => (packets, segment),
         };
         match wire.to {
-            WireTo::Udp(addr) => self.substrate().send_to(datagram, addr),
+            WireTo::Udp(addr) => self.substrate().send_each(datagrams, segment, addr),
             WireTo::Framed(id) => {
                 let io = self.lock().framed.get(&id).cloned().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "no such byte-stream path")
                 })?;
-                io.send(datagram)
+                datagrams
+                    .chunks(segment)
+                    .try_for_each(|datagram| io.send(datagram))
             }
         }
     }
@@ -704,16 +824,8 @@ impl LinkSocket {
                 self.answered(ProbeAnswered { from, nonce });
                 None
             }
-            PacketKind::Forwarded { host, payload } => {
-                let now = self.now_ms();
-                let (sink, sender) = {
-                    let mut state = self.lock();
-                    let sink = state.forward_sink.clone()?;
-                    (sink, state.peers.arrived_to_forward(arrival, now))
-                };
-                sink.arrived(sender, host, payload);
-                None
-            }
+            // Taken before this, by [`LinkSocket::take`].
+            PacketKind::Forwarded { .. } => None,
             PacketKind::Delivered { host, payload } => match parse(payload).ok()? {
                 PacketKind::Quic(_) => {
                     let now = self.now_ms();
@@ -749,6 +861,96 @@ impl LinkSocket {
     }
 }
 
+impl LinkSocket {
+    /// Hands the datagrams at the start of `datagrams` that are for one host
+    /// to the forwarder, all at once: how many bytes they are, or `None`
+    /// when the first is not to be forwarded.
+    fn forward(&self, arrival: Arrival, datagrams: &mut [u8], stride: usize) -> Option<usize> {
+        let first = &datagrams[..stride.min(datagrams.len())];
+        let Ok(PacketKind::Forwarded { host, .. }) = parse(first) else {
+            return None;
+        };
+        let header = *first.first_chunk::<FORWARD_HEADER>()?;
+        let len = datagrams
+            .chunks(stride)
+            .take_while(|datagram| datagram.len() > FORWARD_HEADER && datagram.starts_with(&header))
+            .map(<[u8]>::len)
+            .sum();
+        let now = self.now_ms();
+        let (sink, sender) = {
+            let mut state = self.lock();
+            let Some(sink) = state.forward_sink.clone() else {
+                return Some(len);
+            };
+            (sink, state.peers.arrived_to_forward(arrival, now))
+        };
+        sink.arrived(sender, host, &mut datagrams[..len], stride);
+        Some(len)
+    }
+
+    /// Handles the datagrams one buffer was given, back to back from one
+    /// sender: what is to be forwarded is, and quinn's packets are left at
+    /// the buffer's start with `meta` saying whose they are. A buffer can
+    /// hold several peers' packets, which one forwarder delivers from one
+    /// address; quinn takes one peer's from each, so the others' are set
+    /// apart for its next look.
+    fn take(&self, arrival: Arrival, buf: &mut [u8], meta: &mut RecvMeta) {
+        let (len, stride) = (meta.len, meta.stride.max(1));
+        let mut kept: Option<(SocketAddr, usize)> = None;
+        let (mut read, mut written) = (0, 0);
+        while read < len {
+            if let Some(forwarded) = self.forward(arrival, &mut buf[read..len], stride) {
+                read += forwarded;
+                continue;
+            }
+            let end = (read + stride).min(len);
+            let heard = self.arrive(arrival, &buf[read..end]);
+            if let Some((stand_in, start)) = heard {
+                let packet = read + start..end;
+                RECEIVED.fetch_add(packet.len() as u64, Ordering::Relaxed);
+                let follows = match kept {
+                    None => true,
+                    Some((of, size)) => {
+                        of == stand_in && packet.len() <= size && written % size == 0
+                    }
+                };
+                let mut state = self.lock();
+                // A peer with packets set apart has its later ones after
+                // them, or quinn would take the overtaken ones for lost.
+                if follows && !state.apart.iter().any(|run| run.stand_in == stand_in) {
+                    drop(state);
+                    let size = packet.len();
+                    kept.get_or_insert((stand_in, size));
+                    buf.copy_within(packet, written);
+                    written += size;
+                } else {
+                    let packet = &buf[packet];
+                    let last = state.apart.iter_mut().rfind(|run| run.stand_in == stand_in);
+                    match last {
+                        Some(run) if run.takes(stand_in, packet.len()) => {
+                            run.packets.extend_from_slice(packet);
+                        }
+                        _ => state.apart.push_back(Run {
+                            stand_in,
+                            stride: packet.len(),
+                            packets: packet.to_vec(),
+                        }),
+                    }
+                }
+            }
+            read = end;
+        }
+        let (addr, stride) = kept.unwrap_or((meta.addr, 1));
+        *meta = RecvMeta {
+            addr,
+            len: written,
+            stride,
+            ecn: None,
+            dst_ip: None,
+        };
+    }
+}
+
 /// Every datagram any link socket in this process has handed QUIC, in
 /// bytes: what a client measuring what a chat costs to open reads, and
 /// nothing else depends on.
@@ -770,30 +972,208 @@ impl AsyncUdpSocket for LinkSocket {
     /// packet, which QUIC recovers from or, if the path never comes back,
     /// the link's idle timeout ends.
     fn try_send(&self, transmit: &Transmit) -> io::Result<()> {
-        // Each transmit is one datagram sent as it is: segmentation and ECN
-        // marks are not carried by every path.
-        debug_assert!(transmit.segment_size.is_none(), "one datagram per transmit");
-        let sends = self
-            .lock()
-            .peers
-            .transmit(transmit.destination, transmit.contents);
+        // ECN marks are not carried by every path, so none are set.
+        let segment = transmit.segment_size.unwrap_or(transmit.contents.len());
+        let now = self.now_ms();
+        if segment >= transmit.contents.len() {
+            let sends = {
+                let mut state = self.lock();
+                if let Some(event) = state.peers.sent(transmit.destination, now) {
+                    state.tell(event);
+                }
+                state
+                    .peers
+                    .transmit(transmit.destination, transmit.contents)
+            };
+            return self.send(transmit.destination, transmit.contents, segment, sends);
+        }
+        let sends: Vec<Sends> = {
+            let mut state = self.lock();
+            if let Some(event) = state.peers.sent(transmit.destination, now) {
+                state.tell(event);
+            }
+            transmit
+                .contents
+                .chunks(segment)
+                .map(|packet| state.peers.transmit(transmit.destination, packet))
+                .collect()
+        };
+        // Nearly always they all go one way, and so go at once.
+        if let Some(first @ Sends::One(_)) = sends.first()
+            && sends.iter().all(|sends| sends == first)
+        {
+            let first = first.clone();
+            return self.send(transmit.destination, transmit.contents, segment, first);
+        }
+        for (at, (packet, sends)) in transmit.contents.chunks(segment).zip(sends).enumerate() {
+            match self.send(transmit.destination, packet, segment, sends) {
+                // quinn sends the whole transmit again; past the first
+                // packet that would send some twice, so the rest are lost.
+                Err(error) if at == 0 => return Err(error),
+                Err(error) => self.dropped_send(transmit.destination, &error),
+                Ok(()) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn poll_recv(
+        &self,
+        cx: &mut Context,
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
+        let mut errors = 0;
+        loop {
+            let waiting = self.waiting(cx, bufs, meta);
+            if waiting > 0 {
+                return Poll::Ready(Ok(waiting));
+            }
+            let framed = self.framed_arrivals(bufs, meta);
+            if framed > 0 {
+                return Poll::Ready(Ok(framed));
+            }
+            let received = match self.substrate().poll_recv(cx, bufs, meta) {
+                Poll::Ready(Ok(received)) => received,
+                // A substrate that cannot register a wakeup: try again
+                // on the runtime's next turn.
+                Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => {
+                    cx.waker().wake_by_ref();
+                    return Poll::Pending;
+                }
+                // quinn ends the endpoint, and every link on it, on a
+                // receive error; a network change says nothing about
+                // the next datagram.
+                Poll::Ready(Err(error)) => {
+                    self.drops.receive_errors.fetch_add(1, Ordering::Relaxed);
+                    tracing::debug!(%error, "link socket skipped a receive error");
+                    errors += 1;
+                    if errors >= RECV_ERRORS_PER_POLL {
+                        cx.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                    continue;
+                }
+                Poll::Pending => return Poll::Pending,
+            };
+            for (buf, meta) in bufs.iter_mut().zip(meta.iter_mut()).take(received) {
+                self.take(Arrival::Udp(meta.addr), buf, meta);
+            }
+            if meta[..received].iter().any(|meta| meta.len > 0) {
+                return Poll::Ready(Ok(received));
+            }
+        }
+    }
+
+    /// As many as the path under it takes at once: see
+    /// [`Datagrams::send_segments`].
+    fn max_transmit_segments(&self) -> usize {
+        self.substrate().send_segments()
+    }
+
+    fn max_receive_segments(&self) -> usize {
+        self.substrate().receive_segments()
+    }
+
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        // quinn refuses IPv6 destinations from an IPv4 socket, and every
+        // stand-in is IPv6.
+        let addr = self.substrate().local_addr()?;
+        Ok(match addr.ip() {
+            IpAddr::V4(ip) => SocketAddr::new(IpAddr::V6(ip.to_ipv6_mapped()), addr.port()),
+            IpAddr::V6(_) => addr,
+        })
+    }
+}
+
+impl LinkSocket {
+    /// Fills `bufs` with what was set apart by an earlier receive, and
+    /// registers quinn to be woken for what byte streams bring.
+    fn waiting(&self, cx: &Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> usize {
+        let mut state = self.lock();
+        if !state
+            .recv_waker
+            .as_ref()
+            .is_some_and(|waker| waker.will_wake(cx.waker()))
+        {
+            state.recv_waker = Some(cx.waker().clone());
+        }
+        let mut filled = 0;
+        while filled < bufs.len().min(meta.len()) {
+            let Some(run) = state.apart.front_mut() else {
+                break;
+            };
+            // A buffer sized for one packet takes one.
+            let most = (bufs[filled].len() / run.stride) * run.stride;
+            let len = run.packets.len().min(most);
+            if len == 0 {
+                state.apart.pop_front();
+                continue;
+            }
+            bufs[filled][..len].copy_from_slice(&run.packets[..len]);
+            meta[filled] = RecvMeta {
+                addr: run.stand_in,
+                len,
+                stride: run.stride,
+                ecn: None,
+                dst_ip: None,
+            };
+            if len == run.packets.len() {
+                state.apart.pop_front();
+            } else {
+                run.packets.drain(..len);
+            }
+            filled += 1;
+        }
+        filled
+    }
+
+    /// Fills `bufs` with the packets byte streams brought for quinn, one to
+    /// a buffer.
+    fn framed_arrivals(&self, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> usize {
+        let mut filled = 0;
+        while filled < bufs.len().min(meta.len()) {
+            let Some((path, packet)) = self.lock().inbound.pop_front() else {
+                break;
+            };
+            let buf = &mut bufs[filled];
+            if packet.len() > buf.len() {
+                continue;
+            }
+            buf[..packet.len()].copy_from_slice(&packet);
+            meta[filled].len = packet.len();
+            meta[filled].stride = packet.len();
+            self.take(Arrival::Framed(path), buf, &mut meta[filled]);
+            if meta[filled].len > 0 {
+                filled += 1;
+            }
+        }
+        filled
+    }
+
+    /// Sends packets back to back, each of `segment` bytes but the last,
+    /// where [`Peers`] said they go.
+    fn send(
+        &self,
+        destination: SocketAddr,
+        packets: &[u8],
+        segment: usize,
+        sends: Sends,
+    ) -> io::Result<()> {
         let put = |wire: Result<Wire, NoPath>| {
             wire.map_err(no_path)
-                .and_then(|wire| self.put(wire, transmit.contents))
+                .and_then(|wire| self.put_each(wire, packets, segment))
         };
         match sends {
             Sends::NotStandIn => {
-                self.dropped_send(
-                    transmit.destination,
-                    &no_path(NoPath(socket_core::NOT_A_STAND_IN)),
-                );
+                self.dropped_send(destination, &no_path(NoPath(socket_core::NOT_A_STAND_IN)));
                 Ok(())
             }
             Sends::Nowhere => Ok(()),
             Sends::One(wire) => match put(wire) {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => Err(error),
                 Err(error) => {
-                    self.dropped_send(transmit.destination, &error);
+                    self.dropped_send(destination, &error);
                     Ok(())
                 }
                 Ok(()) => Ok(()),
@@ -806,7 +1186,7 @@ impl AsyncUdpSocket for LinkSocket {
                     match put(wire) {
                         Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                         Err(error) => {
-                            self.dropped_send(transmit.destination, &error);
+                            self.dropped_send(destination, &error);
                             blocked = false;
                         }
                         Ok(()) => blocked = false,
@@ -819,89 +1199,6 @@ impl AsyncUdpSocket for LinkSocket {
                 }
             }
         }
-    }
-
-    fn poll_recv(
-        &self,
-        cx: &mut Context,
-        bufs: &mut [IoSliceMut<'_>],
-        meta: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        let buf = &mut bufs[0];
-        let mut errors = 0;
-        loop {
-            let framed = {
-                let mut state = self.lock();
-                if !state
-                    .recv_waker
-                    .as_ref()
-                    .is_some_and(|waker| waker.will_wake(cx.waker()))
-                {
-                    state.recv_waker = Some(cx.waker().clone());
-                }
-                state.inbound.pop_front()
-            };
-            let (len, arrival) = match framed {
-                Some((path, packet)) => {
-                    if packet.len() > buf.len() {
-                        continue;
-                    }
-                    buf[..packet.len()].copy_from_slice(&packet);
-                    (packet.len(), Arrival::Framed(path))
-                }
-                None => match self.substrate().poll_recv(cx, buf) {
-                    Poll::Ready(Ok((len, from))) => (len, Arrival::Udp(from)),
-                    // A substrate that cannot register a wakeup: try again
-                    // on the runtime's next turn.
-                    Poll::Ready(Err(error)) if error.kind() == io::ErrorKind::WouldBlock => {
-                        cx.waker().wake_by_ref();
-                        return Poll::Pending;
-                    }
-                    // quinn ends the endpoint, and every link on it, on a
-                    // receive error; a network change says nothing about
-                    // the next datagram.
-                    Poll::Ready(Err(error)) => {
-                        self.drops.receive_errors.fetch_add(1, Ordering::Relaxed);
-                        tracing::debug!(%error, "link socket skipped a receive error");
-                        errors += 1;
-                        if errors >= RECV_ERRORS_PER_POLL {
-                            cx.waker().wake_by_ref();
-                            return Poll::Pending;
-                        }
-                        continue;
-                    }
-                    Poll::Pending => return Poll::Pending,
-                },
-            };
-            let Some((stand_in, start)) = self.arrive(arrival, &buf[..len]) else {
-                continue;
-            };
-            buf.copy_within(start..len, 0);
-            RECEIVED.fetch_add((len - start) as u64, Ordering::Relaxed);
-            meta[0] = RecvMeta {
-                addr: stand_in,
-                len: len - start,
-                stride: len - start,
-                ecn: None,
-                dst_ip: None,
-            };
-            return Poll::Ready(Ok(1));
-        }
-    }
-
-    /// Every path carries one datagram at a time; `try_send` relies on it.
-    fn max_transmit_segments(&self) -> usize {
-        1
-    }
-
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        // quinn refuses IPv6 destinations from an IPv4 socket, and every
-        // stand-in is IPv6.
-        let addr = self.substrate().local_addr()?;
-        Ok(match addr.ip() {
-            IpAddr::V4(ip) => SocketAddr::new(IpAddr::V6(ip.to_ipv6_mapped()), addr.port()),
-            IpAddr::V6(_) => addr,
-        })
     }
 }
 
@@ -1069,16 +1366,22 @@ fn bind_claimed(socket: socket2::Socket, at: SocketAddr) -> io::Result<std::net:
 /// which at 100 Mbit/s is over a megabyte.
 const RECEIVE_BUFFER: usize = 2 * 1024 * 1024;
 
+/// The same for a relay, whose one socket carries every account's links. A
+/// thousand hosts sending 100 KB a second each overran a buffer of 2 MiB
+/// now and then, and the 208 KiB Debian gives unasked all the time.
+const RELAY_RECEIVE_BUFFER: usize = 8 * 1024 * 1024;
+
+/// Asks for `size` bytes of receive buffer, unless it has more. The system
+/// caps it (Linux's `net.core.rmem_max`) or refuses; what it gives serves.
+fn widen(socket: &socket2::Socket, size: usize) {
+    if socket.recv_buffer_size().is_ok_and(|now| now < size) {
+        let _ = socket.set_recv_buffer_size(size);
+    }
+}
+
 fn udp_socket(domain: socket2::Domain) -> io::Result<socket2::Socket> {
     let socket = socket2::Socket::new(domain, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))?;
-    // The system caps it (Linux's `net.core.rmem_max`) or refuses; what it
-    // gives serves.
-    if socket
-        .recv_buffer_size()
-        .is_ok_and(|size| size < RECEIVE_BUFFER)
-    {
-        let _ = socket.set_recv_buffer_size(RECEIVE_BUFFER);
-    }
+    widen(&socket, RECEIVE_BUFFER);
     Ok(socket)
 }
 
@@ -1088,16 +1391,27 @@ fn dual_stack_socket() -> io::Result<socket2::Socket> {
     Ok(socket)
 }
 
+/// The most bytes one send may hold, however many datagrams they are: what
+/// one UDP datagram may carry over IPv4.
+const MAX_SEND_BYTES: usize = 65_507;
+
 /// The OS socket. Addresses cross it in their plain family: an IPv4 peer
 /// on the dual-stack socket reads as IPv4, not as an IPv4-mapped IPv6
 /// address, so a path learned in one form matches arrivals in the other.
 struct Udp {
     /// None only while it is bound afresh.
-    socket: RwLock<Option<tokio::net::UdpSocket>>,
+    socket: RwLock<Option<Bound>>,
     v6: bool,
     /// Whether the socket is this layer's to bind afresh, rather than one
     /// a caller bound and holds.
     rebindable: bool,
+}
+
+/// A bound socket, and what the system was found to do with it: how many
+/// datagrams it takes in one send and hands over in one receive.
+struct Bound {
+    socket: tokio::net::UdpSocket,
+    able: UdpSocketState,
 }
 
 impl Udp {
@@ -1113,16 +1427,17 @@ impl Udp {
     /// `socket` made ready for the runtime, its receives deaf to ICMP
     /// unreachables ([`crate::platform::ignore_unreachable`]), a caller's
     /// socket too.
-    fn receiving(socket: std::net::UdpSocket) -> io::Result<tokio::net::UdpSocket> {
+    fn receiving(socket: std::net::UdpSocket) -> io::Result<Bound> {
         crate::platform::ignore_unreachable(&socket)?;
+        let able = UdpSocketState::new((&socket).into())?;
         socket.set_nonblocking(true)?;
-        tokio::net::UdpSocket::from_std(socket)
+        Ok(Bound {
+            able,
+            socket: tokio::net::UdpSocket::from_std(socket)?,
+        })
     }
 
-    fn with<T>(
-        &self,
-        use_socket: impl FnOnce(&tokio::net::UdpSocket) -> io::Result<T>,
-    ) -> io::Result<T> {
+    fn with<T>(&self, use_socket: impl FnOnce(&Bound) -> io::Result<T>) -> io::Result<T> {
         match &*self
             .socket
             .read()
@@ -1136,6 +1451,10 @@ impl Udp {
 
 impl Datagrams for Udp {
     fn send_to(&self, buf: &[u8], to: SocketAddr) -> io::Result<()> {
+        self.send_each(buf, buf.len(), to)
+    }
+
+    fn send_each(&self, datagrams: &[u8], segment: usize, to: SocketAddr) -> io::Result<()> {
         let to = match (self.v6, to.ip()) {
             (true, IpAddr::V4(ip)) => SocketAddr::new(ip.to_ipv6_mapped().into(), to.port()),
             (false, IpAddr::V6(ip)) => match ip.to_ipv4_mapped() {
@@ -1144,7 +1463,37 @@ impl Datagrams for Udp {
             },
             _ => to,
         };
-        self.with(|socket| socket.try_send_to(buf, to).map(|_| ()))
+        self.with(|Bound { socket, able }| {
+            // As many at once as the system takes, and never past the most
+            // bytes one datagram may hold, which bounds them all together.
+            let most = able
+                .max_gso_segments()
+                .min(MAX_SEND_BYTES / segment.max(1))
+                .max(1);
+            for contents in datagrams.chunks(segment.max(1) * most) {
+                let transmit = Transmit {
+                    destination: to,
+                    ecn: None,
+                    contents,
+                    segment_size: (contents.len() > segment).then_some(segment),
+                    src_ip: None,
+                };
+                socket.try_io(tokio::io::Interest::WRITABLE, || {
+                    able.try_send(socket.into(), &transmit)
+                })?;
+            }
+            Ok(())
+        })
+    }
+
+    fn send_segments(&self) -> usize {
+        self.with(|bound| Ok(bound.able.max_gso_segments()))
+            .unwrap_or(1)
+    }
+
+    fn receive_segments(&self) -> usize {
+        self.with(|bound| Ok(bound.able.gro_segments()))
+            .unwrap_or(1)
     }
 
     fn poll_send_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -1153,7 +1502,7 @@ impl Datagrams for Udp {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
         {
-            Some(socket) => socket.poll_send_ready(cx),
+            Some(bound) => bound.socket.poll_send_ready(cx),
             None => Poll::Ready(Ok(())),
         }
     }
@@ -1161,39 +1510,47 @@ impl Datagrams for Udp {
     fn poll_recv(
         &self,
         cx: &mut Context<'_>,
-        buf: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>> {
+        bufs: &mut [IoSliceMut<'_>],
+        meta: &mut [RecvMeta],
+    ) -> Poll<io::Result<usize>> {
         let guard = self
             .socket
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(socket) = &*guard else {
+        let Some(Bound { socket, able }) = &*guard else {
             return Poll::Ready(Err(io::ErrorKind::WouldBlock.into()));
         };
         loop {
-            let mut read = tokio::io::ReadBuf::new(buf);
-            match socket.poll_recv_from(cx, &mut read) {
-                Poll::Ready(Ok(from)) => {
+            std::task::ready!(socket.poll_recv_ready(cx))?;
+            let received = socket.try_io(tokio::io::Interest::READABLE, || {
+                able.recv(socket.into(), bufs, meta)
+            });
+            match received {
+                Ok(received) => {
                     // plain keeps a link-local sender's scope, which the
                     // answer needs to find its interface.
-                    return Poll::Ready(Ok((read.filled().len(), plain(from))));
+                    for meta in &mut meta[..received] {
+                        meta.addr = plain(meta.addr);
+                    }
+                    return Poll::Ready(Ok(received));
                 }
+                // Nothing to read after all; wait again.
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 // An earlier send's ICMP unreachable says nothing about this
                 // receive. Our sockets don't report one (`receiving`); this
                 // is for an OS that does all the same.
-                Poll::Ready(Err(error))
+                Err(error)
                     if matches!(
                         error.kind(),
                         io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionRefused
                     ) => {}
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Pending => return Poll::Pending,
+                Err(error) => return Poll::Ready(Err(error)),
             }
         }
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.with(tokio::net::UdpSocket::local_addr)
+        self.with(|bound| bound.socket.local_addr())
     }
 
     /// Closes the socket and binds its address again: the port peers know
@@ -1209,7 +1566,7 @@ impl Datagrams for Udp {
         let Some(old) = held.take() else {
             return Ok(false);
         };
-        let at = match old.local_addr() {
+        let at = match old.socket.local_addr() {
             Ok(at) => at,
             Err(error) => {
                 *held = Some(old);
@@ -1268,7 +1625,9 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         sent: Mutex<Vec<(SocketAddr, Vec<u8>)>>,
-        incoming: Mutex<VecDeque<(SocketAddr, Vec<u8>)>>,
+        /// What arrives, and the size of each datagram in it where one
+        /// receive gathers several.
+        incoming: Mutex<VecDeque<(SocketAddr, Vec<u8>, usize)>>,
         blocked: Mutex<Vec<SocketAddr>>,
         /// Addresses every send to fails, as on a network that went away.
         unreachable: Mutex<Vec<SocketAddr>>,
@@ -1281,7 +1640,14 @@ mod tests {
             self.incoming
                 .lock()
                 .unwrap()
-                .push_back((from, datagram.to_vec()));
+                .push_back((from, datagram.to_vec(), datagram.len()));
+        }
+
+        /// Has one receive gather `datagrams`, as the system does those of
+        /// one size from one sender; only the last may be shorter.
+        fn gather(&self, from: SocketAddr, datagrams: &[Vec<u8>]) {
+            let gathered = (from, datagrams.concat(), datagrams[0].len());
+            self.incoming.lock().unwrap().push_back(gathered);
         }
 
         fn take_sent(&self) -> Vec<(SocketAddr, Vec<u8>)> {
@@ -1304,8 +1670,9 @@ mod tests {
         fn poll_recv(
             &self,
             _cx: &mut Context<'_>,
-            buf: &mut [u8],
-        ) -> Poll<io::Result<(usize, SocketAddr)>> {
+            bufs: &mut [IoSliceMut<'_>],
+            meta: &mut [RecvMeta],
+        ) -> Poll<io::Result<usize>> {
             let mut errors = self.recv_errors.lock().unwrap();
             if *errors > 0 {
                 *errors -= 1;
@@ -1313,9 +1680,16 @@ mod tests {
             }
             drop(errors);
             match self.incoming.lock().unwrap().pop_front() {
-                Some((from, datagram)) => {
-                    buf[..datagram.len()].copy_from_slice(&datagram);
-                    Poll::Ready(Ok((datagram.len(), from)))
+                Some((addr, datagrams, stride)) => {
+                    bufs[0][..datagrams.len()].copy_from_slice(&datagrams);
+                    meta[0] = RecvMeta {
+                        addr,
+                        len: datagrams.len(),
+                        stride,
+                        ecn: None,
+                        dst_ip: None,
+                    };
+                    Poll::Ready(Ok(1))
                 }
                 None => Poll::Pending,
             }
@@ -1376,8 +1750,9 @@ mod tests {
         fn poll_recv(
             &self,
             _cx: &mut Context<'_>,
-            _buf: &mut [u8],
-        ) -> Poll<io::Result<(usize, SocketAddr)>> {
+            _bufs: &mut [IoSliceMut<'_>],
+            _meta: &mut [RecvMeta],
+        ) -> Poll<io::Result<usize>> {
             Poll::Pending
         }
 
@@ -1527,6 +1902,46 @@ mod tests {
     /// A known host probing from another of its addresses is known there
     /// from then on: its link's packets from that address reach the same
     /// stand-in, so its path machine can move the link there.
+    #[test]
+    fn socket_tells_a_link_when_its_packets_go_another_way() {
+        let (_fake, socket, _own) = fake_socket();
+        let (peer, other) = (HostId::new_v4(), HostId::new_v4());
+        let direct = Path::Direct("192.168.1.9:7000".parse().unwrap());
+        socket.set_carrying(peer, direct);
+        socket.set_carrying(other, direct);
+        let (moves, others) = (Moves::default(), Moves::default());
+        socket.count_moves(socket.stand_in(peer), &moves);
+        socket.count_moves(socket.stand_in(other), &others);
+
+        socket.set_carrying(peer, direct);
+        assert_eq!(moves.count(), 0, "it stayed where it was");
+        socket.set_carrying(peer, Path::Forwarded(LinkId(3)));
+        assert_eq!((moves.count(), others.count()), (1, 0));
+        socket.rebind(Arc::new(Fake::default()));
+        assert_eq!((moves.count(), others.count()), (2, 1), "a new network");
+    }
+
+    /// Packets that go unanswered on the path carrying a host report it
+    /// silent, over and over; one arriving there starts afresh. A packet
+    /// sent long after an exchange's last, which nobody answers, does not.
+    #[test]
+    fn socket_reports_a_path_silent_while_nothing_answers_on_it() {
+        let mut peers = Peers::<PathKind>::default();
+        peers.report_arrivals(true);
+        let (host, addr) = (HostId::new_v4(), "192.168.1.9:7000".parse().unwrap());
+        let stand_in = peers.stand_in(host, 0);
+        peers.set_carrying(host, Path::Direct(addr), 0);
+        let mut reports = |at: &[u64]| -> Vec<u64> {
+            let silent = |now: &u64| peers.sent(stand_in, *now).is_some();
+            let told = at.iter().copied().filter(silent).collect();
+            peers.arrived_sent(addr, host, Header::of(&[0x40]), *at.last().unwrap());
+            told
+        };
+        assert_eq!(reports(&[0, 100, 300, 700, 900, 1_500]), vec![700, 1_500]);
+        assert_eq!(reports(&[1_600, 1_900]), Vec::<u64>::new());
+        assert_eq!(reports(&[2_000, 12_000, 12_100]), Vec::<u64>::new());
+    }
+
     #[test]
     fn socket_knows_a_host_at_the_address_it_probes_from() {
         let (fake, socket, _own) = fake_socket();
@@ -2551,9 +2966,135 @@ mod tests {
     struct Kept(Mutex<Vec<(SocketAddr, HostId, Vec<u8>)>>);
 
     impl ForwardSink for Kept {
-        fn arrived(&self, sender: SocketAddr, dst: HostId, payload: &[u8]) {
-            self.0.lock().unwrap().push((sender, dst, payload.to_vec()));
+        fn arrived(&self, sender: SocketAddr, dst: HostId, datagrams: &mut [u8], segment: usize) {
+            let mut kept = self.0.lock().unwrap();
+            for datagram in datagrams.chunks(segment) {
+                kept.push((sender, dst, datagram[FORWARD_HEADER..].to_vec()));
+            }
         }
+    }
+
+    /// Hands the socket `datagrams` as one receive does that the system
+    /// gathered several into, and returns what quinn is given, buffer by
+    /// buffer: whose, and its packets.
+    fn receive_gathered(
+        socket: &LinkSocket,
+        fake: &Fake,
+        from: SocketAddr,
+        datagrams: &[Vec<u8>],
+    ) -> Vec<(SocketAddr, Vec<Vec<u8>>)> {
+        fake.gather(from, datagrams);
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut heard = Vec::new();
+        loop {
+            let (mut one, mut two) = (vec![0; 4096], vec![0; 4096]);
+            let mut bufs = [IoSliceMut::new(&mut one), IoSliceMut::new(&mut two)];
+            let mut meta = [RecvMeta::default(); 2];
+            let Poll::Ready(received) = socket.poll_recv(&mut cx, &mut bufs, &mut meta) else {
+                return heard;
+            };
+            for (buf, meta) in bufs.iter().zip(meta).take(received.unwrap()) {
+                if meta.len > 0 {
+                    let packets = buf[..meta.len].chunks(meta.stride);
+                    heard.push((meta.addr, packets.map(<[u8]>::to_vec).collect()));
+                }
+            }
+        }
+    }
+
+    fn packet(id: u8, len: usize) -> Vec<u8> {
+        let mut packet = vec![id; len];
+        packet[0] = 0x40;
+        packet
+    }
+
+    #[test]
+    fn socket_keeps_a_gathered_receive_whole_without_its_headers() {
+        let (fake, socket, _own) = fake_socket();
+        let relay: SocketAddr = "198.51.100.1:443".parse().unwrap();
+        let desk = HostId::new_v4();
+        let packets = [packet(1, 60), packet(2, 60), packet(3, 20)];
+        let arriving: Vec<_> = packets.iter().map(|p| encode_delivered(desk, p)).collect();
+
+        let heard = receive_gathered(&socket, &fake, relay, &arriving);
+
+        assert_eq!(heard, [(socket.stand_in(desk), packets.to_vec())]);
+    }
+
+    /// One relay delivers every peer's packets from one address, so one
+    /// receive can hold several peers'. quinn takes one's from a buffer.
+    #[test]
+    fn socket_parts_the_peers_a_gathered_receive_mixes_and_keeps_each_in_order() {
+        let (fake, socket, _own) = fake_socket();
+        let relay: SocketAddr = "198.51.100.1:443".parse().unwrap();
+        let (desk, phone) = (HostId::new_v4(), HostId::new_v4());
+        let arriving = [
+            encode_delivered(desk, &packet(1, 60)),
+            encode_delivered(phone, &packet(2, 60)),
+            encode_delivered(desk, &packet(3, 60)),
+            encode_delivered(phone, &packet(4, 60)),
+            encode_delivered(desk, &packet(5, 60)),
+        ];
+
+        let heard = receive_gathered(&socket, &fake, relay, &arriving);
+
+        let of = |host| -> Vec<Vec<u8>> {
+            let at = socket.stand_in(host);
+            let runs = heard.iter().filter(|(from, _)| *from == at);
+            runs.flat_map(|(_, packets)| packets.clone()).collect()
+        };
+        assert_eq!(of(desk), [packet(1, 60), packet(3, 60), packet(5, 60)]);
+        assert_eq!(of(phone), [packet(2, 60), packet(4, 60)]);
+    }
+
+    #[test]
+    fn socket_forwards_what_a_gathered_receive_holds_for_each_host() {
+        let (fake, socket, _own) = fake_socket();
+        let kept = Arc::new(Kept::default());
+        socket.forward_to(kept.clone());
+        let laptop: SocketAddr = "192.0.2.30:7000".parse().unwrap();
+        let via = socket.stand_in_at(laptop);
+        let (desk, phone) = (HostId::new_v4(), HostId::new_v4());
+        let arriving = [
+            encode_forwarded(desk, &packet(1, 60)),
+            encode_forwarded(desk, &packet(2, 60)),
+            encode_forwarded(phone, &packet(3, 60)),
+            // The laptop's own link, on the same address.
+            packet(4, 60 + FORWARD_HEADER),
+            encode_forwarded(desk, &packet(5, 30)),
+        ];
+
+        let heard = receive_gathered(&socket, &fake, laptop, &arriving);
+
+        assert_eq!(heard, [(via, vec![packet(4, 60 + FORWARD_HEADER)])]);
+        assert_eq!(
+            kept.0.lock().unwrap().as_slice(),
+            [
+                (via, desk, packet(1, 60)),
+                (via, desk, packet(2, 60)),
+                (via, phone, packet(3, 60)),
+                (via, desk, packet(5, 30)),
+            ]
+        );
+    }
+
+    #[test]
+    fn socket_sends_several_packets_at_once_each_behind_its_header() {
+        let (fake, socket, own) = fake_socket();
+        let peer = HostId::new_v4();
+        let lan: SocketAddr = "192.0.2.10:5000".parse().unwrap();
+        socket.set_carrying(peer, Path::Direct(lan));
+        let packets = [packet(1, 60), packet(2, 60), packet(3, 20)];
+
+        let contents = packets.concat();
+        let several = Transmit {
+            segment_size: Some(60),
+            ..transmit(socket.stand_in(peer), &contents)
+        };
+        socket.try_send(&several).unwrap();
+
+        let sent: Vec<_> = packets.iter().map(|p| (lan, encode_sent(own, p))).collect();
+        assert_eq!(fake.take_sent(), sent);
     }
 
     #[test]
@@ -2950,13 +3491,17 @@ mod tests {
 
     async fn recv(substrate: &dyn Datagrams) -> (usize, SocketAddr) {
         let mut buf = [0; 64];
+        let mut meta = [RecvMeta::default()];
         tokio::time::timeout(
             Duration::from_secs(5),
-            std::future::poll_fn(|cx| substrate.poll_recv(cx, &mut buf)),
+            std::future::poll_fn(|cx| {
+                substrate.poll_recv(cx, &mut [IoSliceMut::new(&mut buf)], &mut meta)
+            }),
         )
         .await
         .expect("datagram arrives")
-        .unwrap()
+        .unwrap();
+        (meta[0].len, meta[0].addr)
     }
 
     fn trust_for(peer: &DeviceIdentity) -> SharedTrustStore {
@@ -3114,8 +3659,9 @@ mod tests {
         fn poll_recv(
             &self,
             cx: &mut Context<'_>,
-            buf: &mut [u8],
-        ) -> Poll<io::Result<(usize, SocketAddr)>> {
+            bufs: &mut [IoSliceMut<'_>],
+            meta: &mut [RecvMeta],
+        ) -> Poll<io::Result<usize>> {
             let take = |left: usize| left.checked_sub(1);
             if self
                 .recv_errors
@@ -3124,7 +3670,11 @@ mod tests {
             {
                 return Poll::Ready(Err(io::ErrorKind::NetworkDown.into()));
             }
-            self.inner.poll_recv(cx, buf)
+            self.inner.poll_recv(cx, bufs, meta)
+        }
+
+        fn receive_segments(&self) -> usize {
+            self.inner.receive_segments()
         }
 
         fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -3311,7 +3861,7 @@ mod tests {
                 .unwrap();
             udp.send_to(b"anyone there?", closed).unwrap();
         }
-        let socket = udp.socket.write().unwrap().take().unwrap();
+        let socket = udp.socket.write().unwrap().take().unwrap().socket;
         let mut buf = [0u8; 64];
         let received =
             tokio::time::timeout(Duration::from_millis(500), socket.recv_from(&mut buf)).await;

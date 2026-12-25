@@ -1,0 +1,6 @@
+heading amux can’t see this network
+text Nobody let amux look at the network this phone is on, so no device on it can be found. Turn on Local Network for amux in Settings.
+button Open Settings
+text Open amux on a device on this network to pair it, or scan the code it shows with the Camera app.
+button Agents
+button Devices (selected)

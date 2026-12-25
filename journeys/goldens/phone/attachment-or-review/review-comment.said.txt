@@ -1,0 +1,14 @@
+button Back
+heading Review, Since main · 0 of 1 read
+button Changes
+button More
+text The changes
+button deploy.sh, 2 added, 1 removed, 1 comment (open)
+text line 1: #!/bin/sh
+text line 2: echo deploying
+text line 3, removed: rsync build/ prod:/srv
+text line 3, added: rsync --delete build/ prod:/srv, commented
+button Draft Why --delete here?
+text line 4, added: echo done
+text 1 comment
+button Write Message

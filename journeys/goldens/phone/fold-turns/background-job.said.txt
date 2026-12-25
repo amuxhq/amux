@@ -1,0 +1,10 @@
+button Back
+button tour, work
+button More
+text Overview, tour
+heading work, On desk
+button Files
+heading Background, 1
+text scripts/nightly
+text <t>
+button Stop scripts/nightly

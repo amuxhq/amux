@@ -1,0 +1,11 @@
+button Back
+button builder, work
+button More
+text Nothing here yet. Write to the agent below to start.
+field Reply | [$ sh ./check.sh]
+text $ sh ./check.sh · exit 3 · <t>
+button Remove $ sh ./check.sh · exit 3 · <t>
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send

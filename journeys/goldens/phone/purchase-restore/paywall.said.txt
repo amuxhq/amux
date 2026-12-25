@@ -1,0 +1,10 @@
+button Back
+heading Reach your agents anywhere
+text Pro relays connections when your phone and device aren’t on the same network. Devices on the same network connect without it.
+button Monthly £7.99
+button Yearly £79.99 (selected)
+text Cancel any time in the App Store. A subscription bought on the web carries over.
+button Terms of Use
+button Privacy Policy
+button Subscribe · £79.99 a year
+button Restore Purchases

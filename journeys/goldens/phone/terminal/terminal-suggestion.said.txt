@@ -1,0 +1,12 @@
+button Back
+heading work, /private/tmp/amux-phone-journey/net/desk/work
+button Terminals
+button More
+text Terminal | work $ git status --short
+button Tab
+button Right arrow
+button Up arrow
+button Control C
+button Escape
+button Control
+button Hide keyboard

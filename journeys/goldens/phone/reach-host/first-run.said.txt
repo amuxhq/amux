@@ -1,0 +1,10 @@
+button Switch Account
+heading Agents
+heading Pair your first device
+text amux runs agents on your devices. Pair one and its agents appear here.
+text amux looks for your devices on this network, so iOS asks for local network access next.
+button Look for Devices
+text Have an amux account?
+button Sign In
+button Agents (selected)
+button Devices

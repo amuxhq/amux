@@ -1,0 +1,5 @@
+button Cancel
+heading Pair a Device
+heading Pair with desk?
+text You scanned its code. This phone can then run agents there as you.
+button Pair

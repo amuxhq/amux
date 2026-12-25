@@ -1,0 +1,15 @@
+button Back
+button asker, work
+button More
+text Add a settings screen.
+heading 3 questions
+button More
+button Layout
+button Entry
+button Order
+button Review (selected)
+button Layout · How should the settings screen be laid out? Stacked
+button Entry · Where should the screen open from? “From the help panel”
+button Order · Which section should come first? Skipped
+button Send Answers
+button Reply Instead

@@ -949,7 +949,8 @@ fn a_reader_at_the_start_sees_what_comes_first_where_the_list_is_read_from_there
     lines[0].notice = true;
     let mut screen = shown(lines, from_start);
     let grows = |screen: &mut Screen, height: f32| {
-        screen.change(move |made| made.change(0, |line| line.blocks = vec![(0, Block::Box(height))]));
+        screen
+            .change(move |made| made.change(0, |line| line.blocks = vec![(0, Block::Box(height))]));
     };
     grows(&mut screen, 60.0);
     assert_eq!([screen.row(0), screen.row(1)], [0, 60]);

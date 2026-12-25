@@ -60,21 +60,36 @@ impl Menus {
         })
     }
 
-    /// What is lifted from the page as its menu opens.
+    /// What is lifted from the page as its menu opens: a copy, since the system
+    /// takes what it lifts off the screen, and that would be all of the page.
     pub fn lifted(&self, view: &View) -> Option<Retained<UITargetedPreview>> {
         let Round { rect, radii } = self.held.get()?;
-        let scale = view.scale();
+        let (scale, mtm) = (view.scale(), view.mtm());
         let round = f64::from(radii.into_iter().fold(0.0, f32::max)) / scale;
-        let shape =
-            UIBezierPath::bezierPathWithRoundedRect_cornerRadius(points(rect, scale), round);
-        let how = UIPreviewParameters::new(view.mtm());
+        let on_page = points(rect, scale);
+        let whole = UIEdgeInsets {
+            top: 0.0,
+            left: 0.0,
+            bottom: 0.0,
+            right: 0.0,
+        };
+        let copy = view.resizableSnapshotViewFromRect_afterScreenUpdates_withCapInsets(
+            on_page, false, whole,
+        )?;
+        let shape = UIBezierPath::bezierPathWithRoundedRect_cornerRadius(copy.bounds(), round);
+        let how = UIPreviewParameters::new(mtm);
         how.setVisiblePath(Some(&shape));
         how.setBackgroundColor(Some(&UIColor::clearColor()));
-        let view: &UIView = view;
-        Some(UITargetedPreview::initWithView_parameters(
-            view.mtm().alloc(),
-            view,
+        let middle = CGPoint::new(
+            on_page.origin.x + on_page.size.width / 2.0,
+            on_page.origin.y + on_page.size.height / 2.0,
+        );
+        let there = UIPreviewTarget::initWithContainer_center(mtm.alloc(), view, middle);
+        Some(UITargetedPreview::initWithView_parameters_target(
+            mtm.alloc(),
+            &copy,
             &how,
+            &there,
         ))
     }
 

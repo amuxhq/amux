@@ -1512,9 +1512,23 @@ async fn relaunch_after_a_kill_links_every_time() {
             ..on_the_relay("laptop")
         })
         .agent(worker_saying("said to the phone"));
-    let mut net = Net::start_with(topology, relay_tcp_unreachable(&["desk", "laptop"]))
-        .await
-        .unwrap();
+    let unreachable = relay_tcp_unreachable(&["desk", "laptop"]);
+    let closed = unreachable.edge.expect("the relay's TCP closed");
+    let options = net_harness::NetOptions {
+        edge: Some(std::sync::Arc::new(move |host, edge| {
+            closed(host, edge);
+            // A killed process's link lasts at the desk past the next few
+            // launches, and yet goes well within the wait below for it.
+            if host == "desk" {
+                edge.liveness = node::LinkLiveness {
+                    keep_alive: Duration::from_secs(2),
+                    idle_timeout: Duration::from_secs(10),
+                };
+            }
+        })),
+        ..net_harness::NetOptions::default()
+    };
+    let mut net = Net::start_with(topology, options).await.unwrap();
     net.trust("desk", "laptop").await.unwrap();
     net.trust("laptop", "desk").await.unwrap();
     carried_by(&net, "laptop", "desk", PathKind::Punched).await;

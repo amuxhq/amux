@@ -537,6 +537,15 @@ handshake through it pins both hosts' keys as a direct one does; the far
 daemon takes the peer from the key it presented and refuses one it does not
 trust.
 
+How much a link may have on its way is each end's own choice, and no part of
+the wire. Both use Copa (`crates/link-layer/src/link/congestion.rs`), which reads the
+queue its packets build at the slowest hop from the round trip and keeps it a
+few packets long, so a chat on the link does not wait behind an upload on it,
+and a packet lost to a poor radio does not slow it. Cubic, QUIC's usual
+choice, fills that queue before it slows. The socket tells the control when
+the link's packets move to another path, or the network under it changes, so
+the new path is not judged by the old one's round trip.
+
 ### The link socket and its paths
 
 A profile has one UDP socket, bound to `[::]` dual-stack (`0.0.0.0` where the

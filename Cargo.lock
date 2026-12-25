@@ -2910,6 +2910,7 @@ dependencies = [
  "prost",
  "provider-fakes",
  "quinn",
+ "quinn-proto",
  "rcgen",
  "relay-core",
  "reqwest",

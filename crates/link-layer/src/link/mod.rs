@@ -2,6 +2,7 @@ pub mod accounts;
 pub mod carrier;
 pub mod channels;
 pub mod client_tickets;
+pub mod congestion;
 mod early;
 pub mod forwarder;
 pub mod framed;

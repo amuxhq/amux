@@ -11,6 +11,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::carrier::{ByteStream, ControlSink, ControlSource, ControlWrite, OpenError};
+use super::congestion::Moves;
 use super::early::{Early, EarlyRecv, EarlySend};
 use super::framed::{FramedKind, StreamEndpoint};
 use super::link_log::{EarlyData, PathKind};
@@ -789,6 +790,9 @@ impl QuicCarrier {
     /// where its path machine moved the peer, whichever path it came up
     /// on.
     pub fn following(mut self, socket: Arc<LinkSocket>) -> Self {
+        if let Some(moves) = Moves::of(&self.connection) {
+            socket.count_moves(self.connection.remote_address(), &moves);
+        }
         self.follows = Some(socket);
         self
     }

@@ -270,6 +270,11 @@ pub(crate) fn quic_server_config_issuing(
     Ok(config)
 }
 
+/// How much of one stream may be on its way at once, which is the most it
+/// carries in a round trip: a gigabit a second over 60 ms. How much is on
+/// its way is the congestion control's to say, not this limit's.
+const STREAM_WINDOW: u32 = 8 * 1024 * 1024;
+
 pub(crate) fn quic_transport_config(
     liveness: LinkLiveness,
 ) -> std::sync::Arc<quinn::TransportConfig> {
@@ -278,8 +283,9 @@ pub(crate) fn quic_transport_config(
     // connection. The ten-packet initial window of RFC 9002 holds about a
     // third of that, so the rest waited a round trip per doubling. Thirty-
     // two packets is what Chromium's QUIC starts with.
-    let mut congestion = quinn::congestion::CubicConfig::default();
-    congestion.initial_window(32 * 1200);
+    let congestion = crate::link::congestion::CopaConfig {
+        initial_window: 32 * 1200,
+    };
     let mut transport = quic_transport_base();
     transport
         .keep_alive_interval(Some(liveness.keep_alive))
@@ -291,6 +297,7 @@ pub(crate) fn quic_transport_config(
         ))
         .max_concurrent_bidi_streams(64_u32.into())
         .max_concurrent_uni_streams(0_u32.into())
+        .stream_receive_window(STREAM_WINDOW.into())
         .congestion_controller_factory(std::sync::Arc::new(congestion));
     std::sync::Arc::new(transport)
 }

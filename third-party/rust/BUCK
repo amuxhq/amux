@@ -14256,6 +14256,12 @@ third_party_buildscript_run(
     version = "0.11.12",
 )
 
+alias(
+    name = "quinn-proto",
+    actual = ":quinn-proto-0.11",
+    visibility = ["PUBLIC"],
+)
+
 third_party_http_archive(
     name = "quinn-proto-0.11.19.crate",
     sha256 = "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe",

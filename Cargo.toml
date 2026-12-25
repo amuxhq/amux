@@ -301,6 +301,7 @@ thiserror = "2"
 # browser extension's WebAssembly has none of.
 uuid = { version = "1", features = ["serde"] }
 futures-util = "0.3"
+quinn-proto = { version = "0.11", default-features = false }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 gethostname = "1"
 async-trait = "0.1"

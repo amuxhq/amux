@@ -37,6 +37,7 @@ use socket_core::{
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use super::congestion::{Moves, WeakMoves};
 use super::framed::FramedKind;
 use super::link_log::PathKind;
 use crate::HostId;
@@ -174,6 +175,8 @@ struct State {
     recv_waker: Option<Waker>,
     probe_answers: Option<mpsc::UnboundedSender<ProbeAnswered>>,
     path_events: Option<mpsc::UnboundedSender<PathEvent>>,
+    /// The links that are to hear when the peer at their stand-in moves.
+    moves: Vec<(SocketAddr, WeakMoves)>,
     forward_sink: Option<Arc<dyn ForwardSink>>,
 }
 
@@ -197,7 +200,19 @@ impl Run {
 }
 
 impl State {
+    /// `peer`'s packets go another way from now on.
+    fn moved(&mut self, peer: HostId) {
+        for (stand_in, moves) in &self.moves {
+            if self.peers.peer_of(*stand_in) == Some(peer) {
+                moves.moved();
+            }
+        }
+    }
+
     fn tell(&mut self, event: PathEvent) {
+        if let PathEvent::Moved { peer, .. } = event {
+            self.moved(peer);
+        }
         if let Some(events) = &self.path_events
             && events.send(event).is_err()
         {
@@ -302,19 +317,28 @@ impl LinkSocket {
             .substrate
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = substrate;
-        if let Some(waker) = self.lock().recv_waker.take() {
-            waker.wake();
-        }
+        self.rebound();
     }
 
     /// Binds the substrate afresh on its port, where it is the socket's own
     /// OS socket; stand-ins and routes stay.
     pub fn rebind_in_place(&self) -> io::Result<bool> {
         let rebound = self.substrate().rebind()?;
-        if rebound && let Some(waker) = self.lock().recv_waker.take() {
-            waker.wake();
+        if rebound {
+            self.rebound();
         }
         Ok(rebound)
+    }
+
+    /// The network under every path changed.
+    fn rebound(&self) {
+        let mut state = self.lock();
+        for (_, moves) in &state.moves {
+            moves.moved();
+        }
+        if let Some(waker) = state.recv_waker.take() {
+            waker.wake();
+        }
     }
 
     fn substrate(&self) -> Arc<dyn Datagrams> {
@@ -428,7 +452,20 @@ impl LinkSocket {
     /// Carries `peer`'s packets on one path.
     pub fn set_carrying(&self, peer: HostId, path: Path) {
         let now = self.now_ms();
-        self.lock().peers.set_carrying(peer, path, now);
+        let mut state = self.lock();
+        let before = state.peers.carrying(peer);
+        state.peers.set_carrying(peer, path, now);
+        if before.is_some_and(|before| before != path) {
+            state.moved(peer);
+        }
+    }
+
+    /// Counts in `moves` each time the packets of the peer behind
+    /// `stand_in` go another way, or the network under the socket changes.
+    pub fn count_moves(&self, stand_in: SocketAddr, moves: &Moves) {
+        let mut state = self.lock();
+        state.moves.retain(|(_, moves)| !moves.is_gone());
+        state.moves.push((stand_in, moves.downgrade()));
     }
 
     /// Sends none of `peer`'s packets until a path is named again; see
@@ -1856,6 +1893,25 @@ mod tests {
     /// A known host probing from another of its addresses is known there
     /// from then on: its link's packets from that address reach the same
     /// stand-in, so its path machine can move the link there.
+    #[test]
+    fn socket_tells_a_link_when_its_packets_go_another_way() {
+        let (_fake, socket, _own) = fake_socket();
+        let (peer, other) = (HostId::new_v4(), HostId::new_v4());
+        let direct = Path::Direct("192.168.1.9:7000".parse().unwrap());
+        socket.set_carrying(peer, direct);
+        socket.set_carrying(other, direct);
+        let (moves, others) = (Moves::default(), Moves::default());
+        socket.count_moves(socket.stand_in(peer), &moves);
+        socket.count_moves(socket.stand_in(other), &others);
+
+        socket.set_carrying(peer, direct);
+        assert_eq!(moves.count(), 0, "it stayed where it was");
+        socket.set_carrying(peer, Path::Forwarded(LinkId(3)));
+        assert_eq!((moves.count(), others.count()), (1, 0));
+        socket.rebind(Arc::new(Fake::default()));
+        assert_eq!((moves.count(), others.count()), (2, 1), "a new network");
+    }
+
     #[test]
     fn socket_knows_a_host_at_the_address_it_probes_from() {
         let (fake, socket, _own) = fake_socket();

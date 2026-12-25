@@ -371,7 +371,9 @@ names (see [the iPhone page](IOS.md#foreground-background-and-pushes)).
 ## Running the relay
 
 The relay is `amux relay`, a hidden command run by a service
-manager. It reads one TOML file, named by `--config` or `AMUX_CONFIG`. A key
+manager. Its machine should let a socket have an 8 MiB receive buffer
+(`net.core.rmem_max`): the relay asks for one, and Linux gives no more than
+that setting. It reads one TOML file, named by `--config` or `AMUX_CONFIG`. A key
 it does not know is logged and ignored, so the same file serves the relay
 versions either side of a deploy or a rollback:
 

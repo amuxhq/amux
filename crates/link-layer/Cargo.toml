@@ -27,6 +27,7 @@ os = { workspace = true, features = ["async"] }
 path-core = { workspace = true }
 prost = { workspace = true }
 quinn = { workspace = true }
+quinn-proto = { workspace = true }
 rcgen = { workspace = true }
 relay-core = { workspace = true }
 reqwest = { workspace = true }

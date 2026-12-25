@@ -937,6 +937,7 @@ CRATES = {
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
             "//third-party/rust:quinn",
+            "//third-party/rust:quinn-proto",
             "//third-party/rust:rcgen",
             "//third-party/rust:reqwest",
             "//third-party/rust:rustls",

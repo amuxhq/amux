@@ -90,10 +90,12 @@ interpret = { workspace = true }
 release = { workspace = true, features = ["test-key"] }
 journal = { workspace = true, features = ["synthetic"] }
 patience = { workspace = true }
+prost-types = { workspace = true }
 provider-fakes = { workspace = true }
 replay-support = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+tonic-prost = { workspace = true }
 tracing-subscriber = { workspace = true }
 # The shared review page, drawn from what the host answers.
 app-core = { workspace = true }

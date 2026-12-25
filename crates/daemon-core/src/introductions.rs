@@ -34,7 +34,7 @@ use crate::pairing::{self, Method, PairOthers, PairingEvent, Role};
 use crate::payload::{Answer, CallError, PeerReply, PeerRequest, Response};
 use crate::peers::Waiting;
 use crate::serve::answered;
-use crate::trust::{TrustChange, TrustChanged, TrustError, Waiter};
+use crate::trust::{self, TrustChange, TrustChanged, TrustError, Waiter};
 
 /// What a paired host is told of another.
 #[derive(Clone, Debug, PartialEq)]
@@ -86,7 +86,9 @@ impl Daemon {
             .entries()
             .map(|(other, entry)| (HostId(*other.as_bytes()), entry))
             .filter(|(other, entry)| {
-                Some(*other) != host && !(platform.is_phone() && entry.platform.is_phone())
+                entry.role == trust::Role::Peer
+                    && Some(*other) != host
+                    && !(platform.is_phone() && entry.platform.is_phone())
             })
             .map(|(other, entry)| (entry.name.to_lowercase(), other))
             .collect();

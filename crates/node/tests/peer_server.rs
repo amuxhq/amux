@@ -44,7 +44,7 @@ pub(crate) struct Pair {
     pub(crate) desk_runtime: Arc<ProfileRuntime>,
     pub(crate) laptop_runtime: Arc<ProfileRuntime>,
     pub(crate) desk_edge: Arc<Edge>,
-    laptop_edge: Arc<Edge>,
+    pub(crate) laptop_edge: Arc<Edge>,
     pub(crate) coder: SyntheticAgent,
     pub(crate) notes: SyntheticAgent,
     _link: node::LoopbackLink,

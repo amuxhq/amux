@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use daemon_core::pairing::{OverSsh, PairFailure};
 use daemon_core::payload::ClientRequest;
-use daemon_core::trust::TrustChange;
+use daemon_core::trust::{Role, TrustChange};
 use tonic::Status;
 
 use super::Edge;
 use super::account::Login;
 use crate::account_service::OverHttps;
 use crate::grpc::status;
-use crate::pairing;
 use crate::runtime::ProfileRuntime;
+use crate::{HostId, pairing};
 
 impl Edge {
     /// The profile's runtime, whose core pairs and holds trust.
@@ -76,6 +76,28 @@ impl Edge {
             introduced_by: None,
         });
         pairing::ask(self, trust).await.map_err(status)?;
+        Ok(())
+    }
+
+    /// Trusts `host` as what `role` says it is, by the key an authenticated
+    /// source gave for it: what its provider said of a sandbox, or what a
+    /// sandbox was told of the devices that control it.
+    pub async fn assign(
+        &self,
+        host: HostId,
+        pubkey: Vec<u8>,
+        name: String,
+        role: Role,
+    ) -> Result<(), Status> {
+        let assign = ClientRequest::ChangeTrust(TrustChange::Assign {
+            host,
+            pubkey,
+            name,
+            platform: wire::Platform::Unspecified,
+            push_key: None,
+            role,
+        });
+        pairing::ask(self, assign).await.map_err(status)?;
         Ok(())
     }
 

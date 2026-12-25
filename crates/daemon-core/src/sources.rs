@@ -55,6 +55,7 @@ use crate::payload::{Answer, CallError, PeerFailure, PeerReply, PeerRequest, Res
 use crate::peers::{Asked, Page, Waiting};
 use crate::presence::Route;
 use crate::serve::{Key, answered, event, inventory};
+use crate::trust::Role;
 use crate::{Daemon, codec};
 
 /// Each replica this profile holds and the stream that feeds it.
@@ -647,6 +648,12 @@ impl Daemon {
                 return;
             }
             Some(inventory_event::Of::Agent(agent)) if !caught_up => {
+                let Some(agent) = self.listed_by(host, agent) else {
+                    return;
+                };
+                let Some(inventory) = self.inventory_of(host) else {
+                    return;
+                };
                 inventory
                     .listed
                     .insert(agent.agent_id.clone(), Listed(agent));
@@ -676,9 +683,12 @@ impl Daemon {
                 }
                 Ok(())
             }
-            Some(inventory_event::Of::Agent(agent)) => self.replica_changed(&agent, out),
+            Some(inventory_event::Of::Agent(agent)) => match self.listed_by(host, agent) {
+                Some(agent) => self.replica_changed(&agent, out),
+                None => Ok(()),
+            },
             Some(inventory_event::Of::AgentRemoved(removed)) => {
-                self.replica_removed(&AgentKey::new(removed.host_id, removed.agent_id), out)
+                self.replica_removed(&AgentKey::new(host.0, removed.agent_id), out)
             }
             // What it missed is in the fresh listing, which reconciles the
             // rows at its CaughtUp: the host is still there, and its
@@ -702,6 +712,40 @@ impl Daemon {
             return self.inventory_lost(host, true, out);
         }
         self.sweep_sources(out);
+    }
+
+    fn inventory_of(&mut self, host: HostId) -> Option<&mut Inventory> {
+        match &mut self.sources.followers.get_mut(&host)?.state {
+            Following::Streaming(inventory) => Some(inventory),
+            _ => None,
+        }
+    }
+
+    /// An agent `host` lists, as this host takes it. Whose it is comes from
+    /// the connection, whatever the row says. A sandbox's rows are written
+    /// by a machine an agent has the run of, so of what one says of others
+    /// only the parent it was started for is taken, and an id another
+    /// host's agent has is not: it would be found in that agent's place.
+    fn listed_by(&self, host: HostId, mut agent: Agent) -> Option<Agent> {
+        agent.host_id = host.0.to_vec();
+        let Some(Role::Sandbox { started_for }) = self.trust().role(uuid::Uuid::from_bytes(host.0))
+        else {
+            return Some(agent);
+        };
+        let held = self.store.agent_by_id(&agent.agent_id).ok().flatten();
+        if held.is_some_and(|held| held.agent.host != host.0) {
+            tracing::warn!(host = %crate::hex(&host.0), "a sandbox listed another host's agent as its own");
+            return None;
+        }
+        let own = self.store.own_host();
+        let may_name = |named: &wire::AgentRef| {
+            named.host_id == host.0
+                || (named.host_id == own
+                    && started_for.is_some_and(|agent| named.agent_id == agent))
+        };
+        agent.parent = agent.parent.filter(may_name);
+        agent.started_by = agent.started_by.filter(may_name);
+        Some(agent)
     }
 
     fn caught_up_before(&self, host: HostId) -> bool {
@@ -1988,6 +2032,80 @@ mod tests {
             .unwrap()
             .expect("the replica row");
         assert_eq!(held.experimental, changed.experimental);
+    }
+
+    /// A sandbox's rows are written by a machine an agent has the run of.
+    /// Its row for another host's agent does not take that agent's place,
+    /// nor does its removal take it away, and it hangs its agents only on
+    /// the parent it was started for.
+    #[test]
+    fn a_sandbox_speaks_only_for_its_own_agents() {
+        const MINE: [u8; 16] = *b"agent-mine-00000";
+        const PARENT: [u8; 16] = *b"agent-parent-000";
+        let mut daemon = daemon();
+        let inventory = following(&mut daemon);
+        let mut store = daemon.trust().clone();
+        store.assign_role(
+            uuid::Uuid::from_bytes(PEER),
+            Role::Sandbox {
+                started_for: Some(PARENT),
+            },
+        );
+        daemon.trust_for_test(store);
+        let mine = AgentKey::new(OWN, MINE);
+        let mut row = AgentRow::new(mine.clone(), 1, "/src");
+        row.name = "mine".into();
+        daemon.store.put_agent(&row).unwrap();
+        daemon.changes = daemon.store.changes();
+
+        let named = |host: [u8; 16], agent: [u8; 16]| {
+            Some(wire::AgentRef {
+                host_id: host.to_vec(),
+                agent_id: agent.to_vec(),
+            })
+        };
+        let row = |agent: [u8; 16], parent| Agent {
+            // Another host's, which the row has no say in.
+            host_id: OWN.to_vec(),
+            agent_id: agent.to_vec(),
+            parent,
+            ..listed(wire::Lifecycle::Live)
+        };
+        let removed = |agent: [u8; 16]| {
+            inventory_event::Of::AgentRemoved(wire::AgentRemoved {
+                host_id: OWN.to_vec(),
+                agent_id: agent.to_vec(),
+            })
+        };
+        let parent_of = |daemon: &Daemon, agent: [u8; 16]| {
+            let row = daemon.store.agent(&AgentKey::new(PEER, agent)).unwrap();
+            row.expect("the sandbox's own agent is held under its host")
+                .parent
+                .map(|parent| parent.agent)
+        };
+        for of in [
+            inventory_event::Of::Agent(row(THEIRS, named(OWN, PARENT))),
+            inventory_event::Of::Agent(row(MINE, None)),
+            inventory_event::Of::CaughtUp(CaughtUp::default()),
+        ] {
+            step(&mut daemon, inventory_event(inventory, of));
+        }
+        assert_eq!(parent_of(&daemon, THEIRS), Some(PARENT.to_vec()));
+        for of in [
+            inventory_event::Of::Agent(row(THEIRS, named(OWN, MINE))),
+            inventory_event::Of::Agent(row(MINE, None)),
+            removed(MINE),
+        ] {
+            step(&mut daemon, inventory_event(inventory, of));
+        }
+        assert_eq!(parent_of(&daemon, THEIRS), None, "a parent it may not name");
+        assert_eq!(
+            daemon.store.agent(&AgentKey::new(PEER, MINE)).unwrap(),
+            None,
+            "it holds no agent under another host's agent's id"
+        );
+        let kept = daemon.store.agent(&mine).unwrap().expect("still here");
+        assert_eq!(kept.name, "mine");
     }
 
     /// The calls the step made of `PEER`.

@@ -1181,8 +1181,10 @@ CRATES = {
             "//crates/replay-support:replay-support",
             "//crates/source-tree:source-tree",
             "//crates/ui-format:ui-format",
+            "//third-party/rust:prost-types",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
+            "//third-party/rust:tonic-prost",
             "//third-party/rust:tracing-subscriber"
         ]
     },

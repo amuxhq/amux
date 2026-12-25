@@ -77,8 +77,7 @@ macro_rules! item_bytes_expr {
 macro_rules! turn_bytes_expr {
     () => {
         "(IFNULL(length(opened_by), 0) + IFNULL(length(steers), 0) \
-          + IFNULL(length(answer), 0) + IFNULL(length(presented), 0) \
-          + IFNULL(length(body), 0) + 48)"
+          + IFNULL(length(answer), 0) + IFNULL(length(body), 0) + 48)"
     };
 }
 

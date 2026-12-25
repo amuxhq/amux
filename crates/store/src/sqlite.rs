@@ -2354,6 +2354,36 @@ mod tests {
             .unwrap();
     }
 
+    /// A turn written before turns said what they presented reads as one
+    /// that presented nothing, and can be written again.
+    #[test]
+    fn a_turn_from_before_the_second_migration_presented_nothing() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn, "store", &MIGRATIONS[..1]).unwrap();
+        conn.execute(
+            "INSERT INTO turns (origin_host, agent_id, turn, revision, started_at_ms) \
+             VALUES (x'01', x'02', 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+
+        let store = Sqlite::with_connection(conn, "store", vec![1]).unwrap();
+
+        let agent = AgentKey {
+            host: vec![1],
+            agent: vec![2],
+        };
+        let mut turn = store.turn(&agent, 1).unwrap().unwrap();
+        assert!(turn.presented.is_empty());
+        turn.presented = vec!["picture".into()];
+        let rows = Rows {
+            conn: &store.conn,
+            own_host: &store.own_host,
+        };
+        rows.put_turn(&agent, &turn).unwrap();
+        assert_eq!(store.turn(&agent, 1).unwrap(), Some(turn));
+    }
+
     #[test]
     fn a_fresh_store_is_given_every_migration() {
         let mut conn = Connection::open_in_memory().unwrap();

@@ -211,6 +211,7 @@ pub mod permissions;
 #[cfg(test)]
 mod pinned;
 mod said;
+mod secrets;
 mod usage;
 pub use amux::v1::*;
 pub use authority::{authority, format_uuid, host_of_authority, parse_uuid};

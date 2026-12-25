@@ -37,17 +37,17 @@ impl ProfileRuntime {
             })),
             fresh: false,
             folders: self.folders(),
-            push_key: self
-                .push_key
-                .lock()
-                .unwrap()
-                .clone()
-                .map(|public_key| wire::PushKey {
-                    suite: wire::PushSuite::HpkeX25519Chacha20 as i32,
-                    public_key,
-                }),
+            push_key: self.push_key(),
             experimental: wire::experimental::Map::new(),
         }
+    }
+
+    fn push_key(&self) -> Option<wire::PushKey> {
+        let public_key = self.push_key.lock().unwrap().clone()?;
+        Some(wire::PushKey {
+            suite: wire::PushSuite::HpkeX25519Chacha20 as i32,
+            public_key,
+        })
     }
 
     /// Says on this host's own entry whether it wants notifications, and the
@@ -55,6 +55,7 @@ impl ProfileRuntime {
     /// start, so nothing here is kept.
     pub fn want_notifications(&self, public_key: Option<Vec<u8>>) {
         *self.push_key.lock().unwrap() = public_key;
+        self.describe_push_key(self.push_key());
         self.tell_own_host();
     }
 

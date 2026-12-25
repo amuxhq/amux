@@ -1116,6 +1116,7 @@ CRATES = {
             "//crates/redaction:redaction",
             "//crates/release:release",
             "//crates/settings:settings",
+            "//crates/shared-values:shared-values",
             "//crates/store:store",
             "//crates/tls:tls",
             "//crates/wire:wire",
@@ -1451,6 +1452,18 @@ CRATES = {
             "//third-party/rust:thiserror",
             "//third-party/rust:toml",
             "//third-party/rust:toml_edit"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "shared-values": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:rusqlite",
+            "//third-party/rust:thiserror"
         ],
         "when": {},
         "optional": {},

@@ -224,7 +224,8 @@ impl ProfileAdminService for ProfileAdmin {
         &self,
         request: Request<UnpairRequest>,
     ) -> Result<Response<UnpairResponse>, Status> {
-        let unpaired = pairing::unpair(&*self.edge()?, request.into_inner()).await;
+        let runtime = self.registry.runtime(self.profile)?;
+        let unpaired = runtime.unpair(request.into_inner()).await;
         unpaired.map(Response::new).map_err(status)
     }
 

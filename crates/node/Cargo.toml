@@ -50,6 +50,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 settings = { workspace = true }
 sha2 = { workspace = true }
+shared-values = { workspace = true }
 store = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }

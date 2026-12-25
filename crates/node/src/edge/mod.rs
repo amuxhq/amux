@@ -757,6 +757,14 @@ impl Edge {
             .is_ok_and(|store| store.entry(host).is_some())
     }
 
+    /// Whether the paired `host` is on this profile's account, as far as the
+    /// relay ever said, and what it runs; none when it is not paired.
+    pub(crate) fn on_account(&self, host: HostId) -> Option<(bool, wire::Platform)> {
+        let store = self.trust.read().unwrap();
+        let entry = store.entry(host)?;
+        Some((entry.on_account, entry.platform))
+    }
+
     /// How new calls to a host go now.
     pub async fn via(&self, host: HostId) -> LiveRoute {
         self.connections.via_for(host).await

@@ -1,0 +1,272 @@
+//! What a person's devices share: every device of theirs ends up with the
+//! same list however they meet, nobody else's is given any of it, a lost
+//! device is forgotten by all of them, and nothing that leaves a machine
+//! or lies elsewhere on its disk holds a value from it.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use net_harness::{Net, Topology, until};
+use node::reports::submit;
+use node::shared::devices::Sharing;
+use support::*;
+use wire::{DumpFile, DumpRequest, SubmitReportRequest, SyncSharedRequest, UnpairRequest};
+
+use crate::support;
+
+fn set(net: &Net, host: &str, name: &str, value: &str) {
+    let runtime = net.runtime(host).unwrap();
+    runtime
+        .shared()
+        .set(name, value.as_bytes().to_vec())
+        .unwrap();
+}
+
+fn get(net: &Net, host: &str, name: &str) -> Option<String> {
+    let runtime = net.runtime(host).unwrap();
+    runtime.shared().read(|list| {
+        list.get(name)
+            .map(|value| String::from_utf8(value.to_vec()).unwrap())
+    })
+}
+
+fn say_yours(net: &Net, host: &str, other: &str, yours: bool) {
+    let runtime = net.runtime(host).unwrap();
+    runtime.say_yours(host_id(net, other), yours).unwrap();
+}
+
+async fn until_holds(net: &Net, host: &str, name: &str, value: Option<&str>) {
+    until(&format!("{host} to hold {name} as {value:?}"), || async {
+        let held = get(net, host, name);
+        (held.as_deref() == value)
+            .then_some(())
+            .ok_or_else(|| format!("{held:?}"))
+    })
+    .await
+    .unwrap();
+}
+
+/// A server nobody is signed in on is given the list once its person says,
+/// on their Mac, that it is theirs, and gives what it has; a change or a
+/// deletion made while it was off reaches it when it is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_devices_agree_once_their_person_says_both_are_theirs() {
+    let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
+    let mut net = Net::start(topology).await.unwrap();
+    until_via(&net, "nova", "mac", node::harness::LiveRoute::Direct).await;
+    let asked = net.runtime("mac").unwrap();
+    assert_eq!(asked.sharing_with(host_id(&net, "nova")), Sharing::Ask);
+    drop(asked);
+
+    // Not said to be theirs, it hears nothing, however it asks.
+    say_yours(&net, "mac", "nova", false);
+    set(&net, "mac", "sign-in/claude", "token");
+    set(&net, "nova", "env/shop/.env", "A=1");
+    let mut client = edge(&net, "nova").peer(host_id(&net, "mac")).await.unwrap();
+    let mut following = client
+        .peer
+        .sync_shared(SyncSharedRequest::default())
+        .await
+        .unwrap()
+        .into_inner();
+    let heard = tokio::time::timeout(Duration::from_millis(300), following.message()).await;
+    assert!(heard.is_err(), "{heard:?}");
+
+    say_yours(&net, "mac", "nova", true);
+    assert!(following.message().await.unwrap().is_some());
+    drop(following);
+    until_holds(&net, "nova", "sign-in/claude", Some("token")).await;
+    until_holds(&net, "mac", "env/shop/.env", Some("A=1")).await;
+    set(&net, "nova", "sign-in/claude", "newer");
+    until_holds(&net, "mac", "sign-in/claude", Some("newer")).await;
+
+    net.stop_daemon("nova").await.unwrap();
+    let mac = net.runtime("mac").unwrap();
+    assert!(mac.shared().delete("env/shop/.env").unwrap());
+    drop(mac);
+    set(&net, "mac", "sign-in/github", "new");
+    net.restart_daemon("nova").await.unwrap();
+    until_holds(&net, "nova", "sign-in/github", Some("new")).await;
+    until_holds(&net, "nova", "env/shop/.env", None).await;
+    let lists = ["mac", "nova"].map(|host| {
+        let runtime = net.runtime(host).unwrap();
+        runtime.shared().read(Clone::clone)
+    });
+    assert_eq!(lists[0], lists[1]);
+    net.shutdown().await.unwrap();
+}
+
+/// The person removes a lost phone on a Mac that never paired with it. The
+/// server that did forgets it, and the Mac says what it had. Found and
+/// paired again, it stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_device_is_forgotten_by_all_and_what_it_had_is_said() {
+    let topology = Topology::new()
+        .host("mac")
+        .host("nova")
+        .host("phone")
+        .link("mac", "nova")
+        .link("nova", "phone");
+    let mut net = Net::start(topology).await.unwrap();
+    say_yours(&net, "nova", "phone", true);
+    say_yours(&net, "mac", "nova", true);
+    set(&net, "phone", "sign-in/claude", "token");
+    until_holds(&net, "mac", "sign-in/claude", Some("token")).await;
+    let phone = host_id(&net, "phone");
+    let mac = net.runtime("mac").unwrap();
+    let devices = || mac.shared().read(node::shared::devices::devices);
+    until("the mac to know of the phone", || async {
+        let known = devices();
+        let named = |(id, device): &(uuid::Uuid, wire::SharedDevice)| {
+            *id == phone && device.name == "phone" && !device.pubkey.is_empty()
+        };
+        known.iter().any(named).then_some(()).ok_or("not yet")
+    })
+    .await
+    .unwrap();
+    assert!(!edge(&net, "mac").is_trusted(phone));
+
+    let removed = admin(&net, "mac")
+        .await
+        .unpair(UnpairRequest {
+            host_id: phone.as_bytes().to_vec(),
+            others_too: true,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(removed.peer.unwrap().name, "phone");
+    assert_eq!(removed.to_replace, ["sign-in/claude"]);
+    let nova = edge(&net, "nova");
+    let trusts = |wanted: bool| {
+        let nova = &nova;
+        async move {
+            (nova.is_trusted(phone) == wanted)
+                .then_some(())
+                .ok_or(!wanted)
+        }
+    };
+    until("nova to forget the phone", || trusts(false))
+        .await
+        .unwrap();
+    assert!(devices().iter().all(|(id, _)| *id != phone));
+
+    net.trust("nova", "phone").await.unwrap();
+    say_yours(&net, "nova", "phone", true);
+    set(&net, "nova", "sign-in/github", "after");
+    until_holds(&net, "mac", "sign-in/github", Some("after")).await;
+    assert!(nova.is_trusted(phone), "paired again, it is unpaired again");
+    until("the phone to be one of the devices again", || async {
+        let known = devices().iter().any(|(id, _)| *id == phone);
+        known.then_some(()).ok_or("not yet")
+    })
+    .await
+    .unwrap();
+    drop((nova, mac));
+    net.shutdown().await.unwrap();
+}
+
+fn files_under(dir: &Path, into: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        match entry.file_type().unwrap() {
+            kind if kind.is_dir() => files_under(&entry.path(), into),
+            kind if kind.is_file() => into.push(entry.path()),
+            _ => {}
+        }
+    }
+}
+
+/// Secrets that were set here, came from another device and were deleted
+/// again are in the shared list's own file and nowhere else on either
+/// machine: not in the core's recorded inputs or the store, which reports
+/// are made from, nor in a report of any kind.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_but_the_shared_list_holds_a_value_from_it() {
+    const PLANTED: [&str; 4] = [
+        "PLANTEDproviderkey0001",
+        "PLANTEDsignin0002",
+        "PLANTEDenvfile0003",
+        "PLANTEDdeleted0004",
+    ];
+    let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
+    let net = Net::start(topology).await.unwrap();
+    say_yours(&net, "mac", "nova", true);
+    set(&net, "mac", "sandbox-provider/one", PLANTED[0]);
+    set(&net, "nova", "sign-in/claude", PLANTED[1]);
+    set(&net, "nova", "env/shop/.env", PLANTED[2]);
+    set(&net, "mac", "sign-in/github", PLANTED[3]);
+    until_holds(&net, "mac", "env/shop/.env", Some(PLANTED[2])).await;
+    until_holds(&net, "nova", "sign-in/github", Some(PLANTED[3])).await;
+    let nova = net.runtime("nova").unwrap();
+    nova.shared().delete("sign-in/github").unwrap();
+    drop(nova);
+    until_holds(&net, "mac", "sign-in/github", None).await;
+
+    for host in ["mac", "nova"] {
+        let runtime = net.runtime(host).unwrap();
+        for (reason, check) in [("a person's", ""), ("a check's", "daemon.some-check")] {
+            let dump = runtime
+                .dump(DumpRequest {
+                    reason: reason.to_owned(),
+                    automatic: !check.is_empty(),
+                    check: check.to_owned(),
+                    ..DumpRequest::default()
+                })
+                .await
+                .unwrap();
+            let report = submit(
+                &*runtime,
+                SubmitReportRequest {
+                    dump_path: dump.to_string_lossy().into_owned(),
+                    files: vec![DumpFile {
+                        name: "report.json".to_owned(),
+                        contents: br#"{"note":"it broke"}"#.to_vec(),
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+            assert!(Path::new(&report.report_path).is_dir(), "{report:?}");
+        }
+        drop(runtime);
+        let person = net.person(host).await.unwrap();
+        let crash = br#"{"diagnosticMetaData":{"appVersion":"0.10.14","appBuildVersion":"7","signal":5},"callStackTree":{"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Amux","binaryUUID":"12F789B6-708B-31A2-AF10-7DE5B15CC797","offsetIntoBinaryTextSegment":4096}]}]}}"#;
+        person.admin().report_crash(crash.to_vec()).await.unwrap();
+    }
+
+    let mut files = Vec::new();
+    files_under(net.root(), &mut files);
+    let mut holding = std::collections::BTreeSet::new();
+    let (mut reports, mut lists) = (0, 0);
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        reports += usize::from(
+            path.components()
+                .any(|part| part.as_os_str() == node::REPORTS),
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        let bytes = zstd::stream::decode_all(bytes.as_slice()).unwrap_or(bytes);
+        for secret in PLANTED {
+            if !bytes
+                .windows(secret.len())
+                .any(|window| window == secret.as_bytes())
+            {
+                continue;
+            }
+            match name.starts_with(node::shared::SHARED) {
+                true => lists += 1,
+                false => drop(holding.insert(path.clone())),
+            }
+        }
+    }
+    assert!(holding.is_empty(), "{holding:#?}");
+    assert!(
+        reports > 20,
+        "only {reports} files of reports were searched"
+    );
+    assert!(
+        lists >= 2 * 3,
+        "the search found the lists themselves {lists} times"
+    );
+    net.shutdown().await.unwrap();
+}

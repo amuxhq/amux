@@ -6143,6 +6143,91 @@ impl Refusal {
         }
     }
 }
+/// When a change was made and by which device, which settles two changes made
+/// in the same millisecond.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Stamp {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+    #[prost(bytes = "vec", tag = "2")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for Stamp {
+    const NAME: &'static str = "Stamp";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Stamp".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Stamp".into()
+    }
+}
+/// A name a device holds, and how new.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedStamp {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub stamp: ::core::option::Option<Stamp>,
+}
+impl ::prost::Name for SharedStamp {
+    const NAME: &'static str = "SharedStamp";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedStamp".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedStamp".into()
+    }
+}
+/// A name's newest change.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedEntry {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub stamp: ::core::option::Option<Stamp>,
+    /// At most 64 KiB. Absent once the name was deleted, which is kept so an
+    /// older value cannot come back.
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub value: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
+}
+impl ::prost::Name for SharedEntry {
+    const NAME: &'static str = "SharedEntry";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedEntry".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedEntry".into()
+    }
+}
+/// What one of the person's devices is, under `device/<host id>`, written by
+/// itself: what a sandbox started by any of them has to know to be
+/// controlled by it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedDevice {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "2")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    #[prost(enumeration = "Platform", tag = "3")]
+    pub platform: i32,
+    /// Absent while it wants no notifications.
+    #[prost(message, optional, tag = "4")]
+    pub push_key: ::core::option::Option<PushKey>,
+}
+impl ::prost::Name for SharedDevice {
+    const NAME: &'static str = "SharedDevice";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedDevice".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedDevice".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Caller {
     #[prost(oneof = "caller::Of", tags = "1, 2")]
@@ -16790,6 +16875,37 @@ impl ::prost::Name for UnpairPeerResponse {
         "type.googleapis.com/amux.v1.UnpairPeerResponse".into()
     }
 }
+/// Every name the caller holds, deleted ones included.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SyncSharedRequest {
+    #[prost(message, repeated, tag = "1")]
+    pub held: ::prost::alloc::vec::Vec<SharedStamp>,
+}
+impl ::prost::Name for SyncSharedRequest {
+    const NAME: &'static str = "SyncSharedRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SyncSharedRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SyncSharedRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SyncSharedResponse {
+    #[prost(message, optional, tag = "1")]
+    pub entry: ::core::option::Option<SharedEntry>,
+}
+impl ::prost::Name for SyncSharedResponse {
+    const NAME: &'static str = "SyncSharedResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SyncSharedResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SyncSharedResponse".into()
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod peer_service_client {
@@ -17110,6 +17226,34 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "UnpairPeer"));
             self.inner.unary(req, path, codec).await
         }
+        /// The list the person's devices share: what is newer here than the caller
+        /// holds, then every change while the call is open. Each of two linked
+        /// devices follows the other. One this host has not been told is its
+        /// person's own hears nothing until it is, and a sandbox is refused.
+        pub async fn sync_shared(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SyncSharedRequest>,
+        ) -> std::result::Result<
+            tonic::Response<tonic::codec::Streaming<super::SyncSharedResponse>>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/SyncShared",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "SyncShared"));
+            self.inner.server_streaming(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -17224,6 +17368,20 @@ pub mod peer_service_server {
             tonic::Response<super::UnpairPeerResponse>,
             tonic::Status,
         >;
+        /// Server streaming response type for the SyncShared method.
+        type SyncSharedStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::SyncSharedResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
+        /// The list the person's devices share: what is newer here than the caller
+        /// holds, then every change while the call is open. Each of two linked
+        /// devices follows the other. One this host has not been told is its
+        /// person's own hears nothing until it is, and a sandbox is refused.
+        async fn sync_shared(
+            &self,
+            request: tonic::Request<super::SyncSharedRequest>,
+        ) -> std::result::Result<tonic::Response<Self::SyncSharedStream>, tonic::Status>;
     }
     #[derive(Debug)]
     pub struct PeerServiceServer<T> {
@@ -17704,6 +17862,52 @@ pub mod peer_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/SyncShared" => {
+                    #[allow(non_camel_case_types)]
+                    struct SyncSharedSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::ServerStreamingService<super::SyncSharedRequest>
+                    for SyncSharedSvc<T> {
+                        type Response = super::SyncSharedResponse;
+                        type ResponseStream = T::SyncSharedStream;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::ResponseStream>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SyncSharedRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::sync_shared(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SyncSharedSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -21237,7 +21441,9 @@ pub struct UnpairRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub host_id: ::prost::alloc::vec::Vec<u8>,
     /// Has every other paired host forget it too, each when it is next
-    /// connected.
+    /// connected. This is what a person does with a device they lost: it is
+    /// removed from the devices that share their sign-ins and control their
+    /// sandboxes, and may be one this machine never paired with.
     #[prost(bool, tag = "2")]
     pub others_too: bool,
 }
@@ -21255,6 +21461,12 @@ impl ::prost::Name for UnpairRequest {
 pub struct UnpairResponse {
     #[prost(message, optional, tag = "1")]
     pub peer: ::core::option::Option<Peer>,
+    /// Removed from the devices that share the person's secrets: every one it
+    /// had, by its name on the shared list (`sign-in/claude`,
+    /// `sandbox-provider/<id>`, `env/<repository>/<path>`), which only
+    /// replacing it where it came from takes back.
+    #[prost(string, repeated, tag = "2")]
+    pub to_replace: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 impl ::prost::Name for UnpairResponse {
     const NAME: &'static str = "UnpairResponse";

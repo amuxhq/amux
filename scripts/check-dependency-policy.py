@@ -33,6 +33,7 @@ CORES_ALLOWED_LOCAL = {
     "agent-core": {"core-ring", "interpret", "journal", "wire"},
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
+    "shared-values": set(),
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw. Colouring a file is pure
     # work on its text, which a native calls off the core's lock.

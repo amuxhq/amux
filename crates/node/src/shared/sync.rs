@@ -1,0 +1,390 @@
+//! Keeping the list the same on the person's devices.
+//!
+//! While two of them are linked each follows the other: it says what it
+//! holds and is sent what is newer, then every change as it is made
+//! (`PeerService.SyncShared`). So a change reaches a device from whichever
+//! other it meets first, and one that comes back to a device that has it is
+//! not news there.
+//!
+//! A device that is not known to be the person's is not followed, and one
+//! that follows this one is sent nothing, its call left open, until it is
+//! known to be.
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::{Arc, Weak};
+
+use prost::Message as _;
+use shared_values::{Entry, Stamp};
+use tokio::sync::watch;
+use tokio::task::{AbortHandle, JoinHandle, JoinSet};
+use tonic::Status;
+use wire::{
+    HostEntry, SharedDevice, SharedEntry, SharedStamp, SyncSharedRequest, SyncSharedResponse,
+};
+
+use super::devices::{
+    Sharing, Standing, device_name, devices, sharing, standing_name, still_to_replace,
+};
+use super::{Shared, SharedError};
+use crate::grpc::EventStream;
+use crate::runtime::ProfileRuntime;
+use crate::serve::ServeError;
+use crate::{HostId, pairing};
+
+/// How long before a device that stopped answering is followed again,
+/// doubling to the most while it does not.
+const AGAIN_MS: i64 = 1_000;
+const AGAIN_AT_MOST_MS: i64 = 60_000;
+
+fn wire_stamp(stamp: Stamp) -> wire::Stamp {
+    wire::Stamp {
+        at_ms: stamp.at_ms,
+        host_id: stamp.by.to_vec(),
+    }
+}
+
+fn read_stamp(stamp: Option<wire::Stamp>) -> Option<Stamp> {
+    let stamp = stamp?;
+    Some(Stamp {
+        at_ms: stamp.at_ms,
+        by: stamp.host_id.try_into().ok()?,
+    })
+}
+
+fn read_entry(entry: SharedEntry) -> Option<(String, Entry)> {
+    let stamp = read_stamp(entry.stamp)?;
+    let value = entry.value;
+    Some((entry.name, Entry { stamp, value }))
+}
+
+fn stamps(shared: &Shared) -> Vec<SharedStamp> {
+    shared.read(|list| {
+        list.entries()
+            .map(|(name, entry)| SharedStamp {
+                name: name.to_owned(),
+                stamp: Some(wire_stamp(entry.stamp)),
+            })
+            .collect()
+    })
+}
+
+impl ProfileRuntime {
+    /// The list this profile's devices share.
+    pub fn shared(&self) -> &Arc<Shared> {
+        &self.shared
+    }
+
+    /// Whether the paired `host` is given the list.
+    pub fn sharing_with(&self, host: HostId) -> Sharing {
+        let paired = self.edge().and_then(|edge| edge.on_account(host));
+        let Some((on_account, platform)) = paired else {
+            return Sharing::NotShared;
+        };
+        let standing = self.shared.read(|list| Standing::of(list, host));
+        sharing(standing, on_account, platform)
+    }
+
+    /// The person said whether `host` is theirs.
+    pub fn say_yours(&self, host: HostId, yours: bool) -> Result<(), SharedError> {
+        let standing = match yours {
+            true => Standing::Yours,
+            false => Standing::NotYours,
+        };
+        self.shared.set(&standing_name(host), standing.value())?;
+        Ok(())
+    }
+
+    /// Unpairs a host ([`pairing::unpair`]). With `others_too` one that was
+    /// given the list is removed from it as well: every device of the
+    /// person's forgets it as it hears, one this device never paired with
+    /// included, and no sandbox lists it any more.
+    pub async fn unpair(
+        &self,
+        request: wire::UnpairRequest,
+    ) -> Result<wire::UnpairResponse, wire::Error> {
+        let edge = self.edge().ok_or_else(|| ServeError::Stopped.to_wire())?;
+        let host = pairing::named_host(&request.host_id)?;
+        let described = self.shared.read(|list| {
+            devices(list)
+                .into_iter()
+                .find_map(|(id, device)| (id == host).then_some(device))
+        });
+        let shared = described.is_some() || self.sharing_with(host) == Sharing::Shared;
+        let removing = request.others_too && shared;
+        let mut unpaired = match described {
+            Some(device) if removing && !edge.is_trusted(host) => wire::UnpairResponse {
+                peer: Some(wire::Peer {
+                    host_id: request.host_id,
+                    name: device.name,
+                    pubkey: device.pubkey,
+                    ssh_target: None,
+                }),
+                ..Default::default()
+            },
+            _ => pairing::unpair(&*edge, request).await?,
+        };
+        if removing {
+            self.shared
+                .set(&standing_name(host), Standing::Removed.value())
+                .map_err(|error| error.to_wire())?;
+            unpaired.to_replace = self.shared.read(|list| still_to_replace(list, host));
+        }
+        Ok(unpaired)
+    }
+
+    /// `host` was paired here: a device removed before and found again is
+    /// judged as any other. Before anything else hears of the pairing, or
+    /// the removal would undo it.
+    pub(crate) fn device_paired(&self, host: HostId) {
+        let removed = self.shared.read(|list| Standing::of(list, host)) == Some(Standing::Removed);
+        if removed && let Err(error) = self.shared.delete(&standing_name(host)) {
+            tracing::warn!(%error, %host, "a device paired again still counts as removed");
+        }
+    }
+
+    /// Keeps this profile's list and its other devices' the same while it
+    /// runs.
+    pub(crate) fn start_sharing(&self) -> JoinHandle<()> {
+        let (runtime, shared) = (self.me(), self.shared.clone());
+        let (mut hosts, mut changes) = (self.subscribe_hosts(), shared.changes());
+        tokio::spawn(async move {
+            let mut following: HashMap<HostId, AbortHandle> = HashMap::new();
+            let mut tasks = JoinSet::new();
+            loop {
+                hosts.borrow_and_update();
+                changes.borrow_and_update();
+                let Some(me) = runtime.upgrade() else { return };
+                me.describe_own_device();
+                me.forget_removed_devices().await;
+                let linked = me.linked_devices();
+                drop(me);
+                following.retain(|host, task| {
+                    let keep = linked.contains(host);
+                    if !keep {
+                        task.abort();
+                    }
+                    keep
+                });
+                while tasks.try_join_next().is_some() {}
+                for host in linked {
+                    following
+                        .entry(host)
+                        .or_insert_with(|| tasks.spawn(follow(runtime.clone(), host)));
+                }
+                let more = tokio::select! {
+                    more = hosts.changed() => more,
+                    more = changes.changed() => more,
+                };
+                if more.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// The person's devices a channel is open to.
+    fn linked_devices(&self) -> Vec<HostId> {
+        self.published_hosts()
+            .iter()
+            .filter(|entry| {
+                let reach = entry.trusted().and_then(|trusted| trusted.reach.as_ref());
+                matches!(reach, Some(wire::trusted::Reach::Online(_)))
+            })
+            .filter_map(|entry| HostId::from_slice(entry.host_id()).ok())
+            .filter(|host| self.sharing_with(*host) == Sharing::Shared)
+            .collect()
+    }
+
+    /// Writes what this device is, for the sandboxes the others start to
+    /// know it by, whenever that moved.
+    fn describe_own_device(&self) {
+        let (
+            Some(edge),
+            Some(HostEntry {
+                host: Some(own), ..
+            }),
+        ) = (self.edge(), self.host_entry_of(self.host()))
+        else {
+            return;
+        };
+        let name = device_name(self.host());
+        let held = self.shared.read(|list| {
+            list.get(&name)
+                .and_then(|value| SharedDevice::decode(value).ok())
+        });
+        let device = SharedDevice {
+            platform: own.platform,
+            name: own.name,
+            pubkey: edge.public_key().to_vec(),
+            push_key: held.and_then(|held| held.push_key),
+        };
+        self.describe(&name, &device);
+    }
+
+    /// Whether this device wants pushes, and the key they are sealed to.
+    pub(crate) fn describe_push_key(&self, push_key: Option<wire::PushKey>) {
+        let name = device_name(self.host());
+        let held = self.shared.read(|list| {
+            list.get(&name)
+                .and_then(|value| SharedDevice::decode(value).ok())
+        });
+        let device = SharedDevice {
+            push_key,
+            ..held.unwrap_or_default()
+        };
+        self.describe(&name, &device);
+    }
+
+    fn describe(&self, name: &str, device: &SharedDevice) {
+        if let Err(error) = self.shared.set(name, device.encode_to_vec()) {
+            tracing::warn!(%error, "this device's own description was not kept");
+        }
+    }
+
+    /// Unpairs every device the person removed, on whichever device they
+    /// did.
+    async fn forget_removed_devices(&self) {
+        let Some(edge) = self.edge() else { return };
+        for (host, name, _) in edge.trusted() {
+            if self.shared.read(|list| Standing::of(list, host)) != Some(Standing::Removed) {
+                continue;
+            }
+            match edge.unpair(host.as_bytes(), false).await {
+                Ok(()) => tracing::info!(%host, name, "unpaired a device its person removed"),
+                Err(error) => tracing::warn!(%error, %host, "a removed device is still paired"),
+            }
+        }
+    }
+
+    /// What the paired `from` follows of this list.
+    pub(crate) fn sync_shared(
+        self: &Arc<Self>,
+        from: HostId,
+        request: SyncSharedRequest,
+    ) -> EventStream<SyncSharedResponse> {
+        self.take_word_of(from);
+        let held = request
+            .held
+            .into_iter()
+            .filter_map(|held| Some((held.name, read_stamp(held.stamp)?)))
+            .collect();
+        let sending = Sending {
+            runtime: Arc::downgrade(self),
+            shared: self.shared.clone(),
+            hosts: self.subscribe_hosts(),
+            changes: self.shared.changes(),
+            to: from,
+            held,
+            next: VecDeque::new(),
+        };
+        Box::pin(futures_util::stream::unfold(
+            sending,
+            |mut sending| async move {
+                let (name, entry) = sending.next().await?;
+                let entry = SharedEntry {
+                    name,
+                    stamp: Some(wire_stamp(entry.stamp)),
+                    value: entry.value,
+                };
+                let response = SyncSharedResponse { entry: Some(entry) };
+                Some((Ok(response), sending))
+            },
+        ))
+    }
+
+    /// A server with no account has nobody at it to say whose it is, so a
+    /// paired device that follows its list, which it does only once its
+    /// person said the server is theirs, is believed. A device signed in to
+    /// an account has a person, and believes only them and the account.
+    fn take_word_of(&self, from: HostId) {
+        let signed_in = self.edge().is_some_and(|edge| edge.account().wants_cloud());
+        if !signed_in
+            && self.sharing_with(from) == Sharing::Ask
+            && let Err(error) = self.say_yours(from, true)
+        {
+            tracing::warn!(%error, %from, "a device's word was not kept");
+        }
+    }
+}
+
+/// What a device that follows this list has still to be sent.
+struct Sending {
+    runtime: Weak<ProfileRuntime>,
+    shared: Arc<Shared>,
+    hosts: watch::Receiver<Vec<HostEntry>>,
+    changes: watch::Receiver<u64>,
+    to: HostId,
+    /// What it holds, and has been sent.
+    held: BTreeMap<String, Stamp>,
+    next: VecDeque<(String, Entry)>,
+}
+
+impl Sending {
+    /// The next change to send; none once there is nobody to send from.
+    async fn next(&mut self) -> Option<(String, Entry)> {
+        loop {
+            self.hosts.borrow_and_update();
+            self.changes.borrow_and_update();
+            // Asked before every entry: a device just removed is sent no
+            // more of the list, however much of it was waiting.
+            if self.runtime.upgrade()?.sharing_with(self.to) == Sharing::Shared {
+                if self.next.is_empty() {
+                    self.next = self.shared.read(|list| list.newer_than(&self.held)).into();
+                }
+                if let Some((name, entry)) = self.next.pop_front() {
+                    self.held.insert(name.clone(), entry.stamp);
+                    return Some((name, entry));
+                }
+            }
+            tokio::select! {
+                more = self.hosts.changed() => more.ok()?,
+                more = self.changes.changed() => more.ok()?,
+            }
+        }
+    }
+}
+
+/// Follows `host`'s list until aborted, again whenever its stream ends.
+async fn follow(runtime: Weak<ProfileRuntime>, host: HostId) {
+    let mut wait = AGAIN_MS;
+    loop {
+        match follow_once(&runtime, host).await {
+            Ok(true) => wait = AGAIN_MS,
+            Ok(false) => {}
+            Err(status) => {
+                tracing::debug!(%host, %status, "a device's shared list is not followed")
+            }
+        }
+        let Some(me) = runtime.upgrade() else { return };
+        let clock = me.clock().clone();
+        drop(me);
+        clock.sleep_until(clock.now_ms() + wait).await;
+        wait = (wait * 2).min(AGAIN_AT_MOST_MS);
+    }
+}
+
+/// Follows `host`'s list to the end of one stream; whether it sent
+/// anything.
+async fn follow_once(runtime: &Weak<ProfileRuntime>, host: HostId) -> Result<bool, Status> {
+    let gone = || Status::unavailable("no channel to it");
+    let (shared, edge) = {
+        let me = runtime.upgrade().ok_or_else(gone)?;
+        (me.shared.clone(), me.edge().ok_or_else(gone)?)
+    };
+    let mut client = edge.peer(host).await.map_err(|_| gone())?;
+    drop(edge);
+    let request = SyncSharedRequest {
+        held: stamps(&shared),
+    };
+    let mut stream = client.peer.sync_shared(request).await?.into_inner();
+    let mut heard = false;
+    while let Some(response) = stream.message().await? {
+        if let Some(change) = response.entry.and_then(read_entry) {
+            shared
+                .take(vec![change])
+                .map_err(|error| Status::internal(error.to_string()))?;
+            heard = true;
+        }
+    }
+    Ok(heard)
+}

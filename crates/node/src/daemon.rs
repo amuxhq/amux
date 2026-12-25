@@ -74,6 +74,11 @@ pub enum StartError {
         profile: ProfileId,
         error: store::OpenError,
     },
+    #[error("profile {profile}'s shared list: {error}")]
+    Shared {
+        profile: ProfileId,
+        error: shared_values::OpenError,
+    },
     #[error("profile {profile}'s agents: {error}")]
     Sweep {
         profile: ProfileId,
@@ -373,6 +378,8 @@ impl Installation {
                 profile,
                 error: error.into(),
             })?;
+        let shared = crate::shared::Shared::open(&dir, host, self.clock.clone())
+            .map_err(|error| StartError::Shared { profile, error })?;
         let launch = self.launch.lock().unwrap().clone();
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(
             profile,
@@ -385,6 +392,7 @@ impl Installation {
             rebooted: self.rebooted,
             dir,
             store,
+            shared: Arc::new(shared),
             launch,
             clock: self.clock.clone(),
             push: self.push.clone(),

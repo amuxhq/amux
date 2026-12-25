@@ -50,7 +50,7 @@ properties` lists every one. The main machines:
 | [Presence](#chapter-3-presence), [routing](#chapter-4-routing-and-failover) | presence and routing | presence from links; a claimed host is dialled; a host with a working route eventually reads online |
 | [Replica rows](JOURNAL_AND_STORE.md#own-rows-and-replica-rows) | replication | the block is contiguous; the block agrees with the origin; no row survives from another generation; the cursor is complete; a whole turn is the origin's; a finished turn never changes; a replica whose origin and link fall quiet becomes current |
 | [The family rule](#the-family-rule) | family and deliveries | no child is deleted by a stale listing; an outbox row is deleted only on accept; each report reaches its parent exactly once; nothing is owed after unpair; every descendant of a stopped parent eventually stops on every reachable host |
-| [Paths](#the-link-socket-and-its-paths) | the path machine | a path carries the link only after a probe on it was answered; the link never leaves a working path for another within the hold-down; the relay path stays ready while the link is direct; after a lapse no packet goes on a path across networks; if any path works the link eventually uses one |
+| [Paths](#the-link-socket-and-its-paths) | the path machine | a path carries the link only after a probe on it was answered; the link leaves a working path only for one that skips the forwarders it goes through; the relay path stays ready while the link is direct; after a lapse no packet goes on a path across networks; if any path works the link eventually uses one |
 | [Forwarding](#chapter-6-relay-forwarding-and-entitlement) | forwarding per pair | packets flow between two links only while both are up, on one account and paid, or both pinned; nothing is forwarded for a link not yet admitted, held packets included; a lapse or expiry removes every pair through the link and tells both ends |
 | All of them at once | composed net | several daemons and their agents, every machine's promises judged together under link, crash and loss faults |
 
@@ -618,9 +618,10 @@ failed, so one lost probe moves nothing. Only an answered probe lets a path
 carry the link, whose packets arriving on another path only prompt a probe
 there. Among working paths, one that skips the forwarders beats a forwarded
 one, then the lowest round trip, then IPv6 over IPv4. The link moves off a
-working path only to a better kind, from forwarded to direct, and only once
-it has carried for the three-second hold-down, so two working paths never
-trade it back and forth; a path that stops working is left at once. While the
+working path only to a better kind, from forwarded to direct, as soon as one
+answers; a path that stops working is left at once. Since a direct path is
+left only after two missed probes, two paths cannot trade the link back and
+forth faster than those take. While the
 link is direct the relay's path keeps being probed, so it is ready the moment
 the direct one fails. An address that falls silent is kept and probed until
 the peer stops listing it, so a link returns to it after an outage of any

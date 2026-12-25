@@ -35,9 +35,9 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use path_core::{
-    CARRIES_ONLY_ANSWERED, ForwardRefusal, HOLD_DOWN_MS, Input, LinkId,
-    NO_CROSS_NETWORK_AFTER_LAPSE, NO_SWING, Output, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS, Path,
-    PathId, Paths, RELAY_READY_WHILE_DIRECT, Source, StepBudget,
+    CARRIES_ONLY_ANSWERED, ForwardRefusal, Input, LinkId, NO_CROSS_NETWORK_AFTER_LAPSE, NO_SWING,
+    Output, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS, Path, PathId, Paths, RELAY_READY_WHILE_DIRECT,
+    Source, StepBudget,
 };
 
 use crate::{Machine, Property};
@@ -355,8 +355,6 @@ pub struct State {
     /// changing, the plan bought): a probe sent and not yet answered counts
     /// for nothing.
     relay_ready_ms: Option<u64>,
-    /// The path carrying the link, and since when.
-    since: Option<(PathKey, u64)>,
     /// The paths whose last probe was lost, timed out or refused, until one
     /// on them is answered.
     failed: BTreeSet<PathKey>,
@@ -403,7 +401,7 @@ pub struct State {
     /// The first time it carried the link on a path no probe was answered on.
     unanswered: Option<String>,
     /// The first time it left a path that still worked, as far as it could
-    /// know, for another within the hold-down.
+    /// know, for one no better: any but a direct path in a forwarder's place.
     swung: Option<String>,
     /// The first time it chose an IPv4 address while an IPv6 one as near
     /// was working.
@@ -637,19 +635,11 @@ impl PathModel {
         }
         if let (Some(from), Some(to)) = (before, after)
             && PathKey::from(from) != PathKey::from(to)
-            && let Some((_, since)) = s.since
             && s.still_working(from)
-            && s.now_ms < since + HOLD_DOWN_MS
+            && !(from.is_forwarded() && !to.is_forwarded())
             && s.swung.is_none()
         {
-            s.swung = Some(format!(
-                "left {from:?} for {to:?} {} ms after it began carrying, on {label}",
-                s.now_ms - since
-            ));
-        }
-        let carried = after.map(PathKey::from);
-        if carried != s.since.map(|(key, _)| key) {
-            s.since = carried.map(|key| (key, s.now_ms));
+            s.swung = Some(format!("left {from:?} for {to:?} on {label}"));
         }
         let still: Vec<Path> = s
             .carrying()
@@ -698,7 +688,6 @@ impl Machine for PathModel {
             answered: BTreeSet::new(),
             on_all: Vec::new(),
             relay_ready_ms: None,
-            since: None,
             failed: BTreeSet::new(),
             on_lan: true,
             lan_silent: false,

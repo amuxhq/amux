@@ -17,7 +17,8 @@ amux --profile work      # open it on another profile
 Press `?` at any time to see every key.
 
 The terminal app isn't available on Windows: there, `amux` and
-`amux attach` say so and stop. Use your phone, or the commands at the end
+`amux attach` say so and stop. Use the
+[Windows app](windows.md), your phone, or the commands at the end
 of this page (`amux help` lists them all), which work on Windows as they do
 elsewhere. The terminal app on a Mac or Linux machine shows a Windows PC's
 agents like any other device's.

@@ -92,7 +92,8 @@ Windows' firewall drops what other devices on your network send to a program
 it has no rule for. Until amux has one, a Windows device still reaches your
 other devices, because it dials out to them, but they can't dial it, and
 neither your phone nor your other computers find it nearby. `amux status`
-says which it is. To add the rule:
+says which it is. To add the rule, press **Allow…** in the Windows app's
+**Devices**, or run:
 
 ```sh
 amux setup firewall

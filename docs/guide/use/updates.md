@@ -79,7 +79,7 @@ turned on, and keeps them on while you follow it
 ([What amux sends](../understand/what-amux-sends.md)).
 
 To follow nightly, turn on **Nightly builds** under **Help improve amux** in
-Settings, in the terminal app or the Mac app. If usage counts or reports are
+Settings, in the terminal app or the desktop app. If usage counts or reports are
 off, it asks before turning them on. From the command line:
 
 ```sh
@@ -90,8 +90,8 @@ amux config set channel stable    # go back
 ```
 
 While you're on nightly, `amux config set telemetry false` and `amux config
-set auto_reports false` are refused; switch back to stable first. The Mac app
-follows the same channel as amux on that Mac, so it moves to nightly with
+set auto_reports false` are refused; switch back to stable first. The desktop app
+follows the same channel as amux on that device, so it moves to nightly with
 it.
 
 The change applies at the next check, or at once with `amux update`. amux
@@ -136,7 +136,7 @@ before installing it.
 
 ## The apps
 
-The Mac app updates itself. When it has downloaded a new version it shows
+The Mac and Windows apps update themselves. When one has downloaded a new version it shows
 **Restart to Complete Update**. You can click it, or leave the app to
 restart by itself: once it has been in the background, or behind a locked
 screen, for ten minutes without you touching it. It never restarts while

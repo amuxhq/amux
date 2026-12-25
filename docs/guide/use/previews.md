@@ -11,7 +11,7 @@ not the one in your hand. A preview opens it anyway: tap the link and the
 page loads from the agent's device, through amux, with its stylesheets,
 its API calls, its sign-in and its live reload.
 
-Previews work from the Mac app and from your iPhone or Android phone. Your
+Previews work from the Mac and Windows apps and from your iPhone or Android phone. Your
 devices don't need to be on the same network. Where they are, the preview
 connects directly; elsewhere it goes through amux's relay.
 

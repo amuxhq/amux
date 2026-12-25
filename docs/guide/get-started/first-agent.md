@@ -15,7 +15,7 @@ phone away, and you can pick it up again from anything you've paired.
 should work on. The agent runs on your Mac, Linux or Windows machine, not on the phone; the phone
 is just where you're steering it from.
 
-**From the Mac app.** Press **⌘N**, check the folder above the message, write
+**From the desktop app.** Press **⌘N** on a Mac or **Ctrl+N** on Windows, check the folder above the message, write
 what the agent should work on and press **Return**.
 
 **From the terminal.** Run `amux` and press **n** (or choose
@@ -25,7 +25,7 @@ If it can't be started, you're back at your message with the reason. If the
 connection drops before the answer, the chat stays and says it isn't known
 whether the agent started.
 **Ctrl+Enter** starts it and stays on the home screen. On Windows, where the terminal app isn't available, start one
-from your phone or with `amux new claude --prompt "what to do"`.
+from the app, your phone or with `amux new claude --prompt "what to do"`.
 
 The bottom edge of the box shows what the agent will start with:
 

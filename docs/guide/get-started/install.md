@@ -6,8 +6,8 @@ sidebar:
 ---
 
 amux runs your Claude Code and Codex agents on your own devices, keeps them
-running, and lets you follow and answer them from a terminal or your iPhone.
-Install it on every device you want agents to work on.
+running, and lets you follow and answer them from a desktop app, a terminal or
+your phone. Install it on every device you want agents to work on.
 
 ## Before you start
 
@@ -17,9 +17,36 @@ Install it on every device you want agents to work on.
 
 You don't need an amux account. Everything on this page works without one.
 
-## Install amux
+## Install the desktop app
 
-**On a Mac or Linux, from a terminal:**
+On a Mac or a Windows PC the app is the quickest way in. It installs amux itself
+too, and walks you through setting up.
+
+**On a Mac:** [download amux for Mac](https://amux.sh/releases/Amux.dmg), open the
+disk image and drag amux to Applications.
+
+**On Windows:** [download amux for Windows](https://amux.sh/releases/Amux.exe) and
+open it. It installs itself for you alone, with no administrator needed, and adds
+itself to the Start menu. It runs on Intel, AMD and Arm PCs.
+
+amux isn't signed for Windows yet, so Windows warns about the download:
+
+1. Your browser may say it isn't commonly downloaded. In Edge, open the **…** menu
+   beside the download and choose **Keep**, then the arrow beside **Delete** and
+   **Keep anyway**.
+2. If you see **Windows protected your PC** when you open it, choose **More
+   info**, then **Run anyway**.
+
+It asks only for the download: the installed app opens without a warning. On a PC
+with Smart App Control turned on, Windows may block amux outright until it is
+signed.
+
+[The Mac app](../use/mac.md) and [the Windows app](../use/windows.md) say what each
+can do.
+
+## Install from a terminal
+
+**On a Mac or Linux:**
 
 ```sh
 curl -fsSL https://amux.sh/install | sh
@@ -30,7 +57,7 @@ signed checksum, installs it as `~/.amux/bin/amux`, and adds that folder to
 your `PATH`. Open a new terminal afterwards, or run the line it prints, so
 your shell finds `amux`.
 
-**On Windows, from PowerShell** (no administrator needed):
+**On Windows, in PowerShell** (no administrator needed):
 
 ```powershell
 irm https://amux.sh/install | iex
@@ -43,15 +70,15 @@ finds `amux`. If amux was already running, the script stops it first, and
 tells you to run `amux server start` to start the new version. Windows on
 Arm gets the x64 build, which Windows runs for you.
 
-amux isn't signed yet, so Windows may warn about it the first time it runs.
-If you see **Windows protected your PC**, choose **More info**, then **Run
-anyway**. On a PC with Smart App Control turned on, Windows may block amux
-outright until it is signed.
+Windows may warn about this one too the first time it runs, as it does about
+the app.
 
 ### Let devices nearby reach a Windows PC
 
 Windows' firewall keeps your phone and your other computers on the same
-network from reaching amux until it has a rule for it. Add one once:
+network from reaching amux until it has a rule for it. Add one once: in the
+Windows app, press **Allow…** beside **Let nearby devices reach this PC**, as
+you connect your phone or in **Devices**. In a terminal:
 
 ```powershell
 amux setup firewall
@@ -65,7 +92,8 @@ has more.
 
 ## Set it up
 
-Run:
+The desktop app takes you through this when you first open it. In a terminal,
+run:
 
 ```sh
 amux
@@ -119,11 +147,12 @@ device, and amux selects it here, saying which phone started it.
 
 That's it. Next, [start your first agent](first-agent.md).
 
-### On Windows
+### On Windows without the app
 
 The terminal app isn't available on Windows, so `amux` doesn't walk you
-through setting up there. Do the same from PowerShell instead: start amux,
-have it start when you sign in, and pair your phone.
+through setting up there. Use the [Windows app](../use/windows.md), or do the
+same from PowerShell: start amux, have it start when you sign in, and pair your
+phone.
 
 ```powershell
 amux server start
@@ -152,6 +181,10 @@ nearby reach it.
 amux keeps itself up to date. See [Updates and channels](../use/updates.md).
 
 ## Uninstalling
+
+To remove only the Windows app, open **Settings** > **Apps** > **Installed apps**.
+amux and its agents stay unless you tick the box in the question. To remove the
+Mac app, drag it to the Trash. To remove amux itself:
 
 ```sh
 amux uninstall

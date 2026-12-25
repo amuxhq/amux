@@ -22,12 +22,12 @@ pub struct PushError(pub String);
 
 pub type PushFuture<'a> = Pin<Box<dyn Future<Output = Result<(), PushError>> + Send + 'a>>;
 
-/// The account service a signed-in profile is bound to, and the session
-/// token that speaks for it.
+/// The account service a push goes to, and the bearer it is sent with: a
+/// signed-in profile's session token, or a sandbox's own token.
 #[derive(Clone)]
 pub struct PushCloud {
     pub url: String,
-    pub session_token: String,
+    pub token: String,
 }
 
 /// Where pushes go. The daemon never talks to a push service or holds a
@@ -116,7 +116,7 @@ impl PushSender for HttpSender {
             let response = self
                 .client
                 .post(format!("{}/api/push", cloud.url.trim_end_matches('/')))
-                .bearer_auth(&cloud.session_token)
+                .bearer_auth(&cloud.token)
                 .json(&request_body(push)?)
                 .send()
                 .await
@@ -223,7 +223,7 @@ mod tests {
     fn cloud(url: String) -> Option<PushCloud> {
         Some(PushCloud {
             url,
-            session_token: "the-token".to_owned(),
+            token: "the-token".to_owned(),
         })
     }
 

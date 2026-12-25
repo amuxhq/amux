@@ -352,9 +352,10 @@ Linux server, and any device off the account, is asked about once, on the
 device that would give it; the answer is itself on the list
 (`standing/<host id>`), so one answer does for all. A device that is given
 nothing hears nothing: its call stays open and silent, and it is sent the list
-if the answer changes. A server signed in to no account has nobody at it to
-ask, so it believes a paired device that follows its list. A sandbox is never
-given the list, only the few values it needs.
+if the answer changes. A Linux server signed in to no account has nobody at
+it to ask, so it believes a paired device that follows its list; any other
+device waits for its own person. A sandbox is never given the list, only the
+few values it needs.
 
 **Losing a device.** Unpairing one with `others_too`, when it was given the
 list, also marks it removed there. Every other device unpairs it as it hears,

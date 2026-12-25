@@ -93,6 +93,9 @@ pub struct EdgeOptions {
     pub host_name: String,
     /// Whether this host runs agents: a phone runs none.
     pub runs_agents: bool,
+    /// Whether this is a server, with nobody at it to answer a question: a
+    /// Linux computer, as far as amux can tell.
+    pub server: bool,
     /// Listen for direct links on the LAN.
     pub lan: Option<LanOptions>,
     /// Advertise and browse the local network. Each profile gets its own
@@ -197,6 +200,7 @@ impl Default for EdgeOptions {
             host_name: "amux".to_owned(),
             // A phone says it runs none.
             runs_agents: true,
+            server: wire::Platform::here() == wire::Platform::Linux,
             lan: None,
             discovery: None,
             discovery_scope: String::new(),
@@ -306,6 +310,8 @@ pub enum EdgeError {
 /// One profile's network edge.
 pub struct Edge {
     dir: PathBuf,
+    /// Nobody is at this device to answer a question.
+    server: bool,
     identity: DeviceIdentity,
     trust: SharedTrustStore,
     /// The session tickets this profile issues, kept across restarts.
@@ -579,6 +585,7 @@ impl Edge {
             discovery,
             advert: Arc::new(Mutex::new(advert)),
             sign_in_offers: sign_in_offers::SignInOffers::new(account.clone()),
+            server: options.server,
             sign_in_client: options.sign_in_client.clone(),
             found,
             scope: options.discovery_scope.clone(),
@@ -765,6 +772,12 @@ impl Edge {
         let entry = store.entry(host)?;
         let device = entry.role == daemon_core::trust::Role::Peer;
         device.then_some((entry.on_account, entry.platform))
+    }
+
+    /// Whether nobody is at this device to say whose it is: a server signed
+    /// in to no account.
+    pub(crate) fn unattended(&self) -> bool {
+        self.server && !self.account.wants_cloud()
     }
 
     /// How new calls to a host go now.

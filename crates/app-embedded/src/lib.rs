@@ -168,6 +168,7 @@ impl EmbeddedRuntime {
             host_name: config.device_name.clone(),
             // The phone runs no agents.
             runs_agents: false,
+            server: false,
             lan: config.lan.then(|| LanOptions {
                 bind: overrides.lan_bind,
                 socket: None,

@@ -32,6 +32,7 @@ mod resumption;
 mod review_files;
 mod reviews;
 mod settings;
+mod shared;
 mod signing_in;
 mod single_daemon;
 mod subagents;

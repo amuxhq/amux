@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use daemon_core::pairing::{OverSsh, PairFailure};
 use daemon_core::payload::ClientRequest;
-use daemon_core::trust::TrustChange;
+use daemon_core::trust::{Role, TrustChange};
 use tonic::Status;
 
 use super::Edge;
@@ -74,6 +74,22 @@ impl Edge {
             platform: wire::Platform::Unspecified,
             reachability: None,
             introduced_by: None,
+        });
+        pairing::ask(self, trust).await.map_err(status)?;
+        Ok(())
+    }
+
+    /// Trusts another edge as a sandbox this device controls, as starting one
+    /// would, for tests of what a sandbox may ask.
+    #[doc(hidden)]
+    pub async fn trust_as_sandbox(&self, sandbox: &Edge) -> Result<(), Status> {
+        let trust = ClientRequest::ChangeTrust(TrustChange::Assign {
+            host: sandbox.host_id(),
+            pubkey: sandbox.public_key().to_vec(),
+            name: sandbox.host_name(),
+            platform: wire::Platform::Linux,
+            push_key: None,
+            role: Role::Sandbox { started_for: None },
         });
         pairing::ask(self, trust).await.map_err(status)?;
         Ok(())

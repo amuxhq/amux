@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package amux.v1;
+
+// The virtual machines a person's own Linux server holds for sandboxes.
+//
+// `amux vmd`, the root service, answers it on its local socket. The
+// server's daemon passes the same calls on from the person's other devices.
+//
+// Each call is one plain request: nothing waits for a machine to reach a
+// state but RunInMachine, which waits for a wake that is under way. Errors
+// are NOT_FOUND where there is no such machine, RESOURCE_EXHAUSTED where
+// another has to sleep first, FAILED_PRECONDITION where the person has to
+// change something, and UNAVAILABLE where asking again later is enough,
+// each with a sentence for the person.
+service MachineService {
+  rpc DescribeMachines(DescribeMachinesRequest) returns (DescribeMachinesResponse);
+  rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
+  // Every machine and copy.
+  rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
+  // Makes a machine and starts it. Asked again with everything the same, it
+  // answers the machine that is there.
+  rpc CreateVirtualMachine(CreateVirtualMachineRequest) returns (CreateVirtualMachineResponse);
+  rpc StartVirtualMachine(StartVirtualMachineRequest) returns (StartVirtualMachineResponse);
+  // Puts a machine to sleep, with its memory.
+  rpc StopVirtualMachine(StopVirtualMachineRequest) returns (StopVirtualMachineResponse);
+  rpc DeleteVirtualMachine(DeleteVirtualMachineRequest) returns (DeleteVirtualMachineResponse);
+  // Runs a script as root inside, and answers when it ends.
+  rpc RunInMachine(RunInMachineRequest) returns (RunInMachineResponse);
+  // Saves a machine's disk, awake or asleep, for others to start from.
+  rpc SaveMachineCopy(SaveMachineCopyRequest) returns (SaveMachineCopyResponse);
+  rpc DeleteMachineCopy(DeleteMachineCopyRequest) returns (DeleteMachineCopyResponse);
+}
+
+message MachineSize {
+  uint32 cpus = 1;
+  uint32 memory_mib = 2;
+}
+
+enum MachinePower {
+  MACHINE_POWER_UNSPECIFIED = 0;
+  MACHINE_POWER_STARTING = 1;
+  MACHINE_POWER_RUNNING = 2;
+  MACHINE_POWER_STOPPING = 3;
+  MACHINE_POWER_ASLEEP = 4;
+  // Its disk is gone.
+  MACHINE_POWER_BROKEN = 5;
+}
+
+message VirtualMachine {
+  string name = 1;
+  MachinePower power = 2;
+  MachineSize size = 3;
+  // Its address on the server, where the server's own daemon reaches it.
+  string address = 4;
+  // Why its last start failed. Empty when it did not.
+  string problem = 5;
+}
+
+message DescribeMachinesRequest {}
+
+message DescribeMachinesResponse {
+  string server_name = 1;
+  MachineLimits limits = 2;
+  // What awake machines have between them, and what machines, copies and
+  // the image take on disk.
+  uint64 awake_memory_mib = 3;
+  uint64 used_disk_bytes = 4;
+  // The largest machine that fits here, which is what one gets when nobody
+  // chose.
+  MachineSize largest = 5;
+  // What is still being downloaded before a machine can start. Empty once
+  // it is ready.
+  string preparing = 6;
+}
+
+// What the person allows sandboxes on this server.
+message MachineLimits {
+  uint64 memory_mib = 1;
+  uint64 disk_bytes = 2;
+}
+
+message SetMachineLimitsRequest {
+  MachineLimits limits = 1;
+}
+
+message SetMachineLimitsResponse {}
+
+message ListMachinesRequest {}
+
+message ListMachinesResponse {
+  repeated VirtualMachine machines = 1;
+  repeated string copies = 2;
+}
+
+message CreateVirtualMachineRequest {
+  string name = 1;
+  MachineSize size = 2;
+  // The copy to start from. Absent: the plain image.
+  optional string copy = 3;
+}
+
+message CreateVirtualMachineResponse {
+  VirtualMachine machine = 1;
+}
+
+message StartVirtualMachineRequest {
+  string name = 1;
+  // The size to have from its next start from disk on.
+  MachineSize size = 2;
+}
+
+message StartVirtualMachineResponse {}
+
+message StopVirtualMachineRequest {
+  string name = 1;
+}
+
+message StopVirtualMachineResponse {}
+
+message DeleteVirtualMachineRequest {
+  string name = 1;
+}
+
+message DeleteVirtualMachineResponse {}
+
+message RunInMachineRequest {
+  string name = 1;
+  string script = 2;
+  // On the script's standard input. It holds secrets: it is never logged.
+  bytes input = 3;
+}
+
+message RunInMachineResponse {
+  int32 exit_code = 1;
+  // The last 4 MB of each.
+  bytes stdout = 2;
+  bytes stderr = 3;
+}
+
+message SaveMachineCopyRequest {
+  string name = 1;
+  string copy = 2;
+}
+
+message SaveMachineCopyResponse {}
+
+message DeleteMachineCopyRequest {
+  string copy = 1;
+}
+
+message DeleteMachineCopyResponse {}

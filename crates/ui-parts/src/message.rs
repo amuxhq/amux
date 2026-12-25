@@ -110,7 +110,14 @@ fn pieces(parts: &[ProsePart]) -> Vec<Piece<'_>> {
                         _ => pieces.push(Piece::Pictures(vec![file])),
                     }
                 }
-                None => line.push(InLine::Chip(view)),
+                None => {
+                    // Files stand among the words where they were put; a review
+                    // is only added after them.
+                    if matches!(view, AttachmentView::SentReview { .. }) && !line.is_empty() {
+                        line.push(InLine::Space(" "));
+                    }
+                    line.push(InLine::Chip(view));
+                }
             },
             ProsePart::Text(text) => {
                 let said = text.source.trim();

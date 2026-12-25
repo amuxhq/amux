@@ -16,6 +16,10 @@ public final class DrawnPageScreen: AmuxViewController, DrawnPageHost, OverviewU
     private lazy var bar = DrawnBarItem(navigationItem, design: design) { [weak self] in
         self?.finishWriting()
         if self?.hosted?.isTyped != true { self?.leaveField() }
+    } toTop: { [weak self] in
+        // As a tap on the status bar does, which the page answers itself.
+        guard let view = self?.drawn.view else { return }
+        _ = view.delegate?.scrollViewShouldScrollToTop?(view)
     }
     private var shown: DrawnBar?
     private lazy var search = AgentSearch(navigationItem, phone: phone) { [weak self] in self?.measureAgain() }

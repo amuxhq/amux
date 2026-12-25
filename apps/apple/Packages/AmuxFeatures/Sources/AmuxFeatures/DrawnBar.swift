@@ -114,9 +114,15 @@ final class DrawnBarItem {
     private let design: Design
     /// Goes before anything the bar does.
     private let before: () -> Void
+    /// Scrolls the page to its top.
+    private let toTop: () -> Void
     private var bar: DrawnBar?
     private lazy var under = LargeSubtitleView(design: design)
-    private lazy var title = NavTitleView(design: design)
+    private lazy var title = {
+        let title = NavTitleView(design: design)
+        title.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(titleTapped)))
+        return title
+    }()
     private lazy var opener = ChatTitleButton(design: design)
     private lazy var disc = InitialsDiscView(
         name: "", pictureURL: nil, signedIn: true, filled: true, size: AccountDisc.size, design: design)
@@ -127,12 +133,17 @@ final class DrawnBarItem {
     private var icons: [AmuxIcon: UIBarButtonItem] = [:]
     private var pictures: Task<Void, Never>?
 
-    init(_ item: UINavigationItem, design: Design, before: @escaping () -> Void) {
+    init(
+        _ item: UINavigationItem, design: Design, before: @escaping () -> Void, toTop: @escaping () -> Void
+    ) {
         self.item = item
         self.design = design
         self.before = before
+        self.toTop = toTop
         item.backButtonDisplayMode = .minimal
     }
+
+    @objc private func titleTapped() { toTop() }
 
     func show(_ bar: DrawnBar, traits: UITraitCollection) {
         self.bar = bar

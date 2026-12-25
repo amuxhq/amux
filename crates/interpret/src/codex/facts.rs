@@ -2681,7 +2681,9 @@ impl State {
         if let (ThreadItem::McpToolCall(call), work::Of::Mcp(mcp)) = (item, &mut of)
             && crate::is_attach_tool(&call.server, &call.tool)
         {
-            let (_, attached) = crate::shared::parse_reply(said(call));
+            let said = call.result.iter().flat_map(|result| result.texts());
+            let said = said.collect::<Vec<_>>().join("\n");
+            let (_, attached) = crate::shared::parse_reply(said);
             if !attached.is_empty() {
                 attachments = attached;
                 mcp.result_json.clear();
@@ -3126,19 +3128,6 @@ pub(super) fn turn_outcome(status: &TurnStatus) -> TurnOutcome {
         TurnStatus::Failed => TurnOutcome::Failed,
         _ => TurnOutcome::Unspecified,
     }
-}
-
-/// The words of a tool-server call's result.
-fn said(call: &McpToolCallItem) -> String {
-    let blocks = call
-        .result
-        .as_ref()
-        .and_then(|result| result.content.as_ref());
-    let words = blocks.into_iter().flatten();
-    words
-        .filter_map(|block| block["text"].as_str())
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 /// A tool-server call's work.

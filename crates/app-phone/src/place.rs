@@ -493,7 +493,7 @@ impl Place {
             self.push(self.tab, PhonePage::Message(chat.clone()));
         }
         let page = self.top().map_or(0, |top| top.id);
-        let ask = self.keys.as_ref().map_or(1, |keys| keys.ask + 1);
+        let ask = self.next();
         let field = FieldId::Message(chat);
         self.keys = Some(KeysTo { field, page, ask });
     }
@@ -504,6 +504,10 @@ impl Place {
             Some(current) => self.account_is(current),
             None => false,
         };
+        // Under another page they are let go, and not asked for again as it
+        // goes.
+        let top = self.top().map(|top| top.id);
+        self.keys.take_if(|keys| top != Some(keys.page));
         let offered = body.accounts.around(Holder::App, told);
         let offered = offered.is_some_and(|around| around.offer.is_some());
         moved |= std::mem::replace(&mut self.offered, offered) != offered;

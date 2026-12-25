@@ -3,7 +3,7 @@
 
 use app_core::composer::ComposerAct;
 use app_core::kit::{ChatId, Kind};
-use app_core::{Act, FieldId};
+use app_core::{Act, FieldId, Tool};
 use app_phone::PhonePage;
 
 use crate::support::{Pocket, on_each_phone};
@@ -64,6 +64,9 @@ fn every_agent_starts_with_nothing_written_and_takes_a_message_after() {
 
             let chat = started(&p);
             assert!(takes_keys(&p, &chat), "{name}");
+            p.open_over(PhonePage::Tool(chat.clone(), Tool::Review));
+            p.back();
+            assert!(!takes_keys(&p, &chat), "{name}: once, and not on return");
             assert_eq!(written(&p, &chat), "", "{name}");
             p.app
                 .type_into(&FieldId::Message(chat.clone()), "fix the login");

@@ -2093,6 +2093,9 @@ fn render_turn(turn: &wire::Turn) -> String {
         if !turn.steers.is_empty() {
             open.push_str(&format!(" steers={}", keys(&turn.steers)));
         }
+        if !turn.presented.is_empty() {
+            open.push_str(&format!(" presented={}", keys(&turn.presented)));
+        }
         return open;
     };
     let outcome = wire::TurnOutcome::try_from(turn.outcome).map_or("?".to_owned(), |outcome| {
@@ -2103,12 +2106,16 @@ fn render_turn(turn: &wire::Turn) -> String {
     });
     let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap_or_default();
     format!(
-        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}{}",
+        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}{}{}",
         turn.id,
         turn.started_at_ms,
         keys(&turn.opened_by),
         keys(&turn.steers),
         keys(&turn.answer),
+        match turn.presented.is_empty() {
+            true => String::new(),
+            false => format!(" presented={}", keys(&turn.presented)),
+        },
         body.duration_ms
             .map(|ms| format!(" measured={ms}"))
             .unwrap_or_default(),
@@ -2434,6 +2441,7 @@ fn describe_mode(mode: &wire::OfferedMode) -> String {
 fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
     match effect {
         Effect::ProviderWrite(bytes) => format!("write {}", display_bytes(bytes)),
+        Effect::ReadPicture { path, .. } => format!("read_picture {path:?}"),
         Effect::Reply { input_id, verdict } => {
             format!("reply {} {}", display_id(input_id), verdict_name(verdict))
         }
@@ -2546,6 +2554,10 @@ fn event_label(event: &Event) -> String {
         Event::DaemonLost => "daemon_lost".into(),
         Event::Exiting(exiting) => format!("exiting {}", incarnation_end(exiting)),
         Event::StopRequested => "stop".into(),
+        Event::Picture { item, picture } => match picture {
+            Some(picture) => format!("picture {item} {:?}", picture.name),
+            None => format!("picture {item} none"),
+        },
         Event::Git(None) => "git none".into(),
         Event::Git(Some(git)) => git_label(git),
     }

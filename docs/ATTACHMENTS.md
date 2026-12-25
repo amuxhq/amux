@@ -219,13 +219,20 @@ put the element in its reply, and the interpreter turns it into an
 attachment on the reply's item when the reply completes. The daemon does
 nothing at ingest.
 
+**What stays in view.** A turn's record names the items holding what the agent
+presented outside its reply (`Turn.presented`: a generated image, a file from
+`attach_file`). Once the turn folds, the feed draws those files under the
+turn's line, above the answer, and only there when nothing else the turn draws
+shows them: a file the answer names draws in the answer, and an opened turn's
+image step draws its own picture.
+
 **What an agent presents.** Anything an agent deliberately shows a person
 becomes an attachment, so every device can see it; what a tool saw is not
 presented and never becomes one. An image a Claude tool read stays inside the
 tool's result (a step recorded before this rule may still carry such images,
-and it still draws them), and so do the images and files inside an ACP
-agent's tool calls. Codex's image view and image generation steps keep their
-images, because those steps exist to show them. An ACP agent's reply can
+and it still draws them), as does one Codex viewed, and so do the images and
+files inside an ACP agent's tool calls. An image Codex generated is presented:
+its step carries it. An ACP agent's reply can
 carry content blocks besides text. Those that hold bytes the agent sent
 itself become an attachment at its place in the reply's text:
 

@@ -427,6 +427,7 @@ impl TurnEntry {
             .iter()
             .chain(&turn.steers)
             .chain(&turn.answer)
+            .chain(&turn.presented)
         {
             if !keys.contains(&key.as_str()) {
                 keys.push(key);

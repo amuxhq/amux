@@ -229,6 +229,11 @@ pub enum AgentJob {
     /// Gather the agent's part of a dump bundle, its record within
     /// `limit` bytes compressed (zero for a report's whole limit).
     DumpPart { dump_id: Vec<u8>, limit: u64 },
+    /// Read the picture at `path` into the blob directory; a relative path
+    /// is one in the agent's folder. The driver answers it before it hands
+    /// the core anything else, so the picture is on its step before the
+    /// provider can end the turn.
+    ReadPicture { item: String, path: String },
 }
 
 /// What a job produced.
@@ -237,6 +242,11 @@ pub enum JobResult {
     /// The folder's git facts; None outside a repository.
     Git(Option<wire::Git>),
     DumpPart(wire::DumpPart),
+    /// The picture stored for `item`; None where there was none to read.
+    Picture {
+        item: String,
+        picture: Option<wire::BlobRef>,
+    },
 }
 
 /// Why an agent process ended: the cause its final step records, on the
@@ -1126,6 +1136,11 @@ impl<I: Interpreter> Agent<I> {
                 }
             }
             JobResult::DumpPart(part) => self.send(ctl_frame::Of::Dump(part), out),
+            JobResult::Picture { item, picture } => {
+                if !matches!(self.life.mode, Mode::Exiting { .. }) {
+                    self.feed(Event::Picture { item, picture }, out);
+                }
+            }
         }
     }
 
@@ -1455,6 +1470,13 @@ impl<I: Interpreter> Agent<I> {
         for effect in effects {
             match effect {
                 Effect::WriteBlob { .. } => {}
+                Effect::ReadPicture { item, path } => {
+                    let id = self.job();
+                    out.push(Output::Job {
+                        id,
+                        op: AgentJob::ReadPicture { item, path },
+                    });
+                }
                 Effect::Reply { input_id, verdict } => self.reply(input_id, verdict, out),
                 Effect::Exit { cause } => {
                     self.life

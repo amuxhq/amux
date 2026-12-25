@@ -831,6 +831,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
                 }
             }
             Event::Git(git) => state.shared.set_git(git),
+            // No item of this kind asks for a picture to be read.
+            Event::Picture { .. } => {}
         }
         if let Some(entry) = state.shared.next_queued() {
             emit.effect(hand(&mut state.attached, &entry));

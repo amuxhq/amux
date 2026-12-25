@@ -6,7 +6,9 @@
 //! The feed walks the transcript's outline. A finished turn folds, as
 //! Codex's desktop app folds one, to what opened it, what a person sent
 //! into it as it ran (as plain bubbles), its line ("Worked for 1m 31s ›")
-//! and its final message; nothing else of it draws, however the turn went,
+//! and its final message, with what it presented to the person and none of
+//! those shows (a generated picture, an attached file) under the line;
+//! nothing else of it draws, however the turn went,
 //! and what other agents sent into it is part of its work. Its line says how it
 //! ended, and the row of its final message carries the words it closed
 //! with, a failure's, a provider's exit or that it was stopped, to draw under it (the line
@@ -31,10 +33,11 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use serde::Serialize;
+use ui_format::{AttachmentView, ProsePart};
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Transcript, Unread, Work};
 use wire::TurnOutcome;
 
-use crate::feed::rows::{Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, row};
+use crate::feed::rows::{Placement, Row, RowKind, TurnClosing, TurnEnding, TurnLine, file_of, row};
 use crate::feed::subagents::Groups;
 
 /// What the reader opened, one value every client holds for a chat: the
@@ -142,6 +145,11 @@ pub fn turn_line_id(turn: u64) -> Key {
     format!("turn-line:{turn}")
 }
 
+/// The id of the row that keeps in view what the item `key` presented.
+pub fn presented_id(key: &str) -> Key {
+    format!("presented:{key}")
+}
+
 /// The id of the running turn's earlier-work row.
 pub fn earlier_work_id(turn: u64) -> Key {
     format!("earlier-work:{turn}")
@@ -245,7 +253,8 @@ impl FoldedFrom {
         let transcript = state.transcript();
         let mut keys = (record.opened_by.iter())
             .chain(&record.steers)
-            .chain(&record.answer);
+            .chain(&record.answer)
+            .chain(&record.presented);
         let mut items = self.items.iter();
         let same = keys.all(|key| match items.next() {
             Some(Some((order, revision))) => transcript
@@ -541,6 +550,7 @@ impl Out<'_> {
                 .iter()
                 .chain(&record.steers)
                 .chain(&record.answer)
+                .chain(&record.presented)
                 .map(|key| {
                     transcript
                         .get(key)
@@ -556,6 +566,7 @@ impl Out<'_> {
         let whole = transcript.work(turn.id()) == Some(Work::Whole);
         let work = has_work(transcript, turn);
         let open = open && work;
+        let first = self.rows.len();
         for key in &record.opened_by {
             self.key(key);
         }
@@ -589,6 +600,50 @@ impl Out<'_> {
             let under = if answers { self.rows.len() - 1 } else { line };
             Arc::make_mut(&mut self.rows[under]).closing = Some(closing);
         }
+        self.presented(turn, first, line + 1);
+    }
+
+    /// What the turn presented outside its reply stays in view: at `at`,
+    /// under its line and above the answer, whatever of it no row from
+    /// `first` on draws. So a file the answer names, or a picture an opened
+    /// turn's step shows, draws there alone.
+    fn presented(&mut self, turn: &HeldTurn, first: usize, at: usize) {
+        if turn.record.presented.is_empty() {
+            return;
+        }
+        let transcript = self.state.transcript();
+        let drawn = self.rows[first..].iter().flat_map(|row| row.files());
+        let mut drawn: HashSet<Vec<u8>> = drawn.map(|file| file.hash.clone()).collect();
+        let mut rows = Vec::new();
+        for held in (turn.record.presented.iter()).filter_map(|key| transcript.get(key)) {
+            let text: Vec<ProsePart> = (held.item.attachments.iter())
+                .map(|attachment| AttachmentView::of(attachment, &held.item.input_id))
+                .filter(|view| file_of(view).is_some_and(|file| drawn.insert(file.hash.clone())))
+                .map(ProsePart::Attachment)
+                .collect();
+            if text.is_empty() {
+                continue;
+            }
+            rows.push(Arc::new(Row {
+                id: presented_id(&held.item.key),
+                order: held.item.order,
+                at_ms: held.item.at_ms,
+                kind: RowKind::Prose {
+                    text,
+                    streaming: false,
+                    working_note: false,
+                },
+                run: None,
+                placement: Placement::Own,
+                decision: None,
+                attention: false,
+                opens: None,
+                reads: None,
+                group: None,
+                closing: None,
+            }));
+        }
+        self.rows.splice(at..at, rows);
     }
 
     /// The running turn: as its items arrived when the window holds all of

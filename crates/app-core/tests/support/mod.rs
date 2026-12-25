@@ -165,6 +165,7 @@ impl TurnCommitter {
             .iter()
             .chain(&record.steers)
             .chain(&record.answer)
+            .chain(&record.presented)
             .filter_map(|key| self.items.get(key).cloned())
             .collect()
     }

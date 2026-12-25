@@ -263,7 +263,7 @@ Each of the three breaks, a new key or a change in an ended turn and an
 older turn left unfinished, is an interpreter's bug: the check at the end of
 the step names it, with a dump, and nothing is dropped. Ingest tells the
 agent's streams of each turn record in commit order, an ended turn with the
-items a folded turn draws (its openers, steers and answer), a running one
+items a folded turn draws (its openers, steers, answer and what it presented), a running one
 alone, since its items follow as items.
 
 ### Provider subagents
@@ -755,7 +755,7 @@ it is fetched from the origin and extends the block.
 **Outline entries.** A chat is read by outline entries
 (`Sqlite::entries`, `cut`, `after`): each finished turn with
 items is one entry, at its first item's order, carrying the items a folded
-turn draws (its openers, steers and answer), and every loose item is an entry
+turn draws (its openers, steers, answer and what it presented), and every loose item is an entry
 of its own. The running turn is one entry too, the newest, and only an
 opening (`cut`) carries it: its record with what opened and steered it, then
 its newest items (at most `wire::RUNNING_TURN_TAIL`, 24); its earlier work is

@@ -36,10 +36,10 @@ use wire::{
 use super::children::STOP_NOTE_PREFIX;
 use super::usage::Total;
 use super::{
-    AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, INITIALIZE_REQUEST, IdleCompaction,
-    ListedSkill, Proposed, RESUME_REQUEST, Request, State, Streamed, THREAD_REQUEST, WorkState,
-    ask_key, background_ended_key, backgrounded, client_message_id, elicitation_response,
-    item_body, work_ask, work_complete,
+    AskMeta, Awaited, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, INITIALIZE_REQUEST,
+    IdleCompaction, ListedSkill, Proposed, RESUME_REQUEST, Request, State, Streamed,
+    THREAD_REQUEST, WorkState, ask_key, background_ended_key, backgrounded, client_message_id,
+    elicitation_response, item_body, work_ask, work_complete,
 };
 use crate::describe::compact_json;
 use crate::shared::{Output, json_as_written, patch_first_change};
@@ -1427,6 +1427,7 @@ impl State {
                     }),
                     text: String::new(),
                     turn: params.turn_id,
+                    attachments: Vec::new(),
                 },
             );
             self.emit_work(emit, &item_id);
@@ -2670,6 +2671,24 @@ impl State {
             ThreadItem::McpToolCall(call) => call.duration_ms,
             _ => None,
         };
+        // amux's attach tool answers the element of what it stored, which
+        // names the blob by this host's path: its step carries the
+        // attachment instead, as Claude's does.
+        let mut attachments = prior
+            .as_ref()
+            .map(|prior| prior.attachments.clone())
+            .unwrap_or_default();
+        if let (ThreadItem::McpToolCall(call), work::Of::Mcp(mcp)) = (item, &mut of)
+            && crate::is_attach_tool(&call.server, &call.tool)
+        {
+            let said = call.result.iter().flat_map(|result| result.texts());
+            let said = said.collect::<Vec<_>>().join("\n");
+            let (_, attached) = crate::shared::parse_reply(said);
+            if !attached.is_empty() {
+                attachments = attached;
+                mcp.result_json.clear();
+            }
+        }
         let at_ms = started.or(at_ms).unwrap_or(self.shared.now_ms());
         let ended_at_ms = if completed {
             ended_at_ms
@@ -2697,6 +2716,7 @@ impl State {
                 }),
                 text,
                 turn: prior.map_or_else(|| turn.to_owned(), |prior| prior.turn),
+                attachments,
             },
         );
         if completed {
@@ -2715,6 +2735,36 @@ impl State {
             return;
         }
         self.emit_work(emit, id);
+        // A copied chat's steps are left as their line: what is at the path
+        // now may not be what the step saw.
+        if completed && !past {
+            self.ask_picture(emit, id);
+        }
+    }
+
+    /// Has the agent process read the picture a finished step generated,
+    /// which the agent is showing the person. One it only viewed is a look,
+    /// like any file it read.
+    fn ask_picture(&mut self, emit: &mut Emit, id: &str) {
+        let Some(state) = self.works.get(id) else {
+            return;
+        };
+        let Some(work::Of::Image(image)) = state.work.as_ref().and_then(|work| work.of.as_ref())
+        else {
+            return;
+        };
+        if !image.generated || image.path.is_empty() {
+            return;
+        }
+        emit.effect(Effect::ReadPicture {
+            item: id.to_owned(),
+            path: image.path.clone(),
+        });
+        let awaited = Awaited {
+            child: self.speaking.clone(),
+            work: state.clone(),
+        };
+        self.pictures.insert(id.to_owned(), awaited);
     }
 
     /// A command Codex ran on in the background after its turn ended has

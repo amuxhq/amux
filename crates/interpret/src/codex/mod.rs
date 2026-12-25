@@ -421,6 +421,18 @@ pub(super) struct WorkState {
     work: Option<Work>,
     text: String,
     turn: String,
+    /// What it presented: a generated image's picture, or what amux's attach
+    /// tool stored.
+    #[serde(default, with = "serde_pb::msgs")]
+    attachments: Vec<wire::Attachment>,
+}
+
+/// An image step as it stood when its picture was asked for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Awaited {
+    /// The subagent whose step it is; None for the agent's own.
+    child: Option<String>,
+    work: WorkState,
 }
 
 /// A text item streaming from Codex: a message, a working note, a plan or
@@ -671,6 +683,9 @@ pub struct State {
     /// the agent's own, except while a child thread's notification is read,
     /// when that child's is swapped in (see `children`).
     works: BTreeMap<String, WorkState>,
+    /// Image steps whose picture the agent process is reading, by item id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pictures: BTreeMap<String, Awaited>,
     /// When each amux send call started, so its completion keeps the time.
     sent: BTreeMap<String, i64>,
     streamed: BTreeMap<String, Streamed>,
@@ -813,6 +828,7 @@ impl State {
             early_boundary: None,
             held: Vec::new(),
             works: BTreeMap::new(),
+            pictures: BTreeMap::new(),
             sent: BTreeMap::new(),
             streamed: BTreeMap::new(),
             asks: BTreeMap::new(),
@@ -1093,9 +1109,30 @@ impl State {
     }
 
     fn emit_work(&mut self, emit: &mut Emit, key: &str) {
-        let Some(state) = self.works.get(key).cloned() else {
+        if let Some(state) = self.works.get(key).cloned() {
+            self.emit_state(emit, key, state);
+        }
+    }
+
+    /// The picture of an image step, read since the step finished: the step
+    /// is written again with it. Nothing is written where there was none.
+    fn picture(&mut self, emit: &mut Emit, item: &str, picture: Option<wire::BlobRef>) {
+        let (Some(mut awaited), Some(picture)) = (self.pictures.remove(item), picture) else {
             return;
         };
+        awaited.work.attachments = vec![wire::Attachment {
+            of: Some(wire::attachment::Of::Image(picture)),
+            ..Default::default()
+        }];
+        if let Some(work) = self.works.get_mut(item) {
+            work.attachments.clone_from(&awaited.work.attachments);
+        }
+        self.speaking = awaited.child;
+        self.emit_state(emit, item, awaited.work);
+        self.speaking = None;
+    }
+
+    fn emit_state(&mut self, emit: &mut Emit, key: &str, state: WorkState) {
         let Some(work) = state.work else {
             return;
         };
@@ -1105,6 +1142,8 @@ impl State {
             ItemDraft {
                 key: key.to_owned(),
                 text: state.text,
+                presents: !state.attachments.is_empty(),
+                attachments: state.attachments,
                 body: item_body(codex_item::Kind::Work(work)),
                 at_ms: Some(state.at_ms),
                 complete,
@@ -2350,6 +2389,7 @@ impl Interpreter for Codex {
                 state.interrupt(&mut emit);
             }
             Event::Git(git) => state.shared.set_git(git),
+            Event::Picture { item, picture } => state.picture(&mut emit, &item, picture),
         }
         state.draw_opening(&mut emit);
         if let Some(entry) = state.shared.next_queued() {

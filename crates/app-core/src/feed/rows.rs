@@ -66,6 +66,25 @@ pub struct Row {
 }
 
 impl Row {
+    /// The files it draws.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &BlobRef> {
+        let image = match &self.kind {
+            RowKind::Image { image, .. } => image.as_ref(),
+            _ => None,
+        };
+        let parts = match &self.kind {
+            RowKind::Prompt { text, .. }
+            | RowKind::Prose { text, .. }
+            | RowKind::AgentMessage { text, .. } => &text[..],
+            _ => &[],
+        };
+        let attached = parts.iter().filter_map(|part| match part {
+            ProsePart::Attachment(view) => file_of(view),
+            ProsePart::Text(_) => None,
+        });
+        image.into_iter().chain(attached)
+    }
+
     /// Whether it draws an attachment, whose bytes come apart from the row.
     pub fn holds_attachment(&self) -> bool {
         match &self.kind {
@@ -2440,6 +2459,16 @@ pub(crate) fn first_change(hunks: &[PatchHunk]) -> Option<u32> {
         }
     }
     None
+}
+
+/// The file an attachment in a chat refers to.
+pub(crate) fn file_of(view: &AttachmentView) -> Option<&BlobRef> {
+    match view {
+        AttachmentView::Image(file) | AttachmentView::Video(file) | AttachmentView::File(file) => {
+            Some(file)
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]

@@ -1676,6 +1676,21 @@ impl Engine {
             self.item(turn, "item/completed", &item).await;
             return;
         }
+        if tool.name.as_deref() == Some("image_gen") {
+            let named = tool.input.as_ref().and_then(|input| input["path"].as_str());
+            let path = std::path::Path::new(&self.cwd).join(named.unwrap_or("generated.png"));
+            let mut item = json!({
+                "id": self.item_id("ig_"),
+                "status": "inProgress",
+                "type": "imageGeneration",
+            });
+            self.item(turn, "item/started", &item).await;
+            self.run_tool(tool).await;
+            item["status"] = json!("completed");
+            item["savedPath"] = json!(path);
+            self.item(turn, "item/completed", &item).await;
+            return;
+        }
         let id = self.item_id("exec-");
         let command = tool
             .input

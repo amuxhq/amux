@@ -354,6 +354,10 @@ impl Run {
                 "cause": end.cause,
                 "detail": end.detail.as_deref().map(|detail| alias.skeleton().text(detail)),
             }),
+            Event::Picture { picture, .. } => json!({
+                "event": "picture",
+                "bytes": picture.as_ref().map(|picture| picture.size),
+            }),
             Event::Git(facts) => json!({
                 "event": "git",
                 "git": facts.as_ref().map(git),
@@ -708,6 +712,7 @@ fn message(alias: &Alias, envelope: &wire::Envelope) -> Value {
 /// An effect by kind, with its size and the id it answers.
 fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
     match effect {
+        Effect::ReadPicture { .. } => json!({ "effect": "read_picture" }),
         Effect::ProviderWrite(bytes) => json!({
             "effect": "provider_write",
             "bytes": bytes.len(),

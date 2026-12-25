@@ -258,6 +258,10 @@ pub struct OpenTurn {
     /// but thinking and what no client draws.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answer: Vec<String>,
+    /// The items holding what it presented to the person outside its reply,
+    /// oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presented: Vec<String>,
     /// Something other than the reply was written since the answer's
     /// newest key, so the next reply starts a new stretch. The stretch
     /// stands until then: a turn that ends on a call answers with the words
@@ -299,6 +303,7 @@ impl OpenTurn {
             opened_by: Vec::new(),
             steers: Vec::new(),
             answer: Vec::new(),
+            presented: Vec::new(),
             answer_closed: false,
             replied: None,
             first: None,
@@ -489,7 +494,18 @@ impl TurnCounter {
         }
     }
 
-    /// Writes the running turn's record again with the inputs it now
+    /// The item `key` of the running turn holds something presented to the
+    /// person.
+    pub(crate) fn presented(&mut self, key: &str) {
+        if let Some(turn) = &mut self.current
+            && !turn.presented.iter().any(|held| held == key)
+        {
+            turn.presented.push(key.to_owned());
+            self.restate();
+        }
+    }
+
+    /// Writes the running turn's record again with the items it now
     /// names: in place of one this step already wrote for it, so a turn
     /// opened by a prompt in one step has one open record.
     fn restate(&mut self) {
@@ -503,12 +519,14 @@ impl TurnCounter {
             Some(record) => {
                 record.opened_by.clone_from(&turn.opened_by);
                 record.steers.clone_from(&turn.steers);
+                record.presented.clone_from(&turn.presented);
             }
             None => self.records.push(wire::Turn {
                 id: turn.id,
                 started_at_ms: turn.started_at_ms,
                 opened_by: turn.opened_by.clone(),
                 steers: turn.steers.clone(),
+                presented: turn.presented.clone(),
                 ..Default::default()
             }),
         }
@@ -585,6 +603,7 @@ impl TurnCounter {
             opened_by: turn.opened_by.clone(),
             steers: turn.steers.clone(),
             answer: turn.answer.clone(),
+            presented: turn.presented.clone(),
             body: if body == wire::TurnBody::default() {
                 Vec::new()
             } else {
@@ -624,6 +643,9 @@ pub struct ItemDraft {
     pub key: String,
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The attachments are something the agent presented to the person
+    /// outside its reply, which its turn keeps in view.
+    pub presents: bool,
     pub input_id: Vec<u8>,
     /// A person sent it to this agent ([`Shared::from_person`]).
     pub from_person: bool,
@@ -852,6 +874,9 @@ impl Lane<'_> {
                 .turns
                 .stamp(&draft.key, || breaks_reply(kind, &draft.body)),
         };
+        if draft.presents && turn != 0 {
+            self.turns.presented(&draft.key);
+        }
         let item = Item {
             key: draft.key,
             order: 0,

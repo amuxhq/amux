@@ -819,14 +819,59 @@ fn made_words(made: Spawned, request: &CreateAgentRequest) -> Result<Value, Refu
 /// Stores the file at `path` in the blob directory of the agent in `dir`
 /// under its hash, as the attachment named `name` that refers to it: an
 /// image where the bytes are one a provider reads natively, else a file.
+fn store_file(dir: &Path, path: &Path, name: String) -> Result<Attachment, String> {
+    let bytes = read_bounded(path, &name)?;
+    let image = attachments::native_image(&bytes);
+    let mime = image
+        .map(str::to_owned)
+        .or_else(|| attachments::video_type(&path.to_string_lossy(), ""))
+        .unwrap_or_else(|| mime_type(path).to_owned());
+    let blob = stored(dir, path, name, mime, &bytes)?;
+    Ok(Attachment {
+        of: Some(if image.is_some() {
+            attachment::Of::Image(blob)
+        } else {
+            attachment::Of::File(blob)
+        }),
+        ..Default::default()
+    })
+}
+
+/// Stores the picture at `path` in the blob directory of the agent in
+/// `dir`. A file that is not a picture is left where it is.
+pub(crate) fn store_picture(dir: &Path, path: &Path) -> Result<wire::BlobRef, String> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let bytes = read_bounded(path, &name)?;
+    let mime = attachments::native_image(&bytes)
+        .ok_or_else(|| format!("{} is not a picture", path.display()))?;
+    stored(dir, path, name, mime.to_owned(), &bytes)
+}
+
+fn stored(
+    dir: &Path,
+    path: &Path,
+    name: String,
+    mime: String,
+    bytes: &[u8],
+) -> Result<wire::BlobRef, String> {
+    use sha2::Digest as _;
+
+    let hash = sha2::Sha256::digest(bytes).to_vec();
+    dir::write_blob(dir, &hash, bytes)
+        .map_err(|error| format!("storing {}: {error}", path.display()))?;
+    Ok(attachments::blob_ref(hash, name, mime, bytes))
+}
+
+/// The bytes of the file at `path`, called `name` in a refusal.
 /// Only a regular file is read, its links followed first: a device or a
 /// pipe may never end, or may block the call until something writes it. A file over
 /// [`wire::ATTACHMENT_SIZE_LIMIT`] is refused unread, and one that grows
 /// past it while read is refused at the limit, so memory stays bounded.
-fn store_file(dir: &Path, path: &Path, name: String) -> Result<Attachment, String> {
+fn read_bounded(path: &Path, name: &str) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
-
-    use sha2::Digest as _;
 
     let reading = |error: std::io::Error| format!("reading {}: {error}", path.display());
     let not_regular = || format!("{} is not a regular file", path.display());
@@ -868,7 +913,7 @@ fn store_file(dir: &Path, path: &Path, name: String) -> Result<Attachment, Strin
         }
     })?;
     if metadata.len() > limit {
-        return Err(too_large_words(&name));
+        return Err(too_large_words(name));
     }
     let mut bytes = Vec::new();
     std::fs::File::open(&resolved)
@@ -877,25 +922,9 @@ fn store_file(dir: &Path, path: &Path, name: String) -> Result<Attachment, Strin
         .read_to_end(&mut bytes)
         .map_err(reading)?;
     if bytes.len() as u64 > limit {
-        return Err(too_large_words(&name));
+        return Err(too_large_words(name));
     }
-    let hash = sha2::Sha256::digest(&bytes).to_vec();
-    dir::write_blob(dir, &hash, &bytes)
-        .map_err(|error| format!("storing {}: {error}", path.display()))?;
-    let image = attachments::native_image(&bytes);
-    let mime = image
-        .map(str::to_owned)
-        .or_else(|| attachments::video_type(&path.to_string_lossy(), ""))
-        .unwrap_or_else(|| mime_type(path).to_owned());
-    let blob = attachments::blob_ref(hash, name, mime, &bytes);
-    Ok(Attachment {
-        of: Some(if image.is_some() {
-            attachment::Of::Image(blob)
-        } else {
-            attachment::Of::File(blob)
-        }),
-        ..Default::default()
-    })
+    Ok(bytes)
 }
 
 /// Why a file is not attached: it is over the limit, in the unit a person

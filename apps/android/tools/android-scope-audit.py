@@ -6,7 +6,7 @@ scope-audit`), on a Linux worker, with the release build's outputs and the
 NDK's tools as arguments. It:
 1. Reads R8's `mapping.txt` for the release build, which names every class
    that survived shrinking by its source name, and proves no debug or
-   test-support class ships (`DoorServer`, `DoorHost`, `StorybookActivity`,
+   test-support class ships (`DoorServer`, `DoorHost`,
    `sh.amux.testsupport`, `ScriptedCloudService`,
    `ScriptedBillingStoreFront`). The DEX itself names classes as R8 renamed
    them, so a renamed debug class would pass a look at the DEX.
@@ -37,7 +37,6 @@ SIXTY_FOUR_BIT_ABIS = frozenset({"arm64-v8a", "x86_64"})
 FORBIDDEN_CLASS_PATTERNS: tuple[str, ...] = (
     "DoorServer",
     "DoorHost",
-    "StorybookActivity",
     "sh.amux.testsupport.",
     "ScriptedCloudService",
     "ScriptedBillingStoreFront",

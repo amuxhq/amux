@@ -88,7 +88,7 @@ pub enum ReviewNotice {
 
 /// One file section's complete rows (`File` head followed by its body rows),
 /// carried in an incremental [`ReviewPagePatch`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewFilePatch {
     pub path: String,
     pub rows: Vec<ReviewRow>,
@@ -96,12 +96,10 @@ pub struct ReviewFilePatch {
 
 /// Incremental update to an open [`ReviewPage`]: carries updated page metadata
 /// plus only the file sections whose rows changed since the last hand-over.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ReviewPagePatch {
-    #[uniffi(default = None)]
     pub header: Option<ReviewHeader>,
     pub banners: Vec<ReviewBanner>,
-    #[uniffi(default = None)]
     pub empty: Option<ReviewEmpty>,
     pub to_fetch: Vec<String>,
     pub opening: bool,
@@ -124,17 +122,15 @@ pub enum ReviewComposed {
 }
 
 /// The review page, in reading order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct ReviewPage {
     /// None until the review has opened, and where there is none.
-    #[uniffi(default = None)]
     pub header: Option<ReviewHeader>,
     /// Said above the files, in order.
     pub banners: Vec<ReviewBanner>,
     pub rows: Vec<ReviewRow>,
     /// Set when the view shown has nothing to review. Since your last
     /// review can be empty of changes and still list earlier comments.
-    #[uniffi(default = None)]
     pub empty: Option<ReviewEmpty>,
     /// The files whose bodies the page still needs for its view: the open
     /// ones first, each kind in page order. A folded file's body says which
@@ -232,13 +228,13 @@ pub enum ReviewEmpty {
 }
 
 /// One row of the page, with a key that names it across compositions.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewRow {
     pub key: String,
     pub of: ReviewRowOf,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ReviewRowOf {
     /// A file's head; its rows follow until the next head.
     File(ReviewFileHead),
@@ -257,19 +253,18 @@ pub enum ReviewRowOf {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReviewNoLines {
     Binary,
     /// Over the size the host shows without asking.
     TooLarge,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewFileHead {
     /// From the repository's top.
     pub path: String,
     /// Where a renamed file was before.
-    #[uniffi(default = None)]
     pub old_path: Option<String>,
     pub status: FileStatus,
     /// Its lines added and removed in the view shown.
@@ -304,7 +299,7 @@ pub struct ReviewFileHead {
 }
 
 /// What a reader may want to pass over; a flagged file starts folded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReviewFileFlag {
     Generated,
     Lockfile,
@@ -338,13 +333,8 @@ impl Serialize for ReviewOutline {
     }
 }
 
-uniffi::custom_type!(ReviewOutline, Vec<ReviewOutlineEntry>, {
-    lower: |outline| (*outline.0).clone(),
-    try_lift: |entries| Ok(ReviewOutline::from(entries)),
-});
-
 /// A definition a file's change touches.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewOutlineEntry {
     /// What it is, in the language's words ("fn", "impl Display for"), and
     /// its name, which its label is put together from; the first is empty for
@@ -419,7 +409,7 @@ impl ReviewCodeLine {
 
 /// Lines of the snapshot between what is shown, hidden away. It says where
 /// the code beside it sits, and what opening more of it offers.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewBreak {
     pub path: String,
     /// How many lines it hides.
@@ -430,23 +420,19 @@ pub struct ReviewBreak {
     /// enough.
     pub scope: Vec<String>,
     /// All of it at once, the only offer of a short one.
-    #[uniffi(default = None)]
     pub all: Option<ReviewLines>,
     /// The whole function, type or value the code beside it is in.
-    #[uniffi(default = None)]
     pub whole: Option<ReviewWhole>,
     /// The lines before the code below it.
-    #[uniffi(default = None)]
     pub up: Option<ReviewLines>,
     /// The lines after the code above it.
-    #[uniffi(default = None)]
     pub down: Option<ReviewLines>,
     /// Lines of it were asked for and have not come yet.
     pub loading: bool,
 }
 
 /// Lines a break offers to show, both ends included, from 1.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReviewLines {
     pub start: u32,
     pub end: u32,
@@ -455,7 +441,7 @@ pub struct ReviewLines {
     pub hold: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewWhole {
     pub lines: ReviewLines,
     pub of: ReviewWholeOf,
@@ -463,7 +449,7 @@ pub struct ReviewWhole {
     pub count: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReviewWholeOf {
     Function,
     Type,
@@ -482,7 +468,7 @@ pub struct ReviewContextAsk {
 }
 
 /// A comment, where the page places it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ReviewCommentRow {
     pub id: wire::ByteKey,
     /// The file it is on in the snapshot.
@@ -504,7 +490,7 @@ pub struct ReviewCommentRow {
     pub folded: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReviewCommentState {
     Draft,
     /// Sent in the round numbered, from 1.
@@ -513,7 +499,7 @@ pub enum ReviewCommentState {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ReviewCommentAt {
     /// On these lines: the snapshot's numbers, or the compared commit's for
     /// a comment on removed lines.
@@ -526,7 +512,7 @@ pub enum ReviewCommentAt {
 
 /// Where a new comment goes: the commit holding its lines, the file and
 /// the lines, both ends included; zero to zero for the whole file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewAnchor {
     pub commit: String,
     pub path: String,

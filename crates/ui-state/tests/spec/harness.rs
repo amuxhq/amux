@@ -439,6 +439,7 @@ impl Record {
             opened_by: self.opened_by.iter().map(|key| key.to_string()).collect(),
             steers: self.steers.iter().map(|key| key.to_string()).collect(),
             answer: self.answer.iter().map(|key| key.to_string()).collect(),
+            presented: Vec::new(),
             body: if self.detail.is_empty() {
                 Vec::new()
             } else {

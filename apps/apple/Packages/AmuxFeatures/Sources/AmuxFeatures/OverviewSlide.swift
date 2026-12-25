@@ -1,0 +1,259 @@
+import AmuxAppCore
+import AmuxDesign
+import AmuxValues
+import AmuxWords
+import UIKit
+
+/// The screen of a chat that its overview comes in over.
+@MainActor
+protocol OverviewUnder: UIViewController {
+    var overviewOf: ChatId { get }
+    /// What there is to say of the chat there; none while it has no overview.
+    var overview: AmuxAppCore.CardView? { get }
+    /// How far what stands at the chat's foot reaches up from the end of the
+    /// screen's safe room, for the tab to stand over.
+    var overviewStandsOver: CGFloat { get }
+    /// The card with what is on it now, made where there is none.
+    func overviewCard() -> any OverviewCard
+    func leaveField()
+}
+
+/// What comes in: it is asked its height by `systemLayoutSizeFitting`.
+@MainActor
+protocol OverviewCard: UIView {
+    /// Whether any of it shows.
+    func setActive(_ active: Bool)
+}
+
+/// Brings a chat's overview in from the right and back, at a tap, under a
+/// finger, or as the core has it open. The core says when the tab speaks and
+/// when the card leans in to show what it is the edge of.
+@MainActor
+final class OverviewSlide: NSObject, UIGestureRecognizerDelegate {
+    private unowned let under: any OverviewUnder
+    private let phone: PhoneDoing
+    private let drawer: OverviewDrawerView
+    private weak var edgePan: UIScreenEdgePanGestureRecognizer?
+
+    private var reveal = OverviewReveal()
+    private var card: (any OverviewCard)?
+    private var leaning: Task<Void, Never>?
+    private var lastTeaches = false
+    private var lastSpeaks = false
+    /// How much of the card showed as the finger took it.
+    private var taken: CGFloat = 0
+    /// What the tab says while a finger has it, though it is over meanwhile.
+    private var heldWork: AmuxWords.LiveWork?
+    private var lastOpen: Bool?
+
+    var isOpen: Bool { reveal.open }
+
+    /// Puts it over all that is on the screen by now.
+    init(over under: any OverviewUnder, phone: PhoneDoing, design: Design) {
+        self.under = under
+        self.phone = phone
+        drawer = OverviewDrawerView(design: design)
+        super.init()
+        under.view.addPinnedSubview(drawer)
+        drawer.onClose = { [weak self] in self?.close() }
+        drawer.tabView.onTap = { [weak self] in self?.open() }
+        drawer.tabView.onPanChanged = { [weak self] in self?.drag(by: $0) }
+        drawer.tabView.onPanEnded = { [weak self] in self?.settle(after: $0, velocity: $1) }
+        drawer.onDismissPanChanged = { [weak self] in self?.drag(by: $0) }
+        drawer.onDismissPanEnded = { [weak self] in self?.settle(after: $0, velocity: $1) }
+
+        let pull = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(pulledIn(_:)))
+        pull.edges = .right
+        pull.delegate = self
+        under.view.addGestureRecognizer(pull)
+        edgePan = pull
+    }
+
+    deinit { leaning?.cancel() }
+
+    // MARK: - What the screen tells it
+
+    /// Takes in what the core has now.
+    func update() {
+        guard let now = under.overview else {
+            drawer.isHidden = true
+            drawer.setCard(nil)
+            card = nil
+            return
+        }
+        if now.open != lastOpen {
+            lastOpen = now.open
+            if reveal.dragged == nil, reveal.open != now.open {
+                slide(open: now.open, tellCore: false)
+            }
+        }
+        drawer.isHidden = false
+        if isVisible { showCard() } else { card?.setActive(false) }
+
+        let spoke = lastSpeaks
+        lastSpeaks = now.speaks
+        if now.teaches != lastTeaches {
+            lastTeaches = now.teaches
+            if now.teaches { teach() } else { stopTeaching() }
+        }
+        sync(animated: spoke != now.speaks && reveal.dragged == nil)
+    }
+
+    /// Stands it where it is to be on the screen as that is laid out now.
+    func sync() { sync(animated: false) }
+
+    /// The card is taller or shorter than it was.
+    func cardResized() {
+        Motion.animateStandard { [drawer] in
+            drawer.setNeedsLayout()
+            drawer.layoutIfNeeded()
+        }
+    }
+
+    /// The screen goes, and with it what it held off.
+    func leaves() { letBack(true) }
+
+    // MARK: - Moving it
+
+    func open() {
+        under.leaveField()
+        slide(open: true, tellCore: true)
+    }
+
+    func close() { slide(open: false, tellCore: true) }
+
+    private func slide(open: Bool, tellCore: Bool) {
+        leaning?.cancel()
+        reveal = OverviewReveal(open: open)
+        if open { showCard() } else { card?.setActive(false) }
+        sync(animated: true)
+        if tellCore, let now = under.overview, now.open != open {
+            phone.act(.card(under.overviewOf, open ? .open : .close))
+        }
+    }
+
+    private func drag(by moved: CGFloat) {
+        if reveal.dragged == nil {
+            under.leaveField()
+            leaning?.cancel()
+            phone.act(.card(under.overviewOf, .goneOn))
+            taken = drawer.liveShown
+            heldWork = Self.liveWork(under.overview?.live)
+            showCard()
+        }
+        reveal.dragged = taken + moved
+        reveal.leaning = 0
+        sync()
+    }
+
+    private func settle(after moved: CGFloat, velocity: CGFloat) {
+        heldWork = nil
+        slide(
+            open: OverviewReveal.settles(
+                open: taken + moved, of: travel, wasOpen: reveal.open, velocity: velocity),
+            tellCore: true)
+    }
+
+    @objc private func pulledIn(_ pull: UIScreenEdgePanGestureRecognizer) {
+        let moved = -pull.translation(in: under.view).x
+        switch pull.state {
+        case .began, .changed: drag(by: moved)
+        case .ended, .cancelled: settle(after: moved, velocity: -pull.velocity(in: under.view).x)
+        default: break
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        gesture !== edgePan || !reveal.open && under.overview != nil
+    }
+
+    // MARK: - Where it stands
+
+    private var isVisible: Bool { reveal.open || reveal.dragged != nil || reveal.leaning > 0 }
+
+    private var cardWidth: CGFloat {
+        let wideText = under.traitCollection.preferredContentSizeCategory >= .extraExtraLarge
+        let screen = under.view.bounds.width > 0 ? under.view.bounds.width : 390
+        return min(wideText ? 380 : 346, screen - 2 * OverviewDrawerView.inset)
+    }
+
+    private var travel: CGFloat { cardWidth + OverviewDrawerView.inset }
+
+    private func showCard() {
+        guard under.overview != nil else { return }
+        let card = under.overviewCard()
+        self.card = card
+        drawer.setCard(card)
+        card.setActive(true)
+    }
+
+    private func sync(animated: Bool, duration: TimeInterval = 0.3, damping: CGFloat = 0.92) {
+        guard let now = under.overview else { return }
+        drawer.update(
+            shown: reveal.shown(of: travel),
+            whole: travel,
+            open: reveal.open,
+            cardWidth: cardWidth,
+            tabHeight: under.overviewStandsOver + 8,
+            live: Self.liveWork(now.live) ?? heldWork,
+            tabVisible: now.picking == nil && (!reveal.open || reveal.dragged != nil),
+            tabSlim: !now.speaks || reveal.dragged != nil,
+            animated: animated,
+            duration: duration,
+            damping: damping)
+        letBack(!reveal.open && reveal.dragged == nil)
+    }
+
+    /// A swipe on the card moves the card, and would take the chat away too.
+    private func letBack(_ lets: Bool) {
+        let around = under.navigationController
+        around?.interactivePopGestureRecognizer?.isEnabled = lets
+        around?.interactiveContentPopGestureRecognizer?.isEnabled = lets
+    }
+
+    // MARK: - The tab
+
+    private static func liveWork(_ live: AmuxAppCore.LiveWork?) -> AmuxWords.LiveWork? {
+        guard let live else { return nil }
+        return switch live {
+        case .waiting(let name, let count): .waiting(name: name, count: Int(count))
+        case .tasks(let done, let total): .tasks(done: Int(done), total: Int(total))
+        case .subagents(let count): .subagents(Int(count))
+        case .background(let count): .background(Int(count))
+        }
+    }
+
+    /// Leans the card in a little, twice, for the first few chats that have
+    /// something live.
+    private func teach() {
+        let env = AmuxEnvironment.current
+        guard !env.photographed, !env.reducesMotion, !UIAccessibility.isVoiceOverRunning,
+              !reveal.open, reveal.dragged == nil, under.overview?.picking == nil
+        else { return }
+        leaning?.cancel()
+        leaning = Task { @MainActor [weak self] in
+            // The chat may still be on its way in.
+            try? await Task.sleep(for: .milliseconds(300))
+            for (far, stays, rests) in [(CGFloat(92), 560, 440), (CGFloat(40), 300, 0)] {
+                guard !Task.isCancelled else { return }
+                self?.lean(far)
+                try? await Task.sleep(for: .milliseconds(stays))
+                guard !Task.isCancelled else { return }
+                self?.lean(0)
+                try? await Task.sleep(for: .milliseconds(rests))
+            }
+        }
+    }
+
+    private func stopTeaching() {
+        leaning?.cancel()
+        if reveal.leaning > 0 { lean(0) }
+    }
+
+    private func lean(_ far: CGFloat) {
+        guard !reveal.open, reveal.dragged == nil else { return }
+        reveal.leaning = far
+        if far > 0 { showCard() } else { card?.setActive(false) }
+        sync(animated: true, duration: far > 0 ? 0.42 : 0.5, damping: far > 0 ? 1.0 : 0.78)
+    }
+}

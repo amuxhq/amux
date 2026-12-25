@@ -1,0 +1,28 @@
+button Back
+button planner, work
+button More
+text Move the journal.
+text Plan sent back
+text Move the journal
+text Check the copy before switching.
+text 1.
+text Copy the journal to the new store.
+text 2.
+text Point the daemon at it.
+text 3.
+text Delete the old journal.
+text Plan proposed
+text Move the journal
+text 1.
+text Copy the journal to the new store.
+text 2.
+text Check the copy against the original.
+text 3.
+text Point the daemon at it.
+text 4.
+text Keep the old journal for a week.
+heading Plan ready
+button More
+switch Switch to Accept edits | Off, As the work starts
+button Approve
+button Send Back…

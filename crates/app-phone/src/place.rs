@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app_core::accounts::Holder;
 use app_core::card::CardAct;
-use app_core::files::{FilesNews, FilesOf};
+use app_core::files::{FileAct, FileFind, FilesAct, FilesNews, FilesOf};
 use app_core::fleet::Change;
 use app_core::kit::{
     Broken, ChatId, Depth, Have, HostFacts, Interest, Offer, ProfileId, SessionWant, Told,
@@ -12,6 +12,7 @@ use app_core::kit::{
 use app_core::new_agent::NotMade;
 use app_core::previews::PreviewsAct;
 use app_core::reports::ReportView;
+use app_core::review::ReviewAct;
 use app_core::usage::UsageAct;
 use app_core::{Act, Body, ByteKey, FieldId, Gone, Page, Tool, Wanted};
 
@@ -308,6 +309,16 @@ impl Place {
         self.push(Tab::Agents, PhonePage::Chat(chat));
     }
 
+    /// A terminal of the chat on top, in place of another of its terminals.
+    pub(crate) fn show_terminal(&mut self, chat: &ChatId, view: u64) {
+        let page = PhonePage::Tool(chat.clone(), Tool::Terminal(view));
+        if self.top().is_some_and(|top| top.page == page) {
+            return;
+        }
+        self.leave_terminal(chat);
+        self.over_chat(chat, page);
+    }
+
     /// Puts a page over the chat, if the chat is on top.
     pub(crate) fn over_chat(&mut self, chat: &ChatId, page: PhonePage) {
         if self.reading() == Some(chat) {
@@ -450,7 +461,9 @@ impl Place {
         }
         // Straight over the list it joined.
         self.agents.clear();
-        self.push(Tab::Agents, PhonePage::Chat(chat));
+        self.push(Tab::Agents, PhonePage::Chat(chat.clone()));
+        // The person writes to it here, so its message box takes the keys.
+        self.take_keys(chat);
     }
 
     /// What was written comes back where the person was waiting for it.
@@ -479,9 +492,10 @@ impl Place {
             }
             self.push(self.tab, PhonePage::Message(chat.clone()));
         }
-        let ask = self.keys.as_ref().map_or(1, |keys| keys.ask + 1);
+        let page = self.top().map_or(0, |top| top.id);
+        let ask = self.next();
         let field = FieldId::Message(chat);
-        self.keys = Some(KeysTo { field, ask });
+        self.keys = Some(KeysTo { field, page, ask });
     }
 
     /// Made good after everything else has settled. Says whether it moved.
@@ -490,6 +504,10 @@ impl Place {
             Some(current) => self.account_is(current),
             None => false,
         };
+        // Under another page they are let go, and not asked for again as it
+        // goes.
+        let top = self.top().map(|top| top.id);
+        self.keys.take_if(|keys| top != Some(keys.page));
         let offered = body.accounts.around(Holder::App, told);
         let offered = offered.is_some_and(|around| around.offer.is_some());
         moved |= std::mem::replace(&mut self.offered, offered) != offered;
@@ -645,6 +663,40 @@ impl Place {
         Some((chat, body.chats.get(chat)?.card.over_chat()?))
     }
 
+    /// What stands over the page of a review or a file and is put away before
+    /// the page is left. Lines picked and a search have a way out of their
+    /// own on them, which a phone with a back of its own takes too.
+    fn over_tool(&self, body: &Body) -> Option<Act> {
+        let system_back = self.config.system_back;
+        let of_chat = |chat: &ChatId| FilesOf::Agent(chat.clone());
+        let (of, id) = match &self.top()?.page {
+            PhonePage::Tool(chat, Tool::Review) => {
+                let review = &body.chats.get(chat)?.review;
+                let act = match review.map_over() {
+                    true => ReviewAct::Map(false),
+                    false if system_back && review.picks() => ReviewAct::Unselect,
+                    false => return None,
+                };
+                return Some(Act::Review(chat.clone(), act));
+            }
+            PhonePage::Tool(chat, Tool::File(id)) => (of_chat(chat), *id),
+            PhonePage::DeviceFiles(of, Tool::File(id)) => (of.clone(), *id),
+            _ => return None,
+        };
+        let close = FilesAct::File(id, FileAct::Find(FileFind::Close));
+        (system_back && body.searches_file(&of, id)).then_some(Act::Files(of, close))
+    }
+
+    /// The chat whose card is still pulled in under a page opened over it.
+    /// Going back from that page returns to the chat, not to the card.
+    pub(crate) fn card_left(&self, body: &Body) -> Option<ChatId> {
+        let PhonePage::Tool(chat, _) = &self.top()?.page else {
+            return None;
+        };
+        let card = &body.chats.get(chat)?.card;
+        matches!(card.over_chat(), Some(CardAct::Close)).then(|| chat.clone())
+    }
+
     /// An account offer waits for what the person is busy with: a sheet, or
     /// New Agent or Settings where they are pages.
     fn offer_up(&self) -> bool {
@@ -704,11 +756,19 @@ impl Place {
         if self.offer_up() {
             return Offer::Disabled(());
         }
+        let choosing = body.accounts.current().filter(|_| self.on_new_agent());
+        let choosing = choosing.and_then(|id| body.profiles.get(id)?.new_agent.back(id, told));
+        if let Some(act) = choosing {
+            return Offer::Ready(PhoneIntent::Act(act));
+        }
         if let Some(sheet) = &self.sheet {
             return Offer::Ready(PhoneIntent::Leave(sheet.id));
         }
         if let Some((chat, put_away)) = self.card_over(body) {
             return Offer::Ready(PhoneIntent::Act(Act::Card(chat.clone(), put_away)));
+        }
+        if let Some(put_away) = self.over_tool(body) {
+            return Offer::Ready(PhoneIntent::Act(put_away));
         }
         if let Some(top) = self.top() {
             return Offer::Ready(PhoneIntent::Leave(top.id));

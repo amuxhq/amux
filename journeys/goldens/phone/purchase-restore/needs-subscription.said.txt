@@ -1,0 +1,6 @@
+button Cancel
+heading Pair a Device
+heading Not paired with desk
+text Only a relayed connection reaches desk, and relayed connections need Pro.
+button Get Pro
+button Not Now

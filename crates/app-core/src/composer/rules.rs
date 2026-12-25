@@ -10,7 +10,7 @@ use super::{
 };
 use crate::asks::Writing;
 use crate::feed::inputs::Act as KindAct;
-use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, Told, Words};
+use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, SystemPage, Told, Words};
 use crate::message::{Message, MessageAct};
 use crate::{Slash, Why, act_input};
 
@@ -110,6 +110,7 @@ impl Composer {
                 }
             }
             ComposerAct::StopDictating => self.stop_dictating(cx),
+            ComposerAct::OpenSettings => cx.effect(Effect::OpenSettings(SystemPage::App)),
             ComposerAct::PutAwayNotice => self.notice = None,
         }
         news
@@ -539,6 +540,11 @@ impl Composer {
     /// Puts in an attachment made elsewhere, such as a terminal's output.
     pub fn add(&mut self, attachment: wire::Attachment) {
         self.message.add(attachment);
+    }
+
+    /// What is written and not yet sent.
+    pub fn written(&self) -> &Message {
+        &self.message
     }
 
     /// A message waiting here for its agent to be started.

@@ -84,7 +84,7 @@ paths to the `.md` files, so they work both here and on the site.
   how one is picked, grammars built in the background, streaming blocks, definitions, sizes and what was left out.
 - [Terminal client](TERMINAL.md) — screens, keys, the leader and the CLI verbs.
 - [iPhone app](IOS.md) — packages, the chat and fleet, driving the app, snapshots and journeys.
-- [Android app](ANDROID.md) — modules, the UniFFI bridge, platform integrations, storybook, audits and journeys.
+- [Android app](ANDROID.md) — modules, the UniFFI bridge, the shell around the drawn pages, platform integrations and journeys.
 - [The desktop app](DESKTOP_UI.md) — the app amux draws itself, for the Mac and Windows: how it is put
   together, installing and updating, seeing and testing it, and why it is built this way.
 - [Prose](PROSE.md) — how every client sets an agent's markdown: one set of proportions, and the gallery each draws.

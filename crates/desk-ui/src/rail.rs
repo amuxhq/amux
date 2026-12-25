@@ -154,49 +154,31 @@ fn profile(desk: &DeskScreen, faces: &Faces, mac: bool) -> El<Do> {
     };
     let front = lines.iter().copied().find(|line| line.in_front);
     let front = front.or(around.map(|around| &around.account));
-    let said = |name: String, offer| Item::Do {
-        name,
-        offer,
-        ticked: false,
-        shortcut: None,
-    };
-    let heading = |name: String| said(name, Offer::Off(String::new()));
     let mut items = Vec::new();
     if let Some(front) = front {
-        items.push(heading(match &*front.email {
+        items.push(Item::Title(match &*front.email {
             "" => called(front).to_owned(),
             email => email.to_owned(),
         }));
         if let Some(signing) = around.and_then(|around| around.signing_in.as_ref()) {
-            items.push(heading(match &signing.code {
+            items.push(Item::Title(match &signing.code {
                 Some(code) => format!("Signing in ({})…", code.code),
                 None => "Signing in…".to_owned(),
             }));
-            items.push(said("Cancel Sign In".to_owned(), offer(&signing.cancel)));
+            items.push(Item::new("Cancel Sign In", offer(&signing.cancel)));
         }
-        items.push(said("Sign In…".to_owned(), offer(&front.sign_in)));
-        items.push(said("Sign Out".to_owned(), offer(&front.sign_out)));
+        items.push(Item::new("Sign In…", offer(&front.sign_in)));
+        items.push(Item::new("Sign Out", offer(&front.sign_out)));
     }
     if lines.len() > 1 {
-        items.extend([Item::Line, heading("Profiles".to_owned())]);
-        items.extend(lines.iter().map(|line| Item::Do {
-            name: called(line).to_owned(),
-            offer: offer(&line.switch),
-            ticked: line.in_front,
-            shortcut: None,
+        items.extend([Item::Line, Item::Title("Profiles".to_owned())]);
+        items.extend(lines.iter().map(|line| {
+            Item::new(called(line).to_owned(), offer(&line.switch)).ticked(line.in_front)
         }));
     }
     // Where there is no menu bar, this is the way to them.
     items.extend([Item::Line, shortcuts_item(mac), report_item()]);
-    items.retain(|item| {
-        !matches!(
-            item,
-            Item::Do {
-                offer: Offer::Hidden,
-                ..
-            }
-        )
-    });
+    items.retain(|item| !matches!(item, Item::Do(it) if it.offer == Offer::Hidden));
     let name = front.map_or("?", called);
     let picture = front.and_then(|line| faces.of(line));
     middle(face(name, picture, 24.0))

@@ -42,28 +42,34 @@ final class DoorTargetTests: XCTestCase {
         return screen
     }
 
-    @discardableResult
-    private func list(_ frame: CGRect, content: CGSize, in parent: UIView) -> UIScrollView {
-        let list = UIScrollView(frame: frame)
-        list.contentSize = content
-        list.contentInsetAdjustmentBehavior = .never
-        parent.addSubview(list)
-        return list
+    private var heard: [String] { DoorHeard.all(in: window).map(\.said.name) }
+
+    /// A hidden tab keeps its elements where they were drawn, and a list some
+    /// rows past its edge: neither is on show.
+    func testWhatIsNotOnShowIsNotReported() {
+        element("Sign In", CGRect(x: 150, y: 280, width: 90, height: 44), in: screen(hidden: true))
+        let fleet = screen()
+        element("worker-2, needs you", CGRect(x: 0, y: 260, width: 390, height: 80), in: fleet)
+        element("worker-9", CGRect(x: 0, y: 900, width: 390, height: 80), in: fleet)
+
+        XCTAssertEqual(heard, ["worker-2, needs you"])
     }
 
-    private let point = CGPoint(x: 195, y: 300)
+    /// What is said of an element goes the way VoiceOver hears it: as a
+    /// switch, as the one picked, as off.
+    func testAnElementIsReportedAsItIsHeard() throws {
+        let page = screen()
+        let on = element("Share Usage", CGRect(x: 0, y: 100, width: 390, height: 44), in: page)
+        on.accessibilityTraits = [.button, .toggleButton]
+        on.accessibilityValue = "1"
+        let off = element("Send", CGRect(x: 0, y: 200, width: 44, height: 44), in: page)
+        off.accessibilityTraits = [.button, .notEnabled]
 
-    /// A hidden tab keeps its elements where they were drawn: its small
-    /// Sign In button is not what a tap on the fleet row reaches.
-    func testATapFindsNothingOnAHiddenScreen() {
-        let you = screen(hidden: true)
-        element("Sign In", CGRect(x: 150, y: 280, width: 90, height: 44), in: you)
-        let fleet = screen()
-        let row = element("worker-2, needs you", CGRect(x: 0, y: 260, width: 390, height: 80), in: fleet)
-
-        XCTAssertIdentical(VisibleTree.element(at: point, in: window, saying: "worker-2"), row)
-        XCTAssertIdentical(VisibleTree.element(at: point, in: window), row)
-        XCTAssertIdentical(VisibleTree.element(at: point, in: window, saying: "Sign In"), row)
+        let said = DoorHeard.all(in: window).map(\.said)
+        XCTAssertEqual(said.map(\.role), ["switch", "button"])
+        XCTAssertEqual(said.map(\.selected), [true, false])
+        XCTAssertEqual(said.map(\.enabled), [true, false])
+        XCTAssertNil(said[0].value)
     }
 
     /// VoiceOver reads an element whole and nothing inside it, so words
@@ -84,48 +90,35 @@ final class DoorTargetTests: XCTestCase {
         words.text = "The plan is done."
         chat.addSubview(words)
 
-        let said = VisibleTree.elements(of: window).compactMap(\.label)
-        XCTAssertTrue(said.contains("Plan proposed"), "\(said)")
-        XCTAssertFalse(said.contains("Delete the old journal."), "words VoiceOver cannot reach are reported: \(said)")
-        XCTAssertTrue(said.contains("The plan is done."), "\(said)")
+        XCTAssertEqual(heard, ["Plan proposed", "The plan is done."])
     }
 
-    /// The page under a pushed one is drawn but covered: an ask option's
-    /// tap does not reach the host row beneath it.
-    func testATapFindsNothingOnACoveredScreen() {
-        let hosts = screen()
-        element("Studio", CGRect(x: 0, y: 290, width: 390, height: 20), in: hosts)
+    /// A long card docked over the chat scrolls, not the chat behind it. One
+    /// with nothing more to show leaves the chat to scroll, and what is on a
+    /// hidden screen never does.
+    func testAScrollMovesWhatIsInFront() {
+        final class Pages: UIAccessibilityElement {
+            var left = 0
+            override func accessibilityScroll(_: UIAccessibilityScrollDirection) -> Bool {
+                left -= 1
+                return left >= 0
+            }
+        }
+        func pages(_ left: Int, in screen: UIView) -> Pages {
+            let pages = Pages(accessibilityContainer: screen)
+            pages.isAccessibilityElement = false
+            pages.left = left
+            screen.accessibilityElements = (screen.accessibilityElements ?? []) + [pages]
+            return pages
+        }
         let chat = screen()
-        let option = element("Allow once", CGRect(x: 20, y: 270, width: 350, height: 60), in: chat)
+        let feed = pages(5, in: chat)
+        let card = pages(1, in: chat)
+        let other = pages(5, in: screen(hidden: true))
 
-        XCTAssertIdentical(VisibleTree.element(at: point, in: window, saying: "Allow once"), option)
-        XCTAssertIdentical(VisibleTree.element(at: point, in: window), option)
-        XCTAssertIdentical(VisibleTree.element(at: point, in: window, saying: "Studio"), option)
-    }
-
-    /// A long card docked over the chat scrolls, not the chat behind it.
-    func testAScrollMovesTheCardOnTop() {
-        let chat = screen()
-        let feed = list(chat.bounds, content: CGSize(width: 390, height: 4000), in: chat)
-        list(CGRect(x: 0, y: 60, width: 390, height: 44), content: CGSize(width: 900, height: 44), in: chat)
-        let card = list(
-            CGRect(x: 0, y: 444, width: 390, height: 400), content: CGSize(width: 390, height: 900),
-            in: chat)
-
-        XCTAssertIdentical(VisibleTree.list(in: window), card)
-        card.removeFromSuperview()
-        XCTAssertIdentical(VisibleTree.list(in: window), feed)
-    }
-
-    /// A card with nothing more to show leaves the chat to scroll, and a
-    /// hidden screen's list is never the one moved.
-    func testAScrollSkipsListsThatCannotMoveOrCannotBeSeen() {
-        let other = screen(hidden: true)
-        list(other.bounds, content: CGSize(width: 390, height: 4000), in: other)
-        let chat = screen()
-        let feed = list(chat.bounds, content: CGSize(width: 390, height: 4000), in: chat)
-        list(CGRect(x: 0, y: 644, width: 390, height: 200), content: CGSize(width: 390, height: 200), in: chat)
-
-        XCTAssertIdentical(VisibleTree.list(in: window), feed)
+        XCTAssertTrue(DoorHeard.turn(.down, in: window))
+        XCTAssertEqual([card.left, feed.left, other.left], [0, 5, 5])
+        XCTAssertTrue(DoorHeard.turn(.down, in: window))
+        XCTAssertEqual([feed.left, other.left], [4, 5])
     }
 }

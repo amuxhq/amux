@@ -18,7 +18,7 @@ use crate::turns::{App, Turns};
 use crate::ui::{RESTS, Theme};
 use crate::window::{
     Around, Ask, Bounce, Button, Clip, Content, Drag, Input, Key, KeyPress, MenuItem, Modifiers,
-    Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
+    Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Under, Window,
 };
 
 pub(crate) const INK: Shade = Shade::hex(0x111111, 0xEEEEEE);
@@ -58,6 +58,7 @@ pub(crate) const AROUND: Around = Around {
     bounce: Bounce::Long,
     active: true,
     command: false,
+    phone: Phone::NONE,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,12 +113,7 @@ impl App for Made {
             true => Offer::Ready(Do::Late),
             false => Offer::Hidden,
         };
-        vec![Item::Do {
-            name: "Stop".to_owned(),
-            offer,
-            ticked: false,
-            shortcut: Some(PERIOD),
-        }]
+        vec![Item::new("Stop", offer).keys(Some(PERIOD))]
     }
 
     fn carry_out(&mut self, effect: &'static str, window: &dyn Window) {
@@ -244,6 +240,7 @@ fn a_press_removes_its_own_button_and_what_is_raised_meanwhile_waits() {
             let frame = self.turns.frame(Time::ZERO);
             let shows = |text: &Frame| text.layers.len() == 1;
             let under = self.turns.under(point(5.0, 5.0));
+            assert_eq!(self.turns.stood(Id::ROOT.within("nowhere")), None);
             self.saw.borrow_mut().push((under, shows(&frame)));
         }
     }
@@ -402,6 +399,59 @@ fn what_fits_whole_shows_from_its_start_whatever_a_press_in_it_did() {
     press_at(&turns, place(&turns, "Gone").centre());
     turns.frame(after(100));
     assert_eq!(place(&turns, "top").y, 0.0);
+}
+
+/// Scrolled to its end, where `button` is pressed: how far down what is last
+/// then stands.
+fn ends_after_a_press(view: fn(&Made) -> El<Do>, button: &str) -> f32 {
+    let turns = shown(view);
+    let scroll = Scroll {
+        at: point(50.0, 250.0),
+        by: point(0.0, -5000.0),
+        how: Scrolling::Wheel,
+    };
+    turns.input(Input::Moved(scroll.at), Time::ZERO);
+    turns.input(Input::Scroll(scroll), Time::ZERO);
+    press_at(&turns, place(&turns, button).centre());
+    turns.frame(after(100));
+    place(&turns, "last").bottom()
+}
+
+#[test]
+fn a_scroll_that_grows_as_something_in_it_is_pressed_shows_no_room_after_its_end() {
+    fn view(made: &Made) -> El<Do> {
+        let (over, more) = if made.hidden {
+            (0.0, 400.0)
+        } else {
+            (150.0, 100.0)
+        };
+        let parts = [
+            layers([]).height(more),
+            button("More", Do::Hide).height(30.0),
+            layers([]).height(20.0).name("last"),
+        ];
+        column([
+            layers([]).height(over).stiff(),
+            scroll("list", column(parts)),
+        ])
+    }
+    assert_eq!(ends_after_a_press(view, "More"), 300.0);
+}
+
+#[test]
+fn a_scroll_keeps_no_room_after_its_end_for_a_button_that_is_gone() {
+    fn view(made: &Made) -> El<Do> {
+        let last = layers([]).height(20.0).name("last");
+        let tall = |tall: f32| layers([]).height(tall);
+        scroll(
+            "list",
+            match made.hidden {
+                true => column([tall(400.0), last]),
+                false => column([tall(600.0), button("Gone", Do::Hide).id("gone"), last]),
+            },
+        )
+    }
+    assert_eq!(ends_after_a_press(view, "Gone"), 300.0);
 }
 
 #[test]
@@ -768,6 +818,54 @@ fn a_screen_reader_hears_controls_by_name_and_presses_them() {
 }
 
 #[test]
+fn a_screen_reader_is_offered_what_a_hold_or_a_selection_would_find() {
+    use crate::window::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
+    fn view(made: &Made) -> El<Do> {
+        let does = |name: &str, does| Item::new(name, Offer::Ready(does));
+        let reply = move |words: &str| vec![does(words, Do::Late), Item::Line];
+        let under = Item::Under("More".to_owned(), vec![does("Again", Do::Count)]);
+        let off = Item::new("Never", Offer::Off("Not now".to_owned()));
+        column([
+            button("fold", Do::Count).folds(made.count == 0),
+            button("row", Do::Count)
+                .by_reader(vec![does("Pick", Do::Late)])
+                .second_menu(vec![off, does("Once", Do::Count), under]),
+            column([say("Two"), say("lines")]).selects_with(reply),
+        ])
+    }
+    let turns = shown(view);
+    let told = |is: Role| {
+        let nodes = turns.access().nodes.into_iter();
+        nodes
+            .filter(move |it| it.1.role() == is)
+            .collect::<Vec<_>>()
+    };
+    let fold = || told(Role::DisclosureTriangle).remove(0).1;
+    assert_eq!((fold().is_expanded(), fold().toggled()), (Some(true), None));
+    let offered = |is, at: usize| {
+        let (_, node) = told(is).remove(at);
+        let actions = node.custom_actions().iter();
+        actions.map(|it| it.description.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(offered(Role::Button, 0), ["Pick", "Once", "Again"]);
+    assert_eq!(offered(Role::Label, 0), ["Two\nlines"], "of all of it");
+    assert_eq!(offered(Role::Label, 1), ["Two\nlines"]);
+    let does = |target_node, number| {
+        let request = ActionRequest {
+            action: Action::CustomAction,
+            target_tree: TreeId::ROOT,
+            target_node,
+            data: Some(ActionData::CustomAction(number)),
+        };
+        turns.input(Input::Access(request), Time::ZERO);
+        turns.look(|made, _| made.count)
+    };
+    assert_eq!(does(told(Role::Button)[0].0, 2), 1);
+    assert_eq!(fold().is_expanded(), Some(false));
+    assert_eq!(does(told(Role::Label)[1].0, 0), 11);
+}
+
+#[test]
 fn what_is_for_the_pointer_is_pressed_by_it_and_by_nothing_else() {
     use crate::window::accesskit::Role;
     fn view(_: &Made) -> El<Do> {
@@ -1031,6 +1129,24 @@ fn something_takes_the_keyboard_each_time_it_is_asked_for_and_not_each_time_it_i
         Some("Count"),
         "Tab left it, and drawing it again does not take the keyboard back"
     );
+}
+
+#[test]
+fn what_was_closed_and_is_opened_again_takes_the_keyboard_again() {
+    fn view(made: &Made) -> El<Do> {
+        let open = made.count % 2 == 1;
+        column([
+            button("Count", Do::Count),
+            maybe(open.then_some(3), |cause| {
+                slot("pad", Pad).takes_keys(Some(cause))
+            }),
+        ])
+    }
+    let turns = shown(view);
+    for has in [Some("pressed 0"), None, Some("pressed 0")] {
+        turns.raise(|app| app.step(Do::Count), Time::ZERO);
+        assert_eq!(focus(&turns).as_deref(), has);
+    }
 }
 
 /// Two pads, one of which may be asked for, and what it was told of the
@@ -1610,6 +1726,36 @@ fn what_a_press_did_shows_for_a_while_in_place_of_what_it_would_do() {
 }
 
 #[test]
+fn what_stands_beside_an_open_card_is_drawn_fainter_until_that_goes() {
+    fn view(_: &Made) -> El<Do> {
+        let bar = |name: &'static str| {
+            let card = layers([]).size(20.0, 20.0).fill(BLUE);
+            let bar = layers([]).size(50.0, 50.0).fill(RED).name(name);
+            bar.beside_glance(0.5)
+                .glances(Opens::After(Align::End), Time::ZERO, card)
+        };
+        column([bar("one"), bar("two"), space().height(100.0)]).cross(Align::Start)
+    }
+    let turns = shown(view);
+    let fills = || {
+        let boxes = drawn(&turns, Time::ZERO);
+        let fills = boxes.iter().filter_map(|it| match it {
+            What::Shape(shape) => Some(shape.fill),
+            _ => None,
+        });
+        fills.take(2).collect::<Vec<_>>()
+    };
+    let usual = fills()[0];
+    assert_eq!(fills(), [usual, usual]);
+    press_at(&turns, place(&turns, "one").centre());
+    let open = fills();
+    assert_eq!(open[0], usual);
+    assert_ne!(open[1], usual);
+    press_at(&turns, place(&turns, "two").centre());
+    assert_eq!(fills(), [open[1], usual]);
+}
+
+#[test]
 fn what_breathes_wakes_nobody_and_holds_still_under_what_covers_it() {
     fn view(made: &Made) -> El<Do> {
         let dot = layers([]).size(10.0, 10.0).fill(RED);
@@ -1975,12 +2121,7 @@ impl Window for Asked {
 }
 
 fn about(name: &str) -> Vec<Item<Do>> {
-    vec![Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(Do::Count),
-        ticked: false,
-        shortcut: None,
-    }]
+    vec![Item::new(name, Offer::Ready(Do::Count))]
 }
 
 #[test]
@@ -1996,7 +2137,7 @@ fn the_menu_key_is_about_the_row_chosen_in_the_list_that_has_the_keyboard() {
     turns.frame(Time::ZERO);
     key(&turns, Key::Tab);
     key(&turns, Key::Menu);
-    let Some(Ask::Menu { items, at }) = asked.0.borrow_mut().pop() else {
+    let Some(Ask::Menu { items, at, .. }) = asked.0.borrow_mut().pop() else {
         panic!("a menu")
     };
     assert!(matches!(&items[..], [MenuItem::Item { name, .. }] if name == "two"));

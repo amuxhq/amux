@@ -1,0 +1,11 @@
+button Back
+button planner, work
+button More
+text Move the journal.
+button Worked for <t> (folded)
+text Moving the journal as planned.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)

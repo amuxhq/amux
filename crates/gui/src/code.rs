@@ -19,7 +19,7 @@ use crate::el::{Came, El, Filling, Kept, Stands, slot};
 use crate::geom::{Point, Rect, point, rect};
 use crate::layout::Shop;
 use crate::pick::{By, Reads};
-use crate::sideways::Sideways;
+use crate::sideways::Aside;
 use crate::text::{Fonts, Lines, Paragraph, Shaped, Type, span};
 use crate::window::{Input, Time};
 
@@ -38,6 +38,7 @@ pub struct Code {
     wraps: bool,
     numbers: Option<(usize, Shade)>,
     fades: Option<Shade>,
+    after: f32,
 }
 
 /// Lines that keep to one line each, and scroll sideways where they are too
@@ -53,6 +54,7 @@ pub fn code(text: impl Into<Arc<str>>, set: Type, ink: Shade) -> Code {
         wraps: false,
         numbers: None,
         fades: None,
+        after: 0.0,
     }
 }
 
@@ -89,6 +91,12 @@ impl Code {
     /// Lines that go on past its end fade into this, which is behind them.
     pub fn fades(mut self, into: Shade) -> Self {
         self.fades = Some(into);
+        self
+    }
+
+    /// Room after its longest line, which is seen once it is scrolled there.
+    pub fn after(mut self, room: f32) -> Self {
+        self.after = room;
         self
     }
 
@@ -156,7 +164,7 @@ pub struct CodeKept {
     row: f32,
     /// The longest line, where they do not wrap.
     longest: Option<f32>,
-    aside: Sideways,
+    aside: Aside,
 }
 
 fn starts_of(text: &str, from: usize) -> impl Iterator<Item = usize> + '_ {
@@ -232,14 +240,17 @@ impl<A: 'static> Filling<A> for Code {
             letter: 0.0,
             row: 0.0,
             longest: None,
-            aside: Sideways::default(),
+            aside: Aside::default(),
         }
     }
 
     fn update(&self, kept: &mut CodeKept) {
         let was = std::mem::replace(&mut kept.said, self.clone());
         let same = Arc::ptr_eq(&was.text, &self.text) || was.text == self.text;
-        let set_so = |code: &Code| (code.set, code.leading, code.wraps, code.numbers.is_some());
+        let set_so = |code: &Code| {
+            let numbered = code.numbers.is_some();
+            (code.set, code.leading, code.wraps, numbered, code.after)
+        };
         if set_so(&was) != set_so(self) {
             *kept = Filling::<A>::make(self);
             return;
@@ -255,7 +266,7 @@ impl<A: 'static> Filling<A> for Code {
                 kept.set.remove(&last);
             } else {
                 *kept = CodeKept {
-                    aside: kept.aside,
+                    aside: kept.aside.clone(),
                     ..Filling::<A>::make(self)
                 };
             }
@@ -393,7 +404,7 @@ impl CodeKept {
             };
             longest = longest.max(wide);
         }
-        *self.longest.insert(longest.ceil())
+        *self.longest.insert(longest.ceil() + self.said.after)
     }
 
     fn set_line(&mut self, fonts: &mut Fonts, line: usize) -> &Set {
@@ -481,7 +492,7 @@ impl CodeKept {
 
     /// Where a line's words start, from the top left of all.
     fn from(&self, line: usize) -> Point {
-        point(self.gutter() - self.aside.gone(), self.top(line))
+        point(self.gutter() - self.aside.0.borrow().gone(), self.top(line))
     }
 }
 
@@ -562,11 +573,11 @@ impl Reads for CodeKept {
     }
 
     fn aside(&mut self, by: f32) -> bool {
-        self.aside.go(by)
+        self.aside.0.borrow_mut().go(by)
     }
 
     fn room_aside(&self) -> [f32; 2] {
-        self.aside.room()
+        self.aside.0.borrow().room()
     }
 }
 
@@ -587,8 +598,10 @@ impl<A> Kept<A> for CodeKept {
             true => 0.0,
             false => self.natural(&mut shop.fonts) + self.gutter() - at.width,
         };
-        let moved = self.aside.fit(most);
-        self.aside.pass(stands.now) || moved
+        let mut aside = self.aside.0.borrow_mut();
+        let moved = aside.fit(most, at.width - self.gutter());
+        let runs = aside.runs(stands.now);
+        aside.pass(stands.now) || moved || runs
     }
 
     fn paint(&mut self, shop: &mut Shop, at: Rect, brush: &mut Brush) {
@@ -633,7 +646,7 @@ impl<A> Kept<A> for CodeKept {
             brush.words(from, &lines, None);
         }
         if let Some(into) = self.said.fades
-            && self.aside.room()[1] > 0.0
+            && self.aside.0.borrow().room()[1] > 0.0
         {
             for step in 0..FADES {
                 let by = (step + 1) as f32 / FADES as f32;
@@ -643,23 +656,30 @@ impl<A> Kept<A> for CodeKept {
             }
         }
         brush.clip = whole;
-        self.aside.paint(brush, words, self.said.ink.faded(0.35));
+        self.aside
+            .0
+            .borrow()
+            .paint(brush, words, self.said.ink.faded(0.35));
         brush.clip = outer;
     }
 
     fn input(&mut self, input: &Input, _: Rect, _: Time) -> Came<A> {
         if let Input::Scroll(scroll) = input {
-            self.aside.go(-scroll.by.x);
+            self.aside.0.borrow_mut().go(-scroll.by.x);
         }
         Came::default()
     }
 
     fn takes_scroll(&self, by: Point) -> bool {
-        self.aside.takes(by)
+        self.aside.0.borrow().takes(by)
+    }
+
+    fn goes_aside(&self) -> Option<Aside> {
+        Some(self.aside.clone())
     }
 
     fn wakes(&self, _: Time) -> Option<Time> {
-        self.aside.wakes()
+        self.aside.0.borrow().wakes()
     }
 
     fn reads(&mut self) -> Option<&mut dyn Reads> {

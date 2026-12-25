@@ -1,0 +1,6 @@
+text Settle oneshot?
+text Settling stops it now.
+text Fake ACP Agent can’t reopen this conversation, so settling ends it for good.
+text Its chat and edits stay.
+button Cancel
+button Settle

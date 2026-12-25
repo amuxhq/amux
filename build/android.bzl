@@ -437,54 +437,6 @@ def _lines_impl(ctx: AnalysisContext) -> list[Provider]:
 
 _lines = rule(impl = _lines_impl, attrs = {"lines": attrs.list(attrs.string())})
 
-def _capture_impl(ctx: AnalysisContext) -> list[Provider]:
-    info = ctx.attrs.test[ExternalRunnerTestInfo]
-    out = ctx.actions.declare_output(ctx.label.name, dir = True)
-    properties = " ".join(["-D{}={}".format(k, v) for k, v in ctx.attrs.properties.items() if v])
-
-    # The JVM reads JAVA_TOOL_OPTIONS before the test's own arguments, so
-    # the output directory goes in as a property without the test target
-    # (and its key) knowing where its pictures go.
-    # A run that drew nothing (its test skipped itself) fails rather than
-    # leaving an empty directory in the cache.
-    script = 'out=$(pwd)/$1; shift; mkdir -p "$out" && JAVA_TOOL_OPTIONS="{} -D{}=$out" && export JAVA_TOOL_OPTIONS && "$@" || exit; [ -n "$(ls -A "$out")" ] || {{ echo "capture: the test wrote nothing" >&2; exit 1; }}'.format(
-        properties,
-        ctx.attrs.output_property,
-    )
-    ctx.actions.run(
-        cmd_args("/bin/sh", "-c", script, "--", out.as_output(), info.command),
-        env = info.env,
-        category = "robolectric_capture",
-    )
-    return [DefaultInfo(default_output = out)]
-
-_robolectric_capture = rule(
-    impl = _capture_impl,
-    attrs = {
-        "output_property": attrs.string(),
-        "properties": attrs.dict(attrs.string(), attrs.string(), sorted = False),
-        "test": attrs.dep(providers = [ExternalRunnerTestInfo]),
-        # Runs where the test would: on a Linux worker.
-        "_java_toolchain": toolchains_common.java_for_host_test(),
-    },
-)
-
-def robolectric_capture(name, test, properties, output_property, visibility = ["PUBLIC"]):
-    """What a Robolectric test (`test`) writes, as a directory: it runs as a
-    build action with the system `properties`, and `output_property` naming
-    the directory it writes to. For captures such as the storybook, whose
-    output is the point and which nothing compares."""
-    _robolectric_capture(
-        exec_compatible_with = LINUX_EXEC,
-        name = name,
-        test = test,
-        properties = properties,
-        output_property = output_property,
-        default_target_platform = PLATFORM,
-        target_compatible_with = LINUX_WORKERS,
-        visibility = visibility,
-    )
-
 # The debug key every local build signs with: Android's conventional one
 # (alias androiddebugkey, password android), committed so a build signs the
 # same wherever it runs. An APK signed with it installs over another only

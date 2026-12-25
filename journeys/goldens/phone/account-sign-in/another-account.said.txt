@@ -1,0 +1,4 @@
+text Signed in as another account
+text You signed in as grace@example.com, not ada@example.com.
+button Continue as grace@example.com
+button Cancel

@@ -1,0 +1,8 @@
+button Back
+heading Direct, notes · desk
+button Reload
+button More
+field Address | localhost:41874/direct.html
+text This page is calling localhost:41875 directly, which means this phone, not desk, so amux blocked it. Learn more
+button Learn more
+button Dismiss

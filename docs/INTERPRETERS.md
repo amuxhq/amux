@@ -79,8 +79,19 @@ in order: write bytes to the provider (`ProviderWrite`), reply to an input
 (`Inject`), send Claude a user message (`UserMessage`), send a Codex turn whose input carries attachments
 (`CodexTurnInput`), send an ACP prompt whose content carries attachments
 (`AcpPrompt`), save the provider's session or thread id for the next incarnation
-(`ProviderSession`), log a line for amux's developers (`Log`), write a blob an item refers to (`WriteBlob`), end the
+(`ProviderSession`), log a line for amux's developers (`Log`), write a blob an item refers to (`WriteBlob`), read
+the picture an item names into a blob (`ReadPicture`, answered by the `Picture` event), end the
 process (`Exit`), or end it as one whose provider never answered what opens its conversation (`Unstarted`).
+
+A Codex image generation step (`imageGeneration`) names the file Codex saved
+and nothing else, so the interpreter asks for it with `ReadPicture` when the
+step finishes and writes the step again with the picture attached. The agent
+process answers before it takes anything else, so the picture is there before
+the turn can end, after which the item could not change. Only the path Codex's
+item names is read, and only a picture within the attachment limit is kept.
+Steps copied from another chat stay a line, since the file may have changed. A
+viewed image (`imageView`) is never read: only what an agent presents becomes
+an attachment ([attachments](ATTACHMENTS.md)).
 
 ## Idle compaction
 

@@ -1,26 +1,32 @@
 //! The Agents tab: first run, no agents, busy fleet, families/subagents,
-//! search/filtering, signed out, large text, and settled.
+//! search/filtering, signed out, large text, settled, and what stands over
+//! the list.
 
+use app_core::accounts::Standing;
+use app_core::devices::DevicesAct;
 use app_core::fleet::{FleetAct, NoAgents};
-use app_core::kit::{HostNews, LocalNetwork};
+use app_core::kit::{HostNews, Kind, LocalNetwork, Notifying};
 use app_core::network::Sight;
 use app_core::{Act, DeviceLine, FieldId, RowState};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Step, World};
+use wire::ByteKey;
 
 use crate::pocket::{
-    ADA, BarePhone, HOUR, MAC, MINUTE, PHONE, Pocket, Screens, asks_to_run, finishes, repositories,
-    said, titled, works,
+    ADA, BarePhone, HOUR, MAC, MINUTE, PHONE, Pocket, Scene, Screens, asks_to_run, finishes,
+    qr_link_for, repositories, said, titled, works,
 };
 
-pub fn write(screens: &Screens) {
-    first_run(screens);
-    no_agents(screens);
-    busy_and_friends(screens);
-    unsent(screens);
-    subagents(screens);
-    signed_out(screens);
-}
+pub const SCENES: &[Scene] = &[
+    first_run,
+    no_agents,
+    busy_and_friends,
+    unsent,
+    subagents,
+    signed_out,
+    kept_away,
+    not_started,
+];
 
 fn first_run(screens: &Screens) {
     // 1. fleet.first-run: unpaired, signed in, one nearby machine found.
@@ -29,7 +35,7 @@ fn first_run(screens: &Screens) {
     let mac = w.machine(MAC);
     phone.sign_in(ADA);
     w.nearby(phone, mac);
-    let p = Pocket::at(w, phone, PhoneConfig::android());
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
     let list = p
         .app
         .screen()
@@ -102,7 +108,7 @@ fn first_run(screens: &Screens) {
         })),
         ..Default::default()
     };
-    let bare = BarePhone::new(Some((ADA, wire::Tier::Free)), vec![on_account]);
+    let mut bare = BarePhone::new(Some((ADA, wire::Tier::Free)), vec![on_account]);
     let devices = bare
         .app
         .screen()
@@ -125,7 +131,7 @@ fn no_agents(screens: &Screens) {
     let mac = w.machine(MAC);
     phone.sign_in(ADA);
     w.pair(phone, mac);
-    let p = Pocket::at(w, phone, PhoneConfig::android());
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
     let list = p
         .app
         .screen()
@@ -299,10 +305,10 @@ fn busy_and_friends(screens: &Screens) {
         .as_ref()
         .expect("fleet is on screen");
     assert_eq!(list.nothing, Some(NoAgents::NoneFound));
+    let show_all = list.show_all.clone();
     p.write(screens, "fleet.no-matches");
 
     // Clear search and open Settled page for fleet.settled extra story
-    let show_all = list.show_all.clone();
     p.press(&show_all);
     p.go(PhoneIntent::Open(PhonePage::Settled));
     assert_eq!(p.settled_names().len(), 3);
@@ -368,6 +374,86 @@ fn subagents(screens: &Screens) {
 }
 
 fn signed_out(screens: &Screens) {
-    let p = make_busy(false);
+    let mut p = make_busy(false);
     p.write(screens, "fleet.signed-out");
+}
+
+/// What keeps agents out of reach, or would tell of them, and can be mended.
+fn kept_away(screens: &Screens) {
+    let mut p = make_busy(true);
+    p.host(HostNews::Notifying(Notifying::NotAsked));
+    let notifications = &p.app.screen().pages.notifications;
+    assert!(notifications.as_ref().is_some_and(|it| it.offer));
+    p.write(screens, "fleet.notifications-offered");
+
+    p.host(HostNews::Notifying(Notifying::Allowed));
+    p.w.end_sign_ins(ADA);
+    p.w.advance(MINUTE);
+    let account = p.app.screen().pages.account.as_ref();
+    let standing = account.map(|it| it.account.standing);
+    assert_eq!(standing, Some(Standing::SignInAgain));
+    p.write(screens, "fleet.sign-in-again");
+
+    let studio = wire::HostEntry::trusted_host(
+        vec![2; 16],
+        "Studio",
+        wire::trusted::Reach::Away(wire::Away {}),
+    );
+    let mut bare = BarePhone::new(Some((ADA, wire::Tier::Free)), vec![studio]);
+    // With one paired, the list of agents hears of the devices only while
+    // another is being paired.
+    let profile = ByteKey(bare.profile.clone());
+    let link = DevicesAct::PairByLink(qr_link_for(MAC));
+    bare.go(Act::Devices(profile, link));
+    let devices = bare.app.screen().pages.devices.as_ref();
+    let mut rows = devices.expect("one is being paired").rows.iter();
+    assert!(rows.any(|row| row.line == DeviceLine::Away));
+    bare.write(screens, "fleet.device-away");
+}
+
+/// A message left in New Agent, and one that comes back there with nothing
+/// started.
+fn not_started(screens: &Screens) {
+    let mut w = World::new(1);
+    let phone = w.phone(PHONE);
+    let mac = w.machine(MAC);
+    phone.sign_in(ADA);
+    w.at_account(ADA, |a| a.pays = true);
+    w.pair(phone, mac);
+    repositories(mac, &["src/amux"]);
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
+    let tidy = titled(mac, "claude", "src/amux", "Tidy the file explorer");
+    let said = "Both sizes are in and the tests pass.";
+    finishes(mac, &tidy, "Tidy the file explorer.", said);
+    p.w.settle();
+
+    p.go(PhoneIntent::Open(PhonePage::NewAgent));
+    let page = p.app.screen().pages.new_agent.as_ref();
+    let page = page.expect("New Agent is open");
+    let folder = page.folder.as_ref().expect("one is chosen").path.clone();
+    std::fs::rename(&folder, format!("{folder}-moved")).expect("it is moved away");
+    let start = page.start.clone();
+    let made = p.w.hold_request(&p.app, Kind::CreateAgent, mac);
+    p.press(&start);
+    // Written to the new agent while it was on its way.
+    let top = p.app.screen().frame.stack.last();
+    let chat = top
+        .and_then(|at| at.page.chat())
+        .expect("its chat is on top");
+    let field = FieldId::Message(chat.clone());
+    p.app
+        .type_into(&field, "Find out why the first frame takes so long.");
+    p.w.settle();
+    p.back();
+    p.w.release(made);
+    p.w.settle();
+    assert!(p.app.screen().frame.not_made.is_some());
+    p.write(screens, "fleet.not-started");
+
+    p.go(PhoneIntent::Open(PhonePage::NewAgent));
+    p.write(screens, "new-agent.not-started");
+
+    p.back();
+    assert!(p.app.screen().frame.waiting.is_some());
+    p.write(screens, "fleet.draft-in-new-agent");
 }

@@ -1,7 +1,5 @@
 package sh.amux.features
 
-import android.content.SharedPreferences
-import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -41,7 +39,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -58,11 +58,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -80,17 +80,18 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import sh.amux.appcore.CardView
+import sh.amux.appcore.LiveWork
+import sh.amux.appcore.Offer
 import sh.amux.design.AmuxIcon
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Icon
 import sh.amux.design.IconSize
-import sh.amux.design.LocalAmuxPhotographed
 import sh.amux.design.Motion
 import sh.amux.design.Space
 import sh.amux.design.ThumbTarget
-import sh.amux.uistate.AgentKey
-import sh.amux.words.LiveWork
 
 /**
  * How far the overview has come in over the chat from the right, as a share
@@ -158,6 +159,12 @@ class OverviewReveal internal constructor(private val scope: CoroutineScope) {
         }
     }
 
+    /** Back out of sight, unless a finger has it by now or it was opened. */
+    internal fun stopLeaning() {
+        leaning?.cancel()
+        if (!open && !dragging && showing) settle(false)
+    }
+
     companion object {
         /**
          * Where a drag ends, given the share of the card that shows, whether
@@ -187,34 +194,40 @@ fun rememberOverviewReveal(): OverviewReveal {
 }
 
 /**
- * When the overview leans in on its own to show it is there. It is a lesson,
- * taught where there is something to see: the first time the tab appears in a
- * chat, in no more than three chats, and never again once the person has
- * opened the overview by any way in.
+ * The chat's [card], pulled in over the chat by its tab: open where the core
+ * says it is, and a finger that opens or closes it tells the core so. The
+ * core says when the tab speaks and when the card leans in to teach it.
+ * [insets] and [dock] are as [OverviewLayer] has them.
  */
-@Stable
-class OverviewLesson(private val prefs: SharedPreferences) {
-    /**
-     * Whether to lean in now, in the chat of [agent]; a yes counts as one of
-     * the times it has.
-     */
-    fun begins(agent: AgentKey?): Boolean {
-        if (agent == null || prefs.getBoolean(LEARNED, false)) return false
-        val chats = prefs.getStringSet(CHATS, null).orEmpty()
-        if (chats.size >= MOST || agent.toString() in chats) return false
-        prefs.edit().putStringSet(CHATS, chats + agent.toString()).apply()
-        return true
+@Composable
+internal fun ChatCardLayer(
+    card: CardView,
+    reveal: OverviewReveal,
+    insets: PaddingValues,
+    dock: () -> Dp,
+    press: (Offer) -> Unit,
+    goneOn: () -> Unit,
+    content: @Composable (room: Dp) -> Unit,
+) {
+    val now by rememberUpdatedState(card)
+    LaunchedEffect(card.open) {
+        if (card.open != reveal.open) if (card.open) reveal.open() else reveal.close()
     }
-
-    fun learned() {
-        if (!prefs.getBoolean(LEARNED, false)) prefs.edit().putBoolean(LEARNED, true).remove(CHATS).apply()
+    LaunchedEffect(reveal) {
+        snapshotFlow { reveal.open }.drop(1).collect { if (it != now.open) press(now.turn) }
     }
-
-    private companion object {
-        const val MOST = 3
-        const val LEARNED = "overview.learned"
-        const val CHATS = "overview.lessons"
-    }
+    LaunchedEffect(card.teaches) { if (card.teaches) reveal.leanIn() else reveal.stopLeaning() }
+    // Whoever takes the tab needs no more telling, though they may let it go.
+    LaunchedEffect(reveal.dragging) { if (reveal.dragging) goneOn() }
+    OverviewLayer(
+        reveal = reveal,
+        live = card.live,
+        speaks = card.speaks && !reveal.dragging,
+        insets = insets,
+        dock = dock,
+        onOpen = reveal::open,
+        card = content,
+    )
 }
 
 /**
@@ -226,32 +239,16 @@ class OverviewLesson(private val prefs: SharedPreferences) {
  * goes back. Back with the card open puts the card away.
  *
  * [insets] is what the system and the top bar keep of the screen, and
- * [dock] how tall what stands under the transcript is. [live] is what the tab
+ * [dock] how tall what stands under the transcript is, asked as the tab is placed. [live] is what the tab
  * says; with nothing live there is no tab, unless a finger holds it.
  */
 @Composable
 fun OverviewLayer(
     reveal: OverviewReveal,
     live: LiveWork?,
-    agent: AgentKey?,
-    insets: PaddingValues,
-    dock: Dp,
-    onOpen: () -> Unit,
-    lesson: OverviewLesson? = null,
-    card: @Composable (room: Dp) -> Unit,
-) {
-    LaunchedEffect(reveal.open) { if (reveal.open) lesson?.learned() }
-    OverviewLayer(reveal, live, speaks(live, reveal, agent, lesson), insets, dock, onOpen, card)
-}
-
-/** The layer as above, with [speaks] said by whoever knows when the tab speaks. */
-@Composable
-fun OverviewLayer(
-    reveal: OverviewReveal,
-    live: LiveWork?,
     speaks: Boolean,
     insets: PaddingValues,
-    dock: Dp,
+    dock: () -> Dp,
     onOpen: () -> Unit,
     card: @Composable (room: Dp) -> Unit,
 ) {
@@ -328,7 +325,7 @@ fun OverviewLayer(
                 .padding(bottom = insets.calculateBottomPadding())
                 .offset {
                     val x = reveal.shown.value * reveal.wayPx
-                    val rest = (dock + TabLift).toPx()
+                    val rest = (dock() + TabLift).toPx()
                     // On the card's straight edge even beside a card shorter
                     // than what stands at the chat's foot.
                     val most = (CardFoot - TabHeight - CardRound).toPx() + cardPx
@@ -362,55 +359,21 @@ fun OverviewLayer(
                         .semantics(mergeDescendants = true) {
                             contentDescription = say
                             stateDescription = work.words
-                            reportedLabel = say
-                            reportedValue = work.words
                         }
-                        .testTag(ChatScreenTags.TAB)
+                        .testTag(TestTags.OVERVIEW_TAB)
                         // The finger's target reaches into the margin around
                         // a tab too slight to press on its own.
                         .padding(start = ThumbTarget.MinSize - TabHandle, top = Space.l, bottom = Space.s),
                 ) {
-                    OverviewTab(work = work, speaks = speaks && !reveal.dragging, riding = reveal.showing)
+                    OverviewTab(
+                        work = work, speaks = speaks && !reveal.dragging, riding = reveal.showing,
+                        // The button says them.
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
                 }
             }
         }
     }
-}
-
-/**
- * Whether the tab says what is live in words: for a few seconds as it
- * arrives, and again when the person's turn comes; then it keeps only its
- * handle. The first time, the card leans in with it to show what it is the
- * edge of.
- */
-@Composable
-private fun speaks(live: LiveWork?, reveal: OverviewReveal, agent: AgentKey?, lesson: OverviewLesson?): Boolean {
-    val photographed = LocalAmuxPhotographed.current
-    val touchExplored = LocalContext.current.getSystemService(AccessibilityManager::class.java)
-        ?.isTouchExplorationEnabled == true
-    val teaches = !Motion.isReducedMotion() && !touchExplored
-    val turn = live?.needsYou
-    var speaks by remember { mutableStateOf(true) }
-    var before by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(turn, photographed) {
-        val was = before
-        before = turn
-        if (turn == null) return@LaunchedEffect
-        val news = was == null || (turn && !was)
-        if (news) speaks = true
-        if (photographed) return@LaunchedEffect
-        if (news && teaches && !reveal.open && !reveal.dragging && lesson?.begins(agent) == true) {
-            delay(600L)
-            // Unless the person has had it in hand meanwhile.
-            if (speaks) reveal.leanIn()
-            delay(2_000L)
-        }
-        delay(4_000L)
-        speaks = false
-    }
-    val inHand = reveal.open || reveal.dragging
-    LaunchedEffect(inHand) { if (inHand) speaks = false }
-    return speaks
 }
 
 /**
@@ -427,9 +390,9 @@ private fun speaks(live: LiveWork?, reveal: OverviewReveal, agent: AgentKey?, le
 fun OverviewTab(work: LiveWork, speaks: Boolean, riding: Boolean, modifier: Modifier = Modifier) {
     val colors = AmuxTheme.colors
     val hairline = AmuxTheme.metrics.hairline
-    val fill = if (work.needsYou) colors.accent else colors.raised
-    val ink = if (work.needsYou) colors.onAccent else colors.ink
-    val grabber = if (work.needsYou) colors.onAccent.copy(alpha = 0.65f) else colors.inkFaint.copy(alpha = 0.75f)
+    val fill = if ((work is LiveWork.Waiting)) colors.accent else colors.raised
+    val ink = if ((work is LiveWork.Waiting)) colors.onAccent else colors.ink
+    val grabber = if ((work is LiveWork.Waiting)) colors.onAccent.copy(alpha = 0.65f) else colors.inkFaint.copy(alpha = 0.75f)
     val spec: FiniteAnimationSpec<Float> = Motion.standardAnimationSpec()
     val said: State<Float> = animateFloatAsState(if (speaks) 1f else 0f, spec, label = "overviewTab")
     Box(
@@ -440,7 +403,7 @@ fun OverviewTab(work: LiveWork, speaks: Boolean, riding: Boolean, modifier: Modi
                 // stands over, without a shadow to blur its edge.
                 if (!riding) drawPath(outline, colors.ground, style = Stroke(5.dp.toPx()))
                 drawPath(outline, fill)
-                if (!work.needsYou) {
+                if (!(work is LiveWork.Waiting)) {
                     clipPath(outline) {
                         drawPath(
                             tabOutline(size, 13.dp.toPx(), closed = false),
@@ -479,9 +442,7 @@ fun OverviewTab(work: LiveWork, speaks: Boolean, riding: Boolean, modifier: Modi
                         if (!speaks) Modifier.clearAndSetSemantics {} else Modifier
                             .semantics(mergeDescendants = true) {
                                 hideFromAccessibility()
-                                reportedLabel = work.words
-                            }
-                            .testTag(ChatScreenTags.TAB_WORDS),
+                            },
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -489,7 +450,7 @@ fun OverviewTab(work: LiveWork, speaks: Boolean, riding: Boolean, modifier: Modi
                 Icon(
                     icon = work.icon,
                     contentDescription = null,
-                    tint = if (work.needsYou) colors.onAccent else colors.inkMuted,
+                    tint = if ((work is LiveWork.Waiting)) colors.onAccent else colors.inkMuted,
                     modifier = Modifier.size(IconSize.Inline),
                 )
                 Text(
@@ -504,6 +465,22 @@ fun OverviewTab(work: LiveWork, speaks: Boolean, riding: Boolean, modifier: Modi
         }
     }
 }
+
+/** What the tab says. */
+private val LiveWork.words: String
+    get() = when (this) {
+        is LiveWork.Waiting -> {
+            val name = name
+            when {
+                !name.isNullOrEmpty() -> "$name needs you"
+                count == 1u -> "A subagent needs you"
+                else -> "$count subagents need you"
+            }
+        }
+        is LiveWork.Tasks -> "$done of $total tasks"
+        is LiveWork.Subagents -> if (v1 == 1u) "1 subagent" else "$v1 subagents"
+        is LiveWork.Background -> "$v1 in background"
+    }
 
 private val LiveWork.icon: AmuxIcon
     get() = when (this) {

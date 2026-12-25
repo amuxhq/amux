@@ -43,7 +43,7 @@ macro_rules! turn_columns {
     () => {
         "turn, revision, first_position, last_position, started_at_ms, \
          ended_at_ms, outcome, opened_by, steers, answer, body, exit_cause, exit_detail, exit_code, \
-         exit_signal"
+         exit_signal, presented"
     };
 }
 
@@ -341,8 +341,8 @@ fn item_row(row: &Row<'_>) -> rusqlite::Result<(Item, Option<Vec<u8>>)> {
     ))
 }
 
-/// A turns row with its three key lists still encoded.
-type RawTurn = (Turn, [Option<Vec<u8>>; 3]);
+/// A turns row with its four key lists still encoded.
+type RawTurn = (Turn, [Option<Vec<u8>>; 4]);
 
 fn turn_row(row: &Row<'_>) -> rusqlite::Result<RawTurn> {
     let order = |at: usize| -> rusqlite::Result<u64> {
@@ -360,6 +360,7 @@ fn turn_row(row: &Row<'_>) -> rusqlite::Result<RawTurn> {
             opened_by: Vec::new(),
             steers: Vec::new(),
             answer: Vec::new(),
+            presented: Vec::new(),
             body: row.get::<_, Option<Vec<u8>>>(10)?.unwrap_or_default(),
             exit: match row.get::<_, Option<i32>>(11)? {
                 Some(cause) => Some(wire::IncarnationEnd {
@@ -371,15 +372,18 @@ fn turn_row(row: &Row<'_>) -> rusqlite::Result<RawTurn> {
                 None => None,
             },
         },
-        [row.get(7)?, row.get(8)?, row.get(9)?],
+        [row.get(7)?, row.get(8)?, row.get(9)?, row.get(15)?],
     ))
 }
 
-fn finish_turn((mut turn, [opened_by, steers, answer]): RawTurn) -> Result<Turn, StoreError> {
+fn finish_turn(
+    (mut turn, [opened_by, steers, answer, presented]): RawTurn,
+) -> Result<Turn, StoreError> {
     let keys = |column: Option<Vec<u8>>| decode_keys(column.as_deref().unwrap_or_default());
     turn.opened_by = keys(opened_by)?;
     turn.steers = keys(steers)?;
     turn.answer = keys(answer)?;
+    turn.presented = keys(presented)?;
     Ok(turn)
 }
 
@@ -1278,7 +1282,7 @@ impl Rows<'_> {
         const SQL: &str = concat!(
             "INSERT INTO turns (origin_host, agent_id, ",
             turn_columns!(),
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
              ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
              revision = excluded.revision, first_position = excluded.first_position, \
              last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
@@ -1286,7 +1290,8 @@ impl Rows<'_> {
              opened_by = excluded.opened_by, steers = excluded.steers, \
              answer = excluded.answer, body = excluded.body, \
              exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
-             exit_code = excluded.exit_code, exit_signal = excluded.exit_signal"
+             exit_code = excluded.exit_code, exit_signal = excluded.exit_signal, \
+             presented = excluded.presented"
         );
         let order = |order: u64| (order != 0).then(|| signed(order));
         let exit = turn.exit.as_ref();
@@ -1308,6 +1313,7 @@ impl Rows<'_> {
             exit.and_then(|exit| exit.detail.as_deref()),
             exit.and_then(|exit| exit.exit_code),
             exit.and_then(|exit| exit.signal),
+            encode_keys(&turn.presented),
         ])?;
         Ok(())
     }
@@ -1318,7 +1324,7 @@ impl Rows<'_> {
         const SQL: &str = concat!(
             "INSERT INTO turns (origin_host, agent_id, ",
             turn_columns!(),
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17) \
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
              ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
              revision = excluded.revision, first_position = excluded.first_position, \
              last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
@@ -1326,7 +1332,8 @@ impl Rows<'_> {
              opened_by = excluded.opened_by, steers = excluded.steers, \
              answer = excluded.answer, body = excluded.body, \
              exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
-             exit_code = excluded.exit_code, exit_signal = excluded.exit_signal \
+             exit_code = excluded.exit_code, exit_signal = excluded.exit_signal, \
+             presented = excluded.presented \
              WHERE excluded.revision > turns.revision"
         );
         let order = |order: u64| (order != 0).then(|| signed(order));
@@ -1349,6 +1356,7 @@ impl Rows<'_> {
             exit.and_then(|exit| exit.detail.as_deref()),
             exit.and_then(|exit| exit.exit_code),
             exit.and_then(|exit| exit.signal),
+            encode_keys(&turn.presented),
         ])?;
         Ok(changed > 0)
     }

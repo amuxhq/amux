@@ -13,16 +13,10 @@ import android.util.Printer
 import android.view.Choreographer
 import android.view.FrameMetrics
 import android.view.Window
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+import android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -57,16 +51,12 @@ internal interface BenchApp {
  * which on an emulator counts its host's GPU too), the main
  * thread's CPU time, the process's proportional set size and the bytes the
  * app's uid received. Whether the screen shows a turn's words is read from
- * the Compose semantics tree once a frame, so a benchmark needs no
- * knowledge of how the conversation is built; that reading runs on the
- * main thread and is counted with the rest. Marks at work can be held
- * still, to tell what their breath costs from what the rest does.
+ * what TalkBack finds once a frame, so a benchmark needs no knowledge of
+ * how the conversation is built; that reading runs on the main thread and
+ * is counted with the rest.
  */
 internal object BenchDoor {
     private var probe: Probe? = null
-
-    private val _breathing = MutableStateFlow(true)
-    val breathing: StateFlow<Boolean> = _breathing.asStateFlow()
 
     suspend fun handle(obj: JsonObject): String {
         val op = obj.string("op") ?: return error("bench requires 'op'")
@@ -96,12 +86,7 @@ internal object BenchDoor {
             }
             "newest" -> newest(obj)
             "scroll" -> scroll(obj.int("pages") ?: 30)
-            "fold" -> fold(obj)
-            "breathe" -> {
-                _breathing.value = obj.boolean("on") ?: true
-                awaitFrame()
-                reply { put("breathing", _breathing.value) }
-            }
+            "fold" -> fold()
             else -> error("no bench op $op")
         }
     }
@@ -171,14 +156,8 @@ internal object BenchDoor {
             if (SystemClock.elapsedRealtimeNanos() > deadline) {
                 return error("the chat never showed \"$mark\"")
             }
-            val jump = roots().firstNotNullOfOrNull { root ->
-                find(root) { it.config.getOrNull(SemanticsProperties.TestTag) == TO_NEWEST }
-            }?.config?.getOrNull(SemanticsActions.OnClick)?.action
-            if (jump != null) {
-                jump.invoke()
-            } else {
-                feed()?.config?.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, 100_000f)
-            }
+            val jump = Heard.all().firstOrNull { it.said.name == TO_NEWEST }
+            if (jump == null) Heard.list()?.performAction(ACTION_SCROLL_FORWARD) else jump.press()
             awaitFrame()
             awaitFrame()
         }
@@ -193,16 +172,13 @@ internal object BenchDoor {
      */
     private suspend fun scroll(pages: Int): String {
         val window = DoorHost.benchActivity()?.window ?: return error("no activity on screen")
-        val feed = feed() ?: return error("no conversation feed on screen")
-        val scrollBy = feed.config.getOrNull(SemanticsActions.ScrollBy)?.action
-            ?: return error("the feed does not scroll")
-        val height = feed.boundsInRoot.height * 0.9f
+        val feed = Heard.list() ?: return error("no conversation feed on screen")
         val running = Probe(window).also { it.start() }
         val times = mutableListOf<Double>()
         for (page in 0 until pages) {
             val before = signature()
             val began = SystemClock.elapsedRealtimeNanos()
-            scrollBy.invoke(0f, -height)
+            feed.performAction(ACTION_SCROLL_BACKWARD)
             val deadline = began + 5_000_000_000L
             var moved = false
             while (SystemClock.elapsedRealtimeNanos() < deadline) {
@@ -223,146 +199,55 @@ internal object BenchDoor {
     }
 
     /**
-     * Opens the lowest folded row on screen that opens on a tap and whose
-     * tag starts with one of `tags` (a folded run today; a folded turn's
-     * line once turns fold),
-     * paging back up to five screens to find one, and answers the time
-     * from the tap to the first frame that draws it open. A row that does
-     * not read as open within five seconds of the tap is not found: a tap
-     * that did nothing must not pass for a sample.
+     * Opens the lowest folded row on screen, paging back up to five screens
+     * to find one, and answers the time from the tap to the first frame that
+     * draws it open. A row that does not read as open within five seconds of
+     * the tap is not found: a tap that did nothing must not pass for a
+     * sample.
      */
-    private suspend fun fold(obj: JsonObject): String {
-        val activity = DoorHost.benchActivity() ?: return error("no activity on screen")
-        val window = activity.window
-        val tags = (obj["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-            ?: listOf("chat.row.run")
-        // A row that opens in place says whether it is open, in the chat's
-        // own words, looked up by name: the features module's resources are
-        // merged into the app's, whose debug code does not see their class.
-        val word = { name: String ->
-            activity.getString(activity.resources.getIdentifier(name, "string", activity.packageName))
-        }
-        val folded = word("state_collapsed")
-        val open = word("state_expanded")
+    private suspend fun fold(): String {
+        val window = DoorHost.benchActivity()?.window ?: return error("no activity on screen")
         for (attempt in 0..5) {
-            val target = lowestTagged(tags) { it.config.getOrNull(SemanticsProperties.StateDescription) == folded }
-            val opener = target?.let(::clickable)
-            val click = opener?.config?.getOrNull(SemanticsActions.OnClick)?.action
-            if (target != null && opener != null && click != null) {
-                val before = signature()
-                val running = Probe(window).also { it.start() }
-                val began = SystemClock.elapsedRealtimeNanos()
-                click.invoke()
-                val deadline = began + 5_000_000_000L
-                var opened = false
-                while (SystemClock.elapsedRealtimeNanos() < deadline) {
-                    awaitFrame()
-                    if (stateOf(opener.id) == open && signature() != before) {
-                        opened = true
-                        break
-                    }
-                }
-                val drawn = SystemClock.elapsedRealtimeNanos()
-                if (!opened) {
-                    running.stop()
+            val folded = Heard.all().filter { it.said.open == false }.maxByOrNull { it.said.frame.y }
+            if (folded == null) {
+                if (Heard.list()?.performAction(ACTION_SCROLL_BACKWARD) != true) break
+                awaitFrame()
+                awaitFrame()
+                continue
+            }
+            val name = folded.said.name
+            val running = Probe(window).also { it.start() }
+            val began = SystemClock.elapsedRealtimeNanos()
+            folded.press()
+            val deadline = began + 5_000_000_000L
+            while (SystemClock.elapsedRealtimeNanos() < deadline) {
+                awaitFrame()
+                if (Heard.all().any { it.said.name == name && it.said.open == true }) {
+                    val drawn = SystemClock.elapsedRealtimeNanos()
                     return reply {
-                        put("found", false)
-                        put("tag", target.config.getOrNull(SemanticsProperties.TestTag) ?: "")
-                        put("reason", "the row did not draw open within five seconds of the tap")
+                        put("found", true)
+                        put("name", name)
+                        put("drawn_ms", (drawn - began) / 1e6)
+                        running.stop(this)
                     }
-                }
-                return reply {
-                    put("found", true)
-                    put("tag", target.config.getOrNull(SemanticsProperties.TestTag) ?: "")
-                    put("drawn_ms", (drawn - began) / 1e6)
-                    running.stop(this)
                 }
             }
-            val feed = feed() ?: break
-            val scrollBy = feed.config.getOrNull(SemanticsActions.ScrollBy)?.action ?: break
-            scrollBy.invoke(0f, -feed.boundsInRoot.height * 0.9f)
-            awaitFrame()
-            awaitFrame()
+            running.stop()
+            return reply {
+                put("found", false)
+                put("name", name)
+                put("reason", "the row did not draw open within five seconds of the tap")
+            }
         }
         return reply { put("found", false) }
     }
 
     // --- reading the screen ---------------------------------------------------
 
-    private fun roots(): List<SemanticsNode> =
-        DoorHost.benchRoots().map { (_, root: RootForTest) -> root.semanticsOwner.rootSemanticsNode }
+    private fun shows(mark: String): Boolean = Heard.all().any { mark in it.said.name }
 
-    private fun shows(mark: String): Boolean = roots().any { root -> find(root) { node -> textOf(node).contains(mark) } != null }
-
-    /** The open-or-folded word of the node `id` names, as it is drawn now. */
-    private fun stateOf(id: Int): String? = roots().firstNotNullOfOrNull { root ->
-        find(root) { it.id == id }
-    }?.config?.getOrNull(SemanticsProperties.StateDescription)
-
-    private fun feed(): SemanticsNode? = roots().asReversed().firstNotNullOfOrNull { root ->
-        find(root) { it.config.getOrNull(SemanticsProperties.TestTag) == FEED }
-    }
-
-    /** What the feed draws, as the texts and places of its rows: a page moved when this did. */
-    private fun signature(): List<Pair<String, Float>> {
-        val feed = feed() ?: return emptyList()
-        val out = mutableListOf<Pair<String, Float>>()
-        fun walk(node: SemanticsNode) {
-            val text = textOf(node)
-            if (text.isNotEmpty()) out.add(text to node.boundsInRoot.top)
-            node.children.forEach(::walk)
-        }
-        walk(feed)
-        return out
-    }
-
-    /**
-     * The lowest row on screen tagged with one of `tags` whose tap target
-     * `accepts` says may be tapped.
-     */
-    private fun lowestTagged(tags: List<String>, accepts: (SemanticsNode) -> Boolean): SemanticsNode? {
-        val feed = feed() ?: return null
-        val visible = feed.boundsInRoot
-        var lowest: SemanticsNode? = null
-        fun walk(node: SemanticsNode) {
-            val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-            val bounds = node.boundsInRoot
-            if (tag != null && tags.any { tag.startsWith(it) } && clickable(node)?.let(accepts) == true &&
-                bounds.top >= visible.top && bounds.bottom <= visible.bottom &&
-                (lowest == null || bounds.top > lowest!!.boundsInRoot.top)
-            ) {
-                lowest = node
-            }
-            node.children.forEach(::walk)
-        }
-        walk(feed)
-        return lowest
-    }
-
-    /** What a tap on `node` reaches: itself, a descendant or an ancestor that opens on a click. */
-    private fun clickable(node: SemanticsNode): SemanticsNode? {
-        fun opens(candidate: SemanticsNode) = candidate.config.getOrNull(SemanticsActions.OnClick) != null
-        find(node, ::opens)?.let { return it }
-        var parent = node.parent
-        while (parent != null) {
-            if (opens(parent)) return parent
-            parent = parent.parent
-        }
-        return null
-    }
-
-    private fun textOf(node: SemanticsNode): String {
-        val texts = node.config.getOrNull(SemanticsProperties.Text) ?: return ""
-        return texts.joinToString("\n") { it.text }
-    }
-
-    private fun find(node: SemanticsNode, predicate: (SemanticsNode) -> Boolean): SemanticsNode? {
-        if (predicate(node)) return node
-        for (child in node.children) {
-            find(child, predicate)?.let { return it }
-        }
-        return null
-    }
+    /** What the chat draws, as the words and places of its rows: a page moved when this did. */
+    private fun signature(): List<Pair<String, Double>> = Heard.all().map { it.said.name to it.said.frame.y }
 
     private suspend fun awaitFrame() {
         val next = CompletableDeferred<Unit>()
@@ -391,8 +276,7 @@ internal object BenchDoor {
 
     private fun JsonObject.double(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
 
-    private const val FEED = "chat.feed"
-    private const val TO_NEWEST = "chat.toNewest"
+    private const val TO_NEWEST = "Go to newest"
 
     /** Texts the feed draws once a chat's rows are on screen, not a notice. */
     private const val ROWS_DRAWN = 3

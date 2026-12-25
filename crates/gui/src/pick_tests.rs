@@ -4,6 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use accesskit::{NodeId, Role};
+
+use crate::access::for_fingers;
 use crate::el::*;
 use crate::geom::{Point, Rect, point, size};
 use crate::paint::{Layer, What};
@@ -11,8 +14,8 @@ use crate::tests::{AROUND, INK, WASH, say, theme};
 use crate::text::{Span, Type, span};
 use crate::turns::{App, Turns};
 use crate::window::{
-    Around, Ask, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem, Modifiers,
-    Press, Scroll, Scrolling, Time, Window,
+    Around, Ask, Button, Clip, Content, Cursor, Edit, Fingers, Input, Key, KeyPress, MenuItem,
+    Modifiers, Press, Scroll, Scrolling, Time, Window,
 };
 
 const SET: Type = Type::words(15.0);
@@ -113,12 +116,10 @@ fn message(made: &Made) -> El<Do> {
     )
     .gap(10.0)
     .selects_with(|words| {
-        vec![Item::Do {
-            name: "Reply".into(),
-            offer: Offer::Ready(Do::Reply(words.to_owned())),
-            ticked: false,
-            shortcut: None,
-        }]
+        vec![Item::new(
+            "Reply",
+            Offer::Ready(Do::Reply(words.to_owned())),
+        )]
     })
 }
 
@@ -225,6 +226,32 @@ impl Hands {
 }
 
 #[test]
+fn a_reader_hears_the_name_of_what_stands_among_words() {
+    let hands = shown(message);
+    let told = hands.turns.access().nodes;
+    let said = told.iter().find_map(|(_, one)| one.value());
+    assert_eq!(said, Some("see the docs and plan.md"));
+}
+
+#[test]
+fn voiceover_finds_a_link_after_the_words_it_is_in() {
+    let hands = shown(message);
+    let mut told = hands.turns.access();
+    for_fingers(&mut told, Fingers::Apple, 1.0);
+    let one = |id: &NodeId| &told.nodes.iter().find(|(it, _)| it == id).unwrap().1;
+    let around = told.nodes.iter().find_map(|(_, node)| {
+        let kids: Vec<_> = node.children().iter().map(one).collect();
+        let at = kids.iter().position(|it| it.role() == Role::Link)?;
+        Some((kids[at - 1], kids[at]))
+    });
+    let (words, link) = around.expect("a link beside words");
+    assert_eq!(words.value(), Some("see the docs and plan.md"));
+    let left = words.children().iter().map(one);
+    assert!(left.map(|it| it.role()).all(|role| role != Role::Link));
+    assert_eq!(link.label(), Some("the docs"));
+}
+
+#[test]
 fn a_drag_goes_through_paragraphs_lists_and_tables_and_copies_what_is_written() {
     let hands = shown(message);
     let table_end = hands.place("2");
@@ -300,7 +327,7 @@ fn a_selection_stays_on_its_words_while_more_arrive_under_it() {
 #[test]
 fn a_link_opens_when_pressed_and_not_when_words_are_dragged_from_it() {
     let hands = shown(message);
-    let line = hands.place("see the docs and \u{fffc}");
+    let line = hands.place("see the docs and plan.md");
     let link = point(line.x + 50.0, line.centre().y);
     hands.turns.input(Input::Moved(link), Time::ZERO);
     assert_eq!(hands.turns.wants().cursor, Cursor::Hand);

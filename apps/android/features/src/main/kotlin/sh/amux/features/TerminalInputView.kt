@@ -5,12 +5,13 @@ import android.text.InputType
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import sh.amux.appvalues.TerminalKeyPress
-import sh.amux.appvalues.TerminalNamedKey
+import sh.amux.appcore.TerminalKeyPress
+import sh.amux.appcore.TerminalNamedKey
 
 /**
  * What the keyboard types a terminal through: a view that draws nothing and
@@ -32,12 +33,30 @@ internal class TerminalInputView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    /** The keyboard is to be up and is not yet: a menu or a dialog, which are windows of their own, has it. */
+    var owed = false
+        private set
+
     fun showKeyboard() {
         requestFocus()
-        keyboard()?.showSoftInput(this, 0)
+        owed = true
+        if (hasWindowFocus()) keyboard()?.showSoftInput(this, 0)
+    }
+
+    fun keyboardCame() {
+        owed = false
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!isFocused) return
+        // The window's own connection to the keyboard is made after this.
+        if (hasWindowFocus && owed) post { showKeyboard() }
+        if (!hasWindowFocus && rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) owed = true
     }
 
     fun hideKeyboard() {
+        owed = false
         keyboard()?.hideSoftInputFromWindow(windowToken, 0)
     }
 

@@ -1,8 +1,8 @@
 //! What a phone story needs from the app it drives, whichever phone runs
 //! it: the iPhone app on its simulator (`phone.rs`) or the Android app on
-//! its emulator (`android.rs`). Both apps answer the same debug door verbs
-//! and name what they draw by the same element identifiers, with the same
-//! words and values, so one story reads the same on either; what the
+//! its emulator (`android.rs`). Both apps answer the same debug door verbs,
+//! and a story finds things on either as a person using a screen reader
+//! does, by the words it says, which are the same on both; what the
 //! platforms genuinely do differently (how a tab is reached, how Settings
 //! opens, how the phone finds a machine on its network, how large text is
 //! asked for) is a method here that each driver answers its own way.
@@ -21,7 +21,7 @@ use net_harness::Binaries;
 use net_harness::door::{Control, Readiness};
 use serde_json::{Value, json};
 
-use super::golden::{self, Goldens};
+use super::golden::Goldens;
 use super::phone::{AppError, Drawn, Launch, Printing};
 use super::{Record, door};
 use crate::ctl::session::printed_link;
@@ -84,9 +84,6 @@ pub(crate) trait Driver {
     fn relaunch(&mut self, launch: Launch) -> Result<(), String>;
     /// The app closed, as a person swipes it away.
     fn quit(&mut self) -> Result<(), String>;
-    /// The app put behind another for `while_away`, then brought back, as a
-    /// person does.
-    fn leave_and_return(&mut self, while_away: Duration) -> Result<(), String>;
     /// One request to the app's door and its reply.
     fn app_within(&self, request: Value, timeout: Duration) -> Result<Value, AppError>;
     fn app(&self, request: Value) -> Result<Value, AppError> {
@@ -98,95 +95,110 @@ pub(crate) trait Driver {
     }
     fn elements(&self) -> Result<Drawn, String> {
         let state = self.query()?;
-        Ok(Drawn::on(
-            state["elements"].as_array().map_or(&[], Vec::as_slice),
-            state["screen"].as_str(),
-        ))
+        Ok(Drawn::new(&state))
     }
     /// Where this run's screens are held.
     fn goldens(&self) -> &Goldens;
-    /// Everything drawn where a person can see it, once the app holds still,
-    /// photographed as `label` for a person to look at.
-    fn look(&mut self, label: &str) -> Result<Vec<Value>, String>;
-    /// What the app shows now, compared with its reviewed golden: the words
-    /// of the elements named in `volatile`, which move with the run, and
-    /// those of the chat's header and composer left out.
-    fn screen(&mut self, label: &str, volatile: &[&str]) -> Result<(), String> {
-        let elements = self.look(label)?;
-        let drawn = golden::screen(&elements, volatile, &golden::names(self.ready()));
-        self.compare(label, &drawn)
-    }
-    /// The chat's header and composer as they are now, compared with their
-    /// reviewed golden: the one record of their words and places, so a story
-    /// takes it where they say something no other story's do.
-    fn bars(&mut self, label: &str) -> Result<(), String> {
-        let elements = self.look(label)?;
-        let drawn = golden::bars(&elements, &golden::names(self.ready()));
-        self.compare(label, &drawn)
-    }
-    fn compare(&mut self, label: &str, drawn: &str) -> Result<(), String> {
-        let rewritten = self.goldens().compare(label, drawn);
+    /// What the app draws once it holds still, photographed as `label` for a
+    /// person to look at.
+    fn look(&mut self, label: &str) -> Result<Drawn, String>;
+    /// What a screen reader says of the app now, compared with its reviewed
+    /// golden.
+    fn screen(&mut self, label: &str) -> Result<(), String> {
+        let said = self.look(label)?.record();
+        let rewritten = self.goldens().compare(label, &said);
         let actions = &mut self.record().actions;
         actions.push(format!("captured {label}"));
         actions.extend(rewritten?);
         Ok(())
     }
-    /// A tap as a person makes one, on a control that is there and enabled.
-    fn tap(&mut self, name: &str) -> Result<(), String>;
-    /// Text typed into the field `name`, after what it holds.
-    fn type_text(&mut self, name: &str, text: &str) -> Result<(), String>;
-    /// The field `name` emptied, once it is drawn.
-    fn clear(&mut self, name: &str) -> Result<(), String> {
-        self.wait_for(&[name])?;
-        self.app(json!({"kind": "clear", "identifier": name}))?;
-        self.record().actions.push(format!("clear {name}"));
+    /// Asks the door `request` of the element `pick` finds, once it is there,
+    /// and again while what it says changes under the asking. `what` is what
+    /// the run's record calls it.
+    fn act(
+        &mut self,
+        what: &str,
+        mut request: Value,
+        pick: impl Fn(&Drawn) -> Option<&Value>,
+    ) -> Result<(), String> {
+        let kind = request["kind"].as_str().unwrap_or_default().to_owned();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let drawn = self.wait_within(
+                |drawn| pick(drawn).is_some(),
+                &format!("{what} there to {kind}"),
+                Duration::from_secs(15),
+            )?;
+            let found = pick(&drawn).expect("just found");
+            let (said, nth) = drawn.place(found);
+            request["name"] = json!(said);
+            request["nth"] = json!(nth);
+            match self.app(request.clone()) {
+                Ok(_) => break,
+                Err(AppError::Refused(_)) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let mut told = format!("{kind} {what}");
+        for key in ["text", "action"] {
+            if let Some(said) = request[key].as_str() {
+                told += &format!(" {key} {said:?}");
+            }
+        }
+        self.record().actions.push(told);
         Ok(())
     }
-    fn paste(&mut self, name: &str, text: &str) -> Result<(), String> {
-        self.app(json!({"kind": "paste", "identifier": name, "text": text}))?;
-        self.record()
-            .actions
-            .push(format!("paste {} lines into {name}", text.lines().count()));
-        Ok(())
+    /// The same of what is called `name`, once it `can`.
+    fn act_on(
+        &mut self,
+        name: &str,
+        request: Value,
+        can: impl Fn(&Value) -> bool,
+    ) -> Result<(), String> {
+        self.act(&format!("{name:?}"), request, |drawn| {
+            drawn.get(name).filter(|element| can(element))
+        })
+    }
+    /// Presses what is called `name`, once it is there and not off.
+    fn tap(&mut self, name: &str) -> Result<(), String> {
+        self.act_on(name, json!({"kind": "tap"}), |element| {
+            element["enabled"] != false
+        })
+    }
+    /// Text typed into the field called `name`, after what it holds.
+    fn type_text(&mut self, name: &str, text: &str) -> Result<(), String> {
+        self.act_on(name, json!({"kind": "type", "text": text}), is_field)
+    }
+    fn clear(&mut self, name: &str) -> Result<(), String> {
+        self.act_on(name, json!({"kind": "clear"}), is_field)
     }
     /// Leaves the app for `pause`, as a person switching to another app
     /// does, and comes back to it: the app is put in the background, not
     /// ended.
-    fn away(&mut self, pause: std::time::Duration) -> Result<(), String> {
-        let _ = pause;
-        Err("this driver cannot leave the app and come back".to_owned())
-    }
+    fn away(&mut self, pause: Duration) -> Result<(), String>;
     /// Back from a pushed page, as the system's back does.
     fn back(&mut self) -> Result<(), String> {
         self.app(json!({"kind": "back"}))?;
         self.record().actions.push("back".to_owned());
         Ok(())
     }
-    /// The item a person reads as `label` in a menu, sheet or dialog the app
-    /// presented, once it is drawn. A menu item with a subtitle reads it
+    /// The item a person reads as `label` in a menu the app opened, or a tab,
+    /// once it is drawn. A menu item with a subtitle reads it
     /// after its title: "ada, 1 device".
     fn choose(&mut self, label: &str) -> Result<(), String> {
-        let subtitled = format!("{label}, ");
-        self.wait(
-            |drawn| {
-                drawn.iter().any(|(_, element)| {
-                    element["label"]
-                        .as_str()
-                        .is_some_and(|read| read == label || read.starts_with(&subtitled))
-                })
-            },
-            &format!("{label:?} presented"),
-        )?;
-        self.app(json!({"kind": "choose", "label": label}))?;
-        self.record().actions.push(format!("choose {label:?}"));
-        Ok(())
+        self.tap(label)
     }
-    /// An element's named accessibility action, as VoiceOver and TalkBack
-    /// offer it.
+    /// What the screen reader offers to do for the element called `name`,
+    /// beside pressing it.
     fn perform(&mut self, name: &str, action: &str) -> Result<(), String> {
-        self.app(json!({"kind": "perform", "identifier": name, "action": action}))?;
-        self.record().actions.push(format!("{action} on {name}"));
-        Ok(())
+        let offers = |element: &Value| {
+            element["actions"]
+                .as_array()
+                .is_some_and(|offered| offered.iter().any(|one| one == action))
+        };
+        self.act_on(name, json!({"kind": "perform", "action": action}), offers)
     }
     /// The link a machine printed, as a scanned code hands it over; the host
     /// that answered.
@@ -210,7 +222,19 @@ pub(crate) trait Driver {
     // --- what the platforms do differently ---------------------------------
 
     /// The tab a person reads as `tab`.
-    fn tab(&mut self, tab: Tab) -> Result<(), String>;
+    fn tab(&mut self, tab: Tab) -> Result<(), String> {
+        let page = match tab {
+            Tab::Agents => "agents",
+            Tab::Devices => "hosts",
+        };
+        let there = |drawn: &Drawn| drawn.on(page) && !drawn.has("Back");
+        // A tab already showing its first page takes no press.
+        if !there(&self.elements()?) {
+            self.choose(tab.title())?;
+            self.wait(there, tab.title())?;
+        }
+        Ok(())
+    }
     /// Settings, as a person reaches them, open.
     fn settings(&mut self) -> Result<(), String>;
     /// Settings put away.
@@ -237,7 +261,7 @@ pub(crate) trait Driver {
 
     // --- waiting on the app -------------------------------------------------
 
-    /// Until what is drawn satisfies `ready`, by element name.
+    /// Until what is drawn satisfies `ready`.
     fn wait_within(
         &mut self,
         ready: impl Fn(&Drawn) -> bool,
@@ -254,13 +278,10 @@ pub(crate) trait Driver {
             }
             std::thread::sleep(Duration::from_millis(200));
         }
-        let drawn: Vec<String> = last
-            .iter()
-            .map(|(name, element)| format!("{name} | {} | {}", element["label"], element["value"]))
-            .collect();
         Err(format!(
-            "timed out waiting for {description}; the app draws:\n{}",
-            drawn.join("\n")
+            "timed out waiting for {description}; on {} the app says:\n{}",
+            last.page(),
+            last.record()
         ))
     }
     fn wait(&mut self, ready: impl Fn(&Drawn) -> bool, description: &str) -> Result<Drawn, String> {
@@ -470,4 +491,9 @@ pub(crate) trait Driver {
             }
         }
     }
+}
+
+/// Something typed into, and not off.
+fn is_field(element: &Value) -> bool {
+    element["role"] == "field" && element["enabled"] != false
 }

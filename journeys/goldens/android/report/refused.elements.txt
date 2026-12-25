@@ -1,8 +1,0 @@
-report.screen | Report a Problem, Drag a box around anything wrong. Each box takes a note. Tap a box to note or hide it. |  | 0,0,411,923
-report.cancel | Cancel |  | 8,66,40,40
-report.frame |  | 0 marked | 82,130,247,507
-report.refusal | Not sent | amux.sh could not take this report | 28,655,363,48
-report.retry | Retry |  | 325,660,67,40
-report.note | What went wrong? | The desk's agent is listed twice. | 28,728,355,48 (disabled)
-report.dump-status | Includes this screen and amux’s own logs, never your conversations. |  | 16,796,379,35
-report.send | Retry |  | 16,841,379,44

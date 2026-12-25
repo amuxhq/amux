@@ -9,8 +9,8 @@ amux_android_library(
     deps = [
         "//apps/android/core/mirror:mirror",
         "//apps/android/core/values:values",
-        "//apps/android/core/words:words",
         "//apps/android/design:design",
+        "//apps/android/drawn:drawn",
         "//third-party/android:androidx-activity-compose",
         "//third-party/android:androidx-compose-ui",
         "//third-party/android:androidx-compose-ui-graphics",
@@ -19,7 +19,6 @@ amux_android_library(
         "//third-party/android:androidx-lifecycle-runtime-compose",
     ],
     test_deps = [
-        "//apps/android/core/values:fixtures",
         "//apps/android/core/runtime:runtime",
         "//apps/android/test-support:test-support",
         "//third-party/android:androidx-compose-ui-test-junit4",

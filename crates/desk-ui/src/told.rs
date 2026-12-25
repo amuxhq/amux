@@ -2,7 +2,7 @@
 
 use gui::el::El;
 use gui::turns::{App, Turns};
-use gui::window::{Around, Bounce, Content as _, ScrollBars, Time, Window};
+use gui::window::{Around, Bounce, Content as _, Phone, ScrollBars, Time, Window};
 
 use crate::Do;
 use crate::theme::theme;
@@ -39,6 +39,7 @@ pub fn told(screen: impl Fn() -> El<Do> + 'static) -> String {
         reduced_motion: true,
         scroll_bars: ScrollBars::Overlay,
         bounce: Bounce::default(),
+        phone: Phone::NONE,
     };
     turns.around(around, Time::ZERO);
     turns.look(|_, ui| ui.in_words())

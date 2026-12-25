@@ -3,7 +3,6 @@
 mod file;
 mod files;
 mod folders;
-mod lines;
 mod listing;
 mod page;
 mod review;

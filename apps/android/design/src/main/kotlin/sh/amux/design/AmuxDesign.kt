@@ -20,29 +20,6 @@ import androidx.compose.ui.unit.sp
  * without hunting for a badge — which is why there is a single chromatic
  * accent and every other structural token is a neutral grey.
  */
-/**
- * The colours code is drawn in, the second exception to the neutral ramp.
- * Code is read by its tokens, and every editor and terminal an agent's code
- * comes from colours them, so a block drawn in one ink reads as a wall. They
- * are One Dark Pro's, and in light One Light's, the same the terminal draws
- * its own in, each moved from the published one only as far as it needs to
- * hold 4.5:1 on the code well and on both diff tints.
- */
-@Immutable
-data class Syntax(
-    val keyword: Ramp,
-    val string: Ramp,
-    /** Numbers and constants, and the names of parameters and attributes. */
-    val number: Ramp,
-    val type: Ramp,
-    val function: Ramp,
-    val comment: Ramp,
-    /** Fields, keys and a tag's name. */
-    val property: Ramp,
-    val operator: Ramp,
-    val punctuation: Ramp,
-)
-
 @Immutable
 data class AmuxDesign(
     val name: String,
@@ -57,11 +34,9 @@ data class AmuxDesign(
     val onAccent: Ramp,
     val added: Ramp,
     val removed: Ramp,
-    val syntax: Syntax,
     val faces: Faces,
     val metrics: Metrics,
     val type: TypeScale,
-    val surfaces: SurfacePolicy,
 ) {
     @Immutable
     data class Metrics(
@@ -69,37 +44,10 @@ data class AmuxDesign(
         val controlRadius: Dp,
         /** Radius of detached floating surfaces such as composer docks and pills. */
         val floatRadius: Dp,
-        val rowPadding: Dp,
-        val gutter: Dp,
-        val feedGap: Dp,
         val hairline: Dp,
         val floatElevation: Dp = 3.dp,
         val scrimAlpha: Float = 0.25f,
     )
-
-    /** How a raised surface separates itself from the ground behind it. */
-    enum class Separation(val wireName: String) {
-        /** A rule between rows, and no card container by default. */
-        Rule("rule"),
-        /** A filled neutral surface with a hairline border. */
-        Card("card"),
-    }
-
-    @Immutable
-    data class SurfacePolicy(
-        val separation: Separation,
-        val graduated: Boolean,
-    )
-
-    /**
-     * Where a surface earns container framing even under rule separation.
-     * Subject surfaces (agents, active items) read as objects; plain
-     * configuration stays quiet.
-     */
-    enum class Prominence {
-        Subject,
-        Plain,
-    }
 
     @Immutable
     data class TypeScale(
@@ -109,34 +57,6 @@ data class AmuxDesign(
         val bodySizeSp: Float,
         val tightTrackingSp: Float,
     )
-
-    /**
-     * Every colour token in canonical order, so token table audits and
-     * catalogues stay in lockstep.
-     */
-    val colours: List<Pair<String, Ramp>>
-        get() = listOf(
-            "ground" to ground,
-            "raised" to raised,
-            "sunken" to sunken,
-            "hairline" to hairline,
-            "ink" to ink,
-            "inkMuted" to inkMuted,
-            "inkFaint" to inkFaint,
-            "accent" to accent,
-            "onAccent" to onAccent,
-            "added" to added,
-            "removed" to removed,
-            "keyword" to syntax.keyword,
-            "string" to syntax.string,
-            "number" to syntax.number,
-            "type" to syntax.type,
-            "function" to syntax.function,
-            "comment" to syntax.comment,
-            "property" to syntax.property,
-            "operator" to syntax.operator,
-            "punctuation" to syntax.punctuation,
-        )
 
     fun colors(appearance: Appearance): AmuxColors = AmuxColors(
         ground = ground.color(appearance),
@@ -150,17 +70,6 @@ data class AmuxDesign(
         onAccent = onAccent.color(appearance),
         added = added.color(appearance),
         removed = removed.color(appearance),
-        syntax = SyntaxColors(
-            keyword = syntax.keyword.color(appearance),
-            string = syntax.string.color(appearance),
-            number = syntax.number.color(appearance),
-            type = syntax.type.color(appearance),
-            function = syntax.function.color(appearance),
-            comment = syntax.comment.color(appearance),
-            property = syntax.property.color(appearance),
-            operator = syntax.operator.color(appearance),
-            punctuation = syntax.punctuation.color(appearance),
-        ),
     )
 
     /**
@@ -358,8 +267,7 @@ data class AmuxDesign(
     companion object {
         /**
          * The app's one skin: type-led, neutral surfaces with crisp hairlines,
-         * a single azure attention accent, code in One Dark Pro's colours, and mono kept for
-         * commands, paths, and diffs.
+         * a single azure attention accent, and mono kept for commands and paths.
          */
         val App = AmuxDesign(
             name = "Studio",
@@ -374,25 +282,11 @@ data class AmuxDesign(
             onAccent = Ramp(0xFFFFFF, 0xFFFFFF),
             added = Ramp(0x087F51, 0x3DBE7E),
             removed = Ramp(0xCB3544, 0xE05561),
-            syntax = Syntax(
-                keyword = Ramp(0xA626A4, 0xC678DD),
-                string = Ramp(0x1F7220, 0x98C379),
-                number = Ramp(0xAE3F00, 0xD8905A),
-                type = Ramp(0x885A01, 0xE5C07B),
-                function = Ramp(0x2859D7, 0x61AFEF),
-                comment = Ramp(0x62626A, 0x898E98),
-                property = Ramp(0xBB233E, 0xE06C75),
-                operator = Ramp(0x006A87, 0x56B6C2),
-                punctuation = Ramp(0x5E5E66, 0xABB2BF),
-            ),
             faces = Faces.Geist,
             metrics = Metrics(
                 cardRadius = 16.dp,
                 controlRadius = 12.dp,
                 floatRadius = 26.dp,
-                rowPadding = 12.dp,
-                gutter = 16.dp,
-                feedGap = 16.dp,
                 hairline = 1.dp,
                 floatElevation = 3.dp,
                 scrimAlpha = 0.25f,
@@ -403,10 +297,6 @@ data class AmuxDesign(
                 titleSizeSp = 26f,
                 bodySizeSp = 16f,
                 tightTrackingSp = -0.4f,
-            ),
-            surfaces = SurfacePolicy(
-                separation = Separation.Rule,
-                graduated = false,
             ),
         )
     }

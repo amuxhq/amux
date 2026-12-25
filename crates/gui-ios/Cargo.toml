@@ -1,0 +1,23 @@
+[package]
+name = "gui-ios"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "A view in an iPhone app for the gui toolkit: UIKit, Metal and Core Text"
+publish = false
+
+[dependencies]
+gui = { workspace = true }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+accesskit_ios = { workspace = true }
+block2 = { workspace = true }
+gui-apple = { workspace = true }
+objc2 = { workspace = true }
+objc2-core-foundation = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-quartz-core = { workspace = true }
+objc2-ui-kit = { workspace = true }
+
+[lints]
+workspace = true

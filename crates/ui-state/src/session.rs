@@ -1230,6 +1230,7 @@ impl SessionState {
             .iter()
             .chain(&record.steers)
             .chain(&record.answer)
+            .chain(&record.presented)
             .cloned()
             .collect();
         let stale = (self.retail || self.detached)

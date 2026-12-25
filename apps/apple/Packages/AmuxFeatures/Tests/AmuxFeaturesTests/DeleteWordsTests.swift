@@ -78,24 +78,4 @@ final class DeleteWordsTests: XCTestCase {
             "Its chat is deleted on every device, with its subagents. Its edits stay.")
         XCTAssertNil(DeleteWords.lines(for: nil))
     }
-
-    func testCheckingAndUnknownStates() {
-        XCTAssertEqual(
-            DeleteWords.lines(for: .checking)?.workspace,
-            "Checking whether its worktree is removed too\u{2026}")
-        XCTAssertEqual(DeleteWords.lines(for: .checking)?.settled, false)
-        XCTAssertNil(DeleteWords.lines(for: .checking)?.branch)
-
-        let unknown = "Its worktree couldn\u{2019}t be checked. If it\u{2019}s removed too, it stays on disk while it "
-            + "has uncommitted changes."
-        XCTAssertEqual(DeleteWords.lines(for: .unknown)?.workspace, unknown)
-        XCTAssertEqual(DeleteWords.lines(for: .unknown)?.settled, false)
-        XCTAssertNil(DeleteWords.lines(for: .unknown)?.branch)
-
-        XCTAssertTrue(DeleteWords.discards(.goes(dirty)))
-        XCTAssertFalse(DeleteWords.discards(.goes(clean)))
-        XCTAssertFalse(DeleteWords.discards(.checking))
-        XCTAssertFalse(DeleteWords.discards(.unknown))
-        XCTAssertFalse(DeleteWords.discards(nil))
-    }
 }

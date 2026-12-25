@@ -1,0 +1,11 @@
+button Back
+button bystander, desk · away
+button More
+text Get ready.
+text Worked for <t>
+text Watching the logs.
+field desk is out of reach · your draft is kept
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

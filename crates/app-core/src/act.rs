@@ -173,6 +173,8 @@ pub enum FieldId {
     TerminalName(ChatId),
     /// A comment on an agent's changes.
     ReviewComment(ChatId),
+    /// Where one of the web pages beside a chat, by its id, is to go.
+    Address(ChatId, u64),
     /// What an agent's changes are searched for.
     ReviewSearch(ChatId),
     /// What files are searched for.
@@ -249,6 +251,9 @@ impl FieldId {
             FieldId::AgentName(agent) => {
                 let profile = ByteKey(agent.profile.clone());
                 Act::Fleet(profile, FleetAct::Name(edit))
+            }
+            FieldId::Address(chat, page) => {
+                Act::Previews(chat.clone(), PreviewsAct::Type { page: *page, edit })
             }
             FieldId::TerminalName(chat) => Act::Terminals(chat.clone(), TerminalsAct::Name(edit)),
             FieldId::ReviewComment(chat) => Act::Review(chat.clone(), ReviewAct::Typed(edit)),

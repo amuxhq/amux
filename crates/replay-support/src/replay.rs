@@ -617,6 +617,7 @@ fn event_kind(event: &Event) -> String {
         Event::ChildInput { .. } => "an input to a provider subagent".to_owned(),
         Event::AgentMessage(_) => "an agent message".to_owned(),
         Event::Rename { .. } => "a rename".to_owned(),
+        Event::Picture { .. } => "a picture read".to_owned(),
         Event::Tick { at_ms } => format!("a tick at {at_ms}"),
         Event::ProviderExit { code, signal } => {
             format!("the provider's exit, code {code:?}, signal {signal:?}")

@@ -51,6 +51,11 @@ pub struct Manner {
     /// where there is a keyboard, and a button on a phone is pressed on
     /// purpose.
     pub needs_words: bool,
+    /// What is written on the page is sent to the agent as it starts. An app
+    /// whose page has no message has the person write to the agent in its
+    /// chat: words the page holds there wait in the chat's message box,
+    /// unsent.
+    pub first_message: bool,
     /// The agent to start with is the one most recently at work, rather
     /// than always the first its device offers.
     pub last_at_work: bool,
@@ -63,6 +68,7 @@ impl Default for Manner {
     fn default() -> Self {
         Self {
             needs_words: true,
+            first_message: true,
             last_at_work: true,
             folder: None,
         }

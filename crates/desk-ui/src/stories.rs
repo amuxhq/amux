@@ -13,7 +13,7 @@ use app_desk::{DeskScreen, Window};
 use gui::el::{El, Offer};
 use gui::geom::{Size, size};
 use gui::ui::Ui;
-use gui::window::{Around, Bounce, ScrollBars, Time};
+use gui::window::{Around, Bounce, Phone, ScrollBars, Time};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
@@ -80,6 +80,7 @@ fn laid_out(
         bounce: Bounce::default(),
         active: true,
         command,
+        phone: Phone::NONE,
     };
     let laid_out = AssertUnwindSafe(|| {
         let mut ui = Ui::new(theme());

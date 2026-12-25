@@ -3,6 +3,7 @@
 //! something is, so each is measured once.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::brush::Marks;
@@ -13,6 +14,8 @@ use crate::text::{Fonts, Lines, Paragraph, Shaped};
 
 /// As narrow as something that scrolls sideways gets beside others.
 const LEAST_ASIDE: f32 = 64.0;
+/// How tall a view of the system's is until it says: about a line.
+const UNTOLD: f32 = 22.0;
 
 /// What measuring and painting share.
 #[derive(Default)]
@@ -23,6 +26,8 @@ pub struct Shop {
     pub(crate) bar: f32,
     /// How many of the display's pixels a point is.
     pub(crate) scale: f32,
+    /// How tall the system's own views said they are.
+    pub(crate) pages: HashMap<u64, f32>,
     /// Moves when what was measured no longer holds though no element is
     /// another: while something eases, or as the scroll bars change.
     pub(crate) round: u32,
@@ -203,6 +208,7 @@ impl<A> Node<A> {
                         let (least, natural) = kids(shop, f32::max);
                         (least + shop.bar, natural + shop.bar)
                     }
+                    Is::Swiped(_) => self.kids.first().map_or((0.0, 0.0), |row| row.widths(shop)),
                     Is::Sideways(_) => {
                         let (least, natural) = kids(shop, f32::max);
                         (least.min(LEAST_ASIDE), natural)
@@ -390,6 +396,10 @@ impl<A> Node<A> {
                     + whole(bottom * shop.scale);
                 tall as f32 / shop.scale - self.pad_y()
             }
+            Is::Swiped(_) => {
+                let row = self.kids.first();
+                row.map_or(0.0, |row| row.height(shop, room))
+            }
             Is::Sideways(_) => {
                 let kids = self.kids.iter();
                 let tall = kids.map(|kid| {
@@ -414,7 +424,10 @@ impl<A> Node<A> {
                 kept.borrow_mut().kids(&sizes);
                 kept.borrow_mut().height(shop, room)
             }
-            Is::Mark(..) | Is::Page(_) | Is::Bar(_) => 0.0,
+            // Until it is told, tall enough to be put on screen, where the
+            // system's view finds out how wide it is.
+            Is::Page(page) => shop.pages.get(page).copied().unwrap_or(UNTOLD),
+            Is::Mark(..) | Is::Bar(_) => 0.0,
         };
         let height = (inside + self.pad_y())
             .min(self.style.most.height)
@@ -552,6 +565,15 @@ impl<A> Node<A> {
                     let (x, width) = stand(align, width, room.width);
                     let (y, tall) = down(kid, shop, width, Align::Stretch);
                     rect(x, y, width, tall)
+                })
+                .collect()
+            }
+            // The row has it all; what is beside it says how wide it would be.
+            Is::Swiped(_) => {
+                let kids = self.kids.iter().enumerate();
+                kids.map(|(at, kid)| match at {
+                    0 => rect(0.0, 0.0, room.width, room.height),
+                    _ => rect(0.0, 0.0, kid.widths(shop).1, room.height),
                 })
                 .collect()
             }

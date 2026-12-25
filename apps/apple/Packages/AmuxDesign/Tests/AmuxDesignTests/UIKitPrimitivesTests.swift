@@ -3,7 +3,7 @@ import XCTest
 @testable import AmuxDesign
 
 /// Verifies the UIKit primitive kit in a mounted window: minimum 44 pt touch
-/// targets, accessibility identifiers/labels, Reduce Transparency / Dark Mode
+/// targets, accessibility labels, Reduce Transparency / Dark Mode
 /// transitions, accessibility Dynamic Type axis flipping, and unambiguous Auto
 /// Layout constraints.
 @MainActor
@@ -20,7 +20,7 @@ final class UIKitPrimitivesTests: XCTestCase {
         let receiver = Receiver()
         let icon = UIView()
         icon.constrainSize(width: 20, height: 20)
-        let button = AmuxButton(identifier: "test.small", label: "Close", content: icon)
+        let button = AmuxButton(label: "Close", content: icon)
         button.onTap(owner: receiver) { $0.taps += 1 }
 
         let vc = AmuxViewController()
@@ -32,7 +32,6 @@ final class UIKitPrimitivesTests: XCTestCase {
         window.makeKeyAndVisible()
         vc.view.layoutIfNeeded()
 
-        XCTAssertEqual(button.accessibilityIdentifier, "test.small")
         XCTAssertEqual(button.accessibilityLabel, "Close")
         XCTAssertEqual(button.bounds.size, CGSize(width: 20, height: 20))
         // Touch 10 pt outside the 20x20 visual frame still hits the 44x44 target.
@@ -49,16 +48,10 @@ final class UIKitPrimitivesTests: XCTestCase {
         window.isHidden = true
     }
 
-    func testAmuxMenuButtonCarriesAccessibilityIdentityAndMenu() {
-        let menuButton = AmuxMenuButton(identifier: "chat.more", label: "More")
-        menuButton.setItems([
-            AmuxMenuItem(title: "Overview") {},
-            AmuxMenuItem(title: "Delete", destructive: true) {},
-        ])
-        XCTAssertEqual(menuButton.accessibilityIdentifier, "chat.more")
+    func testAmuxMenuButtonCarriesItsNameAndShowsItsMenu() {
+        let menuButton = AmuxMenuButton(label: "More")
         XCTAssertEqual(menuButton.accessibilityLabel, "More")
         XCTAssertTrue(menuButton.showsMenuAsPrimaryAction)
-        XCTAssertEqual(menuButton.menu?.children.count, 2)
     }
 
     func testFrostedViewReactsToReduceTransparencyAndHasNoAmbiguousLayout() {
@@ -68,7 +61,9 @@ final class UIKitPrimitivesTests: XCTestCase {
 
         let vc = AmuxViewController()
         vc.view.addSubview(frosted)
-        frosted.pinHorizontal(to: vc.view, leading: Space.l, trailing: Space.l)
+        frosted.translatesAutoresizingMaskIntoConstraints = false
+        frosted.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: Space.l).isActive = true
+        frosted.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -Space.l).isActive = true
         frosted.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: Space.l).isActive = true
 
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -90,24 +85,6 @@ final class UIKitPrimitivesTests: XCTestCase {
         window.isHidden = true
     }
 
-    func testARowGroupHasUnambiguousLayout() {
-        let group = RowGroupView(alwaysCard: true)
-        group.setRows([AmuxLabel("Appearance", role: .body), AmuxLabel("Notifications", role: .body)])
-
-        let vc = AmuxViewController()
-        vc.view.addSubview(group)
-        group.pinHorizontal(to: vc.view, leading: Space.l, trailing: Space.l)
-        group.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: Space.l).isActive = true
-
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = vc
-        window.makeKeyAndVisible()
-        vc.view.layoutIfNeeded()
-
-        XCTAssertTrue(vc.view.ambiguousLayoutDescendants().isEmpty)
-        window.isHidden = true
-    }
-
     func testFrostedViewPanelAndGlassPreserveContentSize() {
         for finish in [Frost.panel, Frost.glass] {
             let frosted = FrostedView(finish: finish, cornerRadius: 20)
@@ -116,7 +93,9 @@ final class UIKitPrimitivesTests: XCTestCase {
 
             let vc = AmuxViewController()
             vc.view.addSubview(frosted)
-            frosted.pinHorizontal(to: vc.view, leading: Space.l, trailing: Space.l)
+            frosted.translatesAutoresizingMaskIntoConstraints = false
+            frosted.leadingAnchor.constraint(equalTo: vc.view.leadingAnchor, constant: Space.l).isActive = true
+            frosted.trailingAnchor.constraint(equalTo: vc.view.trailingAnchor, constant: -Space.l).isActive = true
             frosted.topAnchor.constraint(equalTo: vc.view.safeAreaLayoutGuide.topAnchor, constant: Space.l).isActive = true
 
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

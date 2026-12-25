@@ -756,12 +756,10 @@ The recipes a build or change usually needs:
 | `just android lint` | Check Android writing rules and the string inventory |
 | `just android unit` | Build the host JNI library and run all Android JVM and Robolectric unit suites |
 | `just android build` | Build the Android JNI library and debug APK |
-| `just android storybook` | Render the headless Robolectric/Roborazzi PNG gallery into `target/android/storybook/index.html` |
 | `just android journey` | Drive the Android debug APK on `amux-android-1` against real daemons and relay (`testnet journey android`) |
-| `just android accessibility` | Run the Android Robolectric Compose semantics, bounds, 48 dp touch-target, heading and WCAG contrast-token audit (`AccessibilityAuditTest`) |
 | `just android scope-audit` | Build the Release APK and verify, from R8's mapping and the library's symbols, that no debug surfaces or `debug-tools` symbols ship and SQLite is bundled |
 | `just android release-smoke` | Run the launch smoke test on the minified Release APK on an emulator or phone |
-| `just android verify` | Run the full ordered Android verification sequence (lint, graph check, script tests, unit with the accessibility audit, storybook, scope audit, release launch, journeys) |
+| `just android verify` | Run the full ordered Android verification sequence (lint, script tests, unit, release launch, journeys) |
 | `just premerge` | Every check and test before a change reaches main; see [CI](CI.md) |
 | `just land "<message>"` | Merges this tree's HEAD onto main, runs `just premerge` on the merge and pushes it |
 

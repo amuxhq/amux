@@ -4,7 +4,7 @@
 use app_core::Why;
 use app_core::kit::Offer as Offered;
 use app_desk::{DeskIntent, DeskScreen, Window};
-use gui::el::{Item, OfWords, Offer};
+use gui::el::{Choice, Item, OfWords, Offer};
 use gui::window::{Edit, Key, Modifiers, Shortcut};
 
 use crate::does::Do;
@@ -38,17 +38,12 @@ pub fn menus(
 /// lists them.
 fn set_aside(item: Item<Do>) -> Item<Do> {
     match item {
-        Item::Do {
-            name,
-            offer: Offer::Ready(does),
-            ticked,
-            shortcut,
-        } if does != Do::Shortcuts => Item::Do {
-            name,
-            offer: Offer::Off(ANSWER_FIRST.to_owned()),
-            ticked,
-            shortcut,
-        },
+        Item::Do(it) if it.offer.ready().is_some_and(|it| *it != Do::Shortcuts) => {
+            Item::Do(Choice {
+                offer: Offer::Off(ANSWER_FIRST.to_owned()),
+                ..it
+            })
+        }
         Item::Words {
             name,
             offer: Offer::Ready(_),
@@ -293,12 +288,7 @@ fn edit(keys: &Keys, desk: &DeskScreen) -> Vec<Item<Do>> {
 }
 
 fn item(name: &str, shortcut: Option<Shortcut>, offer: Offer<Do>) -> Item<Do> {
-    Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut,
-    }
+    Item::new(name, offer).keys(shortcut)
 }
 
 fn shifted(mut shortcut: Shortcut) -> Shortcut {
@@ -365,9 +355,7 @@ mod tests {
     fn under<'a>(menu: &'a [Item<Do>], name: &str) -> Option<&'a Offer<Do>> {
         menu.iter().find_map(|item| match item {
             Item::Under(_, items) => under(items, name),
-            Item::Do {
-                name: its, offer, ..
-            } if its == name => Some(offer),
+            Item::Do(it) if it.name == name => Some(&it.offer),
             _ => None,
         })
     }
@@ -407,12 +395,11 @@ mod tests {
         for item in menu {
             match item {
                 Item::Under(_, items) => shortcuts(items, found),
-                Item::Do { name, shortcut, .. }
-                | Item::Edit { name, shortcut, .. }
-                | Item::Words { name, shortcut, .. } => {
+                Item::Do(it) => found.extend(it.shortcut.map(|keys| (keys, it.name.clone()))),
+                Item::Edit { name, shortcut, .. } | Item::Words { name, shortcut, .. } => {
                     found.extend(shortcut.map(|keys| (keys, name.clone())));
                 }
-                Item::Line => {}
+                Item::Line | Item::Title(_) => {}
             }
         }
     }

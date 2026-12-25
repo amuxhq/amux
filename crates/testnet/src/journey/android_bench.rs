@@ -26,9 +26,6 @@ use super::root;
 const SCOPE: &str = "android-bench";
 /// The pages scrolled back through.
 const PAGES: usize = 30;
-/// What a folded thing's row is tagged with: a folded run today; a folded
-/// turn's line once turns fold.
-const FOLD_TAGS: [&str; 2] = ["chat.row.turn", "chat.row.run"];
 /// How long the app may take to open a chat before the run is stuck.
 const OPEN_SECONDS: f64 = 60.0;
 /// The bytes an opening goes on to receive after its first frame are
@@ -74,10 +71,7 @@ fn one_run(recorder: &mut Recorder, apk: &Path, adb: &Path, serial: &str) -> Res
     let stream = Chat {
         name: "stream".to_owned(),
         seed: test_chats::SEED,
-        turns: vec![
-            test_chats::stream(),
-            test_chats::stream_ending("The still stream ends here."),
-        ],
+        turns: vec![test_chats::stream()],
     };
     let dir = root().join("target/bench/android");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
@@ -214,7 +208,7 @@ fn measure(
     probe(recorder, case, &scrolled);
 
     open_quietly(journey, "long", &long_mark)?;
-    let folded = bench(journey, json!({"op": "fold", "tags": FOLD_TAGS}), 60)?;
+    let folded = bench(journey, json!({"op": "fold"}), 60)?;
     let case = "open folded long";
     if folded["found"] == true {
         recorder.add(
@@ -230,10 +224,8 @@ fn measure(
             "ms",
         );
     } else {
-        recorder.note(format!(
-            "open folded: no row tagged {} within six screens of the newest turn",
-            FOLD_TAGS.join(" or ")
-        ));
+        recorder
+            .note("open folded: nothing folded within six screens of the newest turn".to_owned());
     }
 
     // Idle: five seconds with the long chat open at rest.
@@ -263,27 +255,14 @@ fn measure(
         "count",
     );
 
-    // Streaming: the long chat open at its newest row while the streaming
-    // turn arrives; then the same stream again with the marks at work held
-    // still, so what their breath costs and what the stream costs are told
-    // apart.
+    // Streaming: the long chat open at its newest row while a turn arrives.
     stream_into(
         journey,
         recorder,
         &long_mark,
         &stream.turns[0],
         "stream into long",
-    )?;
-    bench(journey, json!({"op": "breathe", "on": false}), 30)?;
-    let still = stream_into(
-        journey,
-        recorder,
-        &stream.turns[0].mark,
-        &stream.turns[1],
-        "stream into long, marks still",
-    );
-    bench(journey, json!({"op": "breathe", "on": true}), 30)?;
-    still
+    )
 }
 
 /// One streaming turn into the long chat, opened at the turn that is its

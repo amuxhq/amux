@@ -26,14 +26,11 @@ class MirrorTest {
             val (changes, end) = visit(phone)
             assertTrue(phone, changes.size > 40)
             val copy = PhoneMirror(changes.first())
-            var files = false
             for (change in changes.drop(1)) {
                 assertNull(phone, change.opened)
                 copy.apply(change)
-                files = files || copy.shared.files.values.any { it.rows.isNotEmpty() }
             }
             assertTrue(phone, copy.shared.chats.values.any { it.rows.size > 20 })
-            assertTrue(phone, files)
             assertLevel(phone, copy, PhoneMirror(end))
         }
     }
@@ -96,14 +93,6 @@ class MirrorTest {
                 val mine = copy.shared.chats.getValue(id)
                 assertEquals(phone, chat.parts, mine.parts)
                 assertEquals(phone, chat.rows.toList(), mine.rows.toList())
-                assertEquals(phone, chat.terminalLines.toList(), mine.terminalLines.toList())
-                assertEquals(phone, chat.reviewRows.toList(), mine.reviewRows.toList())
-            }
-            assertEquals(phone, whole.shared.files.keys.toSet(), copy.shared.files.keys.toSet())
-            for ((of, files) in whole.shared.files) {
-                val mine = copy.shared.files.getValue(of)
-                assertEquals(phone, files.parts, mine.parts)
-                assertEquals(phone, files.rows.mapValues { it.value.toList() }, mine.rows.mapValues { it.value.toList() })
             }
         }
     }

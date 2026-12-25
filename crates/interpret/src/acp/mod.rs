@@ -1700,6 +1700,7 @@ impl State {
             ItemDraft {
                 key: tool_key(id),
                 text,
+                presents: !attachments.is_empty(),
                 attachments,
                 body: item_body(acp_item::Kind::Tool(tool)),
                 complete,
@@ -2617,6 +2618,8 @@ impl Interpreter for Acp {
                 state.interrupt(&mut emit);
             }
             Event::Git(git) => state.shared.set_git(git),
+            // No item of this kind asks for a picture to be read.
+            Event::Picture { .. } => {}
         }
         state.draw_opening(&mut emit);
         if state.opened

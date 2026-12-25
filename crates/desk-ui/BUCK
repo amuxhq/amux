@@ -10,7 +10,7 @@ amux_rust_library(
 # What `just icons` writes, for the root BUCK's icons-check.
 amux_files(
     name = "icons",
-    srcs = ["src/icons.rs"] + glob(["licenses/*"]),
+    srcs = glob(["licenses/*"]),
 )
 
 # The licences of the icons and of the agent programs' marks, which travel with

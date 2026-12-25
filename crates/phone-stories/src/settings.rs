@@ -8,14 +8,9 @@ use app_core::{Act, FieldId, Offer};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::World;
 
-use crate::pocket::{ADA, MAC, PHONE, PICTURE, Pocket, Screens};
+use crate::pocket::{ADA, MAC, PHONE, PICTURE, Pocket, Scene, Screens};
 
-pub fn write(screens: &Screens) {
-    signed_in_and_delete(screens);
-    signed_out(screens);
-    paywall(screens);
-    report(screens);
-}
+pub const SCENES: &[Scene] = &[signed_in_and_delete, signed_out, paywall, report];
 
 fn signed_in_and_delete(screens: &Screens) {
     let mut w = World::new(1);

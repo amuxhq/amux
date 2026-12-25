@@ -27,6 +27,9 @@ final class PhoneHost {
 
     private(set) var phase: Phase = .starting
     private(set) var failedMessage: String?
+    /// The sheet the core's toolkit has something to be in. It can come from
+    /// any page, so it is asked for with every change and followed as itself.
+    private var drawnSheet: DrawnSheetNow?
     /// File currently presented in the full-screen attachment preview viewer.
     var previewURL: URL?
 
@@ -99,12 +102,21 @@ final class PhoneHost {
         send: { [weak self] in self?.phone?.send($0) },
         host: { [weak self] in self?.phone?.host($0) },
         blob: { [weak self] in self?.phone?.blob($0) },
-        file: { [weak self] key in self?.phone?.file(key).map(FileText.init) },
         picture: { [weak self] source in self?.platform.picture(source) },
         picked: platform.picked,
         copy: { UIPasteboard.general.string = $0 },
-        beginReport: { [weak self] in self?.beginReport() }
+        beginReport: { [weak self] in self?.beginReport() },
+        drawnPage: { [weak self] page, screen in
+            self?.phone?.drawnPage(page, screen)
+        },
+        drawnSheet: { [weak self] in self?.drawnSheet }
     )
+
+    private func takeSheet() {
+        guard let phone else { return }
+        let now = phone.drawnSheet()
+        if now != drawnSheet { drawnSheet = now }
+    }
 
     func start() {
         phase = .starting
@@ -157,10 +169,12 @@ final class PhoneHost {
         Signposts.emit(.fleetOpenBegan)
         let phone = Phone(app, mirror: mirror, platform: platform) { [weak self] changes in
             self?.recordSignposts(changes)
+            self?.takeSheet()
         }
         discoveryBox.phone = phone
         platform.phone = phone
         phase = .running(phone)
+        takeSheet()
         if !markedStoreRead, !mirror.shared.agents.isEmpty {
             markedStoreRead = true
             Signposts.emit(.storeReadEnded)
@@ -473,19 +487,6 @@ private final class PhoneCrashes: NSObject, MXMetricManagerSubscriber {
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         let crashes = payloads.flatMap { $0.crashDiagnostics ?? [] }.map { $0.jsonRepresentation() }
         Task { @MainActor [told] in crashes.forEach(told) }
-    }
-}
-
-private extension FileText {
-    init(_ read: ReadFile) {
-        self.init(
-            text: { read.text() },
-            bytes: { read.bytes() },
-            code: { read.code() },
-            prose: { read.prose() },
-            scopes: { read.scopes() },
-            find: { read.find(words: $0) }
-        )
     }
 }
 

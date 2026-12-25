@@ -1,7 +1,8 @@
 //! Where every phone screen is made and written: a phone paired with the
 //! computers agents run on, and the files the screens are written to.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use app_core::accounts::AccountsAct;
 use app_core::composer::ComposerAct;
@@ -27,30 +28,40 @@ pub(crate) const MAC: &str = "Ada’s MacBook Pro";
 pub(crate) const PHONE: &str = "Ada’s Phone";
 pub(crate) const ADA: &str = "ada@example.com";
 
-/// The folder the screens go to.
-pub struct Screens {
-    to: PathBuf,
+/// Somebody a screen is shown to, by its name, with the app that shows it and
+/// the world around the app.
+pub type See = Arc<dyn Fn(&str, &mut World, &mut TestApp<PhoneCore>) + Send + Sync>;
+
+/// Makes some of the screens, one going on from another, and nobody else's.
+pub type Scene = fn(&Screens);
+
+/// Where the screens go as they are made.
+#[derive(Clone)]
+pub enum Screens {
+    To(PathBuf),
+    /// To somebody who looks at each while the app is still there.
+    Each(See),
 }
 
 impl Screens {
-    pub fn at(to: PathBuf) -> Self {
+    pub fn to(to: PathBuf) -> Self {
         std::fs::create_dir_all(&to).expect("the folder is made");
-        Self { to }
-    }
-
-    pub fn to(&self) -> &Path {
-        &self.to
+        Self::To(to)
     }
 
     /// What `app` shows, whole, under `name`; and beside it, under
     /// `name.held`, what the screen names but does not carry: the files it
     /// shows and the pictures it has the bytes of.
-    pub fn write(&self, name: &str, app: &TestApp<PhoneCore>) {
-        let screen = app.screen();
-        let whole = [handed(None, screen)];
-        std::fs::write(self.to.join(name), bytes(&whole)).expect("the screen is written");
-        std::fs::write(self.to.join(format!("{name}.held")), held(app))
-            .expect("what it holds is written");
+    pub fn write(&self, name: &str, w: &mut World, app: &mut TestApp<PhoneCore>) {
+        match self {
+            Self::To(to) => {
+                let whole = [handed(None, app.screen())];
+                std::fs::write(to.join(name), bytes(&whole)).expect("the screen is written");
+                std::fs::write(to.join(format!("{name}.held")), held(app))
+                    .expect("what it holds is written");
+            }
+            Self::Each(see) => see(name, w, app),
+        }
     }
 }
 
@@ -198,8 +209,8 @@ impl Pocket {
         self.w.settle();
     }
 
-    pub fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    pub fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut self.w, &mut self.app);
     }
 
     pub fn row_state(&self, agent: &AgentKey) -> RowState {
@@ -241,11 +252,16 @@ impl ChatPocket {
     }
 
     pub fn open(name: &str) -> Self {
+        Self::open_of("claude", name)
+    }
+
+    /// The same, with an agent of `provider`.
+    pub fn open_of(provider: &str, name: &str) -> Self {
         let mut w = World::new(1);
         let studio = w.machine("Studio");
         let phone = w.phone(PHONE);
         w.pair(phone, studio);
-        let agent = studio.agent(name);
+        let agent = studio.agent_of(provider, name, "~");
         let mut cp = Self::with(w, studio, phone, agent);
         cp.p.go(PhoneIntent::Open(app_phone::PhonePage::Chat(
             cp.chat.clone(),
@@ -277,7 +293,6 @@ impl ChatPocket {
         self.p.w.settle();
     }
 
-    #[allow(dead_code)]
     pub fn pick_of(&mut self, source: u64, name: &str, mime: &str, size: u64) {
         let file = Picked {
             source,
@@ -293,14 +308,13 @@ impl ChatPocket {
         }));
     }
 
-    #[allow(dead_code)]
     pub fn file_is(&mut self, source: u64, bytes: &[u8]) {
         let read = Ok(FileBytes::of(bytes.to_vec()));
         self.p.app.step(Input::FileRead { source, read });
         self.p.w.settle();
     }
 
-    pub fn write(&self, screens: &Screens, name: &str) {
+    pub fn write(&mut self, screens: &Screens, name: &str) {
         self.p.write(screens, name);
     }
 }
@@ -564,8 +578,9 @@ impl BarePhone {
         self.drain();
     }
 
-    pub fn write(&self, screens: &Screens, name: &str) {
-        screens.write(name, &self.app);
+    /// It has no world: what answers it is written out by hand.
+    pub fn write(&mut self, screens: &Screens, name: &str) {
+        screens.write(name, &mut World::new(1), &mut self.app);
     }
 
     #[allow(dead_code)]

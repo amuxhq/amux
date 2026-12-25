@@ -1,0 +1,17 @@
+button Back
+button tester, work
+button More
+text Say hello.
+text Worked for <t>
+text Hello from the fake agent.
+text Run the tests.
+button Worked for <t> (folded)
+text The suite passed.
+text Clean the build folder.
+heading Wants to run a command
+button More
+text rm -rf build
+button Always allow
+button Reply Instead
+button Allow
+button Deny…

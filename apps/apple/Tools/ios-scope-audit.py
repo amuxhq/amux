@@ -32,12 +32,15 @@ SUPPORTED_PLATFORMS = {"iPhoneOS", "iPhoneSimulator"}
 # library built with the driving tools.
 DEBUG_SYMBOLS = (
     "DoorServer", "DoorHost", "DoorCapture", "DoorFrames",
-    "DrivenRoot", "VisibleTree", "AmuxTestSupport",
+    "DrivenRoot", "DoorHeard", "AmuxTestSupport",
     "DebugReports", "PerfRun", "Workloads", "BudgetTable", "+debug-tools",
 )
 # What a person reports a problem with, which a Release build must carry: the
-# two entry points, the report screen and the call that sends the report.
-REPORT_SYMBOLS = ("PhoneHost", "ReportScreen", "beginReport", "uniffi_app_bridge_fn_func_phone_start")
+# two entry points, the report page and the call that sends the report. The
+# page is drawn in Rust, so it is named as the compiler spells
+# `phone_ui::report::report`.
+REPORT_SYMBOLS = ("PhoneHost", "8phone_ui6report6report", "beginReport",
+                  "uniffi_app_bridge_fn_func_phone_start")
 REPORT_COPY = ("Report a Problem", "What went wrong?")
 FORBIDDEN_APIS = (
     # The app browses the local network through Network.framework and nothing
@@ -73,7 +76,7 @@ LOCAL_NETWORK_PURPOSE = ("amux finds computers on your network so this phone can
 # bundle on its own — a stray copy phase, or a package whose test-support
 # target became a dependency of the app — and then it ships as dead weight
 # that says the app was built with the door open.
-FORBIDDEN_RESOURCES = ("frozen-frame.png", "AmuxTestSupport")
+FORBIDDEN_RESOURCES = ("AmuxTestSupport",)
 
 
 def run(argv, *, timeout=120, check=True):
@@ -337,7 +340,7 @@ def main() -> None:
     else:
         lines += [f"PASS: icon {info['CFBundleIconName']} named at the top level of Info.plist "
                   f"and a {'x'.join(map(str, png_size(app / 'AppIcon60x60@2x.png')))} iPhone icon in the bundle.",
-                  "PASS: no frozen-frame or test-support resource in the bundle.",
+                  "PASS: no test-support resource in the bundle.",
                   f"PASS: Bonjour limited to {' '.join(BONJOUR_SERVICES)} behind the agreed explanation "
                   "and no legacy browser; iPhone destinations only; no driving code.",
                   "PASS: in-app attention copy, Contact Support and Report a Problem remain;",

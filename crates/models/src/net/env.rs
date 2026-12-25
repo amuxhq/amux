@@ -2738,6 +2738,18 @@ impl<C: Cores> Transition<'_, C> {
                     op: agent_core::AgentJob::DumpPart { .. },
                     ..
                 } => {}
+                // No modelled agent has a picture on its disk.
+                Out::Job {
+                    id,
+                    op: agent_core::AgentJob::ReadPicture { item, .. },
+                } => {
+                    let picture = None;
+                    let result = agent_core::JobResult::Picture { item, picture };
+                    self.push(
+                        Lane::AgentJob(p, id),
+                        agent(p, agent_core::Input::JobDone { job: id, result }),
+                    );
+                }
                 Out::CloseProvider => self.w.processes[p].provider.close(),
                 Out::KillProvider => self.w.processes[p].provider.kill(),
                 Out::Exit(cause) => {

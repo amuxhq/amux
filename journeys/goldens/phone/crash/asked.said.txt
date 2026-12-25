@@ -1,0 +1,5 @@
+text amux quit unexpectedly
+text Send a report so it can be fixed? It says where amux stopped, never your chats, code, or file names.
+button Send
+button Always Send
+button Don’t Send

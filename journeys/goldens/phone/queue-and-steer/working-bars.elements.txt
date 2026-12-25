@@ -1,8 +1,0 @@
-chat.field | Queue a message |  | 28,744,346,30
-chat.attach | Attach | closed | 23,779,44,44
-chat.model | claude-fake-1 · Medium |  | 72,784,192,34
-chat.dictate | Dictate | idle | 291,779,44,44
-chat.stop | Interrupt |  | 340,784,34,34
-chat.title | worker | worker | 158,65,86,38
-chat.header | work | live | 166,86,30,17
-chat.more | More |  | 346,66,36,36

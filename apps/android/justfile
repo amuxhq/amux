@@ -54,17 +54,9 @@ journey *ARGS:
 
 # The audit of the built release bundle is left to `just android
 # scope-audit` and `just android release`.
-# Run all JVM and Android Robolectric unit test suites, the accessibility audit among them.
+# Run all JVM and Android Robolectric unit test suites.
 unit *ARGS:
     {{bounded}} 3600 {{buck2}} test //apps/android/... --exclude release "$@"
-
-# Run the automated Compose accessibility audit across every registered story.
-accessibility *ARGS:
-    {{bounded}} 1800 {{buck2}} test //apps/android/app:accessibility "$@"
-
-# Render the headless Robolectric/Roborazzi storybook gallery.
-storybook *ARGS:
-    {{bounded}} 1800 {{python}} -B apps/android/tools/android-storybook.py "$@"
 
 # Prove the app bundle ships no debug/test code or dynamic SQLite.
 scope-audit *ARGS:
@@ -105,12 +97,10 @@ deploy VERSION *ARGS:
 status:
     {{bounded}} 120 {{python}} -B apps/android/tools/android-deploy.py status
 
-# Run the full Android verification gate in deterministic order. `unit`
-# runs the accessibility audit with the rest of the tests.
+# Run the full Android verification gate in deterministic order.
 verify:
     just android lint
     just android script-tests
     just android unit
-    just android storybook fleet.busy
     just android release-smoke
     just android journey

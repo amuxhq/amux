@@ -434,4 +434,10 @@ CREATE TRIGGER turn_pools_delete AFTER DELETE ON turns BEGIN
   ) WHERE origin_host = OLD.origin_host;
 END;
 "#,
+    // 2: what a turn presented to the person outside its reply. NULL, as in
+    // every row from before, is a turn that presented nothing. The pools do
+    // not weigh it: it is a few keys, and their triggers stay as they were.
+    r#"
+ALTER TABLE turns ADD COLUMN presented BLOB; -- item keys, length-delimited, oldest first
+"#,
 ];

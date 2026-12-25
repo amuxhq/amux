@@ -1,6 +1,6 @@
 import AmuxAppCore
 
-/// The phone app's screen as its views read it: a copy of the core's, kept
+/// What the app's own views read of its screen: a copy of the core's, kept
 /// level by what the core hands over and changed by nothing else.
 @MainActor
 public final class PhoneMirror {
@@ -16,7 +16,7 @@ public final class PhoneMirror {
         apply(first)
     }
 
-    private init(frame: PhoneFrame, pages: Pages) {
+    private init(frame: PhoneFrame, pages: NativePages) {
         self.frame = Parts(frame)
         self.shared = SharedMirror(pages)
     }
@@ -39,26 +39,16 @@ public final class PhoneMirror {
                 keys: nil,
                 offer: false
             ),
-            pages: Pages(
+            pages: NativePages(
                 fleet: nil,
-                newAgent: nil,
                 devices: nil,
-                setup: nil,
-                usage: nil,
                 accounts: nil,
-                settings: nil,
                 appearance: nil,
-                pro: nil,
                 account: nil,
                 devicesAround: DevicesAround(asks: [], failed: [], new: false, allCurrent: false),
                 agents: nil,
                 crashes: nil,
-                report: nil,
-                export: nil,
-                update: nil,
-                network: nil,
-                notifications: nil,
-                keys: nil
+                report: nil
             )
         )
     }

@@ -8,9 +8,6 @@ package_library(
     deps = [
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",
         "//apps/apple/Packages/AmuxCore:AmuxCore",
-        "//apps/apple/Packages/AmuxCore:AmuxFeed",
-        "//apps/apple/Packages/AmuxCore:AmuxReview",
-        "//apps/apple/Packages/AmuxCore:AmuxTerminal",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
         "//apps/apple/Packages/AmuxDesign:AmuxDesign",
         "//apps/apple/Packages/AmuxMirror:AmuxMirror",
@@ -20,11 +17,7 @@ package_library(
 package_tests(
     name = "AmuxFeaturesTests",
     package = "AmuxFeatures",
-    srcs = glob(["Tests/AmuxFeaturesTests/**/*.swift"]) + [
-        "//apps/apple/Packages/AmuxCore:TestMarkdownFixtures.swift",
-        "//apps/apple/Packages/AmuxCore:TestStreamedReplies.swift",
-    ],
-    resources = {"markdown-fixtures.json": "//apps/apple/Packages/AmuxCore:markdown-fixtures.json"},
+    srcs = glob(["Tests/AmuxFeaturesTests/**/*.swift"]),
     deps = [
         ":AmuxFeatures",
         "//apps/apple/Packages/AmuxCore:AmuxAppCore",

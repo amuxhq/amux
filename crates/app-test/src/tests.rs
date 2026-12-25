@@ -15,6 +15,7 @@ struct Count {
 
 impl Handed for Count {
     type Change = Count;
+    type Copy = Self;
 
     fn since(&self, was: Option<&Self>) -> Vec<Count> {
         match was == Some(self) {
@@ -118,7 +119,7 @@ impl App for Stale {
 }
 
 #[test]
-#[should_panic(expected = "what a native app would show is not what the core shows")]
+#[should_panic(expected = "what the app shows is not what the core holds")]
 fn a_screen_gone_stale_on_a_quiet_step_is_caught_when_it_is_read() {
     let mut app = TestApp::<Stale>::bare(());
     app.advance(1_000);

@@ -34,7 +34,8 @@
 //!
 //! Where a test needs more of an agent than its asks and turns, a fact
 //! carries the wire's own message, in hex: `ask` with a `body` asks the
-//! [`ClaudeAsk`] it holds, `stands` says everything a provider reports of
+//! [`ClaudeAsk`] it holds, `tool_result` with one is that whole
+//! [`ClaudeToolCall`], `stands` says everything a provider reports of
 //! its session in one [`Snapshot`] (with a `child`, of a subagent it runs),
 //! and `offers` is its [`wire::Catalogue`]. A change of setting or a job's
 //! stop is written as `input`, and what comes of it is the provider's to
@@ -82,6 +83,10 @@ pub struct State<const FORGET: bool> {
     /// The encoded [`Snapshot`] of the last `stands` fact.
     #[serde(default)]
     stands: Vec<u8>,
+    /// The encoded [`wire::CodexAsk`] last asked, where it stands in for a
+    /// Codex agent, whose snapshot has those.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    codex_ask: Vec<u8>,
     /// The attachments, encoded, of each prompt handed to the provider with
     /// some and not reflected yet, by its input id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -123,6 +128,16 @@ impl<const FORGET: bool> State<FORGET> {
     }
 
     fn body(&self) -> Vec<u8> {
+        let codex = wire::CodexAsk::decode(self.codex_ask.as_slice()).unwrap_or_default();
+        let mut open = self.shared.asks().open_asks().iter();
+        if codex.body.is_some() && open.any(|ask| ask.key == codex.key) {
+            let asks = vec![codex];
+            return wire::CodexSnapshot {
+                asks,
+                ..Default::default()
+            }
+            .encode_to_vec();
+        }
         let said = ClaudeSnapshot::decode(self.stands().body.as_slice()).unwrap_or_default();
         let unknown = unknown::claude();
         ClaudeSnapshot {
@@ -303,16 +318,18 @@ impl<const FORGET: bool> TestKind<FORGET> {
             "tool_result" => {
                 shared.close_asks_for_item(&id);
                 let name = state.tools.get(&id).cloned().unwrap_or_default();
+                let plain = || ClaudeToolCall {
+                    name,
+                    state: ToolState::Succeeded as i32,
+                    outcome_text: text_of(&value, "output"),
+                    ..Default::default()
+                };
+                let call = message(&value, "body").unwrap_or_else(plain);
                 shared.item(
                     emit,
                     ItemDraft {
                         key: id,
-                        body: body(claude_item::Kind::Tool(ClaudeToolCall {
-                            name,
-                            state: ToolState::Succeeded as i32,
-                            outcome_text: text_of(&value, "output"),
-                            ..Default::default()
-                        })),
+                        body: body(claude_item::Kind::Tool(call)),
                         complete: true,
                         ..Default::default()
                     },
@@ -326,6 +343,10 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     })),
                     ..Default::default()
                 };
+                if let Some(ask) = message::<wire::CodexAsk>(&value, "codex") {
+                    let key = id.clone();
+                    state.codex_ask = wire::CodexAsk { key, ..ask }.encode_to_vec();
+                }
                 let asked = message::<ClaudeAsk>(&value, "body").unwrap_or_else(permission);
                 shared.open_ask(ClaudeAsk {
                     key: id,
@@ -738,6 +759,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             wake: None,
             housekeep_after: None,
             stands: Vec::new(),
+            codex_ask: Vec::new(),
             attached: Vec::new(),
         };
         let step = state.shared.initial_step(Self::unknown_snapshot());
@@ -809,6 +831,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
                 }
             }
             Event::Git(git) => state.shared.set_git(git),
+            // No item of this kind asks for a picture to be read.
+            Event::Picture { .. } => {}
         }
         if let Some(entry) = state.shared.next_queued() {
             emit.effect(hand(&mut state.attached, &entry));

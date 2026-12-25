@@ -23,19 +23,15 @@ import XCTest
 /// and answers to itself: the slot it gives an item is 36 points tall, the
 /// glass it draws round it 44, and only the slot can be measured from here.
 ///
-/// The second is a link the markdown parser made out of a run of an agent's
-/// prose. That is not a control the app draws. The app draws a paragraph; the
-/// parser turns a span of a sentence inside it into something tappable, laid
-/// out as part of a line and split across two of them when the line wraps.
-/// There is no rectangle to grow, and its height is the height of the prose
-/// around it. WCAG's target-size rule carves out inline targets in a sentence
-/// for exactly this reason, so the exception here is the standard's rather
-/// than this app's. It is kept narrow:
-/// only a link with no identifier of its own, sitting inside a block of agent
-/// prose, and only its size is excused — it must still say something VoiceOver
-/// can read out. Each one excused is written into the record with the state it
-/// was found in, its label and its URL, and counted in the run's summary line,
-/// so a small tappable thing nobody expected is reported rather than lost.
+/// The second is a link in a run of an agent's prose. That is not a control
+/// the app draws: it is a span of a sentence that can be pressed, laid out as
+/// part of a line and split across two of them when the line wraps. There is
+/// no rectangle to grow, and its height is the height of the prose around it.
+/// WCAG's target-size rule carves out inline targets in a sentence for exactly
+/// this reason. Only its size is excused: it must still say something VoiceOver
+/// can read out, and each one is written into the record with the page it was
+/// found on, so a small tappable thing nobody expected is reported rather than
+/// lost.
 final class AccessibilityAuditTests: XCTestCase {
     /// The smallest a control may be, in points, in either direction. Apple's
     /// own number, and the one a thumb actually needs.
@@ -52,11 +48,6 @@ final class AccessibilityAuditTests: XCTestCase {
     /// drawing — which the system's own keyboard and the status bar both do,
     /// and neither is this app's to change.
     static let notOurs = ["UIKeyboard", "Key.", "com.apple."]
-
-    /// What the screen calls a block of an agent's own markdown. A link with
-    /// no name of its own found inside one of these was made by the parser out
-    /// of a run of a sentence, not drawn by this app as a control.
-    static let proseBlocks = ["transcript.prose"]
 
     /// The app the driver launched and navigates; this test only reads it.
     static let bundle = "sh.amux.app"
@@ -89,16 +80,15 @@ final class AccessibilityAuditTests: XCTestCase {
             var found = 0
             for control in controls(app) {
                 found += 1
-                let inline = inlineProseLink(control, laidOut: laidOut)
+                let inline = control.elementType == .link
                 if inline {
                     inlineLinks.append([
                         "state": name,
                         "label": control.label,
-                        "url": control.identifier,
                         "size": rectangle(control.frame),
                     ])
                 }
-                let inBar = !control.identifier.isEmpty && barItems.contains(control.identifier)
+                let inBar = barItems.contains(control.label)
                 complaints += fault(
                     control, on: name, laidOut: laidOut, judgeSize: !inline && !inBar)
             }
@@ -143,7 +133,7 @@ final class AccessibilityAuditTests: XCTestCase {
     // MARK: - Menus in the bar
 
     /// The bar's menus, each with a row its menu always offers.
-    static let barMenus = ["chat.more": "Overview", "home.accounts": "Add Account"]
+    static let barMenus = ["More": "Rename", "Switch Account": "Add Account"]
 
     /// Each bar menu on the page, opened with a touch and put away again.
     ///
@@ -160,12 +150,12 @@ final class AccessibilityAuditTests: XCTestCase {
         _ app: XCUIApplication, _ door: DoorLines, on page: String
     ) throws -> [String] {
         var complaints: [String] = []
-        for (identifier, row) in Self.barMenus.sorted(by: { $0.key < $1.key }) {
-            let control = app.navigationBars.buttons[identifier]
+        for (name, row) in Self.barMenus.sorted(by: { $0.key < $1.key }) {
+            let control = app.navigationBars.buttons[name]
             guard control.exists, control.isHittable else { continue }
             control.tap()
             guard try wait(until: { try says(row, door) }) else {
-                complaints.append("\(page): \(identifier) did not open its menu for a tap")
+                complaints.append("\(page): \(name) did not open its menu for a tap")
                 continue
             }
             // A tap outside a menu puts it away and goes no further. Low on
@@ -173,7 +163,7 @@ final class AccessibilityAuditTests: XCTestCase {
             // reaches past the middle: a tap there chooses one of its rows.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.72)).tap()
             if try !wait(until: { try !says(row, door) }) {
-                complaints.append("\(page): \(identifier)'s menu did not close for a tap outside it")
+                complaints.append("\(page): \(name)'s menu did not close for a tap outside it")
             }
         }
         return complaints
@@ -181,7 +171,7 @@ final class AccessibilityAuditTests: XCTestCase {
 
     /// Whether anything the app shows says exactly `words`.
     private func says(_ words: String, _ door: DoorLines) throws -> Bool {
-        try shown(door).contains { $0["label"] as? String == words }
+        try shown(door).contains { $0["name"] as? String == words }
     }
 
     /// Whether `met` comes true within the few seconds a menu takes to come
@@ -240,12 +230,12 @@ final class AccessibilityAuditTests: XCTestCase {
     private func laidOut(_ door: DoorLines) throws -> [String: [CGRect]] {
         var found: [String: [CGRect]] = [:]
         for element in try shown(door) {
-            guard let identifier = element["identifier"] as? String, !identifier.isEmpty,
+            guard let name = element["name"] as? String,
                   let frame = element["frame"] as? [String: Any],
                   let x = frame["x"] as? Double, let y = frame["y"] as? Double,
                   let width = frame["width"] as? Double, let height = frame["height"] as? Double
             else { continue }
-            found[identifier, default: []].append(
+            found[name, default: []].append(
                 CGRect(x: x, y: y, width: width, height: height))
         }
         return found
@@ -267,7 +257,7 @@ final class AccessibilityAuditTests: XCTestCase {
     /// among tall ones is judged on the short one.
     private func judged(_ control: XCUIElement, laidOut: [String: [CGRect]]) -> CGRect {
         let frame = control.frame
-        let holding = (laidOut[control.identifier] ?? []).filter {
+        let holding = (laidOut[control.label] ?? []).filter {
             $0.width >= frame.width && $0.height >= frame.height
         }
         return holding.min(by: { area($0) < area($1) }) ?? frame
@@ -284,29 +274,8 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func barItems(_ app: XCUIApplication) -> Set<String> {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .link]
         return Set(kinds.flatMap { kind in
-            app.navigationBars.descendants(matching: kind).allElementsBoundByIndex.map { $0.identifier }
+            app.navigationBars.descendants(matching: kind).allElementsBoundByIndex.map { $0.label }
         })
-    }
-
-    /// Whether this is a link the markdown parser made inside a run of an
-    /// agent's prose, which is judged on its name but not on its size.
-    ///
-    /// Three things at once, so nothing else can slip through: it has to be a
-    /// link, it has to carry no identifier the screen declared — the app names
-    /// every control it draws, and XCUITest falls back to reporting a bare
-    /// link's URL as its identifier — and it has to sit inside a rectangle the
-    /// screen declared as a block of agent markdown. Containment rather than
-    /// ancestry because the prose block combines its children for VoiceOver,
-    /// which lifts the links inside it out to the top of the tree.
-    private func inlineProseLink(
-        _ control: XCUIElement, laidOut: [String: [CGRect]]
-    ) -> Bool {
-        guard control.elementType == .link, laidOut[control.identifier] == nil else { return false }
-        let frame = control.frame
-        guard !frame.isNull, !frame.isEmpty else { return false }
-        return Self.proseBlocks
-            .flatMap { laidOut[$0] ?? [] }
-            .contains { $0.insetBy(dx: -1, dy: -1).contains(frame) }
     }
 
     /// What is wrong with one control, said in words a person can act on.
@@ -314,7 +283,7 @@ final class AccessibilityAuditTests: XCTestCase {
         _ control: XCUIElement, on state: String, laidOut: [String: [CGRect]],
         judgeSize: Bool
     ) -> [String] {
-        let named = control.identifier.isEmpty ? "an unnamed control" : control.identifier
+        let named = control.label.isEmpty ? "an unnamed control" : control.label
         var faults: [String] = []
         if control.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             faults.append(
@@ -326,7 +295,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let least = Self.smallest - Self.pixelSnap
         if frame.width < least || frame.height < least {
             faults.append(
-                "\(state): \(named) (\"\(control.label)\") is \(rectangle(frame)), under the "
+                "\(state): \(named) is \(rectangle(frame)), under the "
                 + "\(Int(Self.smallest)) pt a thumb needs")
         }
         return faults

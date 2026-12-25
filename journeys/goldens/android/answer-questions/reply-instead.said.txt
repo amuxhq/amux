@@ -1,0 +1,13 @@
+button Back
+button asker, work
+button More
+text Add a settings screen.
+button Worked for <t> (folded)
+text Thanks, I'll build it that way.
+text Pick the palette too.
+heading Question
+button More
+text Reply in your own words
+button Back
+field Reply in your own words | Let me see both palettes on the desk first.
+button Send Reply

@@ -1,0 +1,11 @@
+button Switch Account | ada
+heading Agents
+heading Nothing needs you
+text Get notified
+text When an agent needs you
+button Turn On
+button Dismiss
+button desk-work, work
+button New Agent
+button Agents (selected)
+button Devices

@@ -91,6 +91,40 @@ fn drawn(drawing: Drawing, side: u32) -> Vec<u8> {
     out
 }
 
+/// A list drawn longer than it is, as Android's give way past an end: the end
+/// that was pulled at stays, and all else moves away from it by its distance.
+/// The system does this to a finished picture, letters and all; here the
+/// letters keep their shape.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stretch {
+    by: f32,
+    /// The end that stays, in pixels.
+    from: f32,
+    /// What of the list shows, in points.
+    shows: Round,
+}
+
+impl Stretch {
+    /// `by` as [`crate::coast::Pull::stretch`] says it, of a list at a place in
+    /// pixels.
+    pub fn new(by: f32, at: Rect, shows: Round) -> Self {
+        let from = if by > 0.0 { at.y } else { at.bottom() };
+        let by = by.abs();
+        Self { by, from, shows }
+    }
+
+    fn to(&self, y: f32) -> f32 {
+        y + (y - self.from) * self.by
+    }
+
+    fn within(&self, scale: f32) -> Round {
+        Round {
+            rect: (self.shows.rect * scale).snapped(),
+            radii: self.shows.radii.map(|radius| radius * scale),
+        }
+    }
+}
+
 pub struct Brush {
     pub(crate) scale: f32,
     pub(crate) dark: bool,
@@ -99,6 +133,7 @@ pub struct Brush {
     pub(crate) fade: f32,
     /// What is painted breathes, in this time ([`Breath`]).
     pub(crate) breathes: Option<Time>,
+    pub(crate) stretch: Option<Stretch>,
     pub(crate) layers: Vec<Layer>,
     /// What does, and how much was on its layer before it.
     breaths: Vec<(Breath, usize)>,
@@ -112,6 +147,7 @@ impl Brush {
             clip,
             fade: 1.0,
             breathes: None,
+            stretch: None,
             breaths: Vec::new(),
             layers: vec![Layer::Paint(Vec::new())],
         }
@@ -164,9 +200,22 @@ impl Brush {
 
     /// In pixels, its edges on whole ones.
     pub(crate) fn box_at(&self, at: Rect, radii: [f32; 4]) -> Round {
+        let mut rect = at * self.scale;
+        if let Some(stretch) = &self.stretch {
+            let (top, bottom) = (stretch.to(rect.y), stretch.to(rect.bottom()));
+            (rect.y, rect.height) = (top, bottom - top);
+        }
         Round {
-            rect: (at * self.scale).snapped(),
+            rect: rect.snapped(),
             radii: radii.map(|radius| radius * self.scale),
+        }
+    }
+
+    pub(crate) fn clip_at(&self, clip: Round) -> Round {
+        let at = self.box_at(clip.rect, clip.radii);
+        match &self.stretch {
+            Some(stretch) => at.both(stretch.within(self.scale)),
+            None => at,
         }
     }
 
@@ -233,7 +282,8 @@ impl Brush {
                 continue;
             }
             let start = (at + run.at) * self.scale;
-            let start = point(start.x.round(), start.y.round());
+            let down = self.stretch.map_or(start.y, |stretch| stretch.to(start.y));
+            let start = point(start.x.round(), down.round());
             let color = self.color(ink.unwrap_or(run.color));
             let scale = self.scale;
             let glyphs = run.glyphs.iter().map(|glyph| Glyph {
@@ -285,8 +335,15 @@ impl Brush {
             Some(shade) => self.color(shade),
             None => Rgba::WHITE.faded(self.fade),
         };
+        let mut shown = self.box_at(at, radii);
+        if self.stretch.is_some() {
+            // It moves with what is around it and stays as sharp as it was.
+            let whole = (at * self.scale).snapped();
+            shown.rect.y = shown.rect.centre().y.round() - (whole.height / 2.0).round();
+            shown.rect.height = whole.height;
+        }
         self.put(What::Picture(Picture {
-            at: self.box_at(at, radii),
+            at: shown,
             pixels: pixels.clone(),
             tint,
         }));

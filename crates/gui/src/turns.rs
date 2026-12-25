@@ -14,11 +14,11 @@ use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 use crate::el::{Came, El, Id, Item};
-use crate::geom::{Point, Size};
+use crate::geom::{Point, Rect, Size};
 use crate::paint::Frame;
 use crate::ui::{Geometry, Theme, Ui};
 use crate::window::accesskit::TreeUpdate;
-use crate::window::{Around, Ask, Content, Input, Time, Typing, Under, Wants, Window};
+use crate::window::{Around, Ask, Content, Input, MenuOf, Time, Typing, Under, Wants, Window};
 
 /// What is behind a screen.
 pub trait App {
@@ -170,6 +170,13 @@ impl<M: App> Turns<M> {
         self.take(Turn::News(Box::new(step)), now);
     }
 
+    /// All of it goes off screen, and may never be back: takes to the app
+    /// where its lists had come to, though they still move.
+    pub fn leave(&self, now: Time) {
+        self.inside.borrow_mut().ui.leave();
+        self.take(Turn::Typed, now);
+    }
+
     fn take(&self, turn: Turn<M>, now: Time) {
         self.waiting.borrow_mut().push_back((turn, now));
         if self.busy.replace(true) {
@@ -259,9 +266,10 @@ impl<M: App> Turns<M> {
             let mut effects = step(&mut inside.app);
             let around = inside.ui.how_it_stands();
             effects.extend(inside.app.stands_in(&around));
-            match inside.app.stays() {
-                true => inside.ui.stays(),
-                false => inside.show(now),
+            // What was pressed is answered by the next screen, however long
+            // that is in coming.
+            if !inside.app.stays() {
+                inside.show(now);
             }
             effects
         };
@@ -284,6 +292,9 @@ impl<M: App> Turns<M> {
             stands_until,
             ..
         } = &mut *self.inside.borrow_mut();
+        let over_words = ui.over_words(now);
+        let grips = ui.grips();
+        let under_finger = ui.under_finger();
         let geometry = ui.level(now);
         let scale = ui.how_it_stands().scale;
         let least = app.least();
@@ -297,12 +308,25 @@ impl<M: App> Turns<M> {
             cursor: ui.cursor(),
             keyboard: ui.keyboard(),
             menus: ui.menu_items(),
+            over_words,
+            grips,
+            under_finger,
+            ticks: ui.ticks,
+            announced: ui.announced.clone(),
+            scrolled: ui.is_scrolled(),
             title: app.title(),
             least: Size {
                 width: least.width * scale,
                 height: least.height * scale,
             },
         };
+    }
+
+    /// Where what has this [`Id`] stood as the screen was last finished, in
+    /// points. It may be asked at any time, also by what a turn has done.
+    pub fn stood(&self, id: Id) -> Option<Rect> {
+        let finished = self.finished.borrow();
+        finished.geometry.find(id).map(|place| place.at)
     }
 
     /// Reads the app or its screen, between turns.
@@ -347,6 +371,36 @@ impl<M: App> Content for Turns<M> {
     fn under(&self, at: Point) -> Under {
         let finished = self.finished.borrow();
         finished.geometry.under(at * (1.0 / finished.scale))
+    }
+
+    fn menu(&self, at: Point) -> Option<MenuOf> {
+        // In the middle of a turn there is no finger that just came down.
+        let ui = &mut self.inside.try_borrow_mut().ok()?.ui;
+        ui.menu_held(ui.in_points(at))
+    }
+
+    fn sideways(&self, at: Point) -> [bool; 2] {
+        let inside = self.inside.try_borrow();
+        inside.map_or([false; 2], |inside| {
+            inside.ui.goes_sideways(inside.ui.in_points(at))
+        })
+    }
+
+    fn gone_under(&self, at: Point) -> Option<[f32; 2]> {
+        let inside = self.inside.try_borrow().ok()?;
+        inside.ui.gone_under(inside.ui.in_points(at))
+    }
+
+    fn moves_with_its_room(&self, at: Point, by: f32) -> bool {
+        let inside = self.inside.try_borrow();
+        inside.is_ok_and(|inside| inside.ui.moves_with_its_room(inside.ui.in_points(at), by))
+    }
+
+    fn tall(&self) -> f32 {
+        let inside = self.inside.try_borrow_mut();
+        inside.map_or(0.0, |mut inside| {
+            inside.ui.tall() * inside.ui.how_it_stands().scale
+        })
     }
 
     fn takes_drag(&self) -> bool {

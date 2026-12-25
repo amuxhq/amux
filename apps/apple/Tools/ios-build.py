@@ -44,7 +44,6 @@ PLATFORMS = {
 # `just ios unit` runs, and the UI tests the accessibility journey runs.
 TESTS = [
     "//apps/apple/Packages/AmuxCore:AmuxCoreTests",
-    "//apps/apple/Packages/AmuxCore:AmuxTerminalTests",
     "//apps/apple/Packages/AmuxDesign:AmuxDesignTests",
     "//apps/apple/Packages/AmuxFeatures:AmuxFeaturesTests",
     "//apps/apple/Packages/AmuxMirror:AmuxMirrorTests",
@@ -106,7 +105,7 @@ def rewrite_bundle_for_override(app: Path, bundle_id: str, team: str) -> None:
     info_path = app / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())
     info["CFBundleIdentifier"] = bundle_id
-    info["CFBundleDisplayName"] = "Amux Perf"
+    info["CFBundleDisplayName"] = os.environ.get("AMUX_IOS_APP_NAME", "Amux Perf")
     if "AmuxPushKeychainGroup" in info:
         info["AmuxPushKeychainGroup"] = f"{team}.{bundle_id}.push"
     for url_type in info.get("CFBundleURLTypes", []):

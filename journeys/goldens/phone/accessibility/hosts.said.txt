@@ -1,0 +1,5 @@
+heading Devices
+heading 1 reachable
+button desk, macOS · Local
+button Agents
+button Devices (selected)

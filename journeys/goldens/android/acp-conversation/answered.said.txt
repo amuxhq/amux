@@ -1,0 +1,17 @@
+button Back
+button tester, work
+button More
+text Say hello.
+text Worked for <t>
+text Hello from the fake agent.
+text Run the tests.
+button Worked for <t> (folded)
+text The suite passed.
+text Clean the build folder.
+button Worked for <t> (folded)
+text I left the build folder alone.
+field Reply
+button Attach
+button fake-model, Medium
+button Dictate
+button Send | Nothing is written (off)

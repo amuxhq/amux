@@ -22,7 +22,9 @@ installs amux into `~/.amux/bin`.
 |---|---|---|
 | `app-desk` | What the app does: one input in, the whole screen out as a value | sizes, the clock, the system |
 | `desk-ui` | The screens: functions from a part of that value to a description | the system, the daemon |
+| `ui-parts` | What a phone draws as this app does: prose, code, patches, pictures, icons, and what a chat's rows are and say | which app it is in, or a size or colour of its own |
 | `gui` | The toolkit: layout, text, fields, lists, focus, what a screen reader is told, and the list of what to paint | amux, any system, the clock |
+| `gui-android`, `gui-ios` | A page in a phone app's own view | amux |
 | `gui-mac`, `gui-windows` | A window: its painter, input methods, menus, clipboard and web pages | amux |
 | `desk-app` | The app: joins the others, and does what the core asks of the system | |
 
@@ -153,13 +155,24 @@ where there is no menu bar. The app photographs the window it was asked in and
 keeps the picture until the report is gone. What the person hides is painted
 over in the pixels before they are written to a file.
 
+**What the phones share.** `ui-parts` has what looks the same in a window and
+on a phone but for its sizes and colours. Those come as a value, `Look`; this
+app's is `theme::LOOK`. A press in it that only an app can carry out, opening a
+link or copying, comes back through `Does`, which `Do` is one of. What a row of
+a chat says, `step::run` and `step::lines` give as values, a `Line` each, and
+each app lays them out itself.
+
 **The words are this client's own.** The core says what is so, as a typed
 value: a limit is `Blocked`, a device is `Away`. Each client words that itself:
 this one in `desk-ui/src/words`, the terminal in `tui/src/face/words.rs`, the
 Apple and Android apps in their own languages. They have different room, one
 says "press" where another says "tap", and an icon here is a word there. So a
 new state is worded once in each, and nothing shares a sentence with another
-client by reaching for it. What must read alike everywhere, such as a provider's
+client by reaching for it. The exception is what this app and the phones' drawn
+pages both say, which reads the same on every screen we draw and is in
+`ui-parts`: a chat's rows in `said`, what stands around them and the message
+being written in `around` and `writing`, and an agent's row, its card and a new
+agent in `fleet`, `card` and `new_agent`. What must read alike everywhere, such as a provider's
 own refusal, comes from the core as text.
 
 ## Adding a screen
@@ -217,6 +230,57 @@ Two smaller things to know. A card that `glances` over something needs a fill,
 or the pointer is taken to be over what lies behind it. And what is given to
 `by_hand` may depend on nothing that can change while the screen around it is
 the same, since it is called again only as the layout needs it.
+
+## On a phone
+
+The toolkit also draws a page inside a phone app's own frame. What is a
+finger's is in `gui/src/touch.rs` (what one means) and `coast.rs` (how what
+scrolls goes on by itself, by each system's numbers and where those are from).
+A window tells it of a touch with `Input::Touch`, and of the system's bars, the
+keyboard's height at this moment and the person's text size in
+`Around::phone`.
+
+- **A page keeps clear of the bars and the keyboard** by padding its list with
+  `around.clear()`: rows pass under a bar, and the first and last come out from
+  it. A list that `follows` its end rises and falls with the keyboard, and in one
+  that `lifts` so does what a reader further up is reading.
+- **The field one types in is the system's.** `el::hosted(number)` keeps its
+  place, as `el::page` does a web page's, and has the height the system's view
+  asks for.
+- **Nothing waits for a pointer to be over it.** A finger lights what it
+  presses with `.held(shade)`. A control is hit from beside it, up to the size
+  the system asks for, so it can be as small as it should look.
+- **Holding on** opens a `second_menu`, which the system draws, or takes a word
+  where words are `selects`. An item can say more under its name (`more`) and
+  warn of what it does (`warns`), which a phone's menu shows.
+- **A row can be swiped aside** to the buttons `el::swiped` puts at its ends. It
+  stays open for one to be pressed, and a pull most of the way across does the
+  first, on both phones alike: how far is what UIKit's lists were measured to
+  ask. One row is open at a time. A swipe that starts at the screen's edge is
+  the system's way back.
+- **The field with the keyboard stays in sight.** The window says which has it
+  with `Input::PageHasKeys`, and what scrolls around it shows it whole as the
+  keyboard comes up and as it grows.
+
+The system asks what a hold opens and times that itself, since it lifts what
+the menu is of from the page. The hold that takes a word is timed here.
+
+A script has fingers too: `tap`, `hold`, `swipe` and `choose`.
+
+**The pages** are in `phone-ui`, a function each: `chat(screen, id, app)` takes
+the phone core's screen and returns an `El<Do>`. `page` gives the one for
+a place, which is a tab, a page of the stack or the sheet, or nothing where the
+app has one of its own. How one is written is at the top of
+`phone-ui/src/lib.rs`. The app that shows one draws
+its own bar over it, says how the phone is in `Around`, and carries out what
+comes back, as `Do` (`phone-ui/src/does.rs`): what the core offered, and the few
+things only an app can do. With a page comes what each field on it is of, by the
+number the page gave its place.
+
+`just look chat.asking --iphone` draws a page, with plain stand-ins for the
+bars, the keyboard and the field; `--android`, `--dark`, `--screen small`,
+`--text 2` and `--keyboard` say on what phone. `phone-ui/src/stories.rs` lays
+out every story on both.
 
 ## Seeing it
 

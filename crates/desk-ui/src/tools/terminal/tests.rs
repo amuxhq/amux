@@ -19,13 +19,15 @@ use gui::turns::{App, Turns};
 use gui::window::accesskit::{Action, ActionData, ActionRequest, Role};
 use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Edit, Input, Key, KeyPress, MenuItem,
-    Modifiers, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Window,
+    Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Shortcut, Time, Touch, Touching,
+    Window,
 };
+use ui_parts::grid::{Grid, Typing};
 use ui_state::AgentKey;
 
-use super::grid::{GUTTER, Grid};
+use super::GUTTER;
 use crate::Do;
-use crate::theme::theme;
+use crate::theme::{CONTENT, theme};
 
 const VIEW: u64 = 7;
 
@@ -34,6 +36,9 @@ struct Shell {
     screen: TerminalScreenView,
     lines: Vec<TerminalLine>,
     menus: Vec<Item<Do>>,
+    typed: Typing,
+    size: f32,
+    resizes: bool,
     heard: Vec<TerminalsAct>,
     did: Vec<Do>,
 }
@@ -130,6 +135,9 @@ fn shell() -> Shell {
         },
         lines,
         menus: Vec::new(),
+        typed: Typing::Here,
+        size: 12.0,
+        resizes: true,
         heard: Vec::new(),
         did: Vec::new(),
     }
@@ -153,10 +161,15 @@ impl App for Shell {
             chat: chat(),
             screen: self.screen.clone(),
             lines: Shared::new(lines.collect()),
-            size: 12.0,
+            size: self.size,
+            resizes: self.resizes,
+            gutter: GUTTER,
+            ground: CONTENT,
             dark: around.dark,
+            typed: self.typed,
         };
-        slot("terminal", grid).name("Terminal").takes_keys(Some(1))
+        let cause = (self.typed == Typing::Here).then_some(1);
+        slot("terminal", grid).name("Terminal").takes_keys(cause)
     }
 
     fn menus(&self) -> Vec<Item<Do>> {
@@ -212,6 +225,7 @@ impl Here {
             reduced_motion: false,
             scroll_bars: ScrollBars::Overlay,
             bounce: Bounce::default(),
+            phone: Phone::NONE,
         };
         self.turns.around(around, self.now);
         self.turns.frame(self.now);
@@ -403,6 +417,31 @@ fn the_shell_is_as_large_as_the_room_and_is_told_who_has_the_keys() {
 }
 
 #[test]
+fn a_shell_is_resized_once_the_fingers_that_size_its_letters_lift() {
+    let mut here = open(shell(), false);
+    here.heard();
+    for size in [14.0, 18.0, 24.0] {
+        here.change(move |shell| (shell.size, shell.resizes) = (size, false));
+        here.sized(400, 10 * 17 + 16);
+        assert_eq!(here.heard(), []);
+    }
+    here.change(|shell| shell.resizes = true);
+    here.sized(400, 10 * 17 + 16);
+    let heard = here.heard();
+    assert!(
+        matches!(
+            heard[..],
+            [TerminalsAct::Sized {
+                cols: 25,
+                rows: 5,
+                ..
+            }]
+        ),
+        "{heard:?}"
+    );
+}
+
+#[test]
 fn what_is_typed_goes_once_and_in_order_and_what_is_composed_when_it_is_finished() {
     let here = open(shell(), true);
     here.heard();
@@ -439,15 +478,12 @@ fn what_is_typed_goes_once_and_in_order_and_what_is_composed_when_it_is_finished
 }
 
 fn with_shortcut(key: Key, held: Modifiers) -> Shell {
-    let menus = vec![Item::Do {
-        name: "Close".to_owned(),
-        offer: Offered::Ready(Do::Report),
-        ticked: false,
-        shortcut: Some(Shortcut {
+    let menus = vec![
+        Item::new("Close", Offered::Ready(Do::Report)).keys(Some(Shortcut {
             key,
             modifiers: held,
-        }),
-    }];
+        })),
+    ];
     Shell { menus, ..shell() }
 }
 
@@ -629,6 +665,28 @@ fn a_double_click_selects_the_word_the_core_finds() {
 }
 
 #[test]
+fn a_drag_from_a_double_click_keeps_the_word_whole_either_way() {
+    let menus = edits();
+    let here = open(Shell { menus, ..shell() }, true);
+    here.down(cell(4, 0), 2, Modifiers::default());
+    let word = TerminalSelection {
+        start: at(100, 2),
+        end: at(100, 6),
+    };
+    here.change(move |shell| {
+        shell.screen.held = Some(TerminalHeld {
+            at: at(100, 4),
+            word: Some(word),
+        });
+    });
+    for (to, start, end) in [(9, 2, 9), (5, 2, 6), (0, 6, 0)] {
+        here.turns.input(Input::Moved(cell(to, 0)), here.now);
+        let (start, end) = (at(100, start), at(100, end));
+        assert_eq!(here.copies(), Some(TerminalSelection { start, end }));
+    }
+}
+
+#[test]
 fn a_link_is_opened_with_the_shortcut_key_held() {
     for (mac, held) in [(true, COMMAND), (false, CONTROL)] {
         let here = open(shell(), mac);
@@ -693,6 +751,131 @@ fn a_command_and_what_it_printed_can_be_copied_or_sent() {
     // With nowhere to send it nothing is said of sending.
     here.change(|shell| shell.screen.send_screen = Offer::Hidden);
     assert_eq!(second(cell(30, 2)), ["Copy", "Paste", "Clear"]);
+}
+
+#[test]
+fn a_finger_takes_a_word_opens_a_link_and_leaves_the_typing_to_another_view() {
+    let now = |now| Typing::Beside { now };
+    let mut here = open(
+        Shell {
+            typed: now(true),
+            ..shell()
+        },
+        false,
+    );
+    let focus = |focused| TerminalsAct::Focus {
+        view: VIEW,
+        focused,
+    };
+    assert!(here.heard().contains(&focus(true)));
+    assert!(here.turns.typing().is_none());
+    here.change(move |shell| shell.typed = now(false));
+    here.turns.frame(here.now);
+    assert_eq!(here.heard(), [focus(false)]);
+
+    let touch = |here: &Here, how, at| {
+        let when = here.now;
+        here.turns
+            .input(Input::Touch(Touch { at, when, how }), here.now);
+    };
+    let on = cell(5, 1);
+    touch(&here, Touching::Down, on);
+    touch(&here, Touching::Up, on);
+    assert!(matches!(here.heard()[..], [TerminalsAct::OpenLink { .. }]));
+
+    let holds = |here: &mut Here, on| {
+        touch(here, Touching::Down, on);
+        here.now += Time::from_millis(600);
+        here.turns.frame(here.now);
+        here.now += Time::from_millis(16);
+        here.turns.frame(here.now);
+    };
+    let found = |here: &Here, at, word| {
+        here.change(move |shell| shell.screen.held = Some(TerminalHeld { at, word }));
+    };
+    let choose = |here: &Here, items: &[MenuItem], wanted: &str| {
+        let number = items.iter().find_map(|item| match item {
+            MenuItem::Item { number, name, .. } if name == wanted => Some(*number),
+            _ => None,
+        });
+        let number = number.expect("it is in the menu");
+        here.turns.input(Input::Chosen(number), here.now);
+    };
+
+    let on = cell(4, 0);
+    holds(&mut here, on);
+    let hold = TerminalsAct::Hold {
+        view: VIEW,
+        at: at(100, 4),
+    };
+    assert_eq!(here.heard(), [hold]);
+    let word = TerminalSelection {
+        start: at(100, 2),
+        end: at(100, 6),
+    };
+    found(&here, at(100, 4), Some(word));
+    touch(&here, Touching::Up, on);
+    assert!(here.asked.0.borrow().is_empty(), "it is beside the words");
+    assert!(here.turns.wants().over_words.is_some());
+
+    // Its last end goes three cells on, whatever part of a cell that is short.
+    let grips = here.turns.wants().grips;
+    let from = grips[1].centre();
+    let by = cell(9, 0) - cell(6, 0);
+    touch(&here, Touching::Down, from);
+    touch(&here, Touching::Moved, from + by * 0.5);
+    touch(&here, Touching::Moved, from + by * 0.9);
+    touch(&here, Touching::Up, from + by * 0.9);
+    let menu = here.turns.wants().over_words.expect("it was let go");
+    choose(&here, &menu.items, "Copy");
+    let of = TerminalCopyOf::Selection {
+        selection: TerminalSelection {
+            end: at(100, 9),
+            ..word
+        },
+    };
+    assert_eq!(here.heard(), [TerminalsAct::Copy { view: VIEW, of }]);
+    assert!(here.turns.wants().over_words.is_none());
+
+    // The same word again, of which the core has no news.
+    holds(&mut here, on);
+    touch(&here, Touching::Up, on);
+    let menu = here.turns.wants().over_words.expect("it is selected");
+    choose(&here, &menu.items, "Copy");
+    let of = TerminalCopyOf::Selection { selection: word };
+    let copy = TerminalsAct::Copy { view: VIEW, of };
+    assert_eq!(here.heard().last(), Some(&copy));
+
+    // Where there is no word it is what can be done with the terminal.
+    let on = cell(5, 0);
+    holds(&mut here, on);
+    here.heard();
+    found(&here, at(100, 5), None);
+    touch(&here, Touching::Up, on);
+    let asked = here.asked.0.borrow_mut().pop();
+    let Some(Ask::Menu { items, .. }) = asked else {
+        panic!("no menu: {asked:?}");
+    };
+    choose(&here, &items, "Paste");
+    assert_eq!(here.asked.0.borrow_mut().pop(), Some(Ask::Paste));
+    let clip = Clip {
+        text: Some("make".to_owned()),
+        ..Clip::default()
+    };
+    here.turns.input(Input::Pasted(clip), here.now);
+    assert!(matches!(here.heard()[..], [TerminalsAct::Paste { .. }]));
+}
+
+#[test]
+fn what_another_view_types_brings_the_reader_back_to_the_screen() {
+    let typed = Typing::Beside { now: true };
+    let here = open(Shell { typed, ..shell() }, false);
+    here.wheel(3.0);
+    here.change(|shell| shell.screen.history = (97..100).map(|at| line(at, "old")).collect());
+    let (value, _) = here.told();
+    assert!(value.starts_with("old"), "{value}");
+    here.change(|shell| shell.screen.history.clear());
+    assert!(here.told().0.starts_with("$ cargo"));
 }
 
 #[test]
@@ -765,6 +948,7 @@ fn says(screen: El<Do>) -> String {
         bounce: Bounce::default(),
         active: true,
         command: true,
+        phone: Phone::NONE,
     });
     ui.show(screen, Time::ZERO);
     ui.level(Time::ZERO);

@@ -133,11 +133,6 @@ ALLOWED: list[Allowed] = [
     Allowed("crates/app-core/src/asks/ask.rs", "question_answer", KIND, DECODE),
     Allowed("crates/app-core/src/asks/ask.rs", "reply_answer", KIND, DECODE),
     Allowed("crates/app-core/src/settings/choices.rs", "setting_input", KIND, DECODE),
-    # The marks the apps carry, looked up by the id the host lists a
-    # provider by; one with no entry is named in words, never given a mark.
-    Allowed("apps/apple/Packages/AmuxCore/Sources/AmuxWords/ProviderMarks.swift", "source", r'case "',
-            "a table of the provider marks the apps may carry, keyed by the host's provider id; "
-            "a lookup, not a decision"),
 ]
 
 

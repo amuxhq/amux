@@ -38,35 +38,6 @@ final class OverviewPlace {
     var shown: CGFloat = 0
 }
 
-/// When the overview leans in on its own to show it is there. It is a
-/// lesson, taught where there is something to see: the first time the tab
-/// appears in a chat, in no more than three chats, and never again once the
-/// person has opened the overview by any way in.
-struct OverviewLesson {
-    static let most = 3
-    private static let learnedKey = "overview.learned"
-    private static let chatsKey = "overview.lessons"
-
-    let defaults: UserDefaults
-
-    /// Whether to lean in now, in the chat of `agent`; a yes counts as one
-    /// of the times it has.
-    func begins(in agent: AgentKey?) -> Bool {
-        guard let agent, !defaults.bool(forKey: Self.learnedKey) else { return false }
-        var chats = defaults.stringArray(forKey: Self.chatsKey) ?? []
-        guard chats.count < Self.most, !chats.contains(agent.description) else { return false }
-        chats.append(agent.description)
-        defaults.set(chats, forKey: Self.chatsKey)
-        return true
-    }
-
-    func learned() {
-        guard !defaults.bool(forKey: Self.learnedKey) else { return }
-        defaults.set(true, forKey: Self.learnedKey)
-        defaults.removeObject(forKey: Self.chatsKey)
-    }
-}
-
 /// The overview's edge, showing while something is live in the chat: a tab
 /// on the right edge of the screen, over the reply box, that a finger pulls
 /// the card in by. It says what is live as it arrives, then shrinks to a
@@ -91,7 +62,6 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
     private let handleCapsule = UIView()
     private let iconView: AmuxIconView
     private let wordsLabel: AmuxLabel
-    private let wordsReportView = UIView()
 
     private var work: LiveWork?
     private var slim: Bool = true
@@ -135,14 +105,8 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
         wordsLabel.maximumContentSizeCategory = .extraExtraLarge
         contentClip.addSubview(wordsLabel)
 
-        wordsReportView.isHidden = false
-        wordsReportView.isUserInteractionEnabled = false
-        wordsReportView.backgroundColor = .clear
-        addSubview(wordsReportView)
-
         isAccessibilityElement = true
         accessibilityTraits = [.button]
-        accessibilityIdentifier = "chat.tab"
         accessibilityLabel = String(localized: "Overview")
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
@@ -166,11 +130,6 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
         iconView.icon = work.icon
         wordsLabel.text = work.words
         accessibilityValue = work.words
-        if !slim {
-            wordsReportView.setAmuxReport("chat.tab.words", label: work.words)
-        } else {
-            wordsReportView.amuxReport = nil
-        }
 
         // Measure the full width of the tab with words capped at 250 pt.
         let iconSide: CGFloat = 16
@@ -226,7 +185,6 @@ final class OverviewTabView: AmuxView, UIGestureRecognizerDelegate {
         CATransaction.commit()
 
         contentClip.frame = rect
-        wordsReportView.frame = rect
         handleCapsule.frame = CGRect(x: 6, y: (rect.height - 16) / 2, width: 3, height: 16)
         let iconSide: CGFloat = 16
         iconView.frame = CGRect(x: 22, y: (rect.height - iconSide) / 2, width: iconSide, height: iconSide)

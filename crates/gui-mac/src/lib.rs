@@ -1,6 +1,6 @@
 //! Windows on the Mac for what the [`gui`] toolkit makes: the frame, the
 //! keyboard, the pointer, menus, the clipboard and VoiceOver through AppKit,
-//! drawing with Metal and Core Text, and web pages with WebKit.
+//! drawing through [`gui_apple`], and web pages with WebKit.
 //!
 //! [`run`] starts the process as an app; [`Window::open`] puts up a window
 //! around a [`gui::window::Content`]. Everything here is for the first
@@ -14,21 +14,17 @@
 mod access;
 mod app;
 mod clipboard;
-mod glyphs;
-mod installed;
 mod keys;
 mod menus;
-mod metal;
 pub mod page;
 mod photograph;
 mod surfaces;
 mod typing;
 #[cfg(feature = "unseen")]
 pub mod unseen;
-pub mod video;
 mod view;
 mod window;
 
 pub use app::{log, now, quit, run, wake, wake_in};
-pub use installed::Installed;
+pub use gui_apple::{Installed, video};
 pub use window::Window;

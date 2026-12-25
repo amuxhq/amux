@@ -54,7 +54,8 @@ pub const FAINTEST: f32 = 0.35;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Layer {
     Paint(Vec<Paint>),
-    /// A web page's place among the layers.
+    /// The place among the layers of a web page, or of another view the
+    /// system draws.
     Page(PagePlace),
 }
 

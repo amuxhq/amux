@@ -717,6 +717,11 @@ message Turn {
   // owning daemon writes it for a turn it ends itself because the process
   // was killed or gone, which it does without reading or writing a body.
   IncarnationEnd exit = 12;
+  // The keys of the items that hold something the agent presented to the
+  // person outside its reply (a generated image, a file it attached), oldest
+  // first. Written as each joins, and whole with the end. A folded turn draws
+  // what they hold.
+  repeated string presented = 13;
 }
 
 // A person's queued prompt, or an agent's message where its provider has no

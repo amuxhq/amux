@@ -18,7 +18,7 @@ const CARD_WORDS: usize = 200;
 const WORTH_MARKING: usize = 3;
 
 /// Where one of the person's messages is in its chat.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageMark {
     /// Its place in the chat, which never changes.
     pub order: u64,
@@ -27,7 +27,7 @@ pub struct MessageMark {
 }
 
 /// One of the person's messages as a small card shows it.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageCard {
     pub order: u64,
     pub at_ms: i64,
@@ -46,7 +46,7 @@ pub struct Jump {
 }
 
 /// The person's messages over the whole chat, held here or not.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RulerView {
     /// Enough of them to be worth marking.
     pub shown: bool,
@@ -263,9 +263,12 @@ impl Feed {
 
     /// On to the next of the person's messages, or back to the one before.
     pub(super) fn step_message(&mut self, chat: &ChatId, back: bool, cx: &mut Cx<'_>) {
-        let Some((marks, at)) = self.message_at(chat, cx.told()) else {
+        let Some(at) = self.message_at(chat, cx.told()) else {
             return;
         };
+        let session = cx.told().session(chat);
+        let marks = session.and_then(|session| session.state().transcript().marks());
+        let marks = marks.unwrap_or_default();
         let Ok(index) = marks.binary_search(&at) else {
             return;
         };
@@ -309,22 +312,23 @@ impl Feed {
             .is_some_and(|(at, below)| at > order || (at == order && below < 0))
     }
 
-    /// The person's messages, and the one being read: the last to begin by
-    /// where the reader reads, or the newest at the end of the chat.
-    fn message_at(&self, chat: &ChatId, told: &Told) -> Option<(Vec<u64>, u64)> {
+    /// The message being read: the last to begin by where the reader reads,
+    /// or the newest at the end of the chat.
+    fn message_at(&self, chat: &ChatId, told: &Told) -> Option<u64> {
         let state = told.session(chat)?.state();
         let marks = state.transcript().marks()?;
         let newest = *marks.last()?;
-        let at = match (self.going(), self.reads_from(chat, told)) {
-            (Some(going), _) => going,
-            (None, _) if state.following() => newest,
-            (None, None) => newest,
-            (None, Some((from, _))) => {
-                let began = marks.partition_point(|order| *order <= from);
-                marks[began.saturating_sub(1)]
-            }
+        if let Some(going) = self.going() {
+            return Some(going);
+        }
+        if state.following() {
+            return Some(newest);
+        }
+        let Some((from, _)) = self.reads_from(chat, told) else {
+            return Some(newest);
         };
-        Some((marks.to_vec(), at))
+        let began = marks.partition_point(|order| *order <= from);
+        Some(marks[began.saturating_sub(1)])
     }
 
     // --- what the messages say --------------------------------------------
@@ -414,7 +418,7 @@ impl Feed {
             cards: messages.shown.get(messages.carded, || {
                 messages.cards.values().cloned().collect()
             }),
-            at: self.message_at(chat, told).map(|(_, at)| at),
+            at: self.message_at(chat, told),
             looked_at: messages.looks_at,
             previous: offer(FeedAct::PreviousMessage),
             next: offer(FeedAct::NextMessage),

@@ -422,7 +422,7 @@ impl Player {
                 self.unseen.held.clip.replace(clip);
             }
             "copied" => println!("{:?}", self.unseen.held.clip.borrow().text),
-            "menus" => say(&self.pane().wants().menus, 0),
+            "menus" => steps::say_menu(&self.pane().wants().menus, 0),
             _ => return Err(format!("no step is called {does:?}\n{}", usage())),
         }
         Ok(())
@@ -516,6 +516,10 @@ impl steps::Player for Player {
         system::wake();
     }
 
+    fn now(&self) -> Duration {
+        system::now()
+    }
+
     fn write(&mut self, words: &str) -> bool {
         let field = self.pane().typing();
         if let Some(field) = &field {
@@ -607,32 +611,6 @@ fn number_of(menu: &[MenuItem], wanted: &str) -> Option<u32> {
         MenuItem::Under { items, .. } => number_of(items, wanted),
         _ => None,
     })
-}
-
-fn say(menu: &[MenuItem], within: usize) {
-    let room = "  ".repeat(within);
-    for item in menu {
-        match item {
-            MenuItem::Line => println!("{room}-"),
-            MenuItem::Under { name, items } => {
-                println!("{room}{name}");
-                say(items, within + 1);
-            }
-            MenuItem::Item {
-                name,
-                off,
-                ticked,
-                shortcut,
-                ..
-            } => {
-                let ticked = if *ticked { " (ticked)" } else { "" };
-                let off = off.as_ref().map(|why| format!(" off: {why}"));
-                let keys = shortcut.map(|it| format!(" ({})", steps::keys(it.modifiers, it.key)));
-                let (off, keys) = (off.unwrap_or_default(), keys.unwrap_or_default());
-                println!("{room}{name}{ticked}{keys}{off}");
-            }
-        }
-    }
 }
 
 /// An app nobody sees reaches nothing of the person's: it says what it would
@@ -776,7 +754,7 @@ impl gui::window::Window for Quiet {
             }
             Ask::Menu { items, .. } => {
                 println!("opens a menu:");
-                say(&items, 1);
+                steps::say_menu(&items, 1);
                 self.held.menu.replace(items);
             }
             Ask::DragWindow => says(format_args!("drag the window")),

@@ -33,7 +33,7 @@ pub enum BuyingAct {
 }
 
 /// The page that sells Pro.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProView {
     /// None until the store has said what it sells.
     pub plans: Option<Vec<PlanLine>>,
@@ -43,14 +43,14 @@ pub struct ProView {
     pub retry: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlanLine {
     pub plan: StorePlan,
     pub chosen: bool,
     pub choose: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuyingStage {
     Ready,
     /// The store's own sheet is up; what happens next is the store's to say.
@@ -71,7 +71,7 @@ pub enum BuyingStage {
 }
 
 /// Why a purchase that went through has not become Pro.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unconfirmed {
     /// The phone did not get through, or nobody is signed in to record it
     /// against.

@@ -15,7 +15,7 @@ mod screen;
 
 use app_core::accounts::{AccountsAct, Holder};
 use app_core::asks::Questions;
-use app_core::card::Overview;
+use app_core::card::{CardAct, Overview};
 use app_core::composer::ComposerNews;
 use app_core::files::FilesOf;
 use app_core::kit::{Broken, ChatId, Cx, HostFacts, Keyboard, Kit, ProfileId, Told};
@@ -24,7 +24,7 @@ use app_core::previews::PreviewsNews;
 use app_core::settings::Switch;
 use app_core::terminals::{TerminalsAct, TerminalsNews};
 use app_core::usage::UsageAct;
-use app_core::{Act, Body, Core, News, Screen, Shape, Tool, Wanted};
+use app_core::{Act, Body, ByteKey, Core, News, Screen, Shape, Tool, Wanted};
 pub use place::{Place, StackPage};
 pub use screen::{
     GoneAgent, KeysTo, PhoneChanges, PhoneFrame, PhoneOffer, PhoneOfferView, PhoneOffers,
@@ -152,6 +152,25 @@ impl PhonePage {
     }
 }
 
+/// Where on the phone something is shown. Several are there at once: a page
+/// slides over the one beneath, and a sheet stands over both.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PhonePlace {
+    /// What a tab's stack stands on.
+    Tab(Tab),
+    /// The page of one device, over the list of them, where it slides over
+    /// that. The core has no page for it: it is the one the list has open.
+    Device(ByteKey),
+    /// The overview of a chat, which comes in over the chat's page from the
+    /// side. There whenever the chat has one: a finger pulls it in before the
+    /// core has it open.
+    Card(ChatId),
+    Page(PhonePage),
+    /// Over the tabs and their pages. One sheet can come up as another goes
+    /// down, so each has its own number.
+    Sheet(u64),
+}
+
 /// What is shown over the tabs.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SheetKind {
@@ -198,6 +217,7 @@ impl Shape for Phone {
     fn manner(_: &PhoneConfig) -> Manner {
         Manner {
             needs_words: false,
+            first_message: false,
             ..Manner::default()
         }
     }
@@ -270,8 +290,7 @@ impl Shape for Phone {
             }
             // A terminal shown opens as a page over its chat.
             News::Terminals(chat, TerminalsNews::Shown(view)) => {
-                let page = PhonePage::Tool(chat.clone(), Tool::Terminal(view));
-                place.over_chat(&chat, page);
+                place.show_terminal(&chat, view);
             }
             News::Terminals(chat, TerminalsNews::Gone(view)) => {
                 place.drop_page(&PhonePage::Tool(chat, Tool::Terminal(view)));
@@ -319,12 +338,17 @@ impl Shape for Phone {
         for close in closed {
             body.act(close, cx);
         }
+        let card = place.card_left(body);
+        let covered = card.is_some();
+        if let Some(chat) = card {
+            body.act(Act::Card(chat, CardAct::Close), cx);
+        }
         let account = place.account_left(body);
         let left = account.is_some();
         if let Some(close) = account {
             body.act(close, cx);
         }
-        place.settle(body, cx.told()) || left || asked.is_some() || closing
+        place.settle(body, cx.told()) || left || asked.is_some() || closing || covered
     }
 
     fn wanted(place: &Place, body: &Body, facts: &HostFacts) -> Wanted {

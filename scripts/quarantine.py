@@ -67,6 +67,8 @@ RUST_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("crates/terminal/tests/integration.rs", "a measurement, not a check"),
 )
 
+APPLE_MANUAL_ALLOWLIST: frozenset[str] = frozenset({"apps/apple/AmuxUITests/HandTests.swift"})
+
 JS_MANUAL_ALLOWLIST: tuple[tuple[str, str], ...] = (
     ("js/extension/test/e2e/tour.spec.ts", "!process.env.AMUX_TOUR"),
 )

@@ -4,7 +4,7 @@
 
 Every icon the apps draw comes from one set, `AmuxIcon`, generated from
 `apps/icons/` into Swift (`AmuxWords/AmuxIconData.swift`), Kotlin
-(`sh.amux.design.AmuxIconData.kt`) and Rust (`crates/desk-ui/src/icons.rs`). No app draws an SF Symbol or a Material
+(`sh.amux.design.AmuxIconData.kt`) and Rust (`crates/ui-parts/src/icons.rs`). No app draws an SF Symbol or a Material
 icon: `just premerge` runs `//:icons-check`, which fails on one, and on
 generated code that is out of date.
 

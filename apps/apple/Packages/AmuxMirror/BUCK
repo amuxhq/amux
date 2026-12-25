@@ -30,12 +30,12 @@ package_library(
 )
 
 # What the phone app's core, run in front of devices that live in memory, says
-# is on its screen in each state a storybook or a test wants
-# (crates/phone-stories). A Mac program writes it, whatever it is drawn on.
+# is on its screen in each state a test wants (crates/phone-stories). A Mac
+# program writes it, whatever it is read on.
 genrule(
     name = "phone-screens-on-mac",
     out = "phone-screens",
-    cmd = "$(location //crates/phone-stories:phone-stories) $OUT",
+    cmd = "$(location //crates/phone-stories:phone-stories-bin) $OUT",
     exec_compatible_with = MACOS_EXEC,
 )
 

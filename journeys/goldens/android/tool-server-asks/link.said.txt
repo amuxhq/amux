@@ -1,0 +1,12 @@
+button Back
+button linker, work
+button More
+text Check the relay's error rate.
+button Used 1 tool (folded)
+heading grafana wants you to open a link
+button More
+text Grafana needs you to sign in before I can read its dashboards.
+text https://grafana.example.com/login
+button Open Link
+button I’m done
+button Decline

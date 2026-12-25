@@ -1,0 +1,14 @@
+button Back
+heading Settings
+heading Accounts
+button Sign In
+text With an account, this phone can reach your devices through the relay, and a subscription bought on amux.sh carries over.
+heading This phone
+text Appearance
+radio Light
+radio Dark
+radio System (selected)
+switch Share Usage | On, Counts and choices. Never your chats, code, or file names. (selected)
+switch Send Automatic Reports | Off, When amux catches its own bug or quits. Never your chats, code, or file names.
+text Name, <device>
+button Fingerprint, <key> | Copies it

@@ -97,6 +97,7 @@ public final class Phone {
         mirror.apply(changes)
         onChanges?(changes)
         changes.effects.forEach(platform.run)
+        app.levelPages()
     }
 
     private func follow() {

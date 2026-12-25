@@ -1063,28 +1063,6 @@ prebuilt_jar(
     visibility = ["PUBLIC"],
 )
 
-# androidx.concurrent:concurrent-futures-ktx:1.1.0
-remote_file(
-    name = "androidx.concurrent_concurrent-futures-ktx-file",
-    url = "https://maven.google.com/androidx/concurrent/concurrent-futures-ktx/1.1.0/concurrent-futures-ktx-1.1.0.jar",
-    sha256 = "1968bf52039e38636aa6f114cd17d7256919d1e8997417716fef9d1da1f24d85",
-    size_bytes = 5605,
-    out = "concurrent-futures-ktx-1.1.0.jar",
-    visibility = ["PUBLIC"],
-)
-
-prebuilt_jar(
-    name = "androidx.concurrent_concurrent-futures-ktx",
-    binary_jar = ":androidx.concurrent_concurrent-futures-ktx-file",
-    maven_coords = "androidx.concurrent:concurrent-futures-ktx:1.1.0",
-    deps = [
-        ":androidx.concurrent_concurrent-futures",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-coroutines-core",
-    ],
-    visibility = ["PUBLIC"],
-)
-
 # androidx.core:core:1.17.0
 remote_file(
     name = "androidx.core_core-file",
@@ -2157,20 +2135,20 @@ android_prebuilt_aar(
     visibility = ["PUBLIC"],
 )
 
-# androidx.test.espresso:espresso-core:3.5.1
+# androidx.test.espresso:espresso-core:3.5.0
 remote_file(
     name = "androidx.test.espresso_espresso-core-file",
-    url = "https://maven.google.com/androidx/test/espresso/espresso-core/3.5.1/espresso-core-3.5.1.aar",
+    url = "https://maven.google.com/androidx/test/espresso/espresso-core/3.5.0/espresso-core-3.5.0.aar",
     sha256 = "34b0493f4e002f205d961e562add0c0c31bb0acc657e89d89d4b188ac13f242c",
     size_bytes = 633902,
-    out = "espresso-core-3.5.1.aar",
+    out = "espresso-core-3.5.0.aar",
     visibility = ["PUBLIC"],
 )
 
 android_prebuilt_aar(
     name = "androidx.test.espresso_espresso-core",
     aar = ":androidx.test.espresso_espresso-core-file",
-    maven_coords = "androidx.test.espresso:espresso-core:3.5.1",
+    maven_coords = "androidx.test.espresso:espresso-core:3.5.0",
     deps = [
         ":androidx.annotation_annotation",
         ":androidx.test.espresso_espresso-idling-resource",
@@ -2204,48 +2182,25 @@ android_prebuilt_aar(
     visibility = ["PUBLIC"],
 )
 
-# androidx.test.ext:junit:1.2.1
+# androidx.test.ext:junit:1.1.5
 remote_file(
     name = "androidx.test.ext_junit-file",
-    url = "https://maven.google.com/androidx/test/ext/junit/1.2.1/junit-1.2.1.aar",
-    sha256 = "7b146a73c545b983430d2fae0081df67c76722c19a9abd2904e131696a8c5b20",
-    size_bytes = 10323,
-    out = "junit-1.2.1.aar",
+    url = "https://maven.google.com/androidx/test/ext/junit/1.1.5/junit-1.1.5.aar",
+    sha256 = "4307c0e60f5d701db9c59bcd9115af705113c36a9132fa3dbad58db1294e9bfd",
+    size_bytes = 7879,
+    out = "junit-1.1.5.aar",
     visibility = ["PUBLIC"],
 )
 
 android_prebuilt_aar(
     name = "androidx.test.ext_junit",
     aar = ":androidx.test.ext_junit-file",
-    maven_coords = "androidx.test.ext:junit:1.2.1",
+    maven_coords = "androidx.test.ext:junit:1.1.5",
     deps = [
         ":androidx.annotation_annotation",
-        ":androidx.test.services_storage",
         ":androidx.test_core",
         ":androidx.test_monitor",
         ":junit_junit",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# androidx.test.ext:junit-ktx:1.2.1
-remote_file(
-    name = "androidx.test.ext_junit-ktx-file",
-    url = "https://maven.google.com/androidx/test/ext/junit-ktx/1.2.1/junit-ktx-1.2.1.aar",
-    sha256 = "552cb286955465b81fb491e9495e7cc508329810c8617081ca7ea90984fa8836",
-    size_bytes = 2294,
-    out = "junit-ktx-1.2.1.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "androidx.test.ext_junit-ktx",
-    aar = ":androidx.test.ext_junit-ktx-file",
-    maven_coords = "androidx.test.ext:junit-ktx:1.2.1",
-    deps = [
-        ":androidx.test.ext_junit",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
     ],
     visibility = ["PUBLIC"],
 )
@@ -2292,29 +2247,29 @@ android_prebuilt_aar(
     visibility = ["PUBLIC"],
 )
 
-# androidx.test:core:1.6.1
+# androidx.test:core:1.5.0
 remote_file(
     name = "androidx.test_core-file",
-    url = "https://maven.google.com/androidx/test/core/1.6.1/core-1.6.1.aar",
-    sha256 = "7a7af31c21785ddb7c4319c838847e6d4d9b5bb531f3a951481ec3b98780bf51",
-    size_bytes = 89304,
-    out = "core-1.6.1.aar",
+    url = "https://maven.google.com/androidx/test/core/1.5.0/core-1.5.0.aar",
+    sha256 = "2c06715c0d0843cee2143ab8bb322bb3f34d5247630402fc8c1b6a0eafa15b9f",
+    size_bytes = 69426,
+    out = "core-1.5.0.aar",
     visibility = ["PUBLIC"],
 )
 
 android_prebuilt_aar(
     name = "androidx.test_core",
     aar = ":androidx.test_core-file",
-    maven_coords = "androidx.test:core:1.6.1",
+    maven_coords = "androidx.test:core:1.5.0",
     deps = [
         ":androidx.annotation_annotation",
-        ":androidx.concurrent_concurrent-futures-ktx",
+        ":androidx.concurrent_concurrent-futures",
         ":androidx.lifecycle_lifecycle-common",
+        ":androidx.test.services_storage",
         ":androidx.test_monitor",
         ":androidx.tracing_tracing",
         ":com.google.guava_listenablefuture",
         ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-coroutines-core-jvm",
     ],
     visibility = ["PUBLIC"],
 )
@@ -2900,36 +2855,6 @@ prebuilt_jar(
         ":org.apache.httpcomponents_httpcore",
         ":org.apache.httpcomponents_httpmime",
         ":org.glassfish.jaxb_jaxb-runtime",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# com.dropbox.differ:differ:0.3.0
-java_library(
-    name = "com.dropbox.differ_differ",
-    exported_deps = [
-        ":com.dropbox.differ_differ-jvm",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# com.dropbox.differ:differ-jvm:0.3.0
-remote_file(
-    name = "com.dropbox.differ_differ-jvm-file",
-    url = "https://repo1.maven.org/maven2/com/dropbox/differ/differ-jvm/0.3.0/differ-jvm-0.3.0.jar",
-    sha256 = "d435ab1f4c5f25a51079c03bfa0052d9929471e3195719b0c3f449af7b4da246",
-    size_bytes = 12549,
-    out = "differ-jvm-0.3.0.jar",
-    visibility = ["PUBLIC"],
-)
-
-prebuilt_jar(
-    name = "com.dropbox.differ_differ-jvm",
-    binary_jar = ":com.dropbox.differ_differ-jvm-file",
-    maven_coords = "com.dropbox.differ:differ-jvm:0.3.0",
-    deps = [
-        ":org.jetbrains.kotlin_kotlin-stdlib",
     ],
     visibility = ["PUBLIC"],
 )
@@ -3848,146 +3773,6 @@ prebuilt_jar(
     visibility = ["PUBLIC"],
 )
 
-# io.github.takahirom.roborazzi:roborazzi:1.59.0
-remote_file(
-    name = "io.github.takahirom.roborazzi_roborazzi-file",
-    url = "https://repo1.maven.org/maven2/io/github/takahirom/roborazzi/roborazzi/1.59.0/roborazzi-1.59.0.aar",
-    sha256 = "bb4f2af7c3a381b9ddaa7ec5ad0077188a4354e59b61d258e795014210915a4b",
-    size_bytes = 41642,
-    out = "roborazzi-1.59.0.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "io.github.takahirom.roborazzi_roborazzi",
-    aar = ":io.github.takahirom.roborazzi_roborazzi-file",
-    maven_coords = "io.github.takahirom.roborazzi:roborazzi:1.59.0",
-    deps = [
-        ":androidx.test.espresso_espresso-core",
-        ":com.dropbox.differ_differ",
-        ":io.github.takahirom.roborazzi_roborazzi-core",
-        ":io.github.takahirom.roborazzi_roborazzi-painter",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# io.github.takahirom.roborazzi:roborazzi-compose:1.59.0
-remote_file(
-    name = "io.github.takahirom.roborazzi_roborazzi-compose-file",
-    url = "https://repo1.maven.org/maven2/io/github/takahirom/roborazzi/roborazzi-compose/1.59.0/roborazzi-compose-1.59.0.aar",
-    sha256 = "8fe94750a1dccc0b885cc8cb9e2ffd45ab9206b50575524a4542c2511b027548",
-    size_bytes = 48262,
-    out = "roborazzi-compose-1.59.0.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "io.github.takahirom.roborazzi_roborazzi-compose",
-    aar = ":io.github.takahirom.roborazzi_roborazzi-compose-file",
-    maven_coords = "io.github.takahirom.roborazzi:roborazzi-compose:1.59.0",
-    deps = [
-        ":io.github.takahirom.roborazzi_roborazzi",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# io.github.takahirom.roborazzi:roborazzi-core:1.59.0
-java_library(
-    name = "io.github.takahirom.roborazzi_roborazzi-core",
-    exported_deps = [
-        ":com.dropbox.differ_differ",
-        ":io.github.takahirom.roborazzi_roborazzi-core-android",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-io-core",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# io.github.takahirom.roborazzi:roborazzi-core-android:1.59.0
-remote_file(
-    name = "io.github.takahirom.roborazzi_roborazzi-core-android-file",
-    url = "https://repo1.maven.org/maven2/io/github/takahirom/roborazzi/roborazzi-core-android/1.59.0/roborazzi-core-android-1.59.0.aar",
-    sha256 = "74e490d3acbe9095feed97f4f24e0e952f766b3f987ab79976b0da20eb0cd0cf",
-    size_bytes = 225449,
-    out = "roborazzi-core-android-1.59.0.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "io.github.takahirom.roborazzi_roborazzi-core-android",
-    aar = ":io.github.takahirom.roborazzi_roborazzi-core-android-file",
-    maven_coords = "io.github.takahirom.roborazzi:roborazzi-core-android:1.59.0",
-    deps = [
-        ":androidx.core_core-ktx",
-        ":androidx.test.espresso_espresso-core",
-        ":com.dropbox.differ_differ-jvm",
-        ":junit_junit",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-io-core-jvm",
-        ":org.jetbrains.kotlinx_kotlinx-serialization-json-jvm",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# io.github.takahirom.roborazzi:roborazzi-junit-rule:1.59.0
-remote_file(
-    name = "io.github.takahirom.roborazzi_roborazzi-junit-rule-file",
-    url = "https://repo1.maven.org/maven2/io/github/takahirom/roborazzi/roborazzi-junit-rule/1.59.0/roborazzi-junit-rule-1.59.0.aar",
-    sha256 = "c32e4cbb551756af786b13b26edf5a72b86711c7f84c2d19bc5c5c911c6596b6",
-    size_bytes = 22484,
-    out = "roborazzi-junit-rule-1.59.0.aar",
-    visibility = ["PUBLIC"],
-)
-
-android_prebuilt_aar(
-    name = "io.github.takahirom.roborazzi_roborazzi-junit-rule",
-    aar = ":io.github.takahirom.roborazzi_roborazzi-junit-rule-file",
-    maven_coords = "io.github.takahirom.roborazzi:roborazzi-junit-rule:1.59.0",
-    deps = [
-        ":androidx.test.ext_junit-ktx",
-        ":io.github.takahirom.roborazzi_roborazzi",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# io.github.takahirom.roborazzi:roborazzi-painter:1.59.0
-java_library(
-    name = "io.github.takahirom.roborazzi_roborazzi-painter",
-    exported_deps = [
-        ":com.dropbox.differ_differ",
-        ":io.github.takahirom.roborazzi_roborazzi-core",
-        ":io.github.takahirom.roborazzi_roborazzi-painter-jvm",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# io.github.takahirom.roborazzi:roborazzi-painter-jvm:1.59.0
-remote_file(
-    name = "io.github.takahirom.roborazzi_roborazzi-painter-jvm-file",
-    url = "https://repo1.maven.org/maven2/io/github/takahirom/roborazzi/roborazzi-painter-jvm/1.59.0/roborazzi-painter-jvm-1.59.0.jar",
-    sha256 = "3b8a2d6e4391dd185d250665e880acb22341942d5ebbd4fb720f390249f96c5a",
-    size_bytes = 50913,
-    out = "roborazzi-painter-jvm-1.59.0.jar",
-    visibility = ["PUBLIC"],
-)
-
-prebuilt_jar(
-    name = "io.github.takahirom.roborazzi_roborazzi-painter-jvm",
-    binary_jar = ":io.github.takahirom.roborazzi_roborazzi-painter-jvm-file",
-    maven_coords = "io.github.takahirom.roborazzi:roborazzi-painter-jvm:1.59.0",
-    deps = [
-        ":com.dropbox.differ_differ-jvm",
-        ":io.github.takahirom.roborazzi_roborazzi-core",
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-io-core-jvm",
-    ],
-    visibility = ["PUBLIC"],
-)
-
 # jakarta.activation:jakarta.activation-api:1.2.1
 remote_file(
     name = "jakarta.activation_jakarta.activation-api-file",
@@ -4693,68 +4478,6 @@ prebuilt_jar(
         ":org.jetbrains.kotlin_kotlin-stdlib",
         ":org.jetbrains.kotlinx_kotlinx-coroutines-core-jvm",
         ":org.jetbrains_annotations",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# org.jetbrains.kotlinx:kotlinx-io-bytestring:0.3.3
-java_library(
-    name = "org.jetbrains.kotlinx_kotlinx-io-bytestring",
-    exported_deps = [
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-io-bytestring-jvm",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm:0.3.3
-remote_file(
-    name = "org.jetbrains.kotlinx_kotlinx-io-bytestring-jvm-file",
-    url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-io-bytestring-jvm/0.3.3/kotlinx-io-bytestring-jvm-0.3.3.jar",
-    sha256 = "39b9ca08fee784b894021f9370951e6e7fe8fee5f34b253177a757115303347f",
-    size_bytes = 19601,
-    out = "kotlinx-io-bytestring-jvm-0.3.3.jar",
-    visibility = ["PUBLIC"],
-)
-
-prebuilt_jar(
-    name = "org.jetbrains.kotlinx_kotlinx-io-bytestring-jvm",
-    binary_jar = ":org.jetbrains.kotlinx_kotlinx-io-bytestring-jvm-file",
-    maven_coords = "org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm:0.3.3",
-    deps = [
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# org.jetbrains.kotlinx:kotlinx-io-core:0.3.3
-java_library(
-    name = "org.jetbrains.kotlinx_kotlinx-io-core",
-    exported_deps = [
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-io-bytestring",
-        ":org.jetbrains.kotlinx_kotlinx-io-core-jvm",
-    ],
-    visibility = ["PUBLIC"],
-)
-
-# org.jetbrains.kotlinx:kotlinx-io-core-jvm:0.3.3
-remote_file(
-    name = "org.jetbrains.kotlinx_kotlinx-io-core-jvm-file",
-    url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-io-core-jvm/0.3.3/kotlinx-io-core-jvm-0.3.3.jar",
-    sha256 = "aefe97725aad4e60bd364c592ec2dbe9816b68abdf3d4082effb6945443fd397",
-    size_bytes = 117846,
-    out = "kotlinx-io-core-jvm-0.3.3.jar",
-    visibility = ["PUBLIC"],
-)
-
-prebuilt_jar(
-    name = "org.jetbrains.kotlinx_kotlinx-io-core-jvm",
-    binary_jar = ":org.jetbrains.kotlinx_kotlinx-io-core-jvm-file",
-    maven_coords = "org.jetbrains.kotlinx:kotlinx-io-core-jvm:0.3.3",
-    deps = [
-        ":org.jetbrains.kotlin_kotlin-stdlib",
-        ":org.jetbrains.kotlinx_kotlinx-io-bytestring-jvm",
     ],
     visibility = ["PUBLIC"],
 )
@@ -5481,23 +5204,5 @@ alias(
 alias(
     name = "robolectric-android-all",
     actual = ":org.robolectric_android-all-instrumented",
-    visibility = ["PUBLIC"],
-)
-
-alias(
-    name = "roborazzi",
-    actual = ":io.github.takahirom.roborazzi_roborazzi",
-    visibility = ["PUBLIC"],
-)
-
-alias(
-    name = "roborazzi-compose",
-    actual = ":io.github.takahirom.roborazzi_roborazzi-compose",
-    visibility = ["PUBLIC"],
-)
-
-alias(
-    name = "roborazzi-junit-rule",
-    actual = ":io.github.takahirom.roborazzi_roborazzi-junit-rule",
     visibility = ["PUBLIC"],
 )

@@ -1,0 +1,12 @@
+button Back
+button limited, work
+button More
+text Rewrite the pricing page's FAQ.
+button Failed after <t> (folded)
+text The FAQ is rewritten.
+text You've hit your session limit
+field Usage limit reached · resets <time>
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)

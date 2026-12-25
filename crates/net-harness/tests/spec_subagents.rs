@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use app_core::feed::FeedAct;
-use app_core::kit::{ChatId, Effect, Handed as _};
+use app_core::kit::{ChatId, Effect};
 use app_core::{
     Act, AskCard, ChatAgents, ChatPane, ChoiceOutcome, FleetCard, Placement, Row, RowKind,
     ScreenMoved, SectionKind,
@@ -137,7 +137,7 @@ struct Client {
     profile: Vec<u8>,
     local_host: Vec<u8>,
     runner: Arc<Runner<PhoneCore>>,
-    screen: Option<PhoneScreen>,
+    screen: Option<Arc<PhoneScreen>>,
     kept: HashMap<String, Option<Vec<u8>>>,
     wakes: mpsc::UnboundedReceiver<()>,
     core: Option<std::thread::JoinHandle<()>>,
@@ -228,7 +228,7 @@ impl Client {
     }
 
     fn apply(&mut self, changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) {
-        self.screen = PhoneScreen::apply(self.screen.take(), changes.screen);
+        self.screen = self.runner.shown();
         for effect in changes.effects {
             match effect {
                 Effect::Keep { name, bytes } => {

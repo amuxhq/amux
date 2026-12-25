@@ -1,7 +1,6 @@
 package sh.amux.design
 
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -55,37 +54,5 @@ fun Modifier.edgeTarget(width: Dp, height: Dp = width): Modifier = layout { meas
     val footprintHeight = height.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
     layout(footprintWidth, footprintHeight) {
         placeable.place((footprintWidth - target) / 2, (footprintHeight - target) / 2)
-    }
-}
-
-/**
- * Like [edgeTarget], for a small control whose size is its content's: a
- * count and a chevron, a text link. It takes its content's own room in the
- * layout and grows what comes after it to at least 48 dp each way, centred on
- * that room, so a row of text is not pushed apart by a target it cannot see.
- * Centre the content in what follows (a Box with centred content), since it
- * is drawn inside the grown target.
- *
- * [spill] says which way the target grows past the content's height: about
- * the centre by default, or [Alignment.Bottom] to keep the target's bottom on
- * the content's and grow it upward only, when a row of other targets sits
- * close below.
- */
-fun Modifier.spillTarget(
-    spill: Alignment.Vertical = Alignment.CenterVertically,
-): Modifier = layout { measurable, constraints ->
-    val target = ThumbTarget.MinSize.roundToPx()
-    val width = measurable.maxIntrinsicWidth(constraints.maxHeight).coerceIn(constraints.minWidth, constraints.maxWidth)
-    val height = measurable.minIntrinsicHeight(width).coerceIn(constraints.minHeight, constraints.maxHeight)
-    val placeable = measurable.measure(
-        Constraints(
-            minWidth = maxOf(width, target),
-            maxWidth = maxOf(width, target),
-            minHeight = maxOf(height, target),
-            maxHeight = maxOf(height, target),
-        ),
-    )
-    layout(width, height) {
-        placeable.place((width - placeable.width) / 2, spill.align(placeable.height, height))
     }
 }

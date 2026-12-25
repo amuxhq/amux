@@ -1,0 +1,18 @@
+button Back
+button planner-codex, work
+button More
+text Move the journal.
+text Plan proposed
+text Move the journal
+text 1.
+text Copy the journal to the new store.
+text 2.
+text Point the daemon at it.
+text 3.
+text Delete the old journal.
+text Working  <t>
+field Queue a message
+button Attach
+button gpt-fake, Medium, Custom, Plan
+button Dictate
+button Interrupt

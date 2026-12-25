@@ -46,8 +46,6 @@ swift_library(
         _PACKAGES + "AmuxCore:AmuxAppCore",
         _PACKAGES + "AmuxCore:AmuxBridge",
         _PACKAGES + "AmuxCore:AmuxCore",
-        _PACKAGES + "AmuxCore:AmuxPreview",
-        _PACKAGES + "AmuxCore:AmuxTerminal",
         _PACKAGES + "AmuxCore:AmuxValues",
         _PACKAGES + "AmuxCore:AmuxWords",
         _PACKAGES + "AmuxDesign:AmuxDesign",
@@ -85,14 +83,6 @@ _APP_RESOURCES = {
     "PrivacyInfo.xcprivacy": "Amux/Resources/PrivacyInfo.xcprivacy",
 } | copied("Amux", "Assets.xcassets")
 
-# What only a driven build carries: the picture a report fixture is frozen
-# on (a report screen is a photograph of another screen, so a declared
-# report state has to carry one) and the door's copy.
-_DRIVING_RESOURCES = {
-    "DebugCopy.xcstrings": _PACKAGES + "AmuxTestSupport:DebugCopy.xcstrings",
-    "frozen-frame.png": _PACKAGES + "AmuxTestSupport:frozen-frame.png",
-}
-
 
 apple_bundle(
     name = "Amux",
@@ -101,10 +91,7 @@ apple_bundle(
     binary = ":Amux-binary",
     info_plist = "Amux/Info.plist",
     values = ios_versions(),
-    resources = select({
-        "DEFAULT": _APP_RESOURCES | _DRIVING_RESOURCES,
-        "root//build/constraints:release": _APP_RESOURCES,
-    }),
+    resources = _APP_RESOURCES,
     # One 1024x1024 image; the catalog compiler derives every size iOS and
     # the App Store ask for. The artwork is the one already published on
     # the App Store, copied into this repository byte for byte.
@@ -191,7 +178,7 @@ apple_bundle(
     binary = ":Amux-binary",
     info_plist = "Amux/Info.plist",
     values = ios_versions(),
-    resources = _APP_RESOURCES | _DRIVING_RESOURCES,
+    resources = _APP_RESOURCES,
     app_icon = "AppIcon",
     plugins = [
         ":AmuxNotifications",

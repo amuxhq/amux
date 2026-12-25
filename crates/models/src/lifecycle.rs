@@ -670,6 +670,13 @@ impl AgentLifecycle {
                     result: JobResult::Git(None),
                 }),
                 agent_core::AgentJob::DumpPart { .. } => {}
+                agent_core::AgentJob::ReadPicture { item, .. } => fed.push_back(Input::JobDone {
+                    job: id,
+                    result: JobResult::Picture {
+                        item,
+                        picture: None,
+                    },
+                }),
             },
             Output::CloseProvider => state.provider.asked_to_close = true,
             Output::KillProvider => {

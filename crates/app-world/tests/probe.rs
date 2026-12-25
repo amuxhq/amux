@@ -35,6 +35,7 @@ pub(crate) struct AllHeard(pub(crate) Vec<(CallId, Heard)>);
 
 impl Handed for AllHeard {
     type Change = Self;
+    type Copy = Self;
 
     fn since(&self, was: Option<&Self>) -> Vec<Self> {
         match was == Some(self) {

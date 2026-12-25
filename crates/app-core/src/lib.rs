@@ -77,7 +77,7 @@ pub use devices::list::{
 pub use devices::pairing::{PairEnd, name_taken_words, pairing_digits};
 pub use feed::fold::{
     FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed, feed_changes,
-    feed_rows, feed_with, settle_fold, toggle_turn, turn_line_id,
+    feed_rows, feed_with, presented_id, settle_fold, toggle_turn, turn_line_id,
 };
 pub use feed::inputs::{act_input, create_request};
 pub use feed::live::{LiveRow, live_row, newest_row};
@@ -85,7 +85,7 @@ pub use feed::rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, NoticeReason, NoticeSeverity,
     PatchHead, PermissionGrant, Placement, PlanVerdict, Resolution, Row, RowKind, TurnClosing,
-    TurnEnding, TurnLine, file_row_link, patch_head,
+    TurnEnding, TurnLine, patch_head,
 };
 pub use feed::run::{
     Run, RunClause, RunClauseKind, RunCount, RunCounts, run_clauses, run_is_open, toggle_run,
@@ -109,7 +109,8 @@ pub use fleet::status::{
     compaction_kind, composer_wait, notice_display, permission_detail, reading_state, settle_cuts,
 };
 pub use pane::{
-    ChatPane, ChatPart, ChatParts, Page, PagePart, Pages, Screen, ScreenMoved, SharedMoved, Tool,
+    ChatPane, ChatPart, ChatParts, NativeChat, NativeCopy, NativePages, Page, PagePart, Pages,
+    Screen, ScreenMoved, SharedMoved, Tool,
 };
 pub use previews::page_file::{opens_as_page, page_mime, page_path, page_url};
 pub use previews::target::{

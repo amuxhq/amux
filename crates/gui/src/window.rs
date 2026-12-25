@@ -25,7 +25,9 @@ use std::time::Duration;
 
 pub use accesskit;
 
-use crate::geom::{Point, Rect, Size};
+pub use crate::access::{for_fingers, page_name};
+use crate::el::Pad;
+use crate::geom::{Point, Rect, Round, Size};
 use crate::paint::Frame;
 
 /// Time since a moment the window picked.
@@ -85,6 +87,75 @@ pub struct Around {
     pub active: bool,
     /// Shortcuts are made with Command rather than Control.
     pub command: bool,
+    pub phone: Phone,
+}
+
+impl Around {
+    /// How far in from each side what has to be seen and reached stands, in
+    /// points: past the system's bars and cutouts, and over the keyboard.
+    pub fn clear(&self) -> Pad {
+        let Phone {
+            edges: [top, right, bottom, left],
+            keyboard,
+            ..
+        } = self.phone;
+        [top, right, bottom.max(keyboard), left].map(|px| px / self.scale)
+    }
+
+    /// [`Phone::kept`] in points.
+    pub fn kept(&self) -> f32 {
+        self.phone.kept / self.scale
+    }
+}
+
+/// What only a page on a phone has around it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Phone {
+    /// How far in from the top, right, bottom and left the system's bars, the
+    /// screen's cutouts and its rounded corners reach over the page.
+    pub edges: [f32; 4],
+    /// How much of the top one the page takes back as it goes under it: a
+    /// large title's. What scrolls does not come to rest with half of it gone.
+    pub title: f32,
+    /// Room over the page's beginning that is out of sight until it is pulled
+    /// in, for what the system shows there: its search field.
+    pub above: f32,
+    /// Room to leave over what scrolls and can be read again by a pull, now:
+    /// the system shows there that this goes on.
+    pub kept: f32,
+    /// How far that is pulled past its beginning before it gives way: UIKit
+    /// lets go of a list as far as its spinner is tall.
+    pub free: f32,
+    /// How far up from the bottom the keyboard covers it, now: it is told
+    /// anew for every frame while the keyboard moves.
+    pub keyboard: f32,
+    /// How large the person reads: 1 is the system's usual size.
+    pub text: f32,
+    pub fingers: Fingers,
+}
+
+impl Phone {
+    /// Nothing around it, and no phone.
+    pub const NONE: Self = Self {
+        edges: [0.0; 4],
+        title: 0.0,
+        above: 0.0,
+        kept: 0.0,
+        free: 0.0,
+        keyboard: 0.0,
+        text: 1.0,
+        fingers: Fingers::Apple,
+    };
+}
+
+/// Whose ways a touch screen has: how far a finger strays before it scrolls,
+/// how what it lets go coasts and gives way at an end, and how large what it
+/// is to hit has to be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fingers {
+    #[default]
+    Apple,
+    Android,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -118,6 +189,8 @@ pub enum Input {
     Down(Press),
     Up(Press),
     Scroll(Scroll),
+    /// The one finger that is the page's.
+    Touch(Touch),
     /// A key went down, or repeats. One an input method or the system's menu
     /// took is not told, nor is what a key typed: that goes to the field
     /// ([`Typing::replace`]).
@@ -132,13 +205,24 @@ pub enum Input {
     Chosen(u32),
     /// The menu asked for with [`Ask::Menu`] went away, with a choice or not.
     MenuClosed,
-    /// A page took the keyboard, by a click in it.
+    /// A page took the keyboard, by a press in it.
     PageHasKeys(u64),
     /// Tab went past a page's last control, or Shift Tab past its first.
     LeftPage {
         page: u64,
         back: bool,
     },
+    /// A view of the system's own wants to be so tall at the width it has.
+    PageTall {
+        page: u64,
+        height: f32,
+    },
+    /// It let the keyboard go, as a phone's field does when its keyboard is
+    /// dragged away.
+    PageLostKeys(u64),
+    /// Back to the top, as a tap on an iPhone's status bar asks: of the
+    /// largest list there is.
+    ToTop,
     /// Something a screen reader was told to do.
     Access(accesskit::ActionRequest),
 }
@@ -161,6 +245,27 @@ pub enum Button {
     Middle,
     Back,
     Forward,
+}
+
+/// A finger on a touch screen. It is no pointer: it is over nothing before it
+/// comes down, and what it means is only known by what it does next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Touch {
+    pub at: Point,
+    /// When the screen felt it, which is some time before the window is told.
+    /// How fast a finger went is told by this.
+    pub when: Time,
+    pub how: Touching,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Touching {
+    Down,
+    Moved,
+    Up,
+    /// The system has taken it for something of its own: going back, a menu,
+    /// a second finger. What it was about to do here is not done.
+    Taken,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,10 +370,12 @@ pub enum Ask {
     Copy(Clip),
     /// Answered with [`Input::Pasted`].
     Paste,
-    /// Opens a menu with its corner here.
+    /// Opens a menu with its corner here. It is of this, where something was
+    /// pressed for it, or of the place alone.
     Menu {
         items: Vec<MenuItem>,
         at: Point,
+        of: Option<Rect>,
     },
     /// The press being held moves the window.
     DragWindow,
@@ -277,6 +384,8 @@ pub enum Ask {
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuItem {
     Line,
+    /// What the items after it are, up to the next line or title.
+    Title(String),
     Item {
         /// Given back in [`Input::Chosen`].
         number: u32,
@@ -285,6 +394,10 @@ pub enum MenuItem {
         off: Option<String>,
         ticked: bool,
         shortcut: Option<Shortcut>,
+        /// A line under the name.
+        more: Option<String>,
+        /// It deletes something, or is to be chosen with care.
+        warns: bool,
         /// It is one of the system's own commands, which go to whatever has
         /// the keyboard, a page or a panel of the system's too. Told as
         /// chosen only while that is the content.
@@ -294,6 +407,13 @@ pub enum MenuItem {
         name: String,
         items: Vec<MenuItem>,
     },
+}
+
+/// A menu and what it is about.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuOf {
+    pub items: Vec<MenuItem>,
+    pub of: Round,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,6 +499,25 @@ pub struct Wants {
     /// together with those of a menu that is open. The toolkit takes their
     /// shortcuts from [`Input::Key`] itself where the system has none.
     pub menus: Rc<Vec<MenuItem>>,
+    /// The menu beside words a finger has selected, for as long as it is to
+    /// be there: not while they are being selected, or scrolled.
+    pub over_words: Option<MenuOf>,
+    /// Where a finger that moves an end of what is selected has it, and the
+    /// caret there: the finger covers the words it goes by.
+    pub under_finger: Option<(Point, Rect)>,
+    /// Where a finger that comes down is there to drag something of the
+    /// content's, even at an edge of the screen the system has gestures of its
+    /// own from: the ends of selected words, and what is drawn on.
+    pub grips: Vec<Rect>,
+    /// Moves each time a finger is to feel a tick, as when it takes a word by
+    /// resting on it.
+    pub ticks: u32,
+    /// Moves each time there is something to say to a screen reader, and what
+    /// that was last.
+    pub announced: (u32, Rc<str>),
+    /// There is more above what shows at its top, for a bar of the system's
+    /// that looks otherwise over what goes under it.
+    pub scrolled: bool,
     pub title: String,
     /// The least size the content works at.
     pub least: Size,
@@ -402,7 +541,7 @@ pub enum Keyboard {
     Keys,
     /// The field in [`Content::typing`].
     Field(FieldNow),
-    /// A web page has the system's own focus, and its keys are its own. The
+    /// A web page, or another view of the system's, has its focus, and its keys are its own. The
     /// window still takes those that are a shortcut in [`Wants::menus`], and
     /// tells them as [`Input::Key`].
     Page(u64),
@@ -426,7 +565,8 @@ pub enum Under {
     Content,
     /// Empty room in the title row, which moves the window.
     Title,
-    /// A web page, with nothing drawn over it here.
+    /// A web page or another view of the system's, with nothing drawn over it
+    /// here.
     Page(u64),
 }
 
@@ -439,6 +579,35 @@ pub trait Content {
     fn frame(&self, now: Time) -> Rc<Frame>;
     fn wants(&self) -> Wants;
     fn under(&self, at: Point) -> Under;
+    /// The menu of what a finger is held on here. The system asks as the
+    /// finger comes down, since it times the hold itself and lifts what the
+    /// menu is of from the page; it then takes the touch. An item chosen is
+    /// told as [`Input::Chosen`].
+    fn menu(&self, _at: Point) -> Option<MenuOf> {
+        None
+    }
+    /// Whether something here can be moved sideways by a finger, to show more
+    /// of what is on its left and on its right: a swipe that way is not the
+    /// system's to go back with.
+    fn sideways(&self, _at: Point) -> [bool; 2] {
+        [false; 2]
+    }
+    /// Where what goes up and down here begins, from the top, and how much of
+    /// it has gone past that: a system fades what is under its bar, and only
+    /// once something is. None where nothing here does.
+    fn gone_under(&self, _at: Point) -> Option<[f32; 2]> {
+        None
+    }
+    /// Whether what goes up and down here moves by all of it as the room under
+    /// it shrinks, or grows by up to `by` pixels.
+    fn moves_with_its_room(&self, _at: Point, _by: f32) -> bool {
+        false
+    }
+    /// How tall all of it would be at the width it has, with room for what it
+    /// scrolls: a sheet is no taller than what is in it.
+    fn tall(&self) -> f32 {
+        0.0
+    }
     /// Whether something here would take what is dragged over it now.
     fn takes_drag(&self) -> bool;
     /// The field with the keyboard, while [`Wants::keyboard`] says there is

@@ -21,7 +21,6 @@ playBilling = "9.1.0"
 junit = "4.13.2"
 androidxTestRunner = "1.7.0"
 robolectric = "4.16.1"
-roborazzi = "1.59.0"
 # The Android framework Robolectric runs the tests against (their
 # `@Config(sdk = [34])`), as the jar Robolectric would otherwise download
 # when a test starts.
@@ -61,9 +60,6 @@ play-billing-ktx = { group = "com.android.billingclient", name = "billing-ktx", 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
-roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
-roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
-roborazzi-junit-rule = { group = "io.github.takahirom.roborazzi", name = "roborazzi-junit-rule", version.ref = "roborazzi" }
 robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }
 
 kotlin-compose-compiler-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-compose-compiler-plugin-embeddable", version.ref = "kotlin" }
@@ -104,9 +100,6 @@ test = [
     "junit",
     "androidx-test-runner",
     "robolectric",
-    "roborazzi",
-    "roborazzi-compose",
-    "roborazzi-junit-rule",
     "robolectric-android-all",
 ]
 tools = [

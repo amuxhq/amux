@@ -2,6 +2,7 @@
 //! full, and every answer there is to it.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use app_core::asks::{
@@ -53,6 +54,9 @@ struct Ask<'a> {
     keys: Option<&'a KeysWanted>,
     mac: bool,
 }
+
+/// While the keyboard is on the message under it.
+const BY_TAB: &str = "Tab to answer";
 
 /// `stop` ends the turn, for an ask that has no answer here. `writes` is
 /// whether the person has words in a message, whose keys the ask's are then
@@ -191,7 +195,7 @@ impl Ask<'_> {
                 said("Sending…".to_owned(), SECONDARY).stiff(),
             ])
             .gap(6.0),
-            false => maybe(tab.then_some(says::BY_TAB), |by| {
+            false => maybe(tab.then_some(BY_TAB), |by| {
                 said(by.to_owned(), TERTIARY).stiff()
             }),
         };
@@ -246,7 +250,7 @@ impl Ask<'_> {
                         count(format!("−{removed}"), REMOVED),
                     ])
                     .gap(6.0),
-                    patches.shown(),
+                    patches.shown(&Rc::new(LOOK.clone())),
                 ]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
@@ -261,7 +265,7 @@ impl Ask<'_> {
                 let title = maybe(title.clone(), |title| {
                     words(span(title, READING.weight(SEMIBOLD), TEXT))
                 });
-                let plan = column([title, prose(&body.blocks, leads)]).gap(8.0);
+                let plan = column([title, prose(&LOOK, &body.blocks, leads)]).gap(8.0);
                 vec![plan]
             }
             AskBody::Form {
@@ -350,7 +354,7 @@ impl Ask<'_> {
             None => small("Add a Note", &offers.add_note),
         };
         column([
-            prose::asked(&question.question_runs, leads),
+            prose::asked(&LOOK, &question.question_runs, leads),
             column(options).gap(10.0),
             other,
             note,
@@ -416,11 +420,8 @@ impl Ask<'_> {
         let mut parts = match &view.entry {
             FormEntry::Toggle { on, turn } => vec![tick(&named, "", *on, offer(turn))],
             FormEntry::OneOf { options, none } => {
-                let item = |name: &str, ticked, does: &Offered| Item::Do {
-                    name: name.to_owned(),
-                    offer: offer(does),
-                    ticked,
-                    shortcut: None,
+                let item = |name: &str, ticked, does: &Offered| {
+                    Item::new(name, offer(does)).ticked(ticked)
                 };
                 let all = || names.iter().zip(options);
                 let picked = all().find(|(_, option)| option.picked);
@@ -574,12 +575,11 @@ impl Ask<'_> {
 
     /// The expected answer, with the others behind the arrow at its end.
     fn with_others(&self, main: El<Do>) -> El<Do> {
-        let items = self.view.others.iter().map(|it| Item::Do {
-            name: self.named(&it.outcome),
-            offer: offer(&it.press),
-            ticked: false,
-            shortcut: None,
-        });
+        let items = self
+            .view
+            .others
+            .iter()
+            .map(|it| Item::new(self.named(&it.outcome), offer(&it.press)));
         let any = self.view.others.iter().any(|it| it.press.ready().is_some());
         row([
             main.rounds([CONTROL, 0.0, 0.0, CONTROL]),
@@ -704,14 +704,14 @@ fn choice(many: bool, option: &OptionView, offers: &PickOffer) -> El<Do> {
         _ => String::new(),
     };
     let more = maybe((!option.description.is_empty()).then_some(option), |it| {
-        prose::line(&it.description_runs, BODY, SECONDARY).leading(2.0)
+        prose::line(&LOOK, &it.description_runs, BODY, SECONDARY).leading(2.0)
     });
     row([
         column([mark(icon, 14.0, ink)])
             .pads([3.0, 0.0, 0.0, 0.0])
             .stiff(),
         column([
-            prose::line(&option.label_runs, ROW, TEXT).leading(2.0),
+            prose::line(&LOOK, &option.label_runs, ROW, TEXT).leading(2.0),
             more,
         ])
         .gap(3.0)

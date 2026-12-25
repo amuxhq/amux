@@ -15,6 +15,7 @@
 mod access;
 pub mod brush;
 pub mod caret;
+mod coast;
 pub mod code;
 #[cfg(test)]
 mod code_tests;
@@ -43,10 +44,14 @@ mod sideways;
 pub mod sketch;
 pub mod steps;
 pub mod strip;
+mod swipe;
 #[cfg(test)]
 mod tests;
 pub mod text;
 mod told;
+mod touch;
+#[cfg(test)]
+mod touch_tests;
 pub mod turns;
 pub mod typed;
 pub mod ui;

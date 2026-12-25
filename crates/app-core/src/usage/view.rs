@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// The Usage page.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UsagePage {
     /// The devices are still being listed, so no account is known.
     pub loading: bool,
@@ -28,7 +28,7 @@ pub struct UsagePage {
 }
 
 /// Whether a list of what was used shows whole, and what shows it so.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ListLine {
     pub list: UsageList,
     pub whole: bool,
@@ -45,13 +45,13 @@ impl UsagePage {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AccountLine {
     pub account: UsageAccount,
     pub open: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AccountPage {
     pub account: UsageAccount,
     pub resets: Vec<ResetLine>,
@@ -62,14 +62,14 @@ pub struct AccountPage {
     pub close: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResetLine {
     pub reset: ResetView,
     pub redeem: Offer,
 }
 
 /// How redeeming a reset stands.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RedeemStanding {
     UnderWay,
     Came(ResetRedeemed),
@@ -82,7 +82,7 @@ pub enum RedeemStanding {
 
 /// Whether to redeem a reset, with what is left of the account now. No
 /// client lets the key that asked for it answer it.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RedeemQuestion {
     pub account: UsageAccount,
     /// Absent once the account no longer lists it.
@@ -91,7 +91,7 @@ pub struct RedeemQuestion {
     pub no: Offer,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RangeLine {
     pub range: ActivityRange,
     pub picked: bool,
@@ -99,7 +99,7 @@ pub struct RangeLine {
 }
 
 /// Whether anything was used, as far as anybody knows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Summed {
     /// No device answered, so nobody knows.
     Unanswered,
@@ -109,7 +109,7 @@ pub enum Summed {
 
 /// What agents used over one range, on every account or on one.
 /// Each list is most tokens first.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ActivityPage {
     pub range: ActivityRange,
     pub summed: Summed,
@@ -126,7 +126,7 @@ pub struct ActivityPage {
     pub missing: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AgentLine {
     pub used: AgentUse,
     /// Hidden for an agent that is no longer there.

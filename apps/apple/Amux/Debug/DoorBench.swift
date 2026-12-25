@@ -65,7 +65,7 @@ extension DoorHost {
             return .error("agent \(row.row.card.name) cannot be opened")
         }
         await meter.quiet()
-        let before = BenchMeter.drawing()
+        let before = BenchMeter.pages()
         let route = String(describing: mirror.frame.stack.last?.page)
         let bytes = bytesReceived()
         let targetAgent = row.row.card.agent
@@ -74,10 +74,7 @@ extension DoorHost {
                   shown.mirror.parts.agent.card?.agent == targetAgent,
                   !shown.mirror.rows.isEmpty
             else { return false }
-            let count = shown.mirror.rows.count
-            return BenchMeter.drawing().contains { list, drawn in
-                !drawn.cells.isEmpty && abs(drawn.items - count) <= 3 && before[list] != drawn
-            }
+            return BenchMeter.pages().contains { !before.contains($0) && $0.contentSize.height > 0 }
         }
         meter.start()
         let began = BenchMeter.now
@@ -85,10 +82,7 @@ extension DoorHost {
         guard await drawn.wait(seconds: 120) else {
             _ = meter.stop()
             let rows = shownChat?.mirror.rows.count ?? -1
-            let lists = BenchMeter.drawing().map { list, drawn in
-                "\(drawn.cells.count) cells of \(drawn.items), before "
-                    + (before[list].map { "\($0.cells.count) of \($0.items)" } ?? "none")
-            }
+            let lists = BenchMeter.pages().map(\.contentSize)
             return .error(
                 "the chat never drew its rows: on show \(String(describing: mirror.frame.stack.last?.page)) "
                     + "(before \(route)), \(rows) rows held, lists \(lists)")
@@ -172,7 +166,7 @@ extension DoorHost {
 
     private func scroll(pages: Int, phone: Phone, meter: BenchMeter) async -> DoorReply {
         guard let (chatId, chat) = shownChat else { return .error("no chat on show") }
-        guard let feed = BenchMeter.feeds().first(where: { $0.window != nil && !$0.visibleCells.isEmpty })
+        guard let feed = BenchMeter.pages().first(where: { $0.contentSize.height > $0.bounds.height })
         else { return .error("no list on show") }
         let bytesBefore = bytesReceived()
         var times: [Double] = []
@@ -346,11 +340,12 @@ final class BenchMeter {
         }
     }
 
-    static func feeds() -> [UICollectionView] {
-        var found: [UICollectionView] = []
+    /// The drawn pages on show.
+    static func pages() -> Set<UIScrollView> {
+        var found: Set<UIScrollView> = []
         func walk(_ view: UIView) {
-            if let list = view as? UICollectionView, String(describing: type(of: list)) == "FeedView" {
-                found.append(list)
+            if let page = view as? UIScrollView, String(describing: type(of: page)) == "AmuxPageScroll" {
+                found.insert(page)
             }
             view.subviews.forEach(walk)
         }
@@ -358,21 +353,6 @@ final class BenchMeter {
             for window in (scene as? UIWindowScene)?.windows ?? [] { walk(window) }
         }
         return found
-    }
-
-    struct Drawn: Equatable {
-        let cells: Set<ObjectIdentifier>
-        let items: Int
-    }
-
-    static func drawing() -> [ObjectIdentifier: Drawn] {
-        var drawn: [ObjectIdentifier: Drawn] = [:]
-        for list in feeds() where list.window != nil {
-            drawn[ObjectIdentifier(list)] = Drawn(
-                cells: Set(list.visibleCells.map(ObjectIdentifier.init)),
-                items: list.numberOfSections > 0 ? list.numberOfItems(inSection: 0) : 0)
-        }
-        return drawn
     }
 
     static func median(_ values: [Double]) -> Double {

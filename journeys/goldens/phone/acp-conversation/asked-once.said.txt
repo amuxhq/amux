@@ -1,0 +1,13 @@
+button Back
+button tester, work
+button More
+text Say hello.
+text Worked for <t>
+text Hello from the fake agent.
+text Run the tests.
+heading Wants to run a command
+button More
+text cargo test
+button Reply Instead
+button Allow
+button Deny…

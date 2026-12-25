@@ -14,7 +14,6 @@ _SOURCES = ["//apps/android/" + module + ":sources" for module in [
     "app",
     "core/runtime",
     "core/values",
-    "core/words",
     "design",
     "features",
     "push",

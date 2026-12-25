@@ -1,15 +1,17 @@
-//! The New Agent page: starting a Claude agent, browsing folders, and large
-//! text.
+//! The New Agent page: starting a Claude agent, with a picture and a file,
+//! browsing folders, and large text.
 
 use app_core::FieldId;
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::World;
 
 use crate::pocket::{
-    ADA, HOUR, MAC, MINUTE, PHONE, Pocket, Screens, finishes, repositories, titled,
+    ADA, HOUR, MAC, MINUTE, PHONE, Pocket, Scene, Screens, finishes, repositories, titled,
 };
 
-pub fn write(screens: &Screens) {
+pub const SCENES: &[Scene] = &[new_agent];
+
+fn new_agent(screens: &Screens) {
     let mut w = World::new(1);
     let phone = w.phone(PHONE);
     let mac = w.machine(MAC);
@@ -87,10 +89,6 @@ pub fn write(screens: &Screens) {
     p.press(&pick_claude);
 
     let profile = p.profile();
-    p.app.type_into(
-        &FieldId::NewAgent(profile.clone()),
-        "The relay drops the first frame after a reconnect. Find out why.",
-    );
     p.app
         .type_into(&FieldId::NewAgentName(profile), "first-frame");
     p.w.settle();
@@ -108,10 +106,10 @@ pub fn write(screens: &Screens) {
         .find(|agent| agent.chosen)
         .expect("an agent is chosen");
     assert!(chosen.name == "Claude" && chosen.settings.is_some());
+    let choose = page.choose_folder.clone();
     p.write(screens, "new-agent.claude");
     p.write(screens, "new-agent.large-text");
 
-    let choose = page.choose_folder.clone();
     p.press(&choose);
     let page = p
         .app

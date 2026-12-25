@@ -5,16 +5,13 @@ use std::rc::Rc;
 
 use app_core::files::{FilesAct, FilesOf, FindAct, FindView, Finder, FolderView, Listing};
 use app_core::kit::{KeysTarget, Shared};
-use app_core::{
-    Act, FieldId, FilesFound, FilesProblem, FolderRow, FolderRowOf, FoundFile, FoundText,
-    LinesChanged,
-};
+use app_core::{Act, FieldId, FilesFound, FolderRow, FolderRowOf, FoundFile, FoundText};
 use app_desk::DeskScreen;
 use gui::el::{Align, Beside, El, Item, Offer, Opens, column, mark, nothing, row, space, words};
 use gui::list::{List, RowId, list_of};
 use gui::text::span;
 use gui::window::{Key, Modifiers};
-use ui_format::{FileLink, FoundRun};
+use ui_parts::found::{At, Is, counted, link, listing, said, text, whole};
 
 use super::files::{Look, problem_note};
 use super::listing::{Row, Shape, Twist, plain};
@@ -25,36 +22,8 @@ use crate::theme::*;
 use crate::words::{files as say, keys_said, offer};
 use crate::{Do, icons};
 
-/// A row by what it is of.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct At(RowId, Is);
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Is {
-    Heading(&'static str, Count),
-    File(usize),
-    Lately(usize),
-    /// The file of these lines.
-    In(usize),
-    Line(usize, usize),
-    More(usize),
-    Problem,
-    Loading,
-    Nothing,
-}
-
-/// How many there are, where that is more than are listed.
-type Count = Option<(u32, bool)>;
-
 fn act(of: &FilesOf, act: FilesAct) -> Do {
     Act::Files(of.clone(), act).into()
-}
-
-fn link(path: &str, line: Option<u32>) -> FileLink {
-    FileLink {
-        line,
-        ..FileLink::whole(path)
-    }
 }
 
 /// What pressing something found does, and what it does aside.
@@ -84,12 +53,7 @@ impl Around {
     }
 
     fn menu(&self, of: &FilesOf, path: &str, folder: bool) -> Vec<Item<Do>> {
-        let item = |name: &str, does| Item::Do {
-            name: name.to_owned(),
-            offer: Offer::Ready(does),
-            ticked: false,
-            shortcut: None,
-        };
+        let item = |name: &str, does| Item::new(name, Offer::Ready(does));
         let mut menu = Vec::new();
         if folder && self.agents {
             let new = act(of, FilesAct::NewAgent(path.to_owned()));
@@ -174,17 +138,6 @@ pub(super) fn folders(look: &Look<'_>) -> El<Do> {
         },
     };
     column([field, list]).grow_down()
-}
-
-/// Why there is nothing in the list but the reason.
-fn whole(rows: &[Shared<FolderRow>]) -> Option<&FilesProblem> {
-    match rows {
-        [only] => match &only.of {
-            FolderRowOf::Problem { problem } => Some(problem),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// How tall the list is with all of it in sight.
@@ -288,89 +241,23 @@ fn folder_row(of: &FilesOf, device: &str, row: &FolderRow, around: Around) -> Ro
     }
 }
 
-fn counted(changed: Option<LinesChanged>) -> (u32, u32) {
-    changed.map_or((0, 0), |it| (it.added, it.removed))
-}
-
-/// A file or folder aloud: its name, the folder it is in where that is
-/// written beside it, and what changed.
-fn said(name: &str, place: &str, changed: Option<LinesChanged>) -> String {
-    let mut said = name.to_owned();
-    if !place.is_empty() {
-        said += &format!(", in {place}");
-    }
-    let (added, removed) = counted(changed);
-    if added + removed > 0 {
-        said += &format!(", {added} added, {removed} removed");
-    }
-    said
-}
-
-fn text(runs: &[FoundRun]) -> String {
-    runs.iter().map(|run| run.text.as_str()).collect()
-}
-
 // --- what a search found -------------------------------------------------
 
-/// The rows, how tall they are, and which the arrows go through.
-fn rows(found: &FilesFound, typed: bool) -> (Vec<At>, f32, Vec<RowId>) {
-    let (mut rows, mut stops) = (Vec::new(), Vec::new());
-    let heading = |said, count| At(RowId::of(said), Is::Heading(said, count));
-    let files = |found: &[FoundFile], is: fn(usize) -> Is, of: &str| -> Vec<At> {
-        let ids = found.iter().map(|file| RowId::of((of, &file.path)));
-        ids.enumerate().map(|(at, id)| At(id, is(at))).collect()
-    };
-    if !found.files.is_empty() {
-        let more = typed && found.files_total > found.files.len() as u32;
-        let count = more.then_some((found.files_total, found.files_more));
-        let title = if typed { "Files" } else { say::CHANGED };
-        rows.push(heading(title, count));
-        rows.extend(files(&found.files, Is::File, "found"));
-    }
-    if !found.lately.is_empty() {
-        rows.push(heading(say::LATELY, None));
-        rows.extend(files(&found.lately, Is::Lately, "lately"));
-    }
-    if !found.text.is_empty() {
-        let count = Some((found.lines_total, found.lines_more));
-        rows.push(heading(say::IN_FILES, count));
-    }
-    for (at, file) in found.text.iter().enumerate() {
-        rows.push(At(RowId::of(("in", &file.path)), Is::In(at)));
-        let lines = file.lines.iter().enumerate();
-        rows.extend(lines.map(|(line, it)| {
-            let id = RowId::of(("line", &file.path, it.line));
-            At(id, Is::Line(at, line))
-        }));
-        if file.more > 0 {
-            rows.push(At(RowId::of(("more", &file.path)), Is::More(at)));
-        }
-    }
-    if found.problem.is_some() {
-        rows.push(At(RowId::of("problem"), Is::Problem));
-    } else if found.searching {
-        rows.push(At(RowId::of("loading"), Is::Loading));
-    } else if rows.is_empty() && typed {
-        rows.push(At(RowId::of("nothing"), Is::Nothing));
-    }
-    let mut tall = 0.0;
-    for At(id, is) in &rows {
-        tall += match is {
-            Is::File(_) | Is::Lately(_) => 42.0,
-            Is::In(_) => 26.0,
-            Is::Line(..) => 24.0,
-            _ => 28.0,
-        };
-        if matches!(is, Is::File(_) | Is::Lately(_) | Is::Line(..)) {
-            stops.push(*id);
-        }
-    }
-    (rows, tall, stops)
+/// How tall all that is listed is.
+fn tall_of(all: &[At]) -> f32 {
+    let tall = all.iter().map(|row| match row.1 {
+        Is::File(_) | Is::Lately(_) => 42.0,
+        Is::In(_) => 26.0,
+        Is::Line(..) => 24.0,
+        _ => 28.0,
+    });
+    tall.sum()
 }
 
 fn found(of: &FilesOf, device: &str, find: &FindView, around: Around) -> (El<Do>, f32) {
     let typed = is_typed(find);
-    let (all, tall, stops) = rows(&find.found, typed);
+    let (all, stops) = listing(&find.found, typed);
+    let tall = tall_of(&all);
     // The first is as good as chosen: Return opens it.
     let chosen = stops.get(find.chosen.unwrap_or(0) as usize).copied();
     let goes = find.chosen.and(chosen).map(near);

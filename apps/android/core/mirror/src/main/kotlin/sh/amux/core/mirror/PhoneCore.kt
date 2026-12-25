@@ -1,11 +1,18 @@
 package sh.amux.core.mirror
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.util.concurrent.atomic.AtomicBoolean
 import sh.amux.appcore.Effect
 import sh.amux.appcore.HostNews
 import sh.amux.appphone.PhoneChanges
 import sh.amux.appphone.PhoneIntent
+import sh.amux.appphone.PhonePlace
+import sh.amux.bridge.DrawnPage
+import sh.amux.bridge.DrawnSheet
 import sh.amux.bridge.FileRead
+import sh.amux.bridge.PageHost
 import sh.amux.bridge.PhoneAppInterface
 import sh.amux.bridge.ReadFile
 import sh.amux.bridge.Woken
@@ -30,6 +37,10 @@ class PhoneCore(
 ) {
     val mirror: PhoneMirror
 
+    /** The sheet there is to be with a page of the toolkit's in it. */
+    var sheet: DrawnSheet? by mutableStateOf(null)
+        private set
+
     init {
         val first = app.take()
         mirror = PhoneMirror(first)
@@ -43,6 +54,9 @@ class PhoneCore(
 
     /** The platform said something only it knows. */
     fun host(news: HostNews) = show(app.host(news))
+
+    /** A page drawn by the core's own toolkit; none where the app has its own. */
+    fun page(place: PhonePlace, host: PageHost): DrawnPage? = app.page(place, host)
 
     /** A picture's or an attachment's bytes, once they are here. */
     fun blob(hash: ByteKey): ByteArray? = app.blob(hash)
@@ -64,6 +78,8 @@ class PhoneCore(
         mirror.apply(changes)
         onShow(mirror)
         changes.effects.forEach(run)
+        sheet = app.sheet()
+        app.levelPages()
     }
 
     private fun follow() {

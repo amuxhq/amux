@@ -9,7 +9,7 @@ final class ScriptedCloudTests: XCTestCase {
         script.token = "connect-me"
         let cloud = ScriptedSignIn(script: script)
 
-        let went = await cloud.signIn(hint: nil) { _ in }
+        let went = await cloud.signIn(hint: nil)
         guard case .signedIn(let signed) = went else {
             return XCTFail("expected signedIn, got \(went)")
         }
@@ -22,14 +22,14 @@ final class ScriptedCloudTests: XCTestCase {
         var cancelScript = CloudScript()
         cancelScript.signIn = "cancelled"
         let cancelled = ScriptedSignIn(script: cancelScript)
-        let r1 = await cancelled.signIn(hint: nil) { _ in }
+        let r1 = await cancelled.signIn(hint: nil)
         XCTAssertEqual(r1, .cancelled)
 
         var refuseScript = CloudScript()
         refuseScript.signIn = "refused"
         refuseScript.reason = "no such account"
         let refused = ScriptedSignIn(script: refuseScript)
-        let r2 = await refused.signIn(hint: nil) { _ in }
+        let r2 = await refused.signIn(hint: nil)
         XCTAssertEqual(r2, .failed("no such account"))
     }
 

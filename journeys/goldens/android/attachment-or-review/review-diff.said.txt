@@ -1,0 +1,17 @@
+button Back
+heading Review
+text Since main · 0 of 1 read
+button Changes
+button More
+text The changes
+button deploy.sh, 2 added, 1 removed (open)
+button Open the whole file
+button Mark as read
+text line 1: #!/bin/sh
+text line 2: echo deploying
+text line 3, removed: rsync build/ prod:/srv
+text line 3, added: rsync --delete build/ prod:/srv, selected
+text line 4, added: echo done
+button Unselect
+text Line 3
+button Comment

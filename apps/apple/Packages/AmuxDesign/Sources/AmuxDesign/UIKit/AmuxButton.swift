@@ -12,7 +12,7 @@ public enum AmuxPressStyle: Equatable, Sendable {
 /// Canonical tappable control for the iPhone app.
 ///
 /// Enforces at compile time:
-/// - `accessibilityIdentifier` and `accessibilityLabel` (required on init)
+/// - An `accessibilityLabel` (required on init)
 /// - At least a 44×44 pt touch target and accessibility frame via
 ///   `point(inside:with:)` and `accessibilityFrame`
 /// - Tactile press feedback respecting `AmuxEnvironment.current.reducesMotion`
@@ -31,7 +31,6 @@ public final class AmuxButton: UIControl {
     private let highlightOverlay = UIView()
 
     public init(
-        identifier: String,
         label: String,
         style: AmuxPressStyle = .control,
         design: Design = .app,
@@ -43,7 +42,6 @@ public final class AmuxButton: UIControl {
         translatesAutoresizingMaskIntoConstraints = false
         isAccessibilityElement = true
         accessibilityTraits = [.button]
-        accessibilityIdentifier = identifier
         accessibilityLabel = label
 
         contentContainer.isUserInteractionEnabled = false
@@ -195,57 +193,14 @@ public final class AmuxButton: UIControl {
     }
 }
 
-/// Plain value description of one item in an `AmuxMenuButton`'s `UIMenu`.
-public struct AmuxMenuItem {
-    public let title: String
-    public let image: UIImage?
-    public let destructive: Bool
-    public let selected: Bool
-    public let disabled: Bool
-    public let action: @MainActor () -> Void
-
-    public init(
-        title: String,
-        image: UIImage? = nil,
-        destructive: Bool = false,
-        selected: Bool = false,
-        disabled: Bool = false,
-        action: @escaping @MainActor () -> Void
-    ) {
-        self.title = title
-        self.image = image
-        self.destructive = destructive
-        self.selected = selected
-        self.disabled = disabled
-        self.action = action
-    }
-
-    @MainActor
-    public func makeAction() -> UIAction {
-        var attributes: UIMenuElement.Attributes = []
-        if destructive { attributes.insert(.destructive) }
-        if disabled { attributes.insert(.disabled) }
-        let run = action
-        return UIAction(
-            title: title,
-            image: image,
-            attributes: attributes,
-            state: selected ? .on : .off
-        ) { _ in
-            run()
-        }
-    }
-}
-
 /// Native `UIButton` that presents a `UIMenu` as its primary action, carries
-/// its own VoiceOver name and identifier, and enforces a 44×44 pt touch target.
+/// its own VoiceOver name, and enforces a 44×44 pt touch target.
 public final class AmuxMenuButton: UIButton {
     public let design: Design
     public var enforceMinimumTouchTarget: Bool = true
     private let contentContainer = UIView()
 
     public init(
-        identifier: String,
         label: String,
         design: Design = .app,
         content: UIView? = nil
@@ -254,7 +209,6 @@ public final class AmuxMenuButton: UIButton {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         showsMenuAsPrimaryAction = true
-        accessibilityIdentifier = identifier
         accessibilityLabel = label
 
         contentContainer.isUserInteractionEnabled = false
@@ -274,17 +228,6 @@ public final class AmuxMenuButton: UIButton {
             subview.removeFromSuperview()
         }
         contentContainer.addCenteredContent(view, insets: insets)
-    }
-
-    public func setItems(_ items: [AmuxMenuItem]) {
-        menu = UIMenu(children: items.map { $0.makeAction() })
-    }
-
-    public func setSections(_ sections: [[AmuxMenuItem]]) {
-        let menus = sections.filter { !$0.isEmpty }.map { group in
-            UIMenu(options: .displayInline, children: group.map { $0.makeAction() })
-        }
-        menu = UIMenu(children: menus)
     }
 
     public override var isHighlighted: Bool {

@@ -272,6 +272,9 @@ impl Body {
                 let Some(chat) = self.chats.get_mut(&id) else {
                     return;
                 };
+                if matches!(act, ComposerAct::Write(_)) {
+                    chat.card.gone_on();
+                }
                 for one in chat.composer.act(&id, act, &chat.around, cx) {
                     self.news.push(News::Composer(id.clone(), one));
                 }
@@ -466,6 +469,17 @@ impl Body {
                 self.profiles.get_mut(&profile.0)?.files.get_mut(&host.0)
             }
         }
+    }
+
+    /// Whether a file open there has a search over it.
+    pub fn searches_file(&self, of: &FilesOf, id: u64) -> bool {
+        let files = match of {
+            FilesOf::Agent(chat) => self.chats.get(chat).map(|chat| &chat.files),
+            FilesOf::Device { profile, host } => {
+                (self.profiles.get(&profile.0)).and_then(|profile| profile.files.get(&host.0))
+            }
+        };
+        files.is_some_and(|files| files.searches(id))
     }
 
     fn in_chat(&mut self, id: &ChatId, act: impl FnOnce(&mut Chat)) {

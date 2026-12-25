@@ -2,16 +2,18 @@
 //! prose taken apart, words found. It is made away from the thread the
 //! person waits for, and kept here for as long as it is on screen.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use app_core::ByteKey;
 use app_desk::{DeskCore, DeskScreen};
+use ui_parts::contents::{self, Contents};
+use ui_parts::feed::Entries;
+use ui_parts::patch::{self, Patches};
+use ui_parts::pictures::{self, Film, LONGEST, Pictures};
 
-use crate::contents::{self, Contents};
 use crate::faces::{Face, Faces};
-use crate::feed::Entries;
-use crate::patch::{self, Patches};
-use crate::pictures::{self, Film, Pictures};
+use crate::open_chat;
 
 #[derive(Default)]
 pub struct Drawn {
@@ -40,7 +42,9 @@ impl Work {
     /// It takes a while. The system reads a `film`.
     pub fn run(self, film: Film) -> Made {
         match self {
-            Work::Picture(key, bytes) => Made::Picture(key, pictures::read_any(&bytes, film)),
+            Work::Picture(key, bytes) => {
+                Made::Picture(key, pictures::read_any(&bytes, LONGEST, film))
+            }
             Work::File(work) => Made::File(work.run()),
             Work::Patch(work) => Made::Patch(work.run()),
         }
@@ -50,12 +54,17 @@ impl Work {
 impl Drawn {
     /// What this screen needs that nobody is making yet.
     pub fn work(&mut self, desk: &DeskScreen, core: &DeskCore) -> Vec<Work> {
-        let pictures = self.pictures.unread(desk, |hash| core.blob(hash));
+        for key in pictures::shown(desk) {
+            self.pictures.wants(key);
+        }
+        let pictures = self.pictures.unread(|hash| core.blob(hash));
         let pictures = pictures
             .into_iter()
             .map(|(key, bytes)| Work::Picture(key, bytes));
-        let files = self.files.work(desk, |key| core.file(key)).into_iter();
-        let patch = self.patches.work(desk).map(Work::Patch);
+        let open = desk.files.values().flat_map(|pane| &pane.open);
+        let files = self.files.work(open, |key| core.file(key)).into_iter();
+        let asks = open_chat(desk).and_then(|(id, chat)| Some((id, &chat.asks.as_ref()?.card)));
+        let patch = self.patches.work(asks).map(Work::Patch);
         pictures.chain(files.map(Work::File)).chain(patch).collect()
     }
 
@@ -75,7 +84,10 @@ impl Drawn {
 
     pub fn take(&mut self, made: Made, desk: &DeskScreen) {
         match made {
-            Made::Picture(key, read) => self.pictures.put(key, read, desk),
+            Made::Picture(key, read) => {
+                let shown: HashSet<_> = pictures::shown(desk).collect();
+                self.pictures.put(key, read, |key| shown.contains(key));
+            }
             Made::File(made) => self.files.take(made),
             Made::Patch(made) => self.patches.take(made),
             Made::Face(face) => self.faces.put(face),

@@ -38,7 +38,7 @@ Each suite proves things at one boundary.
 | Client model | `update(state, msg)` gives the same state under any arrival order; inputs reach a settled, rejected or uncertain state. | `crates/ui-state/tests/spec` |
 | Store, effects, bridge | Drivers and the embedded owner reach the right service; Swift and Kotlin mirror and apply the Rust core's screen and effect contract. | `crates/app-driver`, `crates/app-embedded`, `crates/app-bridge`, `crates/client`, Swift and Kotlin unit suites |
 | App cores and views | Each app core (`DeskCore`, `PhoneCore`, `TermCore`) and view is a pure function of state and inputs; row ids are item keys and never move. | `crates/app-core/tests`, `crates/app-desk/tests`, `crates/app-phone/tests`, `crates/app-term/tests` |
-| Native presentation | The terminal and the phones draw a view correctly and interaction sends the right command. No picture of either phone is compared in CI ([the iPhone app](IOS.md#no-picture-is-compared), [the Android app](ANDROID.md#headless-storybook)). | `crates/tui/tests`, `apps/apple` unit suites, `apps/android` unit and Robolectric suites |
+| Native presentation | The terminal and the phones draw a view correctly and interaction sends the right command. No picture of either phone is compared in CI ([the iPhone app](IOS.md#no-picture-is-compared), [the Android app](ANDROID.md#testing-and-verification)). | `crates/tui/tests`, `apps/apple` unit suites, `apps/android` unit and Robolectric suites |
 | System composition | Built binaries launch, survive, stop and clean up as promised: agents outlive a killed daemon, the supervisor updates and rolls back. | `crates/amux/tests`, `crates/agent/tests/lifecycle.rs`, `crates/node/tests/supervisor.rs` |
 | Journeys | A person completes a declared task through a real client and the production path. | `journeys/`, `crates/testnet/src/journey`, `crates/amux/tests/system_journeys.rs` |
 | Model | A protocol promise, written as a sentence, holds in every state a checker reaches by exploring the real code on small instances. | `crates/models` |
@@ -289,8 +289,6 @@ just journey system survive-daemon         # the built binaries' system journey
 just ios unit                              # phone package and app-hosted unit suites
 just ios journey                           # the shared stories on the phone; `-- <story>` for one
 just android unit                          # Android host-JNI, JVM and Robolectric unit suites
-just android storybook                     # Android headless PNG gallery for visual review
-just android accessibility                 # Android Robolectric Compose semantics, bounds, touch-target, heading and WCAG contrast audit
 just android scope-audit                   # Android Release APK debug-surface and SQLite linkage audit
 just android journey                       # Android stories on amux-android-1; `<story>` for one
 just live claude all                   # live compatibility for one kind (qualification)
@@ -458,7 +456,7 @@ targets re-records every Rust golden in the table.
 | View data goldens | `crates/app-core/tests/goldens` | `just goldens //crates/app-core:integration` |
 | Terminal component goldens (text plus style map) | `crates/tui/tests/golden` | `just goldens //crates/tui:unit //crates/tui:integration` |
 | Fake-provider scripts and served topologies | `journeys/scripts`, `journeys/topologies` | by hand |
-| Journey screen goldens: terminal frames and styles, phone element geometry | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |
+| Journey screen goldens: terminal frames and styles, what a phone's screen reader says | `journeys/goldens/terminal/<story>`, `journeys/goldens/phone/<story>`, `journeys/goldens/android/<story>` | `UPDATE_JOURNEY_GOLDENS=1`; every terminal story with `just goldens //crates/testnet:terminal-journeys`, one with `UPDATE_JOURNEY_GOLDENS=1 just journey terminal <story>` |
 | Performance baselines | `perf/baselines` | `just perf --baseline` and `just ios perf --baseline`; see [Performance](PERFORMANCE.md) |
 
 The recordings and live captures are read by the protocol crates' strict decode tests (every message decodes to a
@@ -515,11 +513,9 @@ above. [QA](QA.md) describes running it and turning findings into tests.
 | Run | Output |
 | --- | --- |
 | Terminal journey | `target/journeys/<story>`: frames, `observations.json`, `result.txt`, `testnet.log` |
-| Phone journey | `target/journeys/phone/<story>`: each compared screen's picture and element geometry under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
+| Phone journey | `target/journeys/phone/<story>`: each compared screen's picture and what it says under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
 | Phone accessibility audit | `target/ios/accessibility` |
-| Android journey | `target/journeys/android/<story>`: each compared screen's picture and element geometry under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
-| Android storybook | `target/android/storybook/index.html` and `target/android/storybook/png/` |
-| Android accessibility audit | `target/android/accessibility` |
+| Android journey | `target/journeys/android/<story>`: each compared screen's picture and what it says under `actual/`, `observations.json`, `result.txt`, `testnet.log` |
 | Desktop performance | printed report; `--baseline` writes `perf/baselines/desktop/<model>.json` |
 | Phone performance | `target/ios/perf/report.md`; `--baseline` writes `perf/baselines/phone/<machine>.json` |
 | QA run | `~/.local/state/amux-qa/<run>/`: the ledger, the summary, and each tester's transcript, session log, shots and findings |

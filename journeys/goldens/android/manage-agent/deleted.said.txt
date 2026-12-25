@@ -1,0 +1,4 @@
+button Back
+heading Settled
+heading Nothing settled
+text Hold an agent to settle it once you are done with it.

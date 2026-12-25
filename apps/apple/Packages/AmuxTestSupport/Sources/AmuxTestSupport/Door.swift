@@ -81,11 +81,6 @@ public enum DoorRequest: Sendable, Equatable {
     /// it says — so a state that wants to be photographed with them on has to
     /// declare them, exactly as it declares a text size.
     case assist(motion: Bool, transparency: Bool)
-    /// Whether every identified element reports where it is drawn. A driver
-    /// needs the frames to tap; a measurement does not, and producing them
-    /// is a real share of a launch's main thread, so a benchmark launches
-    /// without them and turns them on only for as long as it taps.
-    case geometry(on: Bool)
     /// Wait until the screen has stopped changing. A capture that does not
     /// wait for this photographs a frame mid-animation.
     case settle
@@ -94,55 +89,49 @@ public enum DoorRequest: Sendable, Equatable {
     /// app's own to write — a driver on the Mac reads it back out of the
     /// app's container.
     case capture(path: String)
-    /// Press the element named `identifier`. With `after`, the element is
-    /// found and the screen held still first, and the press waits that many
-    /// seconds more, so a measurement begun meanwhile sees the app's answer
-    /// to the press and none of the driver's search for it.
-    case tap(identifier: String, after: Double? = nil)
+    /// Press what is called `name`, the one after `nth` others called the
+    /// same. With `after`, it is found and the screen held still first, and
+    /// the press waits that many seconds more, so a measurement begun
+    /// meanwhile sees the app's answer to the press and none of the driver's
+    /// search for it.
+    case tap(name: String, nth: Int = 0, after: Double? = nil)
     /// Activate the item reading `label` in what the system presented over
     /// the app, a dialog or a menu, whose items carry no names of their own.
     case choose(label: String)
     /// Press the system bar's back button, as a person leaving a pushed
     /// page does. The system draws it and gives it no name to press it by.
     case back
-    /// Press the link in the open chat whose words read `text`, as a finger
-    /// on it does: a file opens, a web page opens where a tap sends it.
-    /// Links are runs inside a message's text and carry no names of their
-    /// own, so they are found by what they say.
-    case tapLink(text: String)
     /// Evaluate `script`, an expression, in the page on screen and answer
     /// its value as JSON with the page's address: what a page loaded, read
     /// from the page itself rather than from a picture of it.
     case web(script: String)
-    /// Run an element's named accessibility action, as VoiceOver's actions
+    /// Run the accessibility action an element names, as VoiceOver's actions
     /// rotor does: what a drag or a hold does for a person with a finger.
-    case perform(identifier: String, action: String)
-    case type(identifier: String, text: String)
+    case perform(name: String, nth: Int = 0, action: String)
+    case type(name: String, nth: Int = 0, text: String)
     /// Make the search field of the screen on top hold `text`, as a person
     /// does by pulling it into view, clearing it and typing. The system's
     /// search field takes no name from the screen that asks for it, so it
     /// is found as the one search field on show.
     case search(text: String)
-    /// Empty a named field, through the field's own delete.
+    /// Empty a field, through the field's own delete.
     ///
     /// Typing adds to what a field is already holding, which is what typing
     /// does; a driver that wants the field to hold one thing has to take the
     /// last thing out of it first, exactly as the person whose typo it was
     /// would.
-    case clear(identifier: String)
+    case clear(name: String, nth: Int = 0)
     /// Move the scrolling list under the middle of the screen one page `up`
     /// (towards older rows) or `down`, or to its `top` or `bottom`, as a
-    /// person's swipe does. Named, the list moved is the one the element is
-    /// drawn in, in sight or scrolled out of it: a swipe on a card's own list
-    /// rather than the screen's.
-    case scroll(direction: String, identifier: String? = nil)
-    /// Put this text on the system's clipboard and paste it into the named
+    /// person's swipe does.
+    case scroll(direction: String)
+    /// Put this text on the system's clipboard and paste it into a
     /// field, which is the message the system's own Paste menu item sends.
     ///
     /// The menu itself is the system's, drawn outside this app and reachable
     /// only by hitting a floating bar nobody can name; the paste it performs
     /// is the field's own, and that is what this is.
-    case paste(identifier: String, text: String)
+    case paste(name: String, nth: Int = 0, text: String)
     /// Store an attachment for an agent as though a picker had just handed it
     /// back: the kind, the name, the type and the bytes, base64 for the wire.
     ///
@@ -299,11 +288,13 @@ public struct AccountsState: Codable, Sendable, Equatable {
     }
 }
 
-/// What is on screen, as the accessibility tree reports it: the same elements
-/// a journey drives and a person using VoiceOver hears, depth-first.
+/// What is on screen, as VoiceOver finds it: the same elements a journey
+/// drives and a person using VoiceOver hears, in the order they hear them.
 public struct VisibleState: Codable, Sendable, Equatable {
-    /// The screen the door was last asked to open, or `none`.
+    /// The page in front, or `none`.
     public let screen: String
+    /// How wide the window is, in points.
+    public let width: Double
     /// The reader's type size this screen is drawn at, in the door's own
     /// spelling.
     ///
@@ -329,10 +320,11 @@ public struct VisibleState: Codable, Sendable, Equatable {
     public let unconfirmed: Int
 
     public init(
-        screen: String, typeSize: String, voiceOver: Bool = false,
+        screen: String, width: Double, typeSize: String, voiceOver: Bool = false,
         elements: [VisibleElement], reconciled: Bool, unconfirmed: Int
     ) {
         self.screen = screen
+        self.width = width
         self.typeSize = typeSize
         self.voiceOver = voiceOver
         self.elements = elements
@@ -341,21 +333,33 @@ public struct VisibleState: Codable, Sendable, Equatable {
     }
 }
 
+/// One thing VoiceOver finds, by the name it is heard by.
 public struct VisibleElement: Codable, Sendable, Equatable {
-    public let identifier: String
-    public let label: String?
+    public let name: String
+    /// What is said of it beside its name: the text a field holds.
     public let value: String?
+    /// `button`, `field`, `switch`, `heading` or `text`.
+    public let role: String
     public let frame: VisibleFrame
     public let enabled: Bool
+    public let selected: Bool
+    /// Whether what it opens is open, where it opens something in place.
+    public let open: Bool?
+    /// What it offers beside being pressed.
+    public let actions: [String]
 
     public init(
-        identifier: String, label: String?, value: String?, frame: VisibleFrame, enabled: Bool
+        name: String, value: String? = nil, role: String, frame: VisibleFrame,
+        enabled: Bool = true, selected: Bool = false, open: Bool? = nil, actions: [String] = []
     ) {
-        self.identifier = identifier
-        self.label = label
+        self.name = name
         self.value = value
+        self.role = role
         self.frame = frame
         self.enabled = enabled
+        self.selected = selected
+        self.open = open
+        self.actions = actions
     }
 }
 
@@ -379,9 +383,9 @@ public struct VisibleFrame: Codable, Sendable, Equatable {
 extension DoorRequest: Codable {
     private enum Key: String, CodingKey {
         case kind, screen, fixture, cloud, store, relay, token, user, appearance, size, path
-        case identifier, text, seconds, after, qr, agent
+        case nth, text, seconds, after, qr, agent
         case attachment, name, mime, base64, host, pin
-        case motion, transparency, on
+        case motion, transparency
         case permission, tier
         case label, action, direction, count, script
     }
@@ -389,6 +393,8 @@ extension DoorRequest: Codable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         let kind = try fields.decode(String.self, forKey: .kind)
+        func name() throws -> String { try fields.decode(String.self, forKey: .name) }
+        func nth() throws -> Int { try fields.decodeIfPresent(Int.self, forKey: .nth) ?? 0 }
         switch kind {
         case "open":
             self = .open(
@@ -430,40 +436,35 @@ extension DoorRequest: Codable {
             self = .assist(
                 motion: try fields.decode(Bool.self, forKey: .motion),
                 transparency: try fields.decode(Bool.self, forKey: .transparency))
-        case "geometry":
-            self = .geometry(on: try fields.decode(Bool.self, forKey: .on))
         case "settle": self = .settle
         case "back": self = .back
-        case "tapLink": self = .tapLink(text: try fields.decode(String.self, forKey: .text))
         case "web": self = .web(script: try fields.decode(String.self, forKey: .script))
         case "query": self = .query
         case "capture":
             self = .capture(path: try fields.decode(String.self, forKey: .path))
         case "tap":
             self = .tap(
-                identifier: try fields.decode(String.self, forKey: .identifier),
+                name: try name(), nth: try nth(),
                 after: try fields.decodeIfPresent(Double.self, forKey: .after))
         case "choose":
             self = .choose(label: try fields.decode(String.self, forKey: .label))
         case "perform":
             self = .perform(
-                identifier: try fields.decode(String.self, forKey: .identifier),
+                name: try name(), nth: try nth(),
                 action: try fields.decode(String.self, forKey: .action))
         case "type":
             self = .type(
-                identifier: try fields.decode(String.self, forKey: .identifier),
+                name: try name(), nth: try nth(),
                 text: try fields.decode(String.self, forKey: .text))
         case "search":
             self = .search(text: try fields.decode(String.self, forKey: .text))
         case "clear":
-            self = .clear(identifier: try fields.decode(String.self, forKey: .identifier))
+            self = .clear(name: try name(), nth: try nth())
         case "scroll":
-            self = .scroll(
-                direction: try fields.decode(String.self, forKey: .direction),
-                identifier: try fields.decodeIfPresent(String.self, forKey: .identifier))
+            self = .scroll(direction: try fields.decode(String.self, forKey: .direction))
         case "paste":
             self = .paste(
-                identifier: try fields.decode(String.self, forKey: .identifier),
+                name: try name(), nth: try nth(),
                 text: try fields.decode(String.self, forKey: .text))
         case "attach":
             self = .attach(
@@ -554,16 +555,10 @@ extension DoorRequest: Codable {
             try fields.encode("assist", forKey: .kind)
             try fields.encode(motion, forKey: .motion)
             try fields.encode(transparency, forKey: .transparency)
-        case .geometry(let on):
-            try fields.encode("geometry", forKey: .kind)
-            try fields.encode(on, forKey: .on)
         case .settle:
             try fields.encode("settle", forKey: .kind)
         case .back:
             try fields.encode("back", forKey: .kind)
-        case .tapLink(let text):
-            try fields.encode("tapLink", forKey: .kind)
-            try fields.encode(text, forKey: .text)
         case .web(let script):
             try fields.encode("web", forKey: .kind)
             try fields.encode(script, forKey: .script)
@@ -572,34 +567,38 @@ extension DoorRequest: Codable {
         case .capture(let path):
             try fields.encode("capture", forKey: .kind)
             try fields.encode(path, forKey: .path)
-        case .tap(let identifier, let after):
+        case .tap(let name, let nth, let after):
             try fields.encode("tap", forKey: .kind)
-            try fields.encode(identifier, forKey: .identifier)
+            try fields.encode(name, forKey: .name)
+            try fields.encode(nth, forKey: .nth)
             try fields.encodeIfPresent(after, forKey: .after)
         case .choose(let label):
             try fields.encode("choose", forKey: .kind)
             try fields.encode(label, forKey: .label)
-        case .perform(let identifier, let action):
+        case .perform(let name, let nth, let action):
             try fields.encode("perform", forKey: .kind)
-            try fields.encode(identifier, forKey: .identifier)
+            try fields.encode(name, forKey: .name)
+            try fields.encode(nth, forKey: .nth)
             try fields.encode(action, forKey: .action)
-        case .type(let identifier, let text):
+        case .type(let name, let nth, let text):
             try fields.encode("type", forKey: .kind)
-            try fields.encode(identifier, forKey: .identifier)
+            try fields.encode(name, forKey: .name)
+            try fields.encode(nth, forKey: .nth)
             try fields.encode(text, forKey: .text)
         case .search(let text):
             try fields.encode("search", forKey: .kind)
             try fields.encode(text, forKey: .text)
-        case .clear(let identifier):
+        case .clear(let name, let nth):
             try fields.encode("clear", forKey: .kind)
-            try fields.encode(identifier, forKey: .identifier)
-        case .scroll(let direction, let identifier):
+            try fields.encode(name, forKey: .name)
+            try fields.encode(nth, forKey: .nth)
+        case .scroll(let direction):
             try fields.encode("scroll", forKey: .kind)
             try fields.encode(direction, forKey: .direction)
-            try fields.encodeIfPresent(identifier, forKey: .identifier)
-        case .paste(let identifier, let text):
+        case .paste(let name, let nth, let text):
             try fields.encode("paste", forKey: .kind)
-            try fields.encode(identifier, forKey: .identifier)
+            try fields.encode(name, forKey: .name)
+            try fields.encode(nth, forKey: .nth)
             try fields.encode(text, forKey: .text)
         case .attach(let agent, let kind, let name, let mime, let base64):
             try fields.encode("attach", forKey: .kind)
@@ -786,12 +785,6 @@ public enum Door {
     /// screen can tell which it is holding.
     public static let scriptedCloudArgument = "amux-scripted-cloud"
 
-    /// `-amux-element-geometry`: include the app-layout rectangles used by
-    /// placement-sensitive debug journeys. Normal journeys read the system's
-    /// accessibility frames instead, avoiding a geometry reader on every
-    /// named element.
-    public static let elementGeometryArgument = "amux-element-geometry"
-
     /// `-amux-discover-only ID,ID`: the machines a driven launch's browser may
     /// report, by host identity.
     ///
@@ -871,17 +864,15 @@ extension UIContentSizeCategory {
 }
 
 /// What an agent's chat holds on this phone, read through the runtime the
-/// app runs: its frame, its rows and the ask at its head.
+/// app runs: its rows and the ask at its head.
 public struct ConversationReading: Codable, Sendable, Equatable {
     public let agent: String
-    public let frame: ChatFrame?
     /// The rows the chat holds, oldest first.
     public let rows: [Row]
     public let ask: AskCard?
 
-    public init(agent: String, frame: ChatFrame?, rows: [Row], ask: AskCard?) {
+    public init(agent: String, rows: [Row], ask: AskCard?) {
         self.agent = agent
-        self.frame = frame
         self.rows = rows
         self.ask = ask
     }

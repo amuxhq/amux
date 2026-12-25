@@ -3,7 +3,7 @@
 
 Matches Android's UI-scoped approach (apps/android/tools/strings_lint.py):
 
-- Validates `Localizable.xcstrings` (and `DebugCopy.xcstrings` when present):
+- Validates `Localizable.xcstrings`:
   well-formed JSON with unique keys, English string units, non-empty comments,
   and mechanical punctuation rules from docs/IOS_COPY.md.
 - Scans shipping iOS Swift sources (excluding `Amux/Debug/`, `AmuxTestSupport/`,
@@ -25,8 +25,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOGUE = Path("apps/apple/Amux/Resources/Localizable.xcstrings")
-DEBUG_CATALOGUE = Path(
-    "apps/apple/Packages/AmuxTestSupport/Sources/AmuxTestSupport/Resources/DebugCopy.xcstrings")
 EXEMPTIONS = Path("apps/apple/Tools/noncopy.json")
 
 # UI constructors whose copy argument is user-facing copy.
@@ -279,9 +277,6 @@ def load_exemptions(root: Path) -> dict[tuple[str, str], int]:
 
 def check(root: Path = ROOT) -> tuple[list[str], str]:
     public = catalogue(root, CATALOGUE)
-    debug_count = 0
-    if (root / DEBUG_CATALOGUE).is_file():
-        debug_count = len(catalogue(root, DEBUG_CATALOGUE))
     exemptions = load_exemptions(root)
     used: Counter[tuple[str, str]] = Counter()
     complaints: list[str] = []
@@ -310,7 +305,7 @@ def check(root: Path = ROOT) -> tuple[list[str], str]:
     return (
         complaints,
         f"{len(sources)} shipping Swift sources, {seen} UI copy literals, "
-        f"{len(public)} Localizable entries, {debug_count} DebugCopy entries, {len(exemptions)} exemption(s)",
+        f"{len(public)} Localizable entries, {len(exemptions)} exemption(s)",
     )
 
 

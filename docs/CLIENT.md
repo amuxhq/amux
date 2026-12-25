@@ -362,7 +362,7 @@ record, what opened and steered it, and its newest items; `tail` and `cap` count
 | `rename(name)` | amux's rename: an unreachable host fails it at once with its reason. |
 | `discard(id)` | Forget an input that was not confirmed. |
 | `blob(hash)`, `fetch_blob(hash)`, `put_blob(name, mime, bytes)` | Attachment bytes; see [attachments](#attachments). |
-| `reviews()` | The agent's review (`app_core::review`), for its review page: `open` (a person's look, which may begin the review or take a snapshot), `read` (read-only, what following the row and sending use), file bodies of one `Comparison` (from, snapshot, view, and for since-last the base each side was shown against, so one comparison always answers the same) fetched 16 at first (`FIRST_FILES`) and then 64 at a time (`BATCH_FILES`), a comparison's file list, more lines of a file, edits all or none, read marks shown at once and put back if the host refuses, a sent review's `round` (its whole diff, every file open and fetched, found by the comments the message sent at the revisions the agent took them), and `follow(row)`, handed each row whose `RowMark` (review id, counter, moved) changed: a new review or counter reads the review again read-only, a tree that only moved marks the page stale. What it fetched is kept by request in a bounded cache, so a review already loaded reads with the host asleep, and apart from it for as long as the open page shows it, so the page never loses what it draws. |
+| `reviews()` | The agent's review (`app_core::review`), for its review page: `open` (a person's look, which may begin the review or take a snapshot), `read` (read-only, what following the row and sending use), file bodies of one `Comparison` (from, snapshot, view, and for since-last the base each side was shown against, so one comparison always answers the same) fetched 16 at first (`FIRST_FILES`) and then 64 at a time (`BATCH_FILES`), a comparison's file list, more lines of a file, edits all or none, read marks shown at once and put back if the host refuses, a sent review's `round` (its whole diff, every file open and fetched, found by the comments the message sent at the revisions the agent took them), and `follow(row)`, handed each row whose review id, counter or moved changed: a new review or counter reads the review again read-only, a tree that only moved marks the page stale. What it fetched is kept by request in a bounded cache, so a review already loaded reads with the host asleep, and apart from it for as long as the open page shows it, so the page never loses what it draws. |
 | `ended()` | Set when the runtime refuses to serve the chat again, as when the agent was deleted. |
 | `suspended()` | Whether the stream is dropped because the phone left the foreground. |
 | `trace()`, `history()`, `record()` | The bounded trace, the same as wire values, and that with nothing anybody wrote: the form a report carries it in. |
@@ -589,7 +589,7 @@ catching up. Live events follow.
   reconnecting to the runtime) the composer is `Waiting`: Send sends nothing, the draft stays where it is, and
   the composer's edge says why; once the chat catches up the same Send sends it.
 - An agent with no rows yet arrives as a Snapshot with no items. The client shows a loading hint after 300 ms
-  (`LOADING_HINT_MS` in the terminal, `loadingHintDelay` on the phone) until the tail lands.
+  (`LOADING_HINT_MS` in the terminal) until the tail lands.
 - Losing the host mid-chat arrives as Detached: the header changes, sending waits, the rows stay. When the
   runtime's source reconnects, the delta or a Reset follows under the same rules; the client does nothing.
 - A deleted agent's session reports `ended()`, and the client closes it to the fleet. The fleet is home: no
@@ -625,7 +625,7 @@ other, so the person is in it at the press.
   not mix.
 - A create whose answer was lost is not a refusal, since the host may have made the agent and a second start would be
   a second agent. `start_answer` says started, and nothing is handed back or sent again. If the fleet lists the agent,
-  the chat goes on as from any start. Until it does, `ChatFrame::start_unknown` (`Session::start_unknown`) has the chat
+  the chat goes on as from any start. Until it does, `Session::start_unknown` has the chat
   say above its composer that it is not known whether the agent started, what is sent in it waits, and the draft goes to
   the daemon. A create that never left (no connection to the daemon, or none from it to the host) is a refusal.
 - A file attached before the agent exists is held by the session (`Session::put_blob` answers at once) and stored
@@ -884,10 +884,10 @@ cells that differ. When fewer than `LOOKAHEAD` (40) rows held sit above the
 screen and older history exists, layout asks for a page. The "new
 activity" line under a scrolled-back feed reads `arrivals_held()`.
 
-**The phones and Mac are retained mode.** [`app-bridge`](../crates/app-bridge/src/core.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) step `app-phone` and `app-desk` and coalesce changes so the host wakes once per turn, however many updates land. On the host's step it hands over one `PhoneChanges` or `DeskChanges` diff computed against what it last handed over (the splices that move the feed's row ids, the rows that changed, the kept draft, and only the pane parts that moved). [IOS.md](IOS.md) and [EMBEDDED.md](EMBEDDED.md) cover the phone side.
+**The phones and Mac are retained mode.** [`app-bridge`](../crates/app-bridge/src/core.rs) and [`app-driver`](../crates/app-driver/src/lib.rs) step `app-phone` and `app-desk` and coalesce changes so the host wakes once per turn, however many updates land. On the host's step it hands over one `PhoneChanges` or `DeskChanges` diff computed against what it last handed over (the splices that move the feed's rows, the rows that changed, the kept draft, and only the pane parts that native code reads and that moved); the pages are drawn in Rust from the screen itself. [IOS.md](IOS.md) and [EMBEDDED.md](EMBEDDED.md) cover the phone side.
 
 The splices are computed once, in Rust, and every native mirror only applies them.
-[`app-world`](../crates/app-world/src/lib.rs) walks seeded schedules across all four app cores and, at every cut, checks the incremental changes against a full screen built afresh.
+[`app-world`](../crates/app-world/src/lib.rs) walks seeded schedules across all four app cores and, at every cut, checks the screen the core kept against one built afresh, and a native copy brought level by the changes against what it stands for.
 
 ## Replay and redaction
 

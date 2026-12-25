@@ -46,9 +46,10 @@ pub struct CardView {
     /// of a card that is pulled in says.
     pub live: Option<LiveWork>,
     /// Just now that went live, or the person's turn came: the edge says it
-    /// in words.
+    /// in words, for a moment or until they go on with something.
     pub speaks: bool,
-    /// The card leans in as the edge speaks, to show what it is the edge of.
+    /// The card leans in while the edge speaks, to show what it is the edge
+    /// of.
     pub teaches: bool,
     pub stopping: Option<StopQuestion>,
     /// Stops the agent itself, where it runs inside another.

@@ -1433,6 +1433,8 @@ impl Interpreter for Claude {
                 state.interrupt(&mut emit);
             }
             Event::Git(git) => state.shared.set_git(git),
+            // No item of this kind asks for a picture to be read.
+            Event::Picture { .. } => {}
         }
         state.draw_opening(&mut emit);
         if let Some(entry) = state.shared.next_queued() {

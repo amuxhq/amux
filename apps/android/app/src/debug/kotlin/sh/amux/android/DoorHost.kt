@@ -1,33 +1,22 @@
 package sh.amux.android
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.view.Choreographer
-import android.view.MotionEvent
-import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.ref.WeakReference
 import java.net.URI
@@ -49,6 +38,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import sh.amux.appcore.AccountNews
 import sh.amux.appcore.Act
@@ -75,21 +65,17 @@ import sh.amux.testsupport.CloudScript
 import sh.amux.testsupport.DoorArgs
 import sh.amux.testsupport.DoorCodec
 import sh.amux.testsupport.DoorFound
-import sh.amux.testsupport.DoorReading
 import sh.amux.testsupport.DoorReply
 import sh.amux.testsupport.DoorRequest
 import sh.amux.testsupport.ScriptedSignIn
-import sh.amux.testsupport.VisibleElement
-import sh.amux.testsupport.VisibleFrame
 import sh.amux.testsupport.VisibleState
 import sh.amux.appcore.Tool
 
 /**
  * Debug-only bridge connecting incoming NDJSON door requests to the live
- * [MainActivity], Compose semantics tree, and [PhoneHost].
+ * [MainActivity], what TalkBack finds in it ([Heard]), and [PhoneHost].
  */
 internal object DoorHost {
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
@@ -260,7 +246,6 @@ internal object DoorHost {
     }
 
     fun isExtendedRequest(kind: String, obj: JsonObject): Boolean = when (kind) {
-        "choose",
         "perform",
         "clear",
         "paste",
@@ -275,9 +260,7 @@ internal object DoorHost {
         "dismissNotifications",
         "bench",
         "web",
-        "tapLink",
         -> true
-        "tap" -> obj.optionalBoolean("long") == true
         "open" -> obj.optionalString("url") != null ||
             obj.optionalString("uri") != null ||
             obj.optionalString("screen")?.let { it.startsWith("https://") || it.startsWith("amux://") } == true
@@ -295,45 +278,24 @@ internal object DoorHost {
                         ?: return@withContext encodeError("web requires 'script'")
                     web(script)
                 }
-                "tapLink" -> {
-                    val text = obj.optionalString("text")
-                        ?: return@withContext encodeError("tapLink requires 'text'")
-                    DoorCodec.encodeReply(tapLink(text))
-                }
-                "choose" -> {
-                    val label = obj.optionalString("label")
-                        ?: return@withContext encodeError("choose requires 'label'")
-                    DoorCodec.encodeReply(choose(label))
-                }
                 "perform" -> {
-                    val id = obj.optionalString("identifier") ?: obj.optionalString("id")
-                        ?: return@withContext encodeError("perform requires 'identifier'")
                     val action = obj.optionalString("action")
                         ?: return@withContext encodeError("perform requires 'action'")
-                    DoorCodec.encodeReply(perform(id, action))
+                    onNamed(obj) { if (it.own(action)) null else "offers no action named $action; it offers ${it.said.actions}" }
                 }
-                "clear" -> {
-                    val id = obj.optionalString("identifier") ?: obj.optionalString("id")
-                        ?: return@withContext encodeError("clear requires 'identifier'")
-                    DoorCodec.encodeReply(clear(id))
+                "clear" -> onField(obj) { typing ->
+                    typing.performContextMenuAction(android.R.id.selectAll)
+                    typing.commitText("", 1)
                 }
                 "paste" -> {
-                    val id = obj.optionalString("identifier") ?: obj.optionalString("id")
-                        ?: return@withContext encodeError("paste requires 'identifier'")
                     val text = obj.optionalString("text")
                         ?: return@withContext encodeError("paste requires 'text'")
-                    DoorCodec.encodeReply(paste(id, text))
+                    val activity = activityRef?.get() ?: return@withContext encodeError("no activity on screen")
+                    activity.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("pasted", text))
+                    onField(obj) { it.performContextMenuAction(android.R.id.paste) }
                 }
-                "scroll" -> {
-                    val id = obj.optionalString("identifier") ?: obj.optionalString("id")
-                    val direction = obj.optionalString("direction") ?: "bottom"
-                    DoorCodec.encodeReply(scroll(id, direction))
-                }
-                "tap" -> {
-                    val id = obj.optionalString("identifier") ?: obj.optionalString("id")
-                        ?: return@withContext encodeError("tap requires 'identifier'")
-                    DoorCodec.encodeReply(longPress(id))
-                }
+                "scroll" -> DoorCodec.encodeReply(scroll(obj.optionalString("direction") ?: "bottom"))
                 "open" -> {
                     val url = obj.optionalString("url")
                         ?: obj.optionalString("uri")
@@ -413,8 +375,12 @@ internal object DoorHost {
                 DoorReply.Ready(pid = Process.myPid(), reconciled = reconciled)
             }
             DoorRequest.Query -> query()
-            is DoorRequest.Tap -> tap(request.identifier, request.after)
-            is DoorRequest.Type -> type(request.identifier, request.text)
+            is DoorRequest.Tap -> tap(request.name, request.nth, request.after)
+            is DoorRequest.Type -> onField(request.name, request.nth) { typing ->
+                for (line in request.text.split(Regex("(?<=\n)|(?=\n)")).filter { it.isNotEmpty() }) {
+                    typing.commitText(line, 1)
+                }
+            }
             DoorRequest.Back -> back()
             is DoorRequest.Pair -> pairByLink(request.qr)
             is DoorRequest.Discovered -> injectDiscovered(request.found)
@@ -423,7 +389,6 @@ internal object DoorHost {
                 settle()
                 DoorReply.Ack
             }
-            is DoorRequest.Capture -> capture(request.path)
             is DoorRequest.Connect -> connect(request.relay, request.token, request.user, request.tier)
             is DoorRequest.Cloud -> {
                 val scripted = scriptedSignIn
@@ -443,12 +408,7 @@ internal object DoorHost {
         }
     }
 
-    // --- Semantics inspection & interaction --------------------------------
-
-    private data class LocatedNode(
-        val rootView: View,
-        val node: SemanticsNode,
-    )
+    // --- What is on screen, and acting on it -----------------------------
 
     internal fun benchActivity(): Activity? = activityRef?.get()
 
@@ -471,120 +431,25 @@ internal object DoorHost {
     private fun phoneReady(host: PhoneHost): Boolean =
         (host.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.fleet?.value != null
 
-    internal fun benchRoots(): List<Pair<View, RootForTest>> = composeRoots()
-
-    private fun composeRoots(): List<Pair<View, RootForTest>> {
-        val activity = activityRef?.get()
-        val windowViews = runCatching { WindowInspector.getGlobalWindowViews() }
-            .getOrElse { listOfNotNull(activity?.window?.decorView) }
-            .filter { it.visibility == View.VISIBLE && it.isAttachedToWindow }
-
-        val roots = mutableListOf<Pair<View, RootForTest>>()
-        for (windowView in windowViews) {
-            collectComposeRoots(windowView, roots)
-        }
-        return roots
-    }
-
-    private fun collectComposeRoots(view: View, out: MutableList<Pair<View, RootForTest>>) {
-        if (view is RootForTest) {
-            out.add(view to view)
-        }
-        if (view is ViewGroup) {
-            for (i in 0 until view.childCount) {
-                collectComposeRoots(view.getChildAt(i), out)
-            }
-        }
-    }
-
-    private suspend fun query(): DoorReply {
-        val deadline = SystemClock.uptimeMillis() + 3_000L
-        var activity = activityRef?.get()
-        var roots = composeRoots()
-        while ((activity == null || roots.isEmpty()) && SystemClock.uptimeMillis() < deadline) {
-            delay(50)
-            activity = activityRef?.get()
-            roots = composeRoots()
-        }
-        if (activity == null) {
-            return DoorReply.Error("no activity on screen")
-        }
-        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
-        if (roots.isEmpty()) {
-            return DoorReply.Error("no Compose root attached")
-        }
-
-        val elements = mutableListOf<VisibleElement>()
-        val loc = IntArray(2)
-        for ((rootView, rootForTest) in roots) {
-            rootView.getLocationOnScreen(loc)
-            val offsetX = loc[0].toDouble()
-            val offsetY = loc[1].toDouble()
-            val rootNode = rootForTest.semanticsOwner.rootSemanticsNode
-            collectVisibleElements(
-                node = rootNode,
-                offsetX = offsetX,
-                offsetY = offsetY,
-                density = density.toDouble(),
-                out = elements,
-            )
-        }
-
+    private fun query(): DoorReply {
+        val activity = activityRef?.get() ?: return DoorReply.Error("no activity on screen")
         val core = (phone?.state as? PhoneHost.State.Running)?.core
-        val effectiveFontScale = _fontScaleOverride.value
-            ?: activity.resources.configuration.fontScale
         val appearanceName = when (core?.mirror?.shared?.pages?.appearance?.value?.wearing) {
             Appearance.DARK -> "dark"
             Appearance.LIGHT -> "light"
             Appearance.SYSTEM, null -> "system"
         }
-
         return DoorReply.State(
             VisibleState(
                 screen = currentScreenName(core),
-                fontScale = effectiveFontScale,
+                width = activity.window.decorView.width / activity.resources.displayMetrics.density.toDouble(),
+                fontScale = _fontScaleOverride.value ?: activity.resources.configuration.fontScale,
                 appearance = appearanceName,
-                elements = elements,
+                elements = Heard.all().map { it.said },
                 reconciled = phone?.let(::phoneReady) == true,
                 unconfirmed = 0,
             ),
         )
-    }
-
-    private fun collectVisibleElements(
-        node: SemanticsNode,
-        offsetX: Double,
-        offsetY: Double,
-        density: Double,
-        out: MutableList<VisibleElement>,
-    ) {
-        val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-        if (!tag.isNullOrEmpty()) {
-            val bounds = node.boundsInRoot
-            val frame = VisibleFrame(
-                x = (offsetX + bounds.left) / density,
-                y = (offsetY + bounds.top) / density,
-                width = bounds.width / density,
-                height = bounds.height / density,
-            )
-            val label = DoorReading.label(node)
-            val value = DoorReading.value(node)
-            val enabled = SemanticsProperties.Disabled !in node.config
-            val selected = node.config.getOrNull(SemanticsProperties.Selected)
-            out.add(
-                VisibleElement(
-                    identifier = tag,
-                    label = label,
-                    value = value,
-                    frame = frame,
-                    enabled = enabled,
-                    selected = selected,
-                ),
-            )
-        }
-        for (child in node.children) {
-            collectVisibleElements(child, offsetX, offsetY, density, out)
-        }
     }
 
     private suspend fun web(script: String): String {
@@ -615,358 +480,76 @@ internal object DoorHost {
         return null
     }
 
-    private fun findByTag(identifier: String): LocatedNode? {
-        val roots = composeRoots().asReversed()
-        for ((rootView, rootForTest) in roots) {
-            val found = findNodeInSubtree(rootForTest.semanticsOwner.rootSemanticsNode) {
-                it.config.getOrNull(SemanticsProperties.TestTag) == identifier
-            }
-            if (found != null) {
-                return LocatedNode(rootView = rootView, node = found)
-            }
-        }
-        return null
-    }
-
-    private fun findNodeInSubtree(
-        node: SemanticsNode,
-        predicate: (SemanticsNode) -> Boolean,
-    ): SemanticsNode? {
-        if (predicate(node)) return node
-        for (child in node.children) {
-            val found = findNodeInSubtree(child, predicate)
-            if (found != null) return found
-        }
-        return null
-    }
-
-    private suspend fun tap(identifier: String, after: Double?): DoorReply {
+    private suspend fun named(name: String, nth: Int): Heard.One? {
         settle()
-        val located = findByTag(identifier)
-            ?: return DoorReply.Error("no element named $identifier")
-        if (SemanticsProperties.Disabled in located.node.config) {
-            return DoorReply.Error("$identifier is disabled")
-        }
-        if (after != null && after > 0.0) {
-            delay((after * 1000.0).toLong())
-        }
+        return Heard.all().filter { it.said.name == name }.getOrNull(nth)
+    }
 
-        val clickNode = findClickableNode(located.node)
-        val clickAction = clickNode?.config?.getOrNull(SemanticsActions.OnClick)?.action
-        if (clickAction != null && clickAction.invoke()) {
-            awaitFrame()
-            return DoorReply.Ack
-        }
+    /** Does something to what is called that; why not, where it could not. */
+    private suspend fun onNamed(obj: JsonObject, does: (Heard.One) -> String?): String {
+        val name = obj.optionalString("name") ?: return encodeError("a name is required")
+        val one = named(name, obj.optionalInt("nth") ?: 0) ?: return encodeError("nothing on screen is called $name")
+        does(one)?.let { return encodeError("$name $it") }
+        awaitFrame()
+        return DoorCodec.encodeReply(DoorReply.Ack)
+    }
 
-        val bounds = located.node.boundsInRoot
-        if (bounds.width <= 0f || bounds.height <= 0f) {
-            return DoorReply.Error("$identifier has zero bounds and no OnClick action")
-        }
-        val cx = bounds.center.x
-        val cy = bounds.center.y
-        val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0)
-        val up = MotionEvent.obtain(downTime, downTime + 40L, MotionEvent.ACTION_UP, cx, cy, 0)
-        try {
-            located.rootView.dispatchTouchEvent(down)
-            located.rootView.dispatchTouchEvent(up)
-        } finally {
-            down.recycle()
-            up.recycle()
+    private suspend fun tap(name: String, nth: Int, after: Double?): DoorReply {
+        val one = named(name, nth) ?: return DoorReply.Error("nothing on screen is called $name")
+        if (!one.said.enabled) return DoorReply.Error("$name is disabled")
+        if (after != null && after > 0.0) delay((after * 1000.0).toLong())
+        val letsGo = name == "Cancel" &&
+            (phone?.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.account?.value?.end is SignInEnd.SomebodyElse
+        if (!one.press()) return DoorReply.Error("$name did not take the press")
+        if (letsGo) {
+            pendingMismatchSubject?.let { subject ->
+                pendingMismatchSubject = null
+                scriptedSignIn?.forgetSession(subject)
+            }
         }
         awaitFrame()
         return DoorReply.Ack
     }
 
-    private suspend fun choose(label: String): DoorReply {
-        settle()
-        for ((_, rootForTest) in composeRoots().asReversed()) {
-            val root = rootForTest.semanticsOwner.rootSemanticsNode
-            val target = findNodeInSubtree(root) { node ->
-                !node.config.getOrNull(SemanticsProperties.TestTag).isNullOrEmpty() &&
-                    DoorReading.label(node) == label &&
-                    pressable(node) != null
-            } ?: findNodeInSubtree(root) { node ->
-                DoorReading.words(node).contains(label) && pressable(node) != null
-            } ?: continue
-            val press = pressable(target)!!
-            if (SemanticsProperties.Disabled in press.config) {
-                return DoorReply.Error("$label is disabled")
-            }
-            val wasMismatch = label == "Cancel" &&
-                (phone?.state as? PhoneHost.State.Running)?.core?.mirror?.shared?.pages?.account?.value?.end is SignInEnd.SomebodyElse
-            val action = press.config.getOrNull(SemanticsActions.OnClick)?.action
-            if (action == null || !action.invoke()) {
-                return DoorReply.Error("$label did not take the press")
-            }
-            if (wasMismatch) {
-                pendingMismatchSubject?.let { subject ->
-                    pendingMismatchSubject = null
-                    scriptedSignIn?.forgetSession(subject)
-                }
-            }
-            awaitFrame()
-            settle()
-            return DoorReply.Ack
-        }
-        return DoorReply.Error("nothing on screen reads $label")
+    private suspend fun onField(obj: JsonObject, does: (InputConnection) -> Unit): String {
+        val name = obj.optionalString("name") ?: return encodeError("a name is required")
+        return DoorCodec.encodeReply(onField(name, obj.optionalInt("nth") ?: 0, does))
     }
 
-    private suspend fun tapLink(text: String): DoorReply {
-        settle()
-        for ((_, rootForTest) in composeRoots().asReversed()) {
-            var link: LinkAnnotation? = null
-            findNodeInSubtree(rootForTest.semanticsOwner.rootSemanticsNode) { node ->
-                link = node.config.getOrNull(SemanticsProperties.Text).orEmpty().firstNotNullOfOrNull { words ->
-                    val start = words.text.indexOf(text)
-                    if (start < 0) {
-                        null
-                    } else {
-                        words.getLinkAnnotations(start, start + text.length)
-                            .firstOrNull { it.start <= start && it.end >= start + text.length }
-                            ?.item
-                    }
-                }
-                link != null
-            }
-            val found = link ?: continue
-            val listener = found.linkInteractionListener
-                ?: return DoorReply.Error("the link at $text takes no tap")
-            listener.onClick(found)
-            awaitFrame()
-            settle()
-            return DoorReply.Ack
-        }
-        return DoorReply.Error("no link on screen reads $text")
-    }
-
-    private fun pressable(node: SemanticsNode): SemanticsNode? {
-        var current: SemanticsNode? = node
-        while (current != null) {
-            if (current.config.getOrNull(SemanticsActions.OnClick) != null) return current
-            current = current.parent
-        }
-        return null
-    }
-
-    private suspend fun perform(identifier: String, action: String): DoorReply {
-        settle()
-        val located = findByTag(identifier)
-            ?: return DoorReply.Error("no element named $identifier")
-        val actions = located.node.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
-        val named = actions.firstOrNull { it.label == action }
-            ?: return DoorReply.Error(
-                "$identifier offers no action named $action; it offers ${actions.map { it.label }}",
-            )
-        if (!named.action()) {
-            return DoorReply.Error("$action on $identifier did not run")
-        }
+    /** Types as the keyboard does, into the field called that. */
+    private suspend fun onField(name: String, nth: Int, does: (InputConnection) -> Unit): DoorReply {
+        val one = named(name, nth) ?: return DoorReply.Error("nothing on screen is called $name")
+        if (!one.said.enabled) return DoorReply.Error("$name is disabled")
+        val deadline = SystemClock.elapsedRealtime() + 2_000L
+        if (!one.press()) one.touch()
+        // Words go to a terminal through a view beside the one that is heard.
+        fun there() = typing().takeIf { one.said.role != "field" || one.focused() }
+        while (there() == null && SystemClock.elapsedRealtime() < deadline) awaitFrame()
+        does(there() ?: return DoorReply.Error("$name does not take text"))
         awaitFrame()
-        settle()
         return DoorReply.Ack
     }
 
-    private suspend fun longPress(identifier: String): DoorReply {
-        settle()
-        val located = findByTag(identifier)
-            ?: return DoorReply.Error("no element named $identifier")
-        if (SemanticsProperties.Disabled in located.node.config) {
-            return DoorReply.Error("$identifier is disabled")
-        }
-        val longClickAction = findLongClickableNode(located.node)
-            ?.config
-            ?.getOrNull(SemanticsActions.OnLongClick)
-            ?.action
-        if (longClickAction != null && longClickAction.invoke()) {
-            awaitFrame()
-            return DoorReply.Ack
-        }
-        return DoorReply.Error("$identifier has no OnLongClick action")
-    }
-
-    private fun findClickableNode(node: SemanticsNode): SemanticsNode? {
-        if (node.config.getOrNull(SemanticsActions.OnClick) != null) return node
-        val queue = ArrayDeque<SemanticsNode>()
-        queue.addAll(node.children)
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            if (current.config.getOrNull(SemanticsActions.OnClick) != null) return current
-            queue.addAll(current.children)
-        }
-        var parent = node.parent
-        while (parent != null) {
-            if (parent.config.getOrNull(SemanticsActions.OnClick) != null) return parent
-            parent = parent.parent
-        }
-        return null
-    }
-
-    private fun findLongClickableNode(node: SemanticsNode): SemanticsNode? {
-        if (node.config.getOrNull(SemanticsActions.OnLongClick) != null) return node
-        var parent = node.parent
-        while (parent != null) {
-            if (parent.config.getOrNull(SemanticsActions.OnLongClick) != null) return parent
-            parent = parent.parent
-        }
-        return null
-    }
-
-    private suspend fun type(identifier: String, text: String): DoorReply {
-        settle()
-        val located = findByTag(identifier)
-            ?: return DoorReply.Error("no element named $identifier")
-        val target = findEditableNode(located.node)
-            ?: return typeOnKeyboard(identifier, text)
-        if (SemanticsProperties.Disabled in target.config) {
-            return DoorReply.Error("$identifier is disabled")
-        }
-
-        target.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke()
-        awaitFrame()
-
-        val insertAction = target.config.getOrNull(SemanticsActions.InsertTextAtCursor)?.action
-        if (insertAction != null && insertAction.invoke(AnnotatedString(text))) {
-            awaitFrame()
-            return DoorReply.Ack
-        }
-
-        val setTextAction = target.config.getOrNull(SemanticsActions.SetText)?.action
-        if (setTextAction != null) {
-            val existing = target.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
-            if (setTextAction.invoke(AnnotatedString(existing + text))) {
-                awaitFrame()
-                return DoorReply.Ack
-            }
-        }
-        return DoorReply.Error("failed to type into $identifier")
-    }
-
-    private suspend fun typeOnKeyboard(identifier: String, text: String): DoorReply {
-        val typing = activityRef?.get()?.window?.currentFocus
+    private fun typing(): InputConnection? =
+        Heard.front()?.findFocus()
             ?.takeIf { it.onCheckIsTextEditor() }
             ?.onCreateInputConnection(EditorInfo())
-            ?: return DoorReply.Error("$identifier does not take text")
-        for (line in text.split(Regex("(?<=\n)|(?=\n)")).filter { it.isNotEmpty() }) {
-            typing.commitText(line, 1)
-        }
-        awaitFrame()
-        return DoorReply.Ack
-    }
 
-    private suspend fun paste(identifier: String, text: String): DoorReply {
+    private suspend fun scroll(direction: String): DoorReply {
         settle()
-        val located = findByTag(identifier)
-            ?: return DoorReply.Error("no element named $identifier")
-        val target = findEditableNode(located.node)
-            ?: return DoorReply.Error("$identifier does not take text")
-        if (SemanticsProperties.Disabled in target.config) {
-            return DoorReply.Error("$identifier is disabled")
-        }
-
-        target.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke()
-        awaitFrame()
-
-        val insertAction = target.config.getOrNull(SemanticsActions.InsertTextAtCursor)?.action
-        if (insertAction != null && insertAction.invoke(AnnotatedString(text))) {
-            awaitFrame()
-            return DoorReply.Ack
-        }
-
-        val setTextAction = target.config.getOrNull(SemanticsActions.SetText)?.action
-        if (setTextAction != null) {
-            val existing = target.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
-            if (setTextAction.invoke(AnnotatedString(existing + text))) {
-                awaitFrame()
-                return DoorReply.Ack
-            }
-        }
-        return DoorReply.Error("failed to paste into $identifier")
-    }
-
-    private suspend fun clear(identifier: String): DoorReply {
-        settle()
-        val located = findByTag(identifier)
-            ?: return DoorReply.Error("no element named $identifier")
-        val target = findEditableNode(located.node)
-            ?: return DoorReply.Error("$identifier does not take text")
-        if (SemanticsProperties.Disabled in target.config) {
-            return DoorReply.Error("$identifier is disabled")
-        }
-
-        target.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke()
-        awaitFrame()
-
-        val setTextAction = target.config.getOrNull(SemanticsActions.SetText)?.action
-        if (setTextAction != null && setTextAction.invoke(AnnotatedString(""))) {
-            awaitFrame()
-            return DoorReply.Ack
-        }
-        return DoorReply.Error("failed to clear $identifier")
-    }
-
-    private suspend fun scroll(identifier: String?, direction: String): DoorReply {
-        settle()
-        val located = if (!identifier.isNullOrBlank()) {
-            findByTag(identifier)
-                ?: return DoorReply.Error("no element named $identifier")
-        } else {
-            val topRoot = composeRoots().lastOrNull()
-                ?: return DoorReply.Error("no Compose root attached")
-            val scrollable = findNodeInSubtree(topRoot.second.semanticsOwner.rootSemanticsNode) {
-                it.config.getOrNull(SemanticsActions.ScrollBy) != null
-            } ?: return DoorReply.Error("no scrollable element on screen")
-            LocatedNode(topRoot.first, scrollable)
-        }
-
-        val scrollNode = findScrollableNode(located.node)
-            ?: return DoorReply.Error("no scrollable ancestor or descendant for ${identifier ?: "screen"}")
-        val scrollAction = scrollNode.config.getOrNull(SemanticsActions.ScrollBy)?.action
-            ?: return DoorReply.Error("element does not support ScrollBy")
-
-        val deltaY = when (direction.lowercase()) {
-            "bottom" -> 10_000f
-            "top" -> -10_000f
-            "down" -> 600f
-            "up" -> -600f
+        val (action, times) = when (direction) {
+            "bottom" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD to 50
+            "top" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD to 50
+            "down" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD to 1
+            "up" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD to 1
             else -> return DoorReply.Error("unknown scroll direction: $direction")
         }
-        val repeats = if (direction.equals("bottom", true) || direction.equals("top", true)) 3 else 1
-        repeat(repeats) {
-            scrollAction.invoke(0f, deltaY)
-            awaitFrame()
+        for (time in 0 until times) {
+            val list = Heard.list() ?: return DoorReply.Error("nothing scrolls on screen")
+            if (list.actionList.none { it.id == action } || !list.performAction(action)) break
+            settle()
         }
-        settle()
         return DoorReply.Ack
-    }
-
-    private fun findScrollableNode(node: SemanticsNode): SemanticsNode? {
-        if (node.config.getOrNull(SemanticsActions.ScrollBy) != null) return node
-        var parent = node.parent
-        while (parent != null) {
-            if (parent.config.getOrNull(SemanticsActions.ScrollBy) != null) return parent
-            parent = parent.parent
-        }
-        val queue = ArrayDeque<SemanticsNode>()
-        queue.addAll(node.children)
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            if (current.config.getOrNull(SemanticsActions.ScrollBy) != null) return current
-            queue.addAll(current.children)
-        }
-        return null
-    }
-
-    private fun findEditableNode(node: SemanticsNode): SemanticsNode? {
-        if (node.config.getOrNull(SemanticsActions.SetText) != null ||
-            node.config.getOrNull(SemanticsActions.InsertTextAtCursor) != null
-        ) {
-            return node
-        }
-        for (child in node.children) {
-            val found = findEditableNode(child)
-            if (found != null) return found
-        }
-        return null
     }
 
     private suspend fun back(): DoorReply {
@@ -1229,7 +812,7 @@ internal object DoorHost {
         }
     }
 
-    // --- Frame settling & screen capture -----------------------------------
+    // --- Frame settling -----------------------------------
 
     private suspend fun settle() {
         awaitFrame()
@@ -1238,8 +821,7 @@ internal object DoorHost {
         val deadline = SystemClock.elapsedRealtime() + 2_000L
         var quietFrames = 0
         while (SystemClock.elapsedRealtime() < deadline && quietFrames < 2) {
-            val roots = composeRoots()
-            val layoutBusy = roots.any { (view, _) -> view.isLayoutRequested }
+            val layoutBusy = Heard.windows().any { it.isLayoutRequested }
             if (layoutBusy) quietFrames = 0 else quietFrames += 1
             awaitFrame()
         }
@@ -1249,7 +831,7 @@ internal object DoorHost {
         val keyboard = activityRef?.get()?.getSystemService(InputMethodManager::class.java) ?: return
         val deadline = SystemClock.elapsedRealtime() + 1_500L
         while (SystemClock.elapsedRealtime() < deadline) {
-            val waiting = composeRoots().any { (view, _) ->
+            val waiting = Heard.windows().any { view ->
                 val editor = view.findFocus()?.takeIf { it.onCheckIsTextEditor() && keyboard.isActive(it) }
                 editor != null &&
                     ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) != true
@@ -1263,72 +845,6 @@ internal object DoorHost {
         val next = CompletableDeferred<Unit>()
         Choreographer.getInstance().postFrameCallback { next.complete(Unit) }
         next.await()
-    }
-
-    private suspend fun capture(requestedPath: String?): DoorReply {
-        settle()
-        val activity = activityRef?.get()
-            ?: return DoorReply.Error("no activity on screen")
-        val window = activity.window
-            ?: return DoorReply.Error("activity has no window")
-        val decor = window.decorView
-        val width = decor.width
-        val height = decor.height
-        if (width <= 0 || height <= 0) {
-            return DoorReply.Error("window has zero dimensions (${width}x$height)")
-        }
-
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val copyResult = CompletableDeferred<Int>()
-        try {
-            PixelCopy.request(window, bitmap, { code -> copyResult.complete(code) }, mainHandler)
-        } catch (_: Throwable) {
-            copyResult.complete(PixelCopy.ERROR_UNKNOWN)
-        }
-        if (copyResult.await() != PixelCopy.SUCCESS) {
-            decor.draw(Canvas(bitmap))
-        }
-
-        val overlayViews = runCatching { WindowInspector.getGlobalWindowViews() }
-            .getOrDefault(emptyList())
-            .filter { it !== decor && it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
-        if (overlayViews.isNotEmpty()) {
-            val mainLoc = IntArray(2)
-            decor.getLocationOnScreen(mainLoc)
-            val overlayLoc = IntArray(2)
-            val canvas = Canvas(bitmap)
-            for (overlay in overlayViews) {
-                overlay.getLocationOnScreen(overlayLoc)
-                canvas.save()
-                canvas.translate(
-                    (overlayLoc[0] - mainLoc[0]).toFloat(),
-                    (overlayLoc[1] - mainLoc[1]).toFloat(),
-                )
-                overlay.draw(canvas)
-                canvas.restore()
-            }
-        }
-
-        val pngBytes = ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            out.toByteArray()
-        }
-        bitmap.recycle()
-
-        val scale = activity.resources.displayMetrics.density
-        if (!requestedPath.isNullOrBlank()) {
-            val baseDir = File(activity.cacheDir, "door").canonicalFile
-            val raw = File(requestedPath)
-            val target = (if (raw.isAbsolute) raw else File(baseDir, requestedPath)).canonicalFile
-            if (!target.path.startsWith("${baseDir.path}${File.separator}")) {
-                return DoorReply.Error("capture path must remain inside ${baseDir.path}")
-            }
-            target.parentFile?.mkdirs()
-            target.writeBytes(pngBytes)
-            return DoorReply.Captured(path = target.absolutePath, width = width, height = height, scale = scale)
-        }
-        val encoded = Base64.getEncoder().encodeToString(pngBytes)
-        return DoorReply.Captured(path = null, width = width, height = height, scale = scale, base64 = encoded)
     }
 
     private fun hpkeSelfCheck(): DoorReply {
@@ -1370,6 +886,8 @@ internal object DoorHost {
         val prim = el as? JsonPrimitive ?: return null
         return if (prim.isString) prim.content else prim.contentOrNull
     }
+
+    private fun JsonObject.optionalInt(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
     private fun JsonObject.optionalBoolean(key: String): Boolean? =
         this[key]?.takeUnless { it is JsonNull }?.let { (it as? JsonPrimitive)?.booleanOrNull }

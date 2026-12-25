@@ -1,0 +1,23 @@
+button Back
+button tour, work
+button More
+text How does the journal rotate its files?
+button Worked for <t> (open)
+text I'll start at the journal crate's entry point.
+button Read 1 file, searched once (folded)
+text Rotation lives in the writer; reading that next.
+button Read 1 file (folded)
+text The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.
+text Run the store's checks.
+button Worked for <t> (folded)
+text The store's 48 tests pass, the lint is clean and the working tree has no changes.
+text Draft the release notes for 0.11.
+text Mention the store reset too.
+button Worked for <t> (folded)
+button Go to newest
+text The agent ended. A message resumes it.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)

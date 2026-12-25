@@ -1,0 +1,21 @@
+button Back
+button tour, work
+button More
+button Worked for <t> (folded)
+text Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
+text Soak the relay for an hour.
+button Stopped after <t> (folded)
+text Publish the notes.
+button Failed after <t> (folded)
+text Invalid API key · Please run /login
+text Start the nightly build in the background.
+button Worked for <t> (folded)
+text The nightly build is running in the background; I'll say when it finishes.
+button Background task finished: Run the nightly build (folded)
+text Worked for <t>
+text The nightly build finished: all 214 tests passed.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send | Nothing is written (off)

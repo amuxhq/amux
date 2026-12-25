@@ -25,8 +25,8 @@ pub use content::FileContent;
 pub use copy::CopyFailed;
 use ui_format::FileLink;
 pub use view::{
-    AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesPart, FilesParts,
-    FindView, FolderRows, FolderView, FoldersMoved, LineRange, RefreshView,
+    AroundFiles, FileAt, FileSearchView, FileShows, FileView, FilesPane, FilesParts, FindView,
+    FolderRows, FolderView, LineRange, RefreshView,
 };
 use wire::ByteKey;
 
@@ -325,6 +325,11 @@ impl Files {
         let file = self.open.get(&id)?;
         let path = file.path().unwrap_or(&file.link.path);
         Some(self.look.folders.name(path))
+    }
+
+    /// Whether an open file has a search over it.
+    pub fn searches(&self, id: u64) -> bool {
+        self.open.get(&id).is_some_and(|file| file.search.is_some())
     }
 
     /// Lets a file go that is no longer on screen anywhere.

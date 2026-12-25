@@ -1,0 +1,20 @@
+button Back
+button asker, work
+button More
+text Add a settings screen.
+heading 3 questions
+button More
+button Layout (selected)
+button Entry
+button Order
+button Review
+text How should the settings screen be laid out?
+text Stacked
+text Relay ──────────\n  Address  relay.amux.dev\nTheme ──────────\n  Palette  terminal
+radio Sidebar
+radio Stacked (selected)
+radio Something else…
+button Add a Note
+button Skip
+button Next
+button Reply Instead

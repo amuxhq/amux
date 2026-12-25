@@ -38,6 +38,7 @@ struct Page {
 
 impl Handed for Page {
     type Change = Page;
+    type Copy = Self;
 
     fn since(&self, was: Option<&Self>) -> Vec<Page> {
         match was == Some(self) {

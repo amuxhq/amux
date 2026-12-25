@@ -5119,3 +5119,95 @@ fn a_long_patch_is_cut_at_a_line() {
     assert!(change.truncated);
     assert!(change.patch.len() <= 64 * 1024 && change.patch.ends_with("text\n"));
 }
+
+fn image_completed(item: Value) -> Value {
+    json!({"method": "item/completed", "params": {"threadId": "t1", "turnId": "turn-1",
+        "item": item}})
+}
+
+#[test]
+fn a_generated_image_is_written_again_with_the_picture_read_for_it() {
+    let mut agent = Driven::started();
+    agent.rpc(
+        json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+    );
+    let made = agent.rpc(image_completed(
+        json!({"type": "imageGeneration", "id": "i1",
+        "status": "completed", "savedPath": "/work/shot.png"}),
+    ));
+    assert!(made.effects.contains(&Effect::ReadPicture {
+        item: "i1".into(),
+        path: "/work/shot.png".into(),
+    }));
+
+    let picture = wire::BlobRef {
+        hash: vec![7; 32],
+        name: "shot.png".into(),
+        ..Default::default()
+    };
+    let read = Codex::step(
+        &mut agent.state,
+        Event::Picture {
+            item: "i1".into(),
+            picture: Some(picture),
+        },
+    );
+    let [item] = read.step.items.as_slice() else {
+        panic!("one item: {:?}", read.step.items);
+    };
+    assert_eq!(item.key, "i1");
+    assert!(matches!(
+        item.attachments.as_slice(),
+        [wire::Attachment {
+            of: Some(wire::attachment::Of::Image(_)),
+            ..
+        }]
+    ));
+    assert!(read.broken.is_none(), "{:?}", read.broken);
+    let [turn] = &ended_turns(&[turn_ends(&mut agent)])[..] else {
+        panic!("one turn ends");
+    };
+    assert_eq!(turn.presented, ["i1"]);
+}
+
+#[test]
+fn a_file_attached_with_amuxs_tool_is_on_its_step_and_named_on_the_turn() {
+    let mut agent = Driven::started();
+    agent.rpc(
+        json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+    );
+    let element = format!(
+        r#"<amux-attachment kind="image" hash="sha256:{}" name="shot.png" mime="image/png" size="4" path="/b"/>"#,
+        "07".repeat(32)
+    );
+    let attached = agent.rpc(image_completed(json!({"type": "mcpToolCall", "id": "c1",
+        "server": "amux", "tool": "attach_file", "status": "completed",
+        "arguments": {"path": "shot.png"},
+        "result": {"content": [{"type": "text", "text": element}]}})));
+    let item = attached.step.items.iter().find(|item| item.key == "c1");
+    assert_eq!(item.expect("the call's step").attachments.len(), 1);
+    let [turn] = &ended_turns(&[turn_ends(&mut agent)])[..] else {
+        panic!("one turn ends");
+    };
+    assert_eq!(turn.presented, ["c1"]);
+}
+
+/// What an agent looked at is not presented to the person.
+#[test]
+fn a_viewed_image_is_not_read() {
+    let mut agent = Driven::started();
+    agent.rpc(
+        json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+    );
+    let viewed = agent.rpc(image_completed(
+        json!({"type": "imageView", "id": "i1", "path": "/work/shot.png"}),
+    ));
+    assert!(
+        !viewed
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::ReadPicture { .. })),
+        "{:?}",
+        viewed.effects
+    );
+}

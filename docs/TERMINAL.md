@@ -303,7 +303,9 @@ Enter on a row opens its chat. From top to bottom:
 - **The feed**, the shared feed of the chat (`app_core::feed`, [CLIENT.md](CLIENT.md)) laid out upward from the newest
   row or from wherever the reader scrolled; the chat reads its history by outline entries and draws only the rows
   the feed holds, each placed in its run:
-  - a finished turn folds to what opened it, a person's steers as plain messages, its line and its final message. The line
+  - a finished turn folds to what opened it, a person's steers as plain messages, its line and its final message. What the
+    turn presented and its final message does not show (a generated picture, an attached file) stays under the
+    line. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, `Claude exited: exit code 1`, or `Stopped`, sit under the final
     message, or under the line when the turn left none, where the feed puts them. A turn with nothing folded under its

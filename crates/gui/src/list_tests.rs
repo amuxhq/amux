@@ -30,6 +30,7 @@ const AROUND: Around = Around {
     bounce: Bounce::Long,
     active: true,
     command: false,
+    phone: Phone::NONE,
 };
 
 /// Part of a row: a box this tall, or words.
@@ -145,10 +146,14 @@ struct Made {
     above: f32,
     under: f32,
     selects: bool,
+    gone: bool,
     list: Dressed,
     told: Vec<Seen>,
     picked: Vec<(u32, u32, bool)>,
     keys: Vec<Key>,
+    /// What it is asked is answered later, by another change.
+    late: bool,
+    stays: bool,
 }
 
 impl App for Made {
@@ -156,7 +161,9 @@ impl App for Made {
     type Effect = ();
 
     fn step(&mut self, action: Do) -> Vec<()> {
+        self.stays = self.late;
         match action {
+            Do::Fold(_) if self.late => {}
             Do::Fold(id) => self.change(id, |line| {
                 let (open, _) = line.folded.as_mut().expect("it folds");
                 *open = !*open;
@@ -168,7 +175,14 @@ impl App for Made {
         Vec::new()
     }
 
+    fn stays(&mut self) -> bool {
+        std::mem::take(&mut self.stays)
+    }
+
     fn screen(&self, _: &Around) -> El<Do> {
+        if self.gone {
+            return column([]);
+        }
         let rows = list("rows", self.lines.clone(), row_id, view)
             .go(self.go)
             .notices(|line| line.notice);
@@ -219,10 +233,13 @@ fn shown_in(around: Around, lines: Vec<Line>, list: Dressed) -> Screen {
         above: 0.0,
         under: 0.0,
         selects: false,
+        gone: false,
         list,
         told: Vec::new(),
         picked: Vec::new(),
         keys: Vec::new(),
+        late: false,
+        stays: false,
     };
     let theme = Theme {
         dim: INK,
@@ -453,6 +470,25 @@ fn a_finger_resting_on_the_pad_still_moves_the_list_until_it_is_lost() {
     assert_eq!(screen.row(49), 290, "held under the finger");
     screen.pass(300);
     assert_eq!(screen.row(50), 280, "nothing more was heard of it");
+}
+
+#[test]
+fn a_list_left_while_it_still_moves_says_how_far_it_had_come() {
+    let mut screen = shown(vec![line(0, 9_000.0), line(1, 20.0)], chat);
+    screen.scroll(400.0, Scrolling::Fingers);
+    screen.pass(16);
+    screen.scroll(700.0, Scrolling::Fingers);
+    screen.pass(16);
+    let at = screen.row(0) as f32;
+    assert_ne!(screen.told().below, at, "it is not said at every step");
+    screen.turns.leave(screen.now);
+    assert_eq!(screen.told().below, at, "its whole window went");
+    screen.scroll(700.0, Scrolling::Fingers);
+    screen.pass(16);
+    let at = screen.row(0) as f32;
+    screen.change(|made| made.gone = true);
+    screen.pass(16);
+    assert_eq!((screen.told().row, screen.told().below), (Some(0), at));
 }
 
 #[test]
@@ -831,6 +867,39 @@ fn the_room_around_it_changing_leaves_the_line_and_follows_the_end() {
 }
 
 #[test]
+fn what_comes_in_under_a_list_that_lifts_takes_the_line_read_with_it() {
+    let mut screen = shown(many(0..60, 20.0), |list| chat(list).lifts());
+    screen.wheel(400.0);
+    let stood = screen.row(40);
+    screen.change(|made| made.under = 80.0);
+    assert_eq!(screen.row(40), stood - 80);
+    screen.change(|made| made.under = 0.0);
+    assert_eq!(screen.row(40), stood);
+}
+
+#[test]
+fn a_list_lifts_once_a_finger_let_it_go_too() {
+    let mut screen = shown(many(0..60, 20.0), |list| chat(list).lifts());
+    let finger = |screen: &Screen, how, y| {
+        let at = point(50.0, y);
+        let when = screen.now;
+        let touch = Touch { at, when, how };
+        screen.turns.input(Input::Touch(touch), screen.now);
+    };
+    finger(&screen, Touching::Down, 50.0);
+    for y in [70.0, 160.0, 250.0] {
+        screen.pass(100);
+        finger(&screen, Touching::Moved, y);
+    }
+    screen.pass(400);
+    finger(&screen, Touching::Up, 250.0);
+    screen.pass(2000);
+    let stood = screen.row(50);
+    screen.change(|made| made.under = 80.0);
+    assert_eq!(screen.row(50), stood - 80);
+}
+
+#[test]
 fn what_comes_in_over_a_list_that_may_be_covered_moves_nothing_at_its_start_either() {
     let mut screen = shown(many(0..60, 20.0), |list| list.covered());
     screen.change(|made| made.above = 37.0);
@@ -875,6 +944,20 @@ fn a_reader_at_the_start_sees_what_comes_first_where_the_list_is_read_from_there
     let stood = screen.row(1);
     screen.put_first(many(101..102, 20.0));
     assert_eq!(screen.row(1), stood, "one who went down stays put");
+
+    let mut lines = many(0..50, 20.0);
+    lines[0].notice = true;
+    let mut screen = shown(lines, from_start);
+    let grows = |screen: &mut Screen, height: f32| {
+        screen
+            .change(move |made| made.change(0, |line| line.blocks = vec![(0, Block::Box(height))]));
+    };
+    grows(&mut screen, 60.0);
+    assert_eq!([screen.row(0), screen.row(1)], [0, 60]);
+    screen.wheel(-70.0);
+    let stood = screen.row(3);
+    grows(&mut screen, 90.0);
+    assert_eq!(screen.row(3), stood, "nor does a notice move them");
 }
 
 // Pressing what opens and closes.
@@ -927,6 +1010,39 @@ fn what_is_pressed_stays_under_the_pointer_as_it_opens_and_closes() {
     assert!(screen.told().at_end || screen.top("fold 27") == stood + 50);
     screen.wheel(100.0);
     assert!(way_back(&screen));
+}
+
+#[test]
+fn what_is_pressed_stays_while_what_it_was_pressed_for_comes_in() {
+    let mut screen = shown(folds(1, false, 4), chat);
+    screen.change(|made| made.change(1, |line| line.folded = Some((false, 0.0))));
+    let stood = screen.top("fold 1");
+    screen.press("fold 1");
+    screen.change(|made| {
+        let work = many(100..160, 40.0).into_iter().map(Rc::new);
+        made.lines().splice(2..2, work);
+    });
+    screen.pass(1000);
+    assert_eq!(screen.top("fold 1"), stood, "it showed the end too");
+    assert!(!screen.told().at_end);
+}
+
+#[test]
+fn what_is_pressed_stays_when_the_answer_comes_a_while_later() {
+    let mut screen = shown(folds(2, false, 40), chat);
+    screen.change(|made| made.late = true);
+    screen.wheel(4000.0);
+    let stood = screen.top("fold 2");
+    screen.press("fold 2");
+    screen.pass(200);
+    screen.change(|made| {
+        let at = made.lines.iter().position(|line| line.id == 2).unwrap();
+        made.change(2, |line| line.folded = Some((true, 0.0)));
+        let work = many(100..103, 40.0).into_iter().map(Rc::new);
+        made.lines().splice(at + 1..at + 1, work);
+    });
+    screen.pass(1000);
+    assert_eq!(screen.top("fold 2"), stood);
 }
 
 #[test]
@@ -1587,6 +1703,44 @@ fn a_screen_reader_and_tab_go_on_past_the_edge() {
         place.expect("in place").node.name()
     });
     assert_eq!(focused, "fold 47", "the first in sight was fold 17");
+}
+
+#[test]
+fn a_screen_reader_scrolls_a_screen_at_a_time_to_either_end() {
+    use crate::window::accesskit::{Action, ActionRequest, Role, TreeId};
+    let mut screen = shown(many(0..12, 100.0), plain);
+    let list = |screen: &Screen| {
+        let told = screen.turns.access();
+        let mut nodes = told.nodes.into_iter();
+        let is_list = |role: Role| role == Role::List;
+        let found = nodes.find(|(_, node)| is_list(node.role()));
+        found.expect("it is told of")
+    };
+    let turned = |screen: &mut Screen, action| {
+        let mut times = 0;
+        while list(screen).1.supports_action(action) {
+            let request = ActionRequest {
+                action,
+                target_tree: TreeId::ROOT,
+                target_node: list(screen).0,
+                data: None,
+            };
+            screen.turns.input(Input::Access(request), screen.now);
+            screen.pass(1000);
+            times += 1;
+            assert!(times < 20, "it gets to an end");
+        }
+        times
+    };
+    assert!(!list(&screen).1.supports_action(Action::ScrollUp));
+    assert!(!screen.turns.wants().scrolled);
+    let down = turned(&mut screen, Action::ScrollDown);
+    assert!(down > 2);
+    let (_, node) = list(&screen);
+    assert_eq!(node.scroll_y(), node.scroll_y_max());
+    assert!(screen.turns.wants().scrolled);
+    assert_eq!(turned(&mut screen, Action::ScrollUp), down);
+    assert_eq!(list(&screen).1.scroll_y(), Some(0.0));
 }
 
 #[test]

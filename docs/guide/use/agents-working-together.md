@@ -39,7 +39,8 @@ amux gives every agent a small set of tools:
 - **Say what it's working on**, so you and the other agents can find the
   right one to ask.
 - **Show you a file it made**, such as a screenshot, a video or a report, in
-  its reply.
+  its reply. A file it attached, or a picture Codex generated, stays in view
+  when the turn's steps fold away, even if the reply never mentions it.
 
 An agent only sees devices you've paired yourself. It can't pair a device,
 and it can't reach anything you couldn't.

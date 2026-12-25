@@ -102,43 +102,6 @@ package_library(
     deps = [":AmuxAppCore", ":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
 )
 
-# How a chat's list stacks its rows and keeps the reader's place: plain
-# arithmetic over CoreGraphics.
-package_library(
-    name = "AmuxFeed",
-    package = "AmuxCore",
-    srcs = glob(["Sources/AmuxFeed/**/*.swift"]),
-)
-
-# The web data previews keep for each account's workspaces, and the words
-# their page says.
-package_library(
-    name = "AmuxPreview",
-    package = "AmuxCore",
-    srcs = glob(["Sources/AmuxPreview/**/*.swift"]),
-    deps = [":AmuxValues"],
-)
-
-# A terminal as the app draws it: the screen held from the runtime's deltas,
-# its colours in either appearance, and the grid of cells drawn over
-# CoreGraphics, box drawing included.
-package_library(
-    name = "AmuxTerminal",
-    package = "AmuxCore",
-    srcs = glob(["Sources/AmuxTerminal/**/*.swift"]),
-    deps = [":AmuxValues"],
-)
-
-# Shared review canvas core (O(log F) sectioned layout index, CoreText line
-# cache, monospace glyph table, sRGB color blending, scroll anchor fallback,
-# and viewport priority ordering), without the Rust bridge.
-package_library(
-    name = "AmuxReview",
-    package = "AmuxCore",
-    srcs = glob(["Sources/AmuxReview/**/*.swift"]),
-    deps = [":AmuxValues", ":AmuxWords"],
-)
-
 package_library(
     name = "AmuxCore",
     package = "AmuxCore",
@@ -146,8 +109,6 @@ package_library(
     deps = [
         ":AmuxAppCore",
         ":AmuxBridge",
-        ":AmuxFeed",
-        ":AmuxTerminal",
         ":AmuxValues",
         ":AmuxWords",
         ":LaunchClock",
@@ -158,13 +119,9 @@ package_library(
 package_tests(
     name = "AmuxCoreTests",
     package = "AmuxCore",
-    srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]) + ["Tests/Fixtures/MarkdownFixtures.swift"],
-    resources = {"markdown-fixtures.json": ":markdown-fixtures.json"},
+    srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
     deps = [
         ":AmuxCore",
-        ":AmuxFeed",
-        ":AmuxPreview",
-        ":AmuxReview",
         ":AmuxWords",
         "//apps/apple/Packages/AmuxTestSupport:AmuxTestSupport",
     ],
@@ -172,44 +129,9 @@ package_tests(
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )
 
-# The terminal's colours, screen and painting, without the app or the Rust
-# bridge.
-package_tests(
-    name = "AmuxTerminalTests",
-    package = "AmuxCore",
-    srcs = glob(["Tests/AmuxTerminalTests/**/*.swift"]),
-    deps = [":AmuxTerminal", ":AmuxValues", ":AmuxValuesArchive"],
-)
-
 # The Swift sources at their paths in the checkout, for the repository
 # checks that read them (the root BUCK's client-kind-check).
 amux_files(
     name = "swift",
     srcs = glob(["**/*.swift"]),
-)
-
-# The parsed prose the client tests draw, on the Android test-support module's
-# classpath; and as the mirror ios-tools' tests hold to the Rust parser.
-export_file(
-    name = "markdown-fixtures.json",
-    src = "Tests/Fixtures/markdown-fixtures.json",
-    visibility = ["PUBLIC"],
-)
-
-amux_files(
-    name = "mirrors",
-    srcs = ["Tests/Fixtures/markdown-fixtures.json"],
-)
-
-# Test-only Swift helpers shared across Apple package test suites.
-export_file(
-    name = "TestMarkdownFixtures.swift",
-    src = "Tests/Fixtures/MarkdownFixtures.swift",
-    visibility = ["PUBLIC"],
-)
-
-export_file(
-    name = "TestStreamedReplies.swift",
-    src = "Tests/Fixtures/StreamedReplies.swift",
-    visibility = ["PUBLIC"],
 )

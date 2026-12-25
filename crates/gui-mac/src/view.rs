@@ -8,8 +8,9 @@ use gui::geom::{Point, Rect, Size, point};
 use gui::paint::Frame;
 use gui::window::{
     Around, Ask, Bounce, Button, Clip, Content, Cursor, Drag, Input, Key, Keyboard, MenuItem,
-    Modifiers, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
+    Modifiers, Phone, Press, Scroll, ScrollBars, Scrolling, Time, Under, Wants,
 };
+use gui_apple::Gpu;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{
@@ -21,7 +22,6 @@ use objc2_quartz_core::CADisplayLink;
 
 use crate::access::Access;
 use crate::clipboard::Dragged;
-use crate::metal::Gpu;
 use crate::surfaces::{Edge, Stack, points};
 use crate::{app, clipboard, keys, menus, page, window};
 
@@ -738,6 +738,7 @@ impl View {
             bounce: Bounce::Long,
             active: ivars.unseen || window.isKeyWindow(),
             command: true,
+            phone: Phone::NONE,
         };
         if around.width == 0 || around.height == 0 || ivars.around.get() == Some(around) {
             return;
@@ -1000,7 +1001,7 @@ impl View {
         match ask {
             Ask::Copy(clip) => clipboard::write(board, &clip),
             Ask::Paste => self.tell(Input::Pasted(clipboard::read(board))),
-            Ask::Menu { items, at } => {
+            Ask::Menu { items, at, .. } => {
                 self.ivars().menu.replace(items);
                 let at = Rect {
                     x: at.x,

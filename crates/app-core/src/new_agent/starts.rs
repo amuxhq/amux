@@ -42,7 +42,7 @@ pub(super) enum Stage {
 }
 
 /// A start nobody knows the fate of, as its chat says it.
-#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnsureStart {
     pub try_again: Offer,
     pub take_back: Offer,
@@ -53,6 +53,7 @@ impl Start {
         profile: &ProfileId,
         mut page: Page,
         workspaces: bool,
+        sends: bool,
         chats: &mut BTreeMap<ChatId, Chat>,
         cx: &mut Cx<'_>,
     ) -> Self {
@@ -60,10 +61,11 @@ impl Start {
         page.unattached = None;
         page.gave_way = None;
         let message = (!page.message.is_blank()).then(|| page.message.take(cx));
-        let with_files = message.as_ref().is_some_and(Message::holds_files);
+        let sent = message.as_ref().filter(|_| sends);
+        let with_files = sent.is_some_and(Message::holds_files);
         let before = page.again.take();
         let ask = |agent: Vec<u8>, input: &Option<Vec<u8>>| {
-            let prompt = message.as_ref().filter(|_| !with_files);
+            let prompt = sent.filter(|_| !with_files);
             page.request(agent, workspaces, prompt.zip(input.clone()))
         };
         // Asked for just as it was when nobody knew whether it was made, it
@@ -76,14 +78,14 @@ impl Start {
         let again = same.is_some();
         let fresh = |cx: &mut Cx<'_>| {
             let agent = cx.new_id();
-            let input = message.as_ref().map(|_| cx.new_id());
+            let input = sent.map(|_| cx.new_id());
             (ask(agent, &input), input)
         };
         let (request, input) = match same {
             Some(before) => {
                 let first = before.initial_prompt.as_ref();
                 let input = first.map(|first| first.input_id.clone());
-                let input = input.or_else(|| message.as_ref().map(|_| cx.new_id()));
+                let input = input.or_else(|| sent.map(|_| cx.new_id()));
                 (before, input)
             }
             None => fresh(cx),
@@ -126,6 +128,7 @@ impl Start {
                 show_prompt(&chat, input, message.prompt(), cx);
                 self.page.message = message;
             }
+            None if !message.is_blank() => at.composer.put_back(message),
             None => {}
         }
     }

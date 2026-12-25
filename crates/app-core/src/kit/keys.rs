@@ -32,7 +32,7 @@ pub enum KeysTarget {
 }
 
 /// What should take the keyboard, once it is on screen.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeysWanted {
     /// Moves with each request, so the same target can be asked for again.
     pub asked: u64,

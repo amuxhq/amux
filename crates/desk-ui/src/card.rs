@@ -20,6 +20,7 @@ use crate::controls::{Controls, Tone, alert, button, cross_button, harmless, hel
 use crate::marks::provider_mark;
 use crate::theme::*;
 use crate::title::OpensIn;
+use crate::words::composer::not_done;
 use crate::words::fleet::{age, name};
 use crate::words::{card as said, first_line, offer, plural};
 use crate::{Do, icons, middle};
@@ -47,8 +48,8 @@ pub fn card(
     }
     rows.extend(view.parent.as_ref().map(parent));
     // One about a setting is said where the settings are, by the composer.
-    let not_done = (view.not_done.as_ref()).filter(|it| it.asked == AskedOfAgent::Stop);
-    rows.extend(not_done.map(not_stopped));
+    let stop_failed = (view.not_done.as_ref()).filter(|it| it.asked == AskedOfAgent::Stop);
+    rows.extend(stop_failed.map(not_stopped));
     let stop = line(icons::SQUARE, SECONDARY, [said_in("Stop This Agent", TEXT)]);
     rows.push(opens(stop, "Stop This Agent", offer(&view.stop_agent)));
     let mut folded = false;
@@ -161,23 +162,19 @@ fn folder_button(at: &WorksIn, open: Offer<Do>, opens: &OpensIn) -> El<Do> {
 /// The app picked is the one folders open in from then on.
 fn folder_menu(at: &WorksIn, open: &Offer<Do>, opens: &OpensIn) -> Vec<Item<Do>> {
     let chosen = opens.chosen();
-    let editors = opens.editors.iter().map(|editor| Item::Do {
-        name: editor.name.clone(),
-        offer: match open {
-            Offer::Ready(open) => {
-                Offer::Ready(Do::OpenIn(editor.id.clone(), Box::new(open.clone())))
-            }
-            other => other.clone(),
-        },
-        ticked: Some(editor) == chosen,
-        shortcut: None,
+    let editors = opens.editors.iter().map(|editor| {
+        Item::new(
+            editor.name.clone(),
+            match open {
+                Offer::Ready(open) => {
+                    Offer::Ready(Do::OpenIn(editor.id.clone(), Box::new(open.clone())))
+                }
+                other => other.clone(),
+            },
+        )
+        .ticked(Some(editor) == chosen)
     });
-    let copies = |name: &str, what: &str| Item::Do {
-        name: name.to_owned(),
-        offer: Offer::Ready(Do::Copy(what.to_owned())),
-        ticked: false,
-        shortcut: None,
-    };
+    let copies = |name: &str, what: &str| Item::new(name, Offer::Ready(Do::Copy(what.to_owned())));
     let branch = at.branch.as_deref();
     let branch = branch.map(|branch| copies("Copy Branch Name", branch));
     let folder = copies("Copy Folder Path", &at.folder);
@@ -237,7 +234,7 @@ fn not_stopped(view: &NotDoneView) -> El<Do> {
         mark(icons::TRIANGLE_ALERT, 13.0, CAUTION)
             .stiff()
             .pads([1.0, 0.0, 0.0, 0.0]),
-        words(span(said::not_done(view), SMALL, TEXT)).grow(),
+        words(span(not_done(view), SMALL, TEXT)).grow(),
         cross_button("Dismiss", offer(&view.put_away)).size(18.0, 18.0),
     ])
     .cross(Align::Start)
@@ -281,7 +278,7 @@ fn heading(it: &SectionLine, view: &CardView) -> El<Do> {
         mark(chevron, 11.0, QUATERNARY).stiff(),
     ]);
     let head = head.gap(6.0).height(HEAD).pad_xy(8.0, 0.0);
-    opens(head, &named, offer(&it.fold)).on(!it.folded)
+    opens(head, &named, offer(&it.fold)).folds(!it.folded)
 }
 
 fn section(of: Section, view: &CardView, now_ms: i64, rows: &mut Vec<El<Do>>) {
@@ -441,12 +438,9 @@ fn subagent(it: &RelatedAgent) -> El<Do> {
 /// from its menu.
 fn over(all: &[RelatedAgent]) -> El<Do> {
     let title = format!("{} finished", all.len());
-    let menu = all.iter().map(|it| Item::Do {
-        name: name(&it.card).to_owned(),
-        offer: offer(&it.go),
-        ticked: false,
-        shortcut: None,
-    });
+    let menu = all
+        .iter()
+        .map(|it| Item::new(name(&it.card).to_owned(), offer(&it.go)));
     line(icons::CIRCLE_CHECK, SECONDARY, [said_in(&title, SECONDARY)])
         .round(CONTROL)
         .lights()
@@ -491,14 +485,12 @@ mod tests {
         let apps: Vec<_> = menu
             .iter()
             .map_while(|item| match item {
-                Item::Do {
-                    name,
-                    offer: Offer::Ready(Do::OpenIn(id, then)),
-                    ticked,
-                    ..
-                } => {
+                Item::Do(it) => {
+                    let Offer::Ready(Do::OpenIn(id, then)) = &it.offer else {
+                        return None;
+                    };
                     assert_eq!(**then, open);
-                    Some((name.as_str(), id.as_str(), *ticked))
+                    Some((it.name.as_str(), id.as_str(), it.ticked))
                 }
                 _ => None,
             })

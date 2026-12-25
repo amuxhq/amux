@@ -226,6 +226,12 @@ where
         }
     }
 
+    /// The screen last handed over, whole, for what draws from the value
+    /// itself rather than from a copy kept level.
+    pub fn shown(&self) -> Option<Arc<A::Screen>> {
+        self.first().shown.screen.clone()
+    }
+
     /// Reads something of the app too large to be on its screen, such as an
     /// attachment's bytes. The core thread waits meanwhile, so `read` is to
     /// copy out no more than a handle to it.
@@ -265,7 +271,11 @@ where
                 return false;
             }
             if core.shown.number == was.number {
-                let something = !changes.is_empty() || !core.effects.is_empty();
+                // A page is drawn from the screen itself, and shows much that
+                // no change speaks of.
+                let something = !changes.is_empty()
+                    || !core.effects.is_empty()
+                    || core.shown.screen != screen.screen;
                 core.ready = something.then_some(Ready { screen, changes });
                 return something;
             }
@@ -340,6 +350,7 @@ mod tests {
     impl Handed for Counts {
         /// What was held, and what is.
         type Change = (Option<Counts>, Counts);
+        type Copy = Self;
 
         fn since(&self, was: Option<&Self>) -> Vec<Self::Change> {
             match was == Some(self) {

@@ -243,7 +243,7 @@ amux_check(
 )
 
 _ANDROID_MODULES = [
-    "app", "core/mirror", "core/runtime", "core/values", "core/words", "design", "features", "push", "shell", "test-support",
+    "app", "core/mirror", "core/runtime", "core/values", "design", "drawn", "features", "push", "shell", "test-support",
 ]
 
 _APPLE_SWIFT = [
@@ -345,8 +345,10 @@ amux_check(
     deps = _CLIENT_KIND_SOURCES + [
         "//apps/icons:files",
         "//crates/desk-ui:icons",
+        "//crates/ui-parts:icons",
         "//apps/android/app:kotlin",
         "//apps/android/design:kotlin",
+        "//apps/android/drawn:kotlin",
         "//apps/android/features:kotlin",
         "//apps/android/push:kotlin",
         "//apps/android/shell:kotlin",

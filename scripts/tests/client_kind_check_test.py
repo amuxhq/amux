@@ -19,7 +19,7 @@ sys.modules[SPEC.name] = kinds
 SPEC.loader.exec_module(kinds)
 
 FLEET = "crates/app-core/src/fleet/projection.rs"
-HOME = "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift"
+HOME = "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/DrawnPageScreen.swift"
 
 
 class ClientKindCheckTest(unittest.TestCase):
@@ -114,7 +114,7 @@ class ClientKindCheckTest(unittest.TestCase):
     def test_sample_data_is_not_searched(self):
         self.plant("crates/ui-format/src/markdown/tests.rs", 'let _ = "codex";')
         self.plant_swift(
-            "apps/apple/Packages/AmuxCore/Tests/AmuxCoreTests/UsageTests.swift", 'let codex = "codex"')
+            "apps/apple/Packages/AmuxCore/Tests/AmuxCoreTests/DiscoveryTests.swift", 'let codex = "codex"')
         code, out = self.check()
         self.assertEqual(code, 0, out)
 

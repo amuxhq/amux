@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 
-use app_core::kit::{Effect, Handed as _};
+use app_core::kit::Effect;
 use app_core::{ChatPane, Offer, ScreenMoved};
 use app_desk::{DeskConfig, DeskCore, DeskFrame, DeskIntent, DeskPart, DeskScreen};
 use app_driver::{Changes, Driver, Runner, Wake, Woken};
@@ -18,7 +18,7 @@ use tokio::runtime::Runtime;
 
 pub struct Window {
     pub app: Arc<Runner<DeskCore>>,
-    pub copy: Option<DeskScreen>,
+    pub copy: Option<Arc<DeskScreen>>,
     pub effects: Vec<Effect>,
     kept: HashMap<String, Option<Vec<u8>>>,
     /// Says there is something to take.
@@ -63,7 +63,7 @@ impl Window {
     /// What the app keeps on this device is kept as the platform would, and
     /// the rest is for the test to look at.
     pub fn apply(&mut self, changes: Changes<ScreenMoved<DeskFrame, DeskPart>>) {
-        self.copy = DeskScreen::apply(self.copy.take(), changes.screen);
+        self.copy = self.app.shown();
         for effect in changes.effects {
             match effect {
                 Effect::Keep { name, bytes } => {
@@ -91,7 +91,7 @@ impl Window {
     }
 
     pub fn screen(&self) -> &DeskScreen {
-        self.copy.as_ref().expect("screen has been taken")
+        self.copy.as_deref().expect("screen has been taken")
     }
 
     pub fn pane(&self) -> Option<&ChatPane> {
@@ -100,7 +100,7 @@ impl Window {
     }
 
     pub fn until_screen(&mut self, what: &str, shows: impl Fn(&DeskScreen) -> bool) {
-        while !self.copy.as_ref().is_some_and(&shows) {
+        while !self.copy.as_deref().is_some_and(&shows) {
             self.hear(what);
         }
     }

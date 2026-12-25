@@ -1,11 +1,11 @@
 //! What is said of the settings and the accounts.
 
-use app_core::accounts::{ProfileLine, Seller, Standing};
+use app_core::accounts::{ProfileLine, Standing};
 use app_core::settings::Setting;
+pub use ui_parts::notices::seller;
 
-use super::devices::here;
 use super::fleet::folder;
-use super::{capital, facts};
+use super::{capital, facts, here};
 
 pub fn not_changed(setting: &Setting) -> String {
     match setting {
@@ -38,12 +38,4 @@ pub fn standing(it: &ProfileLine, mac: bool) -> String {
         _ => it.email.clone(),
     };
     facts([email, standing])
-}
-
-pub fn seller(seller: Seller) -> &'static str {
-    match seller {
-        Seller::AppStore => "the App Store",
-        Seller::GooglePlay => "Google Play",
-        Seller::Web => "amux.sh",
-    }
 }

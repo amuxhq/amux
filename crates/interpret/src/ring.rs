@@ -52,6 +52,12 @@ pub enum Entry {
     Git {
         bytes: Option<Vec<u8>>,
     },
+    /// The encoded `wire::BlobRef` of the picture read for `item`, absent
+    /// where there was none.
+    Picture {
+        item: String,
+        bytes: Option<Vec<u8>>,
+    },
 }
 
 impl Entry {
@@ -96,6 +102,10 @@ impl Entry {
             Event::Git(git) => Entry::Git {
                 bytes: git.as_ref().map(prost::Message::encode_to_vec),
             },
+            Event::Picture { item, picture } => Entry::Picture {
+                item: item.clone(),
+                bytes: picture.as_ref().map(prost::Message::encode_to_vec),
+            },
         }
     }
 
@@ -135,6 +145,13 @@ impl Entry {
             Entry::Git { bytes: Some(bytes) } => {
                 Event::Git(Some(wire::Git::decode(bytes.as_slice()).ok()?))
             }
+            Entry::Picture { item, bytes } => Event::Picture {
+                item,
+                picture: match bytes {
+                    Some(bytes) => Some(wire::BlobRef::decode(bytes.as_slice()).ok()?),
+                    None => None,
+                },
+            },
         })
     }
 }

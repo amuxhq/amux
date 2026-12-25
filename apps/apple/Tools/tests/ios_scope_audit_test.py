@@ -180,13 +180,6 @@ class ScopeAuditTests(unittest.TestCase):
         (bundle / "en.lproj").mkdir()
         self.assertEqual(audit.resource_violations(bundle), [])
 
-        frozen = bundle / "AmuxDesign_AmuxDesign.bundle" / "frozen-frame.png"
-        png(frozen, 10, 10)
-        self.assertIn("excluded resource in the bundle: "
-                      "AmuxDesign_AmuxDesign.bundle/frozen-frame.png",
-                      audit.resource_violations(bundle))
-        frozen.unlink()
-
         (bundle / "AmuxTestSupport_AmuxTestSupport.bundle").mkdir()
         self.assertIn("excluded resource in the bundle: "
                       "AmuxTestSupport_AmuxTestSupport.bundle",
@@ -198,8 +191,9 @@ class ScopeAuditTests(unittest.TestCase):
         info = shipping_info()
         settings = {"IOS"}
         self.assertEqual(audit.bundle_violations(info, SHIPPED_GRANTS, settings, bundle), [])
-        png(bundle / "frozen-frame.png", 10, 10)
-        self.assertIn("excluded resource in the bundle: frozen-frame.png",
+        (bundle / "AmuxTestSupport_AmuxTestSupport.bundle").mkdir()
+        self.assertIn("excluded resource in the bundle: "
+                      "AmuxTestSupport_AmuxTestSupport.bundle",
                       audit.bundle_violations(info, SHIPPED_GRANTS, settings, bundle))
 
     def test_sqlite_is_linked_in_not_loaded(self):

@@ -213,6 +213,19 @@ CRATES = {
             "//third-party/rust:uniffi"
         ],
         "when": {
+            "cfg(any(target_os = \"ios\", target_os = \"android\"))": [
+                "//crates/gui:gui",
+                "//crates/phone-ui:phone-ui"
+            ],
+            "cfg(target_os = \"android\")": [
+                "//crates/gui-android:gui-android"
+            ],
+            "cfg(target_os = \"ios\")": [
+                "//crates/gui-ios:gui-ios",
+                "//third-party/rust:dispatch2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-foundation"
+            ],
             "cfg(unix)": [
                 "//third-party/rust:libc"
             ]
@@ -372,9 +385,6 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/app-phone:app-phone",
-            "//crates/ui-code:ui-code",
-            "//crates/ui-format:ui-format",
-            "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:serde",
             "//third-party/rust:thiserror",
@@ -434,18 +444,15 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/agent-dir:agent-dir",
-            "//crates/app-bridge:app-bridge",
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/app-driver:app-driver",
             "//crates/app-term:app-term",
-            "//crates/app-values:app-values",
             "//crates/client:client",
             "//crates/net-harness:net-harness",
             "//crates/os:os",
             "//crates/test-chats:test-chats",
             "//crates/tui:tui",
-            "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
@@ -454,8 +461,7 @@ CRATES = {
             "//third-party/rust:ratatui",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
-            "//third-party/rust:tokio",
-            "//third-party/rust:uniffi"
+            "//third-party/rust:tokio"
         ],
         "when": {},
         "optional": {},
@@ -613,11 +619,10 @@ CRATES = {
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
             "//crates/gui:gui",
-            "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
+            "//crates/ui-parts:ui-parts",
             "//crates/ui-state:ui-state",
             "//crates/wire:wire",
-            "//third-party/rust:image",
             "//third-party/rust:jiff",
             "//third-party/rust:qrcode"
         ],
@@ -715,21 +720,32 @@ CRATES = {
         "optional": {},
         "dev": []
     },
-    "gui-mac": {
+    "gui-android": {
         "version": "0.1.0",
         "deps": [
             "//crates/gui:gui"
         ],
         "when": {
-            "cfg(target_os = \"macos\")": [
-                "//crates/page-proxy:page-proxy",
-                "//third-party/rust:accesskit_macos",
-                "//third-party/rust:block2",
-                "//third-party/rust:dispatch2",
+            "cfg(target_os = \"android\")": [
+                "//third-party/rust:accesskit_android",
+                "//third-party/rust:jni",
                 "//third-party/rust:libc",
+                "//third-party/rust:memmap2"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "gui-apple": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_vendor = \"apple\")": [
+                "//third-party/rust:block2",
                 "//third-party/rust:memmap2",
                 "//third-party/rust:objc2",
-                "//third-party/rust:objc2-app-kit",
                 "//third-party/rust:objc2-av-foundation",
                 "//third-party/rust:objc2-core-foundation",
                 "//third-party/rust:objc2-core-graphics",
@@ -737,6 +753,50 @@ CRATES = {
                 "//third-party/rust:objc2-core-text",
                 "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-metal",
+                "//third-party/rust:objc2-quartz-core"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "gui-ios": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"ios\")": [
+                "//crates/gui-apple:gui-apple",
+                "//third-party/rust:accesskit_ios",
+                "//third-party/rust:block2",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-foundation",
+                "//third-party/rust:objc2-quartz-core",
+                "//third-party/rust:objc2-ui-kit"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "gui-mac": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/gui:gui"
+        ],
+        "when": {
+            "cfg(target_os = \"macos\")": [
+                "//crates/gui-apple:gui-apple",
+                "//crates/page-proxy:page-proxy",
+                "//third-party/rust:accesskit_macos",
+                "//third-party/rust:block2",
+                "//third-party/rust:dispatch2",
+                "//third-party/rust:libc",
+                "//third-party/rust:objc2",
+                "//third-party/rust:objc2-app-kit",
+                "//third-party/rust:objc2-core-foundation",
+                "//third-party/rust:objc2-core-graphics",
+                "//third-party/rust:objc2-foundation",
                 "//third-party/rust:objc2-quartz-core",
                 "//third-party/rust:objc2-web-kit"
             ]
@@ -826,8 +886,6 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/source-tree:source-tree",
-            "//crates/ui-format:ui-format",
-            "//third-party/rust:serde",
             "//third-party/rust:serde_json"
         ],
         "when": {},
@@ -938,11 +996,15 @@ CRATES = {
         "deps": [
             "//crates/app-core:app-core",
             "//crates/app-desk:app-desk",
+            "//crates/app-phone:app-phone",
             "//crates/app-test:app-test",
             "//crates/app-world:app-world",
             "//crates/desk-stories:desk-stories",
             "//crates/desk-ui:desk-ui",
             "//crates/gui:gui",
+            "//crates/phone-stories:phone-stories",
+            "//crates/phone-ui:phone-ui",
+            "//crates/ui-parts:ui-parts",
             "//third-party/rust:clap",
             "//third-party/rust:jiff",
             "//third-party/rust:png"
@@ -1183,11 +1245,30 @@ CRATES = {
             "//crates/app-world:app-world",
             "//crates/ui-format:ui-format",
             "//crates/wire:wire",
+            "//third-party/rust:serde_json",
             "//third-party/rust:uniffi"
         ],
         "when": {},
         "optional": {},
         "dev": []
+    },
+    "phone-ui": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/app-phone:app-phone",
+            "//crates/gui:gui",
+            "//crates/ui-format:ui-format",
+            "//crates/ui-parts:ui-parts",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/phone-stories:phone-stories",
+            "//third-party/rust:jiff"
+        ]
     },
     "preview": {
         "version": "0.1.0",
@@ -1634,6 +1715,22 @@ CRATES = {
         "dev": [
             "//third-party/rust:serde_json"
         ]
+    },
+    "ui-parts": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-core:app-core",
+            "//crates/gui:gui",
+            "//crates/ui-code:ui-code",
+            "//crates/ui-format:ui-format",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:image",
+            "//third-party/rust:jiff"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
     },
     "ui-state": {
         "version": "0.5.0",

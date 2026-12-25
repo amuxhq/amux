@@ -17,13 +17,14 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::ops::{Deref, Range};
 use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::coast::{Bends, Coast, Pull, Room};
 use crate::color::Shade;
 use crate::el::{Align, AnyPart, El, Id, Is, Kind, Node, Part};
 use crate::geom::{Point, Rect, Round, Size, rect, size};
@@ -32,7 +33,7 @@ use crate::layout::Shop;
 use crate::pick::Reads;
 use crate::text::Fonts;
 use crate::ui::{Place, Ui};
-use crate::window::{Bounce, Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
+use crate::window::{Fingers, Key, KeyPress, Modifiers, ScrollBars, Scrolling, Time};
 
 /// What tells one row from the others for as long as it is in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -151,10 +152,15 @@ const STEP: f32 = 40.0;
 /// How near an edge a drag that picks makes the list run, and how fast, in
 /// points a second.
 const EDGE: f32 = 36.0;
+const FINGERS_EDGE: f32 = 56.0;
 const RUNS: Range<f32> = 120.0..1200.0;
 /// No row is put further from the view than this: pixels past it are no longer
 /// whole ones once they are counted in points.
 const FAR: i64 = 1 << 20;
+/// So many rows with something kept in them are as they were left when a
+/// reader is back at them. What code keeps to be drawn is most of a long
+/// chat's size, and all that is kept is gone through at every input.
+const RESTS_MOST: usize = 64;
 /// Over how much an end of a scroll with more past it fades.
 const FADE: f32 = 28.0;
 /// The room at the right that is the scroll bar's.
@@ -166,10 +172,12 @@ pub(crate) struct How {
     follows: bool,
     from_start: bool,
     covered: bool,
+    lifts: bool,
     pages: bool,
     steps: bool,
     about: f32,
     go: Option<Go>,
+    in_sight: Option<RowId>,
     fades: Option<(f32, Shade)>,
 }
 
@@ -177,10 +185,12 @@ const PLAIN: How = How {
     follows: false,
     from_start: false,
     covered: false,
+    lifts: false,
     pages: false,
     steps: false,
     about: 60.0,
     go: None,
+    in_sight: None,
     fades: None,
 };
 
@@ -293,8 +303,9 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
-    /// A reader at its very start sees what comes before the first row, which
-    /// moves the others down. One who went down keeps their line.
+    /// A reader at its very start sees what comes before the first row, or in a
+    /// [notice](Self::notices) there, which moves the others down. One who
+    /// went down keeps their line.
     pub fn from_start(mut self) -> Self {
         self.how.from_start = true;
         self
@@ -304,6 +315,13 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
     /// its very start too, and does not move them.
     pub fn covered(mut self) -> Self {
         self.how.covered = true;
+        self
+    }
+
+    /// What comes in under the list, as a keyboard does, lifts what is read
+    /// with it rather than covering it, but for a finger that holds the rows.
+    pub fn lifts(mut self) -> Self {
+        self.how.lifts = true;
         self
     }
 
@@ -346,6 +364,14 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
+    /// This row comes into sight as it is named, and again whenever the list
+    /// is another height after that: a keyboard that comes up does not cover
+    /// what one writes about.
+    pub fn in_sight(mut self, row: Option<RowId>) -> Self {
+        self.how.in_sight = row;
+        self
+    }
+
     /// It has no scroll bar: an end with more past it fades over this much
     /// into what is behind the list.
     pub fn fades(mut self, over: f32, into: Shade) -> Self {
@@ -353,8 +379,8 @@ impl<A: 'static, T: PartialEq + 'static> List<A, T> {
         self
     }
 
-    /// Rows that stand at the top for as long as what is under them does, up
-    /// to the next.
+    /// Rows that stand at the top, below any [padding](El::pads) there, for as
+    /// long as what is under them does, up to the next.
     pub fn heads(mut self, head: fn(&T) -> bool) -> Self {
         self.head = Some(head);
         self
@@ -627,27 +653,49 @@ impl Told {
 }
 
 /// The view as it was last laid out, in pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct View {
     /// Where it starts, from the top of the window.
     pub base: i32,
     pub height: i32,
     /// Above the first row and below the last.
     pub pad: [i32; 2],
+    /// Over how much of either end what goes on past it fades.
+    pub fades: i32,
     /// The width of a row, in points.
     pub width: f32,
     pub scale: f32,
-    pub bounce: Bounce,
+    /// How far it goes on past its beginning, to what is over that, and how
+    /// far down a title has gone under what covers its top.
+    pub start: [i32; 2],
+    /// How far it follows a finger past its beginning before that gives way.
+    pub free: f32,
+    /// How its ends give way. Until fingers have been on it, as the window's
+    /// do.
+    pub bends: Bends,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            base: 0,
+            height: 0,
+            pad: [0; 2],
+            fades: 0,
+            width: 0.0,
+            scale: 0.0,
+            start: [0; 2],
+            free: 0.0,
+            bends: Bends::Mac,
+        }
+    }
 }
 
 impl View {
-    /// How much of a small pull shows, the most that ever does in pixels, and
-    /// how quickly it comes back, for each second.
-    fn bounce(&self) -> [f32; 3] {
-        let height = (self.height as f32).max(1.0);
-        match self.bounce {
-            Bounce::Long => [0.55, height, 13.0],
-            Bounce::Short => [0.3, height * 0.1, 22.0],
+    fn room(&self) -> Room {
+        Room {
+            long: self.height as f32,
+            free: self.free,
         }
     }
 
@@ -669,6 +717,10 @@ const HAIR: f32 = 0.01;
 pub(crate) fn tall(px: f32) -> i32 {
     (px - HAIR).ceil() as i32
 }
+
+/// How far from its place, in points, what was pulled past an end no longer
+/// takes a touch for one that stops it.
+const NEARLY_BACK: f32 = 16.0;
 
 /// A line of a row and where it stands.
 #[derive(Clone, Debug)]
@@ -694,6 +746,14 @@ impl Held {
             path: Vec::new(),
             word: None,
         }
+    }
+
+    /// Whether the innermost element it is in is still there.
+    fn is_in<A>(&self, mut node: &Node<A>) -> bool {
+        self.path.iter().skip(1).all(|(id, _)| {
+            let kid = node.kids.iter().find(|kid| kid.id == *id);
+            kid.inspect(|kid| node = kid).is_some()
+        })
     }
 
     /// Where the row starts now that the line in it stands where it did.
@@ -818,54 +878,6 @@ struct Glide {
     reader: bool,
 }
 
-/// How far past its end the list has been pulled, and its way back.
-#[derive(Clone, Copy, Debug, Default)]
-struct Pull {
-    /// How far the fingers have pulled.
-    fingers: f32,
-    /// When it was let go, from where and how fast, in pixels a second. It
-    /// stands until the reader scrolls anew: a coast can go on for longer
-    /// than the bounce it began, and is not to begin another.
-    back: Option<(Time, f32, f32)>,
-}
-
-impl Pull {
-    fn px(&self, now: Time, view: &View) -> i32 {
-        let Some((since, from, fast)) = self.back else {
-            let [gives, most, _] = view.bounce();
-            let shows = most - most / (self.fingers.abs() * gives / most + 1.0);
-            return whole(shows.copysign(self.fingers));
-        };
-        if self.done(now) {
-            return 0;
-        }
-        let [_, most, stiff] = view.bounce();
-        // Pushed this fast it gets as far as `most`, and no further.
-        let fastest = most * stiff * std::f32::consts::E;
-        let gone = now.saturating_sub(since).as_secs_f32();
-        let far = from + (fast.clamp(-fastest, fastest) + stiff * from) * gone;
-        whole(far * (-stiff * gone).exp())
-    }
-
-    /// Taken again by the fingers, where it is.
-    fn caught(&mut self, now: Time, view: &View) {
-        if self.back.is_some() {
-            let [gives, most, _] = view.bounce();
-            let shows = self.px(now, view) as f32;
-            let left = (1.0 - shows.abs() / most).max(0.01);
-            *self = Pull {
-                fingers: ((1.0 / left - 1.0) * most / gives).copysign(shows),
-                back: None,
-            };
-        }
-    }
-
-    fn done(&self, now: Time) -> bool {
-        self.back
-            .is_none_or(|(since, ..)| now > since + Duration::from_millis(700))
-    }
-}
-
 /// The scroll bar while it is held.
 #[derive(Clone, Copy, Debug)]
 struct Drag {
@@ -894,6 +906,7 @@ struct Picking {
     /// The pointer, below the top of the view.
     y: f32,
     dragged: bool,
+    by_finger: bool,
     modifiers: Modifiers,
     ran: Time,
 }
@@ -947,7 +960,7 @@ pub(crate) struct Roll<A> {
     near: HashMap<RowId, Near<A>>,
     /// What is kept by id in rows that are no longer near, so that a row come
     /// back to is as it was left.
-    resting: HashMap<RowId, Vec<Id>>,
+    resting: VecDeque<(RowId, Vec<Id>)>,
     /// The one row of what only scrolls.
     only: Option<Rc<Node<A>>>,
     view: View,
@@ -964,6 +977,8 @@ pub(crate) struct Roll<A> {
     aim: Option<Aim>,
     opened: bool,
     went: Option<Id>,
+    /// The row last brought into sight, and how tall the view was then.
+    brought: Option<(RowId, i32)>,
     following: bool,
     /// The row pressed, and in which screen the answer to that is due.
     pressed: Option<(u64, Held)>,
@@ -981,8 +996,13 @@ pub(crate) struct Roll<A> {
     /// What is left of moves that were not whole pixels.
     part: f32,
     /// How fast it last coasted, in pixels a second.
-    coast: f32,
+    speed: f32,
     pull: Pull,
+    /// Whose finger last moved it, if one did, and whether it still holds it.
+    finger: Option<(Fingers, bool)>,
+    /// It goes on by itself after a finger let it go. What the system coasts
+    /// it tells as [`Scrolling::Momentum`].
+    coast: Option<Coast>,
     glide: Option<Glide>,
     drag: Option<Drag>,
     picking: Option<Picking>,
@@ -1002,7 +1022,8 @@ impl<A> Roll<A> {
         self.list.takes_keys()
     }
 
-    /// How much there is above the view, and below it.
+    /// How much there is above the view, and below it. Less than none is above
+    /// it where what is over its beginning has been pulled in.
     pub(crate) fn beyond(&self) -> [i64; 2] {
         let above = self.tall.above(self.rows.start) + i64::from(self.view.pad[0] - self.top);
         let below = self.tall.above(self.tall.len()) - self.tall.above(self.rows.end);
@@ -1023,7 +1044,7 @@ impl<A: 'static> Roll<A> {
             id,
             tall: Heights::default(),
             near: HashMap::new(),
-            resting: HashMap::new(),
+            resting: VecDeque::new(),
             only: None,
             view: View::default(),
             round: 0,
@@ -1034,6 +1055,7 @@ impl<A: 'static> Roll<A> {
             held: None,
             aim: None,
             opened: false,
+            brought: None,
             went: how.go.map(|go| go.cause),
             following: how.follows,
             pressed: None,
@@ -1043,8 +1065,10 @@ impl<A: 'static> Roll<A> {
             fingers: false,
             pushed: None,
             part: 0.0,
-            coast: 0.0,
+            speed: 0.0,
             pull: Pull::default(),
+            finger: None,
+            coast: None,
             glide: None,
             drag: None,
             picking: None,
@@ -1060,6 +1084,10 @@ impl<A: 'static> Roll<A> {
 
     pub fn only(&mut self, only: Option<&Rc<Node<A>>>) {
         self.only = only.cloned();
+    }
+
+    pub fn picks(&self) -> bool {
+        self.list.picks()
     }
 
     pub fn takes_presses(&self) -> bool {
@@ -1139,15 +1167,23 @@ impl<A: 'static> Roll<A> {
             })
             .collect();
         for row in gone.keys() {
-            self.resting.remove(row);
+            self.resting.retain(|(it, _)| it != row);
         }
         let goes = |at: usize| match at {
             _ if at < head => Some(at),
             _ if at >= was - tail => Some(at + now - was),
             _ => came.get(&at).copied(),
         };
+        // What a pressed row was opened for can come later than the press is
+        // answered: rows between it and the one that was under it.
+        let answers = self.held.as_ref().is_some_and(|held| {
+            let next = goes(held.at).zip(goes(held.at + 1).filter(|_| held.at + 1 < was));
+            next.is_some_and(|(row, next)| next > row + 1)
+        });
         self.hold_on(&*old, goes);
-        if at_start && was > 0 && goes(0) != Some(0) {
+        // A notice does not hold them, and would grow out of sight.
+        let first = |at| goes(at) == Some(at) && !(list.is_notice(at) && !same(at));
+        if at_start && was > 0 && !first(0) {
             self.aim = self.aim.or(Some(Aim::Start));
         }
         self.near.retain(|_, near| {
@@ -1180,7 +1216,12 @@ impl<A: 'static> Roll<A> {
             self.tall.splice(head..was - tail, tall);
         }
         let beside = pressed.as_ref().is_some_and(|(_, beside)| *beside);
-        self.answer(pressed.map(|(held, _)| held), beside, changed, is);
+        self.answer(
+            pressed.map(|(held, _)| held),
+            beside,
+            changed && !answers,
+            is,
+        );
         // Until they are laid out again, all is told from the row held.
         if let Some(held) = &self.held {
             let stood = stood.filter(|(row, _)| *row == held.row);
@@ -1225,7 +1266,8 @@ impl<A: 'static> Roll<A> {
     }
 
     /// The row pressed holds the reader if what was pressed for came of it:
-    /// it reads another way, or what is beside it does.
+    /// it reads another way, or what is beside it does. `changed` is whether
+    /// other rows did.
     fn answer(
         &mut self,
         pressed: Option<(u64, Held)>,
@@ -1265,7 +1307,7 @@ impl<A: 'static> Roll<A> {
         });
         let within = under.clone().take_while(|(at, ..)| !old.is_head(*at));
         let within = within.map(|(at, y, _)| (*at, *y));
-        let stuck = self.stuck.map(|(at, ..)| (at, 0));
+        let stuck = self.stuck.map(|(at, ..)| (at, self.clear()));
         let under = under.map(|(at, y, _)| (*at, *y));
         let over = placed.iter().rev().filter(|(at, ..)| *at < from);
         let over = over.map(|(at, y, _)| (*at, *y));
@@ -1331,7 +1373,17 @@ impl<A: 'static> Roll<A> {
 
     /// Where what is read starts: under the head that stands at the top.
     fn readable(&self) -> i32 {
-        self.stuck.map_or(0, |(_, y, tall)| (y + tall).max(0))
+        let clear = self.clear();
+        self.stuck
+            .map_or(clear, |(_, y, tall)| (y + tall).max(clear))
+    }
+
+    /// Where a head stays: below what covers the top.
+    fn clear(&self) -> i32 {
+        match self.list.has_heads() {
+            true => self.view.pad[0],
+            false => 0,
+        }
     }
 
     #[cfg(test)]
@@ -1359,7 +1411,7 @@ impl<A: 'static> Roll<A> {
         let node = match self.near.get(&row) {
             Some(near) if near.level => near.node.clone(),
             _ => {
-                self.resting.remove(&row);
+                self.resting.retain(|(it, _)| *it != row);
                 match self.list.part(at) {
                     Some(part) => ui.part(part, self.row_id(row)),
                     None => self.only.clone(),
@@ -1459,7 +1511,7 @@ impl<A: 'static> Roll<A> {
         let y = self.view.height - self.view.pad[1] - self.measure(ui, last);
         self.lay(ui, last, y);
         self.blank = 0;
-        self.keep_within(ui);
+        self.keep_within(ui, 0);
     }
 
     fn lay_held(&mut self, ui: &mut Ui<A>, held: &Held)
@@ -1505,13 +1557,19 @@ impl<A: 'static> Roll<A> {
     }
 
     /// Leaves no more room under the last row than there may be, nor any
-    /// above the first. Where all of them fit they stand from the top,
-    /// whatever was pressed. Says how far that moved everything.
-    fn keep_within(&mut self, ui: &mut Ui<A>) -> i32
+    /// above the first but for what may be there. Where all of them fit they stand from the top,
+    /// whatever was pressed. `grown` is how much more room there is under what
+    /// is held than there was, which no row left. Says how far that moved
+    /// everything.
+    fn keep_within(&mut self, ui: &mut Ui<A>, grown: i32) -> i32
     where
         A: Clone,
     {
         let mut moved = 0;
+        let above = match self.rows.start {
+            0 => (self.top - self.view.pad[0]).clamp(0, self.view.start[0]),
+            _ => 0,
+        };
         if self.rows.end == self.tall.len() {
             let room = self.view.height - self.view.pad[1] - self.bottom;
             let all = self.view.height - self.view.pad[0] - self.view.pad[1];
@@ -1520,11 +1578,9 @@ impl<A: 'static> Roll<A> {
                 // Room left here would put its start out of sight.
                 _ if fits => 0,
                 Latched::No => room.min(self.blank).max(0),
-                Latched::Now | Latched::Long => room.max(0),
+                Latched::Now | Latched::Long => (room - grown).max(0),
             };
-            let [above, below] = self.view.pad;
-            let over = i64::from(self.view.height - above - below);
-            let over = over - self.tall.above(self.tall.len());
+            let over = i64::from(all) - self.tall.above(self.tall.len());
             let left = if over >= 0 {
                 left.min(over as i32)
             } else {
@@ -1539,8 +1595,9 @@ impl<A: 'static> Roll<A> {
         } else {
             self.blank = 0;
         }
-        if self.rows.start == 0 && self.top > self.view.pad[0] {
-            let by = self.view.pad[0] - self.top;
+        let start = self.view.pad[0] + above;
+        if self.rows.start == 0 && self.top > start {
+            let by = start - self.top;
             self.shift(by);
             moved += by;
             self.fill(ui);
@@ -1557,6 +1614,9 @@ impl<A: 'static> Roll<A> {
     {
         let now = ui.now;
         let was = std::mem::replace(&mut self.view, view);
+        if let Some((fingers, _)) = self.finger {
+            self.view.bends = fingers.into();
+        }
         self.round += 1;
         if self.tall.len() != self.list.len() {
             let about = vec![self.about(); self.list.len()];
@@ -1571,9 +1631,10 @@ impl<A: 'static> Roll<A> {
             self.look(now);
             return;
         }
-        self.come_from(was);
+        let grown = self.come_from(was);
         self.ask(ui);
         self.run_glide(now);
+        self.run_coast(now);
         self.run_edge(now);
         if self.held.is_none() && self.aim.is_none() {
             self.aim = Some(match self.following {
@@ -1597,7 +1658,11 @@ impl<A: 'static> Roll<A> {
             }
             (None, Some(held)) if !keeps || self.blank > 0 => {
                 self.lay_held(ui, &held);
-                let moved = self.keep_within(ui);
+                if self.only.is_some() && self.node(held.at).is_some_and(|it| !held.is_in(&it)) {
+                    // Nothing is left to stay under the finger.
+                    (self.latched, self.blank) = (Latched::No, 0);
+                }
+                let moved = self.keep_within(ui, grown);
                 self.pull_past(pushed, -moved, now);
                 anew |= moved != 0;
                 if keeps && self.beyond()[1] > 0 {
@@ -1610,6 +1675,7 @@ impl<A: 'static> Roll<A> {
                 self.lay_end(ui);
             }
         }
+        anew |= self.bring(ui);
         self.stick(ui);
         self.follow(pushed.is_some(), picks);
         if anew {
@@ -1640,8 +1706,10 @@ impl<A: 'static> Roll<A> {
     }
 
     /// What was counted in other pixels, or from another top, is brought to
-    /// these.
-    fn come_from(&mut self, was: View) {
+    /// these. Says how much more room there is now under what is held.
+    fn come_from(&mut self, was: View) -> i32 {
+        let foot = |view: &View| view.height - view.pad[1];
+        let stood = self.held.as_ref().map(|held| held.y);
         if was.scale != self.view.scale && was.scale > 0.0 {
             let by = |px: &mut i32| *px = whole(*px as f32 / was.scale * self.view.scale);
             self.tall.change_all(by);
@@ -1662,6 +1730,26 @@ impl<A: 'static> Roll<A> {
             {
                 held.y -= self.view.base - was.base;
             }
+        } else if was.pad[0] != self.view.pad[0] && self.rows.start == 0 && self.top >= was.pad[0] {
+            // What covers the top grew or shrank over a reader at the start,
+            // unless only more or less of it folds away.
+            let all = |view: &View| view.pad[0] + view.start[0];
+            if let Some(held) = &mut self.held
+                && all(&was) != all(&self.view)
+            {
+                held.y += self.view.pad[0] - was.pad[0];
+            }
+        } else if self.list.how().lifts && !self.is_held() {
+            let by = self.view.height - was.height;
+            if let Some(held) = &mut self.held {
+                held.y += by;
+            }
+        }
+        let moved = self.held.as_ref().zip(stood);
+        let moved = moved.map_or(0, |(held, stood)| held.y - stood);
+        match was.scale == self.view.scale {
+            true => (foot(&self.view) - foot(&was) - moved).max(0),
+            false => 0,
         }
     }
 
@@ -1679,7 +1767,7 @@ impl<A: 'static> Roll<A> {
             }
         }
         self.blank = 0;
-        self.keep_within(ui);
+        self.keep_within(ui, 0);
     }
 
     /// Finds the head whose rows are at the top of the view, and where it
@@ -1692,21 +1780,22 @@ impl<A: 'static> Roll<A> {
         if !self.list.has_heads() {
             return;
         }
+        let clear = self.clear();
         let placed: Vec<_> = self.placed().collect();
-        let Some((first, ..)) = placed.iter().find(|(_, y, tall)| y + tall > 0) else {
+        let Some((first, ..)) = placed.iter().find(|(_, y, tall)| y + tall > clear) else {
             return;
         };
         let Some(head) = (0..=*first).rev().find(|at| self.list.is_head(*at)) else {
             return;
         };
-        if self.start_of(head) >= 0 {
+        if self.start_of(head) >= i64::from(clear) {
             return;
         }
         let tall = self.measure(ui, head);
         let next = placed
             .iter()
             .find(|(at, ..)| *at > head && self.list.is_head(*at));
-        let y = next.map_or(0, |(_, y, _)| (y - tall).min(0));
+        let y = next.map_or(clear, |(_, y, _)| (y - tall).min(clear));
         self.stuck = Some((head, y, tall));
     }
 
@@ -1775,8 +1864,11 @@ impl<A: 'static> Roll<A> {
         for (row, near) in gone.collect::<Vec<_>>() {
             let kept = near.node.map(|node| ui.kept_in(&node)).unwrap_or_default();
             if !kept.is_empty() {
-                self.resting.insert(row, kept);
+                self.resting.push_back((row, kept));
             }
+        }
+        while self.resting.len() > RESTS_MOST {
+            self.resting.pop_front();
         }
     }
 
@@ -1900,7 +1992,7 @@ impl<A: 'static> Roll<A> {
         for node in self.near.values().filter_map(|near| near.node.as_ref()) {
             all(node, here);
         }
-        here.extend(self.resting.values().flatten());
+        here.extend(self.resting.iter().flat_map(|(_, kept)| kept));
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = Rc<Node<A>>> + use<A> {
@@ -1916,7 +2008,7 @@ impl<A: 'static> Roll<A> {
 
     fn is_moving(&self, now: Time) -> bool {
         let rests = if self.fingers { LOST } else { RESTS };
-        self.drag.is_some() || self.moved.is_some_and(|moved| now < moved + rests)
+        self.is_held() || self.drag.is_some() || self.moved.is_some_and(|moved| now < moved + rests)
     }
 
     /// Works out what there would be to say of where the reader is.
@@ -1924,6 +2016,27 @@ impl<A: 'static> Roll<A> {
         if !self.list.tells() {
             return;
         }
+        let told = self.reads(now);
+        let news = match &self.told {
+            None => true,
+            Some(was) if told.rests => !was.is(&told),
+            Some(was) => !was.nearly(&told),
+        };
+        self.now_at = news.then_some(told);
+    }
+
+    /// Its last word as it goes from the screen: where the reader had come
+    /// to, which one still moving has not said.
+    pub(crate) fn leave(&mut self) -> Vec<A> {
+        if self.list.tells() {
+            let told = self.reads(self.settled);
+            let moved = |was: &Told| !was.nearly(&told) || was.below != told.below;
+            self.now_at = self.told.as_ref().is_some_and(moved).then_some(told);
+        }
+        self.drain()
+    }
+
+    fn reads(&self, now: Time) -> Told {
         let line = self.readable();
         let height = self.view.height;
         let placed: Vec<_> = self.placed().filter(|(.., tall)| *tall > 0).collect();
@@ -1946,7 +2059,7 @@ impl<A: 'static> Roll<A> {
             below <= 0
         };
         let rests = self.glide.is_none() && !self.is_moving(now);
-        let told = Told {
+        Told {
             at_end,
             row: row.map(|(at, ..)| (*at, self.list.id(*at))),
             below: row.map_or(0.0, |(_, y, _)| (y - line) as f32 / self.view.scale),
@@ -1961,13 +2074,7 @@ impl<A: 'static> Roll<A> {
             went: self.went,
             rests,
             by_reader: self.moved.is_some(),
-        };
-        let news = match &self.told {
-            None => true,
-            Some(was) if rests => !was.is(&told),
-            Some(was) => !was.nearly(&told),
-        };
-        self.now_at = news.then_some(told);
+        }
     }
 
     /// What it has to say since it was last asked.
@@ -2012,6 +2119,7 @@ impl<A: 'static> Roll<A> {
         match go.to {
             To::End => {
                 (self.following, self.glide) = (how.follows, None);
+                self.coast = None;
                 (self.moved, self.drag) = (None, None);
                 self.aim = Some(Aim::End);
             }
@@ -2030,6 +2138,26 @@ impl<A: 'static> Roll<A> {
         self.went = Some(go.cause);
     }
 
+    /// Brings the row into sight that is to stay there, where the view has
+    /// changed about it. Says whether that moved the rows.
+    fn bring(&mut self, ui: &mut Ui<A>) -> bool
+    where
+        A: Clone,
+    {
+        let named = self.list.how().in_sight;
+        let brings = named.map(|row| (row, self.view.height));
+        if self.brought == brings {
+            return false;
+        }
+        self.brought = brings;
+        let at = named.and_then(|row| self.find(row));
+        let to = at.and_then(|at| Some((at, self.spot(ui, at, Spot::Near)?)));
+        if let Some((at, y)) = to {
+            self.lay_aim(ui, Aim::Row(at, y));
+        }
+        to.is_some()
+    }
+
     fn find(&self, row: RowId) -> Option<usize> {
         (0..self.tall.len()).find(|at| self.list.id(*at) == row)
     }
@@ -2043,7 +2171,7 @@ impl<A: 'static> Roll<A> {
             true => (0..at).rev().find(|it| self.list.is_head(*it)),
             false => None,
         };
-        let line = head.map_or(0, |head| self.measure(ui, head));
+        let line = self.clear() + head.map_or(0, |head| self.measure(ui, head));
         match spot {
             Spot::Line(below) => Some(line + self.view.px(below)),
             Spot::Third => Some(line.max(self.view.height / 3)),
@@ -2054,7 +2182,7 @@ impl<A: 'static> Roll<A> {
             Spot::Near => {
                 let tall = self.measure(ui, at);
                 let y = self.start_of(at);
-                let last = (self.view.height - tall).max(line);
+                let last = (self.view.height - self.view.pad[1] - tall).max(line);
                 if y >= i64::from(line) && y <= i64::from(last) {
                     return None;
                 }
@@ -2066,7 +2194,7 @@ impl<A: 'static> Roll<A> {
     /// Moves a row's start to a place in the view, gliding there if it may
     /// and it is not far.
     fn go_to(&mut self, at: usize, to: i32, glides: bool, reader: bool) {
-        self.pull = Pull::default();
+        (self.pull, self.coast) = (Pull::default(), None);
         (self.latched, self.pressed) = (Latched::No, None);
         let known = !self.rows.is_empty() && self.held.is_some();
         let far = (self.start_of(at) - i64::from(to)).abs();
@@ -2121,9 +2249,146 @@ impl<A: 'static> Roll<A> {
 
     // The reader's own moves.
 
+    pub fn is_held(&self) -> bool {
+        self.finger.is_some_and(|(_, holds)| holds)
+    }
+
+    /// It goes on by itself, or is on its way back from past an end.
+    pub fn is_coasting(&self, now: Time) -> bool {
+        self.coast.is_some() || !self.pull.is_back(now, self.view.bends)
+    }
+
+    /// A touch now stops it, and so presses nothing. The last of the way back
+    /// from past an end is too slow and short for anybody to mean to stop it.
+    pub fn is_caught(&self, now: Time) -> bool {
+        let bends = self.view.bends;
+        let long = self.view.room();
+        self.coast.is_some()
+            || !self.pull.is_back(now, bends)
+                && (bends == Bends::Android
+                    || self.pull.shows(now, bends, long).abs() > NEARLY_BACK * self.view.scale)
+    }
+
+    /// A finger holds it, and stops it. Says how fast it went, in points a
+    /// second.
+    pub fn take(&mut self, fingers: Fingers, now: Time) -> f32 {
+        let fast = self.coast.map_or(0.0, |coast| coast.speed(now));
+        self.finger = Some((fingers, true));
+        self.view.bends = fingers.into();
+        self.scroll(0.0, Scrolling::Fingers, now);
+        fast / self.view.scale
+    }
+
+    /// The finger lets it go this fast, in points a second.
+    pub fn let_go_at(&mut self, fast: f32, when: Time, now: Time) {
+        let Some((fingers, holds)) = &mut self.finger else {
+            return;
+        };
+        *holds = false;
+        self.fingers = false;
+        self.moved = Some(now);
+        let (scale, bends) = (self.view.scale, self.view.bends);
+        let fast = fast * scale;
+        if self.pull.fingers == 0.0 {
+            self.coast = Coast::new(when, fast, *fingers, scale);
+            self.stop_well();
+        } else {
+            let long = self.view.room();
+            self.pull = self.pull.let_go(when, fast, bends, long);
+        }
+    }
+
+    /// Where it may come to rest near its beginning, if it is on its way to
+    /// some place where it may not: half of what is above it in sight, or half
+    /// of the title gone.
+    fn stop_near(&self, gone: f32) -> Option<f32> {
+        let [above, title] = self.view.start.map(|px| px as f32);
+        let all = self.beyond().iter().sum::<i64>() as f32;
+        let stop = if gone < 0.0 {
+            -above
+        } else if title <= all {
+            title
+        } else {
+            0.0
+        };
+        let between = (gone > -above && gone < 0.0) || (gone > 0.0 && gone < title);
+        between.then(|| {
+            if gone.abs() * 2.0 < stop.abs() {
+                0.0
+            } else {
+                stop
+            }
+        })
+    }
+
+    /// Has it come to rest where it may, once nothing holds it.
+    fn stop_well(&mut self) {
+        /// How long it takes to go there by itself, in seconds.
+        const TAKES: [f32; 2] = [0.2, 0.35];
+        if self.view.start == [0; 2] || self.rows.is_empty() {
+            return;
+        }
+        let Some(held) = &self.held else { return };
+        // It may have been moved since it was last laid out.
+        let moved = i64::from(held.y) - self.start_of(held.at);
+        let gone = (self.beyond()[0] - moved) as f32;
+        let (coasts, fast) = self.coast.map_or((0.0, 0.0), |it| (it.all(), it.fast));
+        let Some(stop) = self.stop_near(gone - coasts) else {
+            return;
+        };
+        let left = gone - stop;
+        let long = left.abs() > 60.0 * self.view.scale;
+        let coast = self.coast.filter(|_| long);
+        let coast = coast.and_then(|coast| coast.stops_after(left));
+        let (at, to) = (held.at, held.y + left as i32);
+        self.coast = coast;
+        if coast.is_some() || left == 0.0 {
+            return;
+        }
+        // It sets out as fast as it was let go.
+        let takes = match left * fast > 0.0 {
+            true => (3.0 * left / fast).clamp(TAKES[0], TAKES[1]),
+            false => TAKES[1],
+        };
+        self.glide = Some(Glide {
+            at,
+            to,
+            began: None,
+            done: 0.0,
+            over: Duration::from_secs_f32(takes),
+            reader: true,
+        });
+    }
+
+    fn run_coast(&mut self, now: Time) {
+        if let Some((when, fast)) = self.pull.comes_through(now, self.view.bends)
+            && let Some((fingers, _)) = self.finger
+        {
+            self.pull = Pull::default();
+            self.coast = Coast::new(when, fast, fingers, self.view.scale);
+        }
+        let Some(mut coast) = self.coast else { return };
+        self.part += coast.goes_on(now);
+        let px = self.part.round();
+        self.part -= px;
+        self.speed = coast.speed(now);
+        self.coast = (!coast.is_over(now)).then_some(coast);
+        let over = self.coast.is_none();
+        self.moved = Some(now);
+        if px != 0.0
+            && let Some(held) = &mut self.held
+        {
+            held.y += px as i32;
+            self.pushed = Some(Scrolling::Momentum);
+        }
+        if over {
+            self.stop_well();
+        }
+    }
+
     fn taken_over(&mut self, now: Time) {
         self.moved = Some(now);
-        self.glide = None;
+        (self.glide, self.coast) = (None, None);
         self.aim = None;
         (self.latched, self.pressed) = (Latched::No, None);
         // They have gone somewhere else than where it was told to go.
@@ -2138,16 +2403,13 @@ impl<A: 'static> Roll<A> {
         let since = self.moved.map_or(LOST, |moved| now.saturating_sub(moved));
         self.taken_over(now);
         self.fingers = how == Scrolling::Fingers;
+        let (bends, long) = (self.view.bends, self.view.room());
         let mut by = by;
         match how {
             Scrolling::Wheel => self.pull = Pull::default(),
             Scrolling::Lifted => {
                 if self.pull.fingers != 0.0 {
-                    let from = self.pull.px(now, &self.view) as f32;
-                    self.pull = Pull {
-                        fingers: 0.0,
-                        back: Some((now, from, 0.0)),
-                    };
+                    self.pull = self.pull.let_go(now, 0.0, bends, long);
                 }
                 return;
             }
@@ -2155,7 +2417,7 @@ impl<A: 'static> Roll<A> {
             Scrolling::Momentum if self.pull.back.is_some() => return,
             Scrolling::Momentum => {}
             Scrolling::Fingers => {
-                self.pull.caught(now, &self.view);
+                self.pull.caught(now, bends, long);
                 if self.pull.fingers != 0.0 {
                     // First back to the edge, then on from it.
                     let left = self.pull.fingers + by;
@@ -2177,7 +2439,7 @@ impl<A: 'static> Roll<A> {
             self.pushed = Some(how);
             if how == Scrolling::Momentum {
                 // How fast, for a bounce.
-                self.coast = px / since.as_secs_f32().clamp(0.004, 0.034);
+                self.speed = px / since.as_secs_f32().clamp(0.004, 0.034);
             }
         }
     }
@@ -2191,7 +2453,15 @@ impl<A: 'static> Roll<A> {
         }
         match pushed {
             Some(Scrolling::Fingers) => self.pull.fingers += past as f32,
-            Some(Scrolling::Momentum) => self.pull.back = Some((now, 0.0, self.coast)),
+            // An end came in from under a finger, as when it drags the keyboard
+            // away: its own move is still to come, and starts from there.
+            None if self.is_held() => self.pull.fingers += past as f32,
+            Some(Scrolling::Momentum) => {
+                // The system's own coast is told frame by frame.
+                let past = if self.finger.is_some() { past } else { 0 };
+                self.pull = Pull::flung(now, past as f32, self.speed);
+                self.coast = None;
+            }
             _ => {}
         }
     }
@@ -2281,11 +2551,15 @@ impl<A: 'static> Roll<A> {
         if self.stuck.is_some_and(|(stuck, ..)| stuck == at) {
             return;
         }
-        let line = self.readable();
         let (from, to) = (y + within.start, y + within.end);
+        // Clear of the faded ends too, as far as there is room for that.
+        let (line, end) = (self.readable(), self.view.height);
+        let spare = (end - line - (to - from)).max(0);
+        let fades = self.view.fades.min(spare / 2);
+        let (line, end) = (line + fades, end - fades);
         let by = match () {
             () if from < line => line - from,
-            () if to > self.view.height => (self.view.height - to).max(line - from),
+            () if to > end => (end - to).max(line - from),
             () => return,
         };
         self.taken_over(now);
@@ -2374,6 +2648,17 @@ impl<A: 'static> Roll<A> {
         Some((thumb, 1.0 - fades)).filter(|(_, by)| *by > 0.0)
     }
 
+    /// Where the bar is drawn on a list that fingers move: thin, and between
+    /// what lies over the list's ends, which its padding keeps clear of.
+    pub fn finger_bar(&self, y: f32, long: f32) -> Option<[f32; 2]> {
+        self.finger?;
+        let of = |px: i32| px as f32 / self.view.scale;
+        let [above, below] = self.view.pad.map(|px| of(px) + 3.0);
+        let height = of(self.view.height);
+        let part = ((height - above - below) / height).max(0.0);
+        Some([above + y * part, long * part])
+    }
+
     /// The pointer went down on its bar, `y` below the top of the view.
     pub fn take_bar(&mut self, y: f32, still: bool, now: Time) {
         let y = y * self.view.scale;
@@ -2435,17 +2720,38 @@ impl<A: 'static> Roll<A> {
                 rows: [at, at],
                 y,
                 dragged: false,
+                by_finger: false,
                 modifiers,
                 ran: now,
             });
         }
     }
 
-    pub fn drag_rows(&mut self, y: f32, now: Time) {
-        if let Some(picking) = &mut self.picking {
-            (picking.y, picking.ran) = (y, now);
-            self.reach();
+    /// Says whether it came to another row.
+    pub fn drag_rows(&mut self, y: f32, now: Time) -> bool {
+        let Some(picking) = &mut self.picking else {
+            return false;
+        };
+        (picking.y, picking.ran) = (y, now);
+        let was = picking.rows;
+        self.reach();
+        self.picking.is_some_and(|it| it.rows != was)
+    }
+
+    /// A finger that has stayed picks the row under it, and from then on
+    /// drags. Says whether there was one to pick.
+    pub fn hold_row(&mut self, y: f32, now: Time) -> bool {
+        self.take_rows(y, Modifiers::default(), now);
+        let first = self.picking.as_mut().and_then(|picking| {
+            (picking.dragged, picking.by_finger) = (true, true);
+            let [at, _] = picking.rows;
+            self.list.pick(at, at, true, picking.modifiers)
+        });
+        if first.is_none() {
+            self.picking = None;
         }
+        self.said.extend(first);
+        self.picking.is_some()
     }
 
     /// Picks up every row between where the drag was and where it is.
@@ -2492,13 +2798,20 @@ impl<A: 'static> Roll<A> {
             return 0.0;
         };
         let height = self.view.height as f32 / self.view.scale;
+        // A finger cannot go past the edge of a screen, and what lies over
+        // the ends of the rows hides them.
+        let pad = self.view.pad.map(|px| px as f32 / self.view.scale);
+        let (edge, [top, end]) = match picking.by_finger {
+            true => (FINGERS_EDGE, pad),
+            false => (EDGE, [0.0; 2]),
+        };
         let into = |far: f32| match far {
-            far if far < EDGE => {
-                RUNS.start + (RUNS.end - RUNS.start) * ((EDGE - far) / EDGE).min(1.0)
+            far if far < edge => {
+                RUNS.start + (RUNS.end - RUNS.start) * ((edge - far) / edge).min(1.0)
             }
             _ => 0.0,
         };
-        (into(picking.y) - into(height - picking.y)) * self.view.scale
+        (into(picking.y - top) - into(height - end - picking.y)) * self.view.scale
     }
 
     fn run_edge(&mut self, now: Time) {
@@ -2527,7 +2840,8 @@ impl<A: 'static> Roll<A> {
         let [above, below] = self.beyond();
         let fast = self.runs();
         let runs = self.glide.is_some()
-            || !self.pull.done(self.settled)
+            || self.coast.is_some()
+            || !self.pull.is_back(self.settled, self.view.bends)
             || (fast > 0.0 && above > 0)
             || (fast < 0.0 && below > 0);
         if runs {
@@ -2549,7 +2863,28 @@ impl<A: 'static> Roll<A> {
 
     /// How far everything is drawn from its place, past an end.
     pub fn pulled(&self, now: Time) -> i32 {
-        self.pull.px(now, &self.view)
+        let long = self.view.room();
+        whole(self.pull.shows(now, self.view.bends, long))
+    }
+
+    /// Whether all of it moves as the room under it shrinks, or grows by up to
+    /// this much: what comes down then has to be there.
+    pub fn moves_with_its_room(&self, now: Time, by: f32) -> bool {
+        let [above, below] = self.beyond();
+        let lifts = self.list.how().lifts && !self.is_held() && below > 0;
+        (below == 0 || lifts) && above as f32 >= by && self.pulled(now) == 0
+    }
+
+    /// How far its beginning is drawn above where it would be at rest there, or
+    /// below that while it is pulled past it.
+    pub fn gone(&self) -> i64 {
+        self.beyond()[0] - i64::from(self.pulled(self.settled))
+    }
+
+    /// How much longer it is drawn past an end, where that is what ends do.
+    pub fn stretched(&self, now: Time) -> f32 {
+        let long = self.view.height as f32;
+        self.pull.stretch(now, self.view.bends, long)
     }
 
     pub fn key(&self, press: &KeyPress) -> Option<A> {
@@ -2625,9 +2960,15 @@ impl<A: Clone + 'static> Ui<A> {
             base,
             height: whole(at.bottom() * scale) - base,
             pad: [whole(top * scale), whole(bottom * scale)],
+            fades: whole(fades.map_or(0.0, |(over, _)| over) * scale),
             width: at.width - left - right - room,
             scale,
-            bounce: self.around.bounce,
+            start: match base {
+                0 => [self.around.phone.above, self.around.phone.title].map(whole),
+                _ => [0; 2],
+            },
+            free: self.around.phone.free,
+            bends: self.around.bounce.into(),
         };
         if view.height <= 0 || view.width <= 0.0 {
             return;
@@ -2635,7 +2976,7 @@ impl<A: Clone + 'static> Ui<A> {
         let ends = self.picked_ends().into_iter().flatten();
         let pins = [self.focus, self.held].into_iter().flatten().chain(ends);
         let pins: Vec<Id> = pins.filter_map(|pin| self.row_of(pin, node.id)).collect();
-        let picks = self.picks_from();
+        let picks = self.picks_from().or_else(|| self.picked_in_sight());
         let picks = picks.is_some_and(|from| self.row_of(from, node.id).is_some());
         roll.borrow_mut().settle(self, view, &pins, picks);
         let (puts, pulled, head) = {
@@ -2704,6 +3045,20 @@ impl<A: Clone + 'static> Ui<A> {
                 return Some(places[at].node.id);
             }
             at = up;
+        }
+        None
+    }
+
+    /// The nearest list of rows something is in a row of.
+    pub(crate) fn rows_around(&self, id: Id) -> Option<Id> {
+        let places = &self.geometry.places;
+        let mut at = places[self.geometry.at(id)?].parent;
+        while let Some(here) = at {
+            let is = &places[here].node.is;
+            if matches!(is, Is::List(roll) if roll.borrow().only.is_none()) {
+                return Some(places[here].node.id);
+            }
+            at = places[here].parent;
         }
         None
     }
@@ -2810,6 +3165,44 @@ impl<A: Clone + 'static> Ui<A> {
         self.scroll_list(id, by * self.around.scale, Scrolling::Wheel);
     }
 
+    pub(crate) fn asides_run(&self) -> bool {
+        let asides = self.sideways.values();
+        let runs = asides.filter(|aside| aside.borrow_mut().runs(self.now));
+        // Every one of them has to go on.
+        runs.count() > 0
+    }
+
+    pub(crate) fn go_to_top(&mut self) {
+        if let Some(roll) = self.main_list() {
+            roll.borrow_mut().go_end(false, self.still(), self.now);
+            (self.stale, self.dirty) = (true, true);
+        }
+    }
+
+    pub(crate) fn is_scrolled(&self) -> bool {
+        let list = self.main_list();
+        list.is_some_and(|roll| roll.borrow().beyond()[0] > 0)
+    }
+
+    /// The largest on the screen.
+    fn main_list(&self) -> Option<Rolled<A>> {
+        let lists = self
+            .geometry
+            .live_places()
+            .filter_map(|place| match &place.node.is {
+                Is::List(roll) => Some((place.at.width * place.at.height, roll)),
+                _ => None,
+            });
+        let largest = lists.max_by(|a, b| a.0.total_cmp(&b.0));
+        largest.map(|(_, roll)| roll.clone())
+    }
+
+    pub(crate) fn is_scrolling(&self) -> bool {
+        self.lists
+            .values()
+            .any(|roll| roll.borrow().is_coasting(self.now))
+    }
+
     pub(crate) fn scroll_list(&mut self, id: Id, by: f32, how: Scrolling) {
         if let Some(roll) = self.lists.get(&id) {
             roll.borrow_mut().scroll(by, how, self.now);
@@ -2819,28 +3212,45 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// The pointer goes down, moves while held, or lets go, on a list or its
     /// bar. The place is in points.
-    pub(crate) fn drag_list(&mut self, id: Id, at: Point, step: Dragged) {
+    /// Says whether a drag that picks rows came to another.
+    pub(crate) fn drag_list(&mut self, id: Id, at: Point, step: Dragged) -> bool {
         let geometry = self.geometry.clone();
         let Some(place) = geometry.find(id) else {
-            return;
+            return false;
         };
         let (roll, bar) = match &place.node.is {
             Is::Bar(roll) => (roll, true),
             Is::List(roll) => (roll, false),
-            _ => return,
+            _ => return false,
         };
         let (y, now, still) = (at.y - place.at.y, self.now, self.still());
         let mut roll = roll.borrow_mut();
+        let mut came = false;
         match (step, bar) {
             (Dragged::Down(_), true) => roll.take_bar(y, still, now),
             (Dragged::Down(held), false) => roll.take_rows(y, held, now),
             (Dragged::Moved, true) => {
                 roll.drag_bar(y, now);
             }
-            (Dragged::Moved, false) => roll.drag_rows(y, now),
+            (Dragged::Moved, false) => came = roll.drag_rows(y, now),
             (Dragged::Up, _) => roll.release(now),
         }
         (self.stale, self.dirty) = (true, true);
+        came
+    }
+
+    /// A finger rests on a list whose rows can be picked. Says whether it
+    /// took one.
+    pub(crate) fn hold_row(&mut self, id: Id, at: Point) -> bool {
+        let geometry = self.geometry.clone();
+        let Some(place) = geometry.find(id) else {
+            return false;
+        };
+        let Is::List(roll) = &place.node.is else {
+            return false;
+        };
+        (self.stale, self.dirty) = (true, true);
+        roll.borrow_mut().hold_row(at.y - place.at.y, self.now)
     }
 
     /// A key nothing nearer the keyboard took: for the list it is in, or the

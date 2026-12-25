@@ -56,13 +56,6 @@ final class MirrorTests: XCTestCase {
         for (id, chat) in whole.chats {
             XCTAssertEqual(copy.chats[id]?.parts.whole, chat.parts.whole)
             XCTAssertEqual(copy.chats[id]?.rows, chat.rows)
-            XCTAssertEqual(copy.chats[id]?.terminal, chat.terminal)
-            XCTAssertEqual(copy.chats[id]?.review, chat.review)
-        }
-        XCTAssertEqual(Set(copy.files.keys), Set(whole.files.keys))
-        for (of, files) in whole.files {
-            XCTAssertEqual(copy.files[of]?.parts.whole, files.parts.whole)
-            XCTAssertEqual(copy.files[of]?.rows, files.rows)
         }
     }
 

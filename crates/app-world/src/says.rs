@@ -21,12 +21,37 @@ impl Machine {
         );
     }
 
+    /// The same of a Codex agent.
+    pub fn codex_asks(&self, agent: &AgentKey, key: &str, ask: wire::codex_ask::Body) {
+        let ask = wire::CodexAsk {
+            body: Some(ask),
+            ..Default::default()
+        };
+        self.says(
+            agent,
+            json!({ "type": "ask", "id": key, "codex": hex(&ask) }),
+        );
+    }
+
     /// The agent asks something this version has no word for.
     pub fn agent_asks_the_unknown(&self, agent: &AgentKey, key: &str) {
         let ask = wire::ClaudeAsk::default();
         self.says(
             agent,
             json!({ "type": "ask", "id": key, "body": hex(&ask) }),
+        );
+    }
+
+    /// The agent called a tool, and this is all there is to say of it.
+    pub fn agent_called(&self, agent: &AgentKey, key: &str, call: &wire::ClaudeToolCall) {
+        self.says(
+            agent,
+            json!({ "type": "tool", "id": key, "name": call.name }),
+        );
+        let body = hex(call);
+        self.says(
+            agent,
+            json!({ "type": "tool_result", "id": key, "body": body }),
         );
     }
 

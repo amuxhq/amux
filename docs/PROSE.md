@@ -68,13 +68,11 @@ hairlines.
 ## The gallery
 
 `crates/ui-format/src/markdown/gallery.rs` lists the gallery: every form a
-reply or a file can take. `cargo run -p ios-tools -- markdown-fixtures` parses
-it into `markdown-fixtures.json` for clients that draw without the bridge. Each client draws it:
+reply or a file can take. Each client draws it:
 
 - the desktop app: the `chat.markdown` story (`just look chat.markdown`);
 - the terminal: the `chat.markdown` story (`just storybook capture`);
-- Android: the `chat.markdown` storybook story (`just android storybook
-  chat.markdown`).
+- the phones: `just look chat.markdown --iphone` or `--android`.
 
 A change to how prose is set is judged on the gallery on every client.
 

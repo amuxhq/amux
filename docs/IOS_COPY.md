@@ -1,6 +1,6 @@
 # iPhone copy
 
-*For anyone writing or reviewing the words the iPhone app shows.*
+*For anyone writing or reviewing the words the phone apps show.*
 
 Write the words a person needs to use the app. Controls name actions; status
 lines state facts; failure descriptions explain what the person can do next.
@@ -93,28 +93,30 @@ commands and provider/user content.
 
 ## Reviewing a copy change
 
+Most of the words are the pages', in `crates/phone-ui` and `crates/ui-parts`,
+where they are plain strings that nothing inventories: read them in a picture of
+the page (`just look`). What follows is for the words the iPhone app has itself,
+in its alerts, bars and native controls.
+
 `just ios lint` runs the copy inventory and its failure probes alongside the
 feature architecture checks. It runs without Xcode or a
 simulator. The English catalogue is
-`apps/apple/Amux/Resources/Localizable.xcstrings`, and report copy is in it
-like any other shipping screen's. Copy only the driving tools use is in
-`AmuxTestSupport/Sources/AmuxTestSupport/Resources/DebugCopy.xcstrings`, whose
-resource directory is excluded from Release.
+`apps/apple/Amux/Resources/Localizable.xcstrings`.
 
 Update the source and the catalogue together: a literal the catalogue lacks fails the
-inventory, and so does an entry no literal uses any more. Each catalogue entry has its
+inventory. Each catalogue entry has its
 English value and a comment locating its uses. Swift interpolation is shown
 as `%@` slots for review; the expression and its fallback literals are checked
-separately. These catalogues inventory the app's English copy. They do not
+separately. This inventories the app's English copy. It does not
 declare support for translated locales or infer localized number/plural
 formatting from Swift expressions. Copy returned by models and helpers is
 reviewed just like text written directly in a view.
 
-The checker validates `Localizable.xcstrings` (and `DebugCopy.xcstrings`)
+The checker validates `Localizable.xcstrings`
 against the mechanical punctuation rules and scans shipping iOS Swift sources
 (excluding `Amux/Debug/`, `AmuxTestSupport/` and generated files) for user-facing copy: `String(localized:)`, the words of an
 `AmuxLabel`, the `label:` of an `AmuxButton` or
-`AmuxMenuButton`, an `AmuxMenuItem`'s title, and an alert's title, message
+`AmuxMenuButton`, and an alert's title, message
 and buttons (`UIAlertController`, `UIAlertAction`), including fallback word
 literals inside string interpolations. Pure symbol/interpolation templates
 with no words (`"%@"`, `"+%@"`, `"⋯"`) and non-UI literals (accessibility

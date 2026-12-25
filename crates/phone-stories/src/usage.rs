@@ -8,7 +8,7 @@ use app_phone::{PhoneConfig, PhoneIntent, PhonePage};
 use app_world::{Machine, SESSION, WEEK, World};
 
 use crate::pocket::{
-    ADA, DAY, HOUR, MAC, MINUTE, PHONE, Pocket, Screens, repositories, said, titled,
+    ADA, DAY, HOUR, MAC, MINUTE, PHONE, Pocket, Scene, Screens, repositories, said, titled,
 };
 
 struct Work {
@@ -168,12 +168,7 @@ fn claude_fine(u: &mut Using) {
     });
 }
 
-pub fn write(screens: &Screens) {
-    nearly_out(screens);
-    today(screens);
-    no_limits(screens);
-    blocked(screens);
-}
+pub const SCENES: &[Scene] = &[nearly_out, today, no_limits, blocked];
 
 fn nearly_out(screens: &Screens) {
     let mut u = using();

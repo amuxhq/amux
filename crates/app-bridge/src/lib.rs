@@ -8,6 +8,8 @@ mod core;
 #[cfg(unix)]
 mod installed;
 #[cfg(unix)]
+mod page;
+#[cfg(unix)]
 mod unix;
 
 pub use core::{FileRead, ReadFile};
@@ -18,6 +20,11 @@ use std::sync::OnceLock;
 use app_embedded::Phone;
 pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_values::{AccountReply, AccountRequest, BridgeError, Lifecycle};
+#[cfg(unix)]
+pub use page::{
+    BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar, DrawnField, DrawnPage,
+    DrawnSheet, PageHost,
+};
 
 /// What a stopped runtime answers.
 const STOPPED: &str = "the runtime has stopped";

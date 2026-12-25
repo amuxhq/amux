@@ -1,0 +1,11 @@
+button Back
+button signer, work
+button More
+text Are you there?
+text Worked for <t>
+text Signed in and ready.
+field Reply
+button Attach
+button fake-model, Medium
+button Dictate
+button Send | Nothing is written (off)

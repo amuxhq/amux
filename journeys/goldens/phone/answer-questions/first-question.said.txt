@@ -1,0 +1,20 @@
+button Back
+button asker, work
+button More
+text Add a settings screen.
+heading 3 questions
+button More
+button Layout (selected)
+button Entry
+button Order
+button Review
+text How should the settings screen be laid out?
+text Sidebar
+text Relay    │ Address  relay.amux.dev\nTheme    │ Keepalive <t>\nKeys     │
+button Sidebar
+button Stacked
+button Something else…
+button Add a Note
+button Skip
+button Next (off)
+button Reply Instead

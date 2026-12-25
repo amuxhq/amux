@@ -32,8 +32,9 @@ use crate::layout::{Laid, Placing, Shop};
 use crate::list::{Listed, Rolled, RowId};
 use crate::paint::Pixels;
 use crate::pick::Reads;
-use crate::sideways::Sideways;
-use crate::text::{Cut, Lines, Paragraph, Shaped, Span};
+use crate::sideways::{Aside, Sideways};
+use crate::swipe::Swipe;
+use crate::text::{Cut, HOLE, Lines, Paragraph, Shaped, Span};
 use crate::window::{Ask, Clip, Cursor, Edit, Input, KeyPress, Modifiers, Shortcut, Time, Typing};
 
 /// What tells one element from the others for as long as it is on screen: its
@@ -74,12 +75,9 @@ impl<A> Offer<A> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item<A> {
     Line,
-    Do {
-        name: String,
-        offer: Offer<A>,
-        ticked: bool,
-        shortcut: Option<Shortcut>,
-    },
+    /// What the items after it are, up to the next line or title.
+    Title(String),
+    Do(Choice<A>),
     /// One of the system's own commands for words, done by whatever has the
     /// keyboard or is selected.
     Edit {
@@ -96,6 +94,56 @@ pub enum Item<A> {
         shortcut: Option<Shortcut>,
     },
     Under(String, Vec<Item<A>>),
+}
+
+/// Something to choose in a menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice<A> {
+    pub name: String,
+    pub offer: Offer<A>,
+    pub ticked: bool,
+    pub shortcut: Option<Shortcut>,
+    /// A line under the name, which a phone's menus have.
+    pub more: Option<String>,
+    /// It deletes something, or is to be chosen with care: a phone's menu has
+    /// it in red.
+    pub warns: bool,
+}
+
+impl<A> Item<A> {
+    pub fn new(name: impl Into<String>, offer: Offer<A>) -> Self {
+        Self::Do(Choice {
+            name: name.into(),
+            offer,
+            ticked: false,
+            shortcut: None,
+            more: None,
+            warns: false,
+        })
+    }
+
+    pub fn ticked(self, ticked: bool) -> Self {
+        self.with(|it| it.ticked = ticked)
+    }
+
+    pub fn keys(self, shortcut: Option<Shortcut>) -> Self {
+        self.with(|it| it.shortcut = shortcut)
+    }
+
+    pub fn more(self, more: Option<String>) -> Self {
+        self.with(|it| it.more = more)
+    }
+
+    pub fn warns(self, warns: bool) -> Self {
+        self.with(|it| it.warns = warns)
+    }
+
+    fn with(mut self, set: impl FnOnce(&mut Choice<A>)) -> Self {
+        if let Self::Do(it) = &mut self {
+            set(it);
+        }
+        self
+    }
 }
 
 /// What is done with some words.
@@ -202,6 +250,7 @@ pub(crate) struct Style {
     pub radii: [f32; 4],
     pub shadow: Option<Shadow>,
     pub fade: f32,
+    pub beside_glance: f32,
     pub clips: bool,
     pub hover_group: bool,
     pub on_hover: bool,
@@ -251,6 +300,7 @@ impl Default for Style {
             radii: [0.0; 4],
             shadow: None,
             fade: 1.0,
+            beside_glance: 1.0,
             clips: false,
             hover_group: false,
             on_hover: false,
@@ -332,10 +382,18 @@ pub struct El<A> {
 pub(crate) struct Says<A> {
     pub press: Option<Offer<A>>,
     pub press_aside: Option<A>,
+    /// Instead, soon after a press.
+    pub press_again: Option<A>,
+    /// A finger that rests on it does it again and again.
+    pub repeats: bool,
+    /// Pressing it moves the keyboard: to the page of this number, or away.
+    pub hands_keys: Option<Option<u64>>,
     /// Opens when pressed.
     pub menu: Vec<Item<A>>,
     /// Opens with the pointer's second button.
     pub second: Vec<Item<A>>,
+    /// For a screen reader alone, beside what the menus have.
+    pub by_reader: Vec<Item<A>>,
     pub name: Option<String>,
     pub help: Option<String>,
     pub role: Option<Role>,
@@ -361,6 +419,11 @@ pub(crate) struct Says<A> {
     /// Not part of what is selected around it.
     pub aside: bool,
     pub for_pointer: bool,
+    /// A screen reader is not told of it or of what is in it.
+    pub unsaid: bool,
+    /// Words to say to a screen reader whenever it is something else, and
+    /// what.
+    pub announces: Option<(Id, Rc<str>)>,
     /// Tab does not stop at it.
     pub passed_by: bool,
     /// Tab stops at it while it has more than shows.
@@ -379,8 +442,12 @@ impl<A> Says<A> {
         Self {
             press: None,
             press_aside: None,
+            press_again: None,
+            repeats: false,
+            hands_keys: None,
             menu: Vec::new(),
             second: Vec::new(),
+            by_reader: Vec::new(),
             name: None,
             help: None,
             role: None,
@@ -401,6 +468,8 @@ impl<A> Says<A> {
             selects: None,
             aside: false,
             for_pointer: false,
+            unsaid: false,
+            announces: None,
             passed_by: false,
             read_by_key: false,
             holds: None,
@@ -447,7 +516,10 @@ pub(crate) enum Kind<A> {
     Picture(Arc<Pixels>),
     Page(u64),
     Scroll(Box<El<A>>),
-    Sideways(Box<El<A>>),
+    /// What is in it, and whether it opens on its end.
+    Sideways(Box<El<A>>, bool),
+    /// A row, what is before it, so many, and what is after it.
+    Swiped(Vec<El<A>>, usize),
     List(Rc<dyn Listed<A>>),
     Slot(Box<dyn AnyFilling<A>>, Vec<El<A>>),
 }
@@ -481,7 +553,7 @@ impl<A> El<A> {
     }
 
     /// The same thing wherever on the screen it is moved to.
-    pub(crate) fn id_anywhere(mut self, id: Id) -> Self {
+    pub fn id_anywhere(mut self, id: Id) -> Self {
         (self.key, self.anywhere) = (Some(id.0), true);
         self
     }
@@ -681,7 +753,8 @@ impl<A> El<A> {
                 Kind::Words(words, all(kids))
             }
             Kind::Scroll(kid) => Kind::Scroll(Box::new(kid.scaled(by))),
-            Kind::Sideways(kid) => Kind::Sideways(Box::new(kid.scaled(by))),
+            Kind::Sideways(kid, end) => Kind::Sideways(Box::new(kid.scaled(by)), end),
+            Kind::Swiped(kids, before) => Kind::Swiped(all(kids), before),
             kind => kind,
         };
         self
@@ -913,9 +986,36 @@ impl<A> El<A> {
         self
     }
 
+    /// What the second press of two in a row does; the first does what one
+    /// press does, at once.
+    pub fn press_again(mut self, action: A) -> Self {
+        self.says.press_again = Some(action);
+        self
+    }
+
+    /// Pressed, it brings the keyboard to the view of the app's own with this
+    /// number ([`hosted`]), or puts it away.
+    pub fn hands_keys(mut self, to: Option<u64>) -> Self {
+        self.says.hands_keys = Some(to);
+        self
+    }
+
+    /// What a press does is done again and again while a finger stays.
+    pub fn repeats(mut self) -> Self {
+        self.says.repeats = true;
+        self
+    }
+
     /// Opens a menu when pressed.
     pub fn menu(mut self, items: Vec<Item<A>>) -> Self {
         self.says.menu = items;
+        self
+    }
+
+    /// What a hand does to it some other way than by a press or a menu, for a
+    /// screen reader to offer by name.
+    pub fn by_reader(mut self, items: Vec<Item<A>>) -> Self {
+        self.says.by_reader = items;
         self
     }
 
@@ -928,6 +1028,21 @@ impl<A> El<A> {
     /// What it is called, where that is not the words in it.
     pub fn name(mut self, name: impl Into<String>) -> Self {
         self.says.name = Some(name.into());
+        self
+    }
+
+    /// Drawn only: what it says is said by something else, so a screen reader
+    /// is told of neither it nor what is in it.
+    pub fn unsaid(mut self) -> Self {
+        self.says.unsaid = true;
+        self
+    }
+
+    /// A screen reader says `words` each time `what` is something else than
+    /// it was, on an element that was there before: not as a page opens.
+    pub fn announces(mut self, what: impl Hash, words: impl Into<String>) -> Self {
+        let what = Id::ROOT.within(what);
+        self.says.announces = Some((what, words.into().into()));
         self
     }
 
@@ -966,6 +1081,11 @@ impl<A> El<A> {
         self
     }
 
+    /// Pressing it opens and closes what is under it, and that is open or not.
+    pub fn folds(self, open: bool) -> Self {
+        self.on(open).role(Role::DisclosureTriangle)
+    }
+
     pub fn role(mut self, role: Role) -> Self {
         self.says.role = Some(role);
         self
@@ -988,7 +1108,8 @@ impl<A> El<A> {
     }
 
     /// The same, and a menu over the selected words offers these before
-    /// Copy.
+    /// Copy. Beside a finger's selection, where there is room for few, Copy is
+    /// first, and what comes after a line here is after all the others.
     pub fn selects_with(mut self, menu: impl Fn(&str) -> Vec<Item<A>> + 'static) -> Self {
         self.says.selects = Some(Some(Rc::new(menu)));
         self
@@ -1052,6 +1173,14 @@ impl<A> El<A> {
             until: Until::Left(rests),
             what: card,
         }));
+        self
+    }
+
+    /// How strongly it is drawn while the card of another that
+    /// [glances](Self::glances) is open, so that the one the card is of
+    /// stands out: the bars of a chart.
+    pub fn beside_glance(mut self, by: f32) -> Self {
+        self.style.beside_glance = by;
         self
     }
 
@@ -1217,6 +1346,14 @@ pub fn page<A>(page: u64) -> El<A> {
     El::new(Kind::Page(page)).grow().grow_down()
 }
 
+/// The place of another view the system draws, by a number no page has: the
+/// field one types in on a phone. It is as tall as that view last said it is
+/// ([`Input::PageTall`]), within the most it is given.
+#[track_caller]
+pub fn hosted<A>(view: u64) -> El<A> {
+    El::new(Kind::Page(view)).grow()
+}
+
 /// Scrolls up and down what is taller than it. Where it is scrolled to is
 /// kept by its key, so what is another thing to the person needs another key:
 /// one chat would otherwise open where the last one was left.
@@ -1231,8 +1368,29 @@ pub fn scroll<A>(key: impl Hash, what: El<A>) -> El<A> {
 /// around it. Where it is scrolled to is kept by its key.
 #[track_caller]
 pub fn sideways<A>(key: impl Hash, what: El<A>) -> El<A> {
-    let el = El::new(Kind::Sideways(Box::new(what)));
+    let el = El::new(Kind::Sideways(Box::new(what), false));
     el.id(key).clip()
+}
+
+/// The same, opened on its end: the last of it is what it is about, and the
+/// rest leads there.
+#[track_caller]
+pub fn sideways_from_end<A>(key: impl Hash, what: El<A>) -> El<A> {
+    let el = El::new(Kind::Sideways(Box::new(what), true));
+    el.id(key).clip()
+}
+
+/// A row a finger pulls aside. As it goes to the right it shows what can be
+/// done with it that stands `before` it, and as it goes to the left what
+/// stands `after` it, each of them something pressed. The first of each side
+/// is at the edge, and a swipe all the way does it; Android's rows have only
+/// that one, under them. One row stands open at a time, until something else
+/// is touched.
+#[track_caller]
+pub fn swiped<A>(row: El<A>, before: Vec<El<A>>, after: Vec<El<A>>) -> El<A> {
+    let count = before.len();
+    let all = [row].into_iter().chain(before).chain(after);
+    El::new(Kind::Swiped(all.collect(), count))
 }
 
 /// Something with a life of its own, made once and kept by its key: a text
@@ -1354,6 +1512,31 @@ pub trait Kept<A> {
     fn takes_presses(&self) -> bool {
         self.takes_keys()
     }
+    /// Whether a finger that rests on it takes what is there, as a double
+    /// press does, and more as it goes on. It is asked for its menu as the
+    /// finger lifts.
+    fn takes_holds(&self) -> bool {
+        false
+    }
+    /// Where what a finger selected in it begins and stops, as carets: a
+    /// finger may take either and move it.
+    fn ends(&self) -> Option<[Rect; 2]> {
+        None
+    }
+    /// A finger takes one of them, the first or the last, which goes where it
+    /// is told the finger moved until that is let go.
+    fn take_end(&mut self, _last: bool) {}
+    /// It is done with what a finger selected in it.
+    fn unpick(&mut self) {}
+    /// What can be done with what a finger selected in it.
+    fn does_with_picked(&self) -> Vec<Item<A>> {
+        Vec::new()
+    }
+    /// Whether a finger that moves on it draws on it as a pointer held down
+    /// does, rather than scrolling what it is in.
+    fn takes_drags(&self) -> bool {
+        false
+    }
     /// Whether a key is its own while it has the keyboard, rather than for
     /// what is around it.
     fn takes_key(&self, press: &KeyPress) -> bool {
@@ -1366,6 +1549,10 @@ pub trait Kept<A> {
     /// Whether it scrolls this way, rather than what it is in.
     fn takes_scroll(&self, _by: Point) -> bool {
         true
+    }
+    /// What of it scrolls sideways as [`sideways`] does, under a finger too.
+    fn goes_aside(&self) -> Option<Aside> {
+        None
     }
     /// Whether something dragged from elsewhere can be let go in it.
     fn takes_drops(&self) -> bool {
@@ -1466,6 +1653,8 @@ pub(crate) enum Is<A> {
     List(Rolled<A>),
     /// One element that may be wider than its room.
     Sideways(Rc<RefCell<Sideways>>),
+    /// First the row, then what is before it and after it.
+    Swiped(Rc<RefCell<Swipe>>),
     /// A list's scroll bar.
     Bar(Rolled<A>),
     Slot(Filled<A>),
@@ -1515,13 +1704,14 @@ impl<A> Node<A> {
 
     /// Can be pressed, now or at another time.
     pub fn is_control(&self) -> bool {
-        self.says.press.is_some() || !self.says.menu.is_empty()
+        let says = &self.says;
+        says.press.is_some() || !says.menu.is_empty() || says.hands_keys.is_some()
     }
 
     pub fn is_ready(&self) -> bool {
         match &self.says.press {
             Some(offer) => offer.ready().is_some(),
-            None => !self.says.menu.is_empty(),
+            None => self.is_control(),
         }
     }
 
@@ -1535,7 +1725,21 @@ impl<A> Node<A> {
     /// The words in it.
     pub fn said(&self) -> String {
         match &self.is {
-            Is::Words(words) => words.borrow().paragraph().said(),
+            Is::Words(words) => {
+                let said = words.borrow().paragraph().said();
+                let mut among = self.kids.iter().map(|kid| kid.name());
+                let mut whole = String::with_capacity(said.len());
+                for part in said.split_inclusive(HOLE) {
+                    match part.strip_suffix(HOLE) {
+                        Some(before) => {
+                            whole.push_str(before);
+                            whole.push_str(&among.next().unwrap_or_default());
+                        }
+                        None => whole.push_str(part),
+                    }
+                }
+                whole
+            }
             Is::Slot(kept) => kept.borrow().said(),
             _ => {
                 let said = self.kids.iter().map(|kid| kid.name());

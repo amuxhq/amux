@@ -25,7 +25,7 @@ use crate::asks::form::{
 /// Omits large patches, rendered markdown, inline runs, and Rust-only wire
 /// [`crate::asks::ask::Answer`] payloads so mobile clients never serialize diffs across
 /// the bridge on every keystroke.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AskSpec {
     pub key: String,
     pub body: AskSpecBody,
@@ -34,7 +34,7 @@ pub struct AskSpec {
     pub default_to_no: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChoiceSpec {
     pub outcome: ChoiceOutcome,
     pub primary: bool,
@@ -42,7 +42,7 @@ pub struct ChoiceSpec {
     pub refuses: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AskSpecBody {
     Permission,
     Plan,
@@ -53,7 +53,7 @@ pub enum AskSpecBody {
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionSpec {
     pub multi_select: bool,
     pub allow_other: bool,
@@ -61,7 +61,7 @@ pub struct QuestionSpec {
     pub options: Vec<QuestionOptionSpec>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionOptionSpec {
     pub label: String,
     pub has_preview: bool,
@@ -135,7 +135,7 @@ pub enum AskMode {
 }
 
 /// Persistent interactive state for one open ask card.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AskDraft {
     pub ask_key: String,
     pub mode: AskMode,
@@ -154,15 +154,13 @@ pub struct AskDraft {
 }
 
 /// Interactive state for one question inside a question ask.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionDraftItem {
     /// Sorted unique option indices currently picked.
     pub picked: Vec<u32>,
     /// `None` when "Something else" is closed; `Some(text)` while open.
-    #[uniffi(default = None)]
     pub other: Option<String>,
     /// Option index last highlighted/tapped (selects which preview is shown).
-    #[uniffi(default = None)]
     pub highlighted: Option<u32>,
     pub skipped: bool,
     /// Multi-select explicitly confirmed with nothing picked (TUI parity).
@@ -256,7 +254,7 @@ pub enum AskEvent {
 }
 
 /// Pure submission intent produced by [`ask_reduce`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Enum)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AskSubmit {
     Choice {
         choice: u32,
@@ -276,77 +274,62 @@ pub enum AskSubmit {
 
 /// Derived UI state so clients never re-derive choice partitioning, button
 /// enablement, preview selection, step status, or form validation rules.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AskViewState {
     pub mode: AskMode,
     pub can_send_reply: bool,
-    #[uniffi(default = None)]
     pub permission: Option<PermissionControls>,
-    #[uniffi(default = None)]
     pub plan: Option<PlanControls>,
-    #[uniffi(default = None)]
     pub access: Option<AccessControls>,
-    #[uniffi(default = None)]
     pub link: Option<LinkControls>,
-    #[uniffi(default = None)]
     pub deny_note: Option<DenyNoteView>,
-    #[uniffi(default = None)]
     pub questions: Option<QuestionsViewState>,
-    #[uniffi(default = None)]
     pub form: Option<FormViewState>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionControls {
-    #[uniffi(default = None)]
     pub primary: Option<u32>,
     pub scopes: Vec<u32>,
     pub denies: Vec<u32>,
     pub deny_opens_step: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanControls {
-    #[uniffi(default = None)]
     pub plain: Option<u32>,
-    #[uniffi(default = None)]
     pub switched: Option<u32>,
-    #[uniffi(default = None)]
     pub active_approve: Option<u32>,
     pub denies: Vec<u32>,
     pub show_switch: bool,
     pub note_required: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccessControls {
-    #[uniffi(default = None)]
     pub turn: Option<u32>,
-    #[uniffi(default = None)]
     pub session: Option<u32>,
-    #[uniffi(default = None)]
     pub active_grant: Option<u32>,
     pub denies: Vec<u32>,
     pub show_duration: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkControls {
     pub show_open: bool,
-    #[uniffi(default = None)]
     pub done: Option<u32>,
     pub declines: Vec<u32>,
     pub opened: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DenyNoteView {
     pub choices: Vec<DenyNoteChoice>,
     pub takes_note: bool,
     pub note_required: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DenyNoteChoice {
     pub index: u32,
     pub primary: bool,
@@ -355,7 +338,7 @@ pub struct DenyNoteChoice {
     pub can_submit: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionsViewState {
     pub step: u32,
     pub reviewing: bool,
@@ -365,12 +348,11 @@ pub struct QuestionsViewState {
     pub can_send_all: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionStepState {
     pub answered: bool,
     pub decided: bool,
     pub can_advance: bool,
-    #[uniffi(default = None)]
     pub preview_option: Option<u32>,
     pub summary: QuestionAnswerSummary,
 }
@@ -387,7 +369,7 @@ pub enum QuestionAnswerSummary {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FormViewState {
     /// Every current validation problem across all fields.
     pub problems: Vec<FormProblem>,
@@ -395,18 +377,15 @@ pub struct FormViewState {
     /// non-required errors, or all problems once submission was attempted).
     pub shown_problems: Vec<FormProblem>,
     pub can_submit: bool,
-    #[uniffi(default = None)]
     pub submit_choice: Option<u32>,
-    #[uniffi(default = None)]
     pub decline_choice: Option<u32>,
 }
 
 /// Result of initializing or reducing an ask card.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AskTransition {
     pub draft: AskDraft,
     pub view: AskViewState,
-    #[uniffi(default = None)]
     pub submit: Option<AskSubmit>,
 }
 

@@ -1,0 +1,7 @@
+button Cancel
+heading Pair a Device
+heading Pairing with desk
+text Number, <number>
+text Does desk show the same number? Confirm on both.
+button They Match
+text Nothing on desk? Open amux there.

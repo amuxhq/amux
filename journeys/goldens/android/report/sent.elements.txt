@@ -1,5 +1,0 @@
-report.screen | Report a Problem |  | 0,0,411,923
-report.cancel | Close |  | 8,66,40,40
-report.sent | Report sent | report-1 | 16,134,379,749
-report.receipt.id | report-1 |  | 16,219,67,18
-report.receipt.copy | Copy Reference |  | 95,205,128,48

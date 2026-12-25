@@ -14,12 +14,6 @@ interface NetworkWatcher {
     fun stop()
 }
 
-/** No-op [NetworkWatcher] for JVM tests or environments without connectivity monitoring. */
-object NoOpNetworkWatcher : NetworkWatcher {
-    override fun start(onChange: () -> Unit) = Unit
-    override fun stop() = Unit
-}
-
 /**
  * Tells of every change of the default network after the one the watch
  * started on: Wi-Fi to cellular, another Wi-Fi network, the network going or

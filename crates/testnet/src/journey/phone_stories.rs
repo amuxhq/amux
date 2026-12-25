@@ -1,7 +1,7 @@
 //! The phone stories. The shared ones run on either phone through the
 //! [`Driver`] it is driven by: the iPhone app on its simulator and the
-//! Android app on its emulator read the same identifiers, words and values,
-//! so each story is told once. The iPhone's own (buying, the local-network
+//! Android app on its emulator say the same words, so each story is told
+//! once. The iPhone's own (buying, the local-network
 //! permission, a push, resuming links) drive what only it has. Each is
 //! compared with its reviewed screens and proved by what the hosts recorded.
 
@@ -17,27 +17,27 @@ use serde_json::{Value, json};
 use super::common::*;
 use super::driver::{Client, Driver, Tab};
 use super::phone::{
-    AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, Target, at_work, golden_udid, labelled,
+    ACCOUNTS, AppError, BUNDLE_ID, Drawn, Launch, PhoneJourney, Target, at_work, golden_udid,
     simctl,
 };
 use super::{
-    Proved, items, negative_control, never_sent, phase, prompts, quoted, reflected_once, root,
+    Proved, items, negative_control, never_sent, phase, phone_acp, prompts, quoted, reflected_once,
+    root,
 };
 
 pub(crate) type Tell<D> = fn(&mut D) -> Proved;
 
 /// The stories either phone tells, in the order a whole run tells them.
 ///
-/// Every shared story runs on Android too. The iPhone's own stay off it:
+/// The iPhone's own stay off Android:
 /// buying and restoring (`purchase-restore`) needs Google Play Billing,
 /// which the Android app does not have yet; the local-network permission
 /// (`local-network`) is iOS's own, as Android browses with `NsdManager`
 /// behind no permission; a push that wakes the app (`push-wake`) needs a
 /// push delivered to it, which the Android app does not take yet; the
 /// link log `resume` reads is the simulator's, read from its app container;
-/// a crash (`crash`) is the one MetricKit describes, which Android has not;
-/// and the ACP agents' stories (`acp-*`) are written against the iPhone's
-/// driver, as the Android app does not offer ACP agents yet.
+/// and a crash (`crash`) is the one MetricKit describes, which Android has
+/// not.
 pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
     vec![
         ("reach-host", reach_host),
@@ -60,6 +60,11 @@ pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
         ("accessibility", accessibility),
         ("preview-localhost", preview_localhost),
         ("preview-vite", preview_vite),
+        ("acp-conversation", phone_acp::conversation),
+        ("acp-interrupt-and-queue", phone_acp::interrupt_and_queue),
+        ("acp-unresumable", phone_acp::unresumable),
+        ("acp-signed-out", phone_acp::signed_out),
+        ("fold-turns", fold_turns),
     ]
 }
 
@@ -72,14 +77,6 @@ fn stories() -> Vec<(&'static str, Tell<PhoneJourney>)> {
         ("push-wake", push_wake),
         ("resume", resume),
         ("crash", crash),
-        ("acp-conversation", super::phone_acp::conversation),
-        (
-            "acp-interrupt-and-queue",
-            super::phone_acp::interrupt_and_queue,
-        ),
-        ("acp-unresumable", super::phone_acp::unresumable),
-        ("acp-signed-out", super::phone_acp::signed_out),
-        ("fold-turns", fold_turns),
     ]);
     stories
 }
@@ -222,134 +219,157 @@ fn selected(native: bool, smoke: bool, named: Vec<String>) -> Result<Vec<String>
 
 // --- reading the phone ---------------------------------------------------
 
-/// The ask choice a person reads as `label`.
-pub(super) fn choice(drawn: &Drawn, label: &str) -> Result<String, String> {
-    let choices = || {
-        drawn
-            .iter()
-            .filter(|(name, _)| name.starts_with("ask.choice."))
-    };
-    choices()
-        .find(|(_, element)| element["label"] == label)
-        .map(|(name, _)| name.to_owned())
-        .ok_or_else(|| {
-            let offered: Vec<&Value> = choices().map(|(_, element)| &element["label"]).collect();
-            format!("no choice reads {label:?}; the card offers {offered:?}")
-        })
+/// Where a device the phone could pair with was found. An account says more
+/// than being near, so it is what is said where both are so.
+const FOUND: [&str; 2] = ["Nearby", "On your account"];
+
+fn only_found(row: &str, name: &str) -> bool {
+    FOUND.iter().any(|by| row == format!("{name}, {by}"))
 }
 
-/// The phone lists the machine it paired with by its own id and name.
-fn trusted_as(drawn: &Drawn, host_id: &str, name: &str) -> Result<(), String> {
-    let row = format!("hosts.row.{host_id}");
-    if drawn.has(&row) && drawn.label(&row).starts_with(&format!("{name}, ")) {
+/// The phone lists `name` as a device it is paired with, rather than one it
+/// has only found.
+fn trusted_as(drawn: &Drawn, name: &str) -> Result<(), String> {
+    let row = drawn.get(name).and_then(|row| row["name"].as_str());
+    if drawn.on("hosts") && row.is_some_and(|row| !only_found(row, name)) {
         Ok(())
     } else {
-        Err(format!(
-            "the phone does not list {name} ({host_id}) as a host: {:?}",
-            drawn.get(&row)
-        ))
+        Err(format!("the phone does not list {name} as paired: {row:?}"))
     }
+}
+
+/// The box a message is written in, which is called what writing in it would
+/// do ("Reply", "Queue a message") or why it waits. An ask stands where it
+/// was, so there is none while one is open.
+fn composer(drawn: &Drawn) -> Option<&Value> {
+    let written_in = drawn.on("conversation") && drawn.has("Attach");
+    let mut fields = drawn.iter().filter(|element| element["role"] == "field");
+    fields.next().filter(|_| written_in)
+}
+
+/// A chat is open with somewhere to write in it.
+pub(super) fn composes(drawn: &Drawn) -> bool {
+    composer(drawn).is_some()
+}
+
+fn composer_says(drawn: &Drawn) -> &str {
+    composer(drawn).map_or("", |field| field["name"].as_str().unwrap_or_default())
+}
+
+/// What is written and not sent.
+pub(super) fn draft(drawn: &Drawn) -> &str {
+    composer(drawn).map_or("", |field| field["value"].as_str().unwrap_or_default())
+}
+
+pub(super) fn can_send(drawn: &Drawn) -> bool {
+    drawn.enabled("Send") || drawn.enabled("Queue")
 }
 
 /// `text` waits in the composer, unsent, with Send off: what a chat that is
 /// not current does with a message, which nothing sends until the person
 /// does once it is current.
 fn kept_unsent(drawn: &Drawn, text: &str) -> bool {
-    drawn.value("chat.field") == text && !drawn.enabled("chat.send")
+    draft(drawn) == text && !can_send(drawn)
 }
 
 /// The open chat says `host` is out of reach: its own field and header.
-/// Any label saying so is not enough: the fleet under the chat offers to
-/// sign in to a machine out of reach while the chat still reads as
-/// connecting, and the header says "<host> · out of reach" while the chat
-/// is detached from a machine still listed as reachable.
+/// The header says "<host> · out of reach" instead while the chat is detached
+/// from a machine still listed as reachable.
 fn out_of_reach(drawn: &Drawn, host: &str) -> bool {
-    drawn.label("chat.field") == format!("{host} is out of reach · your draft is kept")
-        && drawn.label("chat.header") == format!("{host} · away")
+    composer_says(drawn) == format!("{host} is out of reach · your draft is kept")
+        && titled(drawn, &format!("{host} · away"))
 }
 
-/// The chat is current: its header says its machine is linked and the
-/// composer sends. A chat still dialling its machine reads "Reply" too, but
-/// its header says it is detached.
+/// The bar over the page says `under` under the page's name.
+fn titled(drawn: &Drawn, under: &str) -> bool {
+    let under = format!(", {under}");
+    drawn.names().any(|name| name.ends_with(&under))
+}
+
+/// The chat is current: its header says where the agent works rather than why
+/// it cannot be reached there, and the composer sends. A chat still dialling
+/// its machine reads "Reply" too, but its header says it is out of reach.
 fn current(drawn: &Drawn) -> bool {
-    drawn.value("chat.header") == "live"
-        && matches!(drawn.label("chat.field"), "Reply" | "Queue a message")
+    matches!(composer_says(drawn), "Reply" | "Queue a message")
+        && !drawn.says("· out of reach")
+        && !drawn.says("· away")
 }
 
-/// The prompts waiting under the feed, oldest first: each one's words and
+/// The prompts waiting over the composer, oldest first: each one's words and
 /// how it waits.
 pub(super) fn queued(drawn: &Drawn) -> Vec<(String, String)> {
-    let mut rows: Vec<(u32, &Value)> = drawn
-        .iter()
-        .filter_map(|(name, element)| {
-            let index = name.strip_prefix("chat.queued.")?;
-            index
-                .bytes()
-                .all(|byte| byte.is_ascii_digit())
-                .then(|| index.parse().ok())
-                .flatten()
-                .map(|index| (index, element))
-        })
-        .collect();
-    rows.sort_by_key(|(index, _)| *index);
-    rows.into_iter()
-        .map(|(_, element)| {
-            (
-                element["label"].as_str().unwrap_or_default().to_owned(),
-                element["value"].as_str().unwrap_or_default().to_owned(),
-            )
-        })
+    let waiting = drawn.names().skip_while(|name| *name != "Waiting messages");
+    let names: Vec<&str> = waiting.skip(1).collect();
+    names
+        .windows(2)
+        .filter(|pair| matches!(pair[1], "queued" | "steered"))
+        .map(|pair| (pair[0].to_owned(), pair[1].to_owned()))
         .collect()
 }
 
-pub(super) fn asking(drawn: &Drawn, question: &str) -> bool {
-    drawn.label("ask.question") == question
+/// How many times the chat says `text`.
+pub(super) fn replies(drawn: &Drawn, text: &str) -> usize {
+    match drawn.on("conversation") {
+        true => drawn.count(text),
+        false => 0,
+    }
 }
 
-/// How many of the chat's rows hold `text`. Android draws a row's prose in
-/// a `markdown.root` of its own inside the row, so the row's own label is
-/// empty there and the prose is counted where it is drawn.
-pub(super) fn replies(drawn: &Drawn, text: &str) -> usize {
-    drawn
-        .iter()
-        .filter(|(name, element)| {
-            (name.starts_with("chat.row") || name.starts_with("markdown.root"))
-                && element["label"]
-                    .as_str()
-                    .is_some_and(|label| label.contains(text))
-        })
-        .count()
+/// The lines saying how each turn ended, oldest first.
+fn turn_lines(drawn: &Drawn) -> impl Iterator<Item = &Value> {
+    let ended = [
+        "Worked for ",
+        "Stopped after ",
+        "Failed after ",
+        "Ended after ",
+    ];
+    drawn.iter().filter(move |element| {
+        let name = element["name"].as_str().unwrap_or_default();
+        drawn.on("conversation") && ended.iter().any(|ended| name.starts_with(ended))
+    })
+}
+
+/// The chat shows a turn that has ended.
+pub(super) fn ended(drawn: &Drawn) -> bool {
+    turn_lines(drawn).next().is_some()
+}
+
+/// Opens or folds the turn whose line is the `at`th on the screen, or the
+/// last with None.
+fn turn_over<D: Driver>(journey: &mut D, at: Option<usize>) -> Result<(), String> {
+    journey.act("a turn's line", json!({"kind": "tap"}), |drawn| match at {
+        Some(at) => turn_lines(drawn).nth(at),
+        None => turn_lines(drawn).last(),
+    })
 }
 
 fn plan_card(drawn: &Drawn) -> bool {
-    drawn.has("ask") && drawn.has("ask.approve")
+    drawn.has("Approve")
 }
 
-/// No row on the phone is a step writing the plan file.
+/// Nothing on the phone is a step writing the plan file.
 fn no_plan_file(drawn: Drawn) -> Result<Drawn, String> {
-    let shown: Vec<String> = drawn
+    match ["/.claude/plans/", "move-the-journal.md"]
         .iter()
-        .filter(|(_, element)| {
-            let label = element["label"].as_str().unwrap_or_default();
-            ["/.claude/plans/", "move-the-journal.md"]
-                .iter()
-                .any(|part| label.contains(part))
-        })
-        .map(|(name, element)| format!("{name}: {}", element["label"]))
-        .collect();
-    if shown.is_empty() {
-        Ok(drawn)
-    } else {
-        Err(format!("the plan file shows as a step: {shown:?}"))
+        .find(|part| drawn.says(part))
+    {
+        None => Ok(drawn),
+        Some(part) => Err(format!("the plan file shows as a step, naming {part}")),
     }
+}
+
+/// The chat's overview is open over it.
+fn overview(drawn: &Drawn) -> bool {
+    drawn.on("conversation") && drawn.has("Files")
 }
 
 /// The chat's overview names the branch the agent's folder is on.
 fn on_branch(drawn: &Drawn, branch: &str) -> Result<(), String> {
-    match drawn.field("chat.overview.branch", "value") {
-        said if *said == branch => Ok(()),
-        said => Err(format!(
-            "the overview does not say it is on {branch:?}: {said}"
+    match overview(drawn) && drawn.has(branch) {
+        true => Ok(()),
+        false => Err(format!(
+            "the overview does not say it is on {branch:?}:\n{}",
+            drawn.record()
         )),
     }
 }
@@ -411,30 +431,69 @@ fn reviewed(chat: &Value, comment: &str) -> Result<(Value, String), String> {
 
 // --- acts ----------------------------------------------------------------
 
+/// Writes `text` in the open chat's composer, after what it holds.
+pub(super) fn write<D: Driver>(journey: &mut D, text: &str) -> Result<(), String> {
+    journey.act(
+        "the composer",
+        json!({"kind": "type", "text": text}),
+        composer,
+    )
+}
+
+/// Sends what is written: into the queue where the agent is at work.
+pub(super) fn press_send<D: Driver>(journey: &mut D) -> Result<(), String> {
+    journey.act("Send", json!({"kind": "tap"}), |drawn| {
+        let mut buttons = ["Send", "Queue"].into_iter();
+        buttons.find_map(|name| drawn.get(name).filter(|_| drawn.enabled(name)))
+    })
+}
+
+pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String> {
+    write(journey, text)?;
+    press_send(journey)
+}
+
+/// The draft cleared.
+pub(super) fn clear_draft<D: Driver>(journey: &mut D) -> Result<(), String> {
+    journey.act("the composer", json!({"kind": "clear"}), composer)?;
+    journey.wait(
+        |drawn| composes(drawn) && draft(drawn).is_empty(),
+        "the draft cleared",
+    )?;
+    Ok(())
+}
+
 /// The phone's browser finds `host` and lists it as ready to pair; its Pair
 /// asks `host`, and the phone shows the number to compare.
 pub(super) fn compare_with<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
     journey.tab(Tab::Devices)?;
     journey.found(host)?;
-    let pair = format!("hosts.pair.{}", journey.host_id(host));
-    journey.wait_for(&[&pair])?;
-    journey.tap(&pair)?;
-    let name = host.to_owned();
     journey.wait(
-        |drawn| drawn.has("pair.match") && drawn.value("pair.name") == name,
+        |drawn| drawn.on("hosts") && drawn.names().any(|name| only_found(name, host)),
+        &format!("{host} found"),
+    )?;
+    journey.perform(host, "Pair")?;
+    journey.wait(
+        |drawn| drawn.has("They Match") && drawn.has(&format!("Pairing with {host}")),
         &format!("the number to compare with {host}"),
     )?;
     Ok(())
 }
 
+/// Digits alone, as a person compares them.
+fn digits(said: &str) -> String {
+    said.chars().filter(char::is_ascii_digit).collect()
+}
+
 /// The person at the phone says the numbers match, and so does the one at
 /// `host`, whose own number is the phone's; the two are then paired.
 pub(super) fn agree_with<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
-    let shown = journey
-        .wait_for(&["pair.number"])?
-        .value("pair.number")
-        .to_owned();
-    journey.tap("pair.match")?;
+    let drawn = journey.wait_for(&["Number", "They Match"])?;
+    let number = drawn
+        .get("Number")
+        .and_then(|number| number["name"].as_str());
+    let shown = digits(number.unwrap_or_default());
+    journey.tap("They Match")?;
     let asked = journey.request(
         Control::AnswerAsk {
             host: host.to_owned(),
@@ -442,19 +501,25 @@ pub(super) fn agree_with<D: Driver>(journey: &mut D, host: &str) -> Result<(), S
         },
         None,
     )?;
-    if asked["number"] != json!(shown) {
+    if shown.is_empty() || digits(asked["number"].as_str().unwrap_or_default()) != shown {
         return Err(format!(
             "{host} showed another number than {shown}: {asked}"
         ));
     }
-    journey.wait_for(&["pair.done"])?;
-    journey.tap("pair.done")?;
+    paired_with(journey, host)?;
     journey.tab(Tab::Devices)?;
-    let row = format!("hosts.row.{}", journey.host_id(host));
     journey.wait(
-        |drawn| drawn.has(&row) && !drawn.has("pair"),
+        |drawn| trusted_as(drawn, host).is_ok(),
         &format!("{host} paired"),
     )?;
+    Ok(())
+}
+
+/// The phone says it paired with `host`, which is put away.
+fn paired_with<D: Driver>(journey: &mut D, host: &str) -> Result<(), String> {
+    journey.wait_for(&[&format!("Paired with {host}"), "Done"])?;
+    journey.tap("Done")?;
+    journey.wait(|drawn| !drawn.on("pair"), "the pairing put away")?;
     Ok(())
 }
 
@@ -464,39 +529,29 @@ pub(super) fn pair_by_asking<D: Driver>(journey: &mut D, host: &str) -> Result<(
     agree_with(journey, host)
 }
 
-pub(super) fn open_agent<D: Driver>(journey: &mut D, name: &str) -> Result<String, String> {
-    let agent = journey.agent_id(name);
+pub(super) fn open_agent<D: Driver>(journey: &mut D, name: &str) -> Result<(), String> {
     journey.tab(Tab::Agents)?;
-    journey.wait_for(&[&format!("home.row.{agent}")])?;
-    journey.tap(&format!("home.row.{agent}"))?;
-    journey.wait_for(&["chat.field"])?;
-    Ok(agent)
+    back_to_row(journey, name)?;
+    journey.tap(name)?;
+    journey.wait(composes, &format!("the chat with {name}"))?;
+    Ok(())
 }
 
-pub(super) fn send<D: Driver>(journey: &mut D, text: &str) -> Result<(), String> {
-    journey.type_text("chat.field", text)?;
-    journey.wait(
-        |drawn| drawn.enabled("chat.send"),
-        "a message ready to send",
-    )?;
-    journey.tap("chat.send")
-}
-
-/// Waits for the fleet with the agent's row on it. An agent at work stands at
-/// the list's end, which can be past the screen's.
-pub(super) fn back_to_row<D: Driver>(
-    journey: &mut D,
-    agent: &str,
-    left: impl Fn(&Drawn) -> bool,
-) -> Result<(), String> {
-    let row = format!("home.row.{agent}");
-    let drawn = journey.wait(
-        |drawn| left(drawn) && drawn.iter().any(|(name, _)| name.starts_with("home.row.")),
-        "the fleet",
-    )?;
-    if !drawn.has(&row) {
-        journey.app(json!({"kind": "scroll", "direction": "bottom"}))?;
-        journey.wait_for(&[&row])?;
+/// The fleet with the agent's row in sight, which is looked for from the top
+/// of the list down: it keeps the place it was left at.
+pub(super) fn back_to_row<D: Driver>(journey: &mut D, agent: &str) -> Result<(), String> {
+    journey.wait(|drawn| drawn.on("agents"), "the fleet")?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    for direction in ["top", "down", "down", "down"].iter().cycle() {
+        journey.app(json!({"kind": "settle"}))?;
+        let drawn = journey.elements()?;
+        if drawn.has(agent) {
+            break;
+        }
+        if Instant::now() > deadline {
+            return Err(format!("{agent} is not in the fleet:\n{}", drawn.record()));
+        }
+        journey.app(json!({"kind": "scroll", "direction": direction}))?;
     }
     Ok(())
 }
@@ -509,100 +564,65 @@ pub(super) fn reopen<D: Driver>(
     ready: impl Fn(&Drawn) -> bool,
 ) -> Result<Drawn, String> {
     journey.back()?;
-    back_to_row(journey, agent, |drawn| !drawn.has("chat.field"))?;
-    journey.tap(&format!("home.row.{agent}"))?;
+    back_to_row(journey, agent)?;
+    journey.tap(agent)?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && ready(drawn),
+        |drawn| drawn.on("conversation") && ready(drawn),
         "the chat again",
     )
 }
 
-/// Leaves the chat for the fleet and opens it again with an ask standing
-/// where the composer was, so it is read with the keyboard down.
-fn reopen_card<D: Driver>(
-    journey: &mut D,
-    agent: &str,
-    ready: impl Fn(&Drawn) -> bool,
-) -> Result<Drawn, String> {
-    journey.back()?;
-    back_to_row(journey, agent, |drawn| !drawn.has("chat"))?;
-    journey.tap(&format!("home.row.{agent}"))?;
-    journey.wait(|drawn| drawn.has("ask") && ready(drawn), "the chat again")
-}
-
 /// Back from a chat to the fleet, once the page has finished leaving.
-fn back_to_fleet<D: Driver>(journey: &mut D) -> Result<(), String> {
+fn leave_chat<D: Driver>(journey: &mut D) -> Result<(), String> {
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat.field"), "the fleet")?;
+    journey.wait(|drawn| drawn.on("agents"), "the fleet")?;
     journey.app(json!({"kind": "settle"}))?;
     Ok(())
 }
 
-/// Back from a chat to the fleet.
-fn leave_chat<D: Driver>(journey: &mut D) -> Result<(), String> {
-    journey.back()?;
-    journey.wait(|drawn| !drawn.has("chat.field"), "the fleet")?;
-    Ok(())
-}
-
-/// Send back… opens the note the plan goes back with; the send-back under
+/// Send Back… opens the note the plan goes back with; the send-back under
 /// it is offered only once something is written.
-fn send_back<D: Driver>(journey: &mut D, card: &Drawn, note: &str) -> Result<(), String> {
-    journey.tap(&choice(card, "Send back…")?)?;
-    journey.wait_for(&["ask.note"])?;
-    journey.type_text("ask.note", note)?;
-    let drawn = journey.wait(
-        |drawn| {
-            drawn.iter().any(|(name, element)| {
-                name.starts_with("ask.choice.")
-                    && element["label"] == "Send back"
-                    && enabled_or_unsaid(element)
-            })
-        },
-        "a note ready to send back",
-    )?;
-    journey.tap(&choice(&drawn, "Send back")?)
-}
-
-/// An element that does not say it is disabled.
-fn enabled_or_unsaid(element: &Value) -> bool {
-    element
-        .get("enabled")
-        .is_none_or(|enabled| *enabled != false && !enabled.is_null())
+fn send_back<D: Driver>(journey: &mut D, note: &str) -> Result<(), String> {
+    journey.tap("Send Back…")?;
+    journey.type_text("What should change", note)?;
+    journey.tap("Send Back")
 }
 
 /// Plan picked as Codex's mode on the settings card the model chip opens;
 /// the card closed once the agent reports it.
 fn plan_mode<D: Driver>(journey: &mut D) -> Result<(), String> {
-    journey.tap("chat.model")?;
-    journey.wait_for(&["chat.settings.workmode.plan"])?;
-    // Codex's card holds more than fits above the chat, and the mode is the
-    // last thing on it; it is swiped once the card has finished rising.
+    let planning = |drawn: &Drawn| drawn.names().any(|name| name.ends_with(", Plan"));
+    let chip = |drawn: &Drawn| -> bool { composes(drawn) && planning(drawn) };
+    journey.act("the model chip", json!({"kind": "tap"}), model_chip)?;
+    journey.wait(|drawn| !composes(drawn), "the agent's settings")?;
+    // The mode is the last thing on the settings, which may hold more than
+    // fits; they are swiped once they have finished rising.
     journey.app(json!({"kind": "settle"}))?;
-    journey.app(json!({"kind": "scroll", "direction": "bottom", "identifier": "chat.settings.workmode.plan"}))?;
-    journey.app(json!({"kind": "settle"}))?;
-    journey.tap("chat.settings.workmode.plan")?;
-    // A list of settings that closes once one is picked needs no closing.
+    if !journey.elements()?.has("Plan") {
+        journey.app(json!({"kind": "scroll", "direction": "bottom"}))?;
+    }
+    journey.tap("Plan")?;
+    // Settings that close once one is picked need no closing.
     let drawn = journey.wait(
-        |drawn| {
-            drawn.value("chat.settings.workmode.plan") == "current"
-                || !drawn.has("chat.settings") && drawn.label("chat.model").contains("Plan")
-        },
+        |drawn| chip(drawn) || drawn.selected("Plan"),
         "plan mode current",
     )?;
-    // A card that closes once a setting is picked can go between reading
-    // the screen and the tap; only a card still open needs closing.
-    if drawn.has("chat.settings")
-        && let Err(error) = journey.tap("chat.settings.close")
-        && journey.elements()?.has("chat.settings")
-    {
-        return Err(error);
+    if !composes(&drawn) {
+        journey.tap("Close")?;
     }
     journey.wait(
-        |drawn| !drawn.has("chat.settings") && drawn.label("chat.model").contains("Plan"),
-        "the settings card closed and the model chip naming the mode",
+        chip,
+        "the settings closed and the model chip naming the mode",
     )?;
     Ok(())
+}
+
+/// What the agent runs on, between Attach and Send.
+fn model_chip(drawn: &Drawn) -> Option<&Value> {
+    let under = drawn
+        .iter()
+        .skip_while(|element| element["name"] != "Attach");
+    under.skip(1).find(|element| element["role"] == "button")
 }
 
 /// The activity bar slides while the turn runs; under reduced motion it
@@ -610,7 +630,7 @@ fn plan_mode<D: Driver>(journey: &mut D) -> Result<(), String> {
 /// masked.
 pub(super) fn photograph_running<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
     journey.reduce_motion(true)?;
-    journey.screen(label, &["chat.activity", "chat.live"])?;
+    journey.screen(label)?;
     journey.reduce_motion(false)?;
     Ok(())
 }
@@ -618,7 +638,6 @@ pub(super) fn photograph_running<D: Driver>(journey: &mut D, label: &str) -> Res
 // --- the shared stories --------------------------------------------------
 
 fn reach_host<D: Driver>(journey: &mut D) -> Proved {
-    let desk = journey.host_id("desk");
     let prompt = "Hello from the phone.";
     let reply = "The desk is reachable.";
     let mut proved = Vec::new();
@@ -630,9 +649,9 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     // the local network before anything browses. Android browses with no
     // permission to ask for, so it has nothing to explain.
     if D::CLIENT == Client::Iphone {
-        journey.wait_for(&["home.localNetwork.look"])?;
-        journey.screen("first-run", &[])?;
-        journey.tap("home.localNetwork.look")?;
+        journey.wait_for(&["Look for Devices"])?;
+        journey.screen("first-run")?;
+        journey.tap("Look for Devices")?;
         proved.push("a first run explained the local network before browsing".to_owned());
     }
     proved.extend(journey.self_checks()?);
@@ -640,28 +659,25 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     // Unpaired: the phone's own browser finds the desk, and a phone paired
     // with nothing lists it on home, ready to pair.
     journey.found("desk")?;
-    journey.wait_for(&[&format!("home.pair.{desk}")])?;
-    journey.screen("found-not-paired", &[])?;
+    journey.wait(
+        |drawn| drawn.on("agents") && drawn.has("desk, Nearby"),
+        "the desk offered on home",
+    )?;
+    journey.screen("found-not-paired")?;
 
     // Pair asks the desk, and the phone shows the number to compare. Saying
     // yes here waits for the person at the desk, whose own yes pairs them.
     compare_with(journey, "desk")?;
-    journey.screen("pair-compare", &[])?;
+    journey.screen("pair-compare")?;
     agree_with(journey, "desk")?;
-    let row = format!("hosts.row.{desk}");
-    let drawn = journey.wait_for(&[&row])?;
-    trusted_as(&drawn, &desk, "desk")?;
-    let control = negative_control(trusted_as(&drawn, &desk, "laptop"))?;
-    journey.screen("paired", &[])?;
+    let drawn = journey.elements()?;
+    trusted_as(&drawn, "desk")?;
+    let control = negative_control(trusted_as(&drawn, "laptop"))?;
+    journey.screen("paired")?;
 
     // The desk's agent is in the fleet; the phone opens it, writes, and the
     // desk holds the prompt once and answers.
-    journey.tab(Tab::Agents)?;
-    let agent = journey.agent_id("desk-work");
-    let agent_row = format!("home.row.{agent}");
-    journey.wait_for(&[&agent_row])?;
-    journey.tap(&agent_row)?;
-    journey.wait_for(&["chat.field"])?;
+    open_agent(journey, "desk-work")?;
     send(journey, prompt)?;
     let heard = journey.wait_chat(
         "desk",
@@ -670,35 +686,20 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
         "desk-heard",
     )?;
     reflected_once(&heard, prompt)?;
-    journey.wait(
-        |drawn| labelled(drawn, reply),
-        "the desk's reply on the phone",
-    )?;
+    journey.wait(|drawn| drawn.says(reply), "the desk's reply on the phone")?;
 
     // Leaving the chat comes back to the fleet; opened again, the chat holds
     // the prompt and the reply.
-    journey.back()?;
-    journey.wait(
-        |drawn| drawn.has(&agent_row) && !drawn.has("chat.field"),
-        "the fleet",
-    )?;
-    journey.tap(&agent_row)?;
-    journey.wait(
-        |drawn| drawn.has("chat.row.turn-line") && labelled(drawn, reply),
-        "the chat opened again",
-    )?;
-    journey.screen("usable-chat", &["chat.row.turn-line"])?;
-    journey.bars("idle-bars")?;
-    journey.back()?;
-    journey.wait(
-        |drawn| drawn.has(&agent_row) && !drawn.has("chat.field"),
-        "the fleet",
-    )?;
+    reopen(journey, "desk-work", |drawn| {
+        ended(drawn) && drawn.says(reply)
+    })?;
+    journey.screen("usable-chat")?;
+    leave_chat(journey)?;
     proved.extend([
         "the phone's own browser found the desk in the net's scope and listed it as ready to pair".to_owned(),
         "the phone and the desk showed one number, and both people said yes before either trusted the other".to_owned(),
         control,
-        format!("the phone lists desk {desk} as its host after Pair"),
+        "the phone lists desk as its device after pairing".to_owned(),
         format!(
             "the desk's agent opened on the phone; the desk holds {} once and answered",
             quoted(prompt)
@@ -712,10 +713,10 @@ fn conversation_decision<D: Driver>(journey: &mut D) -> Proved {
     let agent = "decision-claude";
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let agent_id = open_agent(journey, agent)?;
+    open_agent(journey, agent)?;
     send(journey, PROMPT)?;
-    let card = journey.wait(
-        |drawn| drawn.has("ask") && labelled(drawn, "deploy --check") && labelled(drawn, "Allow"),
+    journey.wait(
+        |drawn| drawn.says("deploy --check") && drawn.has("Allow"),
         "the permission card",
     )?;
     let sent = journey.wait_chat(
@@ -726,10 +727,10 @@ fn conversation_decision<D: Driver>(journey: &mut D) -> Proved {
     )?;
     reflected_once(&sent, PROMPT)?;
     let control = negative_control(reflected_once(&sent, &format!("{PROMPT} (a wrong prompt)")))?;
-    journey.screen("permission", &[])?;
-    journey.tap(&choice(&card, "Allow")?)?;
+    journey.screen("permission")?;
+    journey.tap("Allow")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, REPLY),
+        |drawn| composes(drawn) && drawn.says(REPLY),
         "the settled turn",
     )?;
     let settled = journey.wait_chat(
@@ -757,13 +758,8 @@ fn conversation_decision<D: Driver>(journey: &mut D) -> Proved {
         return Err(format!("the provider did not receive one allow: {lines:?}"));
     }
     proved.push("the provider received exactly one allow".to_owned());
-    leave_chat(journey)?;
-    journey.tap(&format!("home.row.{agent_id}"))?;
-    journey.wait(
-        |drawn| drawn.has("chat.row.turn-line") && labelled(drawn, REPLY),
-        "the chat opened again",
-    )?;
-    journey.screen("settled", &["chat.row.turn-line"])?;
+    reopen(journey, agent, |drawn| ended(drawn) && drawn.says(REPLY))?;
+    journey.screen("settled")?;
     Ok(proved)
 }
 
@@ -771,27 +767,27 @@ fn decide_plan<D: Driver>(journey: &mut D) -> Proved {
     let agent = "planner";
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let agent_id = open_agent(journey, agent)?;
+    open_agent(journey, agent)?;
     send(journey, PLAN_PROMPT)?;
-    let card = no_plan_file(journey.wait(
-        |drawn| plan_card(drawn) && labelled(drawn, "Delete the old journal."),
+    no_plan_file(journey.wait(
+        |drawn| plan_card(drawn) && drawn.says("Delete the old journal."),
         "the plan and its decision",
     )?)?;
-    journey.screen("plan", &[])?;
-    send_back(journey, &card, PLAN_NOTE)?;
+    journey.screen("plan")?;
+    send_back(journey, PLAN_NOTE)?;
     no_plan_file(journey.wait(
         |drawn| {
             plan_card(drawn)
-                && labelled(drawn, "Plan sent back")
-                && labelled(drawn, PLAN_NOTE)
-                && labelled(drawn, "Keep the old journal for a week.")
+                && drawn.says("Plan sent back")
+                && drawn.says(PLAN_NOTE)
+                && drawn.says("Keep the old journal for a week.")
         },
         "the revised plan",
     )?)?;
-    journey.screen("revised", &[])?;
-    journey.tap("ask.approve")?;
+    journey.screen("revised")?;
+    journey.tap("Approve")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, PLAN_DONE),
+        |drawn| composes(drawn) && drawn.says(PLAN_DONE),
         "the approved plan's work",
     )?;
     let settled = journey.wait_chat(
@@ -818,10 +814,10 @@ fn decide_plan<D: Driver>(journey: &mut D) -> Proved {
         &decisions,
         "a note never written",
     ))?);
-    no_plan_file(reopen(journey, &agent_id, |drawn| {
-        labelled(drawn, PLAN_DONE) && drawn.has("chat.row.turn-line")
+    no_plan_file(reopen(journey, agent, |drawn| {
+        drawn.says(PLAN_DONE) && ended(drawn)
     })?)?;
-    journey.screen("approved", &["chat.row.turn-line"])?;
+    journey.screen("approved")?;
     Ok(proved)
 }
 
@@ -829,20 +825,19 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     let agent = "planner-codex";
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let agent_id = open_agent(journey, agent)?;
+    open_agent(journey, agent)?;
     plan_mode(journey)?;
     send(journey, PLAN_PROMPT)?;
     // The plan is in the chat while the turn still runs, with no decision;
     // opened again, it is read with the keyboard down.
-    let streaming = |drawn: &Drawn| {
-        labelled(drawn, "Delete the old journal.") && !drawn.has("ask") && at_work(drawn)
-    };
+    let streaming =
+        |drawn: &Drawn| drawn.says("Delete the old journal.") && composes(drawn) && at_work(drawn);
     journey.wait(streaming, "the plan streaming")?;
-    reopen(journey, &agent_id, streaming)?;
+    reopen(journey, agent, streaming)?;
     photograph_running(journey, "plan-streaming")?;
     journey.request(open_gate("plan-streamed"), None)?;
     journey.wait(
-        |drawn| plan_card(drawn) && labelled(drawn, "Delete the old journal."),
+        |drawn| plan_card(drawn) && drawn.says("Delete the old journal."),
         "the plan's decision",
     )?;
     journey.wait_chat(
@@ -851,22 +846,22 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
         |chat| phase(chat) == "NEEDS_YOU",
         "plan-needs-you",
     )?;
-    journey.screen("plan-ready", &[])?;
-    journey.tap("ask.approve")?;
+    journey.screen("plan-ready")?;
+    journey.tap("Approve")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, PLAN_DONE) && drawn.has("chat.row.turn-line"),
+        |drawn| composes(drawn) && drawn.says(PLAN_DONE) && ended(drawn),
         "the implemented plan's work",
     )?;
     // A second plan, sent back with a note: Codex plans again on it.
     plan_mode(journey)?;
     send(journey, ROTATE_PROMPT)?;
-    let card = journey.wait(
-        |drawn| plan_card(drawn) && labelled(drawn, "Delete logs older than a week."),
+    journey.wait(
+        |drawn| plan_card(drawn) && drawn.says("Delete logs older than a week."),
         "the second plan",
     )?;
-    send_back(journey, &card, ROTATE_NOTE)?;
+    send_back(journey, ROTATE_NOTE)?;
     journey.wait(
-        |drawn| plan_card(drawn) && labelled(drawn, "Delete logs older than a month."),
+        |drawn| plan_card(drawn) && drawn.says("Delete logs older than a month."),
         "the revised plan",
     )?;
     journey.wait_chat(
@@ -877,15 +872,10 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     )?;
     // Opened again, so it is read at rest: the decision stands where the
     // composer was.
-    journey.back()?;
-    back_to_row(journey, &agent_id, |drawn| !drawn.has("chat"))?;
-    let row = format!("home.row.{agent_id}");
-    journey.tap(&row)?;
-    journey.wait(
-        |drawn| plan_card(drawn) && labelled(drawn, "Delete logs older than a month."),
-        "the chat again",
-    )?;
-    journey.screen("sent-back", &[])?;
+    reopen(journey, agent, |drawn| {
+        plan_card(drawn) && drawn.says("Delete logs older than a month.")
+    })?;
+    journey.screen("sent-back")?;
     let expected = [
         ("plan", PLAN_PROMPT),
         ("default", IMPLEMENT),
@@ -917,82 +907,68 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
 fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let asker = open_agent(journey, "asker")?;
+    open_agent(journey, "asker")?;
     send(journey, "Add a settings screen.")?;
-    let first = |drawn: &Drawn| asking(drawn, "How should the settings screen be laid out?");
+    let first = |drawn: &Drawn| drawn.has("How should the settings screen be laid out?");
     journey.wait(first, "the first question")?;
-    reopen_card(journey, &asker, first)?;
-    journey.screen("first-question", &[])?;
+    reopen(journey, "asker", first)?;
+    journey.screen("first-question")?;
     // Picked, an option shows its preview above the options.
-    journey.tap("ask.option.1")?;
+    journey.tap("Stacked")?;
     journey.wait(
-        |drawn| drawn.value("ask.option.1") == "selected" && labelled(drawn, "Palette  terminal"),
+        |drawn| drawn.selected("Stacked") && drawn.says("Palette  terminal"),
         "Stacked's preview",
     )?;
-    journey.screen("stacked-preview", &[])?;
-    journey.tap("ask.next")?;
+    journey.screen("stacked-preview")?;
+    journey.tap("Next")?;
     // The second is answered in the person's own words.
     journey.wait(
-        |drawn| asking(drawn, "Where should the screen open from?"),
+        |drawn| drawn.has("Where should the screen open from?"),
         "the second question",
     )?;
-    journey.tap("ask.option.other")?;
-    journey.wait_for(&["ask.other"])?;
-    journey.type_text("ask.other", OTHER)?;
-    journey.wait(|drawn| drawn.enabled("ask.next"), "an answer typed")?;
-    journey.tap("ask.next")?;
+    journey.tap("Something else…")?;
+    journey.type_text("Something else", OTHER)?;
+    journey.tap("Next")?;
     // The third is skipped.
     journey.wait(
-        |drawn| asking(drawn, SKIPPED) && drawn.has("ask.skip"),
+        |drawn| drawn.has(SKIPPED) && drawn.has("Skip"),
         "the third question",
     )?;
-    journey.tap("ask.skip")?;
-    let review = journey.wait(
+    journey.tap("Skip")?;
+    journey.wait(
         |drawn| {
-            drawn.has("ask.send")
-                && labelled(drawn, "Stacked")
-                && labelled(drawn, &format!("“{OTHER}”"))
-                && labelled(drawn, "Skipped")
+            drawn.has("Send Answers")
+                && drawn.says("Stacked")
+                && drawn.says(&format!("“{OTHER}”"))
+                && drawn.says("Skipped")
         },
         "the answers for review",
     )?;
-    if review.value("ask.review.2") != "skipped" {
-        return Err(format!(
-            "the review does not hold the third question skipped: {:?}",
-            review.get("ask.review.2")
-        ));
-    }
-    reopen_card(journey, &asker, |drawn| drawn.has("ask.send"))?;
-    journey.screen("review", &[])?;
-    journey.tap("ask.send")?;
+    reopen(journey, "asker", |drawn| drawn.has("Send Answers"))?;
+    journey.screen("review")?;
+    journey.tap("Send Answers")?;
     let done = "Thanks, I'll build it that way.";
-    journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, done),
-        "the reply",
-    )?;
+    journey.wait(|drawn| composes(drawn) && drawn.says(done), "the reply")?;
     journey.wait_chat("desk", "asker", |chat| phase(chat) == "IDLE", "answered")?;
-    reopen(journey, &asker, |drawn| {
-        labelled(drawn, done) && drawn.has("chat.row.turn-line")
-    })?;
-    journey.screen("answered", &["chat.row.turn-line"])?;
+    reopen(journey, "asker", |drawn| drawn.says(done) && ended(drawn))?;
+    journey.screen("answered")?;
 
     // A second ask, replied to instead in the person's own words.
     send(journey, PALETTE)?;
     journey.wait(
-        |drawn| asking(drawn, "Which palette should it open in?") && drawn.has("ask.reply"),
+        |drawn| drawn.has("Which palette should it open in?") && drawn.has("Reply Instead"),
         "the second ask",
     )?;
-    journey.tap("ask.reply")?;
-    journey.wait_for(&["ask.reply.text"])?;
-    journey.type_text("ask.reply.text", QUESTION_REPLY)?;
-    let written = |drawn: &Drawn| drawn.enabled("ask.reply.send");
+    journey.tap("Reply Instead")?;
+    journey.type_text("Reply in your own words", QUESTION_REPLY)?;
+    let written = |drawn: &Drawn| drawn.enabled("Send Reply");
     journey.wait(written, "a reply written")?;
-    reopen_card(journey, &asker, written)?;
-    journey.screen("reply-instead", &[])?;
-    journey.tap("ask.reply.send")?;
+    reopen(journey, "asker", written)?;
+    journey.screen("reply-instead")?;
+    journey.tap("Send Reply")?;
     let later = "I'll leave the palette for later.";
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, later),
+        |drawn| composes(drawn) && drawn.says(later),
         "the reply to the reply",
     )?;
     journey.wait_chat(
@@ -1003,15 +979,15 @@ fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
     )?;
     // The reply is the turn's work, folded under its line: opened, the turn
     // shows it between the line and the answer.
-    reopen(journey, &asker, |drawn| {
-        labelled(drawn, later) && drawn.has("chat.row.turn-line:2")
+    reopen(journey, "asker", |drawn| {
+        drawn.says(later) && turn_lines(drawn).count() > 1
     })?;
-    journey.tap("chat.row.turn-line:2")?;
+    turn_over(journey, None)?;
     journey.wait(
-        |drawn| labelled(drawn, QUESTION_REPLY),
+        |drawn| drawn.says(QUESTION_REPLY),
         "the replied turn opened",
     )?;
-    journey.screen("replied", &["chat.row.turn-line"])?;
+    journey.screen("replied")?;
     let decisions = control_responses(&journey.provider_input("asker", "answers")?)?;
     answered(&decisions, &answers())?;
     replied(&decisions, QUESTION_REPLY)?;
@@ -1027,46 +1003,57 @@ fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
     ])
 }
 
+/// The form's team, which says what is picked: "Team *: FOX".
+fn team(drawn: &Drawn) -> Option<&Value> {
+    drawn.iter().find(|element| {
+        let name = element["name"].as_str().unwrap_or_default();
+        name.starts_with("Team") && name.contains(": ")
+    })
+}
+
+fn in_team(drawn: &Drawn, picked: &str) -> bool {
+    let name = team(drawn).and_then(|team| team["name"].as_str());
+    name.is_some_and(|name| name.ends_with(&format!(": {picked}")))
+}
+
 fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
     // A tool server's form, its fields in the order the server wrote.
-    let filer = open_agent(journey, "filer")?;
+    open_agent(journey, "filer")?;
     send(journey, "File the reconnect flake.")?;
-    journey.wait_for(&["ask.field.title", "ask.field.team", "ask.field.estimate"])?;
-    reopen_card(journey, &filer, |drawn| drawn.has("ask.field.title"))?;
-    journey.screen("form", &[])?;
-    journey.type_text("ask.field.title", FORM_TITLE)?;
-    // A choice with no default starts unchosen: the person opens it and picks.
-    journey.tap("ask.field.team")?;
-    journey.choose("FOX")?;
     journey.wait(
-        |drawn| drawn.value("ask.field.team") == "FOX",
-        "the team picked",
+        |drawn| drawn.has("Title") && team(drawn).is_some() && drawn.has("Estimate"),
+        "the form",
     )?;
-    journey.type_text("ask.field.estimate", "3")?;
+    reopen(journey, "filer", |drawn| drawn.has("Title"))?;
+    journey.screen("form")?;
+    journey.type_text("Title", FORM_TITLE)?;
+    // A choice with no default starts unchosen: the person opens it and picks.
+    journey.act("the team", json!({"kind": "tap"}), team)?;
+    journey.choose("FOX")?;
+    journey.wait(|drawn| in_team(drawn, "FOX"), "the team picked")?;
+    journey.type_text("Estimate", "3")?;
     let filled = |drawn: &Drawn| {
-        drawn.enabled("ask.submit")
-            && [("title", FORM_TITLE), ("team", "FOX"), ("estimate", "3")]
-                .iter()
-                .all(|(name, value)| drawn.value(&format!("ask.field.{name}")) == *value)
+        drawn.enabled("Submit")
+            && drawn.value("Title") == FORM_TITLE
+            && in_team(drawn, "FOX")
+            && drawn.value("Estimate") == "3"
     };
     journey.wait(filled, "the form filled and ready to submit")?;
     // Leaving the chat mid-form and coming back finds what was typed.
-    reopen_card(journey, &filer, filled)?;
-    journey.screen("form-kept", &[])?;
+    reopen(journey, "filer", filled)?;
+    journey.screen("form-kept")?;
     // What goes is what the form shows.
-    journey.tap("ask.submit")?;
+    journey.tap("Submit")?;
     let filed = "Filed it in Linear.";
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, filed),
+        |drawn| composes(drawn) && drawn.says(filed),
         "the filed reply",
     )?;
     journey.wait_chat("desk", "filer", |chat| phase(chat) == "IDLE", "filed")?;
-    reopen(journey, &filer, |drawn| {
-        labelled(drawn, filed) && drawn.has("chat.row.turn-line")
-    })?;
-    journey.screen("form-sent", &["chat.row.turn-line"])?;
+    reopen(journey, "filer", |drawn| drawn.says(filed) && ended(drawn))?;
+    journey.screen("form-sent")?;
     let decisions = control_responses(&journey.provider_input("filer", "form-answer")?)?;
     form_sent(&decisions, &form())?;
     let mut wrong = form();
@@ -1076,33 +1063,27 @@ fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
     // A link: Codex asks to let the server's tool run, then the server
     // sends a link, worded from its own message.
     leave_chat(journey)?;
-    let linker = open_agent(journey, "linker")?;
+    open_agent(journey, "linker")?;
     send(journey, "Check the relay's error rate.")?;
-    let card = journey.wait(
-        |drawn| drawn.has("ask") && labelled(drawn, "grafana"),
+    journey.wait(
+        |drawn| drawn.says("grafana") && drawn.has("Allow"),
         "the tool's ask",
     )?;
-    journey.tap(&choice(&card, "Allow")?)?;
+    journey.tap("Allow")?;
     journey.wait(
-        |drawn| drawn.has("ask.open") && labelled(drawn, "https://grafana.example.com/login"),
+        |drawn| drawn.has("Open Link") && drawn.says("https://grafana.example.com/login"),
         "the link",
     )?;
-    reopen_card(journey, &linker, |drawn| drawn.has("ask.open"))?;
-    journey.screen("link", &[])?;
-    let drawn = journey.elements()?;
-    journey.tap(&choice(&drawn, "I’m done")?)?;
+    reopen(journey, "linker", |drawn| drawn.has("Open Link"))?;
+    journey.screen("link")?;
+    journey.tap("I’m done")?;
     let reply = "I'll read the dashboards another way.";
-    journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, reply),
-        "the reply",
-    )?;
+    journey.wait(|drawn| composes(drawn) && drawn.says(reply), "the reply")?;
     journey.wait_chat("desk", "linker", |chat| phase(chat) == "IDLE", "linked")?;
     let results = codex_results(&journey.provider_input("linker", "link-answers")?)?;
     link_done(&results)?;
-    reopen(journey, &linker, |drawn| {
-        labelled(drawn, reply) && drawn.has("chat.row.turn-line")
-    })?;
-    journey.screen("link-done", &["chat.row.turn-line"])?;
+    reopen(journey, "linker", |drawn| drawn.says(reply) && ended(drawn))?;
+    journey.screen("link-done")?;
     Ok(vec![
         "the form asked for title, team and estimate in the server's order and showed the answers before they went".to_owned(),
         "leaving the chat mid-form and coming back found the values typed".to_owned(),
@@ -1117,13 +1098,20 @@ fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
     ])
 }
 
+/// The waiting prompt that is `at`th from the oldest, back in the composer.
+pub(super) fn take_back<D: Driver>(journey: &mut D, at: usize) -> Result<(), String> {
+    journey.act("Take Back", json!({"kind": "tap"}), |drawn| {
+        drawn.all("Take Back").nth(at)
+    })
+}
+
 fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let worker = open_agent(journey, "worker")?;
+    open_agent(journey, "worker")?;
     send(journey, RUN)?;
     journey.wait(
-        |drawn| labelled(drawn, "scripts/soak --for 1h") && at_work(drawn),
+        |drawn| drawn.says("scripts/soak --for 1h") && at_work(drawn),
         "the long run",
     )?;
     // While it works, prompts queue under the feed.
@@ -1137,32 +1125,26 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
             ]
     };
     journey.wait(both, "two queued")?;
-    reopen(journey, &worker, both)?;
+    reopen(journey, "worker", both)?;
     photograph_running(journey, "queued")?;
-    journey.bars("working-bars")?;
     // Withdrawn, the newest is a draft again, and cleared.
-    journey.tap("chat.queued.1.withdraw")?;
+    take_back(journey, 1)?;
     journey.wait(
         |drawn| {
-            drawn.value("chat.field") == WITHDRAWN
-                && queued(drawn) == [(STEER.to_owned(), "queued".to_owned())]
+            draft(drawn) == WITHDRAWN && queued(drawn) == [(STEER.to_owned(), "queued".to_owned())]
         },
         "the withdrawn prompt back in the composer",
     )?;
-    journey.clear("chat.field")?;
-    journey.wait(
-        |drawn| drawn.value("chat.field").is_empty(),
-        "the draft cleared",
-    )?;
+    clear_draft(journey)?;
     // The other goes into the turn now.
-    journey.tap("chat.queued.0.sendNow")?;
+    journey.tap("Send Now")?;
     let steered = |drawn: &Drawn| queued(drawn) == [(STEER.to_owned(), "steered".to_owned())];
     journey.wait(steered, "the prompt steered into the turn")?;
-    reopen(journey, &worker, steered)?;
+    reopen(journey, "worker", steered)?;
     photograph_running(journey, "steered")?;
     journey.request(open_gate("run-done"), None)?;
     journey.wait(
-        |drawn| queued(drawn).is_empty() && labelled(drawn, "The run finished.") && !at_work(drawn),
+        |drawn| queued(drawn).is_empty() && drawn.says("The run finished.") && !at_work(drawn),
         "the turn's end",
     )?;
     let settled = journey.wait_chat("desk", "worker", |chat| phase(chat) == "IDLE", "settled")?;
@@ -1170,10 +1152,10 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     reflected_once(&settled, STEER)?;
     never_sent(&settled, WITHDRAWN)?;
     let control = negative_control(never_sent(&settled, STEER))?;
-    reopen(journey, &worker, |drawn| {
-        labelled(drawn, "The run finished.") && drawn.has("chat.row.turn-line")
+    reopen(journey, "worker", |drawn| {
+        drawn.says("The run finished.") && ended(drawn)
     })?;
-    journey.screen("finished", &["chat.row.turn-line"])?;
+    journey.screen("finished")?;
     Ok(vec![
         "two prompts sent while the agent worked queued under the feed".to_owned(),
         "withdrawn, the newest came back to the composer as a draft and was cleared; the desk never received it".to_owned(),
@@ -1188,7 +1170,7 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
 fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "cabin")?;
-    let backups = open_agent(journey, "backups")?;
+    open_agent(journey, "backups")?;
     // The cabin goes out of reach: its daemon stops, its agent kept.
     journey.request(stop_daemon("cabin"), None)?;
     journey.wait(
@@ -1197,29 +1179,25 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     )?;
     // Send is off: the message stays in the composer, unsent, and is still
     // there after leaving the chat.
-    journey.type_text("chat.field", BACKUP)?;
+    write(journey, BACKUP)?;
     journey.wait(
         |drawn| kept_unsent(drawn, BACKUP),
         "the message kept unsent",
     )?;
-    reopen(journey, &backups, |drawn| {
+    reopen(journey, "backups", |drawn| {
         kept_unsent(drawn, BACKUP) && out_of_reach(drawn, "cabin")
     })?;
-    journey.screen("away", &[])?;
-    journey.bars("away-bars")?;
+    journey.screen("away")?;
 
     // The cabin back: the message is still in the composer, and Send sends
     // it.
     journey.request(restart_daemon("cabin"), None)?;
     journey.wait(
-        |drawn| drawn.value("chat.field") == BACKUP && drawn.enabled("chat.send"),
+        |drawn| draft(drawn) == BACKUP && can_send(drawn),
         "Send on again with the message kept",
     )?;
-    journey.tap("chat.send")?;
-    journey.wait(
-        |drawn| labelled(drawn, BACKUP_DONE) && drawn.has("chat.row.turn-line"),
-        "the reply",
-    )?;
+    press_send(journey)?;
+    journey.wait(|drawn| drawn.says(BACKUP_DONE) && ended(drawn), "the reply")?;
     let heard = journey.wait_chat(
         "cabin",
         "backups",
@@ -1228,10 +1206,10 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     )?;
     reflected_once(&heard, BACKUP)?;
     let control = negative_control(never_sent(&heard, BACKUP))?;
-    reopen(journey, &backups, |drawn| {
-        labelled(drawn, BACKUP_DONE) && drawn.has("chat.row.turn-line")
+    reopen(journey, "backups", |drawn| {
+        drawn.says(BACKUP_DONE) && ended(drawn)
     })?;
-    journey.screen("sent", &["chat.row.turn-line"])?;
+    journey.screen("sent")?;
     Ok(vec![
         "with the cabin out of reach, Send was off and the message stayed in the composer, unsent, across leaving the chat".to_owned(),
         format!(
@@ -1243,6 +1221,7 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
 }
 
 const LIMIT: &str = "Usage limit reached · resets ";
+const SIGNED_OUT: &str = "Claude needs you to sign in";
 const SIGN_IN: &str = "Run claude and sign in with /login on desk.";
 const RETRY: &str = "Signed in elsewhere? Send a message to try again.";
 
@@ -1252,17 +1231,17 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     // Stopped at a usage limit, the composer says so and when it resets
     // where the next message is typed, and sending still works. A screen
     // does not record the composer's words, so they are checked here.
-    let limit_named = |drawn: &Drawn| drawn.label("chat.field").starts_with(LIMIT);
-    let limited = open_agent(journey, "limited")?;
+    let limit_named = |drawn: &Drawn| composer_says(drawn).starts_with(LIMIT);
+    open_agent(journey, "limited")?;
     journey.wait(
-        |drawn| limit_named(drawn) && drawn.has("chat.field"),
+        |drawn| limit_named(drawn) && composes(drawn),
         "the limit named over the composer",
     )?;
-    reopen(journey, &limited, limit_named)?;
-    journey.screen("limit", &[])?;
+    reopen(journey, "limited", limit_named)?;
+    journey.screen("limit")?;
     send(journey, "Try again.")?;
     journey.wait(
-        |drawn| labelled(drawn, "Done after the limit.") && drawn.has("chat.row.turn-line"),
+        |drawn| drawn.says("Done after the limit.") && ended(drawn),
         "the reply past the limit",
     )?;
     let past = journey.wait_chat(
@@ -1278,26 +1257,19 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     // signed in again on the host it runs on. The composer still sends, and
     // sending is the retry once Claude is signed in elsewhere.
     leave_chat(journey)?;
-    let expired = open_agent(journey, "expired")?;
+    open_agent(journey, "expired")?;
     send(journey, "Check the links.")?;
     let asked = |drawn: &Drawn| {
-        drawn.label("chat.foot.sign-in") == "Claude needs you to sign in"
-            && drawn.value("chat.foot.sign-in").contains(SIGN_IN)
-            && drawn.value("chat.foot.sign-in").contains(RETRY)
-            && drawn.has("chat.field")
+        drawn.says(SIGNED_OUT) && drawn.says(SIGN_IN) && drawn.says(RETRY) && composes(drawn)
     };
     journey.wait(asked, "the sign-in notice over the composer")?;
     let refused = journey.wait_chat("desk", "expired", |chat| phase(chat) == "IDLE", "refused")?;
     reflected_once(&refused, "Check the links.")?;
-    journey.back()?;
-    back_to_row(journey, &expired, |drawn| !drawn.has("chat"))?;
-    let row = format!("home.row.{expired}");
-    journey.tap(&row)?;
-    journey.wait(asked, "the chat again")?;
-    journey.screen("sign-in", &["chat.row.turn-line"])?;
+    reopen(journey, "expired", asked)?;
+    journey.screen("sign-in")?;
     send(journey, "Try them again.")?;
     journey.wait(
-        |drawn| labelled(drawn, "Links checked.") && !drawn.has("chat.foot.sign-in"),
+        |drawn| drawn.says("Links checked.") && !drawn.says(SIGNED_OUT),
         "the answer that clears the notice",
     )?;
     let retried = journey.wait_chat(
@@ -1317,6 +1289,28 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     ])
 }
 
+/// New Agent, open, set to run `agent` on `host`, in the folder it offers.
+/// It starts on the device and the kind most recently at work.
+pub(super) fn new_agent<D: Driver>(journey: &mut D, host: &str, agent: &str) -> Result<(), String> {
+    for (what, wanted) in [("Device", host), ("Agent", agent)] {
+        let drawn = journey.wait(
+            |drawn| drawn.on("new-agent") && drawn.enabled(what),
+            &format!("New Agent offering its {what}"),
+        )?;
+        let picked = format!("{what}, {wanted}");
+        if !drawn.has(&picked) {
+            journey.tap(what)?;
+            journey.choose(wanted)?;
+        }
+        journey.wait_for(&[&picked])?;
+    }
+    journey.wait(
+        |drawn| drawn.enabled(&format!("Start on {host}")),
+        "New Agent ready to start",
+    )?;
+    Ok(())
+}
+
 fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
@@ -1324,23 +1318,9 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
 
     // Created from the fleet: Claude on the desk, whose chat opens.
     journey.tab(Tab::Agents)?;
-    journey.tap("home.newAgent")?;
-    let drawn = journey.wait_for(&["new-agent"])?;
-    if drawn.value("new-agent.host") != "desk" {
-        journey.tap("new-agent.host")?;
-        journey.choose("desk")?;
-    }
-    // New Agent starts on the kind most recently at work, which on this
-    // desk may be Codex.
-    if drawn.value("new-agent.provider") != "claude" {
-        journey.tap("new-agent.provider")?;
-        journey.choose("Claude")?;
-    }
-    journey.wait(
-        |drawn| !drawn.value("new-agent.directory").is_empty(),
-        "a directory chosen",
-    )?;
-    journey.tap("new-agent.start")?;
+    journey.tap("New Agent")?;
+    new_agent(journey, "desk", "Claude")?;
+    journey.tap("Start on desk")?;
     let created = journey.wait_inventory(
         "desk",
         |agents| ids(agents).difference(&before).count() == 1,
@@ -1358,22 +1338,20 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
         .unwrap_or_default()
         .to_owned();
     lifecycle(&created, &id, &named, LIVE)?;
-    journey.wait_for(&["chat.field"])?;
+    journey.wait(composes, "the chat")?;
     send(journey, HELLO)?;
     journey.wait(
-        |drawn| replies(drawn, READY) == 1 && drawn.has("chat.row.turn-line"),
+        |drawn| replies(drawn, READY) == 1 && ended(drawn),
         "the first reply",
     )?;
-    reopen(journey, &id, |drawn| replies(drawn, READY) == 1)?;
-    journey.screen("created", &["chat.row.turn-line"])?;
 
     // Renamed from the chat's menu: the desk lists the same agent under it.
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Rename")?;
-    journey.wait_for(&["chat.rename.field"])?;
-    journey.clear("chat.rename.field")?;
-    journey.type_text("chat.rename.field", "helper")?;
-    journey.tap("chat.rename.confirm")?;
+    journey.wait_for(&["Name", "Rename"])?;
+    journey.clear("Name")?;
+    journey.type_text("Name", "helper")?;
+    journey.tap("Rename")?;
     let renamed = journey.wait_inventory(
         "desk",
         |agents| listed(agents, &id).is_some_and(|agent| agent["name"] == "helper"),
@@ -1381,9 +1359,11 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     )?;
     lifecycle(&renamed, &id, "helper", LIVE)?;
     journey.wait(
-        |drawn| drawn.value("chat.title") == "helper",
+        |drawn| composes(drawn) && drawn.has("helper"),
         "the new name on the phone",
     )?;
+    reopen(journey, "helper", |drawn| replies(drawn, READY) == 1)?;
+    journey.screen("renamed")?;
 
     // Settled: exited on the desk with its history kept, put away on the
     // phone's Settled page, and resumable.
@@ -1405,23 +1385,17 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
             "the settled agent's history lost its reply: {kept}"
         ));
     }
-    let row = format!("home.row.{id}");
-    open_settled(journey, &id)?;
-    journey.tap(&row)?;
+    open_settled(journey, "helper")?;
+    journey.tap("helper")?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && replies(drawn, READY) == 1,
+        |drawn| composes(drawn) && replies(drawn, READY) == 1,
         "the settled chat",
     )?;
-    journey.screen("exited-and-resumable", &[])?;
+    journey.screen("exited-and-resumable")?;
 
     // Resumed by sending, as to any agent: the same identity, live again
     // and back among the fleet's agents.
-    journey.type_text("chat.field", BACK)?;
-    journey.wait(
-        |drawn| drawn.enabled("chat.send"),
-        "a message ready to resume with",
-    )?;
-    journey.tap("chat.send")?;
+    send(journey, BACK)?;
     let resumed = journey.wait_inventory(
         "desk",
         |agents| {
@@ -1443,20 +1417,18 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     // Off the Settled page, which no longer lists it, to the fleet, which
     // does.
     journey.back()?;
-    // The fleet under the page lists it again, so the page is read by
-    // its own words.
     journey.wait(
-        |drawn| drawn.has("settled.empty") && !drawn.has("chat"),
+        |drawn| drawn.on("settled") && drawn.has("Nothing settled"),
         "the Settled page with nothing on it",
     )?;
     journey.back()?;
-    journey.wait(|drawn| drawn.has(&row), "the fleet with it")?;
-    journey.tap(&row)?;
+    back_to_row(journey, "helper")?;
+    journey.tap("helper")?;
     journey.wait(
-        |drawn| replies(drawn, READY) == 2 && drawn.has("chat.row.turn-line"),
+        |drawn| replies(drawn, READY) == 2 && ended(drawn),
         "the chat again",
     )?;
-    journey.screen("resumed", &["chat.row.turn-line"])?;
+    journey.screen("resumed")?;
 
     // Deleted, explicitly: only a settled agent offers it, so settled again
     // first, then gone from the Settled page and from the desk.
@@ -1469,28 +1441,21 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
         },
         "settled-again",
     )?;
-    open_settled(journey, &id)?;
-    journey.tap(&row)?;
+    open_settled(journey, "helper")?;
+    journey.tap("helper")?;
     journey.wait(
-        |drawn| drawn.has("chat.more") && drawn.has("chat.field") && !at_work(drawn),
+        |drawn| composes(drawn) && !at_work(drawn),
         "the settled chat again",
     )?;
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Delete Agent")?;
-    journey.wait_for(&["chat.delete.confirm"])?;
-    journey.tap("chat.delete.confirm")?;
+    journey.tap("Delete")?;
     journey.wait(
-        // The chat's bar button outlives the chat while the bar fades it out.
-        |drawn| {
-            !drawn.has("chat")
-                && !drawn.has("chat.more")
-                && drawn.has("settled.empty")
-                && !drawn.has(&row)
-        },
+        |drawn| drawn.on("settled") && drawn.has("Nothing settled"),
         "the Settled page with nothing on it",
     )?;
     journey.wait_inventory("desk", |agents| listed(agents, &id).is_none(), "deleted")?;
-    journey.screen("deleted", &[])?;
+    journey.screen("deleted")?;
     Ok(vec![
         "New Agent on the desk created a Claude agent the desk lists under its directory's name, and its chat answered".to_owned(),
         "Rename from the chat's menu: the desk lists the same id as helper".to_owned(),
@@ -1504,19 +1469,18 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
 /// Settles the open chat's agent from its menu. An idle agent is settled at
 /// once, with nothing to confirm, and the chat closes.
 fn settle_from_menu<D: Driver>(journey: &mut D) -> Result<(), String> {
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Settle")?;
-    journey.wait(|drawn| !drawn.has("chat"), "the chat closed")?;
+    journey.wait(|drawn| !drawn.on("conversation"), "the chat closed")?;
     Ok(())
 }
 
 /// The Settled page from the foot of the fleet, once it lists `agent`.
 pub(super) fn open_settled<D: Driver>(journey: &mut D, agent: &str) -> Result<(), String> {
-    journey.wait_for(&["home.settled"])?;
-    journey.tap("home.settled")?;
-    let row = format!("home.row.{agent}");
+    back_to_row(journey, "Settled")?;
+    journey.tap("Settled")?;
     journey.wait(
-        |drawn| drawn.has("settled") && drawn.has(&row),
+        |drawn| drawn.on("settled") && drawn.has(agent),
         "the Settled page",
     )?;
     Ok(())
@@ -1524,6 +1488,31 @@ pub(super) fn open_settled<D: Driver>(journey: &mut D, agent: &str) -> Result<()
 
 /// The port of the server the terminal's story starts on the desk.
 const TERMINAL_PORT: u16 = 41876;
+
+/// What the open terminal shows.
+fn cells(drawn: &Drawn) -> Option<&Value> {
+    let filled = |element: &&Value| element["value"].as_str().is_some_and(|it| !it.is_empty());
+    drawn.all("Terminal").find(filled)
+}
+
+fn grid(drawn: &Drawn) -> &str {
+    cells(drawn).map_or("", |cells| cells["value"].as_str().unwrap_or_default())
+}
+
+fn type_in_terminal<D: Driver>(journey: &mut D, text: &str) -> Result<(), String> {
+    journey.act("the terminal", json!({"kind": "type", "text": text}), cells)
+}
+
+/// Does what a screen reader offers on the terminal under that name.
+fn in_terminal<D: Driver>(journey: &mut D, action: &str) -> Result<(), String> {
+    let ask = json!({"kind": "perform", "action": action});
+    journey.act("the terminal", ask, |drawn| {
+        cells(drawn).filter(|cells| {
+            let offered = cells["actions"].as_array();
+            offered.is_some_and(|offered| offered.iter().any(|one| one == action))
+        })
+    })
+}
 
 /// A terminal in the agent's workspace: what is typed reaches the shell as
 /// it is typed, a failed command goes into the chat, the screen is the same
@@ -1540,61 +1529,59 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
     open_agent(journey, "builder")?;
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Terminal")?;
-    let shows = |drawn: &Drawn, text: &str| drawn.value("terminal.grid").contains(text);
+    let shows = |drawn: &Drawn, text: &str| grid(drawn).contains(text);
     journey.wait(
         |drawn| shows(drawn, "work $"),
         "a prompt in the agent's folder",
     )?;
 
     // The shell's own grey suggestion, taken with the row's arrow.
-    journey.type_text("terminal.grid", "git sta")?;
+    type_in_terminal(journey, "git sta")?;
     journey.wait(
         |drawn| shows(drawn, "git status --short"),
         "the shell's suggestion",
     )?;
-    journey.screen("terminal-suggestion", &[])?;
-    journey.tap("terminal.key.right")?;
-    journey.type_text("terminal.grid", "\n")?;
+    journey.screen("terminal-suggestion")?;
+    journey.tap("Right arrow")?;
+    type_in_terminal(journey, "\n")?;
     journey.wait(|drawn| shows(drawn, " M deploy.sh"), "what git says")?;
 
-    journey.type_text("terminal.grid", "sh ./check.sh\n")?;
+    type_in_terminal(journey, "sh ./check.sh\n")?;
     journey.wait(|drawn| shows(drawn, "case two FAILED"), "the failed check")?;
-    journey.screen("terminal-failed", &[])?;
+    journey.screen("terminal-failed")?;
 
     // Behind another app for longer than iOS lets a link live.
-    let before = journey.elements()?.value("terminal.grid").to_owned();
-    journey.leave_and_return(Duration::from_secs(10))?;
+    let before = grid(&journey.elements()?).to_owned();
+    journey.away(Duration::from_secs(10))?;
     journey.wait(
-        |drawn| !labelled(drawn, "Reconnecting…") && drawn.value("terminal.grid") == before,
+        |drawn| !drawn.says("Reconnecting…") && grid(drawn) == before,
         "the same screen, connected again",
     )?;
 
     // The failed command, into the composer, and then to the agent.
-    journey.perform("terminal.grid", "Send “sh ./check.sh” to Chat")?;
+    in_terminal(journey, "Send “sh ./check.sh” to Chat")?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && labelled(drawn, "$ sh ./check.sh"),
+        |drawn| composes(drawn) && drawn.says("$ sh ./check.sh"),
         "the command in the composer",
     )?;
-    journey.screen("terminal-in-composer", &[])?;
-    journey.type_text("chat.field", "Why does this fail?")?;
-    journey.wait(|drawn| drawn.enabled("chat.send"), "the message ready")?;
-    journey.tap("chat.send")?;
+    journey.screen("terminal-in-composer")?;
+    send(journey, "Why does this fail?")?;
     journey.wait(
-        |drawn| labelled(drawn, "The check fails on its second case"),
+        |drawn| drawn.says("The check fails on its second case"),
         "the agent's answer",
     )?;
     // The agent reads its folder's changes as the turn ends.
-    journey.wait_for(&["chat.changes"])?;
-    journey.screen("terminal-card", &[])?;
+    journey.wait(|drawn| changes(drawn).is_some(), "the folder's changes")?;
+    journey.screen("terminal-card")?;
     let received = journey.provider_input("builder", "what the agent read")?;
     if !received.iter().any(|line| line.contains("case two FAILED")) {
         return Err(format!("the agent was not sent the output: {received:?}"));
     }
 
     // Opened again, it is the same shell, and still takes what is typed.
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Terminal")?;
     journey.wait(|drawn| shows(drawn, "case two FAILED"), "the same terminal")?;
 
@@ -1604,19 +1591,19 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
         "<!doctype html><title>Served from the terminal</title><h1>Hello</h1>\n",
     )
     .map_err(|error| error.to_string())?;
-    journey.type_text(
-        "terminal.grid",
+    type_in_terminal(
+        journey,
         &format!("python3 -m http.server {TERMINAL_PORT} --bind 127.0.0.1\n"),
     )?;
     journey.wait(
         |drawn| shows(drawn, "Serving HTTP on"),
         "the server's address",
     )?;
-    journey.perform(
-        "terminal.grid",
+    in_terminal(
+        journey,
         &format!("Open “http://127.0.0.1:{TERMINAL_PORT}/”"),
     )?;
-    journey.wait_for(&["browser", "browser.address"])?;
+    journey.wait(browsing, "the preview")?;
     let page = page_reading(journey, PAGE_READING, |page| {
         page["title"] == "Served from the terminal"
     })?;
@@ -1627,24 +1614,16 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
     )?;
     // Over a running command the keyboard stays down until asked for, and
     // the simulator, which has one attached, leaves the key row down with it.
-    journey.type_text("terminal.grid", " ")?;
-    journey.wait_for(&["terminal.key.controlC"])?;
-    journey.tap("terminal.key.controlC")?;
-    journey.type_text("terminal.grid", "echo still $((40+2))\n")?;
+    type_in_terminal(journey, " ")?;
+    journey.tap("Control C")?;
+    type_in_terminal(journey, "echo still $((40+2))\n")?;
     journey.wait(|drawn| shows(drawn, "still 42"), "the shell's answer")?;
 
-    // The workspace's terminals, each with what it said last.
-    journey.tap("terminal.switcher")?;
+    // The workspace's terminals, each with its folder, and a new one.
+    journey.tap("Terminals")?;
     journey.wait(
-        |drawn| {
-            drawn.iter().any(|(name, element)| {
-                name != "terminal.grid"
-                    && element["label"]
-                        .as_str()
-                        .is_some_and(|label| label.contains("still 42"))
-            })
-        },
-        "the terminal in the list, with its last line",
+        |drawn| drawn.selected("work") && drawn.has("New Terminal"),
+        "the terminal in the list, as the one in front",
     )?;
     Ok(vec![
         "the shell drew its suggestion as the words were typed, and the row's arrow accepted it".to_owned(),
@@ -1655,8 +1634,18 @@ fn terminal<D: Driver>(journey: &mut D) -> Proved {
             "the address a server printed in the terminal opened the preview, titled {}, and back from it the terminal showed the request",
             page["title"]
         ),
-        "the list of terminals showed the last line the shell's command printed".to_owned(),
+        "the list of terminals showed the shell as the one in front, and offered a new one".to_owned(),
     ])
+}
+
+/// What the agent changed in its folder, which opens the review: "1 file
+/// changed, 1 added, 1 removed".
+fn changes(drawn: &Drawn) -> Option<&Value> {
+    drawn.iter().find(|element| {
+        let name = element["name"].as_str().unwrap_or_default();
+        let files = name.split(", ").next().unwrap_or_default();
+        files.ends_with("file changed") || files.ends_with("files changed")
+    })
 }
 
 fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
@@ -1681,58 +1670,40 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
 
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let reviewer = open_agent(journey, "reviewer")?;
+    open_agent(journey, "reviewer")?;
 
     // Text, a long paste that becomes one chip, more text.
-    journey.type_text("chat.field", "Please check")?;
-    journey.paste("chat.field", &pasted())?;
-    journey.wait(
-        |drawn| labelled(drawn, "Pasted text"),
-        "the paste as one chip",
+    write(journey, "Please check")?;
+    journey.act(
+        "the composer",
+        json!({"kind": "paste", "text": pasted()}),
+        composer,
     )?;
+    journey.wait(|drawn| drawn.says("Pasted text"), "the paste as one chip")?;
     // The field keeps the space it put between the words and the paste.
-    journey.type_text("chat.field", "against")?;
+    write(journey, "against")?;
 
     // A review of the desk's working tree, with a comment on one line.
-    journey.wait_for(&["chat.changes"])?;
-    journey.tap("chat.changes")?;
-    let edit = |name: &str, element: &Value| {
-        name.starts_with("review.line")
-            && element["label"]
-                .as_str()
-                .is_some_and(|label| label.contains("rsync --delete"))
-    };
-    let drawn = journey.wait(
-        |drawn| drawn.iter().any(|(name, element)| edit(name, element)),
+    journey.act("the folder's changes", json!({"kind": "tap"}), changes)?;
+    let edit = "line 3, added: rsync --delete build/ prod:/srv";
+    journey.wait(
+        |drawn| drawn.on("review") && drawn.has(edit),
         "the review's changed line",
     )?;
-    let line = drawn
-        .iter()
-        .find(|(name, element)| edit(name, element))
-        .map(|(name, _)| name.to_owned())
-        .ok_or("no review line holds the edit")?;
-    journey.perform(&line, "Select line")?;
+    journey.perform(edit, "Select Line")?;
+    journey.wait_for(&["Line 3", "Comment"])?;
+    journey.screen("review-diff")?;
+    journey.tap("Comment")?;
+    journey.type_text("Comment on line 3", COMMENT)?;
+    journey.tap("Comment")?;
     journey.wait(
-        |drawn| drawn.enabled("review.commentOn"),
-        "the line selected to comment on",
-    )?;
-    journey.screen("review-diff", &[])?;
-    journey.tap("review.commentOn")?;
-    journey.wait_for(&["review.note"])?;
-    journey.type_text("review.note", COMMENT)?;
-    journey.wait(
-        |drawn| drawn.enabled("review.add"),
-        "a comment ready to add",
-    )?;
-    journey.tap("review.add")?;
-    journey.wait(
-        |drawn| labelled(drawn, COMMENT) && drawn.has("review.done"),
+        |drawn| drawn.says(COMMENT) && drawn.has("Write Message"),
         "the comment on the line",
     )?;
-    journey.screen("review-comment", &[])?;
-    journey.tap("review.done")?;
+    journey.screen("review-comment")?;
+    journey.tap("Write Message")?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && drawn.has("chat.review.chip"),
+        |drawn| composes(drawn) && drawn.says("Review · 1 comment"),
         "the chat again, the review's chip in the composer",
     )?;
 
@@ -1740,20 +1711,16 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
     // and the chat is under that. Read there with the keyboard down: the
     // draft keeps its text and both chips.
     journey.back()?;
-    journey.wait(|drawn| drawn.has("review.done"), "the review again")?;
+    journey.wait(|drawn| drawn.has("Write Message"), "the review again")?;
     journey.back()?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && labelled(drawn, "Pasted text"),
+        |drawn| composes(drawn) && drawn.says("Pasted text"),
         "the chat again",
     )?;
-    journey.screen("composer-tokens", &[])?;
+    journey.screen("composer-tokens")?;
+    press_send(journey)?;
     journey.wait(
-        |drawn| drawn.enabled("chat.send"),
-        "the draft ready to send",
-    )?;
-    journey.tap("chat.send")?;
-    journey.wait(
-        |drawn| labelled(drawn, "I read the review."),
+        |drawn| drawn.says("I read the review."),
         "the reviewer's reply",
     )?;
 
@@ -1791,23 +1758,23 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
     journey.request(desk_review, Some("desk-review"))?;
 
     // Opened again, the chat shows what was sent and the reply.
-    reopen(journey, &reviewer, |drawn| {
-        labelled(drawn, "I read the review.") && drawn.has("chat.row.turn-line")
+    reopen(journey, "reviewer", |drawn| {
+        drawn.says("I read the review.") && ended(drawn)
     })?;
-    journey.screen("reopened", &["chat.row.turn-line"])?;
+    journey.screen("reopened")?;
 
     // The overview names the branch the agent's folder is on and counts the
     // files changed there. The count can arrive after the branch, so the
     // screen waits for both.
-    journey.tap("chat.more")?;
+    journey.tap("More")?;
     journey.choose("Overview")?;
     let drawn = journey.wait(
-        |drawn| drawn.has("chat.overview.branch") && drawn.has("chat.overview.changes"),
+        |drawn| overview(drawn) && changes(drawn).is_some(),
         "the overview's branch and its changes",
     )?;
     on_branch(&drawn, "main")?;
     let branch_control = negative_control(on_branch(&drawn, "develop"))?;
-    journey.screen("overview-branch", &[])?;
+    journey.screen("overview-branch")?;
     Ok(vec![
         "the prompt reached the desk as the text, then the paste, then the review, as the composer showed them".to_owned(),
         "the paste arrived as one attachment holding exactly the twelve lines pasted".to_owned(),
@@ -1838,21 +1805,15 @@ const DESK_GRACE: Duration = Duration::from_secs(120);
 /// The open chat's header says the desk is away, its link not up: what a
 /// chat whose composer an ask has taken shows of the desk being gone.
 fn desk_away(drawn: &Drawn) -> bool {
-    drawn.label("chat.header") == "desk · away" && drawn.value("chat.header") == "detached"
+    titled(drawn, "desk · away")
 }
 
-/// The story reads the chat's own rows (`replies`) and head, never any
-/// label on screen: the fleet under the chat still reports its elements,
-/// and its row for the agent shows the agent's last words.
 fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     // A real first run makes the phone's replica of the desk's agent.
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    let keeper = open_agent(journey, "keeper")?;
-    journey.wait(
-        |drawn| labelled(drawn, FIRST) && drawn.has("chat.row.turn-line"),
-        "the first turn",
-    )?;
+    open_agent(journey, "keeper")?;
+    journey.wait(|drawn| drawn.says(FIRST) && ended(drawn), "the first turn")?;
     journey.quit()?;
 
     // The desk moves on while the phone is closed, then goes out of reach:
@@ -1877,9 +1838,8 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     // tail, the desk out of reach, and a composer that keeps a draft.
     journey.relaunch(Launch::plain())?;
     journey.tab(Tab::Agents)?;
-    let row = format!("home.row.{keeper}");
-    journey.wait_for(&[&row])?;
-    journey.tap(&row)?;
+    back_to_row(journey, "keeper")?;
+    journey.tap("keeper")?;
     // The desk reads as connecting until the phone's dial to it fails, at
     // the daemon's ten-second limit: the chat is waited on until its own
     // field and header say it is out of reach.
@@ -1887,24 +1847,21 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         |drawn| replies(drawn, FIRST) > 0 && out_of_reach(drawn, "desk"),
         "the cached chat, out of reach",
     )?;
-    if labelled(&drawn, SECOND) {
+    if drawn.says(SECOND) {
         return Err("the cached chat shows a turn the phone never received".to_owned());
     }
-    journey.type_text("chat.field", DRAFT)?;
-    let drawn = journey.wait(
-        |drawn| drawn.value("chat.field") == DRAFT,
-        "the draft written",
-    )?;
+    write(journey, DRAFT)?;
+    let drawn = journey.wait(|drawn| draft(drawn) == DRAFT, "the draft written")?;
     if current(&drawn) {
         return Err("the chat reads current with the desk out of reach".to_owned());
     }
-    let detached = reopen(journey, &keeper, |drawn| {
-        drawn.value("chat.field") == DRAFT && out_of_reach(drawn, "desk")
+    let detached = reopen(journey, "keeper", |drawn| {
+        draft(drawn) == DRAFT && out_of_reach(drawn, "desk")
     })?;
-    if replies(&detached, FIRST) == 0 || labelled(&detached, SECOND) {
+    if replies(&detached, FIRST) == 0 || detached.says(SECOND) {
         return Err("the chat opened again is not the cached tail out of reach".to_owned());
     }
-    journey.screen("cached-offline", &["chat.row.turn-line"])?;
+    journey.screen("cached-offline")?;
     journey.record().observations.insert(
         "seconds-out-of-reach".to_owned(),
         json!((away.elapsed().as_secs_f64() * 10.0).round() / 10.0),
@@ -1951,14 +1908,14 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         .record()
         .actions
         .push("reached the missed turn, then a current chat".to_owned());
-    if replies(&drawn, SECOND) != 1 || drawn.value("chat.field") != DRAFT {
+    if replies(&drawn, SECOND) != 1 || draft(&drawn) != DRAFT {
         return Err(format!(
             "the missed turn did not append once with the draft kept: {} rows of it, the field holding {:?}",
             replies(&drawn, SECOND),
-            drawn.value("chat.field")
+            draft(&drawn)
         ));
     }
-    journey.tap("chat.send")?;
+    press_send(journey)?;
     journey.wait(
         |drawn| replies(drawn, THIRD) > 0,
         "the reply to the kept draft",
@@ -1971,8 +1928,8 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     )?;
     reflected_once(&after, DRAFT)?;
     let control = negative_control(reflected_once(&after, &format!("{DRAFT} (a wrong draft)")))?;
-    reopen(journey, &keeper, |drawn| replies(drawn, THIRD) > 0)?;
-    journey.screen("reconciled", &["chat.row.turn-line"])?;
+    reopen(journey, "keeper", |drawn| replies(drawn, THIRD) > 0)?;
+    journey.screen("reconciled")?;
 
     // The desk loses power back to a checkpoint: the phone's replica is
     // Reset, and its rows stay on screen until the rebuilt chat swaps in.
@@ -1998,7 +1955,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         if replies(&drawn, FIRST) == 0 || replies(&drawn, THIRD) == 0 {
             return Err("rows left the screen during the Reset".to_owned());
         }
-        if current(&drawn) && drawn.enabled("chat.field") {
+        if current(&drawn) {
             break;
         }
         if Instant::now() > deadline {
@@ -2010,10 +1967,10 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
         .record()
         .actions
         .push("the rows stayed on screen until the rebuilt chat swapped in".to_owned());
-    reopen(journey, &keeper, |drawn| {
+    reopen(journey, "keeper", |drawn| {
         replies(drawn, THIRD) > 0 && current(drawn)
     })?;
-    journey.screen("after-reset", &["chat.row.turn-line"])?;
+    journey.screen("after-reset")?;
     Ok(vec![
         "opened again with the desk out of reach, the app painted the cached chat from its own store, without the turn it never received, and did not read current".to_owned(),
         "the draft typed while out of reach was kept".to_owned(),
@@ -2027,10 +1984,10 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
 /// The account a person picks from the account disc's menu.
 fn switch_to<D: Driver>(journey: &mut D, account: &str) -> Result<(), String> {
     journey.tab(Tab::Agents)?;
-    journey.tap("home.accounts")?;
+    journey.tap(ACCOUNTS)?;
     journey.choose(account)?;
     journey.wait(
-        |drawn| drawn.value("home.accounts") == account,
+        |drawn| drawn.on("agents") && drawn.value(ACCOUNTS).starts_with(account),
         &format!("{account} on screen"),
     )?;
     Ok(())
@@ -2076,9 +2033,6 @@ fn connect<D: Driver>(journey: &mut D, account: &str) -> Result<(), String> {
 fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     let asked = "Are you there?";
     let unsent = "Still there?";
-    let desk = journey.host_id("desk");
-    let guarded = journey.agent_id("guarded");
-    let row = format!("home.row.{guarded}");
     journey.launch(Launch::plain())?;
 
     // Signed in to the desk's account, the phone pairs with the desk by the
@@ -2087,31 +2041,29 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     connect(journey, "ada")?;
     pair_through_the_relay(journey, "desk")?;
     journey.tab(Tab::Agents)?;
-    journey.wait_for(&[&row])?;
+    back_to_row(journey, "guarded")?;
 
     // A second account is a profile of its own, on its own empty fleet.
     journey.app(
         json!({"kind": "addAccount", "user": "bob", "token": net_harness::Relay::login("bob")}),
     )?;
     journey.wait(
-        |drawn| !drawn.has(&row) && drawn.has("home"),
+        |drawn| drawn.on("agents") && !drawn.has("guarded"),
         "bob's empty fleet",
     )?;
     journey.tab(Tab::Devices)?;
-    let drawn = journey.wait(|drawn| drawn.has("hosts"), "bob's hosts")?;
-    if drawn.has(&format!("hosts.row.{desk}")) {
+    let drawn = journey.wait(|drawn| drawn.on("hosts"), "bob's devices")?;
+    if drawn.has("desk") {
         return Err("bob's profile knows the desk".to_owned());
     }
-    journey.screen("other-account", &[])?;
+    journey.screen("other-account")?;
     switch_to(journey, "ada")?;
-    journey.wait_for(&[&row])?;
 
     // Through the relay the desk's agent answers.
-    journey.tap(&row)?;
-    journey.wait_for(&["chat.field"])?;
+    open_agent(journey, "guarded")?;
     send(journey, asked)?;
     journey.wait(
-        |drawn| labelled(drawn, "Only this account reaches me."),
+        |drawn| drawn.says("Only this account reaches me."),
         "the first reply",
     )?;
     let reached = journey.wait_chat("desk", "guarded", |chat| phase(chat) == "IDLE", "reached")?;
@@ -2121,41 +2073,32 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     // Signed out, the phone has no way to the desk: the chat says so and a
     // message written now never reaches it.
     journey.settings()?;
-    journey.wait_for(&["you.signOut"])?;
-    journey.tap("you.signOut")?;
-    journey.wait(
-        |drawn| {
-            drawn
-                .label("account.ada@example.com")
-                .contains("Signed out")
-        },
-        "signed out",
-    )?;
+    journey.tap("Sign Out")?;
+    journey.wait(|drawn| drawn.has("ada, Signed out"), "signed out")?;
     journey.close_settings()?;
     journey.tab(Tab::Devices)?;
     journey.wait(
-        |drawn| labelled(drawn, "sign in to reach it"),
+        |drawn| drawn.says("sign in to reach it"),
         "the hosts tab naming the sign-out",
     )?;
-    journey.screen("blocked-hosts", &[])?;
+    journey.screen("blocked-hosts")?;
     journey.tab(Tab::Agents)?;
-    journey.tap(&row)?;
+    back_to_row(journey, "guarded")?;
+    journey.tap("guarded")?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && labelled(drawn, "phone is signed out"),
+        |drawn| composes(drawn) && drawn.says("phone is signed out"),
         "the chat naming the sign-out",
     )?;
     // Send is off: the message stays in the composer, unsent.
-    journey.type_text("chat.field", unsent)?;
+    write(journey, unsent)?;
     journey.wait(
         |drawn| kept_unsent(drawn, unsent),
         "the message kept unsent",
     )?;
     std::thread::sleep(Duration::from_secs(2));
     // It stays across leaving the chat; read with the keyboard down.
-    leave_chat(journey)?;
-    journey.tap(&row)?;
-    journey.wait(|drawn| kept_unsent(drawn, unsent), "the message still kept")?;
-    journey.screen("blocked", &[])?;
+    reopen(journey, "guarded", |drawn| kept_unsent(drawn, unsent))?;
+    journey.screen("blocked")?;
     let blocked = journey.chat("desk", "guarded", "while-signed-out")?;
     never_received(&blocked, unsent)?;
     let control = negative_control(never_received(&blocked, asked))?;
@@ -2164,16 +2107,12 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     // composer, and Send sends it, once.
     connect(journey, "ada")?;
     journey.wait(
-        |drawn| {
-            !labelled(drawn, "phone is signed out")
-                && drawn.value("chat.field") == unsent
-                && drawn.enabled("chat.send")
-        },
+        |drawn| !drawn.says("phone is signed out") && draft(drawn) == unsent && can_send(drawn),
         "Send on again with the message kept",
     )?;
-    journey.tap("chat.send")?;
+    press_send(journey)?;
     journey.wait(
-        |drawn| labelled(drawn, "The relay carries us again."),
+        |drawn| drawn.says("The relay carries us again."),
         "the reply after signing in",
     )?;
     let after = journey.wait_chat(
@@ -2184,13 +2123,10 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     )?;
     reflected_once(&after, asked)?;
     reflected_once(&after, unsent)?;
-    leave_chat(journey)?;
-    journey.tap(&row)?;
-    journey.wait(
-        |drawn| labelled(drawn, "The relay carries us again.") && drawn.has("chat.row.turn-line"),
-        "the chat again",
-    )?;
-    journey.screen("recovered", &["chat.row.turn-line"])?;
+    reopen(journey, "guarded", |drawn| {
+        drawn.says("The relay carries us again.") && ended(drawn)
+    })?;
+    journey.screen("recovered")?;
     Ok(vec![
         "a second account opened on its own profile, with an empty fleet that knows no desk".to_owned(),
         format!("through the relay the desk received {} once and answered", quoted(asked)),
@@ -2295,8 +2231,7 @@ fn strings(value: &Value) -> Vec<String> {
 /// sheet it was pressed in, with nothing left to press.
 fn sign_in_with<D: Driver>(journey: &mut D, expect_pro: bool) -> Result<(), String> {
     journey.settings()?;
-    journey.wait_for(&["you.signIn"])?;
-    journey.tap("you.signIn")?;
+    journey.tap("Sign In")?;
     signed_in_as_ada(journey, expect_pro)?;
     journey.close_settings()
 }
@@ -2304,15 +2239,10 @@ fn sign_in_with<D: Driver>(journey: &mut D, expect_pro: bool) -> Result<(), Stri
 fn signed_in_as_ada<D: Driver>(journey: &mut D, expect_pro: bool) -> Result<Drawn, String> {
     journey.wait(
         |drawn| {
-            drawn.value("you") == "ada@example.com"
-                && drawn.has("account.ada@example.com")
-                && (!expect_pro
-                    || ((!drawn.has("settings.account.subscription")
-                        || drawn
-                            .label("settings.account.subscription")
-                            .contains("Subscribed"))
-                        && (!drawn.has("you.subscription")
-                            || drawn.value("you.subscription").contains("Subscribed"))))
+            drawn.on("settings")
+                && drawn.selected("ada")
+                && drawn.has("Sign Out")
+                && (!expect_pro || drawn.says("Subscribed"))
         },
         "ada in Settings",
     )
@@ -2343,11 +2273,11 @@ fn round_trip<D: Driver>(
     agent: &str,
     prompt: &str,
     reply: &str,
-) -> Result<String, String> {
-    let agent_id = open_agent(journey, agent)?;
+) -> Result<(), String> {
+    open_agent(journey, agent)?;
     send(journey, prompt)?;
     journey.wait(
-        |drawn| labelled(drawn, reply) && drawn.has("chat.row.turn-line"),
+        |drawn| drawn.says(reply) && ended(drawn),
         &format!("{reply:?} on the phone"),
     )?;
     let heard = journey.wait_chat(
@@ -2357,10 +2287,8 @@ fn round_trip<D: Driver>(
         &format!("{agent}-heard"),
     )?;
     reflected_once(&heard, prompt)?;
-    reopen(journey, &agent_id, |drawn| {
-        labelled(drawn, reply) && drawn.has("chat.row.turn-line")
-    })?;
-    Ok(agent_id)
+    reopen(journey, agent, |drawn| drawn.says(reply) && ended(drawn))?;
+    Ok(())
 }
 
 const REFUSED_SIGN_IN: &str = "amux.sh could not sign this account in";
@@ -2368,20 +2296,20 @@ const REFUSED_SIGN_IN: &str = "amux.sh could not sign this account in";
 fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     journey.settings()?;
-    journey.wait_for(&["you.signIn"])?;
-    journey.screen("signed-out", &[])?;
+    journey.wait_for(&["Sign In"])?;
+    journey.screen("signed-out")?;
 
     // Closing the browser without finishing is somebody changing their
     // mind: the row is Sign In again and nothing asks about it.
     relay_cloud(journey, json!({"signIn": "cancelled"}))?;
-    journey.tap("you.signIn")?;
+    journey.tap("Sign In")?;
     journey.wait(
-        |drawn| drawn.enabled("you.signIn") && drawn.value("you.signIn").is_empty(),
+        |drawn| drawn.enabled("Sign In") && !drawn.says("Signing in…"),
         "Sign In offered again",
     )?;
     asked_once(journey, "signIn select")?;
-    let drawn = journey.wait_for(&["you.signIn"])?;
-    if labelled(&drawn, "Sign-in did not finish") {
+    let drawn = journey.wait_for(&["Sign In"])?;
+    if drawn.says("Sign-in did not finish") {
         return Err("closing the browser was answered with an alert".to_owned());
     }
 
@@ -2391,24 +2319,24 @@ fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
         journey,
         json!({"signIn": "refused", "reason": REFUSED_SIGN_IN}),
     )?;
-    journey.tap("you.signIn")?;
+    journey.tap("Sign In")?;
     journey.wait(
-        |drawn| labelled(drawn, "Sign-in did not finish") && labelled(drawn, REFUSED_SIGN_IN),
+        |drawn| drawn.says("Sign-in did not finish") && drawn.says(REFUSED_SIGN_IN),
         "the refusal in the account service's words",
     )?;
-    journey.screen("refused", &[])?;
+    journey.screen("refused")?;
 
     // Slowed, so the press is seen answering while the browser is up.
     relay_cloud(journey, json!({"latencyMillis": 8000}))?;
-    journey.choose("Try Again")?;
+    journey.tap("Try Again")?;
     journey.wait(
-        |drawn| drawn.value("you.signIn") == "signing in" && !drawn.enabled("you.signIn"),
-        "Sign In saying it is signing in",
+        |drawn| drawn.says("Signing in…") && !drawn.has("Sign In"),
+        "Settings saying it is signing in",
     )?;
-    journey.screen("signing-in", &[])?;
+    journey.screen("signing-in")?;
     relay_cloud(journey, json!({}))?;
     signed_in_as_ada(journey, true)?;
-    journey.screen("signed-in", &[])?;
+    journey.screen("signed-in")?;
     journey.close_settings()?;
     let asked_for = strings(&calls(journey, "account-service-calls")?["cloud"]);
     let selects = asked_for
@@ -2425,55 +2353,34 @@ fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
     // account service named: the desk has no network in common with it.
     pair_through_the_relay(journey, "desk")?;
     journey.tab(Tab::Devices)?;
-    let desk = journey.host_id("desk");
-    let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
-    trusted_as(&drawn, &desk, "desk")?;
-    journey.screen("hosts", &[])?;
+    journey.wait(|drawn| trusted_as(drawn, "desk").is_ok(), "the desk paired")?;
+    journey.screen("hosts")?;
     round_trip(journey, "desk-work", RELAYED, THROUGH_RELAY)?;
-    journey.screen("reached", &["chat.row.turn-line"])?;
+    journey.screen("reached")?;
     leave_chat(journey)?;
 
     // Signed out and signing back in as ada, the browser comes back as
     // somebody else: the question names both, and Cancel keeps nobody and
     // lets that sign-in's session go.
     journey.settings()?;
-    journey.wait_for(&["you.signOut"])?;
-    journey.tap("you.signOut")?;
-    journey.wait(
-        |drawn| {
-            drawn
-                .label("account.ada@example.com")
-                .contains("Signed out")
-        },
-        "ada signed out",
-    )?;
+    journey.tap("Sign Out")?;
+    journey.wait(|drawn| drawn.has("ada, Signed out"), "ada signed out")?;
     relay_cloud(journey, json!({"account": "grace"}))?;
-    journey.tap("account.ada@example.com")?;
+    journey.tap("ada")?;
     journey.wait(
         |drawn| {
-            labelled(drawn, "Signed in as another account")
-                && labelled(
-                    drawn,
-                    "You signed in as grace@example.com, not ada@example.com.",
-                )
+            drawn.says("Signed in as another account")
+                && drawn.says("You signed in as grace@example.com, not ada@example.com.")
         },
         "the question naming both accounts",
     )?;
-    journey.screen("another-account", &[])?;
-    // The dialog draws no Cancel: it is put away by a tap outside it, which
-    // runs its cancelling action. That action is what is pressed here.
-    journey.app(json!({"kind": "choose", "label": "Cancel"}))?;
-    journey
-        .record()
-        .actions
-        .push("put the dialog away with its cancelling action".to_owned());
+    journey.screen("another-account")?;
+    journey.tap("Cancel")?;
     journey.wait(
         |drawn| {
-            !labelled(drawn, "Signed in as another account")
-                && drawn
-                    .label("account.ada@example.com")
-                    .contains("Signed out")
-                && !drawn.has("account.grace@example.com")
+            !drawn.says("Signed in as another account")
+                && drawn.has("ada, Signed out")
+                && !drawn.has("grace")
         },
         "nobody kept",
     )?;
@@ -2510,7 +2417,7 @@ fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
 fn one_tap_sign_in<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
-    journey.screen("paired", &[])?;
+    journey.screen("paired")?;
 
     // The desk offers the phone it just paired its account, as its own
     // client does when the person ticks "Also sign in" there.
@@ -2523,25 +2430,23 @@ fn one_tap_sign_in<D: Driver>(journey: &mut D) -> Proved {
     )?;
     let question = "Sign in as ada@example.com?";
     let drawn = journey.wait(
-        |drawn| drawn.value("sign-in-offer") == "offered" && labelled(drawn, question),
+        |drawn| drawn.says(question),
         "the desk's offer on the phone",
     )?;
-    if !labelled(&drawn, "desk offers its account") {
+    if !drawn.says("desk offers its account") {
         return Err("the offer did not name the desk that made it".to_owned());
     }
-    journey.screen("offered", &[])?;
+    journey.screen("offered")?;
 
-    journey.tap("sign-in-offer.accept")?;
-    journey.wait(|drawn| !drawn.has("sign-in-offer"), "the offer put away")?;
+    journey.tap("Sign In")?;
+    journey.wait(|drawn| !drawn.says(question), "the offer put away")?;
     journey.settings()?;
     signed_in_as_ada(journey, true)?;
-    journey.screen("signed-in", &[])?;
+    journey.screen("signed-in")?;
     journey.close_settings()?;
 
     journey.tab(Tab::Devices)?;
-    let desk = journey.host_id("desk");
-    let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
-    trusted_as(&drawn, &desk, "desk")?;
+    journey.wait(|drawn| trusted_as(drawn, "desk").is_ok(), "the desk paired")?;
     Ok(vec![
         "signed out, the phone asked the desk to pair and both showed one number".to_owned(),
         format!("the desk offered the phone its account, and the phone asked {} in a sheet naming the desk", quoted(question)),
@@ -2550,8 +2455,15 @@ fn one_tap_sign_in<D: Driver>(journey: &mut D) -> Proved {
     ])
 }
 
+/// The paywall's button for the plan chosen, once the store has priced it.
+fn buys(drawn: &Drawn) -> Option<&Value> {
+    drawn.iter().find(|element| {
+        let name = element["name"].as_str().unwrap_or_default();
+        name.starts_with("Subscribe · ") && element["enabled"] != false
+    })
+}
+
 fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
-    let desk = journey.host_id("desk");
     journey.launch(Launch::plain())?;
     let unpaid = relay_cloud(journey, json!({"entitlement": "none"}))?;
     sign_in_with(journey, false)?;
@@ -2561,8 +2473,8 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
     // subscription rather than called a bad invitation.
     let (pairing, link) = journey.pairing_link("desk")?;
     open_link(journey, &link, Some(&unpaid))?;
-    journey.wait_for(&["pair.subscribe"])?;
-    journey.screen("needs-subscription", &[])?;
+    journey.wait_for(&["Get Pro"])?;
+    journey.screen("needs-subscription")?;
 
     // Bought at the App Store while amux.sh cannot be reached: the purchase
     // is kept and the paywall says it is not confirmed.
@@ -2573,15 +2485,15 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
         journey,
         json!({"entitlement": "none", "recordPurchase": "network"}),
     )?;
-    journey.tap("pair.subscribe")?;
+    journey.tap("Get Pro")?;
     journey.wait(
-        |drawn| drawn.has("paywall.restore") && drawn.enabled("paywall.buy"),
+        |drawn| drawn.has("Restore Purchases") && buys(drawn).is_some(),
         "the paywall with a plan to buy",
     )?;
-    journey.screen("paywall", &[])?;
-    journey.tap("paywall.buy")?;
-    journey.wait_for(&["paywall.unconfirmed"])?;
-    journey.screen("unconfirmed", &[])?;
+    journey.screen("paywall")?;
+    journey.act("the plan's button", json!({"kind": "tap"}), buys)?;
+    journey.wait_for(&["Your purchase is not confirmed yet"])?;
+    journey.screen("unconfirmed")?;
 
     // amux.sh answers again and takes it; Restore Purchases finds the
     // subscription the App Store holds for this Apple Account and records
@@ -2595,9 +2507,9 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
         None,
     )?;
     journey.app(json!({"kind": "store", "store": {"purchase": "bought", "restore": "bought"}}))?;
-    journey.tap("paywall.restore")?;
-    journey.wait_for(&["paywall.subscribed"])?;
-    journey.screen("restored", &[])?;
+    journey.tap("Restore Purchases")?;
+    journey.wait_for(&["Pro is on for this account"])?;
+    journey.screen("restored")?;
     let record = calls(journey, "purchase-calls")?;
     let (cloud, store) = (strings(&record["cloud"]), strings(&record["store"]));
     let recorded = cloud
@@ -2610,21 +2522,18 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
         ));
     }
     journey.back()?;
-    journey.wait(|drawn| !drawn.has("paywall"), "the paywall closed")?;
+    journey.wait(|drawn| !drawn.on("paywall"), "the paywall closed")?;
 
     // The relay link reads what the account buys again, and the same
     // invitation, still offered by the desk, pairs it through the relay.
     pair_by_link(journey, &link)?;
     pairing.wait(Duration::from_secs(30))?;
-    journey.wait_for(&["pair.done"])?;
-    journey.tap("pair.done")?;
-    journey.wait(|drawn| !drawn.has("pair"), "the pairing sheet closed")?;
-    journey.screen("paired", &[])?;
+    paired_with(journey, "desk")?;
+    journey.screen("paired")?;
     journey.tab(Tab::Devices)?;
-    let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
-    trusted_as(&drawn, &desk, "desk")?;
+    journey.wait(|drawn| trusted_as(drawn, "desk").is_ok(), "the desk paired")?;
     round_trip(journey, "desk-work", RELAYED, THROUGH_RELAY)?;
-    journey.screen("reached", &["chat.row.turn-line"])?;
+    journey.screen("reached")?;
     leave_chat(journey)?;
     Ok(vec![
         "signed in with nothing bought, the link the desk printed was answered with the offer of a subscription".to_owned(),
@@ -2639,6 +2548,8 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
     ])
 }
 
+/// The field for what is wrong.
+const NOTE: &str = "What went wrong?";
 const REPORT_NOTE: &str = "The desk's agent is listed twice.";
 const REFUSED_UPLOAD: &str = "amux.sh could not take this report";
 
@@ -2678,19 +2589,16 @@ fn crash(journey: &mut PhoneJourney) -> Proved {
             .map_err(|error| error.to_string())
     };
     let asked = |journey: &mut PhoneJourney| {
-        journey.wait(
-            |drawn| labelled(drawn, CRASHED),
-            "the question about the crash",
-        )
+        journey.wait(|drawn| drawn.says(CRASHED), "the question about the crash")
     };
     let received = journey.output().join("received");
 
     stopped("first.json")?;
     journey.relaunch(Launch::plain())?;
     asked(journey)?;
-    journey.screen("asked", &[])?;
-    journey.choose("Don’t Send")?;
-    journey.wait(|drawn| !labelled(drawn, CRASHED), "the question gone")?;
+    journey.screen("asked")?;
+    journey.tap("Don’t Send")?;
+    journey.wait(|drawn| !drawn.says(CRASHED), "the question gone")?;
 
     stopped("second.json")?;
     journey.relaunch(Launch::plain())?;
@@ -2702,8 +2610,8 @@ fn crash(journey: &mut PhoneJourney) -> Proved {
     {
         return Err(format!("a crash left the phone unasked: {before}"));
     }
-    journey.choose("Send")?;
-    journey.wait(|drawn| !labelled(drawn, CRASHED), "the question gone")?;
+    journey.tap("Send")?;
+    journey.wait(|drawn| !drawn.says(CRASHED), "the question gone")?;
 
     let deadline = Instant::now() + Duration::from_secs(60);
     let reports = loop {
@@ -2748,7 +2656,7 @@ fn report<D: Driver>(journey: &mut D) -> Proved {
     pair_through_the_relay(journey, "desk")?;
     let agent = journey.agent_id("desk-work");
     journey.tab(Tab::Agents)?;
-    journey.wait_for(&[&format!("home.row.{agent}")])?;
+    back_to_row(journey, "desk-work")?;
     journey.request(
         Control::RefuseReports {
             reason: Some(REFUSED_UPLOAD.to_owned()),
@@ -2759,41 +2667,37 @@ fn report<D: Driver>(journey: &mut D) -> Proved {
     // The system photographs the app, and the app offers to report what was
     // on screen, over the frame it froze.
     journey.system_screenshot()?;
-    journey.wait_for(&["report.prompt"])?;
-    journey.screen("offer", &[])?;
-    journey.tap("report.prompt")?;
-    journey.wait_for(&["report.screen", "report.note"])?;
-    journey.type_text("report.note", REPORT_NOTE)?;
-    journey.wait(
-        |drawn| drawn.value("report.note") == REPORT_NOTE,
-        "the note written",
-    )?;
+    journey.wait_for(&["Report a Problem"])?;
+    journey.screen("offer")?;
+    journey.tap("Report a Problem")?;
+    journey.type_text(NOTE, REPORT_NOTE)?;
+    journey.wait(|drawn| drawn.value(NOTE) == REPORT_NOTE, "the note written")?;
 
     // amux.sh turns it down in its own words; nothing written is lost. Sent
     // once the keyboard has finished rising, so the page the refusal lands
     // on rests at one place.
     journey.app(json!({"kind": "settle"}))?;
-    journey.tap("report.send")?;
-    let refused = journey.wait_for(&["report.refusal"])?;
-    if !refused.value("report.refusal").contains(REFUSED_UPLOAD) {
-        return Err(format!(
-            "the refusal says {:?}",
-            refused.get("report.refusal")
-        ));
+    journey.tap("Send Report")?;
+    let refused = journey.wait(
+        |drawn| drawn.says("Not sent: ") && drawn.has("Retry"),
+        "the refusal",
+    )?;
+    if !refused.says(REFUSED_UPLOAD) {
+        return Err(format!("the refusal says:\n{}", refused.record()));
     }
-    if journey.elements()?.value("report.note") != REPORT_NOTE {
+    if refused.value(NOTE) != REPORT_NOTE {
         return Err("the refusal lost the note".to_owned());
     }
-    journey.screen("refused", &[])?;
+    journey.screen("refused")?;
 
     // Retry hands over the same report, and it is taken.
     journey.request(Control::RefuseReports { reason: None }, None)?;
-    journey.tap("report.send")?;
-    let sent = journey.wait_for(&["report.sent"])?;
-    if sent.value("report.sent") != "report-1" {
-        return Err(format!("the receipt reads {:?}", sent.get("report.sent")));
+    journey.tap("Retry")?;
+    let sent = journey.wait_for(&["Report sent"])?;
+    if !sent.says("report-1") {
+        return Err(format!("the receipt reads:\n{}", sent.record()));
     }
-    journey.screen("sent", &[])?;
+    journey.screen("sent")?;
 
     // What left the phone, read where it crossed into the account service.
     let received = journey.output().join("received");
@@ -2853,9 +2757,6 @@ fn report<D: Driver>(journey: &mut D) -> Proved {
         |agents| agents.iter().any(|item| item["id"] == agent.as_str()),
         "desk-lists-the-reported-agent",
     )?;
-    if journey.elements()?.has("report.cancel") {
-        journey.tap("report.cancel")?;
-    }
     Ok(vec![
         "a screenshot offered Report over the frozen frame; the report opened on it and took a note".to_owned(),
         format!(
@@ -2874,18 +2775,17 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     let size = journey.large_text()?;
     pair_by_asking(journey, "desk")?;
-    let agent = open_agent(journey, "decision-claude")?;
-    journey.screen("chat", &[])?;
-    journey.bars("chat-bars")?;
+    open_agent(journey, "decision-claude")?;
+    journey.screen("chat")?;
     send(journey, PROMPT)?;
-    let card = journey.wait(
-        |drawn| drawn.has("ask") && labelled(drawn, "deploy --check") && labelled(drawn, "Allow"),
+    journey.wait(
+        |drawn| drawn.says("deploy --check") && drawn.has("Allow"),
         "the permission card",
     )?;
-    journey.screen("permission", &[])?;
-    journey.tap(&choice(&card, "Allow")?)?;
+    journey.screen("permission")?;
+    journey.tap("Allow")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, REPLY),
+        |drawn| composes(drawn) && drawn.says(REPLY),
         "the settled turn",
     )?;
     let settled = journey.wait_chat(
@@ -2904,33 +2804,25 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     {
         return Err(format!("the provider did not receive one allow: {lines:?}"));
     }
-    reopen(journey, &agent, |drawn| {
-        labelled(drawn, REPLY) && drawn.has("chat.row.turn-line")
+    reopen(journey, "decision-claude", |drawn| {
+        drawn.says(REPLY) && ended(drawn)
     })?;
-    // The command's row says how long it ran, which at this size is wide
-    // enough to move more than the comparison allows; the desk's record of
-    // the call is checked above.
-    journey.screen("settled", &["chat.row.turn-line", "chat.row.command"])?;
+    journey.screen("settled")?;
 
     // Hosts and Settings at the same size: every control whole across the
     // screen, and the Appearance control's choices clear of one another.
     leave_chat(journey)?;
     journey.tab(Tab::Devices)?;
-    let row = format!("hosts.row.{}", journey.host_id("desk"));
-    let hosts = journey.wait_for(&[&row])?;
-    across_the_screen(&hosts, "hosts.")?;
-    journey.screen("hosts", &[])?;
+    journey.wait(|drawn| trusted_as(drawn, "desk").is_ok(), "the desk")?;
+    across_the_screen(&journey.query()?)?;
+    journey.screen("hosts")?;
     journey.settings()?;
-    let choices = [
-        "you.appearance.light",
-        "you.appearance.dark",
-        "you.appearance.system",
-    ];
+    let choices = ["Light", "Dark", "System"];
     let settings = journey.wait_for(&choices)?;
-    across_the_screen(&settings, "you.")?;
+    across_the_screen(&journey.query()?)?;
     apart(&settings, &choices)?;
-    let control = negative_control(apart(&settings, &["you.appearance", choices[0]]))?;
-    journey.screen("you", &[])?;
+    let control = negative_control(apart(&settings, &[choices[0], choices[0]]))?;
+    journey.screen("settings")?;
     Ok(vec![
         format!("the app says it draws at {size}"),
         "at that size the desk was paired by comparing the number and the agent's chat opened".to_owned(),
@@ -2947,7 +2839,10 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
 /// An element's rectangle as its left, top, right and bottom edges, in
 /// points; None when it reports no frame.
 fn rectangle(drawn: &Drawn, name: &str) -> Option<[f64; 4]> {
-    let frame = drawn.field(name, "frame");
+    edges(&drawn.get(name)?["frame"])
+}
+
+fn edges(frame: &Value) -> Option<[f64; 4]> {
     let (x, y) = (frame["x"].as_f64()?, frame["y"].as_f64()?);
     Some([
         x,
@@ -2957,16 +2852,16 @@ fn rectangle(drawn: &Drawn, name: &str) -> Option<[f64; 4]> {
     ])
 }
 
-/// No element named under `prefix` reaches past either side of the screen,
-/// as a control pushed off the edge by large text would. The screen is the
-/// shell's width.
-fn across_the_screen(drawn: &Drawn, prefix: &str) -> Result<(), String> {
-    let width = rectangle(drawn, "shell").ok_or("the shell reports no frame")?[2];
+/// Nothing on the screen reaches past either side of it, as a control pushed
+/// off the edge by large text would.
+fn across_the_screen(state: &Value) -> Result<(), String> {
+    let width = state["width"].as_f64().ok_or("the app says no width")?;
+    let drawn = Drawn::new(state);
     let cut: Vec<String> = drawn
-        .names()
-        .filter(|name| name.starts_with(prefix))
-        .filter_map(|name| {
-            let [left, _, right, _] = rectangle(drawn, name)?;
+        .iter()
+        .filter_map(|element| {
+            let [left, _, right, _] = edges(&element["frame"])?;
+            let name = element["name"].as_str().unwrap_or_default();
             (left < -0.5 || right > width + 0.5).then(|| format!("{name} at {left}..{right}"))
         })
         .collect();
@@ -2995,9 +2890,9 @@ fn apart(drawn: &Drawn, names: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+const UNSEEN: &str = "amux can’t see this network";
+
 fn local_network(journey: &mut PhoneJourney) -> Proved {
-    let desk = journey.host_id("desk");
-    let offer = format!("hosts.pair.{desk}");
     // Refused, the system's browser finds nothing, which the launch stands
     // in for by letting it report no machine.
     journey.launch(Launch {
@@ -3012,11 +2907,11 @@ fn local_network(journey: &mut PhoneJourney) -> Proved {
         .actions
         .push("the system says the local network was refused".to_owned());
     journey.tab(Tab::Devices)?;
-    let drawn = journey.wait_for(&["hosts.localNetwork.refused", "hosts.localNetwork.settings"])?;
-    if drawn.has(&offer) {
+    let drawn = journey.wait_for(&[UNSEEN, "Open Settings"])?;
+    if drawn.has("desk") {
         return Err("the phone offers the desk with the local network refused".to_owned());
     }
-    journey.screen("refused", &[])?;
+    journey.screen("refused")?;
 
     // Turned on in Settings, which ends the app, and opened again: the desk
     // is found and offered.
@@ -3027,46 +2922,32 @@ fn local_network(journey: &mut PhoneJourney) -> Proved {
         .push("the local network granted in Settings and the app opened again".to_owned());
     journey.tab(Tab::Devices)?;
     journey.wait(
-        |drawn| drawn.has(&offer) && !drawn.has("hosts.localNetwork.refused"),
+        |drawn| drawn.has("desk, Nearby") && !drawn.has(UNSEEN),
         "the desk found",
     )?;
-    journey.screen("granted", &[])?;
+    journey.screen("granted")?;
 
     // The link the desk printed, scanned with the camera, starts the app on
     // the desk's name, asking before anything is trusted.
     let (pairing, link) = journey.pairing_link("desk")?;
     open_link(journey, &link, None)?;
-    // The relaunch the link starts the app with finds the desk again behind
-    // the sheet; the screen is read once it has.
-    let asked = journey.wait(
-        |drawn| drawn.has("pair.match") && drawn.has(&format!("home.pair.{desk}")),
-        "the link's question over the desk found",
-    )?;
-    if asked.value("pair.name") != "desk" {
-        return Err(format!(
-            "the link reached {:?}, not the desk",
-            asked.get("pair.name")
-        ));
-    }
-    if asked.has("pair.number") {
+    let asked = journey.wait_for(&["Pair with desk?", "Pair"])?;
+    if asked.has("Number") {
         return Err("the link, which proved the desk, still asked for a number".to_owned());
     }
-    journey.screen("link-confirm", &[])?;
-    journey.tap("pair.match")?;
-    journey.wait_for(&["pair.done"])?;
-    journey.tap("pair.done")?;
-    journey.wait(|drawn| !drawn.has("pair"), "the pairing sheet closed")?;
+    journey.screen("link-confirm")?;
+    journey.tap("Pair")?;
+    paired_with(journey, "desk")?;
     pairing.wait(Duration::from_secs(30))?;
     journey.tab(Tab::Devices)?;
-    let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
-    trusted_as(&drawn, &desk, "desk")?;
+    journey.wait(|drawn| trusted_as(drawn, "desk").is_ok(), "the desk paired")?;
     round_trip(
         journey,
         "desk-work",
         "Hello from the phone.",
         "The desk is reachable.",
     )?;
-    journey.screen("reached", &["chat.row.turn-line"])?;
+    journey.screen("reached")?;
     leave_chat(journey)?;
     Ok(lines(&[
         "with the local network refused the Hosts tab said so, offered Settings and listed no machine",
@@ -3138,13 +3019,10 @@ fn signposts(journey: &PhoneJourney) -> Result<Vec<String>, String> {
 }
 
 fn push_wake(journey: &mut PhoneJourney) -> Proved {
-    let asker = journey.agent_id("asker");
-    let bystander = journey.agent_id("bystander");
-    let (asker_row, bystander_row) = (format!("home.row.{asker}"), format!("home.row.{bystander}"));
     journey.launch(Launch::plain())?;
     pair_by_asking(journey, "desk")?;
     journey.tab(Tab::Agents)?;
-    journey.wait_for(&[&asker_row, &bystander_row])?;
+    journey.wait_for(&["asker", "bystander"])?;
     // A push needs the app's notifications let through: from iOS 27 the
     // simulator refuses `simctl push` to an app without that, and the
     // system alert a person answers is out of the driver's reach.
@@ -3257,24 +3135,24 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
         ));
     }
     journey.wait(
-        |drawn| labelled(drawn, "desk is offline"),
+        |drawn| drawn.on("agents") && drawn.has("asker, Offline"),
         "the desk offline on the phone",
     )?;
-    journey.tap(&asker_row)?;
+    journey.tap("asker")?;
     // The chat opens dialling the desk and reads it away once the dial
     // fails; it is photographed at rest, away.
     journey.wait(
-        |drawn| drawn.has("ask") && labelled(drawn, "deploy --prod") && desk_away(drawn),
+        |drawn| drawn.says("deploy --prod") && desk_away(drawn),
         "the asker's ask, fetched by the push, with the desk away",
     )?;
-    journey.screen("warmed", &["chat.row.turn-line"])?;
-    back_to_fleet(journey)?;
-    journey.tap(&bystander_row)?;
+    journey.screen("warmed")?;
+    leave_chat(journey)?;
+    journey.tap("bystander")?;
     let drawn = journey.wait(
-        |drawn| labelled(drawn, "Watching the logs.") && out_of_reach(drawn, "desk"),
+        |drawn| drawn.says("Watching the logs.") && out_of_reach(drawn, "desk"),
         "the bystander's chat, with the desk away",
     )?;
-    if labelled(&drawn, "The logs are quiet.") {
+    if drawn.says("The logs are quiet.") {
         return Err(
             "the bystander's chat was brought current by a push that named the asker".to_owned(),
         );
@@ -3284,7 +3162,7 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
             "the bystander had not answered at the desk when the push went, so its chat lacking the answer proves nothing".to_owned(),
         );
     }
-    journey.screen("not-warmed", &["chat.row.turn-line"])?;
+    journey.screen("not-warmed")?;
     leave_chat(journey)?;
 
     // In the foreground every agent is listed again: the desk back, the
@@ -3302,21 +3180,18 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
         ));
     }
     journey.request(restart_daemon("desk"), None)?;
-    journey.tap(&bystander_row)?;
+    journey.tap("bystander")?;
     journey.wait_within(
-        |drawn| labelled(drawn, "The logs are quiet."),
+        |drawn| drawn.says("The logs are quiet."),
         "the bystander current in the foreground",
         Duration::from_secs(90),
     )?;
-    back_to_fleet(journey)?;
-    journey.tap(&asker_row)?;
-    let card = journey.wait(
-        |drawn| drawn.has("ask") && labelled(drawn, "Allow"),
-        "the ask again",
-    )?;
-    journey.tap(&choice(&card, "Allow")?)?;
+    leave_chat(journey)?;
+    journey.tap("asker")?;
+    journey.wait(|drawn| drawn.has("Allow"), "the ask again")?;
+    journey.tap("Allow")?;
     journey.wait(
-        |drawn| labelled(drawn, "Deployed to production."),
+        |drawn| drawn.says("Deployed to production."),
         "the deploy reply",
     )?;
     journey.wait_chat(
@@ -3327,13 +3202,11 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
     )?;
     // Opened again, the chat dials the desk afresh and reads it away until
     // the link is up; it is photographed once the desk reads live.
-    reopen(journey, &asker, |drawn| {
-        labelled(drawn, "Deployed to production.")
-            && drawn.has("chat.row.turn-line")
-            && drawn.value("chat.header") == "live"
+    reopen(journey, "asker", |drawn| {
+        drawn.says("Deployed to production.") && ended(drawn) && current(drawn)
     })?;
     // The command row's duration is how long the ask waited on the phone.
-    journey.screen("answered", &["chat.row.turn-line", "chat.row.command"])?;
+    journey.screen("answered")?;
     journey.back()?;
     Ok(lines(&[
         "put away, the desk's asker came to need the person and the bystander answered",
@@ -3618,9 +3491,10 @@ const SURVEY_FIRST: &str = "Starting with the journal and the store.";
 const SURVEY_NEWEST: &str = "Every README is read; checking their links now.";
 const SURVEYED: &str =
     "Thirty READMEs, every link sound; three say too little about what their crate is for.";
-/// The running turn's earlier-work row, by its own tag.
-const EARLIER: &str = "chat.row.earlier-work";
+/// The running turn's row for the work its opening left out.
+const EARLIER: &str = "Earlier work";
 const TOUR_READ: &str = "How does the journal rotate its files?";
+const RUN_OF_READS: &str = "Read 1 file, searched once";
 const TOUR_READ_DONE: &str = "Readers follow the sequence";
 const TOUR_CHECK: &str = "Run the store's checks.";
 const TOUR_LINT: &str = "Lint the store crate";
@@ -3635,34 +3509,23 @@ const TOUR_NIGHTLY_STARTED: &str = "running in the background";
 const TOUR_NIGHTLY_DONE: &str = "The nightly build finished";
 const TOUR_FIXTURES: &str = "Tidy the stale fixtures.";
 
+/// The agent's row in the fleet says `words`.
+fn row_says(drawn: &Drawn, agent: &str, words: &str) -> bool {
+    let row = drawn.get(agent).and_then(|row| row["name"].as_str());
+    drawn.on("agents") && row.is_some_and(|row| row.contains(words))
+}
+
 /// A turn's line on screen saying how it ended, its words starting so.
 fn line_says(drawn: &Drawn, words: &str) -> bool {
-    drawn.iter().any(|(name, element)| {
-        name.starts_with("chat.row.turn-line")
-            && element["label"]
-                .as_str()
-                .is_some_and(|label| label.starts_with(words))
+    turn_lines(drawn).any(|line| {
+        let name = line["name"].as_str().unwrap_or_default();
+        name.starts_with(words)
     })
 }
 
-/// The screen as it stands, light and then dark, each under its own label;
-/// the app goes back to light after. Durations and the activity's clock are
-/// masked, as every chat capture masks them.
+/// The screen as it stands, held still where something on it moves.
 fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
-    let volatile = [
-        "chat.row.turn-line",
-        "chat.activity",
-        "chat.live",
-        "chat.row.command",
-        // How long the job has run.
-        "chat.overview.job.0.age.volatile",
-    ];
-    journey.reduce_motion(true)?;
-    journey.screen(label, &volatile)?;
-    journey.app(json!({"kind": "appearance", "appearance": "dark"}))?;
-    journey.screen(&format!("{label}-dark"), &volatile)?;
-    journey.app(json!({"kind": "appearance", "appearance": "light"}))?;
-    journey.reduce_motion(false)
+    photograph_running(journey, label)
 }
 
 /// Every way a turn ends, folded as Codex folds it, played by a
@@ -3674,11 +3537,11 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     // A second agent nobody prompted opens on an empty chat.
     open_agent(journey, "quiet")?;
     journey.wait(
-        |drawn| !drawn.names().any(|name| name.starts_with("chat.row.")),
+        |drawn| drawn.has("Nothing here yet. Write to the agent below to start."),
         "an empty chat",
     )?;
     shoot(journey, "empty")?;
-    back_to_fleet(journey)?;
+    leave_chat(journey)?;
 
     // A long turn, read from a chat opened while it runs: its prompt, one
     // row for the work the opening left out, and its newest work. Opened,
@@ -3686,7 +3549,6 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     // streams every live agent while the app is open, so the prompt is sent
     // on the desk with the app closed: opened again, it reads the turn
     // mid-way rather than having watched it.
-    let quiet = journey.agent_id("quiet");
     journey.quit()?;
     journey.request(
         Control::Send {
@@ -3704,22 +3566,21 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     journey.relaunch(Launch::plain())?;
     journey.tab(Tab::Agents)?;
     // The agent is still at work, its row in the fleet's at-work section.
-    back_to_row(journey, &quiet, |_| true)?;
-    let row = format!("home.row.{quiet}");
-    journey.tap(&row)?;
+    back_to_row(journey, "quiet")?;
+    journey.tap("quiet")?;
     journey.wait(
         |drawn| {
-            drawn.value(EARLIER) == "folded"
-                && labelled(drawn, SURVEY)
-                && labelled(drawn, SURVEY_NEWEST)
-                && !labelled(drawn, SURVEY_FIRST)
+            drawn.open(EARLIER) == Some(false)
+                && drawn.says(SURVEY)
+                && drawn.says(SURVEY_NEWEST)
+                && !drawn.says(SURVEY_FIRST)
         },
         "the long turn opened mid-way, its earlier work as one row",
     )?;
     shoot(journey, "live-mid-way")?;
     journey.tap(EARLIER)?;
     journey.wait(
-        |drawn| drawn.value(EARLIER) == "open" && labelled(drawn, SURVEY_FIRST),
+        |drawn| drawn.open(EARLIER) == Some(true) && drawn.says(SURVEY_FIRST),
         "the earlier work read in under its row",
     )?;
     shoot(journey, "earlier-opened")?;
@@ -3731,43 +3592,39 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
         "the long turn's answer",
     )?;
     journey.wait(|drawn| !at_work(drawn), "the long turn ended")?;
-    back_to_fleet(journey)?;
+    leave_chat(journey)?;
 
-    let tour = open_agent(journey, "tour")?;
+    open_agent(journey, "tour")?;
     // A turn reading files between its messages folds to the prompt, its
     // line and its answer.
     send(journey, TOUR_READ)?;
     journey.wait(
-        |drawn| labelled(drawn, TOUR_READ_DONE) && line_says(drawn, "Worked for"),
+        |drawn| drawn.says(TOUR_READ_DONE) && line_says(drawn, "Worked for"),
         "the first turn folded",
     )?;
-    if labelled(
-        &journey.wait(|_| true, "the chat")?,
-        "Rotation lives in the writer",
-    ) {
+    if journey.elements()?.says("Rotation lives in the writer") {
         return Err("a folded turn showed its intermediate message".to_owned());
     }
 
     // While the commands run, the run shows its newest step by its
     // description, and the fleet row names it so.
     send(journey, TOUR_CHECK)?;
-    let running = |drawn: &Drawn| labelled(drawn, TOUR_LINT) && at_work(drawn);
+    let running = |drawn: &Drawn| drawn.says(TOUR_LINT) && at_work(drawn);
     journey.wait(running, "the lint running")?;
-    reopen(journey, &tour, running)?;
+    reopen(journey, "tour", running)?;
     shoot(journey, "live-run")?;
     journey.back()?;
-    back_to_row(journey, &tour, |drawn| !drawn.has("chat.field"))?;
-    let row = format!("home.row.{tour}");
+    back_to_row(journey, "tour")?;
     journey.wait(
-        |drawn| drawn.label(&row).contains(TOUR_LINT),
+        |drawn| row_says(drawn, "tour", TOUR_LINT),
         "the fleet row naming the command by its description",
     )?;
     shoot(journey, "fleet-row-command")?;
-    journey.tap(&row)?;
-    journey.wait_for(&["chat.field"])?;
+    journey.tap("tour")?;
+    journey.wait(composes, "the chat")?;
     journey.request(open_gate("lint-done"), None)?;
     journey.wait(
-        |drawn| labelled(drawn, TOUR_CHECK_DONE) && !at_work(drawn),
+        |drawn| drawn.says(TOUR_CHECK_DONE) && !at_work(drawn),
         "the checks' turn ended",
     )?;
 
@@ -3775,7 +3632,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     // turn folds.
     send(journey, TOUR_NOTES)?;
     journey.wait(
-        |drawn| labelled(drawn, "List the changes since 0.10.2") && at_work(drawn),
+        |drawn| drawn.says("List the changes since 0.10.2") && at_work(drawn),
         "the notes' log running",
     )?;
     send(journey, TOUR_STEER)?;
@@ -3783,37 +3640,35 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
         |drawn| queued(drawn) == [(TOUR_STEER.to_owned(), "queued".to_owned())],
         "the steer queued",
     )?;
-    journey.tap("chat.queued.0.sendNow")?;
+    journey.tap("Send Now")?;
     journey.wait(
         |drawn| queued(drawn) == [(TOUR_STEER.to_owned(), "steered".to_owned())],
         "the prompt steered into the turn",
     )?;
     journey.request(open_gate("notes-steer"), None)?;
-    let steered = |drawn: &Drawn| {
-        labelled(drawn, TOUR_NOTES_DONE) && labelled(drawn, TOUR_STEER) && !at_work(drawn)
-    };
+    let steered =
+        |drawn: &Drawn| drawn.says(TOUR_NOTES_DONE) && drawn.says(TOUR_STEER) && !at_work(drawn);
     journey.wait(steered, "the steered turn folded")?;
-    reopen(journey, &tour, steered)?;
+    reopen(journey, "tour", steered)?;
     shoot(journey, "steer")?;
 
     // Stopped by the person.
     send(journey, TOUR_SOAK)?;
     journey.wait(
-        |drawn| labelled(drawn, "Soak the relay") && drawn.has("chat.stop"),
+        |drawn| drawn.says("Soak the relay") && drawn.has("Interrupt"),
         "the soak under way",
     )?;
-    journey.tap("chat.stop")?;
+    journey.tap("Interrupt")?;
     let stopped = |drawn: &Drawn| line_says(drawn, "Stopped after") && !at_work(drawn);
     journey.wait(stopped, "the stopped turn's line")?;
-    reopen(journey, &tour, stopped)?;
+    reopen(journey, "tour", stopped)?;
     shoot(journey, "stopped")?;
 
     // Failed, with the failure's words.
     send(journey, TOUR_RETRY)?;
-    let failed =
-        |drawn: &Drawn| line_says(drawn, "Failed after") && labelled(drawn, "Invalid API key");
+    let failed = |drawn: &Drawn| line_says(drawn, "Failed after") && drawn.says("Invalid API key");
     journey.wait(failed, "the failed turn's line and words")?;
-    reopen(journey, &tour, failed)?;
+    reopen(journey, "tour", failed)?;
     shoot(journey, "failed")?;
 
     // A background shell outlives its turn. The agent is at rest, so no
@@ -3822,51 +3677,46 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     // opens the next turn, and the tab goes with it.
     send(journey, TOUR_NIGHTLY)?;
     let running = |drawn: &Drawn| {
-        labelled(drawn, TOUR_NIGHTLY_STARTED)
-            && !at_work(drawn)
-            && drawn.has("chat.tab")
-            && !drawn.has("chat.tab.words")
+        drawn.says(TOUR_NIGHTLY_STARTED) && !at_work(drawn) && drawn.has("Overview")
     };
     journey.wait(running, "the shell running past its turn")?;
-    reopen(journey, &tour, running)?;
+    reopen(journey, "tour", running)?;
     shoot(journey, "background-running")?;
-    journey.tap("chat.tab")?;
-    journey.wait_for(&["chat.overview.job.0"])?;
+    journey.tap("Overview")?;
+    journey.wait(
+        |drawn| overview(drawn) && drawn.has("Background, 1"),
+        "the job on the overview",
+    )?;
     shoot(journey, "background-job")?;
-    journey.tap("chat.title")?;
-    journey.wait(|drawn| !drawn.has("chat.overview"), "the overview closed")?;
+    journey.back()?;
+    journey.wait(|drawn| !overview(drawn), "the overview closed")?;
     journey.request(open_gate("nightly-done"), None)?;
-    let notified = |drawn: &Drawn| {
-        labelled(drawn, TOUR_NIGHTLY_DONE) && !at_work(drawn) && !drawn.has("chat.tab")
-    };
+    let notified =
+        |drawn: &Drawn| drawn.says(TOUR_NIGHTLY_DONE) && !at_work(drawn) && !drawn.has("Overview");
     journey.wait(notified, "the notification's turn folded")?;
-    reopen(journey, &tour, notified)?;
+    reopen(journey, "tour", notified)?;
     shoot(journey, "background-turn")?;
 
     // Claude exits under the last turn.
     send(journey, TOUR_FIXTURES)?;
-    let exited =
-        |drawn: &Drawn| line_says(drawn, "Ended after") && labelled(drawn, "Claude exited");
+    let exited = |drawn: &Drawn| line_says(drawn, "Ended after") && drawn.says("Claude exited");
     journey.wait(exited, "the exited turn's line")?;
-    reopen(journey, &tour, exited)?;
+    reopen(journey, "tour", exited)?;
     shoot(journey, "folded")?;
 
     // Opened, the first turn shows its messages between its line and its
     // answer, its reads folded to a run's line; the run opens to its steps.
     journey.app(json!({"kind": "scroll", "direction": "top"}))?;
+    journey.wait(|drawn| drawn.says(TOUR_READ), "the first turn at the top")?;
+    turn_over(journey, Some(0))?;
     journey.wait(
-        |drawn| labelled(drawn, TOUR_READ),
-        "the first turn at the top",
-    )?;
-    journey.tap("chat.row.turn-line:1")?;
-    journey.wait(
-        |drawn| labelled(drawn, "Rotation lives in the writer") && drawn.has("chat.row.run"),
+        |drawn| drawn.says("Rotation lives in the writer") && drawn.has(RUN_OF_READS),
         "the first turn opened",
     )?;
     shoot(journey, "turn-opened")?;
-    journey.tap("chat.row.run")?;
+    journey.tap(RUN_OF_READS)?;
     journey.wait(
-        |drawn| labelled(drawn, "crates/journal/src/lib.rs") && labelled(drawn, "ROTATE_AT"),
+        |drawn| drawn.says("crates/journal/src/lib.rs") && drawn.says("ROTATE_AT"),
         "the run opened to its steps",
     )?;
     shoot(journey, "run-opened")?;
@@ -3922,7 +3772,7 @@ fn preview_localhost<D: Driver>(journey: &mut D) -> Proved {
     pair_by_asking(journey, "desk")?;
     open_agent(journey, "builder")?;
     journey.wait(
-        |drawn| labelled(drawn, "The site is running at"),
+        |drawn| drawn.says("The site is running at"),
         "the builder's reply",
     )?;
     // The desk runs in this process's net, so its loopback is this Mac's:
@@ -3942,7 +3792,7 @@ fn preview_localhost<D: Driver>(journey: &mut D) -> Proved {
     .map_err(|(_, error)| format!("the builder's server never listened on the desk: {error}"))?;
 
     tap_link(journey, SITE_LINK)?;
-    journey.wait_for(&["browser", "browser.address"])?;
+    journey.wait(browsing, "the preview")?;
     let page = page_reading(journey, PAGE_READING, |page| {
         page["title"] == SITE_TITLE && page["from"] == "fetched through the tunnel"
     })?;
@@ -3950,7 +3800,7 @@ fn preview_localhost<D: Driver>(journey: &mut D) -> Proved {
         return Err(format!("the stylesheet did not reach the page: {page}"));
     }
     let drawn = journey.elements()?;
-    let address = drawn.value("browser.address");
+    let address = drawn.value("Address");
     if !address.contains("localhost:41873") {
         return Err(format!("the address bar shows {address:?}"));
     }
@@ -3958,15 +3808,15 @@ fn preview_localhost<D: Driver>(journey: &mut D) -> Proved {
         .then_some(())
         .ok_or_else(|| format!("the title reads {}", page["title"]));
     let control = negative_control(wrong)?;
-    journey.screen("site", &[])?;
+    journey.screen("site")?;
 
     journey.back()?;
     journey.wait(
-        |drawn| drawn.has("chat.field") && !drawn.has("browser"),
+        |drawn| composes(drawn) && !drawn.on("browser"),
         "back in the chat",
     )?;
     tap_link(journey, "report.html")?;
-    journey.wait_for(&["browser"])?;
+    journey.wait(browsing, "the report in the preview")?;
     let report = page_reading(journey, PAGE_READING, |page| {
         page["title"] == REPORT_TITLE && page["logo"].as_f64().unwrap_or_default() > 0.0
     })?;
@@ -4013,7 +3863,7 @@ fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
     pair_by_asking(journey, "desk")?;
     open_agent(journey, "builder")?;
     journey.wait(
-        |drawn| labelled(drawn, "The app is running at"),
+        |drawn| drawn.says("The app is running at"),
         "the builder's reply",
     )?;
     // npm installs Vite first, so the servers can take a while.
@@ -4034,7 +3884,7 @@ fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
     }
 
     tap_link(journey, VITE_LINK)?;
-    journey.wait_for(&["browser", "browser.address"])?;
+    journey.wait(browsing, "the preview")?;
     let first = page_reading(journey, NOTES_READING, |page| {
         page["message"] == "Hello from the desk" && page["me"] == "Signed out"
     })?;
@@ -4045,11 +3895,11 @@ fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
     page_reading(journey, NOTES_READING, |page| {
         page["me"] == "Signed in as ada"
     })?;
-    journey.tap("browser.reload")?;
+    journey.tap("Reload")?;
     let loaded = page_reading(journey, NOTES_READING, |page| {
         page["me"] == "Signed in as ada" && page["loadedAt"] != first["loadedAt"]
     })?;
-    journey.screen("signed-in", &[])?;
+    journey.screen("signed-in")?;
     // The sign-in's Secure cookie came back over plain HTTP, the name under
     // .localhost being a secure context. A service worker controls the page
     // and answers for it, as Mock Service Worker does, except on an iPhone:
@@ -4096,22 +3946,22 @@ fn preview_vite<D: Driver>(journey: &mut D) -> Proved {
     // Past the grace, the open connections were cut: the page loads again
     // and says why, still signed in.
     journey.away(Duration::from_secs(40))?;
-    let said = journey.wait_for(&["browser.reloaded"])?;
-    let reloaded = said.value("browser.reloaded");
+    let reloaded = "so the page loaded again";
+    journey.wait(|drawn| drawn.says(reloaded), "why the page loaded again")?;
     page_reading(journey, NOTES_READING, |page| {
         page["me"] == "Signed in as ada" && page["loadedAt"] != loaded["loadedAt"]
     })?;
-    journey.screen("reloaded", &[])?;
+    journey.screen("reloaded")?;
 
     // A page calling its API by a literal address reaches the phone itself,
     // and the notice names the address.
     page_script(journey, "(location.href = '/direct.html', true)")?;
-    let drawn = journey.wait(
-        |drawn| drawn.has("browser.notice") && drawn.value("browser.notice").contains("41875"),
+    let notice = "This page is calling localhost:41875 directly";
+    journey.wait(
+        |drawn| drawn.says(notice),
         "the notice for the literal address",
     )?;
-    let notice = drawn.value("browser.notice");
-    journey.screen("notice", &[])?;
+    journey.screen("notice")?;
 
     Ok(vec![
         format!("tapping {VITE_LINK} opened the Vite app through the tunnel"),
@@ -4179,13 +4029,13 @@ fn edited(scratch: &std::path::Path, path: &str, from: &str, to: &str) -> Result
 
 /// Taps the link reading `text` in the open chat.
 fn tap_link<D: Driver>(journey: &mut D, text: &str) -> Result<(), String> {
-    journey.wait(|drawn| labelled(drawn, text), &format!("{text} drawn"))?;
-    journey.app(json!({"kind": "tapLink", "text": text}))?;
-    journey
-        .record()
-        .actions
-        .push(format!("tap the link {text}"));
-    Ok(())
+    journey.wait(|drawn| drawn.says(text), &format!("{text} drawn"))?;
+    journey.tap(text)
+}
+
+/// A page is open beside the chat, saying where it is.
+fn browsing(drawn: &Drawn) -> bool {
+    drawn.on("browser") && drawn.has("Address")
 }
 
 /// What the preview's page reads once `ready` accepts it, within 60 s.
@@ -4226,7 +4076,6 @@ fn page_reading<D: Driver>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::phone::tests::{DESK, element};
     use super::*;
 
     const NATIVE: [&str; 16] = [
@@ -4249,15 +4098,17 @@ mod tests {
     ];
 
     #[test]
-    fn a_paired_host_is_recognised_by_id_and_name_and_a_wrong_name_fails() {
-        let drawn = Drawn::of(&[element(
-            &format!("hosts.row.{DESK}"),
-            [0.0; 4],
-            Some("desk, connected, direct"),
-        )]);
-        assert!(trusted_as(&drawn, DESK, "desk").is_ok());
-        assert!(trusted_as(&drawn, DESK, "laptop").is_err());
-        assert!(trusted_as(&Drawn::default(), DESK, "desk").is_err());
+    fn a_paired_device_is_told_from_one_nearby() {
+        let devices = |rows: &[&str]| {
+            let rows = rows
+                .iter()
+                .map(|name| json!({"name": name, "role": "button"}));
+            Drawn::new(&json!({"screen": "hosts", "elements": rows.collect::<Vec<_>>()}))
+        };
+        let drawn = devices(&["desk, Connected · Direct", "laptop, Nearby"]);
+        assert!(trusted_as(&drawn, "desk").is_ok());
+        assert!(trusted_as(&drawn, "laptop").is_err());
+        assert!(trusted_as(&drawn, "cabin").is_err());
     }
 
     /// What the desk receives for a review with one comment on deploy.sh
@@ -4314,11 +4165,16 @@ mod tests {
 
     #[test]
     fn queued_prompts_read_oldest_first() {
-        let drawn = Drawn::of(&[
-            json!({"identifier": "chat.queued.1", "label": "b", "value": "queued"}),
-            json!({"identifier": "chat.queued.0", "label": "a", "value": "steered"}),
-            json!({"identifier": "chat.queued.0.withdraw", "label": "Withdraw"}),
-        ]);
+        let said = |name: &str| json!({"name": name, "role": "text"});
+        let drawn = Drawn::new(&json!({"screen": "conversation", "elements": [
+            said("steered"),
+            said("Waiting messages"),
+            said("a"),
+            said("steered"),
+            said("b"),
+            said("queued"),
+            json!({"name": "Take Back", "role": "button"}),
+        ]}));
         assert_eq!(
             queued(&drawn),
             [

@@ -1,6 +1,6 @@
 use app_core::kit::{Effect, Offer};
 use app_core::new_agent::NotMade;
-use app_core::{FieldId, Gone, Pages, ScreenMoved, SharedMoved, parts};
+use app_core::{FieldId, Gone, NativePages, ScreenMoved, SharedMoved, parts};
 
 use crate::place::StackPage;
 use crate::{PhoneIntent, SheetKind, Tab};
@@ -97,6 +97,8 @@ pub struct GoneAgent {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct KeysTo {
     pub field: FieldId,
+    /// The page it is asked of: the same chat opened again is another.
+    pub page: u64,
     pub ask: u64,
 }
 
@@ -104,7 +106,7 @@ pub struct KeysTo {
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct PhoneOpened {
     pub frame: PhoneFrame,
-    pub pages: Pages,
+    pub pages: NativePages,
 }
 
 /// Everything the native app does to be level with the core: first its copy

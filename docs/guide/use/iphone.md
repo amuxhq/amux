@@ -63,9 +63,8 @@ recent ones; it comes back there the next time an agent starts in it. Then pick 
 agent, its model, effort and permission. Turn on **New workspace** to give the
 agent a worktree of its own, made from the folder's repository, so it can work
 without touching your checkout. The device says which agents are signed in there,
-and the app tells you before you start one that isn't. You can write the
-agent's first message on the same page and attach photos or files to it; it's
-sent as soon as the agent is running.
+and the app tells you before you start one that isn't. The agent's
+chat opens as soon as you start it, with the keyboard up for your first message.
 
 ## Chats
 

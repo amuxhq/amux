@@ -1,0 +1,11 @@
+button Back
+button decision-claude, work
+button More
+text Check the deployment once.
+button Worked for <t> (folded)
+text The deploy check passed.
+field Reply
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

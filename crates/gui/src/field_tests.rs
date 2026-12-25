@@ -1112,6 +1112,27 @@ fn files_go_where_they_are_dropped_and_leave_what_is_selected_to_the_app() {
 }
 
 #[test]
+fn what_is_pasted_goes_to_what_has_the_keyboard_and_not_where_a_menu_was() {
+    let hands = writing("one", many());
+    let second = Press {
+        at: hands.letter(1),
+        button: Button::Second,
+        clicks: 1,
+        modifiers: NONE,
+    };
+    hands.turns.input(Input::Down(second), Time::ZERO);
+    hands.turns.input(Input::MenuClosed, Time::ZERO);
+    hands.key(Key::Tab, NONE);
+    let clip = Clip {
+        text: Some(" two".to_owned()),
+        ..Clip::default()
+    };
+    hands.turns.input(Input::Pasted(clip), Time::ZERO);
+    let has = hands.turns.look(|made, _| made.text.words.clone());
+    assert_eq!(has, "one");
+}
+
+#[test]
 fn its_menu_offers_what_can_be_done_and_does_it() {
     let hands = writing("one two", many());
     let second = Press {

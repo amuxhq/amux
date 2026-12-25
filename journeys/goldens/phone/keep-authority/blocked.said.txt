@@ -1,0 +1,14 @@
+button Back
+button guarded, desk · this phone is signed out
+button More
+text hello
+text Worked for <t>
+text Ready.
+text Are you there?
+text Worked for <t>
+text Only this account reaches me.
+field This phone is signed out · your draft is kept | Still there?
+button Attach
+button claude-fake-1, Medium
+button Dictate
+button Send (off)

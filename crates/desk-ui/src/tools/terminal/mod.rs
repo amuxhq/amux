@@ -1,9 +1,6 @@
 //! A terminal beside its chat: where its shell is and what can be done with
 //! it, what there is to say of it, and its cells.
 
-mod boxes;
-mod grid;
-mod rows;
 #[cfg(test)]
 mod tests;
 
@@ -13,10 +10,10 @@ use app_core::terminals::{
     TerminalsView,
 };
 use app_core::{Act, FieldId, Offer as Offered};
-use grid::{GUTTER, Grid};
 use gui::el::{Align, El, Item, Offer, column, layers, mark, maybe, nothing, row, slot, words};
 use gui::text::span;
 use gui::window::{Key, Shortcut};
+use ui_parts::grid::{Grid, Typing};
 
 use super::{Of, menu_button};
 use crate::controls::{Controls, Tone, alert, button, harmless, spinner, typed_in};
@@ -26,6 +23,8 @@ use crate::theme::*;
 use crate::words::{fleet, offer, terminal as say};
 use crate::{Do, icons, middle};
 
+/// The room beside the cells, where commands are marked.
+const GUTTER: f32 = 16.0;
 /// How large its letters are beside those of code: a little smaller, for a
 /// line of eighty to fit beside a chat.
 const OF_CODE: f32 = 12.0 / 14.0;
@@ -122,7 +121,11 @@ fn cells(
             screen: screen.clone(),
             lines: look.lines.clone(),
             size: look.code_size * OF_CODE,
+            resizes: true,
+            gutter: GUTTER,
+            ground: CONTENT,
             dark: look.dark,
+            typed: Typing::Here,
         };
         let grid = slot(("terminal", look.chat, look.view), grid)
             .name("Terminal")
@@ -176,11 +179,8 @@ fn link(name: &str, does: Offer<Do>) -> El<Do> {
 }
 
 fn more(look: &Look<'_>, screen: Option<&TerminalScreenView>) -> Vec<Item<Do>> {
-    let item = |name: &str, offer: Offer<Do>, shortcut: Option<Shortcut>| Item::Do {
-        name: name.to_owned(),
-        offer,
-        ticked: false,
-        shortcut,
+    let item = |name: &str, offer: Offer<Do>, shortcut: Option<Shortcut>| {
+        Item::new(name, offer).keys(shortcut)
     };
     let keys = Some(new_terminal(look.mac));
     let mut menu = vec![item("New Terminal", offer(&look.terminals.new), keys)];

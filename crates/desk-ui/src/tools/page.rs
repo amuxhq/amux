@@ -22,7 +22,7 @@ use super::{Of, menu_button};
 use crate::controls::{Controls, Tone, button, icon_button, line_across, refresh_button, typed_in};
 use crate::fields::line_field;
 use crate::theme::*;
-use crate::words::{offer, page as say};
+use crate::words::{here, offer, page as say};
 use crate::{Do, icons, middle};
 
 /// The web pages open in the app, by whose they are and their numbers there.
@@ -86,7 +86,7 @@ fn pane(look: &Look<'_>) -> El<Do> {
     let page = look.page;
     let shown = match &page.failure {
         Some(why) => {
-            let (title, detail) = say::problem(why, look.device(), look.mac);
+            let (title, detail) = say::problem(why, look.device(), here(look.mac));
             let again = match page.reload {
                 Offered::Hidden => nothing(),
                 _ => column([button("Try Again", Tone::Primary, offer(&page.reload))])
@@ -119,18 +119,8 @@ fn bar(look: &Look<'_>) -> El<Do> {
         Offer::Hidden => Offer::Off(say::NOTHING_TO_RELOAD.to_owned()),
         reload => reload,
     };
-    let copy = Item::Do {
-        name: "Copy Address".to_owned(),
-        offer: offer(&page.copy_address),
-        ticked: false,
-        shortcut: None,
-    };
-    let again = Item::Do {
-        name: "Reload".to_owned(),
-        offer: offer(&page.reload),
-        ticked: false,
-        shortcut: None,
-    };
+    let copy = Item::new("Copy Address", offer(&page.copy_address));
+    let again = Item::new("Reload", offer(&page.reload));
     row([
         icon_button(
             icons::CHEVRON_LEFT,
@@ -201,7 +191,7 @@ fn notice(look: &Look<'_>) -> El<Do> {
     let said = match (&page.mistyped, &page.notice) {
         (Some(typed), _) => words(span(say::mistyped(typed), SMALL, TEXT)),
         (None, Some(address)) => {
-            let said = say::called(address, look.device(), page.here, look.mac);
+            let said = say::called(address, look.device(), page.here, here(look.mac));
             let more = span(say::LEARN_MORE.to_owned(), SMALL, ACCENT).link(0);
             rich([span(format!("{said} "), SMALL, TEXT), more]).links([Link {
                 press: Offer::Ready(Do::Open(say::GUIDE.to_owned())),

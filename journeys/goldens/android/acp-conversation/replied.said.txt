@@ -1,0 +1,11 @@
+button Back
+button tester, work
+button More
+text Say hello.
+text Worked for <t>
+text Hello from the fake agent.
+field Reply
+button Attach
+button fake-model, Medium
+button Dictate
+button Send | Nothing is written (off)

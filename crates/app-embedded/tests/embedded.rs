@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
 use app_core::composer::ComposerAct;
-use app_core::kit::{ChatId, Effect, Handed as _, HostNews, Words};
+use app_core::kit::{ChatId, Effect, HostNews, Words};
 use app_core::message::MessageAct;
 use app_core::{
     Act, ChatPane, ChatProblem, ComposerWait, DevicePlace, FleetCard, PairEnd, RowKind, ScreenMoved,
@@ -108,7 +108,7 @@ struct App {
     local_host: Vec<u8>,
     client: client::Client,
     runner: Arc<Runner<PhoneCore>>,
-    screen: Option<PhoneScreen>,
+    screen: Option<Arc<PhoneScreen>>,
     kept: HashMap<String, Option<Vec<u8>>>,
     moved: mpsc::UnboundedReceiver<()>,
     core: Option<std::thread::JoinHandle<()>>,
@@ -191,7 +191,7 @@ impl App {
     }
 
     fn apply(&mut self, changes: Changes<ScreenMoved<PhoneFrame, PhonePart>>) {
-        self.screen = PhoneScreen::apply(self.screen.take(), changes.screen);
+        self.screen = self.runner.shown();
         for effect in changes.effects {
             match effect {
                 Effect::Keep { name, bytes } => {

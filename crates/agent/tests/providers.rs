@@ -166,6 +166,43 @@ async fn the_catalogue_a_snapshot_names_is_in_the_agent_directory() {
 
 /// A person's image reaches Claude as a native image block with
 /// the blob's bytes, right after the attachment's element in the text.
+/// A generated image may be the last thing its turn does, and a finished
+/// turn's items never change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_generated_as_the_turns_last_act_is_on_its_step_before_the_turn_ends() {
+    let agent = Agent::start(Setup {
+        kind: Kind::Codex,
+        steps: vec![
+            Step::Tool(provider_fakes::Tool {
+                name: Some("image_gen".into()),
+                class: provider_fakes::ToolClass::Exploration,
+                input: Some(serde_json::json!({ "path": "made.png" })),
+                outcome: Default::default(),
+                wait_for: None,
+            }),
+            Step::TurnEnd,
+        ],
+        ..Setup::claude()
+    })
+    .await;
+    std::fs::write(agent.work().join("made.png"), b"\x89PNG\r\n\x1a\nrest").unwrap();
+    let mut daemon = agent.dial().await;
+    agent.ready().await;
+    assert_eq!(daemon.prompt(b"p1", "draw it").await, Verdict::Accepted);
+    agent
+        .wait("the turn ends", |log| log.turn_ends() == 1)
+        .await;
+
+    let log = agent.log();
+    let ended = log.steps.iter().position(|step| step.report.is_some());
+    let pictured = log
+        .items()
+        .into_iter()
+        .find(|(_, item)| !item.attachments.is_empty() && item.input_id.is_empty());
+    let (at, _) = pictured.expect("the step holds the picture");
+    assert!(Some(at) < ended, "it came after the turn's end");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_gets_a_persons_image_as_an_image_block() {
     use sha2::Digest as _;

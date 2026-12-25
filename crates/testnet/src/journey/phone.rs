@@ -5,14 +5,14 @@
 //! would, through door verbs a person's action maps to: tap, type, paste,
 //! and pair by the link or code the machine printed. It judges
 //! by what the hosts recorded (the served net's Chat, Inventory and
-//! ProviderInput verbs) and by compared screens: the door's element geometry
-//! against `journeys/goldens/phone/<story>/<label>.elements.txt`. Each
-//! compared screen is photographed too, into the run's `actual/` beside its
-//! geometry, for a person to look at; no picture is compared, since a
-//! simulator's display depends on the Mac drawing it. Stories supply the acts
-//! and the assertions; `UPDATE_JOURNEY_GOLDENS=1` rewrites the geometry that
-//! differs. The accessibility audit and the performance suite drive the app
-//! through the same driver.
+//! ProviderInput verbs) and by compared screens: what VoiceOver says of them
+//! against `journeys/goldens/phone/<story>/<label>.said.txt`. Each compared
+//! screen is photographed too, into the run's `actual/`, for a person to look
+//! at; no picture is compared, since a simulator's display depends on the Mac
+//! drawing it. Stories supply the acts and the assertions;
+//! `UPDATE_JOURNEY_GOLDENS=1` rewrites the records that differ. The
+//! accessibility audit and the performance suite drive the app through the
+//! same driver.
 
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 use super::device::Phone;
 use super::driver::{Client, Driver, Tab};
-use super::golden::{Goldens, identifier};
+use super::golden::{self, Goldens};
 use super::{Record, Story, door, root};
 
 pub(crate) const BUNDLE_ID: &str = "sh.amux.app";
@@ -56,13 +56,6 @@ const SIMULATOR: &str = "golden";
 /// wait for it on the lock.
 pub(crate) const SCRATCH_DIR: &str = "/tmp/amux-phone-journey";
 const SCRATCH_LOCK: &str = "/tmp/amux-phone-journey.lock";
-/// The tabs' roots by the name the door gives the tab on screen. A tab
-/// somebody has been to is kept and still reports its elements while another
-/// tab, or a page pushed over it, is on screen; one never reached for is not
-/// built and reports nothing.
-const TAB_ROOTS: [(&str, &str); 2] = [("agents", "home."), ("hosts", "hosts.")];
-/// Pages pushed over a tab, which hide the tab's root beneath them.
-const PAGES: [&str; 2] = ["chat", "pair"];
 /// The served machines say what they did with each link and stream, so a
 /// reconciliation that took longer than its round trips can be read from
 /// their side too; a caller's own filter wins.
@@ -70,9 +63,7 @@ const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability
 
 /// What a driven launch is told: its door, the net's discovery scope and
 /// the machines its browser may report, loopback direct links and, when the
-/// net has one, the served relay by both its carriers. Element geometry is
-/// asked for unless the caller measures the app and turns it on itself only
-/// to tap. A `relay_quic` address stands in for the relay's own, a gate in
+/// net has one, the served relay by both its carriers. A `relay_quic` address stands in for the relay's own, a gate in
 /// front of it, and leaves the plaintext TCP carrier out: a measurement
 /// wants the carrier a phone away from home uses, and the fallback, dialled
 /// a moment later on loopback, would win the race against a gated dial.
@@ -81,13 +72,9 @@ fn launch_arguments(
     scope: &str,
     found: &[String],
     door_port: u16,
-    geometry: bool,
     relay_quic: Option<&str>,
 ) -> Vec<String> {
     let mut arguments = vec!["-amux-door-port".to_owned(), door_port.to_string()];
-    if geometry {
-        arguments.push("-amux-element-geometry".to_owned());
-    }
     arguments.extend([
         "-amux-discovery-scope".to_owned(),
         scope.to_owned(),
@@ -126,145 +113,122 @@ fn launch_arguments(
     arguments
 }
 
-/// What is drawn, without what a pushed page covers: the tab roots, and the
-/// chat under a terminal or a preview. They are still laid out underneath,
-/// where nobody can see them, and keep changing (a fleet re-sorting behind a
-/// chat, a chat's changes being counted behind a terminal, its header moving
-/// behind a preview).
-fn uncovered(elements: &[Value]) -> Vec<Value> {
-    let covered = covered(elements);
-    elements
-        .iter()
-        .filter(|element| !covered(identifier(element)))
-        .cloned()
-        .collect()
-}
-
-/// Whether a page of `elements` covers the one a name is drawn in.
-fn covered(elements: &[Value]) -> impl Fn(&str) -> bool + use<> {
-    let paged = paged(elements);
-    let over_chat = elements
-        .iter()
-        .any(|element| matches!(identifier(element), "terminal" | "browser"));
-    move |name| {
-        (paged && tab_root(name)) || (over_chat && (name == "chat" || name.starts_with("chat.")))
-    }
-}
-
-/// Whether a page pushed over a tab is drawn, hiding the tab's root.
-fn paged(elements: &[Value]) -> bool {
-    elements
-        .iter()
-        .any(|element| PAGES.contains(&identifier(element)))
-}
-
-/// Whether `name` is a tab's root or drawn in one.
-fn tab_root(name: &str) -> bool {
-    TAB_ROOTS
-        .iter()
-        .any(|(_, root)| name.starts_with(root) || format!("{name}.") == *root)
-}
-
-fn on_screen(identifier: &str, screen: Option<&str>) -> bool {
-    let Some(root) = TAB_ROOTS
-        .iter()
-        .map(|(_, root)| *root)
-        .find(|root| identifier.starts_with(root))
-    else {
-        return true;
-    };
-    let Some(screen) = screen else {
-        return true;
-    };
-    TAB_ROOTS
-        .iter()
-        .find(|(tab, _)| *tab == screen)
-        .is_some_and(|(_, tab_root)| *tab_root == root)
-}
-
-/// What is drawn by name, in drawing order; a name drawn again (every
-/// prompt row is `chat.row.prompt`) gets `#2`, `#3`.
+/// What a screen reader finds on the screen, in the order it reads it.
+///
+/// A name asked for is the whole of what an element is called, or the part
+/// before the first comma: an agent's row, "work, Working, desk", is "work".
+/// Where several things are called the same, one that does something comes
+/// before words.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Drawn {
-    named: Vec<(String, Value)>,
-    /// Whether each named element is where a person can see it, as a
-    /// compared screen takes them.
-    seen: Vec<bool>,
+    page: String,
+    elements: Vec<Value>,
 }
 
 impl Drawn {
-    /// Every element seen, for a list with no screen beneath a page.
-    #[cfg(test)]
-    pub(crate) fn of(elements: &[Value]) -> Drawn {
-        Self::on(elements, None)
+    /// What the app's door reported.
+    pub(crate) fn new(state: &Value) -> Drawn {
+        Drawn {
+            page: state["screen"].as_str().unwrap_or_default().to_owned(),
+            elements: state["elements"].as_array().cloned().unwrap_or_default(),
+        }
     }
 
-    /// What the app's door reported: the elements of a tab not showing, or
-    /// of the tab a pushed page covers, are drawn but not seen.
-    pub(crate) fn on(elements: &[Value], screen: Option<&str>) -> Drawn {
-        let covered = covered(elements);
-        let mut named: Vec<(String, Value)> = Vec::new();
-        let mut seen = Vec::new();
-        for element in elements {
-            let base = identifier(element);
-            let mut name = base.to_owned();
-            let mut count = 1;
-            while named.iter().any(|(taken, _)| *taken == name) {
-                count += 1;
-                name = format!("{base}#{count}");
-            }
-            named.push((name, element.clone()));
-            seen.push(!covered(base) && on_screen(base, screen));
-        }
-        Drawn { named, seen }
+    /// Which page the app says is in front: `agents`, `hosts`,
+    /// `conversation` and so on.
+    pub(crate) fn page(&self) -> &str {
+        &self.page
+    }
+
+    pub(crate) fn on(&self, page: &str) -> bool {
+        self.page == page
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Value> {
+        self.elements.iter()
+    }
+
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.iter().map(called)
+    }
+
+    /// Everything called `name`, in reading order.
+    pub(crate) fn all(&self, name: &str) -> impl Iterator<Item = &Value> {
+        self.iter().filter(move |element| {
+            called(element)
+                .strip_prefix(name)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(", "))
+        })
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&Value> {
-        self.named
-            .iter()
-            .find(|(drawn, _)| drawn == name)
-            .map(|(_, element)| element)
+        self.all(name)
+            .min_by_key(|element| (is_words(element), called(element) != name))
+    }
+
+    /// What an element of this screen is called in full, and which it is of
+    /// those called just that: how the door is told of it.
+    pub(crate) fn place<'a>(&'a self, found: &'a Value) -> (&'a str, usize) {
+        let same = self.iter().filter(|it| called(it) == called(found));
+        let nth = same.take_while(|it| !std::ptr::eq(*it, found)).count();
+        (called(found), nth)
     }
 
     pub(crate) fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
 
-    /// The element's `key`, or null when either is missing.
-    pub(crate) fn field(&self, name: &str, key: &str) -> &Value {
-        self.get(name).map_or(&Value::Null, |element| &element[key])
-    }
-
-    pub(crate) fn label(&self, name: &str) -> &str {
-        self.field(name, "label").as_str().unwrap_or_default()
-    }
-
+    /// What is said of `name` beside what it is called: a field's text.
     pub(crate) fn value(&self, name: &str) -> &str {
-        self.field(name, "value").as_str().unwrap_or_default()
+        self.get(name)
+            .and_then(|element| element["value"].as_str())
+            .unwrap_or_default()
     }
 
-    /// The element is drawn and says it is enabled.
+    /// It is drawn, and not off.
     pub(crate) fn enabled(&self, name: &str) -> bool {
-        *self.field(name, "enabled") == true
+        self.get(name)
+            .is_some_and(|element| element["enabled"] != false)
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &Value)> {
-        self.named
-            .iter()
-            .map(|(name, element)| (name.as_str(), element))
+    pub(crate) fn selected(&self, name: &str) -> bool {
+        self.get(name)
+            .is_some_and(|element| element["selected"] == true)
     }
 
-    /// What a person can see: no tab a page covers, nor one not showing.
-    pub(crate) fn shown(&self) -> impl Iterator<Item = (&str, &Value)> {
+    /// Whether what folds out under `name` is out; None where nothing does.
+    pub(crate) fn open(&self, name: &str) -> Option<bool> {
+        self.get(name)?["open"].as_bool()
+    }
+
+    /// Something on the screen says `text`.
+    pub(crate) fn says(&self, text: &str) -> bool {
+        self.count(text) > 0
+    }
+
+    /// How many elements say `text`.
+    pub(crate) fn count(&self, text: &str) -> usize {
         self.iter()
-            .zip(&self.seen)
-            .filter(|(_, seen)| **seen)
-            .map(|(element, _)| element)
+            .filter(|element| {
+                [&element["name"], &element["value"]]
+                    .iter()
+                    .any(|said| said.as_str().is_some_and(|said| said.contains(text)))
+            })
+            .count()
     }
 
-    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.named.iter().map(|(name, _)| name.as_str())
+    /// The screen as its golden holds it.
+    pub(crate) fn record(&self) -> String {
+        golden::screen(&self.elements)
     }
+}
+
+fn called(element: &Value) -> &str {
+    element["name"].as_str().unwrap_or_default()
+}
+
+fn is_words(element: &Value) -> bool {
+    matches!(element["role"].as_str(), Some("text" | "heading"))
 }
 
 /// How a request to the app's door failed: refused by the app, or never
@@ -630,36 +594,6 @@ impl PhoneJourney {
             &["uninstall", &self.udid, BUNDLE_ID],
             Duration::from_secs(120),
         );
-        // The system turns application accessibility on by itself partway
-        // through some journeys and leaves it on, and with it on SwiftUI
-        // exposes elements it otherwise leaves out: a page's title, a row's
-        // combined label, the tab bar's layered copies. A journey's geometry
-        // would then depend on which journeys ran before it, so every launch
-        // starts with it on.
-        for key in ["AccessibilityEnabled", "ApplicationAccessibilityEnabled"] {
-            simctl(
-                &[
-                    "spawn",
-                    &self.udid,
-                    "defaults",
-                    "write",
-                    "com.apple.Accessibility",
-                    key,
-                    "-int",
-                    "1",
-                ],
-                Duration::from_secs(60),
-            )?;
-        }
-        for cache in [
-            "com.apple.accessibility.cache.app.ax",
-            "com.apple.accessibility.cache.ax",
-        ] {
-            simctl(
-                &["spawn", &self.udid, "notifyutil", "-p", cache],
-                Duration::from_secs(60),
-            )?;
-        }
         simctl(
             &["install", &self.udid, self.build.to_string_lossy().as_ref()],
             Duration::from_secs(300),
@@ -669,9 +603,7 @@ impl PhoneJourney {
 
     /// The same installation launched again, as a person reopens it. Its
     /// browser reports the machines named in `found`, every one of the
-    /// net's when nothing is said. Without `geometry` the app reports what
-    /// is drawn but not where, which a measurement wants (see `geometry`).
-    /// A `relay_quic` address is dialled in the
+    /// net's when nothing is said. A `relay_quic` address is dialled in the
     /// relay's place, QUIC only. When the topology puts any host behind a
     /// router, on a network of its own, the phone dials the relay through
     /// the net's gate unless told otherwise: the relay then sees the phone
@@ -703,7 +635,6 @@ impl PhoneJourney {
             &scope,
             &found,
             self.port,
-            launch.geometry,
             relay_quic.as_deref(),
         );
         if !launch.first_run {
@@ -828,67 +759,17 @@ impl PhoneJourney {
         }
     }
 
-    /// A tap as a person makes one, as `ctl phone tap` does: on a control
-    /// that is there and enabled, and again while the app has not yet drawn
-    /// a just-enabled control able to take it.
-    pub(crate) fn tap(&mut self, name: &str) -> Result<(), String> {
-        let patience = Duration::from_secs(10);
-        self.wait_within(
-            |drawn| {
-                drawn
-                    .get(name)
-                    .and_then(|element| element.get("enabled"))
-                    .is_some_and(|enabled| *enabled != false)
-            },
-            &format!("{name} there to tap"),
-            patience,
-        )?;
-        let deadline = Instant::now() + patience;
-        loop {
-            match self.app(json!({"kind": "tap", "identifier": name})) {
-                Ok(_) => break,
-                Err(AppError::Refused(error))
-                    if error.contains(" did not activate") && Instant::now() <= deadline =>
-                {
-                    self.app(json!({"kind": "settle"}))?;
-                }
-                Err(error) => return Err(error.into()),
-            }
-        }
-        self.record.actions.push(format!("tap {name}"));
-        Ok(())
-    }
-
-    /// Whether every identified element reports its frame. A tap needs the
-    /// frames; producing them costs a real share of the main thread, so a
-    /// measurement launches without them and asks only to tap.
-    pub(crate) fn geometry(&mut self, on: bool) -> Result<(), String> {
-        self.app(json!({"kind": "geometry", "on": on}))?;
-        self.record.actions.push(format!(
-            "element geometry {}",
-            if on { "on" } else { "off" }
-        ));
-        Ok(())
-    }
-
     // --- screens ---------------------------------------------------------
 
-    /// Everything drawn where a person can see it, once the app holds still,
-    /// photographed as `label`.
-    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
+    /// What the app draws once it holds still, photographed as `label`.
+    fn look(&mut self, label: &str) -> Result<Drawn, String> {
         self.app(json!({"kind": "settle"}))?;
         let state = self.query()?;
-        let screen = state["screen"].as_str();
         // The simulator's tools cannot photograph a phone.
         if self.phone.is_none() {
             self.steady_display(&self.goldens.picture(label)?)?;
         }
-        // A tab not on screen still reports what it holds, and its bar's
-        // items come and go from that report while it is hidden.
-        Ok(uncovered(elements_of(&state))
-            .into_iter()
-            .filter(|element| on_screen(identifier(element), screen))
-            .collect())
+        Ok(Drawn::new(&state))
     }
 
     /// The display once two photographs a moment apart agree, so a picture
@@ -1015,6 +896,7 @@ impl Driver for PhoneJourney {
             }
             None => {
                 simctl(&["launch", &self.udid, SETTINGS], Duration::from_secs(60))?;
+                self.app(json!({"kind": "awaitBackground", "seconds": 20}))?;
                 std::thread::sleep(pause);
                 simctl(&["launch", &self.udid, BUNDLE_ID], Duration::from_secs(60))?;
             }
@@ -1033,55 +915,43 @@ impl Driver for PhoneJourney {
     fn quit(&mut self) -> Result<(), String> {
         PhoneJourney::quit(self)
     }
-    fn leave_and_return(&mut self, while_away: Duration) -> Result<(), String> {
-        simctl(
-            &["launch", &self.udid, "com.apple.Preferences"],
-            Duration::from_secs(60),
-        )?;
-        self.app(json!({"kind": "awaitBackground", "seconds": 20}))?;
-        std::thread::sleep(while_away);
-        simctl(&["launch", &self.udid, BUNDLE_ID], Duration::from_secs(60))?;
-        self.record
-            .actions
-            .push(format!("{while_away:?} behind another app"));
-        Ok(())
-    }
     fn app_within(&self, request: Value, timeout: Duration) -> Result<Value, AppError> {
         ask(self.door(), &request, timeout)
     }
     fn goldens(&self) -> &Goldens {
         &self.goldens
     }
-    fn look(&mut self, label: &str) -> Result<Vec<Value>, String> {
+    fn look(&mut self, label: &str) -> Result<Drawn, String> {
         PhoneJourney::look(self, label)
     }
-    fn tap(&mut self, name: &str) -> Result<(), String> {
-        PhoneJourney::tap(self, name)
-    }
-    fn type_text(&mut self, name: &str, text: &str) -> Result<(), String> {
-        self.app(json!({"kind": "type", "identifier": name, "text": text}))?;
-        self.record
-            .actions
-            .push(format!("type {text:?} into {name}"));
+    /// A menu's items are never the app's to hear, so the door finds them by
+    /// the button that opened it.
+    fn choose(&mut self, label: &str) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            match self.app(json!({"kind": "choose", "label": label})) {
+                Ok(_) => break,
+                Err(AppError::Refused(_)) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        self.record.actions.push(format!("choose {label:?}"));
         Ok(())
-    }
-    /// The system's tab bar names its tabs by title alone.
-    fn tab(&mut self, tab: Tab) -> Result<(), String> {
-        self.choose(tab.title())
     }
     /// The account disc on the agent list, then Settings in its menu. They
     /// open as a sheet over the tabs.
     fn settings(&mut self) -> Result<(), String> {
         self.tab(Tab::Agents)?;
-        self.wait_for(&["home.accounts"])?;
-        self.tap("home.accounts")?;
+        self.tap(ACCOUNTS)?;
         self.choose("Settings")?;
-        self.wait_for(&["you"])?;
+        self.wait(|drawn| drawn.on("settings"), "Settings")?;
         Ok(())
     }
     fn close_settings(&mut self) -> Result<(), String> {
-        self.tap("you.close")?;
-        self.wait(|drawn| !drawn.has("you"), "Settings put away")?;
+        self.tap("Close")?;
+        self.wait(|drawn| !drawn.on("settings"), "Settings put away")?;
         Ok(())
     }
     /// The activity bar slides while a turn runs; under reduced motion it
@@ -1113,16 +983,12 @@ pub(crate) struct Launch {
     /// would, so the screens the journeys read are the list's.
     pub first_run: bool,
     pub found: Option<Vec<String>>,
-    pub geometry: bool,
     pub relay_quic: Option<String>,
 }
 
 impl Launch {
     pub(crate) fn plain() -> Launch {
-        Launch {
-            geometry: true,
-            ..Launch::default()
-        }
+        Launch::default()
     }
 }
 
@@ -1191,27 +1057,13 @@ impl Printing {
     }
 }
 
-/// The label of an element a person can see holds `text`. A tab beneath a
-/// pushed page, or one not showing, still reports its elements: the fleet
-/// under a chat shows each agent's last words and offers to sign in to a
-/// machine out of reach, words a wait for the chat's own must not take.
-pub(crate) fn labelled(drawn: &Drawn, text: &str) -> bool {
-    drawn.shown().any(|(_, element)| {
-        element["label"]
-            .as_str()
-            .is_some_and(|label| label.contains(text))
-    })
-}
+/// The disc that shows whose agents these are, and switches between accounts.
+pub(crate) const ACCOUNTS: &str = "Switch Account";
 
-/// The open chat shows its agent at work: the step running now pulses on
-/// its own row (`chat.live`), or any other activity stands at the feed's
-/// end (`chat.activity`).
+/// The open chat says its agent is at work: in a line of its own, or, where
+/// the step it is at says so itself, by offering to interrupt it.
 pub(crate) fn at_work(drawn: &Drawn) -> bool {
-    drawn.has("chat.activity") || drawn.has("chat.live")
-}
-
-fn elements_of(state: &Value) -> &[Value] {
-    state["elements"].as_array().map_or(&[], Vec::as_slice)
+    drawn.has("Interrupt") || drawn.names().any(|name| name.starts_with("Working"))
 }
 
 fn truthy(value: &Value) -> bool {
@@ -1271,19 +1123,10 @@ pub(crate) fn ask(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
-    pub(crate) const DESK: &str = "d6e6b93c-114e-4d20-b29a-6fac10bfb78d";
-    pub(crate) fn element(identifier: &str, frame: [f64; 4], label: Option<&str>) -> Value {
-        json!({
-            "identifier": identifier,
-            "label": label,
-            "value": null,
-            "enabled": true,
-            "frame": {"x": frame[0], "y": frame[1], "width": frame[2], "height": frame[3]},
-        })
-    }
+    const DESK: &str = "0f2c7a52-6f0a-4c1a-9d0e-3b1a6a0c1d2e";
 
     fn ready(relay: bool) -> Readiness {
         let mut ready = json!({
@@ -1304,35 +1147,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_measured_launch_leaves_element_geometry_off() {
-        let arguments = launch_arguments(
-            &ready(false),
-            "phone-reach",
-            &[DESK.to_owned()],
-            4711,
-            false,
-            None,
-        );
-        assert!(!arguments.contains(&"-amux-element-geometry".to_owned()));
-        assert_eq!(arguments[..2], ["-amux-door-port", "4711"]);
-    }
-
-    #[test]
     fn a_launch_names_its_door_scope_found_machines_and_loopback_links_and_puts_the_offer_away() {
-        let arguments = launch_arguments(
-            &ready(false),
-            "phone-reach",
-            &[DESK.to_owned()],
-            4711,
-            true,
-            None,
-        );
+        let arguments =
+            launch_arguments(&ready(false), "phone-reach", &[DESK.to_owned()], 4711, None);
         assert_eq!(
             arguments,
             [
                 "-amux-door-port",
                 "4711",
-                "-amux-element-geometry",
                 "-amux-discovery-scope",
                 "phone-reach",
                 "-amux-discover-only",
@@ -1347,7 +1169,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_net_with_a_relay_hands_the_launch_its_cloud_and_carriers() {
-        let arguments = launch_arguments(&ready(true), "", &[], 1, true, None);
+        let arguments = launch_arguments(&ready(true), "", &[], 1, None);
         assert!(arguments.contains(&"-amux-scripted-cloud".to_owned()));
         assert_eq!(after(&arguments, "-amux-relay"), Some("http://127.0.0.1:9"));
         assert_eq!(after(&arguments, "-amux-relay-tcp"), Some("127.0.0.1:8"));
@@ -1357,72 +1179,44 @@ pub(crate) mod tests {
 
     #[test]
     fn a_gated_relay_is_dialled_by_quic_alone() {
-        let arguments = launch_arguments(&ready(true), "", &[], 1, true, Some("127.0.0.1:6"));
+        let arguments = launch_arguments(&ready(true), "", &[], 1, Some("127.0.0.1:6"));
         assert_eq!(after(&arguments, "-amux-relay-quic"), Some("127.0.0.1:6"));
         assert!(!arguments.contains(&"-amux-relay-tcp".to_owned()));
     }
 
-    #[test]
-    fn a_tab_behind_a_pushed_page_is_not_on_screen() {
-        assert!(!on_screen("hosts.fact.identity", Some("chat")));
-        assert!(on_screen("chat.row.turn-end", Some("chat")));
-        assert!(on_screen("hosts.fact.identity", Some("hosts")));
-        assert!(on_screen("hosts.fact.identity", None));
+    fn drawn(elements: Value) -> Drawn {
+        Drawn::new(&json!({"screen": "agents", "elements": elements}))
     }
 
     #[test]
-    fn repeated_names_are_kept_in_drawing_order() {
-        let named = Drawn::of(&[
-            element("chat.row.prompt", [0.0; 4], Some("one")),
-            element("chat.row.prompt", [0.0; 4], Some("two")),
-        ]);
+    fn a_name_is_all_of_it_or_what_comes_before_the_comma() {
+        let drawn = drawn(json!([
+            {"name": "desk-work, Working, desk", "role": "button"},
+            {"name": "desk, Connected", "role": "button", "enabled": false},
+        ]));
+        let place = |name| drawn.get(name).map(|found| drawn.place(found));
+        assert_eq!(place("desk-work"), Some(("desk-work, Working, desk", 0)));
+        assert_eq!(place("desk"), Some(("desk, Connected", 0)));
+        assert!(!drawn.enabled("desk"));
+        assert!(!drawn.has("des"));
+    }
+
+    #[test]
+    fn what_does_something_comes_before_the_words_beside_it() {
+        let drawn = drawn(json!([
+            {"name": "Allow", "role": "text"},
+            {"name": "Allow", "role": "button", "value": "once"},
+            {"name": "Allow", "role": "button"},
+            {"name": "Agent", "role": "heading"},
+            {"name": "Agent, Claude", "role": "button"},
+        ]));
         assert_eq!(
-            named.names().collect::<Vec<_>>(),
-            ["chat.row.prompt", "chat.row.prompt#2"]
+            drawn.place(drawn.get("Agent").expect("a row")).0,
+            "Agent, Claude"
         );
-        assert_eq!(named.label("chat.row.prompt#2"), "two");
-    }
-
-    #[test]
-    fn a_pushed_page_hides_the_tab_beneath_it() {
-        let elements = [
-            json!({"identifier": "home"}),
-            json!({"identifier": "home.row.x"}),
-            json!({"identifier": "chat"}),
-        ];
-        let left: Vec<String> = uncovered(&elements)
-            .iter()
-            .map(|e| identifier(e).to_owned())
-            .collect();
-        assert_eq!(left, ["chat"]);
-        for page in ["terminal", "browser"] {
-            let under = covered(&[json!({"identifier": "chat"}), json!({"identifier": page})]);
-            assert!(under("chat") && under("chat.more"));
-            assert!(!under(page) && !under(&format!("{page}.more")));
-        }
-        assert!(on_screen("home.row.x", Some("agents")));
-        assert!(!on_screen("home.row.x", Some("hosts")));
-        assert!(on_screen("chat.field", Some("hosts")));
-    }
-
-    #[test]
-    fn a_label_out_of_sight_satisfies_no_wait() {
-        let under_chat = [
-            json!({"identifier": "home.signIn", "label": "desk is out of reach"}),
-            json!({"identifier": "chat"}),
-            json!({"identifier": "chat.field", "label": "Reply"}),
-        ];
-        let drawn = Drawn::on(&under_chat, None);
-        assert!(drawn.has("home.signIn"));
-        assert!(!labelled(&drawn, "out of reach"));
-        assert!(labelled(&drawn, "Reply"));
-        let other_tab = [
-            json!({"identifier": "home.row.x", "label": "desk, signed out"}),
-            json!({"identifier": "hosts.row.y", "label": "desk, offline"}),
-        ];
-        let drawn = Drawn::on(&other_tab, Some("hosts"));
-        assert!(!labelled(&drawn, "signed out"));
-        assert!(labelled(&drawn, "offline"));
-        assert!(labelled(&Drawn::of(&other_tab), "signed out"));
+        let allow = drawn.get("Allow").expect("a button");
+        assert_eq!(drawn.place(allow), ("Allow", 1));
+        assert_eq!(drawn.value("Allow"), "once");
+        assert_eq!(drawn.count("Allow"), 3);
     }
 }

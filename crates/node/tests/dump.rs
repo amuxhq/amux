@@ -792,6 +792,9 @@ async fn a_dump_carries_a_chats_record_and_never_its_whole_session() {
 
 /// A step of the daemon's core over its budget is counted, once in the
 /// interval, and leaves no bundle.
+// Unix only by nature: a budget is of a thread's processor time, which
+// Windows counts too coarsely to hold a step to.
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_over_the_daemons_budget_is_counted_and_not_dumped() {
     let install = Install::new();
@@ -1144,6 +1147,9 @@ async fn the_asking_agents_record_goes_first_and_what_finds_no_room_is_counted()
 /// real agent process on the fake provider, under a budget of one
 /// microsecond (zero is the agent's own), soon takes a step over it, and
 /// the daemon counts it without writing a bundle.
+// Unix only by nature: a budget is of a thread's processor time, which
+// Windows counts too coarsely to hold a step to.
+#[cfg(not(windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agents_step_over_its_budget_is_counted_and_not_dumped() {
     let install = Install::new();

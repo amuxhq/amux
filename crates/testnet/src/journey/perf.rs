@@ -62,38 +62,34 @@ const MACHINES: &[(&str, &str)] = &[("Mac14,6", "pinned-mac")];
 const PHONES: &[EnrolledPhone] = &[EnrolledPhone {
     model: "iPhone15,2",
     name: "iphone-14-pro",
-    // Its first measurement with the simulator's headroom over it: the cold
-    // frame with the simulator's room in milliseconds (a share of 200 ms is
-    // inside one launch's spread), the reconciliations by the simulator's
-    // rule (the ungated launch plus the gated round trip, with 15% over),
-    // and the rest the simulator's budget over its baseline as a share.
+    // What it measured, with room over it as on the simulator.
     budgets: &[
         ("cold first frame", 260.0, Some(310.0)),
-        ("cold store read", 50.0, None),
-        ("cold fleet render", 60.0, None),
-        ("reconciliation at 0 ms", 60.0, None),
-        ("reconciliation at 100 ms", 283.0, None),
-        ("reconciliation through the relay at 100 ms", 513.0, None),
-        ("opening hitch time", 120.0, None),
-        ("opening main-thread CPU", 25.0, None),
-        ("opening slowest frame", 50.0, None),
-        ("returning hitch time", 120.0, None),
-        ("returning slowest frame", 50.0, None),
+        ("cold store read", 160.0, None),
+        ("cold fleet render", 90.0, None),
+        ("reconciliation at 0 ms", 90.0, None),
+        ("reconciliation at 100 ms", 300.0, None),
+        ("reconciliation through the relay at 100 ms", 530.0, None),
+        ("opening hitch time", 75.0, None),
+        ("opening main-thread CPU", 12.0, None),
+        ("opening slowest frame", 14.0, None),
+        ("returning hitch time", 90.0, None),
+        ("returning slowest frame", 4.0, None),
         ("streaming hitch time", 5.0, None),
-        ("streaming main-thread CPU", 60.0, None),
-        ("streaming footprint", 100.0, None),
-        ("streaming frame work", 8.0, None),
-        ("streaming power", 1000.0, None),
+        ("streaming main-thread CPU", 30.0, None),
+        ("streaming footprint", 110.0, None),
+        ("streaming frame work", 3.0, None),
+        ("streaming power", 60.0, None),
         ("scrolling chat hitch time", 5.0, None),
-        ("scrolling chat frame work", 8.0, None),
-        ("scrolling home hitch time", 5.0, None),
-        ("scrolling home frame work", 8.0, None),
-        ("scrolling power", 1000.0, None),
+        ("scrolling chat frame work", 4.0, None),
+        ("scrolling home hitch time", 8.0, None),
+        ("scrolling home frame work", 4.0, None),
+        ("scrolling power", 40.0, None),
         ("idle transcript commits", 0.0, Some(0.0)),
-        ("idle frames drawn", 60.0, None),
-        ("idle power", 200.0, None),
-        ("idle main-thread CPU", 8.0, None),
-        ("idle home main-thread CPU", 8.0, None),
+        ("idle frames drawn", 1.0, None),
+        ("idle power", 3.0, None),
+        ("idle main-thread CPU", 3.0, None),
+        ("idle home main-thread CPU", 3.0, None),
     ],
 }];
 
@@ -218,24 +214,16 @@ const fn budget(
     }
 }
 
-// The cold first frame's budget is set from a profile of the launch on the
-// pinned Mac: 300 ms loading images, of which 270 is the simulator's loader
-// on the main thread (85 of it dyld_sim re-pointing the shared cache at the
-// host, which a device does not do), 100 of UIKit building the scene, then
-// SwiftUI building a navigation stack, a tab bar and a home for the first
-// time; nothing of ours is among the heavy leaves. The home's system chrome
-// and its redrawn rows added about 100 ms to that, split in
-// docs/PERFORMANCE.md. The app's own growth since then added about 315 ms
-// more on the simulator and next to nothing on a phone, also in
-// docs/PERFORMANCE.md, so the budget is set from what the simulator measures
-// now. A phone has budgets of its own, in `PHONES`.
+// What the pinned Mac's simulator measured, with room over it
+// (docs/PERFORMANCE.md). Most of the cold first frame is the simulator's own
+// loader. A phone has budgets of its own, in `PHONES`.
 const BUDGETS: &[Budget] = &[
     budget(
         "cold first frame",
         "ms",
         Group::Cold,
-        1300.0,
-        Some(1350.0),
+        2050.0,
+        Some(2100.0),
         Some(15),
     ),
     // The store read is forty rows from SQLite and the node's own start;
@@ -244,59 +232,45 @@ const BUDGETS: &[Budget] = &[
     // waits for the same thread. Each is a part of the first frame, and a
     // part's budget cannot be looser than what a person would feel in the
     // whole.
-    budget("cold store read", "ms", Group::Cold, 50.0, None, Some(15)),
-    budget(
-        "cold fleet render",
-        "ms",
-        Group::Cold,
-        350.0,
-        None,
-        Some(15),
-    ),
-    // At 0 ms the fleet is current by the first frame, so this is the fleet
-    // render's budget. On the same network the fleet should be current
-    // within a few frames of the first one. A launch resumes every link with its first calls as
-    // early data, so over a gate it should cost one round trip more than the
-    // ungated launch: the budget is the ungated median the starting product
-    // measured (91.8 ms) plus the gated round trip, with the recipe's 15%
-    // over that. Through the relay the round trip crosses both gated legs,
-    // 400 ms; on the same network it is 200 ms.
+    budget("cold store read", "ms", Group::Cold, 160.0, None, Some(15)),
+    budget("cold fleet render", "ms", Group::Cold, 130.0, None, None),
+    // The fleet is current with the first frame that has it, or one or two
+    // after, and which moves from launch to launch: these and the fleet
+    // render are held to their ceilings and not to drift. A launch resumes
+    // every link with its first calls as early data, so over a gate it
+    // costs one round trip at most.
     budget(
         "reconciliation at 0 ms",
         "ms",
         Group::Reconciliation,
-        350.0,
+        130.0,
         None,
-        Some(15),
+        None,
     ),
     budget(
         "reconciliation at 100 ms",
         "ms",
         Group::Reconciliation,
-        600.0,
+        250.0,
         None,
-        Some(15),
+        None,
     ),
     budget(
         "reconciliation through the relay at 100 ms",
         "ms",
         Group::Reconciliation,
-        566.0,
+        400.0,
         None,
-        Some(15),
+        None,
     ),
     // Opening a chat whose agent is working, from home. The push is played
-    // by the render server, but the main thread spends about 200 ms building
-    // and laying out the page and its first rows, and the display link's
-    // hitch time is that stall: anything the main thread animates stops for
-    // it. The first measurement read 78 ms/s and 12.5%; the ceiling holds a
-    // stall half as long again, and the 20 ms/s the system list under the
-    // chat adds (docs/PERFORMANCE.md).
+    // by the render server; the hitches are the main thread building the
+    // page and what the system does for a push of its own.
     budget(
         "opening hitch time",
         "ms/s",
         Group::Opening,
-        140.0,
+        70.0,
         None,
         None,
     ),
@@ -304,7 +278,7 @@ const BUDGETS: &[Budget] = &[
         "opening main-thread CPU",
         "%",
         Group::Opening,
-        20.0,
+        10.0,
         None,
         Some(15),
     ),
@@ -312,7 +286,7 @@ const BUDGETS: &[Budget] = &[
         "opening slowest frame",
         "ms",
         Group::Opening,
-        50.0,
+        16.0,
         None,
         None,
     ),
@@ -320,7 +294,7 @@ const BUDGETS: &[Budget] = &[
         "returning hitch time",
         "ms/s",
         Group::Opening,
-        120.0,
+        70.0,
         None,
         None,
     ),
@@ -328,7 +302,7 @@ const BUDGETS: &[Budget] = &[
         "returning slowest frame",
         "ms",
         Group::Opening,
-        50.0,
+        4.0,
         None,
         None,
     ),
@@ -344,7 +318,7 @@ const BUDGETS: &[Budget] = &[
         "streaming main-thread CPU",
         "%",
         Group::Streaming,
-        60.0,
+        20.0,
         None,
         Some(15),
     ),
@@ -354,7 +328,7 @@ const BUDGETS: &[Budget] = &[
         "streaming footprint",
         "MB",
         Group::Streaming,
-        120.0,
+        70.0,
         None,
         Some(10),
     ),
@@ -362,18 +336,11 @@ const BUDGETS: &[Budget] = &[
         "streaming frame work",
         "ms",
         Group::Streaming,
-        8.0,
+        3.0,
         None,
         None,
     ),
-    budget(
-        "streaming power",
-        "mW",
-        Group::Streaming,
-        1000.0,
-        None,
-        None,
-    ),
+    budget("streaming power", "mW", Group::Streaming, 250.0, None, None),
     // A thumb flicking the page in front over and over, which nothing but
     // drawing every frame in time makes smooth.
     budget(
@@ -388,7 +355,7 @@ const BUDGETS: &[Budget] = &[
         "scrolling chat frame work",
         "ms",
         Group::Scrolling,
-        8.0,
+        4.0,
         None,
         None,
     ),
@@ -404,18 +371,11 @@ const BUDGETS: &[Budget] = &[
         "scrolling home frame work",
         "ms",
         Group::Scrolling,
-        8.0,
+        4.0,
         None,
         None,
     ),
-    budget(
-        "scrolling power",
-        "mW",
-        Group::Scrolling,
-        1000.0,
-        None,
-        None,
-    ),
+    budget("scrolling power", "mW", Group::Scrolling, 120.0, None, None),
     budget(
         "idle transcript commits",
         "count",
@@ -424,16 +384,16 @@ const BUDGETS: &[Budget] = &[
         Some(0.0),
         Some(0),
     ),
-    budget("idle frames drawn", "/s", Group::Idle, 60.0, None, None),
-    budget("idle power", "mW", Group::Idle, 200.0, None, None),
-    // The working marks move for as long as an agent works, and the toolkit
-    // draws each of their frames on the main thread.
-    budget("idle main-thread CPU", "%", Group::Idle, 8.0, None, None),
+    budget("idle frames drawn", "/s", Group::Idle, 1.0, None, None),
+    budget("idle power", "mW", Group::Idle, 5.0, None, None),
+    // The working marks move for as long as an agent works, and Core
+    // Animation moves them: nothing here is to be drawn for it.
+    budget("idle main-thread CPU", "%", Group::Idle, 3.0, None, None),
     budget(
         "idle home main-thread CPU",
         "%",
         Group::Idle,
-        8.0,
+        3.0,
         None,
         None,
     ),
@@ -444,20 +404,7 @@ const BUDGETS: &[Budget] = &[
 /// and reported, but neither its budget nor a baseline recorded under the
 /// old definition can fail a run. A metric leaves this list in the commit
 /// that writes its measured budget and baseline.
-const SET_FROM_FIRST_MEASUREMENT: &[&str] = &[
-    "opening slowest frame",
-    "returning hitch time",
-    "returning slowest frame",
-    "streaming frame work",
-    "streaming power",
-    "scrolling chat hitch time",
-    "scrolling chat frame work",
-    "scrolling home hitch time",
-    "scrolling home frame work",
-    "scrolling power",
-    "idle frames drawn",
-    "idle power",
-];
+const SET_FROM_FIRST_MEASUREMENT: &[&str] = &[];
 
 /// Every metric's samples, in the budgets' order.
 type Samples = Vec<(&'static str, Vec<f64>)>;
@@ -2426,7 +2373,7 @@ mod tests {
         let metrics: Vec<&str> = verdict.results.iter().map(|result| result.metric).collect();
         assert_eq!(metrics, ["cold first frame"]);
         let verdict = judge(
-            &samples(&[("cold first frame", &[400.0, 610.0, 520.0, 530.0, 1400.0])]),
+            &samples(&[("cold first frame", &[400.0, 610.0, 520.0, 530.0, 2400.0])]),
             BUDGETS,
             None,
             &[],

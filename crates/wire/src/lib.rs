@@ -1001,15 +1001,6 @@ mod tests {
         "OutsideChats",
         "Step",
         "LinkMessage",
-        // On the input of the command that sets a sandbox up.
-        "SandboxConfig",
-        // What each shared value's name says its bytes are.
-        "SharedDevice",
-        "SharedSandboxProvider",
-        "SharedSignIn",
-        "SharedEnvFile",
-        "SharedRepository",
-        "SharedSandbox",
         // Named, not encoded: an ErrorInfo's reason is a value's name.
         "ErrorReason",
         // Why a pairing ended, in the details of the status that ended it.

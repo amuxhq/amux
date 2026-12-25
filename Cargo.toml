@@ -70,6 +70,7 @@ members = [
     "crates/store",
     "crates/supervisor-core",
     "crates/workspace-core",
+    "crates/vm-core",
     "crates/simnet",
     "crates/test-chats",
     "crates/testnet",
@@ -113,6 +114,7 @@ source-tree = { path = "crates/source-tree" }
 socket-core = { path = "crates/socket-core" }
 supervisor-core = { path = "crates/supervisor-core" }
 workspace-core = { path = "crates/workspace-core" }
+vm-core = { path = "crates/vm-core" }
 agent-dir = { path = "crates/agent-dir" }
 analytics = { path = "crates/analytics" }
 app-core = { path = "crates/app-core" }

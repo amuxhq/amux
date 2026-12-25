@@ -1762,6 +1762,13 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "vm-core": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "wire": {
         "version": "0.1.0",
         "deps": [

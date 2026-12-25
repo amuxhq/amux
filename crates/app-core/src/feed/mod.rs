@@ -23,7 +23,7 @@ pub use messages::{Jump, MessageCard, MessageMark, RulerView};
 pub(crate) use rules::opens;
 use ui_state::{AgentKey, Key};
 pub(crate) use view::reach;
-pub use view::{AgentGo, BytesView, FeedMoved, FeedRows, FeedView, bytes};
+pub use view::{AgentGo, BytesView, FeedMoved, FeedRows, FeedView, LeftAt, bytes};
 use wire::{BlobRef, ByteKey};
 
 use crate::kit::{Memo, Ms};

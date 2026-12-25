@@ -214,7 +214,7 @@ pub fn feed<A: Does, X: Clone + PartialEq + 'static>(
         .notices(|item| matches!(item, Item::Older(_) | Item::Loading))
         .go(Some(go))
         .tells(reading(id, view.has_older, edge_speaks, feed.run_line));
-    match view.left_at.clone() {
+    match view.left_at.spot.clone() {
         Some(spot) => list.starts(move |items| To::Row {
             row: shows(items, &spot.row),
             at: Spot::Line(spot.below as f32),

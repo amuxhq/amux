@@ -43,11 +43,26 @@ pub struct FeedView {
     pub not_read: Option<NotRead>,
     /// The picture or file being opened, or that could not be.
     pub opening: Option<Opening>,
-    /// Where the reader left the chat, for a list made anew; nothing for
-    /// one that opens at its newest row.
-    pub left_at: Option<Spot>,
+    pub left_at: LeftAt,
     /// The rows whose detail is open, in order.
     pub expanded: Vec<Key>,
+}
+
+/// Where the reader left the chat, for a list made anew; nothing for one that
+/// opens at its newest row.
+///
+/// Nothing on screen shows it, and it moves with every row a reader scrolls
+/// past. So any two are equal: a screen where only this differs is the same
+/// one, and is not drawn again.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LeftAt {
+    pub spot: Option<Spot>,
+}
+
+impl PartialEq for LeftAt {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -165,7 +180,9 @@ impl Feed {
             jump: self.messages.jump.clone(),
             not_read: self.messages.not_read.clone(),
             opening: self.opening.clone(),
-            left_at: self.at.clone().filter(|_| !state.following()),
+            left_at: LeftAt {
+                spot: self.at.clone().filter(|_| !state.following()),
+            },
             expanded: {
                 let mut expanded: Vec<Key> = self.fold.expanded.iter().cloned().collect();
                 expanded.sort();

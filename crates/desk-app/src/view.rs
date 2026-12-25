@@ -46,11 +46,12 @@ impl Core {
     pub fn step(&mut self, step: impl FnOnce(&mut Owned<DeskCore>)) -> Vec<Effect> {
         step(&mut self.owned);
         // Much of what the core is told changes nothing on screen: where the
-        // reader is, and what an agent they do not follow goes on to say.
-        let screen = self.owned.screen();
-        if let Some(screen) = screen.filter(|it| *it != *self.screen) {
+        // reader is, and what an agent they do not follow goes on to say. The
+        // place they read at is kept all the same, for a list made anew.
+        if let Some(screen) = self.owned.screen() {
+            let same = screen == *self.screen;
             self.screen = Rc::new(screen);
-            self.made += 1;
+            self.made += u64::from(!same);
         }
         self.owned.effects()
     }

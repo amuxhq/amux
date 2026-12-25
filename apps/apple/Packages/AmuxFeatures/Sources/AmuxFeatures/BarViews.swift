@@ -58,7 +58,7 @@ final class LargeSubtitleView: AmuxView {
         self.label = AmuxLabel("", role: .detail, ink: design.inkMuted, lines: 1, design: design)
         super.init(design: design)
         translatesAutoresizingMaskIntoConstraints = false
-        isAccessibilityElement = false
+        accessibilityTraits = .staticText
         label.translatesAutoresizingMaskIntoConstraints = false
         label.isHidden = true
         label.isAccessibilityElement = false
@@ -116,8 +116,6 @@ final class LargeSubtitleView: AmuxView {
         if currentText.isEmpty {
             label.isHidden = true
             label.text = ""
-            label.isAccessibilityElement = false
-            label.accessibilityLabel = nil
             topConstraint.isActive = false
             bottomConstraint.isActive = false
             emptyHeightConstraint.isActive = true
@@ -128,9 +126,9 @@ final class LargeSubtitleView: AmuxView {
             bottomConstraint.isActive = true
             label.isHidden = false
             label.text = currentText
-            label.isAccessibilityElement = true
-            label.accessibilityLabel = currentText
         }
+        isAccessibilityElement = !currentText.isEmpty
+        accessibilityLabel = currentText
         invalidateIntrinsicContentSize()
         sizeToFit()
     }

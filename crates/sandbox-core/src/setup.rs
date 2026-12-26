@@ -45,7 +45,7 @@ pub fn cleaned(ran: &RunOutput) -> Result<Option<String>, ProviderError> {
 /// works.
 pub const TRIES: u32 = 3;
 /// How many machines of one setup may be lost under it.
-const LOSSES: u32 = 3;
+pub const LOSSES: u32 = 3;
 /// How long after a copy was made, or was last tried to be, another is made
 /// for a repository whose packages have changed since.
 pub const REFRESH: Ms = 24 * 60 * 60_000;
@@ -262,11 +262,10 @@ impl Run {
             OfTrial::Unclean(said) => self.keep(|run| run.fails(of, said)),
             OfTrial::Lost(said) => self.keep(|run| {
                 run.losses += 1;
-                run.trial = None;
                 if run.losses < LOSSES {
                     run.trial = Some(Trial::new(fresh, of));
                 } else {
-                    run.gives_up(said);
+                    run.cannot_try(of, said);
                 }
             }),
             // It passed once: it is not asked again, and its daemon may be
@@ -285,10 +284,7 @@ impl Run {
                 run.said = "nothing in it says how it is set up".to_owned();
             }),
             OfTrial::Said(Outcome::Failed(said)) => self.keep(|run| run.fails(of, said)),
-            OfTrial::Said(Outcome::NoRepository(said)) => self.keep(|run| {
-                run.trial = None;
-                run.gives_up(said);
-            }),
+            OfTrial::Said(Outcome::NoRepository(said)) => self.keep(|run| run.cannot_try(of, said)),
         }
     }
 
@@ -323,6 +319,16 @@ impl Run {
         }
     }
 
+    /// The script `of` had no fair trial, and another would go the same way.
+    /// It counts as tried, or its chat, which may outlive the setup, would
+    /// have machines made for it without end.
+    fn cannot_try(&mut self, of: u32, said: &str) {
+        self.trial = None;
+        self.tried = self.tried.max(of);
+        self.news = (of > 0).then(|| News::Failed(said.to_owned()));
+        self.gives_up(said);
+    }
+
     /// One that was ready before stays so.
     fn gives_up(&mut self, said: &str) {
         self.said = said.to_owned();
@@ -342,7 +348,7 @@ impl Trial {
 
 /// What a task whose sandbox has no machine yet does about its repository's
 /// setup.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Start {
     /// Begin a setup, and wait for it.
     Begin,
@@ -582,6 +588,36 @@ mod tests {
         }
         assert_eq!(it.goes_on(), Next::Rest);
         assert_eq!(it.did, ["try 0"; LOSSES as usize]);
+        assert_eq!((it.run.failures, it.run.ended), (0, Some(Ended::GaveUp)));
+    }
+
+    /// A chat outlives the setup it was for. What it offered last is not
+    /// tried over and over when nothing can try it, and it hears so.
+    #[test]
+    fn a_script_nothing_can_try_is_not_tried_for_ever() {
+        let mut it = Carried::new(Run::default());
+        it.goes_on();
+        it.trial_says(Outcome::NoScript);
+        it.chat_offers(1);
+        for _ in 0..LOSSES {
+            assert!(matches!(it.goes_on(), Next::Hear(_)));
+            it.seen.trial = OfTrial::Lost("boat no longer has it".into());
+        }
+        assert_eq!(it.goes_on(), Next::Rest);
+        it.chat_offers(2);
+        let gone = Outcome::NoRepository("GitHub does not have it".into());
+        assert_eq!(it.trial_says(gone), Next::Rest);
+        assert_eq!(
+            it.did[2..],
+            [
+                "try 1",
+                "try 1",
+                "try 1",
+                "failed: boat no longer has it",
+                "try 2",
+                "failed: GitHub does not have it",
+            ]
+        );
         assert_eq!((it.run.failures, it.run.ended), (0, Some(Ended::GaveUp)));
     }
 

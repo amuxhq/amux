@@ -19,6 +19,7 @@ use wire::{
 use crate::api::caller::PairedDaemon;
 use crate::grpc::{EventStream, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
+use crate::sandboxed::Sandboxed;
 
 pub(in crate::api) fn mount(routes: &mut RoutesBuilder, runtime: &Weak<ProfileRuntime>) {
     routes.add_service(wire::sandbox_control_service_server(Control {
@@ -46,6 +47,15 @@ impl Control {
     }
 }
 
+fn sandboxed(runtime: &ProfileRuntime) -> Result<&Arc<Sandboxed>, Status> {
+    runtime.sandboxed().ok_or_else(|| {
+        status(wire_error(
+            ErrorCode::FailedPrecondition,
+            "this computer is not a sandbox",
+        ))
+    })
+}
+
 #[tonic::async_trait]
 impl SandboxControlService for Control {
     type WatchSandboxStream = EventStream<WatchSandboxResponse>;
@@ -56,16 +66,33 @@ impl SandboxControlService for Control {
         &self,
         request: Request<WatchSandboxRequest>,
     ) -> Result<Response<Self::WatchSandboxStream>, Status> {
-        self.controlled(&request)?;
-        Err(Status::unimplemented("watching a sandbox"))
+        let runtime = self.controlled(&request)?;
+        let sandboxed = sandboxed(&runtime)?.clone();
+        sandboxed.find_unpushed(&runtime).await;
+        let mut state = sandboxed.state();
+        state.mark_changed();
+        let states = futures_util::stream::unfold(state, |mut state| async move {
+            state.changed().await.ok()?;
+            let now = state.borrow_and_update().clone();
+            let response = WatchSandboxResponse { state: Some(now) };
+            Some((Ok(response), state))
+        });
+        Ok(Response::new(states.boxed()))
     }
 
     async fn hold_awake(
         &self,
         request: Request<HoldAwakeRequest>,
     ) -> Result<Response<Self::HoldAwakeStream>, Status> {
-        self.controlled(&request)?;
-        Err(Status::unimplemented("holding a sandbox awake"))
+        let runtime = self.controlled(&request)?;
+        let held = sandboxed(&runtime)?.enter().map_err(status)?;
+        // Held as long as the stream is: it says so once and then nothing.
+        let said = futures_util::stream::once(async { Ok(HoldAwakeResponse {}) });
+        let holding = futures_util::stream::pending().map(move |never| {
+            let _ = &held;
+            never
+        });
+        Ok(Response::new(said.chain(holding).boxed()))
     }
 
     async fn sign_in_program(

@@ -1,0 +1,627 @@
+//! What a daemon does that no ordinary computer's does, when it is a
+//! sandbox: a machine of its own for one piece of work.
+//!
+//! It is told how it should be by `amux internal sandbox apply`, at its
+//! first start and after every wake ([`Sandboxed::apply`]): who controls it,
+//! what it may sign in with, and what it is for ([`work`]). It puts itself to
+//! sleep when it has nothing to do ([`sandbox_core::rest`]).
+//!
+//! What it was told is kept in a private file beside the profiles, whole:
+//! a daemon that starts after its machine lost its memory reads there what
+//! it was, and nothing of it is in the store or the core, which reports
+//! carry copies of.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use daemon_core::payload::ClientRequest;
+use link_layer::trust::Role;
+use prost::Message as _;
+use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
+use sandbox_guest::sign_ins::{self, Places};
+use shared_values::List;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use wire::{ErrorCode, ErrorReason, SandboxConfig, SandboxState, SandboxStep};
+use work::IS_SET_UP;
+
+use crate::runtime::ProfileRuntime;
+use crate::shared::devices::devices;
+use crate::shared::sync::{read_entry, shared_value};
+use crate::{HostId, pairing};
+
+mod work;
+
+/// The file, in the installation's root.
+const SANDBOX: &str = "sandbox";
+/// How often it looks at what goes on in it.
+const LOOK: Duration = Duration::from_secs(1);
+/// How long the command that stops the machine has. A provider may take a
+/// minute to stop one.
+const STOP_WITHIN: Duration = Duration::from_secs(150);
+const STAY_WITHIN: Duration = Duration::from_secs(60);
+
+/// Whether `root` is on the disk `config` is for. One that ran before has
+/// the key it answered under; without it, setting up here would put an
+/// empty sandbox in the place of one with a chat in it.
+pub fn is_here(root: &Path, config: &SandboxConfig) -> std::io::Result<bool> {
+    let Ok(id) = HostId::from_slice(&config.sandbox_id) else {
+        return Ok(false);
+    };
+    if config.pubkey.is_empty() {
+        return Ok(true);
+    }
+    let dir = crate::profiles::profile_dir(root, id);
+    if !link_layer::identity::device_key_path(&dir).try_exists()? {
+        return Ok(false);
+    }
+    let own = link_layer::identity::load_or_create_device_identity_in(&dir, id)
+        .map_err(std::io::Error::other)?;
+    Ok(own.public_key() == config.pubkey)
+}
+
+/// Makes `root` the sandbox `id`'s, for a daemon about to start there. One
+/// made already is left as it is: its daemon is told what is new.
+pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<()> {
+    if !crate::profiles::list(root)?
+        .iter()
+        .any(|profile| profile.id == id)
+    {
+        crate::profiles::create_profile_as(root, id)?;
+    }
+    match kept(root)? {
+        Some(_) => Ok(()),
+        None => keep(root, config),
+    }
+}
+
+/// Clears `root` of the sandbox it was, on a disk copied from that one's
+/// machine, and gives the machine an id of its own. Its programs stay.
+pub fn forget(root: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        if entry.file_name() == "bin" || entry.file_name() == IS_SET_UP {
+            continue;
+        }
+        match entry.file_type()?.is_dir() {
+            true => std::fs::remove_dir_all(entry.path())?,
+            false => std::fs::remove_file(entry.path())?,
+        }
+    }
+    // systemd writes a new one where this is empty; only root may.
+    let id = Path::new("/etc/machine-id");
+    if cfg!(target_os = "linux") && std::fs::write(id, "").is_ok() {
+        let _ = std::process::Command::new("systemd-machine-id-setup").output();
+    }
+    Ok(())
+}
+
+fn keep(root: &Path, config: &SandboxConfig) -> std::io::Result<()> {
+    os::fs::write_durably(&root.join(SANDBOX), &config.encode_to_vec())
+}
+
+/// A config as a device sends it.
+pub fn read(bytes: &[u8]) -> std::io::Result<SandboxConfig> {
+    SandboxConfig::decode(bytes).map_err(std::io::Error::other)
+}
+
+/// What the sandbox at `root` was told last; none where there is none.
+pub fn kept(root: &Path) -> std::io::Result<Option<SandboxConfig>> {
+    match std::fs::read(root.join(SANDBOX)) {
+        Ok(bytes) => read(&bytes).map(Some),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Where this machine's programs find their sign-ins.
+pub fn places(root: &Path) -> Places {
+    let home = std::env::home_dir().unwrap_or_else(|| root.to_owned());
+    // The machine's own settings, which only its root may write; elsewhere
+    // (a test, on somebody's computer) those of the home it was given.
+    let machine = Path::new("/etc/gitconfig");
+    let writable = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(machine)
+        .is_ok();
+    Places {
+        git_settings: match writable {
+            true => machine.to_owned(),
+            false => home.join(".gitconfig"),
+        },
+        private: root.join("sign-ins"),
+        home,
+    }
+}
+
+/// What goes on in it that the store does not say.
+#[derive(Default)]
+struct Now {
+    rest: Rest,
+    /// Calls being answered, and holds.
+    using: usize,
+    used_at: Option<u64>,
+    /// The work it was made for is being done.
+    working: bool,
+}
+
+pub(crate) struct Sandboxed {
+    root: PathBuf,
+    clock: Arc<dyn crate::Clock>,
+    config: Mutex<SandboxConfig>,
+    now: Mutex<Now>,
+    state: watch::Sender<SandboxState>,
+    /// One telling at a time.
+    applying: tokio::sync::Mutex<()>,
+}
+
+/// Something that keeps the sandbox up while it is held.
+pub(crate) struct InUse(Arc<Sandboxed>);
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut now = self.0.now.lock().unwrap();
+        now.using -= 1;
+        now.used_at = Some(self.0.now_ms());
+    }
+}
+
+pub(crate) fn asleep() -> wire::Error {
+    wire::Error::because(
+        ErrorReason::Asleep,
+        "the sandbox is going to sleep; ask again once it is awake",
+    )
+}
+
+impl Sandboxed {
+    pub(crate) fn open(
+        root: &Path,
+        clock: Arc<dyn crate::Clock>,
+    ) -> std::io::Result<Option<Arc<Self>>> {
+        Ok(kept(root)?.map(|config| {
+            Arc::new(Self {
+                root: root.to_owned(),
+                clock,
+                config: Mutex::new(config),
+                now: Mutex::default(),
+                state: watch::Sender::new(SandboxState::default()),
+                applying: tokio::sync::Mutex::new(()),
+            })
+        }))
+    }
+
+    /// The host this machine answers as.
+    pub(crate) fn id(&self) -> Option<HostId> {
+        HostId::from_slice(&self.config.lock().unwrap().sandbox_id).ok()
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.clock.now_ms().max(0) as u64
+    }
+
+    pub(crate) fn state(&self) -> watch::Receiver<SandboxState> {
+        self.state.subscribe()
+    }
+
+    /// Keeps the sandbox up until what this answers is dropped, or refuses
+    /// because it is going to sleep. The two are one decision: nothing is
+    /// begun that the sleep then cuts off.
+    pub(crate) fn enter(self: &Arc<Self>) -> Result<InUse, wire::Error> {
+        let mut now = self.now.lock().unwrap();
+        if now.rest.resting() {
+            return Err(asleep());
+        }
+        now.using += 1;
+        Ok(InUse(self.clone()))
+    }
+
+    /// Makes this sandbox what `given` says it should be now.
+    pub(crate) async fn apply(
+        self: &Arc<Self>,
+        runtime: &Arc<ProfileRuntime>,
+        given: SandboxConfig,
+    ) -> Result<(), wire::Error> {
+        let _one = self.applying.lock().await;
+        if given.sandbox_id != runtime.host().as_bytes() {
+            let message = "this machine is another sandbox";
+            return Err(wire::Error::new(ErrorCode::FailedPrecondition, message));
+        }
+        let told = self.now.lock().unwrap().rest.told();
+        let roused = told.map_err(|GoingToSleep| asleep())?;
+        let config = merged(&self.config.lock().unwrap(), given);
+        keep(&self.root, &config).map_err(failed("keeping what it was told"))?;
+        *self.config.lock().unwrap() = config.clone();
+        if roused.is_some() {
+            self.rouse(runtime).await;
+        }
+        self.set_controllers(runtime, &config).await?;
+        let (root, given) = (self.root.clone(), config.clone());
+        blocking(move || {
+            sign_ins::apply(&places(&root), &given.values)?;
+            work::put_env_files(&root, &given).map_err(std::io::Error::other)
+        })
+        .await
+        .map_err(failed("putting what it may use in place"))?;
+        if let Some(edge) = runtime.edge() {
+            if let Some(cloud) = &config.cloud {
+                edge.use_cloud_token(cloud)
+                    .await
+                    .map_err(failed("using its token"))?;
+            }
+            // Its connections died as it slept, whether or not it noticed.
+            if let Err(error) = edge.network_changed() {
+                tracing::warn!(%error, "dialling again after a wake");
+            }
+        }
+        self.work(runtime);
+        Ok(())
+    }
+
+    /// Trusts the devices that control it, and no others.
+    async fn set_controllers(
+        &self,
+        runtime: &Arc<ProfileRuntime>,
+        config: &SandboxConfig,
+    ) -> Result<(), wire::Error> {
+        let Some(edge) = runtime.edge() else {
+            let message = "the sandbox is only just starting";
+            return Err(wire::Error::new(ErrorCode::Unavailable, message));
+        };
+        let devices = devices(&list(config));
+        for (host, _, _) in edge.trusted() {
+            if !devices.iter().any(|(device, _)| *device == host) {
+                let gone = wire::UnpairRequest {
+                    host_id: host.as_bytes().to_vec(),
+                    others_too: false,
+                };
+                pairing::unpair(&*edge, gone).await?;
+            }
+        }
+        for (host, device) in devices {
+            edge.assign(host, device, Role::Controller)
+                .await
+                .map_err(failed("trusting a device that controls it"))?;
+        }
+        Ok(())
+    }
+
+    /// Looks after the sandbox until the task is aborted: does the work it
+    /// was made for, and puts it to sleep.
+    pub(crate) fn start(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> JoinHandle<()> {
+        self.work(runtime);
+        let sandboxed = self.clone();
+        let runtime = Arc::downgrade(runtime);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(LOOK).await;
+                let Some(runtime) = runtime.upgrade() else {
+                    return;
+                };
+                sandboxed.look(&runtime).await;
+            }
+        })
+    }
+
+    async fn look(&self, runtime: &Arc<ProfileRuntime>) {
+        let Some(going_on) = self.going_on(runtime).await else {
+            return;
+        };
+        let ways = self.ways();
+        let mut act = {
+            let mut now = self.now.lock().unwrap();
+            // Counted again under the lock a call enters by.
+            let going_on = Work {
+                at_work: going_on.at_work || now.using > 0 || now.working,
+                used_at: now.used_at,
+                ..going_on
+            };
+            let act = now.rest.next(&going_on, &ways, self.now_ms());
+            let (busy, resting) = (going_on.at_work, now.rest.resting());
+            self.state.send_if_modified(|state| {
+                let was = (state.busy, state.resting);
+                (state.busy, state.resting) = (busy, resting && act != Some(Act::Settle));
+                was != (state.busy, state.resting)
+            });
+            act
+        };
+        // Settling leads to stopping, and each that fails to rousing.
+        while let Some(doing) = act {
+            act = match doing {
+                Act::Settle => {
+                    let settled = self.settle(runtime).await;
+                    let next = self.now.lock().unwrap().rest.settled(settled, &ways);
+                    self.state.send_if_modified(|state| {
+                        state.resting = settled;
+                        settled
+                    });
+                    next
+                }
+                Act::Stop => {
+                    let command = self.config.lock().unwrap().sleep_with.clone();
+                    let stopped = run(command, STOP_WITHIN).await;
+                    self.now.lock().unwrap().rest.stopped(stopped)
+                }
+                Act::Rouse => {
+                    self.rouse(runtime).await;
+                    None
+                }
+                Act::StayAwake => {
+                    let command = self.config.lock().unwrap().stay_awake_with.clone();
+                    run(command, STAY_WITHIN).await;
+                    None
+                }
+            };
+        }
+    }
+
+    fn ways(&self) -> Ways {
+        let config = self.config.lock().unwrap();
+        Ways {
+            idle: Duration::from_secs(u64::from(config.idle_seconds)),
+            stops_itself: config.sleep_with.is_some(),
+            stays_awake: config.stay_awake_with.is_some(),
+        }
+    }
+
+    /// What its agents and terminals are doing; none once the profile has
+    /// stopped.
+    async fn going_on(&self, runtime: &ProfileRuntime) -> Option<Work> {
+        let own = runtime.host().as_bytes().to_vec();
+        let agents = runtime
+            .read_store(|store| store.agents())
+            .await
+            .ok()?
+            .ok()?;
+        let mut going_on = Work::default();
+        let running = wire::Lifecycle::Live as i32;
+        for agent in agents
+            .iter()
+            .filter(|agent| agent.agent.host == own && agent.lifecycle == running)
+        {
+            let since = agent.status.phase_since_ms.max(0) as u64;
+            let left = match agent.status.phase() {
+                wire::Phase::Idle => agent.status.background_jobs > 0,
+                wire::Phase::NeedsYou => true,
+                _ => {
+                    going_on.at_work = true;
+                    false
+                }
+            };
+            if left {
+                going_on.left_at = going_on.left_at.max(Some(since));
+            }
+        }
+        for terminal in runtime
+            .terminals_started()
+            .map(|terminals| terminals.summaries())
+            .unwrap_or_default()
+        {
+            going_on.at_work |= terminal.state() == wire::TerminalState::Running;
+            let used = terminal.used_at_ms.max(0) as u64;
+            going_on.terminal_used_at = going_on.terminal_used_at.max(Some(used));
+        }
+        Some(going_on)
+    }
+
+    /// Stops writing, and records that this run ended cleanly: a machine
+    /// that loses its memory asleep then starts as after a clean shutdown.
+    async fn settle(&self, runtime: &Arc<ProfileRuntime>) -> bool {
+        self.find_unpushed(runtime).await;
+        let Some(edge) = runtime.edge() else {
+            return false;
+        };
+        if pairing::ask(&*edge, ClientRequest::Rest).await.is_err() {
+            return false;
+        }
+        let flushed = runtime.read_store(|store| store.flush_to_drive()).await;
+        if !matches!(flushed, Ok(Ok(()))) {
+            tracing::warn!("the store would not flush, so the sandbox stays up");
+            return false;
+        }
+        match runtime.mark_clean(true).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(%error, "recording a clean end failed, so the sandbox stays up");
+                false
+            }
+        }
+    }
+
+    /// Lets the store be written again, once the record on the drive no
+    /// longer says that this run ended.
+    async fn rouse(&self, runtime: &Arc<ProfileRuntime>) {
+        while let Err(error) = runtime.mark_clean(false).await {
+            // A full drive, where no write would do better.
+            tracing::error!(%error, "clearing the record of a clean end; trying again");
+            tokio::time::sleep(LOOK).await;
+        }
+        if let Some(edge) = runtime.edge()
+            && let Err(error) = pairing::ask(&*edge, ClientRequest::Rouse).await
+        {
+            tracing::error!(?error, "the store could not be written again");
+        }
+        self.state
+            .send_if_modified(|state| std::mem::take(&mut state.resting));
+    }
+
+    /// Looks for what would be lost with the machine, for whoever watches.
+    pub(crate) async fn find_unpushed(&self, runtime: &ProfileRuntime) {
+        let own = runtime.host().as_bytes().to_vec();
+        let Ok(Ok(agents)) = runtime.read_store(|store| store.agents()).await else {
+            return;
+        };
+        let folders: std::collections::BTreeSet<PathBuf> = agents
+            .into_iter()
+            .filter(|agent| agent.agent.host == own)
+            .map(|agent| PathBuf::from(agent.folder))
+            .collect();
+        let found = blocking(move || {
+            let trees: std::collections::BTreeSet<PathBuf> = folders
+                .iter()
+                .filter_map(|folder| crate::workspaces::toplevel(folder))
+                .collect();
+            Ok(trees
+                .iter()
+                .filter_map(|tree| work::unpushed(tree))
+                .collect())
+        });
+        let found: Vec<wire::UnpushedWork> = found.await.unwrap_or_default();
+        self.state.send_if_modified(|state| {
+            let changed = state.unpushed != found;
+            state.unpushed = found;
+            changed
+        });
+    }
+
+    fn at_step(&self, step: SandboxStep, said: String) {
+        self.state.send_modify(|state| {
+            state.step = step as i32;
+            state.said = said;
+        });
+    }
+
+    /// Does the work it was made for, unless that is done or being done.
+    fn work(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) {
+        if self.config.lock().unwrap().work.is_none() {
+            self.at_step(SandboxStep::Ready, String::new());
+            return;
+        }
+        if std::mem::replace(&mut self.now.lock().unwrap().working, true) {
+            return;
+        }
+        let (sandboxed, runtime) = (self.clone(), runtime.clone());
+        tokio::spawn(async move {
+            match sandboxed.do_work(&runtime).await {
+                Ok(()) => sandboxed.at_step(SandboxStep::Ready, String::new()),
+                Err(why) => {
+                    tracing::warn!(why, "the sandbox could not get ready");
+                    sandboxed.at_step(SandboxStep::Failed, why);
+                }
+            }
+            let mut now = sandboxed.now.lock().unwrap();
+            now.working = false;
+            now.used_at = Some(sandboxed.now_ms());
+        });
+    }
+}
+
+/// `held` as `given` changes it. The newest of each value stands, whoever
+/// sent it, so a device that has not heard of a removal does not undo it;
+/// of everything else the newest telling does. Work not done yet is kept
+/// until it is.
+fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
+    let mut values = list(held);
+    for value in given.values.iter().cloned() {
+        if let Some((name, entry)) = read_entry(value) {
+            values.take(name, entry);
+        }
+    }
+    let mut config = match given.sent_at_ms >= held.sent_at_ms {
+        true => given,
+        false => held.clone(),
+    };
+    config.work = held.work.clone();
+    config.values = values
+        .entries()
+        .map(|(name, entry)| shared_value(name.to_owned(), entry.clone()))
+        .collect();
+    config
+}
+
+fn list(config: &SandboxConfig) -> List {
+    let mut list = List::default();
+    for (name, entry) in config.values.iter().cloned().filter_map(read_entry) {
+        list.take(name, entry);
+    }
+    list
+}
+
+fn failed<E: std::fmt::Display>(doing: &'static str) -> impl FnOnce(E) -> wire::Error {
+    move |error| wire::Error::new(ErrorCode::Internal, format!("{doing}: {error}"))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> std::io::Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(std::io::Error::other)?
+}
+
+/// Runs one of the provider's commands; whether it worked.
+async fn run(command: Option<String>, within: Duration) -> bool {
+    let Some(command) = command else {
+        return false;
+    };
+    let ran = tokio::process::Command::new("sh")
+        .arg("-c")
+        .arg(&command)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    match tokio::time::timeout(within, ran).await {
+        Ok(Ok(ran)) if ran.status.success() => true,
+        Ok(Ok(ran)) => {
+            let said = String::from_utf8_lossy(&ran.stderr);
+            tracing::warn!(status = %ran.status, said = said.trim(), "a provider's command failed");
+            false
+        }
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "a provider's command would not start");
+            false
+        }
+        Err(_) => {
+            tracing::warn!(?within, "a provider's command did not finish");
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wire::{SharedValue, Stamp};
+
+    use super::*;
+
+    fn value(name: &str, at_ms: i64, value: Option<&str>) -> SharedValue {
+        SharedValue {
+            name: name.into(),
+            stamp: Some(Stamp {
+                at_ms,
+                host_id: vec![1; 16],
+            }),
+            value: value.map(|value| value.as_bytes().to_vec()),
+        }
+    }
+
+    /// A laptop that was shut for a week wakes the sandbox with a list from
+    /// before the person removed their lost phone, and a newer sign-in.
+    #[test]
+    fn a_device_that_missed_a_removal_does_not_undo_it() {
+        let held = SandboxConfig {
+            sent_at_ms: 50,
+            values: vec![
+                value("standing/phone", 40, Some("removed")),
+                value("sign-in/codex", 10, Some("old")),
+            ],
+            ..SandboxConfig::default()
+        };
+        let given = SandboxConfig {
+            sent_at_ms: 60,
+            values: vec![
+                value("standing/phone", 5, Some("yours")),
+                value("sign-in/codex", 55, Some("new")),
+            ],
+            ..SandboxConfig::default()
+        };
+        assert_eq!(
+            merged(&held, given).values,
+            vec![
+                value("sign-in/codex", 55, Some("new")),
+                value("standing/phone", 40, Some("removed")),
+            ]
+        );
+    }
+}

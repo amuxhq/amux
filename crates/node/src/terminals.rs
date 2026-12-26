@@ -535,6 +535,15 @@ impl Terminals {
         self.changed.subscribe()
     }
 
+    /// How every terminal here stands.
+    pub(crate) fn summaries(&self) -> Vec<TerminalSummary> {
+        let terminals = self.terminals.lock().unwrap();
+        terminals
+            .values()
+            .map(|terminal| terminal.summary())
+            .collect()
+    }
+
     /// The terminals of the workspace at `root`, oldest first.
     pub(crate) fn of(&self, root: &str) -> Vec<Arc<Terminal>> {
         let mut of: Vec<_> = self

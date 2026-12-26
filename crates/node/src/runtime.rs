@@ -486,7 +486,7 @@ static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 pub struct ProfileRuntime {
     profile: ProfileId,
     /// The installation's generation, carried on this host's entry.
-    generation: u64,
+    generation: Arc<crate::generation::Record>,
     dir: PathBuf,
     roots: Roots,
     clock: Arc<dyn Clock>,
@@ -539,6 +539,7 @@ pub struct ProfileRuntime {
     /// stop and remove them, and the worktrees made without the
     /// workspaces experiment.
     workspaces: Arc<crate::workspaces::Workspaces>,
+    sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
@@ -772,7 +773,7 @@ impl Drop for ProfileRuntime {
 pub struct Profile {
     pub profile: ProfileId,
     /// The installation's generation as of this run.
-    pub generation: u64,
+    pub generation: Arc<crate::generation::Record>,
     /// The machine has booted since the daemon before this one started.
     pub rebooted: bool,
     /// The profile's directory.
@@ -797,6 +798,8 @@ pub struct Profile {
     /// The workspaces agents run in, and what makes the worktree an agent
     /// asked to start in a new one starts in.
     pub(crate) workspaces: Arc<crate::workspaces::Workspaces>,
+    /// What this machine was told, when it is a sandbox.
+    pub(crate) sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
     /// The installation's onboarding state.
     pub(crate) onboarding: Arc<crate::onboarding::Onboarding>,
     /// Where a person's model and effort picks are kept.
@@ -825,6 +828,7 @@ impl ProfileRuntime {
             analytics,
             reporting,
             workspaces,
+            sandboxed,
             onboarding,
             remember_pick,
             pins,
@@ -835,7 +839,7 @@ impl ProfileRuntime {
             home: pins.home().map(Path::to_owned),
         };
         let options = daemon_core::StartOptions {
-            generation,
+            generation: generation.counter(),
             agents: roots.agents.clone(),
             replicas: dir.join(crate::install::REPLICAS),
             budget: launch.step_budget,
@@ -877,6 +881,7 @@ impl ProfileRuntime {
             reporting,
             shared,
             workspaces,
+            sandboxed,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
             terminals: std::sync::OnceLock::new(),
@@ -965,9 +970,35 @@ impl ProfileRuntime {
         self.profile
     }
 
-    /// The installation's generation as of this run's start.
+    /// This machine as a sandbox, when it is one.
+    pub(crate) fn sandboxed(&self) -> Option<&Arc<crate::sandboxed::Sandboxed>> {
+        self.sandboxed.as_ref()
+    }
+
+    /// Records that this run ended cleanly, or that it goes on.
+    pub(crate) async fn mark_clean(&self, clean: bool) -> std::io::Result<()> {
+        self.generation.mark(clean).await
+    }
+
+    /// The installation's generation now.
     pub fn generation(&self) -> u64 {
-        self.generation
+        self.generation.counter()
+    }
+
+    /// A copy of one of this host's agents went further than the host does
+    /// under `generation`: raises it, on the drive and then in the core. If
+    /// it cannot be written nothing changes, and the copy asks again.
+    pub(crate) fn behind(self: &Arc<Self>, generation: u64) {
+        let runtime = self.clone();
+        tokio::spawn(async move {
+            match runtime.generation.raise(generation).await {
+                Ok(raised) => {
+                    let raised = daemon_core::Input::Generation(raised);
+                    runtime.driver().feed(raised).await;
+                }
+                Err(error) => tracing::error!(%error, "raising the generation"),
+            }
+        });
     }
 
     /// Wakes on every item write to the store: an own commit or a replica
@@ -1609,8 +1640,12 @@ impl ProfileRuntime {
     /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
-        let (sharing, renewing) = (self.start_sharing(), self.start_renewing());
-        let started = [retention, sharing, renewing];
+        // A sandbox is told what it may have of the list its person's devices
+        // share, so it shares and renews nothing.
+        let started = match (&self.sandboxed, self.me.upgrade()) {
+            (Some(sandboxed), Some(me)) => vec![retention, sandboxed.start(&me)],
+            _ => vec![retention, self.start_sharing(), self.start_renewing()],
+        };
         self.background.lock().unwrap().extend(started);
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();

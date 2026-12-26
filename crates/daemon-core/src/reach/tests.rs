@@ -806,6 +806,26 @@ fn an_attempt_out_to_a_host_announced_as_arriving_is_dropped_for_its_dial() {
     assert!(!daemon.reach().expecting(DESK));
 }
 
+/// Nobody else would: a sandbox dials none of the devices it answers.
+#[test]
+fn a_sandbox_announced_as_arriving_is_dialled_at_once() {
+    let mut trust = trusting();
+    let desk = Uuid::from_bytes(DESK.0);
+    let mut entry = trust.entry(desk).cloned().unwrap();
+    entry.role = crate::trust::Role::Sandbox { started_for: None };
+    trust.insert_for_test(desk, entry);
+    let mut daemon = daemon(trust);
+    let (attempt, _) = dial_of(&step(&mut daemon, Input::Dialling(Dialling::All)), DESK);
+    up(&mut daemon, 1, RELAY, CarrierKind::Relay);
+    let out = arrived(&mut daemon, 1, DESK);
+    assert!(out.contains(&Output::Abandon {
+        host: DESK,
+        attempt
+    }));
+    assert!(dial_of(&out, DESK).1.through_relay, "{out:?}");
+    assert!(!daemon.reach().expecting(DESK));
+}
+
 #[test]
 fn a_host_named_in_a_peers_list_or_reached_already_is_dialled_as_before() {
     let mut daemon = daemon(trusting());

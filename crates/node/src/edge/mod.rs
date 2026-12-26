@@ -396,7 +396,10 @@ impl Edge {
             identity.host_id,
             &host_name,
             crate::version(),
-            Capabilities::default(),
+            Capabilities {
+                sandbox: live.sandboxed().is_some(),
+                ..Capabilities::default()
+            },
             signed_in,
         ));
         let core = CoreLinks::new(runtime.clone());

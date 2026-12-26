@@ -79,22 +79,21 @@ impl Edge {
         Ok(())
     }
 
-    /// Trusts `host` as what `role` says it is, by the key an authenticated
+    /// Trusts `host` as what `role` says it is, by what an authenticated
     /// source gave for it: what its provider said of a sandbox, or what a
     /// sandbox was told of the devices that control it.
     pub async fn assign(
         &self,
         host: HostId,
-        pubkey: Vec<u8>,
-        name: String,
+        device: wire::SharedDevice,
         role: Role,
     ) -> Result<(), Status> {
         let assign = ClientRequest::ChangeTrust(TrustChange::Assign {
             host,
-            pubkey,
-            name,
-            platform: wire::Platform::Unspecified,
-            push_key: None,
+            platform: device.platform(),
+            pubkey: device.pubkey,
+            name: device.name,
+            push_key: device.push_key,
             role,
         });
         pairing::ask(self, assign).await.map_err(status)?;

@@ -250,6 +250,7 @@ impl Daemon {
             Input::Adopted { agent } => self.adopted(agent, out),
             Input::Exiting { agent } => self.exiting(agent),
             Input::Stopping => self.daemon_stopping(),
+            Input::Generation(generation) => self.generation_raised(generation, out),
             Input::Retain(retain) => self.retain(retain, out),
             Input::Swept => {
                 self.swept(out);

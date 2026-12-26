@@ -218,6 +218,8 @@ pub enum Input {
     Exiting {
         agent: AgentId,
     },
+    /// This host's generation, raised as it runs and on the drive already.
+    Generation(u64),
     /// The daemon has been asked to stop (a signal, a client, its
     /// supervisor handing over): under the suspension experiment it records
     /// no more exits, and the next start's sweep decides each one.
@@ -366,6 +368,7 @@ impl Input {
             Input::Adopted { .. } => "Adopted",
             Input::Exiting { .. } => "Exiting",
             Input::Stopping => "Stopping",
+            Input::Generation(_) => "Generation",
             Input::Verdict { .. } => "Verdict",
             Input::Swept => "Swept",
             Input::Checkpointed => "Checkpointed",
@@ -731,6 +734,10 @@ pub enum ShellWork {
     Sourcing { agent: AgentKey, open: bool },
     /// The host set as the core published it now, for the shell's reads.
     Hosts { entries: Vec<wire::HostEntry> },
+    /// A copy went further than this host's record under `generation`: the
+    /// record on the drive is to say one more, and the core to be told
+    /// ([`Input::Generation`]).
+    Behind { generation: u64 },
     /// The replica is gone from the store: its directory and blob files
     /// go with it.
     ReplicaDropped { agent: AgentKey },

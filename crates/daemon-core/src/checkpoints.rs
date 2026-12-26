@@ -22,12 +22,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
-use store::AgentKey;
+use store::{AgentKey, StoreError};
 
 use crate::Daemon;
 use crate::ids::{AgentId, CallId, JobId, TimerId};
 use crate::io::{Input, Job, Output};
-use crate::payload::{ClientRequest, JobResult};
+use crate::payload::{CallError, ClientRequest, JobResult, Status};
 
 /// Maximum held inputs drained in one step once a WAL checkpoint completes,
 /// bounding per-step latency under `StepBudget::DAEMON`.
@@ -55,8 +55,12 @@ pub struct Checkpoints {
     /// The cursors the checkpoint just serialized put on the drive, taken
     /// as durable at the driver's [`Input::Checkpointed`].
     landing: Option<BTreeMap<AgentId, u64>>,
+    /// The host is about to be put to sleep, and may lose its memory there:
+    /// store writes wait until it is roused, so that a record saying the
+    /// run ended cleanly stays true.
+    resting: bool,
     /// Inputs that may write the store, stepped while the WAL was being
-    /// moved into the main file, in the order they came.
+    /// moved into the main file or the host rested, in the order they came.
     held: VecDeque<Input>,
     /// O(log N) dedup index for idempotent `Nudge` inputs currently in `held`.
     #[serde(skip)]
@@ -115,9 +119,9 @@ impl Checkpoints {
     }
 
     /// Whether store writes wait: the WAL is being moved into the main
-    /// file.
+    /// file, or the host rests.
     pub fn holding(&self) -> bool {
-        self.taking.is_some()
+        self.taking.is_some() || self.resting
     }
 
     /// Inputs waiting for the WAL checkpoint to end.
@@ -155,7 +159,7 @@ impl Checkpoints {
     pub(crate) fn hold(&mut self, input: Input) -> Option<Input> {
         let should_hold = match &self.taking {
             Some(Taking { job, .. }) => writes(&input, Some(*job)),
-            None => !self.held.is_empty() && writes(&input, None),
+            None => (self.resting || !self.held.is_empty()) && writes(&input, None),
         };
         if should_hold {
             let inserted = match &input {
@@ -210,6 +214,8 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
                 | ClientRequest::GetItem(_)
                 | ClientRequest::SubscribeInventory
                 | ClientRequest::GetBlob(_)
+                | ClientRequest::Rest
+                | ClientRequest::Rouse
         ),
         Input::Tick { .. }
         | Input::Timer {
@@ -238,6 +244,7 @@ fn writes(input: &Input, copying: Option<JobId>) -> bool {
         | Input::Wanted { .. }
         | Input::Entropy(_)
         | Input::Configure(_)
+        | Input::Generation(_)
         // A paired daemon asks this host to read: its follows and its
         // pages. A device it introduces is stored as a trust change, which
         // waits by itself, and a report it hands over reaches the core as a
@@ -296,6 +303,43 @@ impl Daemon {
             id: job,
             op: Job::CheckpointWal,
         });
+    }
+
+    /// Stops this host's store writes for a machine about to sleep, unless
+    /// an agent is at work or a write is already waiting: whoever asks then
+    /// finds the host busy after all.
+    pub(crate) fn rest(&mut self, call: CallId, out: &mut Vec<Output>) -> Result<(), CallError> {
+        if self.at_work()? || !self.checkpoints.held.is_empty() {
+            return Err(CallError::Busy);
+        }
+        self.checkpoints.resting = true;
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+        Ok(())
+    }
+
+    /// Lets the store be written again. What waited goes in this step.
+    pub(crate) fn rouse(&mut self, call: CallId, out: &mut Vec<Output>) {
+        self.checkpoints.resting = false;
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+    }
+
+    /// Whether an agent of this host is in a turn, or about to be. One that
+    /// waits for an answer does nothing until it gets one, and an answer
+    /// waits like any write.
+    fn at_work(&self) -> Result<bool, StoreError> {
+        let own = self.store.own_host();
+        Ok(self.store.agents()?.iter().any(|row| {
+            row.agent.host == own
+                && row.lifecycle == wire::Lifecycle::Live as i32
+                && ![wire::Phase::Idle as i32, wire::Phase::NeedsYou as i32]
+                    .contains(&row.status.phase)
+        }))
     }
 
     /// Whether `job` is the checkpoint's job under way.
@@ -469,6 +513,41 @@ mod tests {
         let mut out = Vec::new();
         crate::ingest::step_with_journals(daemon, input, &mut out);
         out
+    }
+
+    /// A host at rest commits nothing, whatever arrives, and does it all
+    /// once roused. With an agent at work it does not rest.
+    #[test]
+    fn a_host_at_rest_writes_nothing_until_it_is_roused() {
+        let mut daemon = Daemon::new(
+            Sqlite::open_in_memory(OWN).unwrap(),
+            StartOptions {
+                generation: 1,
+                budget: crate::StepBudget::UNLIMITED,
+                ..StartOptions::default()
+            },
+        );
+        let ask = |call, request| Input::ClientCall {
+            call: CallId(call),
+            request,
+        };
+        let ended = |out: &[Output]| {
+            out.iter().find_map(|output| match output {
+                Output::EndCall { status, .. } => Some(status.clone()),
+                _ => None,
+            })
+        };
+        let rested = step(&mut daemon, ask(100, ClientRequest::Rest));
+        assert_eq!(ended(&rested), Some(Status::Ok));
+        let before = daemon.store.changes();
+        step(&mut daemon, create(AgentId([1; 16])));
+        step(&mut daemon, Input::Swept);
+        assert_eq!(daemon.store.changes(), before);
+
+        let roused = step(&mut daemon, ask(101, ClientRequest::Rouse));
+        assert!(daemon.store.changes() > before, "{roused:?}");
+        let starting = step(&mut daemon, ask(102, ClientRequest::Rest));
+        assert_eq!(ended(&starting), Some(Status::Failed(CallError::Busy)));
     }
 
     fn armed(out: &[Output]) -> bool {

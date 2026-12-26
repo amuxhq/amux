@@ -102,6 +102,8 @@ def run(real: Path, story: str) -> int:
     env = os.environ | {
         "AMUX_TEST_SANDBOXES": str(real.resolve()),
         "AMUX_CLOUD_TLS_CA": certificate,
+        # Whoever runs this has a name in theirs, which would go along.
+        "GIT_CONFIG_GLOBAL": os.devnull,
     }
     within = STORY_SECS + waits
     ran = subprocess.run([*words, "--nocapture"], cwd=REPO, env=env, timeout=within, check=False)

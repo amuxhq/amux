@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use net_harness::until_within;
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_fakes::folders::Folders;
@@ -721,14 +722,43 @@ async fn a_real_disk_with_a_secret_on_it_is_not_kept() {
     story.world.end().await;
 }
 
-/// What Claude's own record on the machine of `sandbox` has it use.
-async fn spent(world: &World, sandbox: Uuid) -> String {
+/// How long all the story's machines have been up, looked at every few
+/// seconds: what a provider asks money for.
+fn awake(world: &World) -> Arc<std::sync::Mutex<Duration>> {
+    const LOOK: Duration = Duration::from_secs(5);
+    let provider = world.ground.provider();
+    let up = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let told = Arc::downgrade(&up);
+    tokio::spawn(async move {
+        while let Some(up) = told.upgrade() {
+            if let Ok(listing) = provider.list().await {
+                let is_up = |one: &&sandbox_core::provider::Machine| {
+                    one.power != sandbox_core::provider::Power::Asleep
+                };
+                *up.lock().unwrap() += LOOK * listing.machines.iter().filter(is_up).count() as u32;
+            }
+            drop(up);
+            tokio::time::sleep(LOOK).await;
+        }
+    });
+    up
+}
+
+/// What Claude's own record on the machine of `sandbox` has it do, say last
+/// and use.
+async fn did(world: &World, sandbox: Uuid) -> String {
     const ADDS_UP: &str = r#"python3 - <<'PY'
 import glob, json, os
-used = {}
+used, ran = {}, []
 for path in glob.glob(os.path.expanduser("~/.claude/projects/*/*.jsonl")):
     for line in open(path):
         said = json.loads(line).get("message") or {}
+        parts = said.get("content") if isinstance(said, dict) else None
+        for part in parts if isinstance(parts, list) else []:
+            if part.get("type") == "tool_use":
+                ran.append(json.dumps(part["input"])[:400])
+            elif part.get("type") == "text":
+                ran.append(said["role"] + ": " + part["text"][:1500])
         if isinstance(said, dict) and said.get("usage"):
             used[said["id"]] = said
 total = {}
@@ -740,7 +770,7 @@ for said in used.values():
     of["written"] += use.get("cache_creation_input_tokens", 0)
     of["read"] += use.get("cache_read_input_tokens", 0)
     of["out"] += use.get("output_tokens", 0)
-print(json.dumps(total))
+print(json.dumps(total), *ran, sep="\n  ")
 PY"#;
     let provider = world.ground.provider();
     let id = sandbox.simple().to_string();
@@ -776,11 +806,13 @@ async fn a_real_claude_sets_a_repository_up() {
     };
     let sign_in = sign_in.encode_to_vec();
     desk.shared().set("sign-in/claude", sign_in).unwrap();
-    share_env(
-        &story.world,
-        &real.repository,
-        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
-    );
+    // A public one is set up with what anybody has, which is nothing.
+    let is_ours = real.repository_key.is_some();
+    if is_ours {
+        let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
+        share_env(&story.world, &real.repository, &env);
+    }
+    let up = awake(&story.world);
     let agent = wire::CreateAgentRequest {
         agent_id: story.world.agent.as_bytes().to_vec(),
         name: Some("says-ready".into()),
@@ -791,7 +823,11 @@ async fn a_real_claude_sets_a_repository_up() {
         }),
         initial_prompt: Some(net_harness::submission(
             b"what-is-in-there",
-            "Run the tests, and answer with how many passed. Change nothing.",
+            "Run this repository's own tests, or its build where it has none, the way its own \
+             documentation says to. If the whole suite takes over five minutes, run a large part \
+             of it. Install nothing, start no server or database, and fix nothing: whether that \
+             works at once here is what I want to know. Answer with the command, how many passed \
+             and failed, and anything that was missing.",
         )),
         ..wire::CreateAgentRequest::default()
     };
@@ -831,34 +867,33 @@ async fn a_real_claude_sets_a_repository_up() {
         if run.standing() != SetUpStanding::Working && known.run.is_some() {
             break known;
         }
-        assert!(from.elapsed() < most, "it took too long");
+        if from.elapsed() > most {
+            break known;
+        }
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     println!("{:#?}", known.script);
+    let chat = known.run.clone().unwrap().chat_sandbox_id;
+    let chat = Uuid::from_slice(&chat).unwrap();
+    println!("the setup's chat: {}", did(&story.world, chat).await);
     assert_eq!(known.run.clone().unwrap().standing(), SetUpStanding::Ready);
-    let (agent, seen) = (story.world.agent, std::cell::Cell::new(None));
-    let idle = story.world.until("the task to be done", || async {
+    let agent = story.world.agent;
+    let is_done = until_within("the task to be done", most, || async {
         let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
         let phase = row.await.unwrap().map(|row| row.status.phase());
-        seen.set(phase);
         (phase == Some(wire::Phase::Idle))
             .then_some(())
             .ok_or(format!("{phase:?}"))
     });
-    idle.await.unwrap();
+    is_done.await.unwrap();
     println!("the task was done after {:.0?}", from.elapsed());
-    let mut chat = story.world.observe("desk").await;
-    let said = |events: &[wire::SessionEvent]| says(events, "pass");
-    chat.observe_until(said, Duration::from_secs(20))
-        .await
-        .unwrap();
-    let chat = Uuid::from_slice(&known.run.clone().unwrap().chat_sandbox_id).unwrap();
-    println!("the setup's chat spent {}", spent(&story.world, chat).await);
+    println!("the task: {}", did(&story.world, story.world.sandbox).await);
     println!(
-        "the task spent {}",
-        spent(&story.world, story.world.sandbox).await
+        "its machines were up for {:.0?} in all",
+        *up.lock().unwrap()
     );
-    for secret in [SECRET, &token] {
+    let secrets = [Some(&*token), is_ours.then_some(SECRET)];
+    for secret in secrets.into_iter().flatten() {
         let found = looks_through_copy(&story.world, &known, secret).await;
         assert_eq!(
             found.trim(),

@@ -14,8 +14,10 @@ reqwest = { workspace = true }
 sandbox-core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tls = { workspace = true }
 tonic = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 wire = { workspace = true, features = ["grpc"] }
 
 [lints]

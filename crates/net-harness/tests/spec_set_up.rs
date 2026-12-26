@@ -134,7 +134,7 @@ impl Story {
     fn folders(&self) -> Arc<Folders> {
         match self.world.ground.clone() {
             Ground::Pretend(folders) => folders,
-            Ground::Boat(_) => unreachable!("these stories are of the pretend provider"),
+            _ => unreachable!("these stories are of the pretend provider"),
         }
     }
 

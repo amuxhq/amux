@@ -454,7 +454,7 @@ Everything the app does is also a command. Name an agent by its name, by
 | `amux resume <agent> [message]` | Start a stopped or settled agent again |
 | `amux rename <agent> <name>` | Rename an agent |
 | `amux rm <agent>` | Delete an agent, its history and its subagents; `--discard-changes` also removes a worktree that goes with it when it has uncommitted changes |
-| `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on, such as `boat` |
+| `amux sandbox connect <where>` | Connect what [sandboxes](sandboxes.md) run on: `boat`, `sprites` or `e2b` |
 | `amux sandbox list` | How many sandboxes each repository has, and what they run on |
 | `amux pair [target]` | Pair with another device; with no target, answer one that is asking and show a QR code for a phone ([Add another device](../get-started/add-another-computer.md)) |
 | `amux devices` | List what you've paired, and devices you could pair |

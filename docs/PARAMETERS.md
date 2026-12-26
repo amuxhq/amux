@@ -194,6 +194,7 @@ and are tuned the same way:
 | Recent directories kept per profile | 200 | `RECENT_DIRECTORIES` in [`crates/store/src/lib.rs`](../crates/store/src/lib.rs) |
 | Chats in the terminal client's layout file | The 200 changed most recently | [`crates/app-term/src/lib.rs`](../crates/app-term/src/lib.rs) |
 | A sandbox that never takes what it is told | Said after 3 minutes, stopped after 15; told again at most 8 s apart | `UNTOLD`, `GIVE_UP` and `TRY_TELLING` in [`crates/sandbox-core/src/device.rs`](../crates/sandbox-core/src/device.rs) |
+| A machine missing from its provider's list | Lost after 10 s, looked for every second | `MISSING` in the same file |
 | A sandbox that never links | Restarted once after 3 minutes | `RESTART`, same file |
 | What keeps an idle sandbox up | A command left running, or a question sleep would lose: 1 hour. A terminal: 10 minutes after its last use | `LEFT` and `TERMINAL_USED` in [`crates/sandbox-core/src/rest.rs`](../crates/sandbox-core/src/rest.rs) |
 | How long before an idle sandbox sleeps | 2 minutes at boat, 15 on a person's server | `IDLE` in [`crates/sandbox-providers/src`](../crates/sandbox-providers/src) |

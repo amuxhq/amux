@@ -125,8 +125,8 @@ pub struct SavedCopy {
     pub idle_since: Option<Ms>,
 }
 
-/// Every machine and copy in the account whose name is amux's. Whole: one
-/// not in it does not exist.
+/// Every machine and copy in the account whose name is amux's. Whole, but
+/// that some providers leave a machine out for seconds after it is made.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listing {
     pub machines: Vec<Machine>,

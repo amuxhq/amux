@@ -3,26 +3,19 @@
 //! stand-in says is what the real one was seen or is documented to say.
 
 use std::collections::BTreeMap;
-use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use http_body_util::{BodyExt as _, Full};
-use hyper::body::{Bytes, Incoming};
-use hyper::server::conn::http1;
-use hyper::service::service_fn;
-use hyper::{Request, Response};
-use hyper_util::rt::TokioIo;
 use sandbox_core::provider::{
     CopyName, From, Machine, MachineName, MachineRef, Power, ProviderError, Size,
 };
 use sandbox_providers::{Boat, SandboxProvider};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
 
-use crate::checks::{Bench, check, check_refused};
-use crate::folders::{Folders, Inside};
+use crate::folders::Folders;
 use crate::rules::Traits;
+use crate::serve::{Answered, Asked, serve};
+use crate::stand_in;
 
 const KEY: &str = "boat_good";
 
@@ -62,57 +55,24 @@ fn refused(error: ProviderError) -> (u16, &'static str) {
 }
 
 impl StandIn {
-    async fn serve(machines: Folders) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let boat = Arc::new(StandIn {
-            machines,
-            kept: Mutex::default(),
-        });
-        tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let boat = boat.clone();
-                tokio::spawn(async move {
-                    let service = service_fn(move |request| {
-                        let boat = boat.clone();
-                        async move { Ok::<_, Infallible>(boat.answer(request).await) }
-                    });
-                    let serving =
-                        http1::Builder::new().serve_connection(TokioIo::new(stream), service);
-                    let _ = serving.await;
-                });
-            }
-        });
-        format!("http://{addr}")
-    }
-
-    async fn answer(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
-        let header = |name: &str| {
-            let value = request.headers().get(name)?;
-            Some(value.to_str().ok()?.to_owned())
-        };
-        let known = header("authorization") == Some(format!("Bearer {KEY}"));
-        let key = header("idempotency-key").unwrap_or_default();
-        let confirms = header("x-ascii-confirm-delete");
-        let method = request.method().to_string();
-        let uri = request.uri().clone();
-        let body = request.into_body().collect().await.unwrap().to_bytes();
-        let body = serde_json::from_slice(&body).unwrap_or_default();
-        let path: Vec<&str> = uri.path().trim_matches('/').split('/').collect();
-        let said = match (known, method.as_str(), path.as_slice()) {
+    async fn answer(&self, asked: Asked) -> Answered {
+        let known = asked.header("authorization") == Some(&format!("Bearer {KEY}"));
+        let key = asked.header("idempotency-key").unwrap_or_default();
+        let confirms = asked.header("x-ascii-confirm-delete");
+        let body = asked.json();
+        let path: Vec<&str> = asked.path.iter().map(String::as_str).collect();
+        let said = match (known, asked.method.as_str(), path.as_slice()) {
             (false, ..) => Err((401, "unauthorized")),
             (_, "GET", ["me"]) => Ok((
                 200,
                 json!({"user": {"login": "ada", "email": "ada@example.test"}}),
             )),
-            (_, "GET", ["sandboxes"]) => self.list(uri.query().unwrap_or_default()).await,
-            (_, "POST", ["sandboxes"]) => self.make(&key, From::Base, body).await,
+            (_, "GET", ["sandboxes"]) => self.list(&asked.query).await,
+            (_, "POST", ["sandboxes"]) => self.make(key, From::Base, body).await,
             (_, "GET", ["sandboxes", id]) => self.one(id).await.map(|one| (200, one)),
             (_, "PATCH", ["sandboxes", id]) => self.change(id, &body).await,
-            (_, "DELETE", ["sandboxes", id]) if confirms.as_deref() == Some(*id) => {
-                self.delete(id).await
-            }
-            (_, "POST", ["sandboxes", id, verb]) => self.act(id, verb, &key, body).await,
+            (_, "DELETE", ["sandboxes", id]) if confirms == Some(*id) => self.delete(id).await,
+            (_, "POST", ["sandboxes", id, verb]) => self.act(id, verb, key, body).await,
             _ => Err((400, "invalid_request")),
         };
         let (status, body) = said.unwrap_or_else(|(status, code)| {
@@ -122,10 +82,7 @@ impl StandIn {
                 json!({"ok": false, "code": code, "message": message}),
             )
         });
-        Response::builder()
-            .status(status)
-            .body(Full::new(Bytes::from(body.to_string())))
-            .unwrap()
+        Answered::json(status, &body)
     }
 
     async fn all(&self) -> Result<Vec<Machine>, (u16, &'static str)> {
@@ -156,14 +113,8 @@ impl StandIn {
     }
 
     /// One on each page.
-    async fn list(&self, query: &str) -> Said {
-        let asked = |name: &str| {
-            query
-                .split('&')
-                .find_map(|part| part.strip_prefix(name)?.strip_prefix('='))
-                .map(|value| value.replace("%3D", "="))
-        };
-        let label = asked("label").ok_or((400, "invalid_query"))?;
+    async fn list(&self, query: &BTreeMap<String, String>) -> Said {
+        let label = query.get("label").ok_or((400, "invalid_query"))?;
         let (name, value) = label.split_once('=').ok_or((400, "invalid_query"))?;
         let mut told: Vec<Value> = self
             .all()
@@ -172,7 +123,7 @@ impl StandIn {
             .filter_map(|machine| self.told(machine))
             .filter(|told| told["labels"][name] == value)
             .collect();
-        let at: usize = asked("cursor").map_or(0, |at| at.parse().unwrap());
+        let at: usize = query.get("cursor").map_or(0, |at| at.parse().unwrap());
         let more = told.len() > at + 1;
         let page: Vec<Value> = told.drain(at.min(told.len())..).take(1).collect();
         let next = more.then(|| (at + 1).to_string());
@@ -296,26 +247,18 @@ impl StandIn {
 #[tokio::test(flavor = "multi_thread")]
 async fn boats_adapter_does_what_a_provider_must() {
     let dir = tempfile::tempdir().unwrap();
-    let inside = Inside {
-        amux: "/nowhere/amux".into(),
-        programs: dir.path().join("bin"),
-        environment: Vec::new(),
-    };
     let traits = Traits {
-        stopping: Duration::from_millis(300),
         starting: Duration::from_millis(200),
         ..crate::like_boat()
     };
-    let machines = Folders::new(dir.path().join("p"), traits, inside).unwrap();
-    let at = StandIn::serve(machines).await;
-    let refused = check_refused(&Boat::at(&at, "boat_other")).await;
-    assert_eq!(refused.wrong(), 0, "{refused}");
-    let bench = Bench {
-        mark: "test-0".into(),
-        patience: Duration::from_secs(10),
-        look: Duration::from_millis(50),
-        real: false,
-    };
-    let found = check(&Boat::at(&at, KEY), &bench).await;
-    assert_eq!(found.wrong(), 0, "{found}");
+    let boat = Arc::new(StandIn {
+        machines: stand_in::machines(dir.path(), traits),
+        kept: Mutex::default(),
+    });
+    let at = serve(move |asked| {
+        let boat = boat.clone();
+        async move { boat.answer(asked).await }
+    })
+    .await;
+    stand_in::holds(&Boat::at(&at, KEY), &Boat::at(&at, "boat_other")).await;
 }

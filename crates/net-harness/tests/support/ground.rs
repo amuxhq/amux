@@ -25,7 +25,7 @@ use sandbox_core::provider::{
 };
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
-use sandbox_providers::{Boat, SandboxProvider};
+use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
 use serde::Deserialize;
 
 /// The file `AMUX_TEST_SANDBOXES` names.
@@ -37,8 +37,16 @@ pub struct Real {
     /// The relay's certificate, for this process to trust.
     pub relay_ca: PathBuf,
     pub pack: String,
-    /// A file with a line `boat: <key>`.
+    /// `boat`, `sprites` or `e2b`.
+    pub provider: String,
+    /// A file with a line `boat: <key>`, `fly:` for Sprites.
     pub keys: PathBuf,
+    /// How long a story leaves a machine asleep before it wakes it.
+    #[serde(default)]
+    pub asleep_secs: u64,
+    /// How long its longest turn takes, where that is what it is about.
+    #[serde(default)]
+    pub works_secs: u64,
 }
 
 impl Real {
@@ -52,26 +60,34 @@ impl Real {
 #[derive(Clone)]
 pub enum Ground {
     Pretend(Arc<Folders>),
-    Boat(Arc<OnBoat>),
+    Real(Arc<OnReal>),
 }
 
 impl Ground {
     pub fn provider(&self) -> Arc<dyn SandboxProvider> {
         match self {
             Ground::Pretend(folders) => folders.clone(),
-            Ground::Boat(boat) => boat.clone(),
+            Ground::Real(real) => real.clone(),
         }
     }
 
     pub fn is_real(&self) -> bool {
-        matches!(self, Ground::Boat(_))
+        matches!(self, Ground::Real(_))
     }
 
     /// How long a story waits for anything.
     pub fn patience(&self) -> Duration {
         match self {
             Ground::Pretend(_) => PATIENCE,
-            Ground::Boat(_) => Duration::from_secs(120),
+            Ground::Real(_) => Duration::from_secs(120),
+        }
+    }
+
+    /// How long a story leaves a machine asleep before it wakes it.
+    pub fn asleep(&self) -> Duration {
+        match self {
+            Ground::Pretend(_) => Duration::ZERO,
+            Ground::Real(real) => real.asleep,
         }
     }
 
@@ -81,7 +97,7 @@ impl Ground {
             Ground::Pretend(folders) => {
                 folders.rules().go_wrong(Verb::Create, Fault::AnswerLost);
             }
-            Ground::Boat(boat) => boat.loses_create.store(true, Relaxed),
+            Ground::Real(real) => real.loses_create.store(true, Relaxed),
         }
     }
 
@@ -89,7 +105,7 @@ impl Ground {
     pub async fn vanish(&self, id: &MachineRef) {
         match self {
             Ground::Pretend(folders) => folders.vanish(id),
-            Ground::Boat(boat) => boat.boat.delete(id).await.expect("the machine goes"),
+            Ground::Real(real) => real.at.delete(id).await.expect("the machine goes"),
         }
     }
 
@@ -97,14 +113,14 @@ impl Ground {
     pub fn end(&self) {
         match self {
             Ground::Pretend(folders) => folders.end(),
-            Ground::Boat(boat) => boat.end(),
+            Ground::Real(real) => real.end(),
         }
     }
 }
 
-/// Machines at boat that find amux and the pretend agents on them.
-pub struct OnBoat {
-    boat: Boat,
+/// Machines at a real provider that find amux and the pretend agents on them.
+pub struct OnReal {
+    at: Arc<dyn SandboxProvider>,
     pack: String,
     /// What the pretend agents play.
     script: Script,
@@ -112,6 +128,7 @@ pub struct OnBoat {
     /// Every sleep costs a machine its memory, as one of over ten minutes
     /// does.
     forgets: bool,
+    asleep: Duration,
     /// What the story's machines are marked with.
     pub mark: String,
     ready: Mutex<BTreeSet<MachineRef>>,
@@ -145,17 +162,38 @@ python3 -c 'import json; both = json.load(open("/opt/amux-test/both.json"))
 json.dump(both["script"], open("/opt/amux-test/script.json", "w"))
 json.dump(both["plan"], open("/opt/amux-test/bin/claude.plan.json", "w"))'"#;
 
-impl OnBoat {
+impl OnReal {
     pub fn new(real: &Real, script: Script, idle: Duration, forgets: bool) -> Self {
         let keys = std::fs::read_to_string(&real.keys).expect("the file of keys");
-        let key = keys.lines().find_map(|line| line.strip_prefix("boat:"));
+        let key = |named: &str| {
+            let of = |line: &'_ str| {
+                Some(
+                    line.strip_prefix(named)?
+                        .strip_prefix(':')?
+                        .trim()
+                        .to_owned(),
+                )
+            };
+            keys.lines().find_map(of).expect("a key for the provider")
+        };
+        let at: Arc<dyn SandboxProvider> = match &*real.provider {
+            "boat" => Arc::new(Boat::new(&key("boat"))),
+            "sprites" => Arc::new(Sprites::new(&key("fly"))),
+            "e2b" => Arc::new(E2b::new(&key("e2b"))),
+            other => panic!("no provider is called {other}"),
+        };
+        assert!(
+            !forgets || at.facts().resizes,
+            "its machines never lose their memory asleep"
+        );
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-        OnBoat {
-            boat: Boat::new(key.expect("a key for boat").trim()),
+        OnReal {
+            at,
             pack: real.pack.clone(),
             script,
             idle,
             forgets,
+            asleep: Duration::from_secs(real.asleep_secs),
             mark: format!("test-{:x}", now.as_millis()),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
@@ -184,7 +222,7 @@ impl OnBoat {
         let both = serde_json::json!({"plan": plan, "script": self.script});
         let script = format!("PACK='{}'\n{STOCK}", self.pack);
         let ran = self
-            .boat
+            .at
             .run(id, &script, both.to_string().as_bytes())
             .await?;
         if ran.exit_code != 0 {
@@ -227,9 +265,9 @@ impl OnBoat {
             });
             ending.join().unwrap_or(false)
         });
-        println!("{} starts at boat", self.starts.lock().unwrap());
+        println!("{} starts", self.starts.lock().unwrap());
         if !ended {
-            eprintln!("machines marked {} may be left at boat", self.mark);
+            eprintln!("machines marked {} may be left", self.mark);
         }
     }
 
@@ -242,16 +280,13 @@ impl OnBoat {
         for machine in self.list().await.unwrap_or_default().machines {
             println!("---- {} ({}) ----", machine.name, machine.said);
             for _ in 0..30 {
-                match self.boat.run(&machine.id, LOOK, b"").await {
+                match self.at.run(&machine.id, LOOK, b"").await {
                     Ok(ran) => {
                         println!("{}", String::from_utf8_lossy(&ran.stdout));
                         break;
                     }
                     Err(_) => {
-                        let _ = self
-                            .boat
-                            .start(&machine.id, self.facts().default_size)
-                            .await;
+                        let _ = self.at.start(&machine.id, self.facts().default_size).await;
                     }
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
@@ -262,31 +297,31 @@ impl OnBoat {
     async fn erase(&self) -> Result<usize, ProviderError> {
         let machines = self.list().await?.machines;
         for machine in &machines {
-            self.boat.delete(&machine.id).await?;
+            self.at.delete(&machine.id).await?;
         }
         Ok(machines.len())
     }
 }
 
 #[async_trait]
-impl SandboxProvider for OnBoat {
+impl SandboxProvider for OnReal {
     fn facts(&self) -> Facts {
-        let boat = self.boat.facts();
+        let real = self.at.facts();
         Facts {
             idle: self.idle,
-            // A story's sleeps are shorter than boat keeps memory for.
+            // A story's sleeps are shorter than any loses memory for.
             memory: self.forgets.then_some(Duration::ZERO),
-            default_size: boat.sizes[0],
-            ..boat
+            default_size: real.sizes[0],
+            ..real
         }
     }
 
     async fn check(&self) -> Result<Account, ProviderError> {
-        self.boat.check().await
+        self.at.check().await
     }
 
     async fn list(&self) -> Result<Listing, ProviderError> {
-        let mut listing = self.boat.list().await?;
+        let mut listing = self.at.list().await?;
         listing
             .machines
             .retain(|machine| machine.name.is_marked(&self.mark));
@@ -299,7 +334,7 @@ impl SandboxProvider for OnBoat {
         from: &From,
         size: Size,
     ) -> Result<Machine, ProviderError> {
-        let made = self.boat.create(name, from, size).await?;
+        let made = self.at.create(name, from, size).await?;
         if self.loses_create.swap(false, Relaxed) {
             return Err(ProviderError::Busy {
                 retry_after: None,
@@ -314,11 +349,11 @@ impl SandboxProvider for OnBoat {
         let mut size = size;
         if self.forgets {
             // Another size is another machine, which has the disk alone.
-            let sizes = self.boat.facts().sizes;
+            let sizes = self.at.facts().sizes;
             let started = *self.starts.lock().unwrap() as usize;
             size = sizes[started % 2];
         }
-        let started = self.boat.start(id, size).await;
+        let started = self.at.start(id, size).await;
         println!("started at {} GB: {started:?}", size.memory_gb);
         started?;
         *self.starts.lock().unwrap() += 1;
@@ -326,15 +361,15 @@ impl SandboxProvider for OnBoat {
     }
 
     async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError> {
-        self.boat.stop(id).await
+        self.at.stop(id).await
     }
 
     async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {
-        self.boat.delete(id).await
+        self.at.delete(id).await
     }
 
     async fn set_deadline(&self, id: &MachineRef, from_now: Duration) -> Result<(), ProviderError> {
-        self.boat.set_deadline(id, from_now).await
+        self.at.set_deadline(id, from_now).await
     }
 
     async fn run(
@@ -346,7 +381,7 @@ impl SandboxProvider for OnBoat {
         if script == APPLY {
             self.stock(id).await?;
         }
-        let ran = self.boat.run(id, script, input).await?;
+        let ran = self.at.run(id, script, input).await?;
         if script == APPLY && ran.exit_code != 0 {
             eprintln!("apply: {}", String::from_utf8_lossy(&ran.stderr));
         }
@@ -358,10 +393,10 @@ impl SandboxProvider for OnBoat {
         id: &MachineRef,
         name: &CopyName,
     ) -> Result<SavedCopy, ProviderError> {
-        self.boat.save_copy(id, name).await
+        self.at.save_copy(id, name).await
     }
 
     async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError> {
-        self.boat.delete_copy(copy).await
+        self.at.delete_copy(copy).await
     }
 }

@@ -22,6 +22,9 @@ pub type Ms = u64;
 
 /// How long between looks at a machine that is on its way to running.
 const LOOK: Ms = 1_000;
+/// How long a machine that was there is missing from the list before it is
+/// lost. A provider may leave one out for the first seconds after it is made.
+const MISSING: Ms = 10_000;
 /// How long between looks at one that runs, and has not linked yet.
 const LOOK_FOR_LINK: Ms = 5_000;
 /// How long a machine that was told what it should be has to link before it
@@ -186,6 +189,9 @@ pub struct Device {
     /// have asked to be stopped just before, and go down all the same, which
     /// its link says nothing of for half a minute.
     unsure: bool,
+    /// Somebody wanted it as it was told, or has since. They let go once it
+    /// takes what they have for it, which may be before it is looked at.
+    used: bool,
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
     /// It did not take what it was told for so long that it is let go.
@@ -194,6 +200,11 @@ pub struct Device {
     up_at: Option<Ms>,
     /// It has linked since it last came up.
     has_linked: bool,
+    /// The link to it, there when this device last decided.
+    linked: bool,
+    /// The link was cut while it was taken to be running: its provider may
+    /// have stopped it at its limit, in the middle of its work.
+    cut_off: bool,
     /// It was started only to hear more than this.
     catching_up: Option<Heard>,
     /// It was started for that before, and linked. While this device has
@@ -205,6 +216,8 @@ pub struct Device {
     /// Since when it has said that it rests.
     rests: Option<Ms>,
     deadline_at: Option<Ms>,
+    /// Since when the list is without the machine, which was there.
+    missing_since: Option<Ms>,
     trouble: Option<ProviderError>,
 }
 
@@ -234,6 +247,11 @@ impl Device {
         seen.wanted || seen.behind.is_some() && seen.behind != self.caught_up
     }
 
+    /// Whether it was told just now, and is about to be looked at again.
+    pub fn looks_again(&self) -> bool {
+        self.unsure
+    }
+
     /// What a machine is told has changed: it is told again, if it is up.
     pub fn has_news(&mut self) {
         self.owes = true;
@@ -259,6 +277,9 @@ impl Device {
             self.given_up = false;
             self.caught_up = self.catching_up.take().or(self.caught_up);
         }
+        self.cut_off |= self.linked && !seen.linked && self.power() == Some(Power::Running);
+        self.linked = seen.linked;
+        self.used = self.unsure && (self.used || seen.wanted);
         if seen.wanted {
             self.catching_up = None;
             self.caught_up = None;
@@ -281,6 +302,9 @@ impl Device {
                 && !seen.wanted
             {
                 self.catching_up = seen.behind;
+            }
+            if let Do::Tell { .. } = what {
+                self.used = seen.wanted;
             }
             self.doing = Some(what.clone());
             return Next::Do(what);
@@ -316,7 +340,9 @@ impl Device {
         }
         if seen.linked && !seen.resting {
             return match &self.view {
-                View::There(id, Power::Stopping | Power::Asleep) if self.unsure && wanted => {
+                View::There(id, Power::Stopping | Power::Asleep)
+                    if self.unsure && (wanted || self.used) =>
+                {
                     Next::Do(Do::Start(id.clone(), asked.size))
                 }
                 View::There(_, Power::Stopping | Power::Asleep) => {
@@ -325,6 +351,9 @@ impl Device {
                 _ if self.unsure => Next::Do(Do::List),
                 _ => self.look_after(seen, facts, now),
             };
+        }
+        if self.cut_off {
+            return Next::Do(Do::List);
         }
         if self.given_up {
             return match &self.view {
@@ -493,14 +522,21 @@ impl Device {
     }
 
     fn listed(&mut self, entry: &Entry, listing: &Listing, now: Ms) {
+        self.cut_off = false;
         let asked = entry.asked.as_ref();
         let Some(machine) = asked.and_then(|asked| listing.machine(&asked.name)) else {
             self.view = View::Absent;
             if asked.is_some_and(|asked| asked.seen) && !entry.deleted {
+                if now < *self.missing_since.get_or_insert(now) + MISSING {
+                    self.view = View::Unknown;
+                    self.not_before = now + LOOK;
+                    return;
+                }
                 self.trouble = Some(ProviderError::Gone);
             }
             return;
         };
+        self.missing_since = None;
         self.view = View::There(machine.id.clone(), machine.power);
         match machine.power {
             Power::Running => {

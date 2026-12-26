@@ -2,18 +2,24 @@
 
 #![forbid(unsafe_code)]
 
+mod base;
 mod boat;
+mod e2b;
+mod http;
 mod server;
+mod sprites;
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 pub use boat::Boat;
+pub use e2b::E2b;
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,
 };
 pub use server::Server;
+pub use sprites::Sprites;
 
 /// One connected account or server. Each call is one plain request: nothing
 /// here retries, waits for a state or remembers, because what decides does.
@@ -70,7 +76,7 @@ pub trait SandboxProvider: Send + Sync {
     async fn save_copy(&self, id: &MachineRef, name: &CopyName)
     -> Result<SavedCopy, ProviderError>;
 
-    /// Deletes a copy. One already gone is success; one that cannot go while
-    /// a machine made from it is there is `Busy`.
+    /// Deletes a copy. One already gone is success. A provider that keeps one
+    /// for as long as machines made from it are there is busy until then.
     async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError>;
 }

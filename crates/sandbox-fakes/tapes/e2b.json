@@ -1,0 +1,3296 @@
+[
+  {
+    "call": "Check",
+    "answers": [
+      {
+        "asked": "GET /v2/templates/amux-base-4x8-810cb3b4",
+        "status": 401,
+        "body": {
+          "json": {
+            "code": 401,
+            "message": "API key is malformed: expected the \"e2b_\" prefix, visit https://docs.e2b.dev/api-key for more information"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": {
+        "SignIn": {
+          "said": "API key is malformed: expected the \"e2b_\" prefix, visit https://docs.e2b.dev/api-key for more information"
+        }
+      }
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 401,
+        "body": {
+          "json": {
+            "code": 401,
+            "message": "API key is malformed: expected the \"e2b_\" prefix, visit https://docs.e2b.dev/api-key for more information"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": {
+        "SignIn": {
+          "said": "API key is malformed: expected the \"e2b_\" prefix, visit https://docs.e2b.dev/api-key for more information"
+        }
+      }
+    }
+  },
+  {
+    "call": "Check",
+    "answers": [
+      {
+        "asked": "GET /v2/templates/amux-base-4x8-810cb3b4",
+        "status": 200,
+        "body": {
+          "json": {
+            "buildCount": 1,
+            "buildStatus": "ready",
+            "createdAt": "2026-12-26T07:53:02.017067Z",
+            "createdBy": null,
+            "defaultBuild": {
+              "buildID": "private-25",
+              "cpuCount": 4,
+              "createdAt": "2026-12-26T07:53:02.017067Z",
+              "diskSizeMB": 15474,
+              "envdVersion": "0.14.0",
+              "finishedAt": "private-26",
+              "memoryMB": 8192,
+              "status": "ready",
+              "updatedAt": "2026-12-26T07:53:02.235338Z"
+            },
+            "isDefault": false,
+            "lastSpawnedAt": "private-27",
+            "names": [
+              "private-31/amux-base-4x8-810cb3b4"
+            ],
+            "public": false,
+            "spawnCount": 13,
+            "templateID": "private-32",
+            "updatedAt": "2026-12-26T07:53:02.017067Z"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "label": "private-31"
+      }
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [],
+        "machines": []
+      }
+    }
+  },
+  {
+    "call": {
+      "Create": [
+        "amux-test-1798273461-01010101010101010101010101010101-00000001",
+        "Base",
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      },
+      {
+        "asked": "GET /v2/templates/amux-base-4x8-810cb3b4",
+        "status": 200,
+        "body": {
+          "json": {
+            "buildCount": 1,
+            "buildStatus": "ready",
+            "createdAt": "2026-12-26T07:53:02.017067Z",
+            "createdBy": null,
+            "defaultBuild": {
+              "buildID": "private-25",
+              "cpuCount": 4,
+              "createdAt": "2026-12-26T07:53:02.017067Z",
+              "diskSizeMB": 15474,
+              "envdVersion": "0.14.0",
+              "finishedAt": "private-26",
+              "memoryMB": 8192,
+              "status": "ready",
+              "updatedAt": "2026-12-26T07:53:02.235338Z"
+            },
+            "isDefault": false,
+            "lastSpawnedAt": "private-27",
+            "names": [
+              "private-31/amux-base-4x8-810cb3b4"
+            ],
+            "public": false,
+            "spawnCount": 13,
+            "templateID": "private-32",
+            "updatedAt": "2026-12-26T07:53:02.017067Z"
+          }
+        }
+      },
+      {
+        "asked": "POST /v2/sandboxes",
+        "status": 201,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "memoryMB": 8192,
+            "sandboxID": "private-29",
+            "templateID": "private-32",
+            "trafficAccessToken": "private-2"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "asleep_since": null,
+        "id": "private-29",
+        "made_at": null,
+        "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+        "power": "Running",
+        "said": "running"
+      }
+    }
+  },
+  {
+    "call": {
+      "Create": [
+        "amux-test-1798273461-01010101010101010101010101010101-00000001",
+        "Base",
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-base-4x8-810cb3b4",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T09:24:28.264305522Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-29",
+              "startedAt": "2026-12-26T08:24:28.264305522Z",
+              "state": "running",
+              "templateID": "private-32",
+              "volumeMounts": []
+            }
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "asleep_since": null,
+        "id": "private-29",
+        "made_at": 1798273468264,
+        "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+        "power": "Running",
+        "said": "running"
+      }
+    }
+  },
+  {
+    "call": {
+      "Create": [
+        "amux-test-1798273461-01010101010101010101010101010101-00000001",
+        "Base",
+        {
+          "cpus": 2,
+          "memory_gb": 4
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-base-4x8-810cb3b4",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T09:24:28.264305522Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-29",
+              "startedAt": "2026-12-26T08:24:28.264305522Z",
+              "state": "running",
+              "templateID": "private-32",
+              "volumeMounts": []
+            }
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "asleep_since": null,
+        "id": "private-29",
+        "made_at": 1798273468264,
+        "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+        "power": "Running",
+        "said": "running"
+      }
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-base-4x8-810cb3b4",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T09:24:28.264305522Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-29",
+              "startedAt": "2026-12-26T08:24:28.264305522Z",
+              "state": "running",
+              "templateID": "private-32",
+              "volumeMounts": []
+            }
+          ]
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [],
+        "machines": [
+          {
+            "asleep_since": null,
+            "id": "private-29",
+            "made_at": 1798273468264,
+            "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+            "power": "Running",
+            "said": "running"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "printf 'a\\0b'; printf c >&2; exit 7"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-18",
+              "path": "/root/private-18",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2070
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stderr": "Yw=="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "YQBi"
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "error": "exit status 7",
+                    "exitCode": 7,
+                    "exited": true,
+                    "status": "exit status 7"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 7,
+        "stderr": "c",
+        "stdout": "a\u0000b"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "printf '%s' \"it's \\\"ok\\\" \\$HOME ✓\"\nprintf '\\n%s' two"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-12",
+              "path": "/root/private-12",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2090
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "aXQncyAib2siICRIT01FIOKckwp0d28="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "it's \"ok\" $HOME ✓\ntwo"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "wc -c | tr -d ' '"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-16",
+              "path": "/root/private-16",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2092
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "MAo="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "0\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cksum"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-13",
+              "path": "/root/private-13",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2096
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "ODAwOTY1MDQwIDMxNDU3MjgK"
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "800965040 3145728\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "umask 077; cat > \"${PRETEND_MACHINE:-/root}/s\"; ps -eo args > \"${PRETEND_MACHINE:-/root}/p\"; ! grep -qF -f \"${PRETEND_MACHINE:-/root}/s\" \"${PRETEND_MACHINE:-/root}/p\"; code=$?; rm \"${PRETEND_MACHINE:-/root}/s\" \"${PRETEND_MACHINE:-/root}/p\"; exit $code"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-24",
+              "path": "/root/private-24",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2099
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": ""
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "id -u"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-11",
+              "path": "/root/private-11",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2105
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "MAo="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "0\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "sleep 75; echo done"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-10",
+              "path": "/root/private-10",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2108
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "keepalive": {}
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "ZG9uZQo="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "done\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "command -v git curl systemctl docker >/dev/null && echo all"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-14",
+              "path": "/root/private-14",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2111
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "YWxsCg=="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "all\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "curl -fsS -o /dev/null -w '%{http_code}' https://github.com"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-8",
+              "path": "/root/private-8",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2113
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "MjAw"
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "200"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo \"$AMUX_TEST_BOOT_ID\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-22",
+              "path": "/root/private-22",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2117
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "ODc1ODdiZGMtZjdhYS00N2Y1LWE5NGUtNTdhNWYwMjVkZmM2Cg=="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "87587bdc-f7aa-47f5-a94e-57a5f025dfc6\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Start": [
+        "private-29",
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "POST /v2/sandboxes/private-29/connect",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "memoryMB": 8192,
+            "sandboxID": "private-29",
+            "templateID": "private-32",
+            "trafficAccessToken": "private-2"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo \"$AMUX_TEST_BOOT_ID\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-21",
+              "path": "/root/private-21",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2120
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "ODc1ODdiZGMtZjdhYS00N2Y1LWE5NGUtNTdhNWYwMjVkZmM2Cg=="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "87587bdc-f7aa-47f5-a94e-57a5f025dfc6\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "SetDeadline": [
+        "private-29",
+        {
+          "secs": 3600,
+          "nanos": 0
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "POST /sandboxes/private-29/timeout",
+        "status": 204,
+        "body": {
+          "json": null
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo \"$AMUX_TEST_BOOT_ID\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-19",
+              "path": "/root/private-19",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2123
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "ODc1ODdiZGMtZjdhYS00N2Y1LWE5NGUtNTdhNWYwMjVkZmM2Cg=="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "87587bdc-f7aa-47f5-a94e-57a5f025dfc6\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "nohup sh -c 'i=0; while [ $i -lt 900 ]; do sleep 1; i=$((i+1)); done' \"${PRETEND_MACHINE:-left}\" >/dev/null 2>&1 </dev/null & echo $!"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-23",
+              "path": "/root/private-23",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2126
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "MjEyOAo="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "2128\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "echo kept > \"${PRETEND_MACHINE:-/root}/kept\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:24:28.264305522Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:24:28.264305522Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-15",
+              "path": "/root/private-15",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2130
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": ""
+      }
+    }
+  },
+  {
+    "call": {
+      "Stop": "private-29"
+    },
+    "answers": [
+      {
+        "asked": "POST /sandboxes/private-29/pause",
+        "status": 204,
+        "body": {
+          "json": null
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-base-4x8-810cb3b4",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T08:25:52.981004Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-29",
+              "startedAt": "2026-12-26T08:24:28.264305Z",
+              "state": "paused",
+              "templateID": "private-32",
+              "volumeMounts": []
+            }
+          ]
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [],
+        "machines": [
+          {
+            "asleep_since": null,
+            "id": "private-29",
+            "made_at": 1798273468264,
+            "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+            "power": "Asleep",
+            "said": "paused"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": {
+      "Stop": "private-29"
+    },
+    "answers": [
+      {
+        "asked": "POST /sandboxes/private-29/pause",
+        "status": 409,
+        "body": {
+          "json": {
+            "code": 409,
+            "message": "Error pausing sandbox - sandbox 'private-29' is already paused"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-base-4x8-810cb3b4",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T09:25:54.285511639Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-29",
+              "startedAt": "2026-12-26T08:25:54.285511639Z",
+              "state": "running",
+              "templateID": "private-32",
+              "volumeMounts": []
+            }
+          ]
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [],
+        "machines": [
+          {
+            "asleep_since": null,
+            "id": "private-29",
+            "made_at": 1798273554285,
+            "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+            "power": "Running",
+            "said": "running"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cat \"${PRETEND_MACHINE:-/root}/kept\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:25:54.285511639Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:25:54.285511639Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-7",
+              "path": "/root/private-7",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2133
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "a2VwdAo="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "kept\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo \"$AMUX_TEST_BOOT_ID\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:25:54.285511639Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:25:54.285511639Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-17",
+              "path": "/root/private-17",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2137
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "ODc1ODdiZGMtZjdhYS00N2Y1LWE5NGUtNTdhNWYwMjVkZmM2Cg=="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "87587bdc-f7aa-47f5-a94e-57a5f025dfc6\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "kill -0 2128 2>/dev/null && echo runs || echo gone"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:25:54.285511639Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:25:54.285511639Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-20",
+              "path": "/root/private-20",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2140
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "cnVucwo="
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "runs\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "echo later > \"${PRETEND_MACHINE:-/root}/kept\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:25:54.285511639Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:25:54.285511639Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-9",
+              "path": "/root/private-9",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2143
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": ""
+      }
+    }
+  },
+  {
+    "call": {
+      "Start": [
+        "private-29",
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "POST /v2/sandboxes/private-29/connect",
+        "status": 201,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "memoryMB": 8192,
+            "sandboxID": "private-29",
+            "templateID": "private-32",
+            "trafficAccessToken": "private-2"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-base-4x8-810cb3b4",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T09:25:58.032532389Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-29",
+              "startedAt": "2026-12-26T08:25:58.032532389Z",
+              "state": "running",
+              "templateID": "private-32",
+              "volumeMounts": []
+            }
+          ]
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [],
+        "machines": [
+          {
+            "asleep_since": null,
+            "id": "private-29",
+            "made_at": 1798273558032,
+            "name": "amux-test-1798273461-01010101010101010101010101010101-00000001",
+            "power": "Running",
+            "said": "running"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-29",
+        "cat \"${PRETEND_MACHINE:-/root}/kept\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-29",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-base-4x8-810cb3b4",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:25:58.032532389Z",
+            "envdAccessToken": "private-0",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-01010101010101010101010101010101-00000001"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-29",
+            "startedAt": "2026-12-26T08:25:58.032532389Z",
+            "state": "running",
+            "templateID": "private-32",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-6",
+              "path": "/root/private-6",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 2151
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "bGF0ZXIK"
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "later\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Create": [
+        "amux-test-1798273461-03030303030303030303030303030303-00000003",
+        {
+          "Copy": "amux-test-no-such-copy"
+        },
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      },
+      {
+        "asked": "POST /v2/sandboxes",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "template 'amux-test-no-such-copy' not found"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": "Gone"
+    }
+  },
+  {
+    "call": {
+      "SaveCopy": [
+        "private-29",
+        "amux-test-1798273461-copy"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "POST /sandboxes/private-29/snapshots",
+        "status": 201,
+        "body": {
+          "json": {
+            "names": [
+              "private-31/amux-test-1798273461-copy"
+            ],
+            "snapshotID": "private-31/amux-test-1798273461-copy:default"
+          }
+        }
+      },
+      {
+        "asked": "DELETE /sandboxes/private-29",
+        "status": 204,
+        "body": {
+          "json": null
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "id": "private-31/amux-test-1798273461-copy:default",
+        "name": "amux-test-1798273461-copy",
+        "idle_since": null
+      }
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "names": [
+                "private-31/amux-test-1798273461-copy"
+              ],
+              "snapshotID": "private-31/amux-test-1798273461-copy:default"
+            }
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [
+          {
+            "id": "private-31/amux-test-1798273461-copy:default",
+            "name": "amux-test-1798273461-copy",
+            "idle_since": null
+          }
+        ],
+        "machines": []
+      }
+    }
+  },
+  {
+    "call": {
+      "Create": [
+        "amux-test-1798273461-02020202020202020202020202020202-00000002",
+        {
+          "Copy": "private-31/amux-test-1798273461-copy:default"
+        },
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": []
+        }
+      },
+      {
+        "asked": "POST /v2/sandboxes",
+        "status": 201,
+        "body": {
+          "json": {
+            "alias": "amux-test-1798273461-copy",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "envdAccessToken": "private-1",
+            "envdVersion": "0.14.0",
+            "memoryMB": 8192,
+            "sandboxID": "private-28",
+            "templateID": "private-30",
+            "trafficAccessToken": "private-3"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "asleep_since": null,
+        "id": "private-28",
+        "made_at": null,
+        "name": "amux-test-1798273461-02020202020202020202020202020202-00000002",
+        "power": "Running",
+        "said": "running"
+      }
+    }
+  },
+  {
+    "call": "List",
+    "answers": [
+      {
+        "asked": "GET /v2/sandboxes",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "alias": "amux-test-1798273461-copy",
+              "clientID": "private-33",
+              "cpuCount": 4,
+              "diskSizeMB": 15474,
+              "endAt": "2026-12-26T09:26:08.107155419Z",
+              "envdVersion": "0.14.0",
+              "expiresAt": null,
+              "memoryMB": 8192,
+              "metadata": {
+                "amux": "1",
+                "amux-name": "amux-test-1798273461-02020202020202020202020202020202-00000002"
+              },
+              "pausedRetentionSeconds": null,
+              "sandboxID": "private-28",
+              "startedAt": "2026-12-26T08:26:08.107155419Z",
+              "state": "running",
+              "templateID": "private-30",
+              "volumeMounts": []
+            }
+          ]
+        }
+      },
+      {
+        "asked": "GET /snapshots",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "names": [
+                "private-31/amux-test-1798273461-copy"
+              ],
+              "snapshotID": "private-31/amux-test-1798273461-copy:default"
+            }
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "copies": [
+          {
+            "id": "private-31/amux-test-1798273461-copy:default",
+            "name": "amux-test-1798273461-copy",
+            "idle_since": null
+          }
+        ],
+        "machines": [
+          {
+            "asleep_since": null,
+            "id": "private-28",
+            "made_at": 1798273568107,
+            "name": "amux-test-1798273461-02020202020202020202020202020202-00000002",
+            "power": "Running",
+            "said": "running"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-28",
+        "cat \"${PRETEND_MACHINE:-/root}/kept\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-28",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-test-1798273461-copy",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:26:08.107155419Z",
+            "envdAccessToken": "private-1",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-02020202020202020202020202020202-00000002"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-28",
+            "startedAt": "2026-12-26T08:26:08.107155419Z",
+            "state": "running",
+            "templateID": "private-30",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-4",
+              "path": "/root/private-4",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 741
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "bGF0ZXIK"
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "later\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "DeleteCopy": "private-31/amux-test-1798273461-copy:default"
+    },
+    "answers": [
+      {
+        "asked": "DELETE /templates/private-31%2Famux-test-1798273461-copy:default",
+        "status": 400,
+        "body": {
+          "json": {
+            "code": 400,
+            "message": "cannot delete template 'private-30' because there are running sandboxes using it"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": {
+        "Busy": {
+          "retry_after": null,
+          "said": "cannot delete template 'private-30' because there are running sandboxes using it"
+        }
+      }
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-28",
+        "cat \"${PRETEND_MACHINE:-/root}/kept\""
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-28",
+        "status": 200,
+        "body": {
+          "json": {
+            "alias": "amux-test-1798273461-copy",
+            "clientID": "private-33",
+            "cpuCount": 4,
+            "diskSizeMB": 15474,
+            "endAt": "2026-12-26T09:26:08.107155419Z",
+            "envdAccessToken": "private-1",
+            "envdVersion": "0.14.0",
+            "expiresAt": null,
+            "lifecycle": {
+              "autoResume": false,
+              "onTimeout": "pause"
+            },
+            "memoryMB": 8192,
+            "metadata": {
+              "amux": "1",
+              "amux-name": "amux-test-1798273461-02020202020202020202020202020202-00000002"
+            },
+            "network": {
+              "allowPublicTraffic": false
+            },
+            "pausedRetentionSeconds": null,
+            "sandboxID": "private-28",
+            "startedAt": "2026-12-26T08:26:08.107155419Z",
+            "state": "running",
+            "templateID": "private-30",
+            "volumeMounts": []
+          }
+        }
+      },
+      {
+        "asked": "POST /files",
+        "status": 200,
+        "body": {
+          "json": [
+            {
+              "name": "private-5",
+              "path": "/root/private-5",
+              "type": "file"
+            }
+          ]
+        }
+      },
+      {
+        "asked": "POST /process.Process/Start",
+        "status": 200,
+        "body": {
+          "messages": [
+            [
+              0,
+              {
+                "event": {
+                  "start": {
+                    "pid": 761
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "data": {
+                    "stdout": "bGF0ZXIK"
+                  }
+                }
+              }
+            ],
+            [
+              0,
+              {
+                "event": {
+                  "end": {
+                    "exited": true,
+                    "status": "exit status 0"
+                  }
+                }
+              }
+            ],
+            [
+              2,
+              {}
+            ]
+          ]
+        }
+      }
+    ],
+    "gave": {
+      "Ok": {
+        "exit_code": 0,
+        "stderr": "",
+        "stdout": "later\n"
+      }
+    }
+  },
+  {
+    "call": {
+      "Delete": "private-28"
+    },
+    "answers": [
+      {
+        "asked": "DELETE /sandboxes/private-28",
+        "status": 204,
+        "body": {
+          "json": null
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": {
+      "Delete": "private-28"
+    },
+    "answers": [
+      {
+        "asked": "DELETE /sandboxes/private-28",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "Sandbox \"private-28\" doesn't exist or you don't have access to it"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": {
+      "DeleteCopy": "private-31/amux-test-1798273461-copy:default"
+    },
+    "answers": [
+      {
+        "asked": "DELETE /templates/private-31%2Famux-test-1798273461-copy:default",
+        "status": 204,
+        "body": {
+          "json": null
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": {
+      "DeleteCopy": "private-31/amux-test-1798273461-copy:default"
+    },
+    "answers": [
+      {
+        "asked": "DELETE /templates/private-31%2Famux-test-1798273461-copy:default",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "template 'private-31/amux-test-1798273461-copy' not found"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  },
+  {
+    "call": {
+      "Start": [
+        "private-28",
+        {
+          "cpus": 4,
+          "memory_gb": 8
+        }
+      ]
+    },
+    "answers": [
+      {
+        "asked": "POST /v2/sandboxes/private-28/connect",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "Sandbox \"private-28\" doesn't exist or you don't have access to it"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": "Gone"
+    }
+  },
+  {
+    "call": {
+      "Stop": "private-28"
+    },
+    "answers": [
+      {
+        "asked": "POST /sandboxes/private-28/pause",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "Sandbox \"private-28\" doesn't exist or you don't have access to it"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": "Gone"
+    }
+  },
+  {
+    "call": {
+      "Run": [
+        "private-28",
+        "true"
+      ]
+    },
+    "answers": [
+      {
+        "asked": "GET /sandboxes/private-28",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "Sandbox \"private-28\" doesn't exist or you don't have access to it"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Err": "Gone"
+    }
+  },
+  {
+    "call": {
+      "Delete": "private-29"
+    },
+    "answers": [
+      {
+        "asked": "DELETE /sandboxes/private-29",
+        "status": 404,
+        "body": {
+          "json": {
+            "code": 404,
+            "message": "Sandbox \"private-29\" doesn't exist or you don't have access to it"
+          }
+        }
+      }
+    ],
+    "gave": {
+      "Ok": null
+    }
+  }
+]

@@ -22,7 +22,10 @@
 //! Time stands still while the world is explored: a device that waits may
 //! act at once, as it does when its person asks again, since any wait can
 //! be over before anything else happens. What only a long wait brings on is
-//! reached by letting [`LATER`] pass, a bounded number of times.
+//! reached by letting [`LATER`] pass, a bounded number of times. One
+//! thing is kept in its order: the look a device takes a second after it told
+//! a sandbox something comes before that has idled for the minutes it takes to
+//! sleep.
 //!
 //! What must come right in the end is judged in every state, by leaving the
 //! world alone from there: no more faults, nothing more from the person,
@@ -1808,7 +1811,8 @@ impl Machine for SandboxLife {
     }
 
     fn actions(&self, s: &State, out: &mut Vec<Action>) {
-        if s.set_up.is_under_way() {
+        // Until a device has a task for it, nothing would tell when it ended.
+        if s.set_up.is_under_way() && s.devices.iter().any(|dev| dev.on && dev.task) {
             out.push(Action::SetUpEnds);
         }
         let n = &s.counts;
@@ -1895,6 +1899,12 @@ impl Machine for SandboxLife {
                 _ => out.push(Action::Moves(id)),
             }
             if vm.runs() {
+                // The device that told it looks again in a second, and it
+                // sleeps after minutes with nothing going on.
+                let told_just_now = s
+                    .devices
+                    .iter()
+                    .any(|dev| dev.on && dev.link.is_some() && dev.device.looks_again());
                 match vm.daemon.as_ref().map(|on| on.doing) {
                     None => {}
                     Some(Doing::Settling) => out.push(Action::Settled(id)),
@@ -1907,11 +1917,12 @@ impl Machine for SandboxLife {
                             );
                         }
                     }
-                    Some(Doing::Nothing) => out.extend([
-                        Action::GoesIdle(id),
-                        Action::StopsAgain(id),
-                        Action::TurnEnds(id),
-                    ]),
+                    Some(Doing::Nothing) => {
+                        if !told_just_now {
+                            out.push(Action::GoesIdle(id));
+                        }
+                        out.extend([Action::StopsAgain(id), Action::TurnEnds(id)]);
+                    }
                 }
                 if vm.daemon.is_some() && n.crashes < self.crashes {
                     out.push(Action::Crashes(id));

@@ -1,19 +1,40 @@
 //! The checks of `sandbox_fakes::checks` on a real provider's account, which
 //! costs what the machines cost: `just live sandboxes <provider> <keys file>`.
-//! The file has a line `<provider>: <key>`. Everything made is named
-//! `amux-test-…` and deleted, whatever comes of it.
+//! The file has a line `<provider>: <key>`, `fly:` for Sprites. Everything
+//! made is named `amux-test-…` and deleted, whatever comes of it. With a
+//! third word, what the provider answers is kept in the file it names
+//! (`sandbox_fakes::tape`).
 
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sandbox_fakes::checks::{Bench, check, check_refused};
-use sandbox_providers::{Boat, SandboxProvider};
+use sandbox_fakes::tape::Recorder;
+use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
 
-fn open(provider: &str, key: &str) -> Option<Arc<dyn SandboxProvider>> {
-    match provider {
-        "boat" => Some(Arc::new(Boat::new(key))),
-        _ => None,
+/// Opened where it answers, or at `through`, which passes on what it hears.
+fn open(provider: &str, key: &str, through: Option<&str>) -> Option<Arc<dyn SandboxProvider>> {
+    Some(match (provider, through) {
+        ("boat", None) => Arc::new(Boat::new(key)),
+        ("boat", Some(at)) => Arc::new(Boat::at(&format!("{at}/api/v1"), key)),
+        ("e2b", None) => Arc::new(E2b::new(key)),
+        ("e2b", Some(at)) => Arc::new(E2b::at(at, at, key)),
+        ("sprites", None) => Arc::new(Sprites::new(key)),
+        ("sprites", Some(at)) => Arc::new(Sprites::at(&format!("{at}/v1"), key)),
+        _ => return None,
+    })
+}
+
+/// Where `path` is answered.
+fn real(path: &str) -> &'static str {
+    match path {
+        _ if path.starts_with("/api/v1/") => "https://boat.dev",
+        _ if path.starts_with("/v1/") => "https://api.sprites.dev",
+        _ if path.starts_with("/files") || path.starts_with("/process.") => {
+            "https://sandbox.e2b.app"
+        }
+        _ => "https://api.e2b.app",
     }
 }
 
@@ -23,23 +44,43 @@ async fn main() -> ExitCode {
         .skip(1)
         .filter(|arg| !arg.starts_with("--"))
         .collect();
-    let [provider, keys] = args.as_slice() else {
-        eprintln!("usage: sandboxes_live <provider> <keys file>");
-        return ExitCode::from(2);
+    let (provider, keys, tape) = match args.as_slice() {
+        [provider, keys] => (provider, keys, None),
+        [provider, keys, tape] => (provider, keys, Some(tape)),
+        _ => {
+            eprintln!("usage: sandboxes_live <provider> <keys file> [<tape>]");
+            return ExitCode::from(2);
+        }
     };
+    let recorder = match tape {
+        Some(_) => Some(Arc::new(Recorder::start(real).await)),
+        None => None,
+    };
+    let through = recorder.as_ref().map(|recorder| &*recorder.at);
     let keys = std::fs::read_to_string(keys).unwrap_or_default();
+    let named = match provider.as_str() {
+        "sprites" => "fly",
+        other => other,
+    };
     let key = keys
         .lines()
-        .find_map(|line| line.strip_prefix(provider.as_str())?.strip_prefix(':'));
+        .find_map(|line| line.strip_prefix(named)?.strip_prefix(':'));
     let Some(key) = key else {
-        eprintln!("the file has no key for {provider}");
+        eprintln!("the file has no line {named}:");
         return ExitCode::from(2);
     };
-    let (Some(real), Some(refused)) = (open(provider, key.trim()), open(provider, "not-a-key"))
-    else {
+    let (Some(real), Some(refused)) = (
+        open(provider, key.trim(), through),
+        open(provider, "not-a-key", through),
+    ) else {
         eprintln!("no adapter for {provider}");
         return ExitCode::from(2);
     };
+    let watched = |adapter| match &recorder {
+        Some(recorder) => recorder.around(adapter),
+        None => adapter,
+    };
+    let (real, refused) = (watched(real), watched(refused));
     let refused = check_refused(refused.as_ref()).await;
     println!("{refused}\n");
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -51,6 +92,10 @@ async fn main() -> ExitCode {
     };
     let found = check(real.as_ref(), &bench).await;
     println!("{found}");
+    if let (Some(recorder), Some(file)) = (&recorder, tape) {
+        let tape = serde_json::to_string_pretty(&recorder.tape()).expect("JSON");
+        std::fs::write(file, tape + "\n").expect("the tape is kept");
+    }
     match refused.wrong() + found.wrong() {
         0 => ExitCode::SUCCESS,
         _ => ExitCode::FAILURE,

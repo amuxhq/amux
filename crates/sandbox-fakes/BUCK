@@ -6,6 +6,7 @@ DEV_DEPS = cargo_dev_deps()
 amux_rust_library(
     deps = DEPS,
     test_deps = DEV_DEPS,
+    test_srcs = native.glob(["tapes/**"]),
 )
 
 # Costs what its machines cost: the `live` label keeps it out of

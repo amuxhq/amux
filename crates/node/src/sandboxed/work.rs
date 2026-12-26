@@ -70,6 +70,8 @@ impl Sandboxed {
                     at: Some(From::DefaultBranch(wire::Empty {})),
                 })),
             });
+        } else if task.folder.is_empty() {
+            task.folder = "~".to_owned();
         }
         settle_permission(runtime, &mut task).await;
         // The person who started it did so on the device that made the

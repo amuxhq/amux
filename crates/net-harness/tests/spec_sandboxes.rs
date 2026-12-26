@@ -486,6 +486,27 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     world.end().await;
 }
 
+/// Work that is about no repository is done in the machine's home.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_with_no_repository_is_done_in_the_home_folder() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let agent = wire::CreateAgentRequest {
+        agent_id: world.agent.as_bytes().to_vec(),
+        provider: "claude".into(),
+        initial_prompt: Some(net_harness::submission(b"open-the-shop-01", "Open it.")),
+        ..wire::CreateAgentRequest::default()
+    };
+    let asked = wire::StartTaskRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+        agent: Some(agent),
+        ..wire::StartTaskRequest::default()
+    };
+    let mut service = world.service("desk").await;
+    service.start_task(asked).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
 /// Started with nothing written yet, as from a phone: the agent is up and
 /// waits, for as long as any that has nothing to do, and takes its first
 /// message then or from its sleep.
@@ -1372,6 +1393,7 @@ async fn a_real_claude_answers_on_a_new_machine() {
     assert_eq!(seen.into_inner().unwrap()[0], wire::Phase::Starting);
     let versions = "claude --version; codex --version 2>&1 | head -1";
     println!("{}", world.on_machine(versions).await);
+    drop((desk, service));
     world.end().await;
 }
 

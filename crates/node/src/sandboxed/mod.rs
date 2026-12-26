@@ -397,9 +397,11 @@ impl Sandboxed {
         }
         // Answered once its chat is there, so a device that follows it finds
         // the chat it already shows.
-        self.do_work(runtime)
-            .await
-            .map_err(failed("starting its agent"))
+        self.do_work(runtime).await.map_err(|why| {
+            // There is no chat to say it in.
+            self.at_step(SandboxStep::Failed, why.clone());
+            failed("starting its agent")(why)
+        })
     }
 
     /// Trusts the devices that control it, and no others.

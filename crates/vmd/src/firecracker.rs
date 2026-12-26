@@ -102,7 +102,6 @@ pub fn load(socket: &Path, state: &Path, memory: &Path) -> Result<()> {
     let body = json!({
         "snapshot_path": state,
         "mem_backend": { "backend_type": "File", "backend_path": memory },
-        "clock_realtime": true,
         "resume_vm": true,
     });
     ask(socket, "PUT", "/snapshot/load", Some(&body))?;

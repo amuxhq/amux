@@ -56,6 +56,10 @@ back, and setting up then would put an empty sandbox over the real one. The
 device tries again until it takes it. After three minutes the person is told,
 and after fifteen the machine is stopped and left until they ask again.
 
+Once it took it, the device lists once more. The sandbox may have asked to be
+stopped just before, and goes down all the same with its link still up; the
+device then starts it again.
+
 A change to what a sandbox is given is told to one that is up. One that sleeps
 hears it at its next wake.
 

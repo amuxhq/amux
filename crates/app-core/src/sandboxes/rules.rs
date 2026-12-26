@@ -29,6 +29,11 @@ impl Sandboxes {
             SandboxesAct::Open => return Some(News::OpenSandboxes),
             SandboxesAct::Connect(kind) => self.connect(profile, To::Account(kind), cx),
             SandboxesAct::ConnectServer(host) => self.connect(profile, To::Server(host.0), cx),
+            SandboxesAct::AskServer => self.sheet = Some(Sheet::Server),
+            SandboxesAct::AddDevice => {
+                self.sheet = None;
+                return Some(News::AddDevice(profile.clone()));
+            }
             SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
             SandboxesAct::KeyTyped(edit) => self.connecting(|it| it.typed(edit)),
             SandboxesAct::SendKey => self.connecting(|it| it.send(cx)),

@@ -85,16 +85,26 @@ impl World {
 
     /// The same, its daemon running these experiments.
     pub fn machine_running(&mut self, name: &str, running: &[&'static Experiment]) -> Machine {
-        self.add(name, running, false)
+        self.add(name, running, wire::Platform::Macos)
     }
 
     /// Adds a phone: it has a daemon of its own, and runs no agents.
     pub fn phone(&mut self, name: &str) -> Machine {
-        self.add(name, &[], true)
+        self.add(name, &[], wire::Platform::Ios)
     }
 
-    fn add(&mut self, name: &str, running: &[&'static Experiment], phone: bool) -> Machine {
-        let add = |inside: &mut Inside| inside.add_machine(name, running, phone);
+    /// Adds a Linux machine.
+    pub fn server(&mut self, name: &str) -> Machine {
+        self.add(name, &[], wire::Platform::Linux)
+    }
+
+    fn add(
+        &mut self,
+        name: &str,
+        running: &[&'static Experiment],
+        platform: wire::Platform,
+    ) -> Machine {
+        let add = |inside: &mut Inside| inside.add_machine(name, running, platform);
         let at = self.place.with(add);
         self.settle();
         Machine::new(self.place, at)

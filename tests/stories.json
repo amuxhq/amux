@@ -519,6 +519,12 @@
       "why": "Not drawn by the phones and the terminal yet."
     },
     {
+      "name": "sandboxes.server-first",
+      "shows": "What a person with a server of their own does first, where no Linux device is paired.",
+      "clients": ["desktop"],
+      "why": "Not drawn by the phones and the terminal yet."
+    },
+    {
       "name": "sandboxes.server",
       "shows": "A server of the person's own that does not run sandboxes yet, and the command that has it.",
       "clients": ["desktop"],

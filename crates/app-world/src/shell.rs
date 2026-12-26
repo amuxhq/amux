@@ -166,7 +166,7 @@ impl Shell {
     }
 
     fn providers(&self, launch: &Launch) -> Vec<wire::ProviderOnHost> {
-        if self.install.phone {
+        if self.install.platform.is_phone() {
             return Vec::new();
         }
         let mut said = self.providers.borrow().clone();
@@ -207,7 +207,7 @@ impl Shell {
         let host = entry.host.get_or_insert_default();
         host.account_signed_in = self.install.cloud.standing(&self.account).signed_in();
         host.version = env!("CARGO_PKG_VERSION").to_owned();
-        host.set_platform(self.install.platform());
+        host.set_platform(self.install.platform);
         wire::HostEntry {
             generation,
             providers: self.providers(&launch),

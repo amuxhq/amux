@@ -160,7 +160,7 @@ pub struct SandboxesAround {
 
 fn sentence(kind: ProviderKind) -> String {
     match kind {
-        ProviderKind::Server => "Connect a Server".to_owned(),
+        ProviderKind::Server => "Connect Your Server".to_owned(),
         kind => format!("Connect {}", kind.name()),
     }
 }
@@ -181,15 +181,26 @@ impl Sandboxes {
             about: kind.about().to_owned(),
             connect: self.button(profile, "Connect", SandboxesAct::Connect(kind)),
         });
-        let runs = |host: &&HostEntry| {
-            let mut providers = known.said.providers.iter();
+        let linux = |host: &&HostEntry| {
             host.trusted().is_some()
                 && !host.is_sandbox()
                 && host.platform() == wire::Platform::Linux
-                && providers.all(|at| at.server_host_id != host.host_id())
         };
-        let hosts = known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
-        let servers = hosts.filter(runs).map(|host| {
+        let hosts = || known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let connected = |host: &HostEntry| {
+            let mut providers = known.said.providers.iter();
+            providers.any(|at| at.server_host_id == host.host_id())
+        };
+        // Whoever has paired none is not to miss that they could.
+        let none = !hosts().any(|host| linux(&host));
+        let could = none.then(|| ProviderOffer {
+            kind: ProviderKind::Server,
+            name: ProviderKind::Server.name().to_owned(),
+            about: ProviderKind::Server.about().to_owned(),
+            connect: self.button(profile, "Connect", SandboxesAct::AskServer),
+        });
+        let servers = hosts().filter(linux).filter(|host| !connected(host));
+        let servers = servers.map(|host| {
             let connect = SandboxesAct::ConnectServer(ByteKey(host.host_id().to_vec()));
             ProviderOffer {
                 kind: ProviderKind::Server,
@@ -198,7 +209,7 @@ impl Sandboxes {
                 connect: self.button(profile, "Connect", connect),
             }
         });
-        accounts.chain(servers).collect()
+        accounts.chain(servers).chain(could).collect()
     }
 
     pub fn page(&self, profile: &ProfileId, told: &Told) -> SandboxesPage {
@@ -605,6 +616,18 @@ impl Sandboxes {
                         false => button("Share", SandboxesAct::ShareEnv),
                     });
                 }
+            }
+            Sheet::Server => {
+                sheet.title = sentence(ProviderKind::Server);
+                sheet.words.push("First add it to your devices.".to_owned());
+                sheet.words.push(
+                    "Then run this on it. After that it’s listed here by its name, to connect."
+                        .to_owned(),
+                );
+                sheet.command = Some(SERVER_COMMAND.to_owned());
+                let add = button("Add a Device", SandboxesAct::AddDevice);
+                let copy = button("Copy Command", SandboxesAct::CopyCommand);
+                sheet.buttons.extend([add, copy]);
             }
             Sheet::Disconnect(id) => {
                 let name = provider(id);

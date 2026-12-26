@@ -296,9 +296,14 @@ fn connecting(screens: &Screens) {
     at.show(screens, "sandboxes.connect-refused");
 }
 
-/// A server of the person's own that runs none yet.
+/// A server of the person's own: how to come by one, and one that runs none
+/// yet.
 fn a_server(screens: &Screens) {
     let mut at = boxed(all_well);
+    at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
+    at.does(SandboxesAct::AskServer);
+    at.show(screens, "sandboxes.server-first");
+    at.does(SandboxesAct::PutAwaySheet);
     let server = ByteKey(at.mac.host_id());
     let refuses = format!("{MAC} isn’t set up for sandboxes.");
     at.says(|it| it.refuses = Some(refuses));

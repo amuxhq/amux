@@ -234,6 +234,7 @@ impl Shape for Term {
             | News::Previews(..) => {}
             // It lists no devices to start one from.
             News::NewAgentOn { .. } | News::NewAgentLike(_) => {}
+            News::AddDevice(_) => place.devices(),
             News::OpenSandboxes | News::SandboxesConnected { .. } => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}

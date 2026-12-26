@@ -74,25 +74,43 @@ fn every_promise_holds_on_many_walks_with_everything_going_wrong() {
     walks(10_000_000);
 }
 
-/// Explores `model` with `plant` put in, which is to break `sentence`.
+/// How a planted mistake is looked for. Not by exploring the whole world,
+/// since a mistake can leave it without bounds.
+#[derive(Clone, Copy)]
+enum By {
+    Walks,
+    /// Every way of so many steps: for one that needs a few rare things in
+    /// a row.
+    Depth(usize),
+}
+
+/// The most walks a planted mistake is looked for on.
+const WALKS: u64 = 50_000;
+
+/// Looks for `plant`, put into `model`, which is to break `sentence`.
 #[track_caller]
-fn finds(plant: Plant, model: SandboxLife, sentence: &str) {
+fn finds(plant: Plant, model: SandboxLife, by: By, sentence: &str) {
     let model = SandboxLife {
         plant: Some(plant),
         ..model
     };
-    let bounds = Bounds::exhaustive()
-        .threads(models::threads())
-        .at_most(2_000_000);
-    let verdict = check(&model, bounds);
-    let Some(Outcome::Fails(path)) = verdict.outcome(sentence) else {
-        panic!("{plant:?} was not found: {verdict}");
+    let path = match by {
+        By::Walks => (0..WALKS).find_map(|seed| {
+            let walk = walk(&model, Bounds::depth(150), seed);
+            let failure = walk.failure.as_ref()?;
+            let path = walk.actions.iter().map(|action| format!("{action:?}"));
+            (failure.sentence == sentence).then(|| path.collect())
+        }),
+        By::Depth(depth) => {
+            let bounds = Bounds::depth(depth).at_most(1_500_000);
+            match check(&model, bounds).outcome(sentence) {
+                Some(Outcome::Fails(path)) => Some(path.actions.clone()),
+                _ => None,
+            }
+        }
     };
-    println!(
-        "{plant:?}: {} steps, {:?}",
-        path.actions.len(),
-        verdict.measured
-    );
+    let path = path.expect("the mistake is found");
+    println!("{plant:?}, {} steps: {}", path.len(), path.join(", "));
 }
 
 fn quiet() -> SandboxLife {
@@ -111,6 +129,7 @@ fn deleting_an_unfamiliar_machine_is_caught() {
     finds(
         Plant::DeletesUnfamiliar,
         quiet(),
+        By::Walks,
         "a machine of a sandbox no device here has heard of is never deleted",
     );
 }
@@ -120,6 +139,7 @@ fn a_message_taken_after_the_mark_of_a_clean_end_is_caught() {
     finds(
         Plant::AcceptsAtRest,
         message(),
+        By::Walks,
         "what a sandbox took is in its chat after every sleep it ended cleanly before",
     );
 }
@@ -129,6 +149,7 @@ fn writing_while_the_mark_is_there_is_caught() {
     finds(
         Plant::WritesWhileMarked,
         quiet(),
+        By::Walks,
         "what a sandbox took is in its chat after every sleep it ended cleanly before",
     );
 }
@@ -139,9 +160,11 @@ fn a_mark_left_over_from_before_a_wake_is_caught_by_the_next_power_cut() {
         Plant::KeepsMarkAwake,
         SandboxLife {
             cuts: 1,
+            asleep: true,
             ..message()
         },
-        "a device that is linked holds the sandbox's chat as the sandbox has it",
+        By::Depth(20),
+        "a sandbox that lost its memory before it ended cleanly says that it may have gone back",
     );
 }
 
@@ -150,6 +173,7 @@ fn sleeping_without_the_mark_is_caught() {
     finds(
         Plant::SleepsUnmarked,
         message(),
+        By::Walks,
         "devices drop their copies only when the sandbox may really have gone back",
     );
 }
@@ -159,6 +183,7 @@ fn a_machine_named_only_as_it_is_asked_for_is_caught() {
     finds(
         Plant::NamesTooLate,
         SandboxLife { lost: 1, ..quiet() },
+        By::Walks,
         "left alone, a sandbox has one machine at most",
     );
 }
@@ -168,6 +193,7 @@ fn a_machine_made_by_each_device_is_caught() {
     finds(
         Plant::AnybodyMakes,
         message(),
+        By::Walks,
         "left alone, a sandbox has one machine at most",
     );
 }
@@ -180,6 +206,7 @@ fn making_a_lost_machine_again_is_caught() {
             vanishes: true,
             ..message()
         },
+        By::Depth(16),
         "a machine that had the sandbox's work is never made again, empty, in its place",
     );
 }
@@ -189,6 +216,7 @@ fn an_agent_that_starts_before_setup_ended_is_caught() {
     finds(
         Plant::StartsBeforeSetUp,
         quiet(),
+        By::Walks,
         "the agent starts only once setup passed, gave up or was skipped",
     );
 }
@@ -201,6 +229,7 @@ fn a_removal_undone_by_a_device_that_missed_it_is_caught() {
             removes: true,
             ..message()
         },
+        By::Depth(22),
         "a removed device controls nothing once the sandbox has heard",
     );
 }
@@ -215,6 +244,7 @@ fn a_removal_forgotten_over_a_restart_is_caught() {
             offs: 1,
             ..quiet()
         },
+        By::Depth(17),
         "left alone, an awake sandbox has heard of a removal its devices know",
     );
 }
@@ -227,6 +257,7 @@ fn a_deletion_undone_by_a_device_that_missed_it_is_caught() {
             deletes: true,
             ..quiet()
         },
+        By::Walks,
         "left alone, a deleted sandbox has no machine",
     );
 }
@@ -240,6 +271,7 @@ fn a_machine_made_after_its_sandbox_was_deleted_and_left_is_caught() {
             lost: 1,
             ..quiet()
         },
+        By::Walks,
         "left alone, a deleted sandbox has no machine",
     );
 }

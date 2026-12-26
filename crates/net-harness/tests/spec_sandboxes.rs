@@ -9,7 +9,7 @@ use node::harness::LiveRoute;
 use node::{Edge, HostId, Role};
 use provider_fakes::script::{Script, Step};
 use sandbox_core::device::{APPLY, told};
-use sandbox_core::provider::{From, MachineName, MachineRef, Power, ProviderError};
+use sandbox_core::provider::{Facts, From, MachineName, MachineRef, Power, ProviderError};
 use sandbox_fakes::folders::Folders;
 use sandbox_providers::SandboxProvider as _;
 use support::*;
@@ -41,12 +41,16 @@ fn device(name: &str) -> HostDecl {
 /// boat's ways, hurried: asleep in no time, with no memory after, and awake
 /// as a stock machine until its disk is back.
 fn forgetful() -> sandbox_fakes::rules::Traits {
+    let boat = sandbox_fakes::like_boat();
     sandbox_fakes::rules::Traits {
+        facts: Facts {
+            memory: Some(Duration::ZERO),
+            ..boat.facts
+        },
         stopping: Duration::from_millis(300),
-        memory: Some(Duration::ZERO),
         starting: Duration::from_secs(3),
         runs_early: true,
-        ..sandbox_fakes::like_boat()
+        ..boat
     }
 }
 
@@ -105,6 +109,7 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
         }),
         sleep_with: facts.sleeps_itself,
         stay_awake_with: facts.stays_awake,
+        forgets: facts.memory.is_some(),
         idle_seconds: 2,
         sent_at_ms: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -108,6 +108,7 @@ where
             sleeps_itself: Some(SLEEP.to_owned()),
             stays_awake: None,
             idle: IDLE,
+            memory: None,
             touch_every: None,
             default_size: sizes[2],
             sizes,

@@ -46,6 +46,9 @@ message SandboxConfig {
   // without it is not this sandbox's, whatever the provider says, and is
   // left as it is: a machine may answer before its disk is back.
   bytes pubkey = 14;
+  // Its provider does not keep the machine's memory for as long as it
+  // sleeps, so a question left open would be lost.
+  bool forgets = 15;
 }
 
 message SandboxRepository {

@@ -17638,6 +17638,10 @@ pub struct SandboxConfig {
     /// left as it is: a machine may answer before its disk is back.
     #[prost(bytes = "vec", tag = "14")]
     pub pubkey: ::prost::alloc::vec::Vec<u8>,
+    /// Its provider does not keep the machine's memory for as long as it
+    /// sleeps, so a question left open would be lost.
+    #[prost(bool, tag = "15")]
+    pub forgets: bool,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8, 9")]
     pub work: ::core::option::Option<sandbox_config::Work>,

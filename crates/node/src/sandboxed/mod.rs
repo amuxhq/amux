@@ -369,6 +369,7 @@ impl Sandboxed {
             idle: Duration::from_secs(u64::from(config.idle_seconds)),
             stops_itself: config.sleep_with.is_some(),
             stays_awake: config.stay_awake_with.is_some(),
+            forgets: config.forgets,
         }
     }
 
@@ -388,16 +389,11 @@ impl Sandboxed {
             .filter(|agent| agent.agent.host == own && agent.lifecycle == running)
         {
             let since = agent.status.phase_since_ms.max(0) as u64;
-            let left = match agent.status.phase() {
-                wire::Phase::Idle => agent.status.background_jobs > 0,
-                wire::Phase::NeedsYou => true,
-                _ => {
-                    going_on.at_work = true;
-                    false
-                }
-            };
-            if left {
-                going_on.left_at = going_on.left_at.max(Some(since));
+            match agent.status.phase() {
+                wire::Phase::Idle if agent.status.background_jobs == 0 => {}
+                wire::Phase::Idle => going_on.left_at = going_on.left_at.max(Some(since)),
+                wire::Phase::NeedsYou => going_on.asked_at = going_on.asked_at.max(Some(since)),
+                _ => going_on.at_work = true,
             }
         }
         for terminal in runtime

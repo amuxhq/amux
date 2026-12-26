@@ -320,6 +320,27 @@ async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
     story.world.end().await;
 }
 
+/// A new sandbox has its person's `.env` as they shared it, with what
+/// `.agents/resume` adds to that, before its agent's first turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_sandbox_has_its_persons_env_with_what_resume_adds() {
+    const ADDS: &str = "grep -q ^DATABASE_URL= .env || echo DATABASE_URL=here >> .env";
+    let mut story = Story::new(&[]).await;
+    share_env(&story.world, SHOP, "PORT=3000\n");
+    let resumes = format!("mkdir -p .agents && echo '{ADDS}' > .agents/resume");
+    let steps = [runs(&resumes), proposes(WORKS), says_and_ends(OPENED)];
+    story.start(steps.concat()).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    story.until_copied("").await;
+    let found = runs("cp .env .git/found");
+    story.start([found, says_and_ends(OPENED)].concat()).await;
+    story.until_task_opens(1).await;
+    let found = story.in_task(1, "cat .git/found").await;
+    assert_eq!(found, "PORT=3000\nDATABASE_URL=here\n");
+    story.world.end().await;
+}
+
 /// The shop says itself how it is set up, so nobody is asked. The first task
 /// runs that on its own machine, and one after it starts from a disk where it
 /// has run.

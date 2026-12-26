@@ -3150,6 +3150,7 @@ fn timer_kind(id: &TimerId) -> &'static str {
         TimerId::RelayRetry => "RelayRetry",
         TimerId::ReleaseHeld => "ReleaseHeld",
         TimerId::Accounts => "Accounts",
+        TimerId::Tidy => "Tidy",
     }
 }
 
@@ -3184,7 +3185,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
     };
     Some(match job {
         WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
-        WorkspaceJob::Resolve { folder } => JobResult::Workspace(WorkspaceDone::Resolved {
+        WorkspaceJob::Resolve { folder, .. } => JobResult::Workspace(WorkspaceDone::Resolved {
             resolved: Resolved {
                 workspace: Key {
                     kind: Kind::Folder,
@@ -3193,6 +3194,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
                 made_here: false,
             },
             folder,
+            exists: true,
         }),
         WorkspaceJob::Plan { .. } => JobResult::Workspace(WorkspaceDone::Planned(Err(
             PlanRefusal::Refused(wire::Error {
@@ -3207,6 +3209,19 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
         }),
         WorkspaceJob::ReleaseClaim { .. } => return None,
         WorkspaceJob::Make { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
+            workspace,
+            result: Ok(()),
+        }),
+        WorkspaceJob::Inspect { workspace } => JobResult::Workspace(WorkspaceDone::Inspected {
+            workspace,
+            tidied: None,
+        }),
+        WorkspaceJob::Tidy { workspace } => JobResult::Workspace(WorkspaceDone::Tidied {
+            workspace,
+            removed: false,
+            rest: false,
+        }),
+        WorkspaceJob::Remake { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
             workspace,
             result: Ok(()),
         }),

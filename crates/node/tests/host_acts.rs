@@ -956,12 +956,10 @@ async fn a_create_without_a_provider_is_invalid() {
     host.stop().await;
 }
 
-/// What a delete would take is answered to whoever may delete, under the
-/// workspaces experiment: a person, here or at a paired host, about any
-/// agent, and an agent about its own children only. An agent of this host
-/// is not served the experiment's calls on its tools socket at all. An
-/// agent in a folder no workspace of this host's holds takes nothing with
-/// it but says what is uncommitted there.
+/// What a delete would take is answered to whoever may delete: a person,
+/// here or at a paired host, about any agent, and an agent about its own
+/// children only. An agent in a folder no workspace of this host's holds
+/// takes nothing with it but says what is uncommitted there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_preview_is_answered_to_whoever_may_delete() {
     let mut setup = Setup::new();

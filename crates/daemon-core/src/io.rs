@@ -596,8 +596,8 @@ pub enum Output {
     },
     /// Write `spec` into the agent's directory `dir` and start its process
     /// from it; a process that cannot be started is gone, reported as
-    /// [`Input::ControlClosed`]. With the workspaces experiment, the
-    /// `workspace` it runs in: a wt tree's environment joins the spec's
+    /// [`Input::ControlClosed`]. `workspace` is the one
+    /// it runs in: a wt tree's environment joins the spec's
     /// provider environment, and whether it loaded is reported as
     /// [`Input::WorkspaceEnvironment`].
     SpawnAgent {

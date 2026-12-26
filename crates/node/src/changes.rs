@@ -57,6 +57,10 @@ pub enum ChangesError {
     NotHere(#[from] NotHere),
     #[error("a branch to compare with has a name")]
     NoBranchName,
+    #[error(
+        "its worktree was removed once it was settled: write to it, and the worktree comes back"
+    )]
+    TidiedAway,
     #[error(transparent)]
     Git(#[from] GitError),
     #[error("reading the agent's spec: {0}")]
@@ -72,7 +76,7 @@ impl ChangesError {
             Self::NoBranchName => ErrorCode::InvalidArgument,
             // The folder is not a repository, or the branch named shares
             // no history with it: the agent's state, not this host's.
-            Self::Git(_) => ErrorCode::FailedPrecondition,
+            Self::TidiedAway | Self::Git(_) => ErrorCode::FailedPrecondition,
             Self::Spec(_) | Self::Store(_) => ErrorCode::Internal,
         };
         wire_error(code, self.to_string())
@@ -216,6 +220,12 @@ async fn changes_of(
         },
     };
     let folder = PathBuf::from(&row.folder);
+    if !folder.is_dir() {
+        let tidied = host.read(|store| store.tidied_worktrees()).await?;
+        if tidied.iter().any(|tidied| folder.starts_with(&tidied.path)) {
+            return Err(ChangesError::TidiedAway);
+        }
+    }
     let mut changes = git_facts::changes(&folder, &base, lines_of).await?;
     let files = os::task::aside(move || {
         changes

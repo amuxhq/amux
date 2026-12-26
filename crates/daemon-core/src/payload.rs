@@ -106,8 +106,8 @@ pub enum ClientRequest {
     /// every change.
     SubscribeInventory,
     /// Creates one of this host's agents and starts its process; answered
-    /// with its row once the process said Hello, or ended. With the
-    /// workspaces experiment, one in a new workspace is answered as soon as
+    /// with its row once the process said Hello, or ended. One
+    /// in a new workspace is answered as soon as
     /// its row is written, its workspace still being made.
     CreateAgent(Box<Create>),
     /// Starts an exited agent's next incarnation; answered as a create is.
@@ -179,6 +179,13 @@ pub enum ClientRequest {
     RemoveFolder {
         path: String,
     },
+    /// The person's answer to the offer to clear the worktrees settled
+    /// before this host removed any by itself: clear them, or leave them.
+    AnswerWorktreeOffer {
+        clear: bool,
+    },
+    /// The worktrees that offer is of, while it is not answered.
+    OfferedWorktrees,
     /// A message for one of this host's agents, answered once the
     /// recipient accepted it. Its envelope id is set, and its sender is the
     /// caller as the host that took the call built it: a person, one of
@@ -467,6 +474,8 @@ pub enum Response {
     Pairing(crate::pairing::PairNews),
     /// What became of a device a paired host introduced.
     Introduced(wire::IntroduceResponse),
+    /// The worktrees the person is asked whether to clear.
+    Worktrees(Vec<crate::workspaces::Key>),
     /// What a write to a review left.
     Review(Box<crate::reviews::Written>),
 }

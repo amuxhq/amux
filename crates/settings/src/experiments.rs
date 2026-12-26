@@ -9,7 +9,7 @@
 //! (`experiments.enabled`, the settings fields) and the maps themselves are
 //! promised like everything else.
 //!
-//! A person switches an experiment by its name (`workspaces`). A build
+//! A person switches an experiment by its name (`sample`). A build
 //! implements at most one version of each (`sample/1`), and the version
 //! moves whenever the experiment's wire or stored shape changes
 //! incompatibly. Everything stored or sent is keyed by the version, so

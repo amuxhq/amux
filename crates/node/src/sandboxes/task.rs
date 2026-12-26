@@ -19,7 +19,7 @@ use wire::{
 
 use super::by_agent::none_connected;
 use super::chat::row_of;
-use super::setup::Before;
+use super::setup::sets_up_first;
 use crate::api::Caller;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
@@ -54,7 +54,6 @@ impl ProfileRuntime {
             // Asked twice, and answered the same.
             return Ok(StartTaskResponse {
                 agent: row_of(id, &sandbox, wire::Phase::Starting),
-                ..StartTaskResponse::default()
             });
         }
         if self.is_deleted(id) {
@@ -115,17 +114,16 @@ impl ProfileRuntime {
             repository: asked.repository.clone(),
             provider_id: provider_id.clone(),
             start_from: asked.start_from.clone(),
+            outside_author: asked.outside_author.clone(),
             ..SharedSandbox::default()
         };
         let settings = agent.settings.clone();
-        let me = self.me().upgrade().filter(|_| starter.is_some());
-        let set_up = me.and_then(|me| me.set_up_before(&sandbox));
+        let is_first = self
+            .shared()
+            .read(|list| sets_up_first(list, &sandbox.repository));
         let task = SandboxConfig {
-            // Its starter is told as this is answered, and not again.
-            set_up_use: match &set_up {
-                Some(Before::GaveUp(_)) => wire::SetUpUse::GaveUp as i32,
-                _ => wire::SetUpUse::Unspecified as i32,
-            },
+            // Not a subagent: whoever started it waits for something else.
+            sets_up_first: is_first && sandbox.parent.is_none(),
             starter: starter.map(|starter| SandboxStarter {
                 host_id: starter.host.as_bytes().to_vec(),
                 agent: caller.stated(),
@@ -138,8 +136,7 @@ impl ProfileRuntime {
         if let Some(agent) = &mut agent {
             agent.status.get_or_insert_default().settings = settings;
         }
-        let set_up = set_up.map(|before| before.to_string());
-        Ok(StartTaskResponse { agent, set_up })
+        Ok(StartTaskResponse { agent })
     }
 
     /// Writes down everything a new sandbox needs: `sandbox` for the list,

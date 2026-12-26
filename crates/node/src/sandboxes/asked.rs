@@ -11,7 +11,7 @@ use super::{Runtime, Standing, Unit, awake};
 use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::DELETED;
+use crate::shared::sandboxes::{ANSWERED, DELETED, PROPOSAL};
 
 /// How long a sandbox has to wake and say what it holds, before the person
 /// is told that it could not be asked.
@@ -65,6 +65,12 @@ impl ProfileRuntime {
         self.shared()
             .set(&format!("{DELETED}{id}"), at.to_vec())
             .map_err(|error| error.to_wire())?;
+        // Nobody can answer it, or be told more by its chat.
+        for of in [PROPOSAL, ANSWERED] {
+            self.shared()
+                .delete(&format!("{of}{id}"))
+                .map_err(|error| error.to_wire())?;
+        }
         self.has_its_task(id);
         if let Some(unit) = self.sandboxes.get(id) {
             unit.ring.notify_one();

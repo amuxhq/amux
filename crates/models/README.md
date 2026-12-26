@@ -438,8 +438,7 @@ sandbox's `sandbox_core::rest::Rest`, the list it was told, and the
 generation `daemon_core::generation::at_start` gives it. What carries those
 decisions out is the model's: the sandbox's entry in the shared list, the
 command that tells a machine what it is, the clean mark, the links, and each
-copy of the one chat. Setup is modelled by its meaning, as an end that comes
-or does not, since no core decides it. The model calls the tidying rule
+copy of the one chat. The model calls the tidying rule
 itself, whenever it likes; that a daemon calls it is not shown here.
 
 The provider is the model's own, and freer than a real one. It is of two

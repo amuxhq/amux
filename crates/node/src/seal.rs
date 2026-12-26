@@ -81,9 +81,10 @@ fn uuid(bytes: &[u8]) -> Result<String, SealError> {
 
 /// `push`, sealed to one recipient's public key, as base64.
 pub(crate) fn seal_push(push: &Push, push_key: &[u8]) -> Result<String, SealError> {
-    let said = match (&push.set_up_waits, &push.terminal) {
-        (Some(repository), _) => Said::SetUpWaits {
-            repository: repository.clone(),
+    let said = match (&push.set_up, &push.terminal) {
+        (Some(proposed), _) => Said::SetUpProposed {
+            repository: proposed.repository.clone(),
+            changes: proposed.changes,
         },
         (None, Some(finished)) => Said::TerminalFinished {
             terminal: finished.terminal.clone(),
@@ -166,7 +167,7 @@ mod tests {
             }
             .encode_to_vec(),
             terminal: None,
-            set_up_waits: None,
+            set_up: None,
             recipients: Vec::new(),
         }
     }
@@ -235,7 +236,7 @@ mod tests {
             name: "refactor-auth".to_owned(),
             notice: Notice { of: Some(of) }.encode_to_vec(),
             terminal: None,
-            set_up_waits: None,
+            set_up: None,
             recipients: Vec::new(),
         };
         let run = |command: &str| {
@@ -348,10 +349,13 @@ mod tests {
                 terminal("npm run build", Some(0), 45_500),
             ),
             (
-                "a repository's setup waits",
+                "an agent proposes a setup",
                 Push {
                     terminal: None,
-                    set_up_waits: Some("shop".to_owned()),
+                    set_up: Some(daemon_core::payload::SetUpProposed {
+                        repository: "shop".to_owned(),
+                        changes: false,
+                    }),
                     ..terminal("", None, 0)
                 },
             ),
@@ -371,7 +375,7 @@ mod tests {
                 exit_code,
                 duration_ms,
             }),
-            set_up_waits: None,
+            set_up: None,
             recipients: Vec::new(),
         }
     }

@@ -73,8 +73,7 @@ macro_rules! with_calls {
             Ask Profile SandboxService preview_delete_sandbox PreviewDeleteSandbox(wire::PreviewDeleteSandboxRequest) -> wire::PreviewDeleteSandboxResponse;
             Change Profile SandboxService disconnect_sandbox_provider DisconnectSandboxProvider(wire::DisconnectSandboxProviderRequest) -> wire::DisconnectSandboxProviderResponse;
             Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;
-            Change Profile SandboxService start_without_setup StartWithoutSetup(wire::StartWithoutSetupRequest) -> wire::StartWithoutSetupResponse;
-            Change Profile SandboxService set_up_repository SetUpRepository(wire::SetUpRepositoryRequest) -> wire::SetUpRepositoryResponse;
+            Change Profile SandboxService answer_set_up AnswerSetUp(wire::AnswerSetUpRequest) -> wire::AnswerSetUpResponse;
             Change Profile SandboxService set_repository_size SetRepositorySize(wire::SetRepositorySizeRequest) -> wire::SetRepositorySizeResponse;
             Change Profile SandboxService use_bigger_machine UseBiggerMachine(wire::UseBiggerMachineRequest) -> wire::UseBiggerMachineResponse;
             Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;

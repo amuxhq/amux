@@ -3,15 +3,20 @@ use std::collections::BTreeMap;
 use ui_state::{InputState, RefusalReason};
 use wire::Input;
 
-use super::ask::AskBody;
+use super::ask::{Answer, AskBody};
 use super::view::opens_here;
-use super::{AskField, Asks, AsksAct, Entered, Given, Keys, NotTaken, Questions, Writing};
+use super::{
+    AskField, Asks, AsksAct, Entered, Given, Keys, NotTaken, Questions, SetUpCame, SetUpGiven,
+    Writing,
+};
 use crate::act::FieldId;
 use crate::kit::{ChatId, Cx, Effect, Field, KeysTarget, Ms, Offer, Shared, Told, Words};
 use crate::sandboxes::chat::in_sandbox;
+use crate::sandboxes::{proposal, words};
 use crate::{
     Act, AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
-    CardState, FormValue, StepAdvance, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
+    CardState, ChoiceOutcome, FormValue, StepAdvance, ask_card, ask_draft_init, ask_reduce,
+    ask_submit_input,
 };
 
 /// How long an ask stands with no key pressed before Return or Escape
@@ -156,6 +161,7 @@ impl Asks {
         writing: Writing,
         cx: &mut Cx<'_>,
     ) -> Option<NotTaken> {
+        self.hear_set_up(chat, cx);
         self.stand(chat, way, open, writing, cx);
         self.hear_given(chat, cx)
     }
@@ -295,13 +301,96 @@ impl Asks {
         self.entered.as_ref().is_some_and(Entered::begun)
     }
 
-    /// The ask that stands.
+    /// The ask that stands. What the agent waits for comes before a setup it
+    /// proposes, which it does not wait for, and that before a record of what
+    /// nobody can answer any more.
     pub(super) fn card(&self, chat: &ChatId, told: &Told) -> Option<Shared<AskCard>> {
         let state = told.session(chat)?.state();
         let card = self
             .card
             .get(state.revision(), || ask_card(state).map(Shared::new));
-        (*card).clone()
+        let card = (*card).clone();
+        if card
+            .as_ref()
+            .is_some_and(|card| card.state != CardState::Dismissed)
+        {
+            return card;
+        }
+        let stands = |ask: &str| {
+            let given = self.set_up.as_ref().filter(|given| given.ask == ask);
+            match given.map(|given| &given.came) {
+                None => CardState::Open,
+                Some(SetUpCame::Sending(..) | SetUpCame::Kept) => CardState::Sending,
+                Some(SetUpCame::NotKept(why)) => proposal::refused(why.clone()),
+            }
+        };
+        proposal::card(chat, told, stands).map(Shared::new).or(card)
+    }
+
+    /// Keeps the person's answer to a proposed setup.
+    fn answer_set_up(
+        &mut self,
+        chat: &ChatId,
+        card: &AskCard,
+        submit: &AskSubmit,
+        cx: &mut Cx<'_>,
+    ) {
+        let AskBody::SetUp { repository, .. } = &card.body else {
+            return;
+        };
+        let (answer, then) = match submit {
+            AskSubmit::Choice { choice, .. } => {
+                let Some(choice) = card.choices.get(*choice as usize) else {
+                    return;
+                };
+                let Answer::SetUp(answer) = choice.answer else {
+                    return;
+                };
+                let opens = matches!(
+                    choice.outcome,
+                    ChoiceOutcome::UseSetUpAndOpenPullRequest { .. }
+                );
+                (
+                    answer,
+                    opens.then(|| words::open_a_pull_request(repository)),
+                )
+            }
+            AskSubmit::Reply { text, .. } => {
+                (wire::SetUpAnswer::Replied, Some(text.trim().to_owned()))
+            }
+            AskSubmit::Questions { .. } | AskSubmit::Form { .. } => return,
+        };
+        let Some((sandbox_id, number)) = proposal::asked(chat, cx.told()) else {
+            return;
+        };
+        let answer = wire::AnswerSetUpRequest {
+            sandbox_id,
+            number,
+            answer: answer as i32,
+        };
+        let sent = cx.profile(&chat.profile).change(answer);
+        self.set_up = Some(SetUpGiven {
+            ask: card.key.clone(),
+            came: SetUpCame::Sending(sent, then),
+        });
+    }
+
+    fn hear_set_up(&mut self, chat: &ChatId, cx: &mut Cx<'_>) {
+        let Some(given) = &mut self.set_up else {
+            return;
+        };
+        let SetUpCame::Sending(sent, then) = &mut given.came else {
+            return;
+        };
+        let Some(came) = cx.heard(sent) else { return };
+        let then = then.take();
+        given.came = match came {
+            Ok(_) => SetUpCame::Kept,
+            Err(why) => SetUpCame::NotKept(why.to_string()),
+        };
+        if let (SetUpCame::Kept, Some(text)) = (&given.came, then) {
+            crate::composer::say(chat, text, cx);
+        }
     }
 
     fn change(&mut self, chat: &ChatId, card: &AskCard, event: AskEvent, cx: &mut Cx<'_>) {
@@ -327,6 +416,10 @@ impl Asks {
     }
 
     fn answer(&mut self, chat: &ChatId, card: &AskCard, submit: AskSubmit, cx: &mut Cx<'_>) {
+        if proposal::is_one(&card.key) {
+            self.answer_set_up(chat, card, &submit, cx);
+            return;
+        }
         let Some(input) = ask_submit_input(card, &submit) else {
             return;
         };

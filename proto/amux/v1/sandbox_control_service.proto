@@ -22,8 +22,8 @@ service SandboxControlService {
   // Puts it to sleep, though a question or a command an agent left would keep
   // it up. Refused while something is at work in it.
   rpc Sleep(SleepRequest) returns (SleepResponse);
-  // Tells the setup's chat what came of its last script, as a message in it.
-  // Told twice, it is there once.
+  // Tells an agent there that the setup it proposed does not work, as a message
+  // in its chat. Told twice, it is there once.
   rpc TellSetUp(TellSetUpRequest) returns (TellSetUpResponse);
   // Signs a program in there with the person's answers: Claude, Codex or
   // GitHub, for someone with no computer to do it on. The sign-in outlives
@@ -47,13 +47,11 @@ message SleepRequest {}
 message SleepResponse {}
 
 message TellSetUpRequest {
-  // Which script it is about.
-  uint32 of = 1;
-  SetUpNews news = 2;
-  // How many more may fail before tasks start without.
-  uint32 tries_left = 3;
-  // Which setup of the repository's this is, of several one chat works on.
-  int64 began_at_ms = 4;
+  bytes agent_id = 1;
+  // What failed on a clean machine.
+  string failed = 2;
+  // When it was tried: of two that failed alike each is told.
+  int64 began_at_ms = 3;
 }
 
 message TellSetUpResponse {}

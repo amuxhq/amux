@@ -886,7 +886,7 @@ pub(crate) async fn push_finished(
             name: finished.opener.name,
             notice: Vec::new(),
             terminal: Some(finished.push),
-            set_up_waits: None,
+            set_up: None,
             recipients,
         };
         send_push(&runtime, push);

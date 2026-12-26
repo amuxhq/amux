@@ -56,6 +56,9 @@ pub(super) enum Kind {
         /// Unattended, as nobody may be there to ask. The person's own pick
         /// comes first.
         permission: Option<String>,
+        /// Who wrote the pull request it starts from, where they cannot push
+        /// to the repository; empty where nobody could say.
+        outside_author: Option<String>,
     },
 }
 
@@ -68,6 +71,7 @@ impl NewAgent {
                 repository: self.repository(profile, told)?,
                 provider: self.provider(known)?,
                 permission: self.chosen(RunsIn::NewSandbox).permission,
+                outside_author: self.outside_author(),
             })
         };
         match self.place(profile, told) {
@@ -468,6 +472,7 @@ impl Page {
                 repository,
                 provider,
                 permission,
+                outside_author,
             } => {
                 // Where it works there is the sandbox's to say.
                 agent.folder.clear();
@@ -479,6 +484,7 @@ impl Page {
                     repository: repository.clone(),
                     start_from: self.from.wire(),
                     agent: Some(agent),
+                    outside_author: outside_author.clone(),
                     ..wire::StartTaskRequest::default()
                 }));
             }

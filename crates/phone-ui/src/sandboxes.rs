@@ -8,6 +8,7 @@ use app_core::sandboxes::{
     SandboxesPage, SignInRow, UnknownRow,
 };
 use app_core::{ByteKey, FieldId};
+use gui::code::code;
 use gui::color::Shade;
 use gui::el::{Align, El, Item, Offer, column, hosted, mark, maybe, nothing, row, words};
 use gui::text::span;
@@ -173,11 +174,20 @@ pub fn provider_offer(look: &Look, it: &ProviderOffer) -> El<Do> {
 fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     let size = it.sizes.iter().find(|size| size.chosen);
     let more = facts(it.count.iter().chain(size.map(|size| &size.name)).cloned());
-    let [name, under] = two(look, &it.name, &it.line, MUTED);
+    let line_of = match (&it.trouble, &it.changed) {
+        (Some(trouble), _) => format!("{trouble} {}", it.line),
+        (None, Some(changed)) => {
+            format!("{} · {} {}", it.line, changed.words, changed.chat.label)
+        }
+        (None, None) => it.line.clone(),
+    };
+    let ink = if it.trouble.is_some() { REMOVED } else { MUTED };
+    let [name, under] = two(look, &it.name, &line_of, ink);
     let more_said = maybe(Some(&more).filter(|more| !more.is_empty()), |more| {
         words(span(more.clone(), look.detail, MUTED))
     });
-    let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
+    let does = it.why.iter().chain(&it.buttons);
+    let does = does.map(|it| Item::new(it.label.clone(), offer(&it.act)));
     let mut items: Vec<_> = does.collect();
     if !it.sizes.is_empty() {
         items.push(Item::Title("New Sandboxes Get".to_owned()));
@@ -194,7 +204,7 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
         opens,
     )
     .held(HELD)
-    .name(format!("{}, {}, {more}", it.name, it.line))
+    .name(format!("{}, {line_of}, {more}", it.name))
     .menu(items);
     let files = it.env.iter().map(|(path, remove)| {
         let path_of = words(span(path.clone(), look.small_mono, MUTED));
@@ -327,6 +337,17 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
             .pad_xy(12.0, 12.0)
             .fill(SUNKEN)
             .round(CONTROL)
+    }));
+    content.extend(it.files.iter().map(|(path, text)| {
+        let text = code(text.clone(), look.small_mono, INK)
+            .leading(3.0)
+            .wraps();
+        let text = column([text.el("script")]).pad_xy(12.0, 12.0);
+        column([
+            words(span(path.clone(), look.small_mono, MUTED)),
+            text.fill(SUNKEN).round(CONTROL).selects(),
+        ])
+        .gap(6.0)
     }));
     content.extend(it.ticks.iter().map(|it| {
         let more = it.said.as_deref().unwrap_or_default();

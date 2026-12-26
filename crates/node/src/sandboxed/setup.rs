@@ -1,35 +1,35 @@
 //! A sandbox's part in how its repository is set up.
 //!
-//! One that tries a script runs it and says what came of it. One whose chat
-//! works a script out offers what its agent wrote, and tells the agent what
-//! came of that. One made from a copy of a disk sets up again only what has
-//! changed since. What each has said so far is on its disk ([`SetUpKept`]),
-//! so its devices hear it whenever they come.
+//! An agent proposes what it wrote, which its person's devices hear and
+//! answer. A clean machine runs what a person said yes to, and says what came
+//! of it. A task's sandbox sets up again only what has changed since the copy
+//! its disk comes from was made. What each has said so far is on its disk
+//! ([`SetUpKept`]), so its devices hear it whenever they come.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use daemon_core::payload::{Push, PushRecipient};
+use daemon_core::payload::{Push, SetUpProposed};
 use daemon_core::workspaces::StartFrom;
 use prost::Message as _;
 use sandbox_guest::disk::{self, Secret};
 use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sha2::{Digest as _, Sha256};
 use wire::sandbox_config::Work;
-use wire::set_up_news::Of as News;
 use wire::set_up_outcome::Of as Came;
 use wire::{
-    AgentRef, AgentSender, CheckSetUpRequest, Envelope, ErrorCode, MessageBody, Phase,
-    SandboxConfig, SandboxState, SandboxStep, Sender, SetUpKept, SetUpOffer, SetUpOutcome,
-    SetUpScript, SetUpUse, TellSetUpRequest,
+    AgentRef, AgentSender, Envelope, ErrorCode, MessageBody, SandboxConfig, SandboxState,
+    SandboxStep, Sender, SetUpKept, SetUpOutcome, SetUpProposal, SetUpScript, SharedSetUpScript,
+    TellSetUpRequest,
 };
 
+use super::instructions::{self, Stands};
 use super::work::{self, checkout, work_folder};
 use super::{Sandboxed, memory};
-use crate::HostId;
 use crate::runtime::ProfileRuntime;
+use crate::shared::sandboxes::{has_no, no_name, script};
 
 /// The file, in the installation's root.
 pub(super) const KEPT: &str = "set-up-part";
@@ -38,14 +38,8 @@ pub(super) const KEPT: &str = "set-up-part";
 pub const IS_SET_UP: &str = "set-up";
 /// What the scripts print, in the root.
 const LOG: &str = "set-up.log";
-/// The longest setting up and its checks may take together.
+/// The longest setting up may take.
 const WITHIN: Duration = Duration::from_secs(30 * 60);
-/// How long an agent has had nothing to do before it is taken to have
-/// stopped: between its messages it has nothing either.
-const STOPPED: i64 = 5_000;
-/// How long the device that carries a setup is away before it gets a
-/// notification. One coming back is linked again sooner.
-const AWAY: u64 = 10_000;
 /// Who a message in the chat is from that no person or agent wrote.
 const FROM: &str = "amux";
 
@@ -60,7 +54,7 @@ pub(super) fn kept(root: &Path) -> std::io::Result<SetUpKept> {
 
 /// What `kept` has for the devices to hear.
 pub(super) fn says(kept: &SetUpKept, state: &mut SandboxState) {
-    state.offer = kept.offer.clone();
+    state.proposal = kept.proposal.clone();
     state.outcome = kept.outcome.clone();
     state.copy_is_old = kept.copy_is_old;
 }
@@ -96,20 +90,6 @@ impl Sandboxed {
         Ok(())
     }
 
-    /// Whether the chat here works a setup out.
-    pub(crate) fn sets_up(&self) -> bool {
-        let made_for = matches!(self.config.lock().unwrap().work, Some(Work::SetUpWork(_)));
-        made_for || !self.part.lock().unwrap().chat_agent_id.is_empty()
-    }
-
-    /// The chat of the agent `agent` is the setup's.
-    pub(super) fn is_set_up_by(&self, agent: &[u8]) -> Result<(), String> {
-        if self.part.lock().unwrap().chat_agent_id == agent {
-            return Ok(());
-        }
-        self.keep_part(|part| part.chat_agent_id = agent.to_vec())
-    }
-
     fn runs(&self, folder: &Path) -> Runs {
         Runs {
             folder: folder.to_owned(),
@@ -128,9 +108,9 @@ impl Sandboxed {
         told
     }
 
-    /// Tries the script on this fresh machine and keeps what came of it,
+    /// Sets the repository up on this clean machine and keeps what came of it,
     /// unless it did or is at it.
-    pub(super) fn try_script(self: &Arc<Self>) {
+    pub(super) fn makes_copy(self: &Arc<Self>, known: Option<SetUpScript>) {
         let done = self.part.lock().unwrap().outcome.is_some();
         if done || self.trying.swap(true, Ordering::Relaxed) {
             if done {
@@ -146,7 +126,12 @@ impl Sandboxed {
         // A thread of its own: it may take half an hour, and the daemon does
         // not wait for it to stop.
         std::thread::spawn(move || {
-            let outcome = sandboxed.tries_script();
+            let ran = sandboxed
+                .has_repository()
+                .and_then(|folder| sandboxed.runs_once(&folder, known));
+            let outcome = SetUpOutcome {
+                of: Some(ran.map_or_else(Came::Failed, Came::Ran)),
+            };
             if let Err(why) = sandboxed.keep_part(|part| part.outcome = Some(outcome.clone())) {
                 tracing::error!(why, "what came of the script would not be kept");
                 sandboxed
@@ -158,28 +143,8 @@ impl Sandboxed {
         });
     }
 
-    fn tries_script(&self) -> SetUpOutcome {
-        let mut tried = None;
-        let of = self
-            .has_repository()
-            .map_err(Came::NoRepository)
-            .and_then(|folder| {
-                let failed = |said: String| Came::Failed(self.told(&folder, &said));
-                let script = self.script(&folder).map_err(&failed)?;
-                let script = script.ok_or(Came::NoScript(wire::Empty {}))?;
-                tried = Some(script.clone());
-                self.at_step(SandboxStep::SettingUp, String::new());
-                self.proves(&folder, &script).map_err(failed)
-            })
-            .map_or_else(|of| of, Came::Passed);
-        SetUpOutcome {
-            script: tried,
-            of: Some(of),
-        }
-    }
-
     /// The default branch, checked out with its `.env` files in it.
-    fn has_repository(&self) -> Result<std::path::PathBuf, String> {
+    fn has_repository(&self) -> Result<PathBuf, String> {
         self.at_step(SandboxStep::Cloning, String::new());
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
@@ -190,55 +155,37 @@ impl Sandboxed {
         Ok(folder)
     }
 
-    /// Which script sets the checkout at `folder` up.
-    fn script(&self, folder: &Path) -> Result<Option<SetUpScript>, String> {
-        let known = self.config.lock().unwrap().set_up.clone();
-        let own = scripts::own(folder, "HEAD")
-            .map_err(|error| format!("reading how it is set up: {error}"))?;
-        Ok(scripts::choose(own, known.as_ref()))
+    /// Runs what sets the project up: its own script, else `known`. Answers
+    /// the hash of its packages.
+    fn runs_once(&self, folder: &Path, known: Option<SetUpScript>) -> Result<String, String> {
+        self.at_step(SandboxStep::SettingUp, String::new());
+        let io = |error: std::io::Error| format!("setting it up: {error}");
+        let ran = || {
+            let own = scripts::own(folder, "HEAD").map_err(io)?;
+            let script = own.or(known).ok_or("nothing says how it is set up")?;
+            let changed = scripts::put(folder, &script).map_err(io)?;
+            self.runs(folder).script(SET_UP)?;
+            scripts::put_back(folder, &changed).map_err(io)?;
+            let packages = scripts::packages(folder, &script).map_err(io)?;
+            os::fs::write_durably(&self.root.join(IS_SET_UP), packages.as_bytes()).map_err(io)?;
+            Ok(packages)
+        };
+        ran().map_err(|said: String| self.told(folder, &said))
     }
 
-    /// Shows that `script` sets the project up, and that doing so again does
-    /// no harm, as a task whose packages have changed does. Answers the hash
-    /// of its packages.
-    fn proves(&self, folder: &Path, script: &SetUpScript) -> Result<String, String> {
-        let io = |error: std::io::Error| format!("setting it up: {error}");
-        let runs = self.runs(folder);
-        let changed = scripts::put(folder, script).map_err(io)?;
-        runs.script(SET_UP)?;
-        runs.script(SET_UP).map_err(|said| {
-            format!("Run a second time on the same disk, as a changed lockfile has it, {said}")
-        })?;
-        let config = self.config.lock().unwrap().clone();
-        let changed_env = work::put_env_files_again(&self.root, &config)?;
-        let hint = |said: String| match &changed_env[..] {
-            [] => said,
-            paths => format!(
-                "{said}\n\nSetup writes in {}, which a later sandbox gets as its person has it: \
-                 it was put back before this. Have .agents/resume add what is missing there.",
-                paths.join(" and ")
-            ),
-        };
-        if folder.join(RESUME).is_file() {
-            runs.script(RESUME).map_err(hint)?;
-        }
-        for check in &script.checks {
-            runs.line(check).map_err(hint)?;
-        }
-        scripts::put_back(folder, &changed).map_err(io)?;
-        let packages = scripts::packages(folder, script).map_err(io)?;
-        os::fs::write_durably(&self.root.join(IS_SET_UP), packages.as_bytes()).map_err(io)?;
-        Ok(packages)
+    /// The script a person said yes to for the repository, as this sandbox
+    /// was last told.
+    fn saved(&self) -> Option<SharedSetUpScript> {
+        let config = self.config.lock().unwrap();
+        script(&super::list(&config), &config.repository.as_ref()?.address)
     }
 
     /// Sets up what has changed in a task's checkout since the copy its disk
     /// comes from was made, and starts what the project needs running.
     pub(super) fn brings_up_to_date(&self, folder: &Path, from: &StartFrom) -> Result<(), String> {
-        let config = self.config.lock().unwrap().clone();
-        if config.set_up_use() != SetUpUse::Unspecified {
-            return Ok(());
-        }
-        let Some(script) = self.script(folder)? else {
+        let own = scripts::own(folder, "HEAD")
+            .map_err(|error| format!("reading how it is set up: {error}"))?;
+        let Some(script) = own.or_else(|| self.saved()?.script) else {
             return Ok(());
         };
         self.updates(folder, &script, from)
@@ -262,7 +209,7 @@ impl Sandboxed {
             );
             runs.script(SET_UP)?;
             os::fs::write_durably(&done, packages.as_bytes()).map_err(io)?;
-            if had.is_some() && *from == StartFrom::DefaultBranch {
+            if *from == StartFrom::DefaultBranch {
                 self.keep_part(|part| part.copy_is_old = true)?;
             }
         }
@@ -287,8 +234,11 @@ impl Sandboxed {
             return;
         };
         let boot = crate::generation::boot_id().unwrap_or_default();
-        let has_run = self.part.lock().unwrap().resumed_on == boot;
-        let is_set_up = self.root.join(IS_SET_UP).exists() || self.sets_up();
+        let (has_run, proposed) = {
+            let part = self.part.lock().unwrap();
+            (part.resumed_on == boot, part.proposal.is_some())
+        };
+        let is_set_up = self.root.join(IS_SET_UP).exists() || proposed;
         let folder = checkout(&work_folder(), repository).ok();
         let folder = folder.filter(|folder| folder.join(RESUME).is_file());
         let (Some(folder), true, false) = (folder, is_set_up, has_run) else {
@@ -307,63 +257,149 @@ impl Sandboxed {
         });
     }
 
-    /// Offers what the setup's agent wrote for a trial.
-    pub(crate) async fn check_set_up(&self, asked: CheckSetUpRequest) -> Result<(), wire::Error> {
-        if !self.sets_up() {
-            return Err(cannot(
-                "this chat does not work out how a repository is set up",
-            ));
-        }
-        if !asked.checks.iter().any(|check| !check.trim().is_empty()) {
-            let said = "name at least one command that shows that the project works";
-            return Err(wire::Error::new(ErrorCode::InvalidArgument, said));
-        }
-        let repository = self.config.lock().unwrap().repository.clone();
-        let repository = repository.ok_or_else(|| cannot("it has no repository"))?;
-        let script = super::blocking(move || {
-            let folder = checkout(&work_folder(), &repository).map_err(std::io::Error::other)?;
-            let read = |path: &str| std::fs::read_to_string(folder.join(path));
-            let default = crate::workspaces::start_commit(&folder, &StartFrom::DefaultBranch)
-                .map_err(std::io::Error::other)?;
-            let own = scripts::own(&folder, &default)?;
-            Ok(SetUpScript {
-                setup: read(SET_UP)?,
-                resume: read(RESUME).unwrap_or_default(),
-                checks: asked.checks,
-                inputs: asked.inputs,
-                stand_ins: asked.stand_ins,
-                instead_of: own.map(|(_, hash)| hash).unwrap_or_default(),
-            })
+    /// Has the agents that start here from now on read how the repository
+    /// stands, once it is checked out.
+    pub(super) fn instructs(&self) -> Result<(), String> {
+        let config = self.config.lock().unwrap().clone();
+        let stands = config.repository.as_ref().map(|repository| {
+            let list = super::list(&config);
+            let proposed = self.part.lock().unwrap().proposal.is_some();
+            let folder = checkout(&work_folder(), repository).unwrap_or_default();
+            match () {
+                () if own_in_git(&folder) => Stands::SaysItself,
+                () if script(&list, &repository.address).is_some() => Stands::Saved,
+                () if config.sets_up_first && !proposed && !has_no(&list, &repository.address) => {
+                    Stands::First
+                }
+                () => Stands::NotSetUp,
+            }
         });
-        let script = script.await.map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => cannot(format!("write `{SET_UP}` first")),
-            _ => cannot(error.to_string()),
-        })?;
-        self.keep_part(|part| {
-            let number = part.offer.as_ref().map_or(0, |offer| offer.number) + 1;
-            part.offer = Some(SetUpOffer {
-                number,
-                script: Some(script),
-            });
-        })
-        .map_err(cannot)
+        instructions::write(&super::places(&self.root).home, stands)
     }
 
-    /// Tells the setup's agent what came of what it offered.
+    /// Proposes what the agent `agent` wrote to its person, and answers what
+    /// it is told of that.
+    pub(crate) async fn propose_set_up(
+        self: &Arc<Self>,
+        runtime: &ProfileRuntime,
+        agent: Vec<u8>,
+        summary: String,
+    ) -> Result<String, wire::Error> {
+        if summary.trim().is_empty() {
+            let said = "say in the summary what the setup does and what will not work";
+            return Err(wire::Error::new(ErrorCode::InvalidArgument, said));
+        }
+        let config = self.config.lock().unwrap().clone();
+        let repository = config.repository.clone();
+        let address = repository
+            .ok_or_else(|| cannot("it has no repository"))?
+            .address;
+        let id = agent.clone();
+        let row = runtime.read_store(move |store| store.agent_by_id(&id));
+        let row = row.await.map_err(super::failed("reading the agent"))?;
+        let row = row.map_err(super::failed("reading the agent"))?;
+        let row = row.ok_or_else(|| cannot("there is no such agent here"))?;
+        let started_in = PathBuf::from(row.folder);
+        let wrote = super::blocking(move || {
+            let folder = crate::workspaces::toplevel(&started_in).unwrap_or(started_in);
+            let read = |path: &str| match std::fs::read_to_string(folder.join(path)) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+                read => read,
+            };
+            let script = SetUpScript {
+                setup: read(SET_UP)?,
+                resume: read(RESUME)?,
+            };
+            Ok((own_in_git(&folder), secrets(&config, &folder), script))
+        });
+        let (has_own, secrets, wrote) = wrote
+            .await
+            .map_err(|error| cannot(format!("reading {SET_UP}: {error}")))?;
+        if has_own {
+            return Err(cannot(format!(
+                "this repository has its own `{SET_UP}` in Git: change it there, with your work"
+            )));
+        }
+        let texts = [&wrote.setup, &wrote.resume, &summary];
+        let holds = |secret: &&Secret| {
+            let value = String::from_utf8_lossy(&secret.value);
+            texts.iter().any(|text| text.contains(&*value))
+        };
+        if let Some(secret) = secrets.iter().find(holds) {
+            return Err(cannot(format!(
+                "{} is written in it. Read it where it is needed, each time, and propose again",
+                secret.name
+            )));
+        }
+        let saved = self.saved();
+        let list = super::list(&self.config.lock().unwrap());
+        let refused = |script| {
+            list.get(&no_name(&address, &scripts::hash(script)))
+                .is_some()
+        };
+        let script = (!wrote.setup.trim().is_empty()).then_some(wrote);
+        match &script {
+            Some(script) if saved.as_ref().and_then(|it| it.script.as_ref()) == Some(script) => {
+                return Ok(
+                    "Nothing changed: new sandboxes already start from exactly this.".into(),
+                );
+            }
+            Some(script) if refused(script) => {
+                return Ok(
+                    "Your person already said no to exactly this. Carry on without it.".into(),
+                );
+            }
+            _ => {}
+        }
+        let is_script = script.is_some();
+        self.keep_part(|part| {
+            let number = part.proposal.as_ref().map_or(0, |last| last.number) + 1;
+            part.proposal = Some(SetUpProposal {
+                number,
+                agent_id: agent.clone(),
+                script,
+                summary,
+            });
+        })
+        .map_err(cannot)?;
+        if let Err(why) = self.instructs() {
+            tracing::warn!(why, "later agents here are told what no longer holds");
+        }
+        if !is_script {
+            return Ok(format!(
+                "There is no `{SET_UP}`, so your person sees that the repository could not be set \
+                 up, and why. Carry on with the task."
+            ));
+        }
+        let name = address.rsplit('/').next().unwrap_or(&address).to_owned();
+        let push = Push {
+            host_id: runtime.host().as_bytes().to_vec(),
+            agent_id: agent,
+            revision: self.now_ms(),
+            name: row.name,
+            notice: Vec::new(),
+            terminal: None,
+            set_up: Some(SetUpProposed {
+                repository: name,
+                changes: saved.is_some(),
+            }),
+            recipients: crate::terminals::phones(runtime).await,
+        };
+        crate::terminals::send_push(runtime, push);
+        Ok("Your person has it and answers when they like. Carry on without waiting.".into())
+    }
+
+    /// Tells the agent that proposed a setup that it did not work. The sandbox
+    /// is held up meanwhile, or it could go to sleep on the turn this begins.
     pub(crate) async fn tell_set_up(
-        &self,
+        self: &Arc<Self>,
         runtime: &ProfileRuntime,
         told: TellSetUpRequest,
     ) -> Result<(), wire::Error> {
-        let agent_id = self.part.lock().unwrap().chat_agent_id.clone();
-        let news = told.news.and_then(|news| news.of);
-        let news = news.ok_or_else(|| cannot("there is nothing to tell it"))?;
+        let _awake = self.enter()?;
         let mut id = Sha256::new();
         id.update(told.began_at_ms.to_be_bytes());
-        id.update(told.of.to_be_bytes());
-        id.update(format!("{news:?}"));
-        // Before it is sent: what the agent does of it comes after.
-        let at = runtime.clock_now();
+        id.update(&told.failed);
         let message = Envelope {
             // Told twice, the agent has it once.
             id: id.finalize()[..16].to_vec(),
@@ -375,123 +411,27 @@ impl Sandboxed {
             }),
             to: Some(AgentRef {
                 host_id: runtime.host().as_bytes().to_vec(),
-                agent_id,
+                agent_id: told.agent_id,
             }),
             body: Some(wire::envelope::Body::Message(MessageBody {
-                text: words(&news, told.tries_left),
+                text: format!(
+                    "Your person said yes to the setup you proposed, but it did not work on a \
+                     clean machine, with nothing on it but a clone of the default branch:\n\n{}\n\n\
+                     New sandboxes don't use it. Find out why, change `{SET_UP}` or `{RESUME}`, \
+                     and call propose_setup again.",
+                    told.failed
+                ),
                 attachments: Vec::new(),
             })),
         };
         let sent = runtime.send_envelope(message).await;
-        sent.map_err(|error| error.to_wire())?;
-        self.keep_part(|part| {
-            part.told_at_ms = at;
-            part.answered = part.answered.max(told.of);
-        })
-        .map_err(cannot)
-    }
-
-    /// Whether the setup's agent, one of `agents`, has stopped with nothing
-    /// offered and nothing asked.
-    pub(super) fn has_stopped(&self, agents: &[store::AgentRow], now: i64) -> bool {
-        let part = self.part.lock().unwrap();
-        let offered = part.offer.as_ref().map_or(0, |offer| offer.number);
-        if part.chat_agent_id.is_empty() || offered > part.answered {
-            return false;
-        }
-        let its = |row: &&store::AgentRow| row.agent.agent == part.chat_agent_id;
-        agents.iter().find(its).is_some_and(|row| {
-            let since = row.status.phase_since_ms;
-            let rests = row.status.phase() == Phase::Idle && row.status.background_jobs == 0;
-            let ended = row.lifecycle != wire::Lifecycle::Live as i32;
-            (rests || ended) && since > part.told_at_ms && since + STOPPED <= now
-        })
-    }
-
-    /// Sends the device that carries the setup a notification, where
-    /// something here waits for it and it is away: a phone in a pocket does
-    /// nothing until it is opened. Whether it is yet to be seen that it is.
-    pub(super) async fn calls_for_carrier(&self, runtime: &ProfileRuntime) -> bool {
-        let waits = {
-            let part = self.part.lock().unwrap();
-            let offered = part.offer.as_ref().map_or(0, |offer| offer.number);
-            match part.outcome {
-                Some(_) => u32::MAX,
-                None if offered > part.answered => offered,
-                None => return false,
-            }
-        };
-        let config = self.config.lock().unwrap().clone();
-        let Ok(carrier) = HostId::from_slice(&config.carried_by_host_id) else {
-            return false;
-        };
-        let is_here = runtime
-            .host_entry_of(carrier)
-            .is_some_and(|entry| matches!(entry.reach(), Some(wire::trusted::Reach::Online(_))));
-        {
-            let mut call = self.call.lock().unwrap();
-            if is_here || call.made_for >= waits {
-                call.away_since = None;
-                return false;
-            }
-            let now = self.now_ms();
-            if now < *call.away_since.get_or_insert(now) + AWAY {
-                return true;
-            }
-            call.made_for = waits;
-        }
-        let phones = crate::terminals::phones(runtime).await;
-        let recipients: Vec<PushRecipient> = phones
-            .into_iter()
-            .filter(|phone| phone.host_id == carrier.as_bytes())
-            .collect();
-        let address = config.repository.unwrap_or_default().address;
-        let name = address.rsplit('/').next().unwrap_or(&address).to_owned();
-        let opens = config.notice_opens.unwrap_or_default();
-        let push = Push {
-            host_id: opens.host_id,
-            agent_id: opens.agent_id,
-            revision: self.now_ms(),
-            name: name.clone(),
-            notice: Vec::new(),
-            terminal: None,
-            set_up_waits: Some(name),
-            recipients,
-        };
-        crate::terminals::send_push(runtime, push);
-        false
+        sent.map(drop).map_err(|error| error.to_wire())
     }
 }
 
-/// The notification of what waits for the device that carries the setup.
-#[derive(Default)]
-pub(super) struct Call {
-    away_since: Option<u64>,
-    /// What it was last sent about.
-    made_for: u32,
-}
-
-fn words(news: &News, tries_left: u32) -> String {
-    match news {
-        News::Passed(_) => "Your setup works: it was run twice on a fresh machine, and every \
-             check passed there. That machine is now what new sandboxes of this repository start \
-             from, so there is nothing more to do. Say in a few sentences what the setup does and \
-             what it stands in for, and that the person may ask you to put `.agents/setup` and \
-             `.agents/resume` in a pull request, so that everybody's sandboxes start this way."
-            .to_owned(),
-        News::Failed(said) => format!(
-            "The setup did not work on a fresh machine, with nothing on it but a clone of the \
-             default branch:\n\n{said}\n\nFind out why, change `.agents/setup` or \
-             `.agents/resume`, and call check_setup again. {}",
-            match tries_left {
-                0 | 1 => "This is the last try: after it, work starts without the setup.".into(),
-                left => format!("{left} tries are left."),
-            }
-        ),
-        News::Stopped(_) => "You stopped, and nothing is being checked. If the setup is ready, \
-             call check_setup. If you need something of the person, ask them with your tool for \
-             questions, so that they are told. If you now stop without either, the setup is given \
-             up, and work starts without it."
-            .to_owned(),
-    }
+/// Whether the repository in `folder` has a script on its default branch, and
+/// so changes it through Git. Not what is checked out: an agent whose person
+/// asked for a pull request has its own there.
+fn own_in_git(folder: &Path) -> bool {
+    scripts::own(folder, "refs/remotes/origin/HEAD").is_ok_and(|own| own.is_some())
 }

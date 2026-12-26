@@ -324,6 +324,12 @@ pub enum RowKind {
         what: String,
         summary: String,
     },
+    /// amux says that new sandboxes for the repository start ready, by what
+    /// this chat's agent proposed. Its id is `set-up-ready`. Only the feed
+    /// draws it.
+    SetUpReady {
+        repository: String,
+    },
     /// An item that belongs to the overview or the activity line, never a row.
     Hidden,
 }

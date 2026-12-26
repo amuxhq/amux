@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use net_harness::{AgentDecl, until_within};
 use prost::Message as _;
-use provider_fakes::script::{Script, Step, Tool, ToolClass};
+use provider_fakes::script::{Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
 use sandbox_fakes::rules::{Fault, Verb};
 use serde_json::{Value, json};
@@ -18,7 +18,6 @@ use uuid::Uuid;
 use wire::{Lifecycle, Phase};
 
 use crate::spec_sandboxes::{IN_SHOP, OPENED, SHOP, World, quick};
-use crate::spec_set_up::{SETS_UP, offers};
 use crate::support;
 
 /// A call of one of amux's tools.
@@ -493,60 +492,6 @@ async fn an_agent_started_for_the_person_stands_by_itself() {
     world.end().await;
 }
 
-/// The repository was never set up. The agent hears as it starts its subagent
-/// that this comes first, and once it is given up that its subagent goes on
-/// without, and why. The setup is the person's, so what the agent picked for
-/// its subagent is not what works that out.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_agent_hears_of_the_setup_its_subagent_waits_for() {
-    let mut world = World::with(&["desk"], quick(), opens_after(0), &[]).await;
-    let tries = ["first", "second", "third"].map(|which| offers(&format!("echo {which}; false")));
-    let script = Script {
-        steps: [tries.concat(), vec![text("It cannot be."), Step::TurnEnd]].concat(),
-        ..Script::default()
-    };
-    world.net.script_named(SETS_UP, &script).unwrap();
-    lead(
-        &mut world,
-        vec![starts_with("scout", json!({ "effort": "high" }))],
-    )
-    .await;
-    until_heard(&world, "is being set up first").await;
-    let carried = world.until("the setup to begin", || async {
-        let runtime = world.net.runtime("desk").unwrap();
-        let known = runtime
-            .shared()
-            .read(|list| node::shared::sandboxes::set_up(list, SHOP));
-        known.and_then(|known| known.run).ok_or("none yet")
-    });
-    let settings = carried.await.unwrap().agent_settings.unwrap();
-    assert_eq!(settings.effort.as_deref(), Some("medium"), "{settings:?}");
-
-    until_heard(&world, "It starts on a plain clone").await;
-    until_heard(&world, OPENED).await;
-    let told: Vec<String> = lead_items(&world)
-        .await
-        .into_iter()
-        .map(|item| item.text)
-        .filter(|text| text.contains("a plain clone"))
-        .collect();
-    let [told] = &*told else {
-        panic!("told more than once: {told:?}");
-    };
-    assert!(
-        told.contains("given up") && told.contains("third"),
-        "{told}"
-    );
-
-    // The next is told as it is started.
-    let known = starts_now(&world, "scout-2").await.set_up.unwrap();
-    assert!(
-        known.contains("given up") && known.contains("third"),
-        "{known}"
-    );
-    world.end().await;
-}
-
 /// The machine is deleted in the provider's console with the subagent at
 /// work on it and the device shut. No report is coming, and the agent that
 /// waits is told so once the device is back.
@@ -571,33 +516,19 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
 const LONG: Duration = Duration::from_secs(400);
 
 /// A desk with this computer's Claude, connected to a real provider, and a
-/// checkout of the test's repository. As if how to set that up had been given
-/// up, which another story is about.
+/// checkout of the test's repository. No copy is made of how that is set up,
+/// which another story is about.
 async fn real_desk() -> Option<World> {
     let real = Real::with_real_agents().filter(|real| real.real_devices)?;
     let world = World::new(&["desk"], quick(), Vec::new()).await;
-    let given_up = wire::SharedSetUp {
-        run: Some(wire::SetUpRun {
-            carried_by_host_id: host_id(&world.net, "desk").as_bytes().to_vec(),
-            standing: wire::SetUpStanding::Failed as i32,
-            ..wire::SetUpRun::default()
-        }),
-        ..wire::SharedSetUp::default()
-    };
+    world.makes_no_copy("desk", &real.repository);
     let sign_in = wire::SharedSignIn {
         secret: real.key("claude"),
         ..wire::SharedSignIn::default()
     };
     let desk = world.net.runtime("desk").unwrap();
-    for (name, value) in [
-        (
-            format!("set-up/{}", real.repository),
-            given_up.encode_to_vec(),
-        ),
-        ("sign-in/claude".to_owned(), sign_in.encode_to_vec()),
-    ] {
-        desk.shared().set(&name, value).unwrap();
-    }
+    let sign_in = sign_in.encode_to_vec();
+    desk.shared().set("sign-in/claude", sign_in).unwrap();
     drop(desk);
     checkout(&world, &real.repository);
     Some(world)

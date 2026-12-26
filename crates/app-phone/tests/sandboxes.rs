@@ -39,7 +39,7 @@ fn their_page_is_over_the_agents_and_shares_no_files_of_a_phone() {
         let page = p.app.screen().pages.sandboxes.as_ref().unwrap();
         let buttons = page.repositories.iter().flat_map(|it| &it.buttons);
         let buttons: Vec<_> = buttons.map(|it| it.label.as_str()).collect();
-        assert_eq!(buttons, ["Set Up Again", "Set Up Again"]);
+        assert_eq!(buttons, ["View Script"]);
         p.back();
         assert_eq!(p.stack(), []);
         assert!(p.app.screen().pages.sandboxes.is_none());

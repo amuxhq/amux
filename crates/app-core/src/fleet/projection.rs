@@ -132,6 +132,7 @@ fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
     let live = match ui_state::attention(agent) {
         Attention::Exited => {
             return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
+                _ if asks_to_set_up(fleet, agent) => RowState::NeedsYou,
                 cause @ ExitCause::Failed(_) => RowState::Exited(cause),
                 _ if agent.filing() == Filing::Closed => RowState::Settled,
                 cause => RowState::Exited(cause),
@@ -142,11 +143,20 @@ fn row_state(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> RowState {
         Attention::Starting => RowState::Starting,
         Attention::Idle => RowState::Idle,
     };
+    if asks_to_set_up(fleet, agent) {
+        return RowState::NeedsYou;
+    }
     match reach(fleet, local_host, &agent.host_id) {
         Reach::Online(_) => live,
         Reach::Away => RowState::HostAway,
         Reach::Offline(_) => RowState::HostOffline,
     }
+}
+
+/// Whether the agent proposes a setup nobody has answered. It is answered
+/// whatever its sandbox is doing.
+fn asks_to_set_up(fleet: &FleetState, agent: &Agent) -> bool {
+    agent.filing() != Filing::Closed && fleet.set_up_proposed(&ui_state::agent_key(agent)).is_some()
 }
 
 /// Home's sections, computed once for every client. Empty sections are
@@ -393,6 +403,16 @@ fn second_line(
     line: Option<&SessionLine>,
 ) -> SecondLine {
     let attention = ui_state::attention(agent);
+    // What stops it is said first.
+    if attention != Attention::NeedsYou
+        && agent.filing() != Filing::Closed
+        && let Some(proposed) = fleet.set_up_proposed(&ui_state::agent_key(agent))
+    {
+        return SecondLine::Said(Said::SetUpProposed {
+            repository: proposed.repository.clone(),
+            changes: proposed.changes,
+        });
+    }
     // A stopped agent keeps no stream, so its row says what its record
     // last said: a failure first, then its last words, and how it ended
     // only when it said nothing.
@@ -445,6 +465,9 @@ fn second_line(
 /// works nor waits on the person from here. The header's counts and the
 /// sections both read this, so they agree.
 fn placed(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> Attention {
+    if asks_to_set_up(fleet, agent) {
+        return Attention::NeedsYou;
+    }
     let attention = ui_state::attention(agent);
     if attention > Attention::Idle && !reach(fleet, local_host, &agent.host_id).online() {
         Attention::Idle

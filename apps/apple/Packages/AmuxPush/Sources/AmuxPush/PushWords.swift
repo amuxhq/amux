@@ -29,8 +29,10 @@ public enum PushWords {
                 : String(localized: "Stopped unexpectedly: \(said)")
         case .terminalFinished(_, let command, let exitCode, let durationMs):
             return terminal(command: command, exitCode: exitCode, durationMs: durationMs)
-        case .setUpWaits(let repository):
-            return String(localized: "Open amux to finish setting up \(repository)")
+        case .setUpProposed(let repository, let changes):
+            return changes
+                ? String(localized: "Wants to change \(repository)’s setup")
+                : String(localized: "Wants to set up sandboxes for \(repository)")
         }
     }
 

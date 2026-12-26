@@ -3,7 +3,10 @@
 use prost::Message as _;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
-use wire::{SharedRepository, SharedSandbox, SharedSetUp, SharedValue};
+use wire::{
+    SharedRepository, SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal,
+    SharedSetUpScript, SharedValue,
+};
 
 use super::devices::{DEVICE, STANDING};
 use super::sign_ins::SIGN_IN;
@@ -15,8 +18,18 @@ pub const SANDBOX: &str = "sandbox/";
 /// Where what is known of each repository is, by its address.
 pub const REPOSITORY: &str = "repository/";
 
-/// Where it is how each repository is set up, by its address.
+/// Where it is what each repository's new sandboxes start from, by its
+/// address.
 pub const SET_UP: &str = "set-up/";
+/// Where the script is that a person said yes to, by its repository's address.
+pub const SCRIPT: &str = "set-up-script/";
+/// Where it is which scripts a person said no to, by their repository's
+/// address and then their hash.
+pub const NO: &str = "set-up-no/";
+/// Where the newest proposal of each sandbox is, and what came of its
+/// proposals, by its host id.
+pub const PROPOSAL: &str = "set-up-proposal/";
+pub const ANSWERED: &str = "set-up-answered/";
 
 /// Where it is kept that a sandbox was deleted, by its host id. It is only
 /// ever set: a device that has not heard writes on in the sandbox's own entry,
@@ -66,6 +79,39 @@ pub fn set_up(list: &List, address: &str) -> Option<SharedSetUp> {
     SharedSetUp::decode(list.get(&format!("{SET_UP}{address}"))?).ok()
 }
 
+pub fn script(list: &List, address: &str) -> Option<SharedSetUpScript> {
+    SharedSetUpScript::decode(list.get(&format!("{SCRIPT}{address}"))?).ok()
+}
+
+/// The name a no to the script with `hash` is kept under.
+pub fn no_name(address: &str, hash: &str) -> String {
+    format!("{NO}{address}/{hash}")
+}
+
+/// Whether a person said no to any script of the repository at `address`.
+pub fn has_no(list: &List, address: &str) -> bool {
+    list.under(&no_name(address, "")).next().is_some()
+}
+
+pub fn proposal(list: &List, id: HostId) -> Option<SharedSetUpProposal> {
+    SharedSetUpProposal::decode(list.get(&format!("{PROPOSAL}{id}"))?).ok()
+}
+
+/// The newest proposal of each sandbox that made one and is still there.
+pub fn proposals(list: &List) -> impl Iterator<Item = (HostId, SharedSetUpProposal)> {
+    list.under(PROPOSAL)
+        .filter_map(|(id, _, value)| {
+            Some((id.parse().ok()?, SharedSetUpProposal::decode(value).ok()?))
+        })
+        .filter(|(id, _)| !is_deleted(list, *id))
+}
+
+pub fn answered(list: &List, id: HostId) -> SharedSetUpAnswered {
+    let held = list.get(&format!("{ANSWERED}{id}"));
+    held.and_then(|held| SharedSetUpAnswered::decode(held).ok())
+        .unwrap_or_default()
+}
+
 /// Where a repository's `.env` files are kept, each under its path.
 pub const ENV: &str = "env/";
 
@@ -76,20 +122,24 @@ pub fn env_name(repository: &str, path: &str) -> String {
 
 /// What of the list a sandbox for the repository at `repository` may have:
 /// which devices control it, the sign-ins it works with, and that
-/// repository's `.env` files. Each comes with its stamp, and deleted ones as
+/// repository's `.env` files and how it is set up. Each comes with its stamp, and deleted ones as
 /// deleted, so one a sandbox already has is taken away.
 ///
 /// Never what opens an account at a provider: an agent reads all its sandbox
-/// holds, and could make machines on its person's bill. A sandbox that only
-/// checks a repository's set-up (`for_check`) runs no agent, so it gets
-/// GitHub's sign-in and no other.
-pub fn sandbox_values(list: &List, repository: &str, for_check: bool) -> Vec<SharedValue> {
+/// holds, and could make machines on its person's bill. A clean machine
+/// (`for_copy`) runs no agent, so it gets GitHub's sign-in and no other, and is
+/// told what to run.
+pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<SharedValue> {
     let env = env_name(repository, "");
+    let (script, no) = (format!("{SCRIPT}{repository}"), no_name(repository, ""));
     let given = |name: &str| match name.strip_prefix(SIGN_IN) {
-        Some(program) => !for_check || program == GITHUB,
-        None => [DEVICE, STANDING, &env]
-            .iter()
-            .any(|of| name.starts_with(of)),
+        Some(program) => !for_copy || program == GITHUB,
+        None => {
+            [DEVICE, STANDING, &env]
+                .iter()
+                .any(|of| name.starts_with(of))
+                || !for_copy && (name == script || name.starts_with(&no))
+        }
     };
     list.entries()
         .filter(|(name, _)| given(name))
@@ -114,7 +164,11 @@ mod tests {
             ("env/github.com/acme/shop/.env", Some("A=1")),
             ("env/github.com/acme/shop-two/.env", Some("B=1")),
             ("repository/github.com/acme/shop", Some("size")),
-            ("set-up/github.com/acme/shop", Some("script")),
+            ("set-up/github.com/acme/shop", Some("copies")),
+            ("set-up-script/github.com/acme/shop", Some("script")),
+            ("set-up-script/github.com/acme/shop-two", Some("script")),
+            ("set-up-no/github.com/acme/shop/5e1f", Some("no")),
+            ("set-up-no/github.com/acme/shop-two/5e1f", Some("no")),
             ("sandbox/s", Some("relay token")),
         ] {
             let value = value.map(|value| value.as_bytes().to_vec());
@@ -124,8 +178,8 @@ mod tests {
                 list.take(name.to_owned(), entry.unwrap());
             }
         }
-        let given = |for_check| {
-            sandbox_values(&list, "github.com/acme/shop", for_check)
+        let given = |for_copy| {
+            sandbox_values(&list, "github.com/acme/shop", for_copy)
                 .into_iter()
                 .map(|value| (value.name, value.value.is_some()))
                 .collect::<Vec<_>>()
@@ -140,6 +194,8 @@ mod tests {
             pairs(&[
                 ("device/a", true),
                 ("env/github.com/acme/shop/.env", true),
+                ("set-up-no/github.com/acme/shop/5e1f", true),
+                ("set-up-script/github.com/acme/shop", true),
                 ("sign-in/claude", true),
                 ("sign-in/codex", false),
                 ("sign-in/github", true),

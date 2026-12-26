@@ -1472,18 +1472,6 @@
         }
       }
     },
-    "Open amux to finish setting up %@": {
-      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open amux to finish setting up %@"
-          }
-        }
-      }
-    },
     "Opens the overview": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/BarViews.swift.",
       "extractionState": "manual",
@@ -2150,6 +2138,18 @@
         }
       }
     },
+    "Wants to change %@’s setup": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to change %@’s setup"
+          }
+        }
+      }
+    },
     "Wants to create %@": {
       "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
       "extractionState": "manual",
@@ -2194,6 +2194,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wants to run %@"
+          }
+        }
+      }
+    },
+    "Wants to set up sandboxes for %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wants to set up sandboxes for %@"
           }
         }
       }

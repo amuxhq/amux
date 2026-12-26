@@ -19,6 +19,7 @@ use gui::el::{
 use gui::text::span;
 use gui::window::accesskit::Role;
 use ui_parts::fleet::{self, Stands};
+use ui_parts::look::SEMIBOLD;
 use ui_parts::marks::provider_mark;
 use ui_parts::said::{device, offer};
 use ui_parts::{new_agent as says, notices, writing};
@@ -145,6 +146,12 @@ fn asking(view: &NewAgentView) -> Option<String> {
 
 /// Something to know, with code between backticks.
 fn note(look: &Look, said: &str, ink: Shade) -> El<Do> {
+    noted(look, None, said, ink)
+}
+
+/// The same after a few words that stand out.
+fn noted(look: &Look, first: Option<&str>, said: &str, ink: Shade) -> El<Do> {
+    let first = first.map(|first| span(format!("{first} "), look.detail.weight(SEMIBOLD), INK));
     let parts = said.split('`').enumerate();
     let parts = parts.map(|(at, part)| {
         let set = if at % 2 == 1 {
@@ -154,7 +161,7 @@ fn note(look: &Look, said: &str, ink: Shade) -> El<Do> {
         };
         span(part.to_owned(), set, ink)
     });
-    rich(parts.collect::<Vec<_>>()).selects()
+    rich(first.into_iter().chain(parts).collect::<Vec<_>>()).selects()
 }
 
 /// Why an agent did not start and what else came of what was asked for,
@@ -239,7 +246,8 @@ fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
         let over = maybe(first.env_words.as_ref(), |over| {
             margin([note(look, over, MUTED)])
         });
-        column([margin([note(look, &first.words, MUTED)]), over, files]).gap(10.0)
+        let said = noted(look, Some(&first.title), &first.words, MUTED);
+        column([margin([said]), over, files]).gap(10.0)
     })
 }
 

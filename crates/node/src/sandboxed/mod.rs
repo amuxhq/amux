@@ -44,8 +44,6 @@ mod setup;
 mod sign_in;
 mod work;
 
-pub(crate) use instructions::GAVE_UP;
-
 /// The file, in the installation's root.
 const SANDBOX: &str = "sandbox";
 /// How often it looks at what goes on in it.
@@ -274,9 +272,8 @@ pub(crate) struct Sandboxed {
     now: Mutex<Now>,
     /// Its part in setting its repository up, as it is on the disk.
     part: Mutex<SetUpKept>,
-    /// A script is being tried here.
+    /// The repository is being set up here, on a clean machine.
     trying: AtomicBool,
-    call: Mutex<setup::Call>,
     state: watch::Sender<SandboxState>,
     /// One telling at a time.
     applying: tokio::sync::Mutex<()>,
@@ -319,7 +316,6 @@ impl Sandboxed {
                 now: Mutex::default(),
                 part: Mutex::new(part),
                 trying: AtomicBool::new(false),
-                call: Mutex::default(),
                 state: watch::Sender::new(SandboxState {
                     over: root.join(IS_OVER).exists(),
                     ..state
@@ -435,10 +431,12 @@ impl Sandboxed {
         {
             pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(starter))).await?;
         }
-        let (root, given) = (self.root.clone(), config.clone());
+        let (sandboxed, given) = (self.clone(), config.clone());
         blocking(move || {
-            sign_ins::apply(&places(&root), &given.values)?;
-            work::put_env_files(&root, &given).map_err(std::io::Error::other)
+            sign_ins::apply(&places(&sandboxed.root), &given.values)?;
+            work::put_env_files(&sandboxed.root, &given)
+                .and_then(|()| sandboxed.instructs())
+                .map_err(std::io::Error::other)
         })
         .await
         .map_err(failed("putting what it may use in place"))?;
@@ -512,10 +510,9 @@ impl Sandboxed {
     }
 
     async fn look(&self, runtime: &Arc<ProfileRuntime>) {
-        let Some(mut going_on) = self.going_on(runtime).await else {
+        let Some(going_on) = self.going_on(runtime).await else {
             return;
         };
-        going_on.at_work |= self.calls_for_carrier(runtime).await;
         let ways = self.ways();
         let free = os::fs::free_space(&self.root).ok();
         let mut act = {
@@ -590,10 +587,6 @@ impl Sandboxed {
         let kept = runtime.read_store(|store| Ok((store.agents()?, store.deliveries()?)));
         let kept: Result<_, store::StoreError> = kept.await.ok()?;
         let (agents, owed) = kept.ok()?;
-        let stopped = self.has_stopped(&agents, runtime.clock_now());
-        self.state.send_if_modified(|state| {
-            std::mem::replace(&mut state.set_up_stopped, stopped) != stopped
-        });
         // A device that is off collects a report when it is back. One that is
         // on has heard that the agent is done, so it would not come for one
         // that was lost on the way to it.
@@ -732,10 +725,7 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     };
     config.work = held.work.clone();
     config.repository = held.repository.clone();
-    config.set_up = held.set_up.clone();
-    (config.set_up_use, config.set_up_said) = (held.set_up_use, held.set_up_said.clone());
-    config.carried_by_host_id = held.carried_by_host_id.clone();
-    config.notice_opens = held.notice_opens.clone();
+    config.sets_up_first = held.sets_up_first;
     config.starter = held.starter.clone();
     config.values = values
         .entries()

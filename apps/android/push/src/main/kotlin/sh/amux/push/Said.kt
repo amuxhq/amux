@@ -60,11 +60,12 @@ sealed interface Said {
         val durationMs: Long,
     ) : Said
     /**
-     * Setting a repository up waits for the device this goes to, which alone
-     * carries it on: pushed, never on a row.
+     * An agent in a sandbox proposes how its repository is set up, or
+     * [changes] to that: pushed, never on a row.
      */
-    data class SetUpWaits(
+    data class SetUpProposed(
         val repository: String,
+        val changes: Boolean,
     ) : Said
 }
 
@@ -154,14 +155,19 @@ object SaidSerializer : KSerializer<Said> {
                     durationMs = json.decodeFromJsonElement(serializer<Long>(), field("duration_ms")),
                 )
             }
-            "SetUpWaits" -> {
+            "SetUpProposed" -> {
                 val fields = payload as? JsonObject
-                    ?: throw SerializationException("Said.SetUpWaits payload must be an object")
-                Said.SetUpWaits(
+                    ?: throw SerializationException("Said.SetUpProposed payload must be an object")
+                Said.SetUpProposed(
                     repository = json.decodeFromJsonElement(
                         serializer<String>(),
                         fields["repository"]
-                            ?: throw SerializationException("Said.SetUpWaits missing field repository"),
+                            ?: throw SerializationException("Said.SetUpProposed missing field repository"),
+                    ),
+                    changes = json.decodeFromJsonElement(
+                        serializer<Boolean>(),
+                        fields["changes"]
+                            ?: throw SerializationException("Said.SetUpProposed missing field changes"),
                     ),
                 )
             }
@@ -218,10 +224,11 @@ object SaidSerializer : KSerializer<Said> {
                     },
                 ),
             )
-            is Said.SetUpWaits -> JsonObject(
+            is Said.SetUpProposed -> JsonObject(
                 mapOf(
-                    "SetUpWaits" to buildJsonObject {
+                    "SetUpProposed" to buildJsonObject {
                         put("repository", json.encodeToJsonElement(serializer<String>(), value.repository))
+                        put("changes", json.encodeToJsonElement(serializer<Boolean>(), value.changes))
                     },
                 ),
             )

@@ -1,58 +1,74 @@
 //! Setting a repository up once, so that every later sandbox starts ready:
-//! a setup's chat and its trials run real daemons on pretend machines.
+//! what an agent proposes and its person answers, and the disk that is made
+//! of it. Every agent and clean machine runs a real daemon on a pretend
+//! machine.
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use net_harness::until_within;
+use net_harness::submission;
+use node::HostId;
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
+use sandbox_core::provider::{CopyRef, MachineRef, Power};
 use sandbox_fakes::folders::Folders;
 use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
-use wire::{SetUpPart, SetUpStanding, SetUpStep, SharedSandbox, SharedSetUp};
+use wire::{
+    SandboxRepositoryStatus, SandboxStatus, SetUpAnswer, SetUpScript, SharedSandbox, SharedSetUp,
+    SharedSetUpScript,
+};
 
 use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
 use crate::support;
 
-/// What the setup's agent is called, and the stories' scripts for it.
-pub(crate) const SETS_UP: &str = "set-up-shop";
 /// Each run leaves a line.
 const WORKS: &str = "echo ready >> node_modules";
 const SECRET: &str = "sk_live_51HabcDEF0123456789";
+/// What an agent read of the machine as it started, once it has kept it.
+const TOLD: &str = "cat .git/told";
 
-fn opens() -> Vec<Step> {
-    vec![text(OPENED), Step::TurnEnd]
-}
-
-/// The setup's agent writes `script` as `.agents/setup`, and has it checked.
-pub(crate) fn offers(script: &str) -> Vec<Step> {
-    let written = format!(".git/written-{}", Uuid::new_v4().simple());
-    let command =
-        format!("mkdir -p .agents && printf '%s\\n' '{script}' > .agents/setup && touch {written}");
+/// Runs `command` in the shop, and goes on once it has.
+fn runs(command: &str) -> Vec<Step> {
+    let done = format!(".git/done-{}", Uuid::new_v4().simple());
     vec![
-        Step::Spawn { command },
-        Step::WaitFor {
-            path: PathBuf::from(written),
+        Step::Spawn {
+            command: format!("{command}; touch {done}"),
         },
-        Step::Tool(Tool {
-            name: Some("mcp__amux__check_setup".into()),
-            class: ToolClass::Consequential,
-            input: Some(serde_json::json!({ "checks": ["test -s node_modules"] })),
-            outcome: Default::default(),
-            wait_for: None,
-        }),
-        text("It is being checked."),
-        Step::TurnEnd,
+        Step::WaitFor {
+            path: PathBuf::from(done),
+        },
     ]
 }
 
-fn says_it_is_done() -> Vec<Step> {
-    vec![text("The shop is set up."), Step::TurnEnd]
+/// Opens the shop, and keeps what it was told of the machine.
+fn opens() -> Vec<Step> {
+    let keeps = runs("cp ~/.claude/CLAUDE.md .git/told");
+    [keeps, vec![text(OPENED), Step::TurnEnd]].concat()
+}
+
+/// Has its person asked whether to set the shop up as `.agents/setup` says.
+fn asks(summary: &str) -> Step {
+    Step::Tool(Tool {
+        name: Some("mcp__amux__propose_setup".into()),
+        class: ToolClass::Consequential,
+        input: Some(serde_json::json!({ "summary": summary })),
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
+/// Writes `script` as `.agents/setup`, and proposes it.
+fn proposes(script: &str) -> Vec<Step> {
+    let write = format!("mkdir -p .agents && printf '%s\\n' '{script}' > .agents/setup");
+    [runs(&write), vec![asks("It gets the shop ready.")]].concat()
+}
+
+fn says_and_ends(said: &str) -> Vec<Step> {
+    vec![text(said), Step::TurnEnd]
 }
 
 struct Story {
@@ -62,30 +78,85 @@ struct Story {
 }
 
 impl Story {
-    /// A shop with `files`, whose setup's agent plays `steps`.
-    async fn new(files: &[(&str, &str)], steps: Vec<Step>) -> Self {
-        let world = World::with(&["desk"], quick(), opens(), files).await;
-        let script = Script {
-            steps,
-            ..Script::default()
-        };
-        world.net.script_named(SETS_UP, &script).unwrap();
+    /// A shop with `files` that nobody has set up.
+    async fn new(files: &[(&str, &str)]) -> Self {
         Self {
-            world,
+            world: World::with(&["desk"], quick(), opens(), files).await,
             tasks: Vec::new(),
         }
     }
 
-    /// Starts another task, whose sandbox and agent the world's are now.
-    async fn start(&mut self) {
+    /// Starts another task, whose agent plays `steps`. Its sandbox and agent
+    /// are the world's now.
+    async fn start(&mut self, steps: Vec<Step>) {
+        self.start_from(steps, None).await;
+    }
+
+    /// The same from the pull request of `outside_author`.
+    async fn start_from(&mut self, steps: Vec<Step>, outside_author: Option<&str>) {
         (self.world.sandbox, self.world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+        let name = format!("task-{}", self.tasks.len());
         self.tasks.push((self.world.sandbox, self.world.agent));
-        self.world.start("desk").await;
+        let script = Script {
+            steps,
+            ..Script::default()
+        };
+        self.world.net.script_named(&name, &script).unwrap();
+        let first = submission(b"open-the-shop-01", "Open the shop.");
+        let asked = wire::StartTaskRequest {
+            outside_author: outside_author.map(str::to_owned),
+            ..self.world.task(&name, Some(first))
+        };
+        let mut service = self.world.service("desk").await;
+        service.start_task(asked).await.unwrap();
+    }
+
+    /// Whatever the world's own calls are about is that task from here.
+    fn is_of(&mut self, task: usize) {
+        (self.world.sandbox, self.world.agent) = self.tasks[task];
     }
 
     async fn until_task_opens(&mut self, task: usize) {
-        (self.world.sandbox, self.world.agent) = self.tasks[task];
+        self.is_of(task);
         self.world.until_says("desk", OPENED).await;
+    }
+
+    /// What the device says of a task's sandbox, and of the shop, once `is`
+    /// finds in it what it looks for.
+    async fn until_is_said<T>(
+        &self,
+        task: usize,
+        what: &str,
+        is: impl Fn(&SandboxStatus, &SandboxRepositoryStatus) -> Option<T>,
+    ) -> T {
+        let mut service = self.world.service("desk").await;
+        let asked = wire::SubscribeSandboxesRequest {};
+        let said = service.subscribe_sandboxes(asked).await.unwrap();
+        until_said(&mut said.into_inner(), what, |now| {
+            let mut all = now.sandboxes.iter();
+            let one = all.find(|one| one.sandbox_id == self.tasks[task].0.as_bytes())?;
+            is(one, now.repositories.iter().find(|at| at.address == SHOP)?)
+        })
+        .await
+    }
+
+    /// The task's sandbox once its proposal with `number` waits for an answer.
+    async fn until_asked(&self, task: usize, number: u32) -> SandboxStatus {
+        self.until_is_said(task, "a setup to be proposed", |one, _| {
+            let is = one.proposal.as_ref()?.number == number;
+            is.then(|| one.clone())
+        })
+        .await
+    }
+
+    async fn answer(&self, task: usize, number: u32, answer: SetUpAnswer) {
+        let asked = wire::AnswerSetUpRequest {
+            sandbox_id: self.tasks[task].0.as_bytes().to_vec(),
+            number,
+            answer: answer as i32,
+        };
+        let mut service = self.world.service("desk").await;
+        service.answer_set_up(asked).await.unwrap();
     }
 
     fn known(&self) -> SharedSetUp {
@@ -96,33 +167,43 @@ impl Story {
         known.unwrap_or_default()
     }
 
-    fn standing(&self) -> SetUpStanding {
-        self.known().run.unwrap_or_default().standing()
+    /// The script a person said yes to.
+    fn saved(&self) -> Option<String> {
+        let runtime = self.world.net.runtime("desk").unwrap();
+        let saved = runtime
+            .shared()
+            .read(|list| node::shared::sandboxes::script(list, SHOP));
+        Some(saved?.script?.setup.trim().to_owned())
     }
 
-    /// The device's word on the machine of the task it started last.
-    async fn until_task_is_said(&self, what: &str, is: impl Fn(&wire::SandboxStatus) -> bool) {
-        let mut service = self.world.service("desk").await;
-        let asked = wire::SubscribeSandboxesRequest {};
-        let said = service.subscribe_sandboxes(asked).await.unwrap();
-        until_said(&mut said.into_inner(), what, |now| {
-            let mut all = now.sandboxes.iter();
-            let one = all.find(|one| one.sandbox_id == self.world.sandbox.as_bytes())?;
-            is(one).then_some(())
-        })
-        .await;
+    /// As if its person had said yes to `setup` long ago.
+    fn saves(&self, setup: &str) {
+        let saved = SharedSetUpScript {
+            script: Some(SetUpScript {
+                setup: format!("{setup}\n"),
+                resume: String::new(),
+            }),
+            saved_at_ms: 1,
+            ..SharedSetUpScript::default()
+        };
+        let desk = self.world.net.runtime("desk").unwrap();
+        let name = format!("set-up-script/{SHOP}");
+        desk.shared().set(&name, saved.encode_to_vec()).unwrap();
     }
 
-    async fn until_stands(&self, wanted: SetUpStanding) {
-        let what = format!("the setup to be {wanted:?}");
-        let stood = self.world.until(&what, || async {
+    /// The one copy there is, once it is another than `old` and the machine
+    /// it was made on is gone.
+    async fn until_copied(&self, old: &str) -> String {
+        let made = self.world.until("a copy to be made", || async {
             let known = self.known();
-            let run = known.run.unwrap_or_default();
-            (run.standing() == wanted)
-                .then_some(())
-                .ok_or(format!("{run:?}"))
+            match &known.copies[..] {
+                [copy] if copy.id != old => Ok(copy.id.clone()),
+                _ => Err(format!("{known:?}")),
+            }
         });
-        stood.await.unwrap();
+        let made = made.await.unwrap();
+        self.until_no_clean_machine().await;
+        made
     }
 
     fn sandboxes(&self) -> Vec<(Uuid, SharedSandbox)> {
@@ -132,13 +213,17 @@ impl Story {
             .read(|list| node::shared::sandboxes::sandboxes(list).collect())
     }
 
-    /// The sandbox and agent that work the setup out, once there are any.
-    async fn setups_agent(&self) -> Result<(Uuid, Uuid), &'static str> {
-        let mut all = self.sandboxes().into_iter();
-        let chat = all.find(|(_, one)| one.part() == SetUpPart::Chat);
-        let (id, one) = chat.ok_or("no chat")?;
-        let agent = one.chat.ok_or("no agent")?.agent_id;
-        Ok((id, Uuid::from_slice(&agent).unwrap()))
+    /// The machine a copy is made on goes once that is done.
+    async fn until_no_clean_machine(&self) {
+        let gone = self.world.until("the clean machine to be gone", || async {
+            let sandboxes = self.sandboxes();
+            let left = sandboxes.iter().filter(|(_, one)| one.for_copy).count();
+            let machines = self.world.machines().await.len();
+            (left == 0 && machines == sandboxes.len())
+                .then_some(())
+                .ok_or(format!("{left} for a copy, {machines} machines"))
+        });
+        gone.await.unwrap();
     }
 
     fn folders(&self) -> Arc<Folders> {
@@ -163,18 +248,9 @@ impl Story {
         String::from_utf8(ran.unwrap().stdout).unwrap()
     }
 
-    /// The trials' machines go once what they are for is done.
-    async fn until_no_trial(&self) {
-        let gone = self.world.until("the trials to be gone", || async {
-            let trial = |(_, one): &(Uuid, SharedSandbox)| one.part() == SetUpPart::Trial;
-            let left = self.sandboxes().into_iter().filter(trial).count();
-            let machines = self.world.machines().await.len();
-            match left == 0 && machines == self.sandboxes().len() {
-                true => Ok(()),
-                false => Err(format!("{left} trials, {machines} machines")),
-            }
-        });
-        gone.await.unwrap();
+    async fn shut_and_open(&mut self) {
+        self.world.net.stop_daemon("desk").await.unwrap();
+        self.world.net.restart_daemon("desk").await.unwrap();
     }
 }
 
@@ -201,196 +277,242 @@ fn having(folder: &Path, text: &str) -> Vec<PathBuf> {
     found
 }
 
-/// Nothing says how the shop is set up. Two tasks wait, and say so, while a
-/// chat works that out; both start from the disk of the machine that showed
-/// it works, where the script ran twice and nowhere else.
+/// The first agent in the shop is told to set it up, proposes how and goes on
+/// with its task. Its person says yes while the sandbox sleeps: that runs
+/// once, on a clean machine, and the next task starts from its disk.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_chat_works_the_setup_out_and_every_waiting_task_starts_from_it() {
-    let steps = [offers(WORKS), says_it_is_done()].concat();
-    let mut story = Story::new(&[], steps).await;
-    let mut service = story.world.service("desk").await;
-    let asked = wire::SubscribeSandboxesRequest {};
-    let said = service.subscribe_sandboxes(asked).await.unwrap();
-    let mut said = said.into_inner();
-    story.start().await;
-    story.start().await;
-    let chat = until_said(&mut said, "both to wait for the chat", |now| {
-        let shop = now.repositories.first()?;
-        let chat = shop.set_up_sandbox_id.clone();
-        let waits = |one: &&wire::SandboxStatus| one.waits_for_sandbox_id == chat;
-        let waiting = now.sandboxes.iter().filter(waits).count();
-        (!chat.is_empty() && waiting == 2).then_some(chat)
-    })
-    .await;
-    let steps = RefCell::new(BTreeSet::new());
-    until_said(&mut said, "the shop to be set up", |now| {
-        let shop = now.repositories.first()?;
-        steps.borrow_mut().insert(shop.set_up_step);
-        (shop.set_up_standing() == SetUpStanding::Ready).then_some(())
-    })
-    .await;
-    for step in [SetUpStep::WorkingOut, SetUpStep::Trying, SetUpStep::Keeping] {
-        assert!(steps.borrow().contains(&(step as i32)), "never {step:?}");
-    }
+async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
+    let mut story = Story::new(&[]).await;
+    let keeps = runs("cp ~/.claude/CLAUDE.md .git/told");
+    let steps = [keeps, proposes(WORKS), says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    story.until_task_opens(0).await;
+    let asked = story.until_asked(0, 1).await;
+    let proposal = asked.proposal.unwrap();
+    assert_eq!(proposal.agent_id, story.tasks[0].1.as_bytes());
+    assert_eq!(proposal.summary, "It gets the shop ready.");
+    assert_eq!(proposal.script.unwrap().setup.trim(), WORKS);
+    assert_eq!(asked.proposal_replaces, None);
+    let told = story.in_task(0, TOLD).await;
+    assert!(told.contains("isn't set up yet. Do that first"), "{told}");
+
+    story.world.until_power(Power::Asleep).await;
+    assert_eq!(story.known(), SharedSetUp::default(), "nobody said yes");
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let ready = story.until_is_said(0, "it to start ready", |one, _| {
+        assert_eq!(one.proposal, None, "it was answered");
+        one.set_up_ready.clone()
+    });
+    assert_eq!(ready.await.agent_id, story.tasks[0].1.as_bytes());
+    story.until_copied("").await;
+    assert_eq!(story.saved().as_deref(), Some(WORKS));
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
+    let told = story.in_task(1, TOLD).await;
+    assert!(told.contains("New sandboxes here start from"), "{told}");
     for task in 0..2 {
-        story.until_task_opens(task).await;
-        assert_eq!(
-            story.in_task(task, "cat node_modules").await,
-            "ready\nready\n"
-        );
         let status = story.in_task(task, "git status --porcelain").await;
         assert_eq!(status, "", "the script is nobody's change");
     }
-    story.until_no_trial().await;
-    let known = story.known();
-    assert_eq!(known.copies.len(), 1);
-    assert_eq!(known.script.unwrap().setup.trim(), WORKS);
-    let chats = story.sandboxes();
-    assert!(
-        chats
-            .iter()
-            .any(|(id, one)| { one.part() == SetUpPart::Chat && id.as_bytes() == &*chat })
-    );
-    assert_eq!(chats.len(), 3);
-    story.world.end().await;
-}
-
-/// The shop says itself how it is set up, so nobody is asked, and a task
-/// that comes later starts from the same disk.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_repositorys_own_script_is_tried_and_needs_no_chat() {
-    let files = [
-        (".agents/setup", "echo ready >> node_modules\n"),
-        (".agents/resume", "echo up >> .git/up\n"),
-    ];
-    let mut story = Story::new(&files, Vec::new()).await;
-    story.start().await;
-    story.until_task_opens(0).await;
-    story.until_no_trial().await;
-    let copies = story.known().copies;
-    story.start().await;
-    story.until_task_opens(1).await;
-    for task in 0..2 {
-        assert_eq!(
-            story.in_task(task, "cat node_modules").await,
-            "ready\nready\n"
-        );
-        // Once in the trial, and once as the task's own machine started.
-        assert_eq!(story.in_task(task, "cat .git/up").await, "up\nup\n");
-    }
-    assert_eq!(story.known().copies, copies);
     assert_eq!(story.sandboxes().len(), 2);
     story.world.end().await;
 }
 
-/// Three scripts fail on a fresh machine: the task starts all the same, and
-/// its agent is told what did not work.
+/// The shop says itself how it is set up, so nobody is asked. The first task
+/// runs that on its own machine, and one after it starts from a disk where it
+/// has run.
 #[tokio::test(flavor = "multi_thread")]
-async fn after_three_failures_work_starts_without_the_setup() {
-    let fails = |why: &str| offers(&format!("echo {why}; exit 3"));
-    let steps = [fails("first"), fails("second"), fails("third")].concat();
-    let mut story = Story::new(&[], [steps, says_it_is_done()].concat()).await;
-    story.start().await;
-    story.until_stands(SetUpStanding::Failed).await;
+async fn a_repositorys_own_script_is_run_and_asks_nobody() {
+    let files = [
+        (".agents/setup", "echo ready >> node_modules\n"),
+        (".agents/resume", "echo up >> .git/up\n"),
+    ];
+    let mut story = Story::new(&files).await;
+    story.start(opens()).await;
     story.until_task_opens(0).await;
-    let run = story.known().run.unwrap();
-    assert_eq!((run.failures, run.tried), (3, 3));
-    let told = story.in_task(0, "cat ~/.claude/CLAUDE.md").await;
-    assert!(
-        told.contains("given up") && told.contains("third"),
-        "{told}"
-    );
-    assert_eq!(story.in_task(0, "ls node_modules 2>/dev/null").await, "");
-    story.until_no_trial().await;
-    assert_eq!(story.known().copies, []);
+    story.until_copied("").await;
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    for task in 0..2 {
+        assert_eq!(story.in_task(task, "cat node_modules").await, "ready\n");
+        assert_eq!(story.in_task(task, "sort -u .git/up").await, "up\n");
+        let told = story.in_task(task, TOLD).await;
+        assert!(!told.contains("propose_setup"), "{told}");
+    }
+    assert_eq!(story.sandboxes().len(), 2);
     story.world.end().await;
 }
 
-/// The person would rather not wait: that task starts bare, and the other
-/// goes on waiting.
+/// A no is to exactly that script: it is not asked about again, and later
+/// agents are not told to set the shop up. Another one is.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_task_starts_without_the_setup_when_its_person_says_so() {
-    let steps = vec![text("Let me look."), Step::Pause { ms: 600_000 }];
-    let mut story = Story::new(&[], steps).await;
-    story.start().await;
-    story.start().await;
-    let mut service = story.world.service("desk").await;
-    let asked = wire::StartWithoutSetupRequest {
+async fn a_no_is_remembered_for_exactly_what_was_proposed() {
+    let mut story = Story::new(&[]).await;
+    let desk = story.world.net.runtime("desk").unwrap();
+    let phone = desk.host();
+    desk.want_notifications(Some(vec![5; 32]));
+    drop(desk);
+    let steps = [
+        [proposes(WORKS), says_and_ends(OPENED)],
+        [proposes(WORKS), says_and_ends("Once more.")],
+        [
+            proposes("echo set > node_modules"),
+            says_and_ends("Another."),
+        ],
+    ];
+    story.start(steps.concat().concat()).await;
+    story.until_asked(0, 1).await;
+    let sandbox = story.tasks[0].0;
+    let called = story.world.until("its person to be told", || async {
+        let pushes = story.world.net.relay().unwrap().pushes();
+        let first = pushes.first().cloned();
+        first.ok_or("not yet")
+    });
+    assert_eq!(called.await.unwrap(), (Some(sandbox), vec![phone]));
+    story.answer(0, 1, SetUpAnswer::DontUse).await;
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    let told = story.in_task(1, TOLD).await;
+    let not_asked = "This repository isn't set up. Install what your work needs";
+    assert!(told.contains(not_asked), "{told}");
+
+    story.is_of(0);
+    story.world.send("desk", "And again.").await.unwrap();
+    story.world.until_says("desk", "Once more.").await;
+    story.world.send("desk", "Something else.").await.unwrap();
+    let asked = story.until_asked(0, 2).await;
+    let script = asked.proposal.unwrap().script.unwrap();
+    assert_eq!(script.setup.trim(), "echo set > node_modules");
+    assert_eq!(
+        (story.saved(), story.known()),
+        (None, SharedSetUp::default())
+    );
+    story.world.end().await;
+}
+
+/// A yes to a script that does not work on a clean machine: nothing uses it,
+/// and its agent hears what it printed and proposes another.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_hears_that_what_it_proposed_does_not_work() {
+    let mut story = Story::new(&[]).await;
+    let steps = [
+        [proposes("echo no such tool; exit 3"), says_and_ends(OPENED)],
+        [proposes(WORKS), says_and_ends("Mended.")],
+    ];
+    story.start(steps.concat().concat()).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    story.world.until_says("desk", "no such tool").await;
+    story.until_asked(0, 2).await;
+    let known = story.known();
+    assert_eq!((story.saved(), &known.copies[..]), (None, &[][..]));
+    story.answer(0, 2, SetUpAnswer::Use).await;
+    story.until_copied("").await;
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
+    story.world.end().await;
+}
+
+/// A script was saved and no copy made of it yet, so the task runs it itself.
+/// Its agent proposes a change that turns out not to work: new sandboxes go
+/// on starting from what there was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_that_does_not_work_leaves_what_there_was() {
+    let mut story = Story::new(&[]).await;
+    story.saves(WORKS);
+    let steps = [
+        proposes(&format!("{WORKS}; exit 4")),
+        says_and_ends(OPENED),
+        says_and_ends("A pity."),
+    ];
+    story.start_from(steps.concat(), Some("pat-dev")).await;
+    story.until_task_opens(0).await;
+    assert_eq!(story.in_task(0, "cat node_modules").await, "ready\n");
+    let copy = story.until_copied("").await;
+    let asked = story.until_asked(0, 1).await;
+    let replaces = asked.proposal_replaces.unwrap();
+    assert_eq!(replaces.setup.trim(), WORKS);
+    assert_eq!(asked.outside_author.as_deref(), Some("pat-dev"));
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    story.world.until_says("desk", "A pity.").await;
+    assert_eq!(story.saved().as_deref(), Some(WORKS));
+    let copies = story.known().copies;
+    assert!(copies.len() == 1 && copies[0].id == copy, "{copies:?}");
+    story.until_no_clean_machine().await;
+    story.world.end().await;
+}
+
+/// An agent finds that the shop cannot be set up, and writes no script. That
+/// is said of the shop for as long as its chat is there, and asks nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cannot_be_set_up_says_why() {
+    let mut story = Story::new(&[]).await;
+    let why = "The database needs a file only your team has.";
+    let steps = [vec![asks(why)], says_and_ends(OPENED)].concat();
+    story.start(steps).await;
+    let chat = story.until_is_said(0, "why it cannot be", |one, shop| {
+        (shop.not_set_up == why).then(|| {
+            assert!(!shop.sets_up_first);
+            assert!(one.proposal.as_ref().is_none_or(|it| it.script.is_none()));
+            shop.not_set_up_chat.clone()
+        })
+    });
+    let chat = chat.await.unwrap();
+    assert_eq!(chat.host_id, story.tasks[0].0.as_bytes());
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    let told = story.in_task(1, TOLD).await;
+    assert!(told.contains("This repository isn't set up. "), "{told}");
+    let gone = wire::DeleteSandboxRequest {
         sandbox_id: story.tasks[0].0.as_bytes().to_vec(),
     };
-    service.start_without_setup(asked).await.unwrap();
-    story.until_task_opens(0).await;
-    let told = story.in_task(0, "cat ~/.claude/CLAUDE.md").await;
-    assert!(told.contains("wanted to start at once"), "{told}");
-    assert_eq!(story.standing(), SetUpStanding::Working);
-    let other = story.tasks[1].0;
-    let (_, waits) = story
-        .sandboxes()
-        .into_iter()
-        .find(|(id, _)| *id == other)
-        .unwrap();
-    assert_eq!(waits.machine, None);
+    let mut service = story.world.service("desk").await;
+    service.delete_sandbox(gone).await.unwrap();
+    let is_first = story.until_is_said(1, "it to be nobody's yet", |_, shop| {
+        (shop.not_set_up.is_empty() && shop.sets_up_first).then_some(())
+    });
+    is_first.await;
     story.world.end().await;
 }
 
-/// A script that writes a setting it needs in the `.env` of its person works
-/// where it ran, and in no later sandbox, which gets that file as it is kept.
-/// So it does not pass, and the reason says what to do instead.
-#[tokio::test(flavor = "multi_thread")]
-async fn what_a_script_adds_to_an_env_file_does_not_count() {
-    let files = [
-        (".gitignore", "node_modules\n.env\n"),
-        (".agents/setup", "echo DATABASE=here >> .env\n"),
-    ];
-    let mut story = Story::new(&files, opens()).await;
-    share_env(&story.world, SHOP, "PORT=3000\n");
-    knows(&story.world, "", "grep DATABASE .env");
-    story.start().await;
-    let agent = story
-        .world
-        .until("a chat to be asked", || story.setups_agent());
-    let (_, agent) = agent.await.unwrap();
-    let task = std::mem::replace(&mut story.world.agent, agent);
-    let hint = "Setup writes in .env, which a later sandbox gets as its person has it";
-    story.world.until_says("desk", hint).await;
-    story.world.agent = task;
-    story.world.end().await;
-}
-
-/// A script that works, and writes a secret of the person's where every
-/// later sandbox would have it: that disk is not kept, the chat hears where
-/// the secret was, and the next one has none of it.
+/// One with a secret of the person's in it is not proposed at all. One that
+/// works, and writes the secret where every later sandbox would have it, is
+/// not kept: its agent hears where, and the next disk has none of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_disk_is_kept_with_a_secret_on_it() {
-    let leaks = format!("{WORKS}; cp .env node_modules.log");
-    let steps = [offers(&leaks), offers(WORKS), says_it_is_done()].concat();
-    let mut story = Story::new(&[(".gitignore", "node_modules*\n")], steps).await;
-    let desk = story.world.net.runtime("desk").unwrap();
-    let env = wire::SharedEnvFile {
-        contents: format!("PORT=3000\nSTRIPE_KEY={SECRET}\n").into_bytes(),
-    };
+    let mut story = Story::new(&[(".gitignore", "node_modules*\n.env\n")]).await;
+    let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
+    share_env(&story.world, SHOP, &env);
     let sign_in = wire::SharedSignIn {
         secret: "gho_PretendPretend0123456789".into(),
         ..wire::SharedSignIn::default()
     };
-    let (env, sign_in) = (env.encode_to_vec(), sign_in.encode_to_vec());
-    desk.shared().set(&format!("env/{SHOP}/.env"), env).unwrap();
+    let desk = story.world.net.runtime("desk").unwrap();
+    let sign_in = sign_in.encode_to_vec();
     desk.shared().set("sign-in/github", sign_in).unwrap();
     drop(desk);
-    story.start().await;
-    story.until_task_opens(0).await;
-    let run = story.known().run.unwrap();
-    assert_eq!((run.failures, run.tried), (1, 2), "{run:?}");
-    let chat = Uuid::from_slice(&run.chat_sandbox_id).unwrap();
-    let chat = story.sandboxes().into_iter().find(|(id, _)| *id == chat);
-    let agent = chat.unwrap().1.chat.unwrap().agent_id;
-    story.world.agent = Uuid::from_slice(&agent).unwrap();
-    story
-        .world
-        .until_says("desk", "`STRIPE_KEY` of `.env` is in")
-        .await;
+    let leaks = format!("{WORKS}; cp .env node_modules.log");
+    let steps = [
+        [proposes(&format!("export KEY={SECRET}")), proposes(&leaks)].concat(),
+        says_and_ends(OPENED),
+        proposes(WORKS),
+        says_and_ends("Mended."),
+    ];
+    story.start(steps.concat()).await;
+    let asked = story.until_asked(0, 1).await;
+    assert_eq!(asked.proposal.unwrap().script.unwrap().setup.trim(), leaks);
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let says = "`STRIPE_KEY` of `.env` is in";
+    story.world.until_says("desk", says).await;
+    story.until_asked(0, 2).await;
+    story.answer(0, 2, SetUpAnswer::Use).await;
 
-    let copy = sandbox_core::provider::MachineRef(story.known().copies[0].id.clone());
+    let copy = MachineRef(story.until_copied("").await);
     let disk = story.folders().folder(&copy);
     assert!(disk.join("home/work/shop/node_modules").exists());
     for secret in [SECRET, "gho_Pretend"] {
@@ -401,32 +523,49 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
     story.world.end().await;
 }
 
-/// The device stops and starts again after every step it writes down, and
-/// the setup goes on from there: one chat, no machine left behind.
+/// The device stops and starts again after every step it writes down of a
+/// copy that fails and one that is kept. It goes on from there each time:
+/// nothing is told twice, and no machine is left behind.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_setup_goes_on_wherever_its_device_was_stopped() {
-    let steps = [offers("exit 4"), offers(WORKS), says_it_is_done()].concat();
-    let mut story = Story::new(&[], steps).await;
-    story.start().await;
+async fn a_copy_is_made_wherever_its_device_was_stopped() {
+    let mut story = Story::new(&[]).await;
+    let steps = [
+        [proposes("exit 4"), says_and_ends(OPENED)],
+        [proposes(WORKS), says_and_ends("Mended.")],
+    ];
+    story.start(steps.concat().concat()).await;
     let mut seen = BTreeSet::new();
-    let mut chats = BTreeSet::new();
-    let until = tokio::time::Instant::now() + Duration::from_secs(150);
-    while story.standing() != SetUpStanding::Ready {
-        let run = story.known().run.unwrap_or_default();
-        assert!(tokio::time::Instant::now() < until, "it stopped at {run:?}");
-        chats.extend(Some(run.chat_sandbox_id.clone()).filter(|chat| !chat.is_empty()));
-        if seen.insert(format!("{run:?}")) {
-            story.world.net.stop_daemon("desk").await.unwrap();
-            story.world.net.restart_daemon("desk").await.unwrap();
+    for number in 1..=2 {
+        story.until_asked(0, number).await;
+        story.answer(0, number, SetUpAnswer::Use).await;
+        let until = tokio::time::Instant::now() + Duration::from_secs(75);
+        loop {
+            let run = story.known().run.unwrap();
+            assert!(tokio::time::Instant::now() < until, "it stopped at {run:?}");
+            if seen.insert(format!("{run:?}")) {
+                story.shut_and_open().await;
+            }
+            if run.standing() != wire::SetUpStanding::Working && !run.tells
+                || run.standing() == wire::SetUpStanding::Ready
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(seen.len() >= 6, "it was stopped at each step: {seen:#?}");
-    story.until_task_opens(0).await;
-    assert_eq!(story.in_task(0, "cat node_modules").await, "ready\nready\n");
-    assert_eq!(chats.len(), 1);
-    story.until_no_trial().await;
-    assert_eq!(story.sandboxes().len(), 2);
+    story.until_copied("").await;
+    let agent = story.tasks[0].1;
+    let desk = story.world.net.runtime("desk").unwrap();
+    let items = desk.read_store(move |store| {
+        let row = store.agent_by_id(agent.as_bytes()).unwrap().unwrap();
+        store.last_n(&row.agent, 200).unwrap()
+    });
+    let items = items.await.unwrap();
+    let told = |item: &&store::Item| item.text.contains("did not work on a clean machine");
+    assert_eq!(items.iter().filter(told).count(), 1);
+    drop(desk);
+    assert_eq!(story.sandboxes().len(), 1);
     story.world.end().await;
 }
 
@@ -439,141 +578,50 @@ async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
         (".agents/setup", "cat package-lock.json >> node_modules\n"),
         ("package-lock.json", "tea\n"),
     ];
-    let mut story = Story::new(&files, Vec::new()).await;
-    story.start().await;
+    let mut story = Story::new(&files).await;
+    story.start(opens()).await;
     story.until_task_opens(0).await;
-    story.until_no_trial().await;
-    let mut known = story.known();
-    let old = known.copies[0].clone();
+    let old = story.until_copied("").await;
 
     let changed = [("package-lock.json", "coffee\n")];
     story.world.net.repository("acme/shop", &changed).unwrap();
     // A copy is made afresh once a day at most.
     let days = 2 * 24 * 60 * 60_000;
+    let mut known = story.known();
     known.copies[0].made_at_ms -= days;
     known.run.as_mut().unwrap().began_at_ms -= days;
     let desk = story.world.net.runtime("desk").unwrap();
     let known = known.encode_to_vec();
     desk.shared().set(&format!("set-up/{SHOP}"), known).unwrap();
     drop(desk);
-    story.start().await;
+    story.start(opens()).await;
     story.until_task_opens(1).await;
     let had = story.in_task(1, "cat node_modules").await;
-    assert_eq!(had, "tea\ntea\ncoffee\n");
+    assert_eq!(had, "tea\ncoffee\n");
 
-    let fresh = story.world.until("a new copy", || async {
-        let known = story.known();
-        let is_new = known.copies.len() == 1 && known.copies[0].id != old.id;
-        is_new.then_some(()).ok_or(format!("{known:?}"))
-    });
-    fresh.await.unwrap();
-    story.until_no_trial().await;
-    story.start().await;
+    story.until_copied(&old).await;
+    story.start(opens()).await;
     story.until_task_opens(2).await;
-    let had = story.in_task(2, "cat node_modules").await;
-    assert_eq!(had, "coffee\ncoffee\n");
-    assert_eq!(story.sandboxes().len(), 3, "no chat was asked");
+    assert_eq!(story.in_task(2, "cat node_modules").await, "coffee\n");
+    assert_eq!(story.sandboxes().len(), 3);
     story.world.end().await;
 }
 
 /// Somebody deleted the copy in the provider's console. The next task finds
-/// that out as it starts, and waits for another.
+/// that out as it starts, sets itself up, and another is made.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_that_is_gone_is_made_again() {
-    let files = [(".agents/setup", "echo ready >> node_modules\n")];
-    let mut story = Story::new(&files, Vec::new()).await;
-    story.start().await;
+    let mut story = Story::new(&[(".agents/setup", "echo ready >> node_modules\n")]).await;
+    story.start(opens()).await;
     story.until_task_opens(0).await;
-    story.until_no_trial().await;
-    let old = story.known().copies[0].id.clone();
-    let copy = sandbox_core::provider::CopyRef(old.clone());
+    let old = story.until_copied("").await;
     let provider = story.world.ground.provider();
-    provider.delete_copy(&copy).await.unwrap();
-    story.start().await;
+    provider.delete_copy(&CopyRef(old.clone())).await.unwrap();
+    story.start(opens()).await;
     story.until_task_opens(1).await;
-    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\nready\n");
-    let copies = story.known().copies;
-    assert!(copies.len() == 1 && copies[0].id != old, "{copies:?}");
-    story.until_no_trial().await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\n");
     story.world.end().await;
 }
-
-/// The provider takes no more machines on the person's plan. The task has
-/// asked for none itself, and says all the same why nothing happens.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_task_that_waits_says_what_keeps_its_setup_from_going_on() {
-    let files = [(".agents/setup", "echo ready >> node_modules\n")];
-    let mut story = Story::new(&files, Vec::new()).await;
-    let refused = sandbox_core::provider::ProviderError::Plan {
-        said: "Your trial is over".into(),
-    };
-    story.folders().rules().refuse(Some(refused));
-    story.start().await;
-    let is = |one: &wire::SandboxStatus| {
-        one.trouble() == wire::SandboxTrouble::Plan && one.said == "Your trial is over"
-    };
-    story.until_task_is_said("the plan to be named", is).await;
-    assert_eq!(story.world.shared("desk").unwrap().machine, None);
-    story.folders().rules().refuse(None);
-    // As when the person comes back from the provider's page.
-    story.world.net.stop_daemon("desk").await.unwrap();
-    story.world.net.restart_daemon("desk").await.unwrap();
-    story.until_task_opens(0).await;
-    story.world.end().await;
-}
-
-/// The phone that began the setup is in a pocket when its next step is due.
-/// Nothing else can take it, so the sandbox sends the phone a notification,
-/// one, and the setup goes on when that is opened.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_setup_that_needs_its_device_calls_for_it() {
-    let looks = vec![
-        text("Let me look."),
-        Step::WaitFor {
-            path: PathBuf::from(".git/go"),
-        },
-    ];
-    let steps = [looks, offers(WORKS), says_it_is_done()].concat();
-    let mut story = Story::new(&[], steps).await;
-    let desk = story.world.net.runtime("desk").unwrap();
-    let phone = desk.host();
-    desk.want_notifications(Some(vec![5; 32]));
-    drop(desk);
-    story.start().await;
-    let chat = story
-        .world
-        .until("a chat to be asked", || story.setups_agent());
-    let (chat, agent) = chat.await.unwrap();
-    let task = std::mem::replace(&mut story.world.agent, agent);
-    story.world.until_says("desk", "Let me look.").await;
-    story.world.agent = task;
-    // The trial of what is known waits for the phone too, until it is gone.
-    let alone = story.world.until("the trial to be gone", || async {
-        let left = story.world.machines().await.len();
-        (left == 1).then_some(()).ok_or(left)
-    });
-    alone.await.unwrap();
-    story.world.net.stop_daemon("desk").await.unwrap();
-    assert_eq!(story.world.net.relay().unwrap().pushes(), []);
-
-    let machines = story.world.machines().await;
-    let is_chat =
-        |one: &&sandbox_core::provider::Machine| one.name.0.contains(&chat.simple().to_string());
-    let machine = machines.iter().find(is_chat).unwrap();
-    let shop = story.folders().folder(&machine.id).join("home/work/shop");
-    std::fs::write(shop.join(".git/go"), "").unwrap();
-    let called = story.world.until("the phone to be called", || async {
-        let pushes = story.world.net.relay().unwrap().pushes();
-        (!pushes.is_empty()).then_some(pushes).ok_or("not yet")
-    });
-    assert_eq!(called.await.unwrap(), [(Some(chat), vec![phone])]);
-
-    story.world.net.restart_daemon("desk").await.unwrap();
-    story.until_task_opens(0).await;
-    story.world.end().await;
-}
-
-const LEFT: &str = "left-by-the-shop-on-purpose";
 
 /// Everywhere on the disk of a real machine that has what is on standard
 /// input in it, but for amux's own folder of what a sandbox was given, and
@@ -617,26 +665,6 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     String::from_utf8(looked.stdout).unwrap()
 }
 
-/// What the packed shop's own script comes to, which the stories' scripts are
-/// tried instead of.
-const PACKED: &str = "eda0f9f2fe9fdb4a44ef9402f107e89e7ead18fe8d6c91927608837c9a4cafcc";
-
-/// Has the desk know `setup` as what sets the shop up.
-fn knows(world: &World, setup: &str, check: &str) {
-    let known = SharedSetUp {
-        script: Some(wire::SetUpScript {
-            setup: setup.into(),
-            checks: vec![check.into()],
-            instead_of: PACKED.into(),
-            ..wire::SetUpScript::default()
-        }),
-        ..SharedSetUp::default()
-    };
-    let desk = world.net.runtime("desk").unwrap();
-    let name = format!("set-up/{SHOP}");
-    desk.shared().set(&name, known.encode_to_vec()).unwrap();
-}
-
 fn share_env(world: &World, address: &str, contents: &str) {
     let env = wire::SharedEnvFile {
         contents: contents.as_bytes().to_vec(),
@@ -644,82 +672,6 @@ fn share_env(world: &World, address: &str, contents: &str) {
     let desk = world.net.runtime("desk").unwrap();
     let name = format!("env/{address}/.env");
     desk.shared().set(&name, env.encode_to_vec()).unwrap();
-}
-
-/// By hand, on real machines: the shop's own script passes, the disk is
-/// cleaned and kept, and a machine made from it has nothing on it of what its
-/// person gave, and nothing running of what the trial left.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_real_disk_is_kept_with_nothing_of_its_persons() {
-    if Real::asked_for().is_none_or(|real| real.real_agents) {
-        return;
-    }
-    let mut story = Story::new(&[], Vec::new()).await;
-    share_env(
-        &story.world,
-        SHOP,
-        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
-    );
-    // What it leaves on the disk on purpose shows that the look finds things.
-    let leaves = format!(
-        "echo ready >> node_modules\necho {LEFT} > /var/tmp/of-the-shop\n\
-         (sleep 54321 >/dev/null 2>&1 &)\nsleep 1\npgrep -f 'sleep 5432[1]' > /var/tmp/ran\n"
-    );
-    knows(
-        &story.world,
-        &leaves,
-        "test -s node_modules && test -s /var/tmp/ran",
-    );
-    let from = std::time::Instant::now();
-    story.start().await;
-    story.until_stands(SetUpStanding::Ready).await;
-    println!("set up in {:.0?}", from.elapsed());
-    story.until_task_opens(0).await;
-    println!("the task opened after {:.0?}", from.elapsed());
-    let known = story.known();
-    let left = looks_through_copy(&story.world, &known, LEFT).await;
-    assert_eq!(left.trim(), "/var/tmp/of-the-shop\n0");
-    let found = looks_through_copy(&story.world, &known, SECRET).await;
-    assert_eq!(
-        found.trim(),
-        "0",
-        "files with it, and programs left running"
-    );
-    story.world.end().await;
-}
-
-/// By hand, on real machines: a script that works and writes the person's
-/// secret in three places a setup may, one in base64. The disk is not kept,
-/// and each place is named.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_real_disk_with_a_secret_on_it_is_not_kept() {
-    if Real::asked_for().is_none_or(|real| real.real_agents) {
-        return;
-    }
-    let mut story = Story::new(&[], Vec::new()).await;
-    share_env(
-        &story.world,
-        SHOP,
-        &format!("PORT=3000\nSTRIPE_KEY={SECRET}\n"),
-    );
-    let leaks = "cp .env /var/tmp/of-the-shop\n. ./.env\n\
-                 printf 'shop:%s' \"$STRIPE_KEY\" | base64 -w0 > /etc/of-the-shop\n\
-                 mkdir -p ~/.cache/shop && printf '{\"key\":\"%s\"}' \"$STRIPE_KEY\" \
-                 > ~/.cache/shop/settings.json\n";
-    knows(&story.world, leaks, "true");
-    story.start().await;
-    let told = story.world.until("the disk to be refused", || async {
-        let said = story.known().run.unwrap_or_default().said;
-        said.contains("STRIPE_KEY")
-            .then(|| said.clone())
-            .ok_or(said)
-    });
-    let told = told.await.unwrap();
-    for place in ["/var/tmp/of-the-shop", "/etc/of-the-shop", "settings.json"] {
-        assert!(told.contains(place), "{place} is not in: {told}");
-    }
-    assert_eq!(story.known().copies, []);
-    story.world.end().await;
 }
 
 /// How long all the story's machines have been up, looked at every few
@@ -790,14 +742,15 @@ PY"#;
     String::from_utf8(ran.await.unwrap().stdout).unwrap()
 }
 
-/// By hand alone, as it spends its owner's plan: a real Claude works out how
-/// a repository it never saw is set up, and a task starts from what it made.
+/// By hand alone, as it spends its owner's plan: a real Claude is given each
+/// of the tasks in a sandbox of its own, one after the other. Whatever setup
+/// one proposes is said yes to, and the next starts once that was tried.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_sets_a_repository_up() {
-    let Some(real) = Real::with_real_agents().filter(|real| !real.repository.is_empty()) else {
+    let Some(real) = Real::with_real_agents().filter(|real| !real.tasks.is_empty()) else {
         return;
     };
-    let story = Story::new(&[], Vec::new()).await;
+    let mut story = Story::new(&[]).await;
     let desk = story.world.net.runtime("desk").unwrap();
     let token = real.key("claude");
     let sign_in = wire::SharedSignIn {
@@ -813,84 +766,74 @@ async fn a_real_claude_sets_a_repository_up() {
         share_env(&story.world, &real.repository, &env);
     }
     let up = awake(&story.world);
-    let agent = wire::CreateAgentRequest {
-        agent_id: story.world.agent.as_bytes().to_vec(),
-        name: Some("says-ready".into()),
-        provider: "claude".into(),
-        settings: Some(wire::AgentSettings {
+    let most = Duration::from_secs(20 * 60);
+    let mut known = SharedSetUp::default();
+    for (at, words) in real.tasks.iter().enumerate() {
+        println!("\n=== task {at}: {words}");
+        (story.world.sandbox, story.world.agent) = (Uuid::new_v4(), Uuid::new_v4());
+        let (sandbox, agent) = (story.world.sandbox, story.world.agent);
+        story.tasks.push((sandbox, agent));
+        let mut asked = story
+            .world
+            .task("does-it", Some(submission(b"the-task", words)));
+        asked.repository.clone_from(&real.repository);
+        asked.agent.as_mut().unwrap().settings = Some(wire::AgentSettings {
             model: Some("sonnet".into()),
             ..wire::AgentSettings::default()
-        }),
-        initial_prompt: Some(net_harness::submission(
-            b"what-is-in-there",
-            "Run this repository's own tests, or its build where it has none, the way its own \
-             documentation says to. If the whole suite takes over five minutes, run a large part \
-             of it. Install nothing, start no server or database, and fix nothing: whether that \
-             works at once here is what I want to know. Answer with the command, how many passed \
-             and failed, and anything that was missing.",
-        )),
-        ..wire::CreateAgentRequest::default()
-    };
-    let asked = wire::StartTaskRequest {
-        sandbox_id: story.world.sandbox.as_bytes().to_vec(),
-        repository: real.repository.clone(),
-        agent: Some(agent),
-        ..wire::StartTaskRequest::default()
-    };
-    let mut service = story.world.service("desk").await;
-    service.start_task(asked).await.unwrap();
-    let from = std::time::Instant::now();
-    let know = || {
-        let known = desk
-            .shared()
-            .read(|list| node::shared::sandboxes::set_up(list, &real.repository));
-        known.unwrap_or_default()
-    };
-    let mut last = String::new();
-    let most = Duration::from_secs(20 * 60);
-    let known = loop {
-        let known = know();
-        let run = known.run.clone().unwrap_or_default();
-        let now = format!(
-            "trial {:?} tried {} failed {} lost {} {:?} {}",
-            run.trial.as_ref().map(|trial| (trial.of, trial.passed)),
-            run.tried,
-            run.failures,
-            run.losses,
-            run.standing(),
-            run.said,
-        );
-        if now != last {
-            println!("{:>4.0} s {now}", from.elapsed().as_secs_f32());
-            last = now;
+        });
+        let mut service = story.world.service("desk").await;
+        let from = std::time::Instant::now();
+        let took = |what: &str| println!("{:>5.0} s {what}", from.elapsed().as_secs_f32());
+        service.start_task(asked).await.unwrap();
+        let mut last = String::new();
+        let mut answered = 0;
+        loop {
+            let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+            let phase = row.await.unwrap().map(|row| row.status.phase());
+            let run = desk
+                .shared()
+                .read(|list| node::shared::sandboxes::set_up(list, &real.repository));
+            known = run.unwrap_or_default();
+            let run = known.run.clone().unwrap_or_default();
+            let copying = known.run.is_some() && run.standing() == wire::SetUpStanding::Working;
+            let ends = run.said.lines().last().unwrap_or_default();
+            let now = format!(
+                "{phase:?}, copy {:?}, ran {}: {ends}",
+                run.standing(),
+                run.ran
+            );
+            if now != last {
+                took(&now);
+                last = now;
+            }
+            let held = desk
+                .shared()
+                .read(|list| node::shared::sandboxes::proposal(list, HostId::from(sandbox)));
+            let proposal = held.and_then(|held| held.proposal);
+            if let Some(proposal) = proposal.filter(|it| it.number > answered) {
+                answered = proposal.number;
+                took(&format!("proposed: {}", proposal.summary));
+                if let Some(script) = proposal.script {
+                    println!(
+                        "--- setup\n{}--- resume\n{}---",
+                        script.setup, script.resume
+                    );
+                    story.answer(at, answered, SetUpAnswer::Use).await;
+                }
+                continue;
+            }
+            if phase == Some(wire::Phase::Idle) && !copying && !run.tells {
+                break;
+            }
+            assert!(from.elapsed() < most, "it took too long");
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        if run.standing() != SetUpStanding::Working && known.run.is_some() {
-            break known;
-        }
-        if from.elapsed() > most {
-            break known;
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    };
-    println!("{:#?}", known.script);
-    let chat = known.run.clone().unwrap().chat_sandbox_id;
-    let chat = Uuid::from_slice(&chat).unwrap();
-    println!("the setup's chat: {}", did(&story.world, chat).await);
-    assert_eq!(known.run.clone().unwrap().standing(), SetUpStanding::Ready);
-    let agent = story.world.agent;
-    let is_done = until_within("the task to be done", most, || async {
-        let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
-        let phase = row.await.unwrap().map(|row| row.status.phase());
-        (phase == Some(wire::Phase::Idle))
-            .then_some(())
-            .ok_or(format!("{phase:?}"))
-    });
-    is_done.await.unwrap();
-    println!("the task was done after {:.0?}", from.elapsed());
-    println!("the task: {}", did(&story.world, story.world.sandbox).await);
+        println!("what it did: {}", did(&story.world, sandbox).await);
+    }
+    let up = *up.lock().unwrap();
     println!(
-        "its machines were up for {:.0?} in all",
-        *up.lock().unwrap()
+        "\nits machines were up for {up:.0?} in all, copies: {:?}",
+        known.copies
     );
     let secrets = [Some(&*token), is_ours.then_some(SECRET)];
     for secret in secrets.into_iter().flatten() {

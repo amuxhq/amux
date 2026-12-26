@@ -1036,6 +1036,16 @@ fn input_of(chat: &ChatId, input_id: Vec<u8>, act: KindAct, told: &Told) -> Opti
     Some(Input::new(input_id, act_input(kind, act)?))
 }
 
+/// Sends the agent these words of its person's, from outside the message
+/// being written.
+pub(crate) fn say(chat: &ChatId, text: String, cx: &mut Cx<'_>) {
+    let prompt = PromptInput {
+        text,
+        ..PromptInput::default()
+    };
+    send_act(chat, KindAct::Prompt(prompt), cx);
+}
+
 fn send_act(chat: &ChatId, act: KindAct, cx: &mut Cx<'_>) -> Option<Vec<u8>> {
     let id = cx.new_id();
     let input = input_of(chat, id, act, cx.told())?;

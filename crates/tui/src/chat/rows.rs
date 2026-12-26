@@ -680,6 +680,10 @@ fn body(row: &Row, expanded: bool, width: usize, theme: Theme) -> Vec<Line<'stat
             }
             lines
         }
+        RowKind::SetUpReady { repository } => {
+            let said = format!("New sandboxes for {repository} start ready");
+            vec![head(("✓", theme.muted()), &said, "", "", width, theme)]
+        }
         RowKind::Unrecognized { what, summary } => {
             vec![head(
                 ("?", theme.muted()),

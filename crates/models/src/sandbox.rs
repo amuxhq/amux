@@ -47,7 +47,6 @@ use sandbox_core::provider::{
     Facts, From, Listing, Machine as Listed, MachineName, MachineRef, Power, ProviderError, Size,
 };
 use sandbox_core::rest::{Act, Rest, Ways, Work};
-use sandbox_core::setup::{Ended, Run, Start, start};
 use shared_values::List;
 
 use crate::{Machine, Property};
@@ -109,8 +108,6 @@ pub enum Plant {
     NamesTooLate,
     /// A lost machine is made again, empty.
     ForgetsItWasThere,
-    /// The agent starts whether or not setup has ended.
-    StartsBeforeSetUp,
     /// What a device tells the sandbox replaces what others told it.
     TellsOverNewer,
     /// A device that restarts takes what it finds in the list as known.
@@ -380,7 +377,6 @@ struct Witness {
     lost_after_clean_end: bool,
     raised_for_nothing: bool,
     not_raised: bool,
-    started_early: bool,
     obeyed_removed: bool,
     made_again: bool,
     just: Just,
@@ -402,8 +398,6 @@ struct Just {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct State {
     now: Ms,
-    /// How its repository's setup stands, as every device has it.
-    set_up: Run,
     devices: [Dev; 2],
     vms: Vec<Vm>,
     late: Vec<Call>,
@@ -471,9 +465,6 @@ pub enum Action {
     Sends(usize),
     /// A machine that was starting runs, or one that was stopping is asleep.
     Moves(u8),
-    /// Its repository's setup, which goes on beside this and which
-    /// [`crate::set_up`] explores, is given up.
-    SetUpEnds,
     TurnEnds(u8),
     /// With nothing going on for long enough, the sandbox settles.
     GoesIdle(u8),
@@ -568,14 +559,7 @@ impl Dev {
     }
 
     /// What it asks itself what is next with, as `model` has it.
-    fn asks(
-        &self,
-        kept: &Kept,
-        deleted: bool,
-        set_up: &Run,
-        model: &SandboxLife,
-        now: Ms,
-    ) -> (Entry, Seen) {
+    fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife, now: Ms) -> (Entry, Seen) {
         let left_at_work = self.link.is_none()
             && self.device.power() != Some(Power::Running)
             && at_work(&self.copy.chat);
@@ -590,8 +574,6 @@ impl Dev {
             wanted: self.wants() || anybody && self.task,
             behind: left_at_work.then_some(heard),
             has_task: self.task,
-            waits: start(Some(set_up), false, false) == Start::Wait
-                && !model.planted(Plant::StartsBeforeSetUp),
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
             // What it is for, moving a time limit, is left out.
@@ -925,7 +907,7 @@ impl SandboxLife {
             return;
         };
         dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, &s.set_up, self, s.now);
+        let (entry, seen) = dev.asks(&kept, deleted, self, s.now);
         let mut asked = dev.device.clone();
         if !matches!(asked.next(&entry, seen, &self.facts, s.now), Next::Do(_)) {
             dev.device = asked;
@@ -944,7 +926,7 @@ impl SandboxLife {
             return Acted::Nothing;
         };
         dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, &s.set_up, self, now);
+        let (entry, seen) = dev.asks(&kept, deleted, self, now);
         let mut next = dev.device.next(&entry, seen, &self.facts, now);
         if let Next::Wait(until) = next
             && hurried
@@ -1320,25 +1302,12 @@ impl SandboxLife {
         true
     }
 
-    fn set_up_ends(s: &mut State) -> bool {
-        let ends = s.set_up.is_under_way();
-        s.set_up.ended = s.set_up.ended.or(Some(Ended::GaveUp));
-        ends
-    }
-
     fn turn_ends(&self, s: &mut State, at: usize) -> bool {
-        let State {
-            vms,
-            devices,
-            seen,
-            set_up,
-            ..
-        } = s;
+        let State { vms, devices, .. } = s;
         let vm = &mut vms[at];
         if !vm.runs() || vm.daemon.is_none() || vm.settled || !at_work(&vm.disk.chat) {
             return false;
         }
-        seen.started_early |= set_up.is_under_way();
         // Told from what it wrote before it last lost something.
         let entry = OWN | vm.lives << 4 | vm.disk.chat.len() as u8;
         vm.write(entry, devices);
@@ -1540,7 +1509,6 @@ impl SandboxLife {
     /// Everything that happens by itself at this moment, one step of it.
     fn goes_on(&self, s: &mut State) -> bool {
         self.arrives(s, 0)
-            || Self::set_up_ends(s)
             || (0..2).any(|at| Self::hears(s, at))
             || (0..s.vms.len()).any(|at| {
                 self.settle(&mut s.vms[at])
@@ -1790,7 +1758,6 @@ impl Machine for SandboxLife {
         let state = State {
             now: 0,
             devices: [first, Dev::new(List::default())],
-            set_up: Run::begin(None, 0, false),
             vms: Vec::new(),
             late: Vec::new(),
             counts: Counts::default(),
@@ -1811,10 +1778,6 @@ impl Machine for SandboxLife {
     }
 
     fn actions(&self, s: &State, out: &mut Vec<Action>) {
-        // Until a device has a task for it, nothing would tell when it ended.
-        if s.set_up.is_under_way() && s.devices.iter().any(|dev| dev.on && dev.task) {
-            out.push(Action::SetUpEnds);
-        }
         let n = &s.counts;
         let behind = Self::share(s) && s.devices[0].list != s.devices[1].list;
         for at in 0..2 {
@@ -2039,7 +2002,6 @@ impl Machine for SandboxLife {
                 let at = vm(s, id)?;
                 self.moves(&mut s.vms[at])
             }
-            Action::SetUpEnds => Self::set_up_ends(s),
             Action::TurnEnds(id) => {
                 let at = vm(s, id)?;
                 self.turn_ends(s, at)
@@ -2182,10 +2144,6 @@ impl Machine for SandboxLife {
                 |_, s: &State| !s.seen.not_raised,
             ),
             Property::always(
-                "the agent starts only once setup passed, gave up or was skipped",
-                |_, s: &State| !s.seen.started_early,
-            ),
-            Property::always(
                 "a removed device controls nothing once the sandbox has heard",
                 |_, s: &State| {
                     let undone = s.vms.iter().any(|vm| {
@@ -2264,9 +2222,6 @@ impl Machine for SandboxLife {
 impl fmt::Debug for State {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "at {}s", self.now / 1_000)?;
-        if self.set_up.is_under_way() {
-            write!(f, ", its repository is being set up")?;
-        }
         for (at, dev) in self.devices.iter().enumerate() {
             write!(f, "\n       device {at}:")?;
             if !dev.on {

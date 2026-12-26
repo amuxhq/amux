@@ -88,15 +88,6 @@ pub fn apply(
     os::fs::write_durably(&record, &now)
 }
 
-/// Has the next [`apply`] put every file there as its person has it, whatever
-/// became of it here.
-pub fn forget(places: &Places) -> io::Result<()> {
-    match std::fs::remove_file(record(places)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,9 +124,6 @@ mod tests {
         std::fs::write(project.join("web/.env"), "A=agent").unwrap();
         apply(&first);
         assert_eq!(read("web/.env").as_deref(), Some("A=agent"));
-        forget(&places).unwrap();
-        apply(&first);
-        assert_eq!(read("web/.env").as_deref(), Some("A=1"));
         apply(&[file("web/.env", "A=2")]);
         assert_eq!(read("web/.env").as_deref(), Some("A=2"));
         std::fs::write(project.join(".env"), "its own").unwrap();

@@ -178,7 +178,7 @@ impl Daemon {
             name: row.name,
             notice: row.notice,
             terminal: None,
-            set_up_waits: None,
+            set_up: None,
             recipients,
         }
     }

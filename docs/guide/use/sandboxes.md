@@ -155,33 +155,42 @@ agent has it, and otherwise one that never asks.
 
 ## The first sandbox of a repository
 
-Before the first agent starts, amux gets the repository ready: its packages
-installed, what it needs running, its tests passing. It keeps that machine's
-disk, and every later sandbox starts from it, so your agents don't wait for
-an install again.
+The first agent you start in a repository sets it up before it begins on your
+task: it installs what the project needs, gets it running, and writes down how.
+You can watch it in the chat. It takes a few minutes, once.
 
-If the repository has a script at `.agents/setup`, amux tries that. If it
-hasn't, an agent works one out in a chat of its own, which you can open and
-write to. It uses your Claude or Codex plan, once. The chat you started says
-how far it is, and begins when the setup is done.
+Then it asks whether your new sandboxes should start that way. You see the
+whole script, and what won't work. The agent doesn't wait: it's already on your
+task, and you can answer whenever you like, on any of your devices.
 
-- **You don't want to wait:** choose **Start Without Setup** in your chat. That
-  agent starts on a plain clone.
-- **It has a question:** the setup's chat asks you, as any agent does.
-- **It started on your phone:** keep amux open there, or open it when the
-  notification says to. The device that began a setup sees it through.
-- **It didn't work:** after three tries amux gives up and starts your agent on
-  a plain clone, telling it what failed. **Set Up Again**, beside the
-  repository on **Sandboxes**, has another go.
+- **Use This Setup** keeps it. amux runs it once on a clean machine and keeps
+  that machine's disk, and every later sandbox starts from it. If it doesn't
+  work there, your agent hears why and can propose another.
+- **Use and Open a Pull Request**, under the arrow, also asks the agent to add
+  the script to the repository, so your whole team has it.
+- **Don't Use** leaves things as they are. You aren't asked about the same
+  script again.
+- **Reply Instead** tells the agent what to change.
+
+If you'd rather it went straight to your task, say so in your message.
+
+Now and then an agent needs something that isn't in the setup, and asks to add
+it. You see only what changes. New sandboxes use it from then on, and the ones
+you have stay as they are. **Sandboxes** says which chat changed the setup, and
+shows the script under **View Script**.
+
+Read a setup before you accept it, above all when the chat works on somebody
+else's pull request. Every later sandbox runs it, with your sign-ins there.
 
 When your packages change, the next sandbox updates itself before its agent
 starts, and amux saves a new disk for those after it.
 
 To have the same setup everywhere, commit your own script as `.agents/setup`.
-It runs as a shell script in a fresh clone, on Ubuntu, and may run more than
-once. Put what has to be started each time, such as a database, in
-`.agents/resume`. If the project needs settings that your shared `.env` file
-hasn't got, add those there too: every sandbox gets `.env` as you shared it.
+amux then uses that one and asks you nothing. It runs as a shell script in a
+fresh clone, on Ubuntu, and may run more than once. Put what has to be started
+each time, such as a database, in `.agents/resume`. If the project needs
+settings that your shared `.env` file hasn't got, add those there too: every
+sandbox gets `.env` as you shared it.
 
 amux searches the disk before it keeps it. If your setup wrote a sign-in or a
 secret from a `.env` file somewhere else on it, amux doesn't keep that disk.
@@ -287,7 +296,6 @@ boat, yours names the provider you use.
 | This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. |
 | This sandbox started but didn't answer, so amux stopped it | Choose **Try Again**. |
-| The repository isn't fully set up | Its setup failed, or its packages did not install. Your agent works all the same. **Open Setup** shows what went wrong. |
-| Open amux on another device to carry on | The setup began there. Open amux on it. |
+| The repository isn't fully set up | Its setup failed in this sandbox, or its packages did not install. Your agent works all the same: ask it to look. |
 | boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
 | Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |

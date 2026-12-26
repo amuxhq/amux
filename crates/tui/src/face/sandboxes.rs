@@ -122,7 +122,8 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
         }
     }
     if let Some(first) = &it.first {
-        doc.para(&first.words, MARGIN, theme.muted());
+        let said = format!("{} {}", first.title, first.words);
+        doc.para(&said, MARGIN, theme.muted());
         if let Some(over) = &first.env_words {
             doc.para(over, MARGIN, theme.muted());
         }
@@ -214,13 +215,21 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
 
 fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
     let theme = doc.theme;
-    let said = match &it.count {
-        Some(count) => format!("{} · {count}", it.line),
-        None => it.line.clone(),
+    let said = match (&it.trouble, &it.changed, &it.count) {
+        (Some(trouble), ..) => format!("{trouble} {}", it.line),
+        (None, Some(changed), _) => {
+            format!("{} · {} {}", it.line, changed.words, changed.chat.label)
+        }
+        (None, None, Some(count)) => format!("{} · {count}", it.line),
+        (None, None, None) => it.line.clone(),
+    };
+    let ink = match it.trouble {
+        Some(_) => theme.warning(),
+        None => theme.muted(),
     };
     let name = (it.name.as_str(), theme.text());
-    named(doc, name, column, (&said, theme.muted()), |doc| {
-        for one in &it.buttons {
+    named(doc, name, column, (&said, ink), |doc| {
+        for one in it.why.iter().chain(&it.buttons) {
             doc.offer(&verb(one), &one.act);
         }
     });
@@ -274,6 +283,15 @@ pub(super) fn sheet(
     }
     if let Some(command) = &it.command {
         doc.blank().para(command, UNDER, theme.code());
+    }
+    for (path, text) in &it.files {
+        doc.blank()
+            .line()
+            .put("  ", theme.muted())
+            .put(path, theme.muted());
+        for line in text.lines() {
+            doc.para(line, UNDER, theme.code());
+        }
     }
     if !it.ticks.is_empty() {
         doc.blank();

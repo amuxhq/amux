@@ -61,13 +61,27 @@ pub struct RepositoryRow {
     pub mark: Option<crate::Repository>,
     /// How far it is from sandboxes starting ready.
     pub line: String,
-    /// "2 awake, 9 asleep"; none with no sandboxes.
+    /// "2 awake, 9 asleep"; none with no sandboxes, or where something else is
+    /// said in its place.
     pub count: Option<String>,
+    pub changed: Option<SetUpChanged>,
+    /// It could not be set up, said before its line, which is why.
+    pub trouble: Option<String>,
+    /// To the chat that says more of why.
+    pub why: Option<SandboxButton>,
     pub buttons: Vec<SandboxButton>,
     /// The sizes its new sandboxes can have.
     pub sizes: Vec<SizeChoice>,
     /// The .env files its sandboxes get, each with what takes it away.
     pub env: Vec<(String, SandboxButton)>,
+}
+
+/// A setup that is another than it was not long ago: the words, and then the
+/// chat it was changed in, by its title.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetUpChanged {
+    pub words: String,
+    pub chat: SandboxButton,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +142,8 @@ pub struct SandboxSheet {
     pub code: Option<String>,
     /// To be run on a server.
     pub command: Option<String>,
+    /// Files shown whole: each one's path, and what is in it.
+    pub files: Vec<(String, String)>,
     pub ticks: Vec<EnvTick>,
     pub field: Option<SheetField>,
     /// What is on its way.
@@ -293,36 +309,38 @@ impl Sandboxes {
         at: &wire::SandboxRepositoryStatus,
     ) -> RepositoryRow {
         let address = || at.address.clone();
-        let again = |label: &str| self.button(profile, label, SandboxesAct::SetUp(address()));
-        let open = || {
-            let by = &at.set_up_sandbox_id;
-            known.chat_of(by)?;
-            let open = SandboxesAct::OpenChat(ByteKey(by.clone()));
-            Some(self.button(profile, "Open Setup", open))
+        let open = |label: &str, chat: &wire::AgentRef| {
+            known.chat_of(&chat.host_id)?;
+            let open = SandboxesAct::OpenChat(ByteKey(chat.host_id.clone()));
+            Some(self.button(profile, label, open))
         };
-        let (line, set_up) = match at.set_up_standing() {
-            SetUpStanding::Working => {
-                let needs = known.set_up_needs(at);
-                let line = words::being_set_up(at.set_up_step(), needs.as_deref());
-                (line, open().into_iter().collect())
-            }
-            SetUpStanding::Ready => {
-                let script = at.set_up.as_ref();
-                let stand_ins = script.map_or(&[][..], |script| &script.stand_ins);
-                (words::starts_ready(stand_ins), vec![again("Set Up Again")])
-            }
-            SetUpStanding::Failed => {
-                let open = open().into_iter();
-                (
-                    "Isn’t fully set up".to_owned(),
-                    open.chain([again("Set Up Again")]).collect(),
-                )
-            }
-            SetUpStanding::Unspecified => {
-                let line = "Set up with its first sandbox".to_owned();
-                (line, vec![again("Set Up Now")])
-            }
+        let script = at.set_up.as_ref();
+        let line = match at.copy_standing() {
+            _ if !at.not_set_up.is_empty() => at.not_set_up.clone(),
+            _ if !at.copies.is_empty() => words::STARTS_READY.to_owned(),
+            SetUpStanding::Working => words::GETTING_READY.to_owned(),
+            _ if script.is_some() => words::SETS_ITSELF_UP.to_owned(),
+            _ if at.sets_up_first => "Set up with its first sandbox".to_owned(),
+            _ => "Isn’t set up".to_owned(),
         };
+        let by = script.and_then(|script| script.chat.as_ref());
+        let changed = script.filter(|script| script.changed).and_then(|script| {
+            let day = crate::devices::list::day_words(script.saved_at_ms, &jiff::Zoned::now())?;
+            let chat = by.filter(|_| day == "today")?;
+            let named = known.chat_of(&chat.host_id)?;
+            let title = ui_state::shown_name(known.fleet?.agent(&named)?);
+            Some(SetUpChanged {
+                words: words::set_up_changed(&day),
+                chat: open(title, chat)?,
+            })
+        });
+        let view = script.map(|_| {
+            let view = SandboxesAct::ViewScript(address());
+            self.button(profile, "View Script", view)
+        });
+        let its = by.and_then(|chat| open("Open Its Chat", chat));
+        let why = at.not_set_up_chat.as_ref();
+        let why = why.and_then(|chat| open("Open Chat", chat));
         let find = SandboxesAct::FindEnv(address());
         let share = self.button(profile, "Share .env Files", find);
         // They are read from the checkout of the device in hand, and a phone
@@ -343,12 +361,15 @@ impl Sandboxes {
         let awake = of(|power| matches!(power, SandboxPower::Awake | SandboxPower::Starting));
         let asleep = of(|power| power == SandboxPower::Asleep);
         RepositoryRow {
-            count: words::counted_awake(awake, asleep),
+            count: words::counted_awake(awake, asleep)
+                .filter(|_| changed.is_none() && at.not_set_up.is_empty()),
+            changed,
+            trouble: (!at.not_set_up.is_empty()).then(|| words::NOT_SET_UP.to_owned()),
+            why,
             name: words::repository(&at.address).to_owned(),
             mark: crate::Repository::of(Some(&at.address), ""),
-            line: line.to_owned(),
-            buttons: set_up
-                .into_iter()
+            line,
+            buttons: (view.into_iter().chain(its))
                 .chain(checks_out.then_some(share))
                 .collect(),
             sizes: (sizes.into_iter())
@@ -483,6 +504,7 @@ impl Sandboxes {
             words: Vec::new(),
             code: None,
             command: None,
+            files: Vec::new(),
             ticks: Vec::new(),
             field: None,
             working: None,
@@ -679,6 +701,20 @@ impl Sandboxes {
                 ));
                 sheet.loses = true;
                 sheet.buttons.push(button("Delete", SandboxesAct::Confirm));
+            }
+            Sheet::Script(address) => {
+                let at = known.and_then(|known| known.repository(address));
+                let script = at.and_then(|at| at.set_up.as_ref()?.script.as_ref())?;
+                sheet.title = format!("How {} Is Set Up", words::repository(address));
+                let files = [
+                    (".agents/setup", &script.setup),
+                    (".agents/resume", &script.resume),
+                ];
+                let files = files.into_iter().filter(|(_, text)| !text.is_empty());
+                sheet.files = files
+                    .map(|(path, text)| (path.to_owned(), text.trim_end().to_owned()))
+                    .collect();
+                sheet.put_away.label = "Done".to_owned();
             }
             Sheet::RaiseLimit(id) => {
                 let name = provider(id);

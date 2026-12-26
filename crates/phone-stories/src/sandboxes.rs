@@ -23,6 +23,7 @@ pub const SCENES: &[Scene] = &[
     starting_one,
     the_first,
     in_its_chat,
+    setting_up,
     deleting,
     a_lost_device,
 ];
@@ -224,6 +225,29 @@ fn the_first(screens: &Screens) {
     });
     at.new_sandbox();
     at.show(screens, "sandboxes.new-first");
+}
+
+/// An agent proposes how the shop is set up, then another line of it where
+/// what it works on is a stranger's; and what is said once one is used.
+fn setting_up(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let agent = at.in_chat();
+    at.sandbox_is(|it| shown::proposes(it, &agent.agent));
+    at.show(screens, "sandboxes.set-up");
+    at.sandbox_is(|it| {
+        shown::proposes_a_change(it, &agent.agent);
+        it.outside_author = Some("pat-dev".to_owned());
+    });
+    at.show(screens, "sandboxes.set-up-change");
+    at.sandbox_is(|it| {
+        it.set_up_ready = Some(wire::SetUpReady {
+            agent_id: agent.agent.clone(),
+            at_ms: i64::MAX,
+        });
+    });
+    at.show(screens, "sandboxes.set-up-ready");
+    at.does(SandboxesAct::ViewScript(SHOP.to_owned()));
+    at.show(screens, "sandboxes.set-up-script");
 }
 
 fn in_its_chat(screens: &Screens) {

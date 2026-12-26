@@ -65,6 +65,9 @@ pub struct Real {
     /// The repository a real agent sets up, `github.com/<owner>/<name>`.
     #[serde(default)]
     pub repository: String,
+    /// What a person asks of it, each a task of its own.
+    #[serde(default)]
+    pub tasks: Vec<String>,
     /// A key that opens that one and nothing else, where it is private.
     #[serde(default)]
     pub repository_key: Option<PathBuf>,

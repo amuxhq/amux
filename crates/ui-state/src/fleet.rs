@@ -186,6 +186,19 @@ pub enum FleetMsg {
     StandInMade(AgentKey),
     /// The agent's host did not make it: its stand-in goes.
     DropStandIn(AgentKey),
+    /// Every setup agents in sandboxes propose that nobody has answered.
+    SetUps(BTreeMap<AgentKey, SetUpProposed>),
+}
+
+/// How an agent in a sandbox proposes its repository is set up, while its
+/// person has not answered. The agent works on meanwhile, so its row says
+/// nothing of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetUpProposed {
+    /// As its person calls it: `shop`.
+    pub repository: String,
+    /// It changes the setup there is.
+    pub changes: bool,
 }
 
 /// Parent edges, derived from the agent rows.
@@ -257,6 +270,7 @@ pub struct FleetState {
     seen: BTreeMap<AgentKey, u64>,
     /// Of those, the ones for the driver to tell the agent's host.
     untold_seen: BTreeSet<AgentKey>,
+    set_ups: BTreeMap<AgentKey, SetUpProposed>,
 }
 
 impl FleetState {
@@ -266,6 +280,11 @@ impl FleetState {
 
     pub fn caught_up(&self) -> bool {
         self.caught_up
+    }
+
+    /// The setup the agent proposes, while its person has not answered.
+    pub fn set_up_proposed(&self, agent: &AgentKey) -> Option<&SetUpProposed> {
+        self.set_ups.get(agent)
     }
 
     pub fn connection(&self) -> Connection {
@@ -492,6 +511,10 @@ impl FleetState {
                     self.held_closes.insert(agent.clone());
                 }
                 changed.insert(agent);
+            }
+            FleetMsg::SetUps(set_ups) => {
+                changed.extend(self.set_ups.keys().chain(set_ups.keys()).cloned());
+                self.set_ups = set_ups;
             }
             FleetMsg::DropClose(agent) => {
                 if self.held_closes.remove(&agent) {

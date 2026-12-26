@@ -73,7 +73,6 @@ impl World {
             wanted,
             behind: self.behind.filter(|_| !self.linked()),
             has_task: wanted,
-            waits: false,
             linked: self.linked(),
             resting: self.linked() && self.resting,
             busy: self.linked() && !self.resting,

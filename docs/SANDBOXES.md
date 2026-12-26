@@ -226,6 +226,17 @@ special cases and names no provider.
 - **A wake may be on a new machine,** as it always is at another size. boat
   puts its own tools, `claude` among them, back over whatever replaced them.
   Every other file stays, ours in `/usr/local/bin` included.
+- **After more than about ten minutes asleep, every wake is on a new machine.**
+  boat takes from 9 to 23 seconds to bring one up, before anything of ours
+  runs, so no answer comes within a few seconds then. It counts as one of the
+  day's starts, as another size does.
+- **Files come back when they are first used,** each fetched whole. A program
+  is as slow to start as it is large: a test build of amux, 250 MB, took up to
+  6 seconds at such a wake, and its own start half a second more. So nothing
+  large may be fetched or read before the daemon runs.
+- **It has 2 GB of swap and no program that watches memory.** Filled up, by a
+  build among others, it went on answering while the kernel ended the largest
+  program. Its command service can go quiet for a minute meanwhile.
 - **The person's default environment at boat reaches the machine,** its
   variables and sign-ins with it. Asked for without one, a machine has no key
   of its own and can't put itself to sleep.

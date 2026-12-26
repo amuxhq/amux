@@ -82,17 +82,3 @@ fn one_starts_with_nothing_written_and_its_chat_is_on_top() {
         assert!(matches!(p.stack()[..], [PhonePage::Chat(_)]));
     });
 }
-
-#[test]
-fn a_server_of_ones_own_begins_where_devices_are_added() {
-    on_each_phone(|mut p| {
-        p = with_sandboxes(p);
-        new_sandbox(&mut p);
-        for act in [SandboxesAct::AskServer, SandboxesAct::AddDevice] {
-            p.go(Act::Sandboxes(p.profile(), act));
-        }
-        assert_eq!(p.frame().tab, Tab::Devices);
-        assert_eq!((p.stack(), p.sheet()), (vec![], None));
-        assert!(p.app.screen().pages.sandboxes_around.sheet.is_none());
-    });
-}

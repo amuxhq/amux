@@ -212,21 +212,6 @@ pub fn connect_refused(theme: Theme) -> Shown {
     seen.into()
 }
 
-pub fn server_first(theme: Theme) -> Shown {
-    let mut seen = on_the_page(theme, Sandboxes::all_well);
-    does(&mut seen, SandboxesAct::AskServer);
-    seen.into()
-}
-
-pub fn server(theme: Theme) -> Shown {
-    let mut seen = on_the_page(theme, Sandboxes::all_well);
-    let refuses = "studio isn’t set up for sandboxes.".to_owned();
-    seen.here.sandboxes(|at| at.refuses = Some(refuses));
-    let here = ByteKey(seen.here.host_id());
-    does(&mut seen, SandboxesAct::ConnectServer(here));
-    seen.into()
-}
-
 fn signing_in(theme: Theme, program: &str) -> Shown {
     let (mut seen, _) = boxed(theme, Sandboxes::signs_in);
     does(&mut seen, SandboxesAct::SignIn(program.to_owned()));

@@ -132,16 +132,18 @@ pub fn facts() -> Server {
     .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
 }
 
-/// What root wrote down of the sandboxes here, if anything.
-fn state(root: &Path) -> Option<State> {
+/// What root wrote down of the sandboxes here, if anything. An error is that
+/// it can't be told, which is not that there are none.
+fn state(root: &Path) -> std::io::Result<Option<State>> {
     // Looked at first: a setup that ends in between has written how it ended.
     let at_work = fs::File::open(root.join(vm_core::AT_WORK))
         .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)));
-    let state = fs::read(root.join(vm_core::STATE)).ok()?;
-    let state: State = serde_json::from_slice(&state)
-        .inspect_err(|error| tracing::warn!(%error, "what sandboxes here say is not understood"))
-        .ok()?;
-    Some(state.seen(at_work))
+    let state = match fs::read(root.join(vm_core::STATE)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        state => state?,
+    };
+    let state: State = serde_json::from_slice(&state)?;
+    Ok(Some(state.seen(at_work)))
 }
 
 /// A connection to the root service.
@@ -282,8 +284,23 @@ impl ProfileRuntime {
                 if looked.elapsed() > FACTS_FOR {
                     (server, looked) = (look(), Instant::now());
                 }
-                let state = state(&places.root);
-                let is_on = matches!(&state, Some(state) if state.stage == Stage::On && state.owner == account.uid);
+                let state = match state(&places.root) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        tracing::warn!(%error, "what sandboxes there are here can't be told");
+                        tokio::time::sleep(places.look_every).await;
+                        continue;
+                    }
+                };
+                let mine = state.as_ref().filter(|state| state.owner == account.uid);
+                let stage = mine.map(|state| &state.stage);
+                let is_on = stage == Some(&Stage::On);
+                // One that failed may be tried again, for whoever waits.
+                let is_provider = match stage {
+                    Some(Stage::SettingUp | Stage::On) => Some(true),
+                    Some(Stage::Failed(_)) => None,
+                    None => Some(false),
+                };
                 let doing = match is_on {
                     true => doing(&places.socket).await.ok(),
                     false => None,
@@ -293,6 +310,9 @@ impl ProfileRuntime {
                     matches!(&now.standing, Some(Standing::Held(held)) if held.getting_ready);
                 let Some(me) = runtime.upgrade() else { return };
                 me.server_stands(now);
+                if let Some(on) = is_provider {
+                    me.is_provider(on);
+                }
                 drop(me);
                 tokio::time::sleep(if under_way {
                     WHILE_UNDER_WAY
@@ -433,16 +453,19 @@ mod tests {
     #[test]
     fn a_setup_cut_off_is_told_from_one_under_way() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(state(dir.path()), None);
+        assert_eq!(state(dir.path()).unwrap(), None);
         let under_way = written(1000, Stage::SettingUp);
         let bytes = serde_json::to_vec(&under_way).unwrap();
         fs::write(dir.path().join(vm_core::STATE), bytes).unwrap();
         let at_work = fs::File::create(dir.path().join(vm_core::AT_WORK)).unwrap();
         at_work.lock().unwrap();
-        assert_eq!(state(dir.path()), Some(under_way));
+        assert_eq!(state(dir.path()).unwrap(), Some(under_way));
         drop(at_work);
-        let told = state(dir.path()).unwrap();
+        let told = state(dir.path()).unwrap().unwrap();
         assert!(matches!(told.stage, Stage::Failed(_)), "{told:?}");
+        // What a later amux wrote is not that sandboxes are off.
+        fs::write(dir.path().join(vm_core::STATE), "{}").unwrap();
+        assert!(state(dir.path()).is_err());
     }
 
     /// `sudo` is never run by an account it wouldn't know.

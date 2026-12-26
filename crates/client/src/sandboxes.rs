@@ -43,7 +43,7 @@ impl Sandboxes {
     }
 
     /// Connects what `first` names. Each of `keys` is tried until one is
-    /// taken; a server takes none.
+    /// taken.
     pub async fn connect(
         &self,
         first: Step,

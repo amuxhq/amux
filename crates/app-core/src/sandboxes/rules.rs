@@ -1,14 +1,13 @@
 use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
-use super::connect::{Connecting, To};
+use super::connect::Connecting;
 use super::env::EnvFiles;
 use super::signing::Signing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
 use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
 
-/// What a server's person runs on it to let it run sandboxes, or to let
-/// them have more of it.
+/// What a server's person runs on it to let sandboxes have more of it.
 pub(super) const SERVER_COMMAND: &str = "amux setup sandboxes";
 
 /// Whether the person may be sent there from what is shown here.
@@ -27,13 +26,7 @@ impl Sandboxes {
         }
         match act {
             SandboxesAct::Open => return Some(News::OpenSandboxes),
-            SandboxesAct::Connect(kind) => self.connect(profile, To::Account(kind), cx),
-            SandboxesAct::ConnectServer(host) => self.connect(profile, To::Server(host.0), cx),
-            SandboxesAct::AskServer => self.sheet = Some(Sheet::Server),
-            SandboxesAct::AddDevice => {
-                self.sheet = None;
-                return Some(News::AddDevice(profile.clone()));
-            }
+            SandboxesAct::Connect(kind) => self.connect(profile, kind, cx),
             SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
             SandboxesAct::KeyTyped(edit) => self.connecting(|it| it.typed(edit)),
             SandboxesAct::SendKey => self.connecting(|it| it.send(cx)),
@@ -187,7 +180,7 @@ impl Sandboxes {
         }
     }
 
-    fn connect(&mut self, profile: &ProfileId, to: To, cx: &mut Cx<'_>) {
+    fn connect(&mut self, profile: &ProfileId, to: ProviderKind, cx: &mut Cx<'_>) {
         let connecting = Connecting::begin(profile, to, cx);
         self.sheet = Some(Sheet::Connect(Box::new(connecting)));
     }

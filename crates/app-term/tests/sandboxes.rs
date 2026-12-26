@@ -75,10 +75,7 @@ fn a_sandbox_is_picked_and_started_from_the_keyboard() {
     set(&mut term, 'h');
     let runs_on = choices(&term);
     assert_eq!(runs_on[0], "boat");
-    assert!(
-        runs_on.contains(&"connect Your Server".to_owned()),
-        "{runs_on:?}"
-    );
+    assert!(runs_on.contains(&"connect E2B".to_owned()), "{runs_on:?}");
     term.code(Code::Esc);
     term.type_words("Fix the flaky cart spec");
     term.code(Code::Enter);

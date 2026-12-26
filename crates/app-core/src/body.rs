@@ -158,9 +158,7 @@ pub enum News {
     NewAgentLike(ChatId),
     /// Somebody asked for the page about sandboxes.
     OpenSandboxes,
-    /// Somebody asked to add a device to this profile.
-    AddDevice(ProfileId),
-    /// An account or a server was connected for sandboxes from here, just
+    /// An account was connected for sandboxes from here, just
     /// now.
     SandboxesConnected {
         profile: ProfileId,
@@ -473,13 +471,6 @@ impl Body {
             News::NewAgentLike(chat) => {
                 let like = NewAgentAct::Like(chat.agent.clone());
                 self.act(Act::NewAgent(ByteKey(chat.profile.clone()), like), cx);
-            }
-            News::AddDevice(profile) => {
-                let add = Act::Devices(
-                    ByteKey(profile.clone()),
-                    crate::devices::DevicesAct::AddDevice,
-                );
-                self.act(add, cx);
             }
             News::SandboxesConnected { profile, provider } => {
                 let on = NewAgentAct::RunOn(ByteKey(provider.clone()));

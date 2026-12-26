@@ -231,8 +231,6 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.connect", sandboxes::connect),
         story("sandboxes.connect-typed", sandboxes::connect_typed),
         story("sandboxes.connect-refused", sandboxes::connect_refused),
-        story("sandboxes.server-first", sandboxes::server_first),
-        story("sandboxes.server", sandboxes::server),
         story("sandboxes.sign-in", sandboxes::sign_in),
         story("sandboxes.sign-in-code", sandboxes::sign_in_code),
         story("sandboxes.set-up", sandboxes::set_up),

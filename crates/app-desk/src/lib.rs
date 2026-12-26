@@ -381,7 +381,6 @@ impl Shape for Desk {
             // the profile in front as it settles.
             News::Switched | News::SandboxesConnected { .. } => {}
             News::OpenSandboxes => place.show(Rail::Sandboxes),
-            News::AddDevice(_) => place.show(Rail::Devices),
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {

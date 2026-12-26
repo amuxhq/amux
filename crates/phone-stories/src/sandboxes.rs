@@ -18,7 +18,6 @@ pub const SCENES: &[Scene] = &[
     nothing_connected,
     left_over,
     connecting,
-    a_server,
     signing_in,
     starting_one,
     the_first,
@@ -132,9 +131,9 @@ fn the_page(screens: &Screens) {
     let page = at.p.app.screen().pages.sandboxes.as_ref();
     let disconnect = page.expect("the page is open").providers[0]
         .disconnect
-        .act
-        .clone();
-    at.p.press(&disconnect);
+        .clone()
+        .expect("an account can be");
+    at.p.press(&disconnect.act);
     at.show(screens, "sandboxes.disconnect");
 }
 
@@ -169,22 +168,6 @@ fn connecting(screens: &Screens) {
     at.show(screens, "sandboxes.connect-typed");
     at.does(SandboxesAct::SendKey);
     at.show(screens, "sandboxes.connect-refused");
-}
-
-/// A server of the person's own: how to come by one, and one that runs none
-/// yet.
-fn a_server(screens: &Screens) {
-    let mut at = boxed(Sandboxes::all_well);
-    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
-    at.does(SandboxesAct::AskServer);
-    at.show(screens, "sandboxes.server-first");
-    at.does(SandboxesAct::PutAwaySheet);
-    let server = at.p.w.server("vps");
-    at.p.w.pair(at.p.phone, server);
-    let refuses = "vps isn’t set up for sandboxes.".to_owned();
-    at.says(|it| it.refuses = Some(refuses));
-    at.does(SandboxesAct::ConnectServer(ByteKey(server.host_id())));
-    at.show(screens, "sandboxes.server");
 }
 
 fn signing_in(screens: &Screens) {

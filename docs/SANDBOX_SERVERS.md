@@ -105,7 +105,7 @@ resolver, through an address on the machine's link.
 on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
 the service at random; `cuts` kills everything at once; `many` keeps many
 asleep; `fills` has one machine fill the disk beside a busy one. In
-`crates/node`, `sandbox_accounts::a_servers_machines_are_used_over_the_link_to_it`
+`crates/node`, `sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`
 is ignored elsewhere and goes the whole way a device does.
 
 The checks and stories every provider is held to run against a server too

@@ -87,8 +87,8 @@ virtualization.
 
    The server then downloads what sandboxes start from, about 1.3 GB. The first
    one can start when that's done, which takes a few minutes.
-3. Open **Sandboxes** on any of your devices. The server is listed by its name.
-   Choose **Connect**.
+3. Open **Sandboxes** on any of your devices. The server is listed by its name,
+   with nothing to connect.
 
 Each sandbox is a virtual machine. It reaches the internet, but not the server,
 the network the server is on, or another sandbox.

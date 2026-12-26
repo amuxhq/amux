@@ -88,7 +88,7 @@ fn provider(it: &ProviderRow) -> El<Do> {
     let line = listed(
         device_tile(icons::BOX, TILE),
         two_lines(it.name.clone(), it.account.clone()),
-        [quiet(&it.disconnect)],
+        it.disconnect.iter().map(quiet),
     )
     .id(&it.provider.0)
     .name(&*it.name);

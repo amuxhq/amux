@@ -228,10 +228,6 @@ pub(crate) fn answer(
                                 let words = "This key isn’t one of ours.".to_owned();
                                 (Ok(Connected::Refused(words)), false)
                             }
-                            Step::ServerHostId(host) => match kept.borrow_mut().refuses.take() {
-                                Some(words) => (Err(refused(words)), true),
-                                None => (Ok(Connected::ProviderId(host)), true),
-                            },
                         };
                         let event = event.map(|event| {
                             let event = Some(event);

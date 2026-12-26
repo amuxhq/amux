@@ -19661,7 +19661,7 @@ impl ::prost::Name for UnknownMachine {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct ConnectSandboxProviderRequest {
-    #[prost(oneof = "connect_sandbox_provider_request::Step", tags = "1, 2, 3")]
+    #[prost(oneof = "connect_sandbox_provider_request::Step", tags = "1, 2")]
     pub step: ::core::option::Option<connect_sandbox_provider_request::Step>,
 }
 /// Nested message and enum types in `ConnectSandboxProviderRequest`.
@@ -19675,10 +19675,6 @@ pub mod connect_sandbox_provider_request {
         /// The key the person made at the provider.
         #[prost(string, tag = "2")]
         Key(::prost::alloc::string::String),
-        /// A server, by the paired host it is. It takes no key, so this is the
-        /// only message.
-        #[prost(bytes, tag = "3")]
-        ServerHostId(::prost::alloc::vec::Vec<u8>),
     }
 }
 impl ::prost::Name for ConnectSandboxProviderRequest {

@@ -148,7 +148,9 @@ fn provider(look: &Look, it: &ProviderRow) -> El<Do> {
         look,
         boxed_mark(look),
         two(look, &it.name, &it.account, MUTED),
-        vec![small(look, &it.disconnect, &it.name, INK)],
+        (it.disconnect.iter())
+            .map(|button| small(look, button, &it.name, INK))
+            .collect(),
     );
     let row = match &it.notice {
         Some(notice) => column([

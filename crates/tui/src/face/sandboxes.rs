@@ -165,11 +165,14 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
     let column = MARGIN + widest.min(doc.width / 3) + 3;
     doc.heading("Where they run");
     for one in &page.providers {
-        doc.line()
+        let line = doc
+            .line()
             .put(&one.name, theme.text())
             .pad_to(column)
-            .put(&one.account, theme.muted())
-            .careful(&verb(&one.disconnect), &one.disconnect.act);
+            .put(&one.account, theme.muted());
+        if let Some(disconnect) = &one.disconnect {
+            line.careful(&verb(disconnect), &disconnect.act);
+        }
         if let Some(it) = &one.notice {
             notice(doc, it, UNDER);
         }

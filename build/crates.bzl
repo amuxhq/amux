@@ -115,6 +115,7 @@ CRATES = {
             "//crates/log-file:log-file",
             "//crates/node:node",
             "//crates/os:os",
+            "//crates/sandbox-core:sandbox-core",
             "//crates/settings:settings",
             "//crates/terminal:terminal",
             "//crates/ui-state:ui-state",
@@ -544,7 +545,6 @@ CRATES = {
             "//crates/attachments:attachments",
             "//crates/core-ring:core-ring",
             "//crates/journal:journal",
-            "//crates/sandbox-core:sandbox-core",
             "//crates/store:store",
             "//crates/wire:wire",
             "//crates/workspace-core:workspace-core",
@@ -1481,7 +1481,6 @@ CRATES = {
             "//third-party/rust:http-body-util",
             "//third-party/rust:hyper",
             "//third-party/rust:hyper-util",
-            "//third-party/rust:reqwest",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tokio"
@@ -1499,10 +1498,9 @@ CRATES = {
         "deps": [
             "//crates/agent-dir:agent-dir",
             "//crates/os:os",
-            "//crates/sandbox-core:sandbox-core",
-            "//crates/shared-values:shared-values",
             "//crates/sign-ins:sign-ins",
             "//crates/wire:wire",
+            "//third-party/rust:base64",
             "//third-party/rust:prost",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2"
@@ -1909,9 +1907,7 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": [
-            "//third-party/rust:tempfile"
-        ]
+        "dev": []
     },
     "wire": {
         "version": "0.1.0",

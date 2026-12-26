@@ -8,7 +8,7 @@ use shared_values::List;
 use tokio::sync::watch;
 use wire::{
     SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus, SandboxSize,
-    SandboxStatus, SandboxStep, SandboxTrouble, SetUpStanding, SharedSandbox,
+    SandboxStatus, SandboxStep, SandboxTrouble, SetUpStanding, SetUpStep, SharedSandbox,
     SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
 };
 
@@ -19,7 +19,7 @@ use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
 use crate::shared::env_files::env_paths;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{repositories, sandboxes};
+use crate::shared::sandboxes::{repositories, sandboxes, set_up};
 use crate::shared::sign_ins::sign_in_statuses;
 
 /// What is wrong with an account, and not with one machine there, worst
@@ -60,19 +60,27 @@ fn trouble(
 
 /// How each repository's new sandboxes start.
 fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
-    let status = |(address, known): (&str, wire::SharedRepository)| SandboxRepositoryStatus {
-        address: address.to_owned(),
-        size: known.size,
-        copies: known.copies,
-        set_up_standing: match known.set_up {
-            Some(_) => SetUpStanding::Ready as i32,
-            None => SetUpStanding::Unspecified as i32,
-        },
-        set_up: known.set_up,
-        env_paths: env_paths(list, address),
-        set_up_sandbox_id: Vec::new(),
+    let status = |(address, known): (&str, wire::SharedRepository)| {
+        let set_up = set_up(list, address).unwrap_or_default();
+        let run = set_up.run.unwrap_or_default();
+        SandboxRepositoryStatus {
+            address: address.to_owned(),
+            size: known.size,
+            copies: set_up.copies,
+            set_up_standing: run.standing,
+            set_up: set_up.script,
+            env_paths: env_paths(list, address),
+            set_up_sandbox_id: run.chat_sandbox_id,
+            ..SandboxRepositoryStatus::default()
+        }
     };
     repositories(list).map(status).collect()
+}
+
+/// What keeps a sandbox from going on that waits for nothing but another
+/// one: that one's.
+fn inherited(own: SandboxTrouble, of: &SandboxStatus) -> bool {
+    own == SandboxTrouble::Unspecified && of.trouble() != SandboxTrouble::SetUpFailed
 }
 
 impl ProfileRuntime {
@@ -94,6 +102,30 @@ impl ProfileRuntime {
             .is_some_and(|account| self.is_offline(&account))
     }
 
+    /// Where the setup of a repository under way is, and the device it cannot
+    /// go on without, where that is away.
+    fn set_up_now(&self, run: &wire::SetUpRun) -> (SetUpStep, Vec<u8>) {
+        if run.standing() != SetUpStanding::Working {
+            return Default::default();
+        }
+        let asks = HostId::from_slice(&run.chat_sandbox_id)
+            .ok()
+            .and_then(|chat| self.sandboxes.get(chat))
+            .is_some_and(|unit| unit.asks.load(Ordering::Relaxed));
+        let step = match &run.trial {
+            Some(trial) if trial.passed => SetUpStep::Keeping,
+            Some(trial) if trial.of == 0 => SetUpStep::Looking,
+            Some(_) => SetUpStep::Trying,
+            None if asks => SetUpStep::Asking,
+            None if !run.chat_sandbox_id.is_empty() => SetUpStep::WorkingOut,
+            None => SetUpStep::Looking,
+        };
+        let away = HostId::from_slice(&run.carried_by_host_id)
+            .is_ok_and(|carrier| carrier != self.host() && !self.is_linked(carrier));
+        let needs = away.then(|| run.carried_by_host_id.clone());
+        (step, needs.unwrap_or_default())
+    }
+
     fn status_of(&self, id: HostId, sandbox: SharedSandbox) -> SandboxStatus {
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
@@ -109,6 +141,7 @@ impl ProfileRuntime {
             (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
             other => other,
         };
+        let waits_for = self.waited_for(&sandbox).unwrap_or_default();
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
@@ -124,7 +157,7 @@ impl ProfileRuntime {
             step: step as i32,
             trouble: trouble as i32,
             said: words,
-            waits_for_sandbox_id: Vec::new(),
+            waits_for_sandbox_id: waits_for,
         }
     }
 
@@ -167,7 +200,7 @@ impl ProfileRuntime {
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, repositories, sign_ins, held) = self.shared().read(|list| {
+        let (accounts, mut repositories, sign_ins, held) = self.shared().read(|list| {
             (
                 connected(list).collect::<Vec<_>>(),
                 repositories_now(list),
@@ -175,25 +208,48 @@ impl ProfileRuntime {
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
             )
         });
-        let for_sign_in: Vec<HostId> = held
+        for repository in &mut repositories {
+            let run = self.set_up_of(&repository.address).and_then(|it| it.run);
+            if let Some(run) = run {
+                let (step, needs) = self.set_up_now(&run);
+                repository.set_up_step = step as i32;
+                repository.set_up_needs_host_id = needs;
+            }
+        }
+        // A trial has no chat and is gone in minutes, and the tasks that wait
+        // for it say how it stands. Of one for a sign-in, the sign-in does.
+        let unlisted: Vec<Vec<u8>> = held
             .iter()
-            .filter(|(_, sandbox)| sandbox.for_sign_in)
-            .map(|(id, _)| *id)
+            .filter(|(_, one)| one.part() == wire::SetUpPart::Trial || one.for_sign_in)
+            .map(|(id, _)| id.as_bytes().to_vec())
             .collect();
         let mut sandboxes: Vec<SandboxStatus> = held
             .into_iter()
             .map(|(id, sandbox)| self.status_of(id, sandbox))
             .collect();
+        let all = sandboxes.clone();
+        for one in &mut sandboxes {
+            let run = self.set_up_of(&one.repository).and_then(|it| it.run);
+            let trial = run.and_then(|run| run.trial).map(|trial| trial.sandbox_id);
+            let waits_for = |other: &&SandboxStatus| {
+                !one.waits_for_sandbox_id.is_empty()
+                    && (one.waits_for_sandbox_id == other.sandbox_id
+                        || trial.as_ref() == Some(&other.sandbox_id))
+            };
+            let of = all.iter().filter(waits_for);
+            let mut of = of.filter(|of| inherited(one.trouble(), of));
+            if let Some(of) = of.find(|of| of.trouble() != SandboxTrouble::Unspecified) {
+                let (trouble, said) = (of.trouble, of.said.clone());
+                (one.trouble, one.said) = (trouble, said);
+            }
+        }
         let unknown = self.strange_machines().into_iter();
+        // Their troubles are the account's all the same.
         let providers = accounts
             .into_iter()
-            .map(|(id, account)| self.provider_status(id, account, &sandboxes))
+            .map(|(id, account)| self.provider_status(id, account, &all))
             .collect();
-        // Their troubles are the account's, and the sign-in says the rest.
-        sandboxes.retain(|one| {
-            let is_it = |id: &HostId| one.sandbox_id == id.as_bytes();
-            !for_sign_in.iter().any(is_it)
-        });
+        sandboxes.retain(|one| !unlisted.contains(&one.sandbox_id));
         SubscribeSandboxesResponse {
             providers,
             repositories,

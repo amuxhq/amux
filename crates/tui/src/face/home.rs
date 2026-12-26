@@ -1075,6 +1075,9 @@ fn said_words(said: &Said, provider: &str, now_ms: i64) -> String {
             }
             _ => format!("{} finished", text::first_line(command)),
         },
+        Said::SetUpWaits { repository } => {
+            format!("open amux to finish setting up {repository}")
+        }
     }
 }
 

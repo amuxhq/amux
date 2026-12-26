@@ -2730,7 +2730,8 @@
     "gave": {
       "Ok": {
         "id": "private-31/amux-test-1798273461-copy:default",
-        "name": "amux-test-1798273461-copy"
+        "name": "amux-test-1798273461-copy",
+        "idle_since": null
       }
     }
   },
@@ -2764,7 +2765,8 @@
         "copies": [
           {
             "id": "private-31/amux-test-1798273461-copy:default",
-            "name": "amux-test-1798273461-copy"
+            "name": "amux-test-1798273461-copy",
+            "idle_since": null
           }
         ],
         "machines": []
@@ -2872,7 +2874,8 @@
         "copies": [
           {
             "id": "private-31/amux-test-1798273461-copy:default",
-            "name": "amux-test-1798273461-copy"
+            "name": "amux-test-1798273461-copy",
+            "idle_since": null
           }
         ],
         "machines": [

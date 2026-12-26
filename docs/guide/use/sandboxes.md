@@ -143,6 +143,40 @@ Nobody may be there to answer a question, so unless you choose a permission
 yourself, the agent starts on one that doesn't stop to ask: **Auto** where the
 agent has it, and otherwise one that never asks.
 
+## The first sandbox of a repository
+
+Before the first agent starts, amux gets the repository ready: its packages
+installed, what it needs running, its tests passing. It keeps that machine's
+disk, and every later sandbox starts from it, so your agents don't wait for
+an install again.
+
+If the repository has a script at `.agents/setup`, amux tries that. If it
+hasn't, an agent works one out in a chat of its own, which you can open and
+write to. It uses your Claude or Codex plan, once. The chat you started says
+how far it is, and begins when the setup is done.
+
+- **You don't want to wait:** choose **Start Without Setup** in your chat. That
+  agent starts on a plain clone.
+- **It has a question:** the setup's chat asks you, as any agent does.
+- **It started on your phone:** keep amux open there, or open it when the
+  notification says to. The device that began a setup sees it through.
+- **It didn't work:** after three tries amux gives up and starts your agent on
+  a plain clone, telling it what failed. **Set Up Again**, beside the
+  repository on **Sandboxes**, has another go.
+
+When your packages change, the next sandbox updates itself before its agent
+starts, and amux saves a new disk for those after it.
+
+To have the same setup everywhere, commit your own script as `.agents/setup`.
+It runs as a shell script in a fresh clone, on Ubuntu, and may run more than
+once. Put what has to be started each time, such as a database, in
+`.agents/resume`.
+
+amux searches the disk before it keeps it. If your setup wrote a sign-in or a
+secret from a `.env` file somewhere else on it, amux doesn't keep that disk.
+It can't see inside compressed files, so don't have a setup pack a secret into
+one.
+
 ## While it works
 
 Close your laptop if you like. The agent carries on, and your phone tells you
@@ -239,5 +273,7 @@ boat, yours names the provider you use.
 | This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |
 | boat is slow to start sandboxes right now | Nothing. amux keeps trying. |
 | This sandbox started but didn't answer, so amux stopped it | Choose **Try Again**. |
+| The repository isn't fully set up | Its setup failed, or its packages did not install. Your agent works all the same. **Open Setup** shows what went wrong. |
+| Open amux on another device to carry on | The setup began there. Open amux on it. |
 | boat no longer has this sandbox | The machine is gone. You can still read the chat. Start a new agent to go on from what was pushed. |
 | Sandboxes on boat need amux Pro | They're still in your boat account, and work again once you have Pro. |

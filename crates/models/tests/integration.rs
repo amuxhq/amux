@@ -10,6 +10,7 @@ mod presence;
 mod relay;
 mod replication;
 mod sandbox;
+mod set_up;
 mod single_daemon;
 mod socket;
 mod supervisor;

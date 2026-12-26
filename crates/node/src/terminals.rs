@@ -878,26 +878,7 @@ pub(crate) async fn push_finished(
         let Some(runtime) = runtime.upgrade() else {
             return;
         };
-        // The hosts that want notifications, as the core pushes to them.
-        let recipients: Vec<daemon_core::payload::PushRecipient> = runtime
-            .read_store(|store| store.trusted_hosts())
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|host| {
-                host.push_key
-                    .map(|push_key| daemon_core::payload::PushRecipient {
-                        host_id: host.host_id,
-                        push_key,
-                    })
-            })
-            .collect();
-        if recipients.is_empty() {
-            continue;
-        }
-        let edge = runtime.edge();
+        let recipients = phones(&runtime).await;
         let push = daemon_core::payload::Push {
             host_id: finished.opener.host_id,
             agent_id: finished.opener.agent_id,
@@ -905,22 +886,52 @@ pub(crate) async fn push_finished(
             name: finished.opener.name,
             notice: Vec::new(),
             terminal: Some(finished.push),
+            set_up_waits: None,
             recipients,
         };
-        let sender = runtime.push.clone();
-        let cloud = edge.and_then(|edge| edge.push_cloud());
-        tokio::spawn(async move {
-            for tried in 1..=PUSH_TRIES {
-                match sender.send(&push, cloud.clone()).await {
-                    Ok(()) => return,
-                    Err(error) => {
-                        tracing::warn!(%error, tried, "a terminal's push failed");
-                        tokio::time::sleep(Duration::from_secs(5 * u64::from(tried))).await;
-                    }
+        send_push(&runtime, push);
+    }
+}
+
+/// The hosts that want notifications, as the core pushes to them.
+pub(crate) async fn phones(
+    runtime: &crate::runtime::ProfileRuntime,
+) -> Vec<daemon_core::payload::PushRecipient> {
+    let hosts = runtime.read_store(|store| store.trusted_hosts()).await;
+    let hosts = hosts.ok().and_then(Result::ok).unwrap_or_default();
+    hosts
+        .into_iter()
+        .filter_map(|host| {
+            host.push_key
+                .map(|push_key| daemon_core::payload::PushRecipient {
+                    host_id: host.host_id,
+                    push_key,
+                })
+        })
+        .collect()
+}
+
+/// Sends a push of the node's own, to whom it names, in a few tries.
+pub(crate) fn send_push(
+    runtime: &crate::runtime::ProfileRuntime,
+    push: daemon_core::payload::Push,
+) {
+    if push.recipients.is_empty() {
+        return;
+    }
+    let sender = runtime.push.clone();
+    let cloud = runtime.edge().and_then(|edge| edge.push_cloud());
+    tokio::spawn(async move {
+        for tried in 1..=PUSH_TRIES {
+            match sender.send(&push, cloud.clone()).await {
+                Ok(()) => return,
+                Err(error) => {
+                    tracing::warn!(%error, tried, "a push failed");
+                    tokio::time::sleep(Duration::from_secs(5 * u64::from(tried))).await;
                 }
             }
-        });
-    }
+        }
+    });
 }
 
 #[cfg(test)]

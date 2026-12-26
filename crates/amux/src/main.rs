@@ -417,6 +417,9 @@ enum InSandbox {
     Apply,
     /// Say whose this machine is, for a device that never heard of it.
     Whose,
+    /// Take everything of a person's off this machine, which only set their
+    /// repository up, so that its disk can be kept.
+    Clean,
 }
 
 #[derive(Debug, Subcommand)]
@@ -858,6 +861,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         command: InSandbox::Whose,
                     },
             } => sandbox::whose(&config),
+            Command::Internal {
+                command:
+                    Internal::Sandbox {
+                        command: InSandbox::Clean,
+                    },
+            } => sandbox::clean(&config).await,
             #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
             Command::Internal {
                 command: Internal::SshAdd { installed },

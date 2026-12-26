@@ -200,6 +200,8 @@ impl Sprite {
         Some(SavedCopy {
             name: CopyName(said.next()?.to_owned()),
             id: CopyRef(self.name.clone()),
+            // A Sprite that is left alone stays.
+            idle_since: None,
         })
     }
 
@@ -469,6 +471,7 @@ impl SandboxProvider for Sprites {
         Ok(SavedCopy {
             id: CopyRef(id.0.clone()),
             name: name.clone(),
+            idle_since: None,
         })
     }
 

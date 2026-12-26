@@ -1187,6 +1187,18 @@
         }
       }
     },
+    "Its chat and its sandbox are deleted on every device.": {
+      "comment": "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentQuestions.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its chat and its sandbox are deleted on every device."
+          }
+        }
+      }
+    },
     "Its chat is deleted on every device, with its subagents.": {
       "comment": "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/DeleteWords.swift.",
       "extractionState": "manual",
@@ -1456,6 +1468,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open"
+          }
+        }
+      }
+    },
+    "Open amux to finish setting up %@": {
+      "comment": "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxPush/Sources/AmuxPush/PushWords.swift.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open amux to finish setting up %@"
           }
         }
       }

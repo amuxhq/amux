@@ -207,6 +207,18 @@ impl Desk {
         self.says(|at| at.said.sandboxes = vec![said]);
     }
 
+    /// Its daemon says this of the shop besides.
+    fn repository_is(&mut self, change: impl FnOnce(&mut wire::SandboxRepositoryStatus)) {
+        self.says(|at| {
+            let mut repositories = at.said.repositories.iter_mut();
+            change(
+                repositories
+                    .find(|at| at.address == SHOP)
+                    .expect("the shop"),
+            );
+        });
+    }
+
     fn chat_says(&self) -> Option<SandboxNotice> {
         let mut chats = self.app.screen().chats.values();
         chats.next().expect("a chat is open").sandbox.clone()
@@ -996,7 +1008,7 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
             "This sandbox started but didn’t answer, so amux stopped it.",
             &["Try Again"],
         ),
-        (Of::SetUpFailed, "shop isn’t fully set up.", &[]),
+        (Of::SetUpFailed, "shop isn’t fully set up.", &["Not Now"]),
     ] {
         let says = desk.sandbox_in_trouble(trouble);
         assert_eq!(says.title, title, "{trouble:?}");
@@ -1127,6 +1139,56 @@ fn one_that_waits_for_setup_can_start_without_it() {
         desk.asked().last().map(Request::kind),
         Some(Kind::StartWithoutSetup)
     );
+}
+
+/// Whatever a chat waits for while its repository is set up, it says what
+/// that is, and whether its person has to do anything.
+#[test]
+fn one_that_waits_for_setup_says_how_far_that_is() {
+    let mut desk = desk();
+    desk.in_chat();
+    desk.sandbox_is(|at| at.waits_for_sandbox_id = b"setting up".to_vec());
+    let mut said = std::collections::BTreeSet::new();
+    use wire::SetUpStep::{Asking, Keeping, Looking, Trying, WorkingOut};
+    for step in [Looking, WorkingOut, Asking, Trying, Keeping] {
+        desk.repository_is(|at| at.set_up_step = step as i32);
+        let says = desk.chat_says().expect("it waits");
+        assert_eq!(says.waits, step != Asking, "{step:?}");
+        assert!(said.insert(says.detail.expect("it says what for")));
+    }
+    desk.repository_is(|at| at.set_up_needs_host_id = b"a phone".to_vec());
+    let says = desk.chat_says().expect("it waits");
+    assert!(!says.waits);
+    assert_eq!(
+        says.detail.as_deref(),
+        Some("Open amux on the device you started it on to carry on. The setup began there.")
+    );
+}
+
+/// The chat that works the setup out has nothing to do while that is tried.
+#[test]
+fn the_chat_that_sets_a_repository_up_says_when_that_is_tried() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox_is(|_| {});
+    desk.repository_is(|at| {
+        at.set_up_sandbox_id.clone_from(&agent.host);
+        at.set_up_step = wire::SetUpStep::WorkingOut as i32;
+    });
+    assert_eq!(desk.chat_says(), None);
+    desk.repository_is(|at| at.set_up_step = wire::SetUpStep::Trying as i32);
+    let says = desk.chat_says().expect("it is tried");
+    let title = "This setup is being tried on a fresh machine.";
+    assert_eq!((&*says.title, says.waits), (title, true));
+}
+
+#[test]
+fn a_task_says_when_it_sets_up_what_has_changed() {
+    let mut desk = desk();
+    desk.in_chat();
+    desk.sandbox_is(|at| at.step = wire::SandboxStep::Updating as i32);
+    let says = desk.chat_says().expect("it is updated");
+    assert_eq!((&*says.title, says.waits), ("Updating shop.", true));
 }
 
 #[test]

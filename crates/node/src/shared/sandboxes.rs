@@ -3,7 +3,7 @@
 use prost::Message as _;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
-use wire::{SharedRepository, SharedSandbox, SharedValue};
+use wire::{SharedRepository, SharedSandbox, SharedSetUp, SharedValue};
 
 use super::devices::{DEVICE, STANDING};
 use super::sign_ins::SIGN_IN;
@@ -14,6 +14,9 @@ use crate::HostId;
 pub const SANDBOX: &str = "sandbox/";
 /// Where what is known of each repository is, by its address.
 pub const REPOSITORY: &str = "repository/";
+
+/// Where it is how each repository is set up, by its address.
+pub const SET_UP: &str = "set-up/";
 
 /// Where it is kept that a sandbox was deleted, by its host id. It is only
 /// ever set: a device that has not heard writes on in the sandbox's own entry,
@@ -51,6 +54,16 @@ pub fn repositories(list: &List) -> impl Iterator<Item = (&str, SharedRepository
 
 pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
     SharedRepository::decode(list.get(&format!("{REPOSITORY}{address}"))?).ok()
+}
+
+/// How each repository that was ever set up, or is being, is.
+pub fn set_ups(list: &List) -> impl Iterator<Item = (&str, SharedSetUp)> {
+    list.under(SET_UP)
+        .filter_map(|(address, _, value)| Some((address, SharedSetUp::decode(value).ok()?)))
+}
+
+pub fn set_up(list: &List, address: &str) -> Option<SharedSetUp> {
+    SharedSetUp::decode(list.get(&format!("{SET_UP}{address}"))?).ok()
 }
 
 /// Where a repository's `.env` files are kept, each under its path.
@@ -101,6 +114,7 @@ mod tests {
             ("env/github.com/acme/shop/.env", Some("A=1")),
             ("env/github.com/acme/shop-two/.env", Some("B=1")),
             ("repository/github.com/acme/shop", Some("size")),
+            ("set-up/github.com/acme/shop", Some("script")),
             ("sandbox/s", Some("relay token")),
         ] {
             let value = value.map(|value| value.as_bytes().to_vec());

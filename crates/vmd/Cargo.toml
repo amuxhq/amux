@@ -30,8 +30,5 @@ vm-core = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 zstd = { workspace = true }
 
-[dev-dependencies]
-tempfile = { workspace = true }
-
 [lints]
 workspace = true

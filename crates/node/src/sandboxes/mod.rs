@@ -14,7 +14,7 @@
 //!
 //! [`shared::sandboxes`]: crate::shared::sandboxes
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -39,6 +39,7 @@ use crate::{HostId, pairing};
 mod asked;
 mod chat;
 mod chores;
+mod setup;
 mod sign_in;
 mod size;
 mod status;
@@ -77,6 +78,9 @@ pub(crate) struct Unit {
     id: HostId,
     /// What it last said of itself, while there is a link to it.
     said: Mutex<Option<SandboxState>>,
+    /// The same, and still there once the link is not: it says nothing new
+    /// while it sleeps.
+    heard: Mutex<Option<SandboxState>>,
     /// How many here want it awake.
     wants: watch::Sender<usize>,
     /// Something it depends on changed.
@@ -84,6 +88,8 @@ pub(crate) struct Unit {
     standing: watch::Sender<Standing>,
     /// It is being restarted on a bigger machine.
     resizing: AtomicBool,
+    /// An agent in it waits for its person's answer.
+    asks: AtomicBool,
     /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
     moved: watch::Sender<()>,
 }
@@ -110,6 +116,9 @@ impl Unit {
     }
 
     fn says(&self, said: Option<SandboxState>) {
+        if said.is_some() {
+            self.heard.lock().unwrap().clone_from(&said);
+        }
         *self.said.lock().unwrap() = said;
         self.moved.send_replace(());
         self.ring.notify_one();
@@ -120,6 +129,8 @@ impl Unit {
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     strangers: watch::Sender<chores::Strangers>,
+    /// The repositories whose setup is being carried from step to step here.
+    carried: Mutex<BTreeSet<String>>,
     /// Told whenever another is looked after.
     known: watch::Sender<()>,
     /// Told whenever one of them says something or stands otherwise.
@@ -131,6 +142,7 @@ impl Sandboxes {
         Self {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
+            carried: Mutex::default(),
             known: watch::Sender::default(),
             moved: watch::Sender::default(),
         }
@@ -167,6 +179,9 @@ impl ProfileRuntime {
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::hold(runtime.clone(), unit));
                 }
+                for address in me.find_set_ups() {
+                    tasks.spawn(setup::carry(runtime.clone(), address));
+                }
                 for unit in me.sandboxes.all() {
                     unit.ring.notify_one();
                 }
@@ -196,10 +211,12 @@ impl ProfileRuntime {
                 let unit = Arc::new(Unit {
                     id,
                     said: Mutex::default(),
+                    heard: Mutex::default(),
                     wants: watch::Sender::default(),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
                     resizing: AtomicBool::new(false),
+                    asks: AtomicBool::new(false),
                     moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());

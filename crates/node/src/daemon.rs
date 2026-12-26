@@ -396,7 +396,8 @@ impl Installation {
         let sandboxed = crate::sandboxed::Sandboxed::open(&self.data_dir, self.clock.clone())
             .map_err(StartError::Sandbox)?
             .filter(|sandboxed| sandboxed.id() == Some(host));
-        if sandboxed.is_some() {
+        if let Some(sandboxed) = &sandboxed {
+            launch.sets_up = sandboxed.sets_up();
             // The machine sleeps, whole, so its agents need not.
             launch.agent.suspend_after = settings::SuspendAfter::OFF;
         }

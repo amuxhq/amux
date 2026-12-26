@@ -102,6 +102,9 @@ pub struct Seen {
     pub behind: Option<Heard>,
     /// It was started on this device, which has what it is to be handed.
     pub has_task: bool,
+    /// Its repository is being set up, and it starts from what comes of that
+    /// ([`crate::setup::start`]).
+    pub waits: bool,
     /// There is a link to it.
     pub linked: bool,
     /// It says it has nothing to do and may be stopped.
@@ -186,6 +189,9 @@ pub struct Device {
     /// have asked to be stopped just before, and go down all the same, which
     /// its link says nothing of for half a minute.
     unsure: bool,
+    /// Somebody wanted it as it was told, or has since. They let go once it
+    /// takes what they have for it, which may be before it is looked at.
+    used: bool,
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
     /// It did not take what it was told for so long that it is let go.
@@ -241,6 +247,11 @@ impl Device {
         seen.wanted || seen.behind.is_some() && seen.behind != self.caught_up
     }
 
+    /// Whether it was told just now, and is about to be looked at again.
+    pub fn looks_again(&self) -> bool {
+        self.unsure
+    }
+
     /// What a machine is told has changed: it is told again, if it is up.
     pub fn has_news(&mut self) {
         self.owes = true;
@@ -268,6 +279,7 @@ impl Device {
         }
         self.cut_off |= self.linked && !seen.linked && self.power() == Some(Power::Running);
         self.linked = seen.linked;
+        self.used = self.unsure && (self.used || seen.wanted);
         if seen.wanted {
             self.catching_up = None;
             self.caught_up = None;
@@ -291,6 +303,9 @@ impl Device {
             {
                 self.catching_up = seen.behind;
             }
+            if let Do::Tell { .. } = what {
+                self.used = seen.wanted;
+            }
             self.doing = Some(what.clone());
             return Next::Do(what);
         }
@@ -304,7 +319,7 @@ impl Device {
         // the list would keep whichever was written last.
         let wanted = match entry.told {
             true => self.wants(&seen),
-            false => seen.has_task,
+            false => seen.has_task && !seen.waits,
         };
         // One that was started is told what it is whatever becomes of the
         // want: until it knows, it does not know to sleep either.
@@ -325,7 +340,9 @@ impl Device {
         }
         if seen.linked && !seen.resting {
             return match &self.view {
-                View::There(id, Power::Stopping | Power::Asleep) if self.unsure && wanted => {
+                View::There(id, Power::Stopping | Power::Asleep)
+                    if self.unsure && (wanted || self.used) =>
+                {
                     Next::Do(Do::Start(id.clone(), asked.size))
                 }
                 View::There(_, Power::Stopping | Power::Asleep) => {

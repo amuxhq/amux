@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sandbox_core::chores::{Known, Loose, loose, stale};
+use sandbox_core::chores::{Copies, Known, Loose, copies, loose, stale};
 use sandbox_core::device::{Ms, WHOSE};
-use sandbox_core::provider::{Listing, Machine, MachineName, ProviderError, RunOutput};
+use sandbox_core::provider::{
+    Listing, Machine, MachineName, MachineRef, ProviderError, RunOutput, SavedCopy,
+};
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use wire::{ErrorCode, SandboxMachine, SandboxSize, SharedSandbox};
@@ -141,7 +143,24 @@ impl ProfileRuntime {
                 let names = unknown.into_iter().map(|machine| machine.name);
                 strangers.insert(account, names.collect());
             }
-            if let Some(touch_every) = provider.facts().touch_every {
+            let touch_every = provider.facts().touch_every;
+            let in_use = self.copies_in_use();
+            let Copies { unused, idle } =
+                copies(&listing, &mark, &known, &in_use, touch_every, now);
+            for copy in unused {
+                tracing::info!(copy = %copy.name.0, "deleting a copy nothing starts from");
+                let done = tokio::time::timeout(ANSWERS_WITHIN, provider.delete_copy(&copy.id));
+                if let Err(error) = in_time(done.await) {
+                    tracing::info!(%error, copy = %copy.name.0, "it was not deleted");
+                }
+            }
+            for copy in idle {
+                let touched = tokio::time::timeout(WAKES_WITHIN, touch(&*provider, &copy)).await;
+                if let Err(error) = in_time(touched) {
+                    tracing::warn!(%error, copy = %copy.name.0, "a copy long unused was not woken");
+                }
+            }
+            if let Some(touch_every) = touch_every {
                 due.extend(stale(&listing, &known, touch_every, now));
             }
         }
@@ -271,6 +290,29 @@ impl ProfileRuntime {
             let _ = tokio::time::timeout(WAKES_WITHIN, taken_up).await;
         });
         Ok(())
+    }
+}
+
+/// Has the copy up for a moment, as the machine it is kept in, and asleep
+/// again.
+async fn touch(provider: &dyn SandboxProvider, copy: &SavedCopy) -> Result<(), ProviderError> {
+    let machine = MachineRef(copy.id.0.clone());
+    provider
+        .start(&machine, provider.facts().default_size)
+        .await?;
+    loop {
+        // It answers once its disk is back.
+        match provider.run(&machine, "true", b"").await {
+            Err(ProviderError::Busy { .. }) => tokio::time::sleep(AGAIN).await,
+            Err(error) => return Err(error),
+            Ok(_) => break,
+        }
+    }
+    loop {
+        match provider.stop(&machine).await {
+            Err(ProviderError::Busy { .. }) => tokio::time::sleep(AGAIN).await,
+            other => return other,
+        }
     }
 }
 

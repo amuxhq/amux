@@ -43,6 +43,7 @@ use uuid::Uuid;
 use wire::agent_service_client::AgentServiceClient;
 use wire::host_service_client::HostServiceClient;
 use wire::inventory_service_client::InventoryServiceClient;
+use wire::sandbox_service_client::SandboxServiceClient;
 use wire::{
     Agent, AgentRef, Attachment, CreateAgentRequest, ExitCause, Filing, HostEntry, Lifecycle,
     PromptInput, PromptSubmission, ResolveAgentRequest, ResolveHostRequest, SendMessageRequest,
@@ -183,6 +184,10 @@ const ATTACH: &str = "Attach a file from this host to your reply, to show it the
 a document, or a file that may be gone or changed later. To point at a file in the code, write \
 its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
 
+const CHECK_SETUP: &str = "Have the `.agents/setup` and `.agents/resume` in your checkout tried \
+on a fresh machine: setup is run twice, then resume, then your checks. It answers at once. End \
+your turn then: what came of it arrives as a message. Call it again once you have changed them.";
+
 /// What the server tells the model at initialize. Claude defers some MCP
 /// tools behind its tool search, naming them only, but always shows a
 /// server's instructions: these say what each tool is for in the words a
@@ -256,6 +261,8 @@ struct Server {
     /// This agent's id, from its newest spec; the directory's name is the
     /// same id, but the spec says it in the wire's own bytes.
     me: Vec<u8>,
+    /// It works out how its sandbox's repository is set up.
+    sets_up: bool,
     /// The agent's folder: where a spawn on this host starts when no cwd is
     /// given, and what a relative path is read from.
     folder: String,
@@ -294,6 +301,7 @@ impl Server {
             .unwrap_or_default();
         Self {
             dir,
+            sets_up: spec.as_ref().is_some_and(|spec| spec.sets_up),
             me: spec.map(|spec| spec.agent_id).unwrap_or_default(),
             folder,
         }
@@ -327,7 +335,7 @@ impl Server {
                 }),
             ),
             "ping" => rpc_result(id, json!({})),
-            "tools/list" => rpc_result(id, json!({ "tools": definitions() })),
+            "tools/list" => rpc_result(id, json!({ "tools": self.definitions() })),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
                 let arguments = match &params["arguments"] {
@@ -353,6 +361,7 @@ impl Server {
             wire::STOP_TOOL => self.stop(arguments).await,
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
+            wire::CHECK_SETUP_TOOL if self.sets_up => self.check_setup(arguments).await,
             _ => return None,
         })
     }
@@ -531,6 +540,49 @@ impl Server {
         .map_err(|refusal| refusal.or_else(|status| refused(&status, &to)))?;
         let wire::SendMessageResponse {} = sent;
         Ok(json!({ "id": interpret::to_hex(&request.id) }).to_string())
+    }
+
+    /// Every tool this agent has.
+    fn definitions(&self) -> Value {
+        let mut tools = definitions();
+        if self.sets_up
+            && let Some(tools) = tools.as_array_mut()
+        {
+            tools.push(check_setup_definition());
+        }
+        tools
+    }
+
+    async fn check_setup(&self, arguments: &Value) -> Answer {
+        let read = |field: &str| {
+            let given = arguments.get(field).cloned().unwrap_or(json!([]));
+            serde_json::from_value::<Vec<String>>(given)
+                .map_err(|_| Refusal(format!("{field} is a list of strings")))
+        };
+        let stand_in = |given: &Value| {
+            Ok(wire::StandIn {
+                what: required(given, "what")?,
+                why: required(given, "why")?,
+            })
+        };
+        let stand_ins = arguments["stand_ins"].as_array().into_iter().flatten();
+        let asked = wire::CheckSetUpRequest {
+            checks: read("checks")?,
+            inputs: read("inputs")?,
+            stand_ins: stand_ins.map(stand_in).collect::<Result<_, Refusal>>()?,
+        };
+        let what = "the check".to_owned();
+        let wire::CheckSetUpResponse {} = once(&self.dir, To::Here, what, |mut stubs| {
+            let asked = asked.clone();
+            async move { stubs.sandboxes.check_set_up(asked).await }
+        })
+        .await
+        .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
+        Ok(
+            "It is being tried on a fresh machine, which takes minutes. End your turn: what came \
+            of it arrives as a message."
+                .to_owned(),
+        )
     }
 
     /// A child's create is asked of the agent process, which asks the
@@ -1021,6 +1073,7 @@ struct Stubs {
     inventory: InventoryServiceClient<Channel>,
     agents: AgentServiceClient<Channel>,
     hosts: HostServiceClient<Channel>,
+    sandboxes: SandboxServiceClient<Channel>,
 }
 
 /// Runs a call that acts (a send, spawn or stop) at most once. Only
@@ -1057,7 +1110,8 @@ where
                 let stubs = Stubs {
                     inventory: wire::inventory_service_client(channel.clone()),
                     agents: wire::agent_service_client(channel.clone()),
-                    hosts: wire::host_service_client(channel),
+                    hosts: wire::host_service_client(channel.clone()),
+                    sandboxes: wire::sandbox_service_client(channel),
                 };
                 match call(stubs).await {
                     Ok(response) => return Ok(response.into_inner()),
@@ -1439,6 +1493,35 @@ fn definitions() -> Value {
         }
     }
     tools
+}
+
+/// Only for the agent that works out how its sandbox's repository is set up,
+/// which nobody watches: it asks for nothing.
+fn check_setup_definition() -> Value {
+    let strings = json!({ "type": "string" });
+    json!({
+        "name": wire::CHECK_SETUP_TOOL,
+        "description": CHECK_SETUP,
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "checks": { "type": "array", "items": strings, "description": "Commands that show that the project works, each run in the repository's folder with bash." },
+                "inputs": { "type": "array", "items": strings, "description": "Files beyond lockfiles and version files that decide what setup installs, as paths in the repository: setup is run again for work where one of them has changed." },
+                "stand_ins": { "type": "array", "description": "What you had to stand something in for, which the person is shown.", "items": {
+                    "type": "object",
+                    "properties": {
+                        "what": { "type": "string", "description": "What stands in for what, such as `a fake payment server for Stripe`." },
+                        "why": { "type": "string" },
+                    },
+                    "required": ["what", "why"],
+                    "additionalProperties": false,
+                } },
+            },
+            "required": ["checks"],
+            "additionalProperties": false,
+        },
+        "_meta": { "anthropic/alwaysLoad": true },
+    })
 }
 
 #[cfg(test)]

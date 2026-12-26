@@ -10,9 +10,9 @@ except that they look after it and it puts itself to sleep.
 
 | Part | What it does |
 | --- | --- |
-| [`sandbox-core`](../crates/sandbox-core/README.md) | Decides: what a device does next (`device`), when a sandbox sleeps (`rest`), what an account needs besides (`chores`) |
+| [`sandbox-core`](../crates/sandbox-core/README.md) | Decides: what a device does next (`device`), how a repository is set up (`setup`), when a sandbox sleeps (`rest`), what an account needs besides (`chores`) |
 | [`sandbox-providers`](../crates/sandbox-providers/README.md) | Asks a provider, behind one trait |
-| `node::sandboxes` | A device's side: does what `device` and `chores` say |
+| `node::sandboxes` | A device's side: does what `device`, `setup` and `chores` say |
 | `node::sandboxed` | The sandbox's own side: takes what it is told, starts its agent, does what `rest` says |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
 
@@ -113,6 +113,53 @@ the browser, and a phone closes its links as they leave the app. So the
 sign-in belongs to the sandbox and not to the call: it stays up for it, for
 half an hour at most, and a device that asks again is given the card it is at.
 
+## How a repository is set up
+
+An agent on a bare clone spends its first ten minutes installing packages. So
+a repository is set up once, on a machine whose disk is kept, and every later
+sandbox of it is made from that copy.
+
+**A setup goes by trials.** A trial is a fresh machine no agent was ever on.
+It clones the default branch, runs `.agents/setup` twice, since later work
+runs it again over itself, then `.agents/resume`, then the checks. If all of
+that works its disk is cleaned and kept. The first trial is of what is known:
+the script the person's devices have, else the repository's own. Where there
+is none, or it does not do, a chat in a sandbox of its own works one out. Its
+agent writes the two files and calls [`check_setup`](AGENT_TOOLS.md#check_setup)
+with the commands that show the project works; each such offer gets a trial,
+and the chat is told what came of it. The chat's own disk is never kept: what
+its agent did by hand is on it, and so are its sign-ins.
+
+**A task waits until the setup passed or was given up.** Three scripts of the
+chat's that fail, an agent that stops twice with nothing offered, a deleted
+chat, three lost machines or a repository that cannot be cloned give it up.
+Tasks then start on bare machines, and their agents are told what did not
+work. The person can start one without waiting at any time.
+
+**One device carries a setup,** the one whose task began it, unlike
+everything else about sandboxes. Its steps are long, and each decides the
+next, so two devices at it would try everything twice. It keeps its progress
+in the shared list (`SharedSetUp.run`) and writes down which machine it is
+about to make before making it, so it carries on after a restart from any
+step. If it is away when a trial or the chat has something for it, that
+sandbox stays up and sends it a notification, and the other devices say which
+one to open. Unpairing it frees the repository to be set up by another.
+
+**No secret stays in a copy.** `amux internal sandbox clean` runs on the
+trial's machine once it passed: it stops the daemon for good, takes away
+everything amux put there (keys, sign-ins, `.env` files, the profile), then
+reads the whole disk for the value of every secret the sandbox was given, as
+it is and in base64. If one is found the script has failed, and the chat is
+told which secret and where. It does not see inside compressed files or freed
+blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
+taken for a secret.
+
+**Keeping up.** A sandbox made from a copy compares the packages it was set
+up for (the script, every lockfile and version file, and whatever else the
+script says it depends on) with its own checkout, and runs setup again if
+they differ. If that happens on the default branch a new copy is made in the
+background, once a day at most; one that fails leaves the old copy in use.
+
 ## What an account needs besides
 
 Half a minute after a device starts and every hour, it lists each connected
@@ -125,7 +172,9 @@ account and:
   unasked: another device may have started one and not met this one since. The
   person deletes such a machine, or has it asked whose it is
   (`amux internal sandbox whose`) and taken up as a sandbox again;
-- wakes for a moment the sandboxes whose disks the provider may soon clear;
+- wakes for a moment the sandboxes whose disks the provider may soon clear,
+  and uses for a moment the copies it may;
+- deletes copies no repository starts from any more;
 - deletes a sandbox made for a sign-in that nothing has changed for an hour.
   The device that made it went away before it was over, and no list shows it.
 
@@ -280,6 +329,15 @@ that arrives late) and stay on the pretend provider. The two about a sandbox
 that forgets need machines that lose their memory at another size, which E2B's
 don't. (At Sprites they are put to sleep cold instead.)
 
+`spec_set_up` tells how a repository is set up, on the pretend provider. Three
+stories in it are for real machines alone, and do nothing without: a disk kept
+with nothing on it of what its person gave, a disk with a secret on it that
+isn't kept, and a real Claude that sets up a repository it never saw. Run one
+by its whole name, as `spec_set_up::a_real_disk_is_kept`. The last needs
+`"real_agents": true`, a `repository` (`github.com/<owner>/<name>`) with a
+`repository_key` that opens it and nothing else, and `"works_secs": 1500`. It
+spends minutes of a Claude plan.
+
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.
 Then:
@@ -320,8 +378,9 @@ Then:
    just live sandbox-stories run ground.json a_sandbox_that_forgets
    ```
 
-A story takes from 20 seconds to over two minutes, and one or more starts. A plan may allow only so many starts an hour and machines awake at once,
-and the machine with the relay may be one of them. When a story fails, the end
+A story takes from 20 seconds to over two minutes, and one or more starts. A
+plan may allow only so many starts an hour and machines awake at once, and the
+machine with the relay may be one of them. When a story fails, the end
 of each machine's logs is printed before the machines are deleted. One stopped
 by force deletes nothing: look for machines named `amux-test-` in the
 provider's console.

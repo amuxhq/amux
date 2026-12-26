@@ -2,7 +2,10 @@
 //! at work, and that it is starting when that takes long. Nothing is said of
 //! it sleeping or waking.
 
-use wire::{ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxTrouble};
+use wire::{
+    ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
+    SetUpStep,
+};
 
 use super::{Known, ProviderKind, SandboxNotice, Sandboxes, SandboxesAct, ready, words};
 use crate::accounts::AccountsAct;
@@ -262,7 +265,9 @@ impl Known<'_> {
                     title: words::not_set_up(repository),
                     detail: said,
                     waits: false,
-                    buttons: open.into_iter().collect(),
+                    buttons: (open.into_iter())
+                        .chain([button("Not Now", SandboxesAct::NotNow(id()))])
+                        .collect(),
                 }
             }
             SandboxTrouble::OutOfMemory => {
@@ -296,17 +301,47 @@ impl Known<'_> {
                 let by = &sandbox.waits_for_sandbox_id;
                 let open = self.to_chat(profile, "Open Setup", by);
                 let start = SandboxesAct::StartWithoutSetup(id());
+                let at = self.repository(&sandbox.repository);
+                let step = at.map(|at| at.set_up_step()).unwrap_or_default();
+                let needs = at.and_then(|at| self.set_up_needs(at));
+                let detail = needs.as_deref().map(words::needs_device);
                 SandboxNotice {
                     title: words::waits_for_setup(repository),
-                    detail: None,
-                    waits: true,
+                    waits: detail.is_none() && step != SetUpStep::Asking,
+                    detail: detail.or_else(|| words::set_up_step(step).map(str::to_owned)),
                     buttons: (open.into_iter())
                         .chain([button("Start Without Setup", start)])
                         .collect(),
                 }
             }
-            _ => return None,
+            _ if sandbox.step() == SandboxStep::Updating => says(
+                words::updating(repository),
+                Some(words::UPDATING.to_owned()),
+            ),
+            _ if sandbox.step() == SandboxStep::SettingUp => {
+                says(words::setting_up(repository), None)
+            }
+            _ => {
+                let at = self.repository(&sandbox.repository);
+                let at = at.filter(|at| at.set_up_sandbox_id == sandbox.sandbox_id)?;
+                let title = words::own_set_up_step(at.set_up_step())?;
+                let needs = self.set_up_needs(at);
+                SandboxNotice {
+                    waits: needs.is_none(),
+                    ..says(title.to_owned(), needs.as_deref().map(words::needs_device))
+                }
+            }
         })
+    }
+}
+
+/// Something that mends itself, with nothing to do about it.
+fn says(title: String, detail: Option<String>) -> SandboxNotice {
+    SandboxNotice {
+        title,
+        detail,
+        waits: true,
+        buttons: Vec::new(),
     }
 }
 

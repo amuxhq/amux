@@ -24,6 +24,7 @@ pub mod presence;
 pub mod relay;
 pub mod replication;
 pub mod rng;
+pub mod sandbox;
 pub mod single_daemon;
 pub mod socket;
 pub mod subagents;
@@ -37,6 +38,7 @@ pub use path::PathModel;
 pub use presence::PresenceRouting;
 pub use relay::RelayModel;
 pub use replication::Replication;
+pub use sandbox::SandboxLife;
 pub use single_daemon::SingleDaemon;
 pub use socket::SocketModel;
 pub use supervisor::SupervisorUpdate;
@@ -157,6 +159,11 @@ pub struct Bounds {
     /// Exploration threads. One keeps the reported counterexample the same on
     /// every run; more only change which path is reported.
     pub threads: usize,
+    /// How many states are generated before the exploration gives up, repeats
+    /// included. Each takes memory, so a model that grew past what it was
+    /// measured at ends as a failure and not as a machine out of memory.
+    /// `None` never gives up.
+    pub most: Option<usize>,
 }
 
 impl Bounds {
@@ -169,6 +176,7 @@ impl Bounds {
         Self {
             depth: None,
             threads: 1,
+            most: None,
         }
     }
 
@@ -179,11 +187,21 @@ impl Bounds {
         Self {
             depth: Some(depth),
             threads: 1,
+            most: None,
         }
     }
 
     pub const fn threads(self, threads: usize) -> Self {
         Self { threads, ..self }
+    }
+
+    /// Gives up, with every property that still held judged
+    /// [`Outcome::Unfinished`], once `states` were generated.
+    pub const fn at_most(self, states: usize) -> Self {
+        Self {
+            most: Some(states),
+            ..self
+        }
     }
 }
 
@@ -215,6 +233,8 @@ pub enum Outcome {
     Fails(Counterexample),
     /// A `Sometimes` held in no explored state.
     NeverReached,
+    /// It was not decided before the exploration gave up ([`Bounds::most`]).
+    Unfinished,
 }
 
 /// One property's sentence and outcome.
@@ -263,6 +283,7 @@ impl Display for Verdict {
                 Outcome::Holds => ("holds", None),
                 Outcome::Fails(path) => ("FAILS", Some(path)),
                 Outcome::NeverReached => ("NEVER REACHED", None),
+                Outcome::Unfinished => ("UNFINISHED", None),
             };
             writeln!(f, "  {mark}: {:?} {}", judged.kind, judged.sentence)?;
             if let Some(path) = path {
@@ -283,16 +304,27 @@ pub fn check<M: Machine>(model: &M, bounds: Bounds) -> Verdict {
     if let Some(depth) = bounds.depth {
         builder = builder.target_max_depth(depth);
     }
+    if let Some(most) = bounds.most {
+        builder = builder.target_state_count(most);
+    }
     let started = Instant::now();
     if bounds.depth.is_some() {
-        judge(model, &builder.spawn_bfs().join(), started)
+        judge(model, &builder.spawn_bfs().join(), bounds, started)
     } else {
-        judge(model, &builder.spawn_dfs().join(), started)
+        judge(model, &builder.spawn_dfs().join(), bounds, started)
     }
 }
 
-fn judge<M: Machine>(model: &M, checker: &impl Checker<Adapter<M>>, started: Instant) -> Verdict {
+fn judge<M: Machine>(
+    model: &M,
+    checker: &impl Checker<Adapter<M>>,
+    bounds: Bounds,
+    started: Instant,
+) -> Verdict {
     let seconds = started.elapsed().as_secs_f64();
+    let gave_up = bounds
+        .most
+        .is_some_and(|most| checker.state_count() >= most);
     let properties = model.properties();
 
     let judged = properties
@@ -301,6 +333,7 @@ fn judge<M: Machine>(model: &M, checker: &impl Checker<Adapter<M>>, started: Ins
             let found = checker.discovery(property.sentence);
             let outcome = match (property.kind, found) {
                 (PropertyKind::Sometimes, Some(_)) => Outcome::Holds,
+                (_, None) if gave_up => Outcome::Unfinished,
                 (PropertyKind::Sometimes, None) => Outcome::NeverReached,
                 (_, None) => Outcome::Holds,
                 (kind, Some(path)) => {

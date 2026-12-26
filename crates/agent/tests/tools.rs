@@ -281,17 +281,10 @@ impl HostService for Fleet {
         Err(Status::unimplemented("remove"))
     }
 
-    async fn get_settled_worktrees(
+    async fn list_start_points(
         &self,
-        _: Request<wire::GetSettledWorktreesRequest>,
-    ) -> Result<Response<wire::GetSettledWorktreesResponse>, Status> {
-        Err(Status::unimplemented("no tool asks it"))
-    }
-
-    async fn answer_settled_worktrees(
-        &self,
-        _: Request<wire::AnswerSettledWorktreesRequest>,
-    ) -> Result<Response<wire::AnswerSettledWorktreesResponse>, Status> {
+        _: Request<wire::ListStartPointsRequest>,
+    ) -> Result<Response<wire::ListStartPointsResponse>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
 }

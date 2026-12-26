@@ -1,0 +1,105 @@
+//! What a person asks about one sandbox.
+
+use std::time::Duration;
+
+use wire::{
+    ErrorCode, PreviewDeleteSandboxResponse, SandboxTrouble, SleepRequest, UnpushedWork,
+    WatchSandboxRequest,
+};
+
+use super::{Runtime, Standing, Unit, awake};
+use crate::HostId;
+use crate::grpc::wire_error;
+use crate::runtime::ProfileRuntime;
+use crate::shared::sandboxes::DELETED;
+
+/// How long a sandbox has to wake and say what it holds, before the person
+/// is told that it could not be asked.
+const SAYS_WITHIN: Duration = Duration::from_secs(150);
+
+fn no_such() -> wire::Error {
+    wire_error(ErrorCode::NotFound, "there is no such sandbox")
+}
+
+impl ProfileRuntime {
+    pub(crate) fn sandbox_unit(&self, id: HostId) -> Result<std::sync::Arc<Unit>, wire::Error> {
+        self.sandboxes.get(id).ok_or_else(no_such)
+    }
+
+    /// Puts the sandbox to sleep, if it is up and nothing is at work there.
+    pub(crate) async fn sleep_now(&self, id: HostId) -> Result<(), wire::Error> {
+        let unit = self.sandbox_unit(id)?;
+        if !unit.standing().borrow().up {
+            return Ok(());
+        }
+        let channel = self.reach(id).await;
+        let channel = channel.map_err(|why| why.error(&self.host_name(id)))?;
+        let mut sandbox = wire::sandbox_control_service_client(channel);
+        let asked = sandbox.sleep(SleepRequest {}).await;
+        asked.map(drop).map_err(|status| said_by(&status))
+    }
+
+    /// Deletes the sandbox with everything in it. Every device forgets its
+    /// chats as it hears, and any of them deletes the machine.
+    pub(crate) fn delete_sandbox(&self, id: HostId) -> Result<(), wire::Error> {
+        let unit = self.sandbox_unit(id)?;
+        let at = self.clock_now().to_be_bytes();
+        self.shared()
+            .set(&format!("{DELETED}{id}"), at.to_vec())
+            .map_err(|error| error.to_wire())?;
+        self.has_its_task(id);
+        unit.ring.notify_one();
+        Ok(())
+    }
+}
+
+/// What deleting the sandbox would lose, asked of the sandbox itself, which
+/// is woken for it.
+pub(crate) async fn preview_delete(
+    runtime: &Runtime,
+    id: HostId,
+) -> Result<PreviewDeleteSandboxResponse, wire::Error> {
+    let unit = runtime.upgrade().ok_or_else(no_such)?.sandbox_unit(id)?;
+    let said = match tokio::time::timeout(SAYS_WITHIN, unpushed(runtime, id)).await {
+        Ok(Ok(unpushed)) => {
+            return Ok(PreviewDeleteSandboxResponse {
+                unpushed,
+                unreachable: None,
+            });
+        }
+        Ok(Err(error)) => error.message,
+        Err(_) => match &*unit.standing().borrow() {
+            Standing { trouble, said, .. } if *trouble != SandboxTrouble::Unspecified => {
+                said.clone()
+            }
+            _ => "it did not wake".to_owned(),
+        },
+    };
+    Ok(PreviewDeleteSandboxResponse {
+        unpushed: Vec::new(),
+        unreachable: Some(said),
+    })
+}
+
+async fn unpushed(runtime: &Runtime, id: HostId) -> Result<Vec<UnpushedWork>, wire::Error> {
+    let _awake = awake(runtime, id).await?;
+    let me = runtime.upgrade().ok_or_else(no_such)?;
+    let channel = me.reach(id).await;
+    let channel = channel.map_err(|why| why.error(&me.host_name(id)))?;
+    drop(me);
+    let mut client = wire::sandbox_control_service_client(channel);
+    // It looks as it is asked, and says so first.
+    let states = client.watch_sandbox(WatchSandboxRequest {}).await;
+    let said = match states {
+        Ok(states) => states.into_inner().message().await,
+        Err(status) => Err(status),
+    };
+    let state = said.map_err(|status| said_by(&status))?;
+    let state = state.and_then(|said| said.state).unwrap_or_default();
+    Ok(state.unpushed)
+}
+
+fn said_by(status: &tonic::Status) -> wire::Error {
+    link_layer::net_error::from_status(status)
+        .unwrap_or_else(|| wire_error(ErrorCode::Unavailable, status.message()))
+}

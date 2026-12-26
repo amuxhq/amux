@@ -536,11 +536,6 @@ lists them as `Settings.repositories`, as written there: a folder that is
 gone stays listed, so a settings screen can unpin it, while the entry
 offers only folders that are there.
 
-`HostService.GetSettledWorktrees` lists the worktrees whose chats were settled
-before the machine began removing such worktrees by itself, each with its
-size. Offer to clear them, and send the answer with `AnswerSettledWorktrees`;
-the list is empty from then on.
-
 To start an agent on a copy of a chat the person had on that machine outside
 amux, create it with `continue_from`: `session` names the chat by its
 provider's own id, and `newest_session` takes that provider's newest chat in

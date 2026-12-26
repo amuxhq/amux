@@ -567,7 +567,13 @@ fn host(command: &HostCommand, args: &[String]) -> i32 {
             code
         }
         Ok(Decision::Fake { env }) => {
+            // On a pretend provider's machine the agents keep what they keep
+            // on its own disk, as it says, and not in the host's folder.
+            let on_a_machine = std::env::var_os("PRETEND_MACHINE").is_some();
             for (key, value) in env {
+                if on_a_machine && std::env::var_os(&key).is_some() {
+                    continue;
+                }
                 // SAFETY: the first thing this process does, before the
                 // fake starts any thread: nothing reads the environment
                 // concurrently.

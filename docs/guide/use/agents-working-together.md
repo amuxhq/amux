@@ -133,18 +133,12 @@ Settling or deleting an agent does the same to its subagents, and to their
 subagents in turn, on every device. A subagent on a device that's offline
 follows as soon as that device is back.
 
-An hour after you settle the last agent in a worktree amux made, amux removes
-the worktree to give you the disk space back. The chats stay, and so does the
-branch if it has commits of its own. Write to one of the agents and the
-worktree comes back where it was, on the same branch. Only what gets made
-again, such as build output and installed packages, is lost. A worktree stays
-while anything in it is changed or untracked, while it has files Git ignores
-that are nowhere else, such as notes or an edited `.env`, or while a terminal
-is open in it. Unsettling an agent within the hour keeps it too.
-
-If the worktree can't come back, the agent says why. Usually its branch is
-checked out somewhere else: switch that folder to another branch and write
-to the agent again.
+An hour after you settle the last agent in a worktree amux made, amux clears
+the big folders that builds and installs leave there, such as `node_modules`
+and `target`, to give you the disk space back. Only folders Git ignores go,
+and the next install or build makes them again. The worktree stays, with your
+notes, your uncommitted work and everything else in it. Nothing is cleared
+while a terminal is open there.
 
 Deleting the last agent in a worktree amux made removes the worktree too.
 Before you confirm, the terminal and the iPhone and Mac apps ask the agent's
@@ -158,3 +152,8 @@ changes stays. A worktree whose changes weren't shown to you stays on disk,
 no longer amux's, and so does one you delete from an older app or with
 `amux rm` without `--discard-changes`. A worktree that other agents still
 use stays until the last of them goes; its subagents count as going with it.
+
+amux also deletes old settled chats by itself when a device's history outgrows
+its space. The last one in a worktree takes the worktree with it, without
+asking, and with it any files Git ignores, such as notes in an ignored folder.
+A worktree with uncommitted changes or new files stays on disk.

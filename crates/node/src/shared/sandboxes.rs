@@ -1,12 +1,45 @@
 //! What of the list a sandbox is given.
 
+use prost::Message as _;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
-use wire::SharedValue;
+use wire::{SharedRepository, SharedSandbox, SharedValue};
 
 use super::devices::{DEVICE, STANDING};
 use super::sign_ins::SIGN_IN;
 use super::sync::shared_value;
+use crate::HostId;
+
+/// Where each sandbox is kept, by its host id.
+pub const SANDBOX: &str = "sandbox/";
+/// Where what is known of each repository is, by its address.
+pub const REPOSITORY: &str = "repository/";
+
+/// Where it is kept that a sandbox was deleted, by its host id. It is only
+/// ever set: a device that has not heard writes on in the sandbox's own entry,
+/// and what is newest there would bring the sandbox back.
+pub const DELETED: &str = "deleted/";
+
+pub fn is_deleted(list: &List, id: HostId) -> bool {
+    list.get(&format!("{DELETED}{id}")).is_some()
+}
+
+/// The person's sandboxes, from the moment each is asked for until its chat
+/// is deleted.
+pub fn sandboxes(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
+    entries(list).filter(|(id, _)| !is_deleted(list, *id))
+}
+
+/// Every sandbox there may be a machine of, deleted or not: a deleted one is
+/// in the list until its machine is gone.
+pub fn entries(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
+    list.under(SANDBOX)
+        .filter_map(|(id, _, value)| Some((id.parse().ok()?, SharedSandbox::decode(value).ok()?)))
+}
+
+pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
+    SharedRepository::decode(list.get(&format!("{REPOSITORY}{address}"))?).ok()
+}
 
 /// Where a repository's `.env` files are kept, each under its path.
 pub const ENV: &str = "env/";

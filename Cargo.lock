@@ -5069,6 +5069,7 @@ dependencies = [
  "async-trait",
  "sandbox-core",
  "sandbox-providers",
+ "tempfile",
  "tokio",
 ]
 
@@ -5511,7 +5512,6 @@ version = "0.1.0"
 dependencies = [
  "prost",
  "rusqlite",
- "serde",
  "source-tree",
  "store",
  "tempfile",

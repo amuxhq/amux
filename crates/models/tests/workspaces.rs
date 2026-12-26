@@ -2,7 +2,7 @@
 //! workspace of each origin, at the bounds `just test` runs.
 
 use models::workspaces::Origin;
-use models::{Bounds, Outcome, WorkspaceLifecycle, check};
+use models::{Bounds, WorkspaceLifecycle, check};
 
 fn holds(name: &str, model: &WorkspaceLifecycle) {
     let verdict = check(model, Bounds::exhaustive().threads(models::threads()));
@@ -44,37 +44,6 @@ fn every_workspace_promise_holds_for_another_hosts_wt_tree_at_ci_bounds() {
 #[test]
 fn every_workspace_promise_holds_for_a_plain_folder_at_ci_bounds() {
     holds("folder", &WorkspaceLifecycle::ci(Origin::Folder));
-}
-
-#[test]
-fn every_workspace_promise_holds_for_a_settled_git_worktree_at_ci_bounds() {
-    holds(
-        "settled git worktree",
-        &WorkspaceLifecycle::settling(Origin::MadeGit),
-    );
-}
-
-#[test]
-fn every_workspace_promise_holds_for_a_settled_wt_tree_at_ci_bounds() {
-    holds(
-        "settled wt tree",
-        &WorkspaceLifecycle::settling(Origin::MadeWt),
-    );
-}
-
-/// A backend that tidies away a tree with something unsaved in it is found
-/// out, so the promise above is one the model can break.
-#[test]
-fn a_tree_tidied_away_with_unsaved_work_is_caught() {
-    let model = WorkspaceLifecycle {
-        tidies_unsaved: true,
-        ..WorkspaceLifecycle::settling(Origin::MadeGit)
-    };
-    let verdict = check(&model, Bounds::exhaustive().threads(models::threads()));
-    assert!(matches!(
-        verdict.outcome("nothing unsaved goes when a workspace is tidied away"),
-        Some(Outcome::Fails(_))
-    ));
 }
 
 /// The nightly bounds, run by hand or by the nightly recipe: 60 million

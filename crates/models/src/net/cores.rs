@@ -378,7 +378,7 @@ impl<G: Ground> Cores for Alive<G> {
 mod tests {
     use provider_script::Step;
 
-    use super::super::{Net, agent_spec, create, prompt, workspace_done};
+    use super::super::{Net, agent_spec, create, prompt};
     use super::*;
 
     /// Ground that refuses nothing and keeps nothing, as the net's own
@@ -386,11 +386,8 @@ mod tests {
     struct Nowhere;
 
     impl Ground for Nowhere {
-        fn job(&mut self, _: HostId, job: Job) -> JobResult {
-            match job {
-                Job::Workspace(job) => workspace_done(job).unwrap_or(JobResult::Done),
-                _ => JobResult::Done,
-            }
+        fn job(&mut self, _: HostId, _: Job) -> JobResult {
+            JobResult::Done
         }
         fn read_file(&mut self, _: &Path, _: Range<u64>) -> Result<Response, CallError> {
             Err(CallError::NoAgent)

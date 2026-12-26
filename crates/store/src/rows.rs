@@ -17,8 +17,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{
     AgentKey, AgentRow, Delivery, Introduction, Item, KnownDevice, Notification, RecentDirectories,
-    Snapshot, StoreError, TidiedWorktree, TrustedHost, Turn, WorktreeOffer, decode_attachments,
-    decode_keys, encode_attachments, encode_keys,
+    Snapshot, StoreError, TrustedHost, Turn, decode_attachments, decode_keys, encode_attachments,
+    encode_keys,
 };
 
 macro_rules! agent_columns {
@@ -1996,74 +1996,6 @@ impl Rows<'_> {
             }
         }
         Ok(directories)
-    }
-
-    pub(crate) fn put_tidied_worktree(&self, tidied: &TidiedWorktree) -> Result<(), StoreError> {
-        self.conn
-            .prepare_cached(
-                "INSERT OR REPLACE INTO tidied_worktrees \
-                 (path, by_wt, repository, branch, head, interrupted) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )?
-            .execute(params![
-                tidied.path,
-                tidied.by_wt,
-                tidied.repository,
-                tidied.branch,
-                tidied.head,
-                tidied.interrupted
-            ])?;
-        Ok(())
-    }
-
-    pub(crate) fn remove_tidied_worktree(&self, path: &str) -> Result<(), StoreError> {
-        self.conn
-            .prepare_cached("DELETE FROM tidied_worktrees WHERE path = ?1")?
-            .execute(params![path])?;
-        Ok(())
-    }
-
-    pub(crate) fn tidied_worktrees(&self) -> Result<Vec<TidiedWorktree>, StoreError> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT path, by_wt, repository, branch, head, interrupted FROM tidied_worktrees \
-                 ORDER BY path",
-            )?
-            .query_map([], |row| {
-                Ok(TidiedWorktree {
-                    path: row.get(0)?,
-                    by_wt: row.get(1)?,
-                    repository: row.get(2)?,
-                    branch: row.get(3)?,
-                    head: row.get(4)?,
-                    interrupted: row.get(5)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?)
-    }
-
-    pub(crate) fn worktree_offer(&self) -> Result<Option<WorktreeOffer>, StoreError> {
-        Ok(self
-            .conn
-            .prepare_cached("SELECT settled_before_ms, answered FROM worktree_offer")?
-            .query_row([], |row| {
-                Ok(WorktreeOffer {
-                    settled_before_ms: row.get(0)?,
-                    answered: row.get(1)?,
-                })
-            })
-            .optional()?)
-    }
-
-    pub(crate) fn put_worktree_offer(&self, offer: WorktreeOffer) -> Result<(), StoreError> {
-        self.conn
-            .prepare_cached(
-                "INSERT OR REPLACE INTO worktree_offer (id, settled_before_ms, answered) \
-                 VALUES (1, ?1, ?2)",
-            )?
-            .execute(params![offer.settled_before_ms, offer.answered])?;
-        Ok(())
     }
 
     pub(crate) fn host_generation(&self, host: &[u8]) -> Result<Option<u64>, StoreError> {

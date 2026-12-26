@@ -1479,7 +1479,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
     },
     "sandbox-guest": {
         "version": "0.1.0",
@@ -1632,7 +1634,6 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:prost",
             "//third-party/rust:rusqlite",
-            "//third-party/rust:serde",
             "//third-party/rust:thiserror"
         ],
         "when": {},

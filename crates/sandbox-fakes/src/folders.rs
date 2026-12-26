@@ -48,7 +48,7 @@ pub struct Inside {
 /// end with it.
 pub struct Folders {
     shared: Arc<Shared>,
-    watching: Option<std::thread::JoinHandle<()>>,
+    watching: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 struct Shared {
@@ -73,6 +73,7 @@ impl Folders {
             boots: Mutex::default(),
             ended: false.into(),
         });
+        ends_with_us(&shared.root)?;
         let watched = shared.clone();
         let watching = std::thread::spawn(move || {
             while !watched.ended.load(std::sync::atomic::Ordering::Relaxed) {
@@ -82,7 +83,7 @@ impl Folders {
         });
         Ok(Self {
             shared,
-            watching: Some(watching),
+            watching: Mutex::new(Some(watching)),
         })
     }
 
@@ -121,11 +122,15 @@ impl Folders {
     }
 }
 
-impl Drop for Folders {
-    fn drop(&mut self) {
+impl Folders {
+    /// Ends every machine and takes its folder away. For a story that holds
+    /// the provider in more places than it can drop.
+    pub fn end(&self) {
         let ended = &self.shared.ended;
-        ended.store(true, std::sync::atomic::Ordering::Relaxed);
-        if let Some(watching) = self.watching.take() {
+        if ended.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        if let Some(watching) = self.watching.lock().unwrap().take() {
             let _ = watching.join();
         }
         self.shared.signal(&self.shared.root, "KILL");
@@ -133,6 +138,12 @@ impl Drop for Folders {
             self.shared.say_logs();
         }
         let _ = std::fs::remove_dir_all(&self.shared.root);
+    }
+}
+
+impl Drop for Folders {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -283,6 +294,9 @@ impl Shared {
             .env("HOME", folder.join("home"))
             .env("PATH", path)
             .env("AMUX_CONFIG", folder.join("config.toml"))
+            // Its own disk's, where a wrapper of the test's would have the
+            // agents in it keep their chats in a folder of the test's.
+            .env("CLAUDE_CONFIG_DIR", folder.join("home/.claude"))
             .env("AMUX_TEST_BOOT_ID", format!("{}-{boot}", id.0))
             .env("PRETEND_MACHINE", &folder)
             .env_remove("AMUX_LOG")
@@ -311,6 +325,30 @@ impl Shared {
             stderr: ran.stderr,
         })
     }
+}
+
+/// Has every machine under `root` killed once this process is gone: a story
+/// stopped from outside ends nothing itself.
+fn ends_with_us(root: &Path) -> io::Result<()> {
+    const WATCH: &str = r#"while kill -0 "$1" 2>/dev/null; do sleep 1; done
+exec pkill -KILL -f "$2""#;
+    // The root is given as a pattern the watcher's own command line does not
+    // match, or it would be one of the machines' processes.
+    let text = root.display().to_string();
+    let (rest, last) = text.split_at(text.len() - 1);
+    let mut watcher = Command::new("sh");
+    // Out of reach of what ends the story with all its processes.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut watcher, 0);
+    watcher
+        .args(["-c", WATCH, "ends-with"])
+        .arg(std::process::id().to_string())
+        .arg(format!("{rest}[{last}]/"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
 }
 
 /// The processes whose command names `folder`, and all their children.

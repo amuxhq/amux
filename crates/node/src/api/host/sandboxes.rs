@@ -162,16 +162,37 @@ impl SandboxService for Sandboxes {
 
     async fn start_task(
         &self,
-        _: Request<StartTaskRequest>,
+        request: Request<StartTaskRequest>,
     ) -> Result<Response<StartTaskResponse>, Status> {
-        Err(not_yet("starting a task"))
+        let caller = Caller::of(&request)?.clone();
+        upgrade(&self.runtime)?
+            .start_task(&caller, request.into_inner())
+            .await
+            .map_err(status)?;
+        Ok(Response::new(StartTaskResponse {}))
     }
 
     async fn want_awake(
         &self,
-        _: Request<WantAwakeRequest>,
+        request: Request<WantAwakeRequest>,
     ) -> Result<Response<Self::WantAwakeStream>, Status> {
-        Err(not_yet("waking a sandbox"))
+        let runtime = self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        let unit = runtime.sandbox_unit(host).map_err(status)?;
+        let mut standing = unit.standing();
+        standing.mark_changed();
+        let held = (standing, unit.want());
+        let said = futures_util::stream::unfold(held, |(mut standing, want)| async move {
+            standing.changed().await.ok()?;
+            let now = standing.borrow_and_update().clone();
+            let response = WantAwakeResponse {
+                power: now.power as i32,
+                trouble: now.trouble as i32,
+                said: now.said,
+            };
+            Some((Ok(response), (standing, want)))
+        });
+        Ok(Response::new(said.boxed()))
     }
 
     async fn start_without_setup(
@@ -204,23 +225,32 @@ impl SandboxService for Sandboxes {
 
     async fn sleep_now(
         &self,
-        _: Request<SleepNowRequest>,
+        request: Request<SleepNowRequest>,
     ) -> Result<Response<SleepNowResponse>, Status> {
-        Err(not_yet("putting a sandbox to sleep"))
+        let runtime = self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        runtime.sleep_now(host).await.map_err(status)?;
+        Ok(Response::new(SleepNowResponse {}))
     }
 
     async fn preview_delete_sandbox(
         &self,
-        _: Request<PreviewDeleteSandboxRequest>,
+        request: Request<PreviewDeleteSandboxRequest>,
     ) -> Result<Response<PreviewDeleteSandboxResponse>, Status> {
-        Err(not_yet("what deleting a sandbox loses"))
+        self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        let preview = crate::sandboxes::preview_delete(&self.runtime, host).await;
+        preview.map(Response::new).map_err(status)
     }
 
     async fn delete_sandbox(
         &self,
-        _: Request<DeleteSandboxRequest>,
+        request: Request<DeleteSandboxRequest>,
     ) -> Result<Response<DeleteSandboxResponse>, Status> {
-        Err(not_yet("deleting a sandbox"))
+        let runtime = self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        runtime.delete_sandbox(host).map_err(status)?;
+        Ok(Response::new(DeleteSandboxResponse {}))
     }
 
     async fn set_device_yours(
@@ -240,8 +270,8 @@ impl SandboxService for Sandboxes {
         request: Request<FindEnvFilesRequest>,
     ) -> Result<Response<FindEnvFilesResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        let files = runtime.find_env_files(&request.get_ref().repository).await;
-        Ok(Response::new(FindEnvFilesResponse { files }))
+        let found = runtime.find_env_files(&request.get_ref().repository).await;
+        Ok(Response::new(found))
     }
 
     async fn share_env_files(

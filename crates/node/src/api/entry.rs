@@ -212,24 +212,32 @@ impl Service<http::Request<Body>> for Settle {
     }
 }
 
-/// Keeps a sandbox up for a device's call to its agents or terminals, or
-/// refuses the call because it is going to sleep. What a device asks by
-/// itself, with nobody using anything, does neither.
+/// Whether a call to `path` is somebody using a host: writing to its agents,
+/// or opening its terminals or files. It wakes a sandbox and keeps it up.
+/// What a device asks by itself, with nobody using anything, does neither.
+pub(crate) fn uses(path: &str) -> bool {
+    const SERVICES: [&str; 4] = [
+        "/amux.v1.AgentService/",
+        "/amux.v1.TerminalService/",
+        "/amux.v1.FileService/",
+        "/amux.v1.ReviewService/",
+    ];
+    const BY_ITSELF: [&str; 2] = [
+        "/amux.v1.AgentService/MarkSeen",
+        "/amux.v1.TerminalService/FollowTerminals",
+    ];
+    SERVICES.iter().any(|service| path.starts_with(service)) && !BY_ITSELF.contains(&path)
+}
+
+/// Keeps a sandbox up for a device's call that uses it, or refuses the call
+/// because it is going to sleep.
 fn in_use(
     runtime: &Weak<ProfileRuntime>,
     entry: Entry,
     request: &http::Request<Body>,
 ) -> Result<Option<InUse>, wire::Error> {
-    const BY_ITSELF: [&str; 2] = [
-        "/amux.v1.AgentService/MarkSeen",
-        "/amux.v1.TerminalService/FollowTerminals",
-    ];
-    let path = request.uri().path();
-    let used = (path.starts_with("/amux.v1.AgentService/")
-        || path.starts_with("/amux.v1.TerminalService/"))
-        && !BY_ITSELF.contains(&path);
     match runtime.upgrade() {
-        Some(runtime) if entry == Entry::Link && used => runtime
+        Some(runtime) if entry == Entry::Link && uses(request.uri().path()) => runtime
             .sandboxed()
             .map(|sandboxed| sandboxed.enter())
             .transpose(),

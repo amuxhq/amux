@@ -446,21 +446,4 @@ ALTER TABLE turns ADD COLUMN presented BLOB; -- item keys, length-delimited, old
 ALTER TABLE trusted_hosts ADD COLUMN role INTEGER NOT NULL DEFAULT 0; -- 0 a device of the person's, 1 a sandbox, 2 a controller of this one
 ALTER TABLE trusted_hosts ADD COLUMN started_for BLOB; -- a sandbox: the agent here that asked for it, when one did
 "#,
-    // 4: worktrees removed once their chats were settled, with what makes
-    // each again, and where the offer to clear the older ones stands.
-    r#"
-CREATE TABLE tidied_worktrees (
-  path       TEXT    NOT NULL PRIMARY KEY, -- its root, and the folder its agents' rows name or lie in
-  by_wt      INTEGER NOT NULL,             -- 1 a wt tree, 0 a git worktree
-  repository TEXT    NOT NULL,             -- the main checkout it belongs to
-  branch     TEXT    NOT NULL,             -- the branch it had checked out
-  head       TEXT    NOT NULL,             -- the commit that branch was at
-  interrupted INTEGER NOT NULL             -- 1 while it is removed or made again, when part of it may be there
-) STRICT;
-CREATE TABLE worktree_offer (
-  id                INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
-  settled_before_ms INTEGER NOT NULL, -- worktrees settled by then go only if the person says so
-  answered          INTEGER NOT NULL  -- 1 once they were asked and answered
-) STRICT;
-"#,
 ];

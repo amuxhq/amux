@@ -1,0 +1,323 @@
+//! The sandboxes of this device's person, looked after from here: made,
+//! woken, told what they are, and deleted, on whichever provider each is.
+//!
+//! Every one of the person's devices does this, with nobody in charge. What
+//! they have to agree on is in the shared list ([`shared::sandboxes`]), and
+//! what each does next is decided by [`sandbox_core::device`] from that and
+//! from what the provider says, so two that act at once do the same thing.
+//! [`tend`] runs that for one sandbox; what is here knows which there are,
+//! who wants each awake, and how each stands.
+//!
+//! Whoever needs a sandbox holds a [`Want`], and it is awake, or on its way,
+//! until the last is dropped. Then it is left alone: it decides itself when
+//! to sleep.
+//!
+//! [`shared::sandboxes`]: crate::shared::sandboxes
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, Weak};
+
+use link_layer::trust::Role;
+use prost::Message as _;
+use sandbox_providers::SandboxProvider;
+use shared_values::List;
+use tokio::sync::{Notify, watch};
+use tokio::task::{JoinHandle, JoinSet};
+use wire::{
+    ErrorCode, SandboxPower, SandboxProviderKind, SandboxState, SandboxTrouble, SharedDevice,
+    SharedSandbox,
+};
+
+use crate::grpc::wire_error;
+use crate::runtime::ProfileRuntime;
+use crate::shared::providers::connected;
+use crate::shared::sandboxes::{SANDBOX, entries, is_deleted, sandboxes};
+use crate::{HostId, pairing};
+
+mod asked;
+mod task;
+mod tend;
+
+pub(crate) use asked::preview_delete;
+
+/// How one stands, as whoever waits for it is told.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Standing {
+    pub power: SandboxPower,
+    pub trouble: SandboxTrouble,
+    /// The provider's or the sandbox's own words for the trouble.
+    pub said: String,
+    /// It takes calls.
+    pub up: bool,
+}
+
+impl Standing {
+    /// Waiting gets nowhere: the person has to do something first.
+    fn hopeless(&self) -> bool {
+        matches!(
+            self.trouble,
+            SandboxTrouble::Gone
+                | SandboxTrouble::SignIn
+                | SandboxTrouble::Plan
+                | SandboxTrouble::NeedsPro
+        )
+    }
+}
+
+#[derive(Default)]
+struct Now {
+    /// What it last said of itself, while there is a link to it.
+    said: Option<SandboxState>,
+    /// It has linked and said what it has, since this device started.
+    heard: bool,
+}
+
+/// One sandbox, on this device.
+pub(crate) struct Unit {
+    id: HostId,
+    now: Mutex<Now>,
+    /// How many here want it awake.
+    wants: watch::Sender<usize>,
+    /// Something it depends on changed.
+    ring: Notify,
+    standing: watch::Sender<Standing>,
+}
+
+/// Keeps a sandbox awake, or on its way, while it is held.
+pub(crate) struct Want(Arc<Unit>);
+
+impl Drop for Want {
+    fn drop(&mut self) {
+        self.0.wants.send_modify(|wants| *wants -= 1);
+        self.0.ring.notify_one();
+    }
+}
+
+impl Unit {
+    pub(crate) fn want(self: &Arc<Self>) -> Want {
+        self.wants.send_modify(|wants| *wants += 1);
+        self.ring.notify_one();
+        Want(self.clone())
+    }
+
+    pub(crate) fn standing(&self) -> watch::Receiver<Standing> {
+        self.standing.subscribe()
+    }
+
+    fn says(&self, said: Option<SandboxState>) {
+        self.now.lock().unwrap().said = said;
+        self.ring.notify_one();
+    }
+}
+
+/// Every sandbox this device knows.
+pub(crate) struct Sandboxes {
+    units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
+}
+
+impl Sandboxes {
+    pub(crate) fn new() -> Self {
+        Self {
+            units: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn get(&self, id: HostId) -> Option<Arc<Unit>> {
+        self.units.lock().unwrap().get(&id).cloned()
+    }
+
+    fn all(&self) -> Vec<Arc<Unit>> {
+        self.units.lock().unwrap().values().cloned().collect()
+    }
+}
+
+impl ProfileRuntime {
+    /// Looks after the person's sandboxes until the task is aborted.
+    pub(crate) fn start_sandboxes(&self) -> JoinHandle<()> {
+        let runtime = self.me();
+        let mut hosts = self.subscribe_hosts();
+        let mut changes = self.shared().changes();
+        tokio::spawn(async move {
+            // Dropped with this one, which is aborted as the profile stops.
+            let mut tasks = JoinSet::new();
+            loop {
+                let Some(me) = runtime.upgrade() else { return };
+                hosts.borrow_and_update();
+                changes.borrow_and_update();
+                me.trust_sandboxes().await;
+                for unit in me.find_sandboxes() {
+                    tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
+                    tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
+                    tasks.spawn(tend::hold(runtime.clone(), unit));
+                }
+                for unit in me.sandboxes.all() {
+                    unit.ring.notify_one();
+                }
+                drop(me);
+                while tasks.try_join_next().is_some() {}
+                let more = tokio::select! {
+                    more = hosts.changed() => more,
+                    more = changes.changed() => more,
+                };
+                if more.is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    /// Takes on each sandbox in the list that this device does not look
+    /// after yet, and answers those.
+    fn find_sandboxes(&self) -> Vec<Arc<Unit>> {
+        let listed: Vec<HostId> = self
+            .shared()
+            .read(|list| entries(list).map(|(id, _)| id).collect());
+        let mut units = self.sandboxes.units.lock().unwrap();
+        let mut new = Vec::new();
+        for id in listed {
+            units.entry(id).or_insert_with(|| {
+                let unit = Arc::new(Unit {
+                    id,
+                    now: Mutex::default(),
+                    wants: watch::Sender::default(),
+                    ring: Notify::new(),
+                    standing: watch::Sender::default(),
+                });
+                new.push(unit.clone());
+                unit
+            });
+        }
+        new
+    }
+
+    /// Trusts the sandboxes in the list, and none that was deleted.
+    async fn trust_sandboxes(&self) {
+        let Some(edge) = self.edge() else { return };
+        let listed: BTreeMap<HostId, SharedSandbox> =
+            self.shared().read(|list| sandboxes(list).collect());
+        for (id, sandbox) in &listed {
+            if edge.is_trusted(*id) || sandbox.pubkey.is_empty() {
+                continue;
+            }
+            let device = SharedDevice {
+                platform: wire::Platform::Linux as i32,
+                name: self.runs_on(&sandbox.provider_id),
+                pubkey: sandbox.pubkey.clone(),
+                ..SharedDevice::default()
+            };
+            // Who one was started for only the device that started it says,
+            // in its own record, before the list has it.
+            let role = Role::Sandbox { started_for: None };
+            if let Err(error) = edge.assign(*id, device, role).await {
+                tracing::warn!(%error, sandbox = %id, "a sandbox could not be trusted");
+            }
+        }
+        for (id, ..) in edge.trusted() {
+            let ours = matches!(self.driver().role(id), Some(Role::Sandbox { .. }));
+            if !ours || !self.is_deleted(id) {
+                continue;
+            }
+            let gone = wire::UnpairRequest {
+                host_id: id.as_bytes().to_vec(),
+                others_too: false,
+            };
+            if let Err(error) = pairing::unpair(&*edge, gone).await {
+                tracing::warn!(error = %error.message, sandbox = %id, "a deleted sandbox could not be let go");
+            }
+        }
+    }
+
+    fn is_deleted(&self, id: HostId) -> bool {
+        self.shared().read(|list| is_deleted(list, id))
+    }
+
+    /// The sandbox `id`'s entry, from the list.
+    fn shared_sandbox(&self, id: HostId) -> Option<SharedSandbox> {
+        let name = format!("{SANDBOX}{id}");
+        self.shared()
+            .read(|list| SharedSandbox::decode(list.get(&name)?).ok())
+    }
+
+    fn keep_sandbox(&self, id: HostId, sandbox: &SharedSandbox) -> Result<(), wire::Error> {
+        self.shared()
+            .set(&format!("{SANDBOX}{id}"), sandbox.encode_to_vec())
+            .map(drop)
+            .map_err(|error| error.to_wire())
+    }
+
+    /// What opens the account a sandbox is on, and how its machines are
+    /// marked there; none once the account was disconnected.
+    fn account_of(
+        self: &Arc<Self>,
+        provider_id: &[u8],
+    ) -> Option<(Arc<dyn SandboxProvider>, String)> {
+        let find = |list: &List| {
+            connected(list)
+                .find(|(id, _)| id.as_bytes() == provider_id)
+                .map(|(_, account)| account)
+        };
+        let account = self.shared().read(find)?;
+        Some((self.open_account(&account)?, account.mark))
+    }
+
+    /// What a sandbox runs on, as a person says it, which is the name its host
+    /// goes by: its chats have names of their own.
+    fn runs_on(&self, provider_id: &[u8]) -> String {
+        let account = self.shared().read(|list| {
+            connected(list)
+                .find(|(id, _)| id.as_bytes() == provider_id)
+                .map(|(_, account)| account)
+        });
+        match account {
+            Some(server) if server.kind() == SandboxProviderKind::Server => server.label,
+            account => match account.map(|account| account.kind()) {
+                Some(SandboxProviderKind::Boat) => "boat",
+                Some(SandboxProviderKind::Sprites) => "Fly Sprites",
+                Some(SandboxProviderKind::E2b) => "E2B",
+                _ => "Sandbox",
+            }
+            .to_owned(),
+        }
+    }
+
+    /// Whether there is something in the sandbox this device waits to hear:
+    /// the last it heard of a chat there is that it was at work, or it has
+    /// not `heard` from it at all and has no chat of its to show.
+    async fn waits_to_hear(&self, sandbox: HostId, heard: bool) -> bool {
+        let of = sandbox.as_bytes().to_vec();
+        let rows = self.read_store(move |store| store.agents()).await;
+        let at_work = [wire::Phase::Starting as i32, wire::Phase::Working as i32];
+        let Ok(Ok(rows)) = rows else { return false };
+        let mut its = rows.iter().filter(|row| row.agent.host == of).peekable();
+        its.peek().is_none() && !heard
+            || its.any(|row| {
+                row.lifecycle == wire::Lifecycle::Live as i32 && at_work.contains(&row.status.phase)
+            })
+    }
+}
+
+/// Has the sandbox `host` up and taking calls, however long that takes, and
+/// keeps it so while what this answers is held. None for a host that is no
+/// sandbox. The runtime is not held meanwhile: it may be waited for all day.
+pub(crate) async fn awake(runtime: &Runtime, host: HostId) -> Result<Option<Want>, wire::Error> {
+    let Some(unit) = runtime.upgrade().and_then(|me| me.sandboxes.get(host)) else {
+        return Ok(None);
+    };
+    let want = unit.want();
+    let mut standing = unit.standing();
+    let stands = standing
+        .wait_for(|standing| standing.up || standing.hopeless())
+        .await
+        .map(|standing| standing.clone())
+        .unwrap_or_default();
+    if stands.up {
+        return Ok(Some(want));
+    }
+    Err(wire_error(
+        ErrorCode::FailedPrecondition,
+        format!("the sandbox cannot be woken: {}", stands.said),
+    ))
+}
+
+/// A weak runtime, or nothing more to do.
+pub(crate) type Runtime = Weak<ProfileRuntime>;

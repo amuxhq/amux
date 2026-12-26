@@ -9760,6 +9760,110 @@ pub mod agent_service_server {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListStartPointsRequest {
+    #[prost(oneof = "list_start_points_request::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<list_start_points_request::Of>,
+}
+/// Nested message and enum types in `ListStartPointsRequest`.
+pub mod list_start_points_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        /// A folder of this host's, for a new worktree there.
+        #[prost(string, tag = "1")]
+        Folder(::prost::alloc::string::String),
+        /// `github.com/acme/shop`, for a sandbox. Asked of the host the client is
+        /// attached to, which reads its own checkout where it has one and
+        /// otherwise asks GitHub with the sign-in sandboxes have, so a phone
+        /// needs no other device on.
+        #[prost(string, tag = "2")]
+        Repository(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for ListStartPointsRequest {
+    const NAME: &'static str = "ListStartPointsRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListStartPointsRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListStartPointsRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListStartPointsResponse {
+    /// Empty when `origin` names none.
+    #[prost(string, tag = "1")]
+    pub default_branch: ::prost::alloc::string::String,
+    /// Newest work first, without the default branch.
+    #[prost(message, repeated, tag = "2")]
+    pub branches: ::prost::alloc::vec::Vec<StartBranch>,
+    /// Newest first.
+    #[prost(message, repeated, tag = "3")]
+    pub pull_requests: ::prost::alloc::vec::Vec<StartPullRequest>,
+    /// Why pull requests could not be listed, in a person's words.
+    #[prost(string, optional, tag = "4")]
+    pub no_pull_requests: ::core::option::Option<::prost::alloc::string::String>,
+}
+impl ::prost::Name for ListStartPointsResponse {
+    const NAME: &'static str = "ListStartPointsResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListStartPointsResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListStartPointsResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StartBranch {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// Checked out in the folder asked about, or in this host's checkout.
+    #[prost(bool, tag = "2")]
+    pub checked_out: bool,
+    /// Commits this host has on it that `origin` does not: a sandbox starts
+    /// without them.
+    #[prost(uint32, tag = "3")]
+    pub unpushed_commits: u32,
+}
+impl ::prost::Name for StartBranch {
+    const NAME: &'static str = "StartBranch";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.StartBranch".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.StartBranch".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StartPullRequest {
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+    #[prost(string, tag = "2")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub branch: ::prost::alloc::string::String,
+    /// Its branch is in somebody else's copy of the repository, so its code was
+    /// written by someone who cannot push to this one.
+    #[prost(bool, tag = "4")]
+    pub from_outside: bool,
+    #[prost(uint32, tag = "5")]
+    pub comments: u32,
+    #[prost(bool, tag = "6")]
+    pub checks_failing: bool,
+}
+impl ::prost::Name for StartPullRequest {
+    const NAME: &'static str = "StartPullRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.StartPullRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.StartPullRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetCatalogueRequest {
     /// The provider's id, as ProviderOnHost.provider names it: "claude",
     /// "codex", or an ACP agent's. A host refuses an id it does not offer.
@@ -9953,84 +10057,6 @@ impl ::prost::Name for RemoveFolderResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.RemoveFolderResponse".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct GetSettledWorktreesRequest {}
-impl ::prost::Name for GetSettledWorktreesRequest {
-    const NAME: &'static str = "GetSettledWorktreesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.GetSettledWorktreesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.GetSettledWorktreesRequest".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GetSettledWorktreesResponse {
-    #[prost(message, repeated, tag = "1")]
-    pub worktrees: ::prost::alloc::vec::Vec<SettledWorktree>,
-}
-impl ::prost::Name for GetSettledWorktreesResponse {
-    const NAME: &'static str = "GetSettledWorktreesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.GetSettledWorktreesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.GetSettledWorktreesResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SettledWorktree {
-    #[prost(string, tag = "1")]
-    pub folder: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub branch: ::prost::alloc::string::String,
-    /// What its files take on disk.
-    #[prost(uint64, tag = "3")]
-    pub bytes: u64,
-}
-impl ::prost::Name for SettledWorktree {
-    const NAME: &'static str = "SettledWorktree";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SettledWorktree".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SettledWorktree".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AnswerSettledWorktreesRequest {
-    /// Remove them, in the background, as any settled worktree is: each stays
-    /// if something in it is unsaved by then, and comes back when one of its
-    /// chats is written to. False leaves them until their chats are settled
-    /// again or deleted.
-    #[prost(bool, tag = "1")]
-    pub clear: bool,
-}
-impl ::prost::Name for AnswerSettledWorktreesRequest {
-    const NAME: &'static str = "AnswerSettledWorktreesRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AnswerSettledWorktreesRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AnswerSettledWorktreesRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct AnswerSettledWorktreesResponse {}
-impl ::prost::Name for AnswerSettledWorktreesResponse {
-    const NAME: &'static str = "AnswerSettledWorktreesResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AnswerSettledWorktreesResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AnswerSettledWorktreesResponse".into()
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -10314,16 +10340,14 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "RemoveFolder"));
             self.inner.unary(req, path, codec).await
         }
-        /// The worktrees amux made here whose chats were all settled before this
-        /// host began removing such worktrees by itself, and that hold nothing
-        /// unsaved: what it offers, once, to clear. Empty once the offer was
-        /// answered. It measures each, so it may take some seconds. A person's to
-        /// ask, refused to an agent.
-        pub async fn get_settled_worktrees(
+        /// Where new work in a repository can start: its branches and its open pull
+        /// requests, as `origin` has them now. Read over the network, so it may
+        /// take a second. A person's to ask, refused to an agent.
+        pub async fn list_start_points(
             &mut self,
-            request: impl tonic::IntoRequest<super::GetSettledWorktreesRequest>,
+            request: impl tonic::IntoRequest<super::ListStartPointsRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::GetSettledWorktreesResponse>,
+            tonic::Response<super::ListStartPointsResponse>,
             tonic::Status,
         > {
             self.inner
@@ -10336,38 +10360,11 @@ pub mod host_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/GetSettledWorktrees",
+                "/amux.v1.HostService/ListStartPoints",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.HostService", "GetSettledWorktrees"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Answers that offer for good. A person's act, refused to an agent.
-        pub async fn answer_settled_worktrees(
-            &mut self,
-            request: impl tonic::IntoRequest<super::AnswerSettledWorktreesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AnswerSettledWorktreesResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.HostService/AnswerSettledWorktrees",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("amux.v1.HostService", "AnswerSettledWorktrees"),
-                );
+                .insert(GrpcMethod::new("amux.v1.HostService", "ListStartPoints"));
             self.inner.unary(req, path, codec).await
         }
     }
@@ -10448,24 +10445,14 @@ pub mod host_service_server {
             tonic::Response<super::RemoveFolderResponse>,
             tonic::Status,
         >;
-        /// The worktrees amux made here whose chats were all settled before this
-        /// host began removing such worktrees by itself, and that hold nothing
-        /// unsaved: what it offers, once, to clear. Empty once the offer was
-        /// answered. It measures each, so it may take some seconds. A person's to
-        /// ask, refused to an agent.
-        async fn get_settled_worktrees(
+        /// Where new work in a repository can start: its branches and its open pull
+        /// requests, as `origin` has them now. Read over the network, so it may
+        /// take a second. A person's to ask, refused to an agent.
+        async fn list_start_points(
             &self,
-            request: tonic::Request<super::GetSettledWorktreesRequest>,
+            request: tonic::Request<super::ListStartPointsRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::GetSettledWorktreesResponse>,
-            tonic::Status,
-        >;
-        /// Answers that offer for good. A person's act, refused to an agent.
-        async fn answer_settled_worktrees(
-            &self,
-            request: tonic::Request<super::AnswerSettledWorktreesRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::AnswerSettledWorktreesResponse>,
+            tonic::Response<super::ListStartPointsResponse>,
             tonic::Status,
         >;
     }
@@ -10815,26 +10802,25 @@ pub mod host_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.HostService/GetSettledWorktrees" => {
+                "/amux.v1.HostService/ListStartPoints" => {
                     #[allow(non_camel_case_types)]
-                    struct GetSettledWorktreesSvc<T: HostService>(pub Arc<T>);
+                    struct ListStartPointsSvc<T: HostService>(pub Arc<T>);
                     impl<
                         T: HostService,
-                    > tonic::server::UnaryService<super::GetSettledWorktreesRequest>
-                    for GetSettledWorktreesSvc<T> {
-                        type Response = super::GetSettledWorktreesResponse;
+                    > tonic::server::UnaryService<super::ListStartPointsRequest>
+                    for ListStartPointsSvc<T> {
+                        type Response = super::ListStartPointsResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::GetSettledWorktreesRequest>,
+                            request: tonic::Request<super::ListStartPointsRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as HostService>::get_settled_worktrees(&inner, request)
-                                    .await
+                                <T as HostService>::list_start_points(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -10845,56 +10831,7 @@ pub mod host_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = GetSettledWorktreesSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.HostService/AnswerSettledWorktrees" => {
-                    #[allow(non_camel_case_types)]
-                    struct AnswerSettledWorktreesSvc<T: HostService>(pub Arc<T>);
-                    impl<
-                        T: HostService,
-                    > tonic::server::UnaryService<super::AnswerSettledWorktreesRequest>
-                    for AnswerSettledWorktreesSvc<T> {
-                        type Response = super::AnswerSettledWorktreesResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::AnswerSettledWorktreesRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as HostService>::answer_settled_worktrees(
-                                        &inner,
-                                        request,
-                                    )
-                                    .await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = AnswerSettledWorktreesSvc(inner);
+                        let method = ListStartPointsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -18216,6 +18153,30 @@ impl ::prost::Name for HoldAwakeResponse {
         "type.googleapis.com/amux.v1.HoldAwakeResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepRequest {}
+impl ::prost::Name for SleepRequest {
+    const NAME: &'static str = "SleepRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SleepResponse {}
+impl ::prost::Name for SleepResponse {
+    const NAME: &'static str = "SleepResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SleepResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SleepResponse".into()
+    }
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
 pub struct SignInProgramRequest {
@@ -18407,6 +18368,29 @@ pub mod sandbox_control_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxControlService", "HoldAwake"));
             self.inner.server_streaming(req, path, codec).await
         }
+        /// Puts it to sleep, though a question or a command an agent left would keep
+        /// it up. Refused while something is at work in it.
+        pub async fn sleep(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SleepRequest>,
+        ) -> std::result::Result<tonic::Response<super::SleepResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SandboxControlService/Sleep",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SandboxControlService", "Sleep"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Signs a program in there with the person's answers: Claude, Codex or
         /// GitHub, for someone with no computer to do it on.
         pub async fn sign_in_program(
@@ -18480,6 +18464,12 @@ pub mod sandbox_control_service_server {
             &self,
             request: tonic::Request<super::HoldAwakeRequest>,
         ) -> std::result::Result<tonic::Response<Self::HoldAwakeStream>, tonic::Status>;
+        /// Puts it to sleep, though a question or a command an agent left would keep
+        /// it up. Refused while something is at work in it.
+        async fn sleep(
+            &self,
+            request: tonic::Request<super::SleepRequest>,
+        ) -> std::result::Result<tonic::Response<super::SleepResponse>, tonic::Status>;
         /// Server streaming response type for the SignInProgram method.
         type SignInProgramStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<super::SignInProgramResponse, tonic::Status>,
@@ -18674,6 +18664,50 @@ pub mod sandbox_control_service_server {
                     };
                     Box::pin(fut)
                 }
+                "/amux.v1.SandboxControlService/Sleep" => {
+                    #[allow(non_camel_case_types)]
+                    struct SleepSvc<T: SandboxControlService>(pub Arc<T>);
+                    impl<
+                        T: SandboxControlService,
+                    > tonic::server::UnaryService<super::SleepRequest> for SleepSvc<T> {
+                        type Response = super::SleepResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SleepRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SandboxControlService>::sleep(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SleepSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 "/amux.v1.SandboxControlService/SignInProgram" => {
                     #[allow(non_camel_case_types)]
                     struct SignInProgramSvc<T: SandboxControlService>(pub Arc<T>);
@@ -18822,6 +18856,13 @@ pub struct SandboxProviderStatus {
     pub sizes: ::prost::alloc::vec::Vec<SandboxSize>,
     #[prost(message, optional, tag = "7")]
     pub default_size: ::core::option::Option<SandboxSize>,
+    /// A machine that is there can take another size. Otherwise a size is for
+    /// the next one.
+    #[prost(bool, tag = "8")]
+    pub resizes: bool,
+    /// The paired host it is, for a person's own server.
+    #[prost(bytes = "vec", tag = "9")]
+    pub server_host_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for SandboxProviderStatus {
     const NAME: &'static str = "SandboxProviderStatus";
@@ -18833,18 +18874,24 @@ impl ::prost::Name for SandboxProviderStatus {
         "type.googleapis.com/amux.v1.SandboxProviderStatus".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SandboxRepositoryStatus {
     #[prost(string, tag = "1")]
     pub address: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub size: ::core::option::Option<SandboxSize>,
-    #[prost(bool, tag = "3")]
-    pub has_copy: bool,
-    #[prost(bool, tag = "4")]
-    pub has_script: bool,
+    #[prost(message, repeated, tag = "3")]
+    pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
+    /// How it is set up; absent until somebody has worked that out.
+    #[prost(message, optional, tag = "4")]
+    pub set_up: ::core::option::Option<SetUpScript>,
     #[prost(string, repeated, tag = "5")]
     pub env_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The sandbox whose chat is working out how to set it up, or did last.
+    #[prost(bytes = "vec", tag = "6")]
+    pub set_up_sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(enumeration = "SetUpStanding", tag = "7")]
+    pub set_up_standing: i32,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
     const NAME: &'static str = "SandboxRepositoryStatus";
@@ -18864,6 +18911,9 @@ pub struct ProgramSignInStatus {
     pub ends_at_ms: ::core::option::Option<i64>,
     #[prost(bool, tag = "3")]
     pub works: bool,
+    /// The host that gets the next one before this ends; empty when none does.
+    #[prost(bytes = "vec", tag = "4")]
+    pub renewed_by_host_id: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for ProgramSignInStatus {
     const NAME: &'static str = "ProgramSignInStatus";
@@ -19382,6 +19432,10 @@ pub struct FindEnvFilesResponse {
     /// Empty where this device has no checkout of the repository.
     #[prost(message, repeated, tag = "1")]
     pub files: ::prost::alloc::vec::Vec<FoundEnvFile>,
+    /// That checkout says itself how to set the repository up, in
+    /// `.agents/setup`.
+    #[prost(bool, tag = "2")]
+    pub has_script: bool,
 }
 impl ::prost::Name for FindEnvFilesResponse {
     const NAME: &'static str = "FindEnvFilesResponse";
@@ -19592,6 +19646,41 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_SET_UP_FAILED" => Some(Self::SetUpFailed),
             "SANDBOX_TROUBLE_OUT_OF_MEMORY" => Some(Self::OutOfMemory),
             "SANDBOX_TROUBLE_DISK_NEARLY_FULL" => Some(Self::DiskNearlyFull),
+            _ => None,
+        }
+    }
+}
+/// How far a repository is from new sandboxes starting ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SetUpStanding {
+    /// Nobody has begun.
+    Unspecified = 0,
+    Working = 1,
+    Ready = 2,
+    /// It was given up, and sandboxes start with what works.
+    Failed = 3,
+}
+impl SetUpStanding {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SET_UP_STANDING_UNSPECIFIED",
+            Self::Working => "SET_UP_STANDING_WORKING",
+            Self::Ready => "SET_UP_STANDING_READY",
+            Self::Failed => "SET_UP_STANDING_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SET_UP_STANDING_UNSPECIFIED" => Some(Self::Unspecified),
+            "SET_UP_STANDING_WORKING" => Some(Self::Working),
+            "SET_UP_STANDING_READY" => Some(Self::Ready),
+            "SET_UP_STANDING_FAILED" => Some(Self::Failed),
             _ => None,
         }
     }

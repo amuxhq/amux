@@ -878,6 +878,38 @@ pub struct AccountReadResponse {
     pub extra: Extra,
 }
 
+/// What Codex is signed in with. It prints without the token.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthStatusResponse {
+    /// `chatgpt`, `apikey` and others; null signed out.
+    #[serde(default)]
+    pub auth_method: Option<String>,
+    /// ChatGPT's pass, or the API key.
+    #[serde(default)]
+    pub auth_token: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl std::fmt::Debug for AuthStatusResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthStatusResponse")
+            .field("auth_method", &self.auth_method)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where a person finishes a sign-in with a code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountLoginStartResponse {
+    pub verification_url: String,
+    pub user_code: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
 /// Which of the account's workspaces Codex works in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

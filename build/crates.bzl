@@ -34,15 +34,19 @@ CRATES = {
             "//crates/journal:journal",
             "//crates/log-file:log-file",
             "//crates/os:os",
+            "//crates/sign-ins:sign-ins",
+            "//crates/terminal:terminal",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
             "//third-party/rust:hyper-util",
             "//third-party/rust:jiff",
+            "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
+            "//third-party/rust:tempfile",
             "//third-party/rust:thiserror",
             "//third-party/rust:tokio",
             "//third-party/rust:tonic",
@@ -59,7 +63,6 @@ CRATES = {
             "//crates/provider-fakes:provider-fakes",
             "//crates/source-tree:source-tree",
             "//third-party/rust:futures-util",
-            "//third-party/rust:tempfile",
             "//third-party/rust:tokio"
         ]
     },
@@ -1121,6 +1124,7 @@ CRATES = {
             "//crates/sandbox-providers:sandbox-providers",
             "//crates/settings:settings",
             "//crates/shared-values:shared-values",
+            "//crates/sign-ins:sign-ins",
             "//crates/store:store",
             "//crates/tls:tls",
             "//crates/wire:wire",
@@ -1181,8 +1185,10 @@ CRATES = {
             "//crates/replay-support:replay-support",
             "//crates/source-tree:source-tree",
             "//crates/ui-format:ui-format",
+            "//third-party/rust:prost-types",
             "//third-party/rust:tempfile",
             "//third-party/rust:tokio",
+            "//third-party/rust:tonic-prost",
             "//third-party/rust:tracing-subscriber"
         ]
     },
@@ -1297,6 +1303,7 @@ CRATES = {
             "//crates/codex-protocol:codex-protocol",
             "//crates/os:os",
             "//crates/provider-script:provider-script",
+            "//third-party/rust:base64",
             "//third-party/rust:jiff",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
@@ -1471,6 +1478,7 @@ CRATES = {
         "deps": [
             "//crates/sandbox-core:sandbox-core",
             "//crates/shared-values:shared-values",
+            "//crates/sign-ins:sign-ins",
             "//crates/wire:wire"
         ],
         "when": {},
@@ -1543,6 +1551,18 @@ CRATES = {
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
             "//third-party/rust:thiserror"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "sign-ins": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:base64",
+            "//third-party/rust:jiff",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
         ],
         "when": {},
         "optional": {},

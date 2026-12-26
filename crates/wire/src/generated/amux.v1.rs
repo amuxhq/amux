@@ -15832,6 +15832,7 @@ impl ::prost::Name for SharedStanding {
 }
 /// An account or server sandboxes run on.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct SharedSandboxProvider {
     #[prost(enumeration = "SandboxProviderKind", tag = "1")]
     pub kind: i32,
@@ -15864,7 +15865,11 @@ impl ::prost::Name for SharedSandboxProvider {
 /// What a sandbox may have of one program's sign-in: `claude`, `codex`,
 /// `github`, or an ACP agent's id.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct SharedSignIn {
+    /// Claude: the token `claude setup-token` made, or an API key. Codex: its
+    /// pass, never what gets the next one, or an API key. GitHub: the token.
+    /// An ACP agent: its API keys, a JSON object of the variables they go in.
     #[prost(string, tag = "1")]
     pub secret: ::prost::alloc::string::String,
     /// When it stops working, for one that does.
@@ -15885,6 +15890,7 @@ impl ::prost::Name for SharedSignIn {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct SharedEnvFile {
     #[prost(bytes = "vec", tag = "1")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
@@ -16027,6 +16033,7 @@ impl ::prost::Name for SharedSandbox {
 /// What reaches the relay and sends pushes for one sandbox, and does nothing
 /// else at the account service.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct CloudToken {
     /// The account service it is good at: `<https://amux.sh`.>
     #[prost(string, tag = "1")]
@@ -16342,7 +16349,7 @@ pub mod program_sign_in_card {
         /// Open this page.
         #[prost(message, tag = "1")]
         Page(super::ProgramSignInPage),
-        /// Signed in; the sandbox's devices have it, or soon will.
+        /// Signed in; the person's devices have it, or soon will.
         #[prost(bool, tag = "2")]
         Done(bool),
         /// It ended without a sign-in, in the program's words.
@@ -16367,9 +16374,12 @@ pub struct ProgramSignInPage {
     /// A code the page asks for; empty when it asks for none.
     #[prost(string, tag = "2")]
     pub code: ::prost::alloc::string::String,
-    /// The page ends with something to paste back.
+    /// The page may end with something to paste back.
     #[prost(bool, tag = "3")]
     pub wants_answer: bool,
+    /// What was wrong with the last thing pasted, in the program's words.
+    #[prost(string, tag = "4")]
+    pub said: ::prost::alloc::string::String,
 }
 impl ::prost::Name for ProgramSignInPage {
     const NAME: &'static str = "ProgramSignInPage";
@@ -16471,6 +16481,7 @@ impl ::prost::Name for HoldAwakeResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct SignInProgramRequest {
     #[prost(oneof = "sign_in_program_request::Step", tags = "1, 2")]
     pub step: ::core::option::Option<sign_in_program_request::Step>,
@@ -16478,6 +16489,7 @@ pub struct SignInProgramRequest {
 /// Nested message and enum types in `SignInProgramRequest`.
 pub mod sign_in_program_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[prost(skip_debug)]
     pub enum Step {
         /// Begin, for `claude`, `codex` or `github`. The first message.
         #[prost(string, tag = "1")]
@@ -16501,6 +16513,11 @@ impl ::prost::Name for SignInProgramRequest {
 pub struct SignInProgramResponse {
     #[prost(message, optional, tag = "1")]
     pub card: ::core::option::Option<ProgramSignInCard>,
+    /// With the card that says it is done: what a sandbox may have of the
+    /// sign-in, for the device that asked to share. The sandbox keeps nothing
+    /// of it.
+    #[prost(message, optional, tag = "2")]
+    pub sign_in: ::core::option::Option<SharedSignIn>,
 }
 impl ::prost::Name for SignInProgramResponse {
     const NAME: &'static str = "SignInProgramResponse";
@@ -17170,6 +17187,7 @@ impl ::prost::Name for UnknownMachine {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct ConnectSandboxProviderRequest {
     #[prost(oneof = "connect_sandbox_provider_request::Step", tags = "1, 2, 3")]
     pub step: ::core::option::Option<connect_sandbox_provider_request::Step>,
@@ -17177,6 +17195,7 @@ pub struct ConnectSandboxProviderRequest {
 /// Nested message and enum types in `ConnectSandboxProviderRequest`.
 pub mod connect_sandbox_provider_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[prost(skip_debug)]
     pub enum Step {
         #[prost(enumeration = "super::SandboxProviderKind", tag = "1")]
         Kind(i32),
@@ -17530,6 +17549,7 @@ impl ::prost::Name for DeleteSandboxResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct SignInForSandboxesRequest {
     #[prost(oneof = "sign_in_for_sandboxes_request::Step", tags = "1, 2")]
     pub step: ::core::option::Option<sign_in_for_sandboxes_request::Step>,
@@ -17537,6 +17557,7 @@ pub struct SignInForSandboxesRequest {
 /// Nested message and enum types in `SignInForSandboxesRequest`.
 pub mod sign_in_for_sandboxes_request {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[prost(skip_debug)]
     pub enum Step {
         /// `claude`, `codex` or `github`. The first message.
         #[prost(string, tag = "1")]
@@ -17571,6 +17592,7 @@ impl ::prost::Name for SignInForSandboxesResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
 pub struct SetEnvFileRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,

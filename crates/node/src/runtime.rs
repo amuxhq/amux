@@ -1606,8 +1606,9 @@ impl ProfileRuntime {
     /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
-        let sharing = self.start_sharing();
-        self.background.lock().unwrap().extend([retention, sharing]);
+        let (sharing, renewing) = (self.start_sharing(), self.start_renewing());
+        let started = [retention, sharing, renewing];
+        self.background.lock().unwrap().extend(started);
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();
             self.background.lock().unwrap().push(check_ins);

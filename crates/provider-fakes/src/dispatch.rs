@@ -23,6 +23,8 @@
 //!   does.
 //! - [`Plan::Leave`], a start that leaves a process of its own holding its
 //!   standard streams, as a launcher that leaves a daemon running does.
+//! - [`Plan::SignIn`], the part of `claude`, `codex` or `gh` that signs in
+//!   ([`crate::sign_in`]).
 //!
 //! The binary with no plan beside it says so and exits at once with status
 //! 3: a build broken on purpose is this program alone.
@@ -93,6 +95,9 @@ pub enum Plan {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         version: Option<String>,
     },
+    /// Signs in as `claude`, `codex` or `gh` does, whichever its arguments
+    /// belong to, with what it keeps in `dir` ([`crate::sign_in`]).
+    SignIn { dir: PathBuf },
 }
 
 /// Set in the copy a [`Plan::Leave`] starts, which lingers instead.
@@ -486,6 +491,7 @@ pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match plan {
         Plan::Host(command) => host(&command, &args),
+        Plan::SignIn { dir } => crate::sign_in::main(&dir, &args),
         Plan::Run {
             program,
             args: before,

@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 sandbox-core = { workspace = true }
 shared-values = { workspace = true }
+sign-ins = { workspace = true }
 wire = { workspace = true }
 
 [lints]

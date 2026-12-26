@@ -107,7 +107,7 @@ message ProgramSignInCard {
   oneof state {
     // Open this page.
     ProgramSignInPage page = 1;
-    // Signed in; the sandbox's devices have it, or soon will.
+    // Signed in; the person's devices have it, or soon will.
     bool done = 2;
     // It ended without a sign-in, in the program's words.
     string failed = 3;
@@ -118,6 +118,8 @@ message ProgramSignInPage {
   string url = 1;
   // A code the page asks for; empty when it asks for none.
   string code = 2;
-  // The page ends with something to paste back.
+  // The page may end with something to paste back.
   bool wants_answer = 3;
+  // What was wrong with the last thing pasted, in the program's words.
+  string said = 4;
 }

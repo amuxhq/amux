@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/sandbox.proto";
+import "amux/v1/shared_values.proto";
 
 // What a device asks a sandbox it controls that no ordinary computer is
 // ever asked.
@@ -44,4 +45,8 @@ message SignInProgramRequest {
 
 message SignInProgramResponse {
   ProgramSignInCard card = 1;
+  // With the card that says it is done: what a sandbox may have of the
+  // sign-in, for the device that asked to share. The sandbox keeps nothing
+  // of it.
+  SharedSignIn sign_in = 2;
 }

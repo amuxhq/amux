@@ -34,6 +34,7 @@ mod reviews;
 mod sandboxed;
 mod settings;
 mod shared;
+mod sign_ins;
 mod signing_in;
 mod single_daemon;
 mod subagents;

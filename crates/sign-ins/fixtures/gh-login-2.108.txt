@@ -1,0 +1,5 @@
+
+! Failed to copy one-time code to clipboard
+  No clipboard utilities available. Please install xsel, xclip, wl-clipboard or Termux:API add-on for termux-clipboard-get/set.
+! First copy your one-time code: ABCD-1234
+Open this URL to continue in your web browser: https://github.com/login/device

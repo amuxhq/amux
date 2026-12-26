@@ -53,6 +53,14 @@ fn read_stamp(stamp: Option<wire::Stamp>) -> Option<Stamp> {
     })
 }
 
+pub(super) fn shared_value(name: String, entry: Entry) -> SharedValue {
+    SharedValue {
+        name,
+        stamp: Some(wire_stamp(entry.stamp)),
+        value: entry.value,
+    }
+}
+
 fn read_entry(entry: SharedValue) -> Option<(String, Entry)> {
     let stamp = read_stamp(entry.stamp)?;
     let value = entry.value;
@@ -285,12 +293,8 @@ impl ProfileRuntime {
             sending,
             |mut sending| async move {
                 let (name, entry) = sending.next().await?;
-                let value = SharedValue {
-                    name,
-                    stamp: Some(wire_stamp(entry.stamp)),
-                    value: entry.value,
-                };
-                let response = SyncSharedResponse { value: Some(value) };
+                let value = Some(shared_value(name, entry));
+                let response = SyncSharedResponse { value };
                 Some((Ok(response), sending))
             },
         ))

@@ -396,6 +396,15 @@ The answer is the new agent's row, with the branch named after it. From then on
 it is a subagent like any other: it reports, a message to it wakes its sandbox,
 and `stop_subagent` closes it, which lets the sandbox sleep.
 
+**A repository that is not set up yet** is set up first, as for a person's task
+([sandboxes](SANDBOXES.md)). The answer's `set_up` says so, or that the setup was
+given up and the agent starts on a plain clone, and why. Where it is given up
+while a subagent waits, its parent is sent that as a message from the subagent.
+The setup is for every later sandbox of the person's, so it works with the
+model and effort a new agent of theirs gets, not with what the agent picked for
+this one, and its machines count for no agent. The subagent that waits does
+count: those that wait for one setup all wake together.
+
 **At most five awake.** An agent and everything below it, counted from the head
 of the family on its host, may have five sandboxes awake
 (`sandbox_core::limit`). Asleep ones do not count, nor do ones that cannot be

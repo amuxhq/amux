@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use wire::{
-    AgentAnswer, AgentAsk, AgentRefused, CreateAgentResponse, SpawnAsk, agent_answer, agent_ask,
+    AgentAnswer, AgentAsk, AgentRefused, CreateAgentResponse, SpawnAsk, StartTaskResponse,
+    agent_answer, agent_ask,
 };
 
 use crate::ctl::{read_message, write_message};
@@ -70,6 +71,8 @@ async fn answer(stream: &mut local_socket::LocalStream, ask: &AgentAsk) -> io::R
 pub enum Spawned {
     /// The daemon made the child: its answer, as it gave it.
     Created(Box<CreateAgentResponse>),
+    /// The same of a child in a sandbox of its own.
+    Started(Box<StartTaskResponse>),
     /// There is no child, or nobody can say whether there is: why, in the
     /// words the model reads.
     Refused(String),
@@ -80,6 +83,7 @@ impl From<Spawned> for AgentAnswer {
         Self {
             of: Some(match spawned {
                 Spawned::Created(response) => agent_answer::Of::Spawned(*response),
+                Spawned::Started(response) => agent_answer::Of::Started(*response),
                 Spawned::Refused(message) => agent_answer::Of::Refused(AgentRefused { message }),
             }),
         }
@@ -94,6 +98,7 @@ pub async fn spawn(dir: &Path, spawn: SpawnAsk) -> Result<Spawned, AskError> {
     };
     match ask(dir, &asked).await?.of {
         Some(agent_answer::Of::Spawned(response)) => Ok(Spawned::Created(Box::new(response))),
+        Some(agent_answer::Of::Started(response)) => Ok(Spawned::Started(Box::new(response))),
         Some(agent_answer::Of::Refused(refused)) => Ok(Spawned::Refused(refused.message)),
         None => Err(AskError::Lost(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -129,7 +134,7 @@ mod tests {
         }
     }
 
-    /// Both answers to a spawn come back as they were written.
+    /// Every answer to a spawn come back as they were written.
     #[tokio::test]
     async fn a_spawns_answer_reads_back_as_written() {
         let created = Spawned::Created(Box::new(CreateAgentResponse {
@@ -141,7 +146,11 @@ mod tests {
             }),
         }));
         let refused = Spawned::Refused("no trusted host is named stranger".into());
-        for answer in [created, refused] {
+        let started = Spawned::Started(Box::new(StartTaskResponse {
+            set_up: Some("it is set up first".into()),
+            ..Default::default()
+        }));
+        for answer in [created, started, refused] {
             let dir = tempfile::tempdir().unwrap();
             std::fs::create_dir(dir.path().join(PRIVATE)).unwrap();
             let mut listener = local_socket::LocalListener::bind(&path(dir.path())).unwrap();

@@ -20,7 +20,7 @@ use crate::spec_sandboxes::{OPENED, SHOP, World, quick, until_said};
 use crate::support;
 
 /// What the setup's agent is called, and the stories' scripts for it.
-const SETS_UP: &str = "set-up-shop";
+pub(crate) const SETS_UP: &str = "set-up-shop";
 /// Each run leaves a line.
 const WORKS: &str = "echo ready >> node_modules";
 const SECRET: &str = "sk_live_51HabcDEF0123456789";
@@ -30,7 +30,7 @@ fn opens() -> Vec<Step> {
 }
 
 /// The setup's agent writes `script` as `.agents/setup`, and has it checked.
-fn offers(script: &str) -> Vec<Step> {
+pub(crate) fn offers(script: &str) -> Vec<Step> {
     let written = format!(".git/written-{}", Uuid::new_v4().simple());
     let command =
         format!("mkdir -p .agents && printf '%s\\n' '{script}' > .agents/setup && touch {written}");

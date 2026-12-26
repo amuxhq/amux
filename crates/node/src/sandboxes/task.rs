@@ -14,11 +14,12 @@ use prost::Message as _;
 use wire::sandbox_config::Work;
 use wire::{
     ErrorCode, SandboxConfig, SandboxRepository, SandboxStarter, SharedChat, SharedDevice,
-    SharedRepository, SharedSandbox, StartTaskRequest,
+    SharedRepository, SharedSandbox, StartTaskRequest, StartTaskResponse,
 };
 
 use super::by_agent::none_connected;
 use super::chat::row_of;
+use super::setup::Before;
 use crate::api::Caller;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
@@ -39,7 +40,7 @@ impl ProfileRuntime {
         &self,
         caller: &Caller,
         asked: StartTaskRequest,
-    ) -> Result<Option<wire::Agent>, wire::Error> {
+    ) -> Result<StartTaskResponse, wire::Error> {
         let id = HostId::from_slice(&asked.sandbox_id)
             .map_err(|_| invalid("the sandbox's id is not sixteen bytes"))?;
         if self.sandboxed().is_some() {
@@ -51,10 +52,13 @@ impl ProfileRuntime {
         }
         if let Some(sandbox) = self.shared_sandbox(id) {
             // Asked twice, and answered the same.
-            return Ok(row_of(id, &sandbox, wire::Phase::Starting));
+            return Ok(StartTaskResponse {
+                agent: row_of(id, &sandbox, wire::Phase::Starting),
+                ..StartTaskResponse::default()
+            });
         }
         if self.is_deleted(id) {
-            return Ok(None);
+            return Ok(StartTaskResponse::default());
         }
         // Kept here and nowhere else: a sandbox could claim any agent as the
         // one it was started for.
@@ -114,7 +118,14 @@ impl ProfileRuntime {
             ..SharedSandbox::default()
         };
         let settings = agent.settings.clone();
+        let me = self.me().upgrade().filter(|_| starter.is_some());
+        let set_up = me.and_then(|me| me.set_up_before(&sandbox));
         let task = SandboxConfig {
+            // Its starter is told as this is answered, and not again.
+            set_up_use: match &set_up {
+                Some(Before::GaveUp(_)) => wire::SetUpUse::GaveUp as i32,
+                _ => wire::SetUpUse::Unspecified as i32,
+            },
             starter: starter.map(|starter| SandboxStarter {
                 host_id: starter.host.as_bytes().to_vec(),
                 agent: caller.stated(),
@@ -123,11 +134,12 @@ impl ProfileRuntime {
             ..SandboxConfig::default()
         };
         self.remember_provider(&asked.repository, provider_id)?;
-        let chat = self.make_sandbox(id, sandbox, task).await?;
-        Ok(chat.map(|mut chat| {
-            chat.status.get_or_insert_default().settings = settings;
-            chat
-        }))
+        let mut agent = self.make_sandbox(id, sandbox, task).await?;
+        if let Some(agent) = &mut agent {
+            agent.status.get_or_insert_default().settings = settings;
+        }
+        let set_up = set_up.map(|before| before.to_string());
+        Ok(StartTaskResponse { agent, set_up })
     }
 
     /// Writes down everything a new sandbox needs: `sandbox` for the list,

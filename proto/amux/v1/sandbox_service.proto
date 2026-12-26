@@ -232,6 +232,9 @@ message StartTaskRequest {
 message StartTaskResponse {
   // The new agent, as the fleet lists it from now on.
   Agent agent = 1;
+  // For an agent that asked: what it is to know of the repository's setup, in
+  // words. Absent where the new one starts at once with everything in place.
+  optional string set_up = 2;
 }
 
 message WantAwakeRequest {

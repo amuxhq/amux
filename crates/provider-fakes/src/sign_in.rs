@@ -36,10 +36,15 @@ pub fn claude_token() -> String {
 
 /// A Codex pass good from `issued_s` to `ends_s`.
 pub fn codex_pass(issued_s: i64, ends_s: i64) -> String {
+    codex_pass_of("account", issued_s, ends_s)
+}
+
+/// One for the ChatGPT account `account`.
+pub fn codex_pass_of(account: &str, issued_s: i64, ends_s: i64) -> String {
     let claims = json!({
         "iat": issued_s,
         "exp": ends_s,
-        "https://api.openai.com/auth": { "chatgpt_account_id": "account" },
+        "https://api.openai.com/auth": { "chatgpt_account_id": account },
     });
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string());
     format!("e30.{encoded}.c2lnbmF0dXJl")

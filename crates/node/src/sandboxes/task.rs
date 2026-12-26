@@ -308,6 +308,13 @@ impl ProfileRuntime {
         self.task_path(id).exists()
     }
 
+    /// Whether a sandbox started here has yet to be handed its work, which
+    /// no other device can do.
+    pub fn starts_a_sandbox(&self) -> bool {
+        let tasks = std::fs::read_dir(self.dir().join(TASKS));
+        tasks.is_ok_and(|mut tasks| tasks.next().is_some())
+    }
+
     /// What the sandbox `id`, started here, is still to be handed.
     pub(super) fn task_for(&self, id: HostId) -> Option<SandboxConfig> {
         SandboxConfig::decode(&*std::fs::read(self.task_path(id)).ok()?).ok()

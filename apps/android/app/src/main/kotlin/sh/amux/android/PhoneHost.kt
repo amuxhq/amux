@@ -214,9 +214,11 @@ class PhoneHost(
             feed(Lifecycle.BACKGROUND)
             feeding.execute {
                 // A preview's connections stay a while, so a trip to the
-                // password manager in the middle of a form keeps its page.
-                val until = System.currentTimeMillis() + PREVIEW_GRACE_MS
-                while (previewsLive() && !foreground && System.currentTimeMillis() < until) Thread.sleep(250)
+                // password manager in the middle of a form keeps its page. A
+                // sandbox just started gets its work, which only this phone has.
+                val until = System.currentTimeMillis() + GRACE_MS
+                val waits = { previewsLive() || app?.startsASandbox() == true }
+                while (waits() && !foreground && System.currentTimeMillis() < until) Thread.sleep(250)
                 if (!foreground) runCatching { app?.lifecycle(Lifecycle.SUSPENDING) }
             }
         }
@@ -283,7 +285,7 @@ class PhoneHost(
         private const val TAG = "amux-phone"
         private const val PREFS = "amux-phone"
         private const val CRASHES_SEEN = "crashes-seen"
-        private const val PREVIEW_GRACE_MS = 25_000L
+        private const val GRACE_MS = 25_000L
 
         fun defaultDeviceName(): String {
             val model = Build.MODEL?.trim().orEmpty()

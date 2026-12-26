@@ -311,6 +311,14 @@ impl EmbeddedRuntime {
         }
     }
 
+    /// Whether a sandbox started here has yet to be handed its work. Until
+    /// then nothing of it goes on while the app is suspended.
+    pub fn starts_a_sandbox(&self) -> bool {
+        self.hosted()
+            .iter()
+            .any(|runtime| runtime.starts_a_sandbox())
+    }
+
     /// The app is about to be suspended: every profile closes its links
     /// and dials nothing until [`EmbeddedRuntime::resume`].
     pub async fn suspend(&self) {

@@ -78,6 +78,7 @@ public final class Phone {
     /// Tells the installation the app's lifecycle moved. Blocks until it is
     /// carried out, so call off the main thread.
     public nonisolated func lifecycle(_ input: Lifecycle) throws { try app.lifecycle(input: input) }
+    public nonisolated func startsASandbox() -> Bool { app.startsASandbox() }
 
     /// Brings one agent's replica current for a background push notification
     /// without pulling any other agent. Blocks until caught up or timed out,

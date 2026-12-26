@@ -225,11 +225,26 @@ impl AgentService for Agents {
         &self,
         request: Request<DeleteAgentRequest>,
     ) -> Result<Response<DeleteAgentResponse>, Status> {
-        let caller = Caller::of(&request)?;
-        own_agents::delete(&*self.runtime()?, &caller, request.into_inner())
-            .await
-            .map(Response::new)
-            .map_err(status)
+        let caller = Caller::of(&request)?.clone();
+        let (runtime, request) = (self.runtime()?, request.into_inner());
+        let Some(sandboxed) = runtime.sandboxed().cloned() else {
+            let deleted = own_agents::delete(&*runtime, &caller, request).await;
+            return deleted.map(Response::new).map_err(status);
+        };
+        // Finished whether or not the caller stays, as the delete is: the
+        // sandbox would be left with nothing in it.
+        let deleting = tokio::spawn(async move {
+            let (agent, discard) = (&request.agent_id, request.discard_changes);
+            let last = sandboxed.goes_with(&runtime, agent, discard).await?;
+            let deleted = own_agents::delete(&*runtime, &caller, request).await?;
+            if last {
+                sandboxed.mark_over();
+            }
+            Ok(deleted)
+        });
+        let deleted = deleting.await;
+        let deleted = deleted.map_err(|error| Status::internal(error.to_string()))?;
+        deleted.map(Response::new).map_err(status)
     }
 
     async fn send_input(

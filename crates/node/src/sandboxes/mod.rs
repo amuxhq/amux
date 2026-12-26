@@ -15,9 +15,10 @@
 //! [`shared::sandboxes`]: crate::shared::sandboxes
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, Weak};
 
-use link_layer::trust::{Role, Starter};
+use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::device::Heard;
 use sandbox_providers::SandboxProvider;
@@ -40,6 +41,8 @@ mod by_agent;
 mod chat;
 mod chores;
 mod family;
+mod sign_in;
+mod size;
 mod status;
 mod task;
 mod tend;
@@ -89,6 +92,8 @@ pub(crate) struct Unit {
     /// Something it depends on changed.
     ring: Notify,
     standing: watch::Sender<Standing>,
+    /// It is being restarted on a bigger machine.
+    resizing: AtomicBool,
     /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
     moved: watch::Sender<()>,
 }
@@ -128,6 +133,8 @@ pub(crate) struct Sandboxes {
     /// Held by an agent's start, or a message of one's that wakes a sandbox,
     /// from counting how many are awake until its own counts too.
     one_at_a_time: tokio::sync::Mutex<()>,
+    /// Told whenever another is looked after.
+    known: watch::Sender<()>,
     /// Told whenever one of them says something or stands otherwise.
     moved: watch::Sender<()>,
 }
@@ -138,6 +145,7 @@ impl Sandboxes {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
             one_at_a_time: tokio::sync::Mutex::default(),
+            known: watch::Sender::default(),
             moved: watch::Sender::default(),
         }
     }
@@ -206,11 +214,16 @@ impl ProfileRuntime {
                     wants: watch::Sender::default(),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
+                    resizing: AtomicBool::new(false),
                     moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());
                 unit
             });
+        }
+        drop(units);
+        if !new.is_empty() {
+            self.sandboxes.known.send_replace(());
         }
         new
     }
@@ -229,11 +242,7 @@ impl ProfileRuntime {
             };
             // As the device it was started on says: that one has it in its
             // own record before the list has the sandbox.
-            let starter = sandbox.parent.as_ref().or(sandbox.started_by.as_ref());
-            let started_for = starter.and_then(|agent| {
-                let of = |id: &[u8]| uuid::Uuid::from_slice(id).ok();
-                Some(Starter::new(of(&agent.host_id)?, of(&agent.agent_id)?))
-            });
+            let started_for = task::starter_of(sandbox);
             let role = Role::Sandbox { started_for };
             if sandbox.pubkey.is_empty() || self.driver().role(*id) == Some(role) {
                 continue;

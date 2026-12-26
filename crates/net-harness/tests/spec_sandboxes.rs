@@ -9,13 +9,18 @@ use net_harness::{
 };
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
+use provider_fakes::sign_in::{
+    CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, claude_token, codex_pass,
+};
 use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
 use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnReal, Real};
 use support::*;
 use uuid::Uuid;
+use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
+use wire::sign_in_for_sandboxes_request::Step as SignInStep;
 
 use crate::support;
 
@@ -25,6 +30,8 @@ const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";
+/// A device that runs no programs itself.
+const PHONE: &str = "phone";
 pub(crate) const OPENED: &str = "The shop is open.";
 
 /// A device on a network of its own, signed in, whose script is what the
@@ -145,8 +152,9 @@ impl World {
         }
         let options = NetOptions {
             clock: ClockMode::Wall,
-            launch: Some(Arc::new(move |_, launch| {
+            launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
+                launch.runs_programs = name != PHONE;
             })),
             ..NetOptions::default()
         };
@@ -244,14 +252,16 @@ impl World {
     }
 
     async fn start(&self, device: &str) {
+        let first = net_harness::submission(b"open-the-shop-01", "Open the shop.");
+        self.start_with(device, Some(first)).await;
+    }
+
+    async fn start_with(&self, device: &str, first: Option<wire::PromptSubmission>) {
         let agent = wire::CreateAgentRequest {
             agent_id: self.agent.as_bytes().to_vec(),
             name: Some("open-the-shop".into()),
             provider: "claude".into(),
-            initial_prompt: Some(net_harness::submission(
-                b"open-the-shop-01",
-                "Open the shop.",
-            )),
+            initial_prompt: first,
             ..wire::CreateAgentRequest::default()
         };
         let asked = wire::StartTaskRequest {
@@ -355,6 +365,10 @@ impl World {
         };
         let mut service = self.service(device).await;
         service.delete_sandbox(asked).await.unwrap();
+        self.until_nowhere().await;
+    }
+
+    async fn until_nowhere(&self) {
         self.until("the sandbox to be nowhere", || async {
             let machines = self.machines().await;
             let mut has_it = Vec::new();
@@ -464,6 +478,15 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
     world.ground.took("a start", asked);
+    // Nobody picked one, and nobody may be there to ask. The pretend Claude
+    // has no model that takes auto.
+    let runtime = world.net.runtime("desk").unwrap();
+    let agent = world.agent;
+    let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+    let status = row.await.unwrap().unwrap().status;
+    let permission = status.settings().permission.as_deref();
+    assert_eq!(permission, Some("bypassPermissions"));
+    drop(runtime);
     let generation = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
     tokio::time::sleep(world.ground.asleep()).await;
@@ -473,6 +496,56 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     world.ground.took("a wake", asked);
     assert_eq!(world.generation("desk").await, generation);
     assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
+/// Work that is about no repository is done in the machine's home.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_with_no_repository_is_done_in_the_home_folder() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let agent = wire::CreateAgentRequest {
+        agent_id: world.agent.as_bytes().to_vec(),
+        provider: "claude".into(),
+        initial_prompt: Some(net_harness::submission(b"open-the-shop-01", "Open it.")),
+        ..wire::CreateAgentRequest::default()
+    };
+    let asked = wire::StartTaskRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+        agent: Some(agent),
+        ..wire::StartTaskRequest::default()
+    };
+    let mut service = world.service("desk").await;
+    service.start_task(asked).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
+/// Started with nothing written yet, as from a phone: the agent is up and
+/// waits, for as long as any that has nothing to do, and takes its first
+/// message then or from its sleep.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_started_with_no_message_waits_for_its_first() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    world.start_with("desk", None).await;
+    let waits = world.until("the agent to wait", || async {
+        let runtime = world.net.runtime("desk").unwrap();
+        let agent = world.agent;
+        let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+        let phase = row.await.unwrap().map(|row| row.status.phase());
+        (phase == Some(wire::Phase::Idle))
+            .then_some(())
+            .ok_or(format!("{phase:?}"))
+    });
+    waits.await.unwrap();
+    let from = std::time::Instant::now();
+    world.until_power(Power::Asleep).await;
+    assert!(
+        from.elapsed() >= Duration::from_millis(1_500),
+        "{:?}",
+        from.elapsed()
+    );
+    world.send("desk", "Open the shop.").await.unwrap();
+    world.until_says("desk", OPENED).await;
     world.end().await;
 }
 
@@ -654,6 +727,45 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
     world.end().await;
 }
 
+/// A sandbox goes with its last chat, however that is deleted: not with one
+/// of several, and not while it has work that is nowhere else, until whoever
+/// deletes it says that may go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    let another = wire::CreateAgentRequest {
+        folder: "/".into(),
+        provider: "claude".into(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let sandbox = desk.host(world.sandbox.as_bytes());
+    let another = sandbox.agents().create(another).await.unwrap();
+    world
+        .on_machine("echo 12.40 > \"$HOME/work/shop/till.txt\"")
+        .await;
+    let another = wire::AgentRef {
+        host_id: another.host_id,
+        agent_id: another.agent_id,
+    };
+    desk.agent(&another).delete(false).await.unwrap();
+
+    let refused = desk.agent(&world.chat()).delete(false).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("1 changed file in "),
+        "{refused}"
+    );
+    world.until_says("desk", OPENED).await;
+    assert_eq!(world.machines().await.len(), 1);
+
+    desk.agent(&world.chat()).delete(true).await.unwrap();
+    drop(desk);
+    world.until_nowhere().await;
+    world.end().await;
+}
+
 /// Each of two devices has what the sandbox has after every sleep, whichever
 /// of them woke it.
 #[tokio::test(flavor = "multi_thread")]
@@ -831,6 +943,68 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     })
     .await;
     world.end().await;
+}
+
+/// A repository's new sandboxes are as big as its person chose. One that is
+/// too small restarts at the next size where its provider can do that, and
+/// goes on with its chat; elsewhere only the next ones are bigger.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_too_small_for_its_work_gets_a_bigger_machine() {
+    for resizes in [true, false] {
+        let quick = quick();
+        let facts = Facts {
+            resizes,
+            ..quick.facts.clone()
+        };
+        let world = World::new(&["desk"], Traits { facts, ..quick }, two_turns()).await;
+        let Ground::Pretend(folders) = world.ground.clone() else {
+            // What a real provider does with a size its own checks say.
+            return world.end().await;
+        };
+        let mut service = world.service("desk").await;
+        let [small, usual, _] = &*folders.facts().sizes else {
+            panic!("three sizes");
+        };
+        let asked = wire::SetRepositorySizeRequest {
+            repository: SHOP.into(),
+            size: Some(wire::SandboxSize {
+                cpus: small.cpus,
+                memory_gb: small.memory_gb,
+            }),
+        };
+        service.set_repository_size(asked).await.unwrap();
+        world.start("desk").await;
+        world.until_says("desk", OPENED).await;
+        let machine = world.machines().await.remove(0).name;
+        assert_eq!(folders.rules().size(&machine), Some(*small));
+
+        let asked = wire::UseBiggerMachineRequest {
+            sandbox_id: world.sandbox.as_bytes().to_vec(),
+        };
+        service.use_bigger_machine(asked).await.unwrap();
+        let runs_at = if resizes { usual } else { small };
+        world
+            .until("the machine to run at its size", || async {
+                let power = world.machines().await.remove(0).power;
+                let size = folders.rules().size(&machine);
+                (size == Some(*runs_at) && power == Power::Running)
+                    .then_some(())
+                    .ok_or(format!("{power:?} at {size:?}"))
+            })
+            .await
+            .unwrap();
+        let desk = world.net.runtime("desk").unwrap();
+        let name = format!("repository/{SHOP}");
+        let kept = desk.shared().read(|list| list.get(&name).unwrap().to_vec());
+        drop(desk);
+        let kept = wire::SharedRepository::decode(&*kept).unwrap();
+        assert_eq!(kept.size.unwrap().memory_gb, usual.memory_gb);
+        world.send("desk", "Close it.").await.unwrap();
+        // One that restarted says its first line again.
+        world.until_turns("desk", 2).await;
+        assert_eq!(world.machines().await.len(), 1);
+        world.end().await;
+    }
 }
 
 fn asks() -> Vec<Step> {
@@ -1054,5 +1228,230 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
     let told = world.shared(STRANGER).unwrap().chat.unwrap();
     assert_eq!(told.name, "open-the-shop");
     assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
+/// One sign-in on the phone, as its app follows it.
+struct SigningIn {
+    says: tokio::sync::mpsc::Sender<wire::SignInForSandboxesRequest>,
+    cards: tonic::Streaming<wire::SignInForSandboxesResponse>,
+}
+
+impl SigningIn {
+    async fn begin(world: &World, program: &str) -> Self {
+        let (says, mut said) = tokio::sync::mpsc::channel(4);
+        let step = Some(SignInStep::Program(program.to_owned()));
+        let first = wire::SignInForSandboxesRequest { step };
+        says.send(first).await.unwrap();
+        let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));
+        let mut service = world.service(PHONE).await;
+        let cards = service.sign_in_for_sandboxes(said).await.unwrap();
+        Self {
+            says,
+            cards: cards.into_inner(),
+        }
+    }
+
+    async fn types(&self, text: &str) {
+        let step = Some(SignInStep::Typed(text.to_owned()));
+        let typed = wire::SignInForSandboxesRequest { step };
+        self.says.send(typed).await.unwrap();
+    }
+
+    async fn card(&mut self) -> Card {
+        let next = tokio::time::timeout(net_harness::PATIENCE, self.cards.message()).await;
+        let card = next.expect("a card in time").unwrap().expect("a card");
+        card.card.unwrap().state.unwrap()
+    }
+
+    /// Past the page the person has already seen, which a call that begins
+    /// again says again.
+    async fn card_after(&mut self, seen: &Card) -> Card {
+        for _ in 0..10 {
+            let card = self.card().await;
+            if card != *seen {
+                return card;
+            }
+        }
+        panic!("the same card again and again: {seen:?}");
+    }
+}
+
+/// With no computer at all, a phone signs programs in on a machine made for
+/// it. It loses its links as its person goes to the browser, which costs the
+/// sign-in nothing. What comes of it is the phone's, and the machine goes,
+/// also when the person gives up.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_signs_programs_in_with_no_computer() {
+    let world = World::new(&[PHONE], quick(), Vec::new()).await;
+    let vendor = world.net.pretend_sign_ins(PHONE).unwrap();
+    let pass = codex_pass(1_800_000_000, 1_900_000_000);
+    vendor.next_codex_pass(&pass);
+    let kept = |program: &str| {
+        let runtime = world.net.runtime(PHONE).unwrap();
+        let name = format!("sign-in/{program}");
+        let shared = runtime.shared();
+        let held = shared.read(|list| list.get(&name).map(<[u8]>::to_vec))?;
+        Some(wire::SharedSignIn::decode(&*held).unwrap())
+    };
+    let gone = || {
+        world.until("the machine to be gone", || async {
+            let machines = world.machines().await;
+            let left = format!("{machines:?}");
+            machines.is_empty().then_some(()).ok_or(left)
+        })
+    };
+
+    let mut codex = SigningIn::begin(&world, "codex").await;
+    let page = codex.card().await;
+    let Card::Page(shown) = &page else {
+        panic!("{page:?}")
+    };
+    assert_eq!(shown.code, DEVICE_CODE);
+    let mut service = world.service(PHONE).await;
+    let all = service.subscribe_sandboxes(wire::SubscribeSandboxesRequest {});
+    let all = all.await.unwrap().into_inner().message().await.unwrap();
+    assert_eq!(all.unwrap().sandboxes, []);
+    let edge = edge(&world.net, PHONE);
+    edge.suspend().await;
+    // Longer than a machine with nothing to do stays up.
+    tokio::time::sleep(quick().facts.idle * 2).await;
+    assert_eq!(world.machines().await[0].power, Power::Running);
+    assert_eq!(kept("codex"), None);
+    vendor.approve();
+    edge.resume().await;
+    assert_eq!(codex.card_after(&page).await, Card::Done(true));
+    // The code they typed is the one that counted.
+    assert_eq!(vendor.codes(), 1);
+    let codex = kept("codex").unwrap();
+    assert_eq!(codex.secret, pass);
+    assert!(codex.renewed_by_host_id.is_empty());
+    gone().await.unwrap();
+
+    let mut github = SigningIn::begin(&world, "github").await;
+    let page = github.card().await;
+    assert!(matches!(&page, Card::Page(page) if page.code == DEVICE_CODE));
+    assert_eq!(github.card_after(&page).await, Card::Done(true));
+    assert_eq!(kept("github").unwrap().secret, NEW_GITHUB_TOKEN);
+    gone().await.unwrap();
+
+    let mut claude = SigningIn::begin(&world, "claude").await;
+    let page = claude.card().await;
+    claude.types(CLAUDE_CODE).await;
+    assert_eq!(claude.card_after(&page).await, Card::Done(true));
+    assert_eq!(kept("claude").unwrap().secret, claude_token());
+    gone().await.unwrap();
+
+    let mut given_up = SigningIn::begin(&world, "claude").await;
+    given_up.card().await;
+    assert_eq!(world.machines().await.len(), 1);
+    drop(given_up);
+    gone().await.unwrap();
+    drop((edge, service));
+    world.end().await;
+}
+
+/// By hand alone, as it spends its owner's plan: the real Claude, on a
+/// machine that comes without it, answers a person's first message. The chat
+/// is starting until then, on a device that shows it from the start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_answers_on_a_new_machine() {
+    let Some(real) = Real::with_real_agents() else {
+        return;
+    };
+    let world = World::new(&["desk"], quick(), Vec::new()).await;
+    let sign_in = wire::SharedSignIn {
+        secret: real.key("claude"),
+        ..wire::SharedSignIn::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let shared = desk.shared();
+    shared
+        .set("sign-in/claude", sign_in.encode_to_vec())
+        .unwrap();
+    let question = "What is 17 + 25? Answer with the number alone.";
+    let agent = wire::CreateAgentRequest {
+        agent_id: world.agent.as_bytes().to_vec(),
+        name: Some("adds-up".into()),
+        provider: "claude".into(),
+        settings: Some(wire::AgentSettings {
+            model: Some("haiku".into()),
+            ..wire::AgentSettings::default()
+        }),
+        initial_prompt: Some(net_harness::submission(b"what-is-17-and-25", question)),
+        ..wire::CreateAgentRequest::default()
+    };
+    let asked = wire::StartTaskRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+        agent: Some(agent),
+        ..wire::StartTaskRequest::default()
+    };
+    let from = std::time::Instant::now();
+    let mut service = world.service("desk").await;
+    service.start_task(asked).await.unwrap();
+    let seen = Mutex::new(Vec::new());
+    let answered = until_within("Claude's answer", Duration::from_secs(300), || {
+        let agent = world.agent;
+        let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+        let seen = &seen;
+        async move {
+            let row = row.await.unwrap().ok_or("no chat")?;
+            let phase = row.status.phase();
+            let mut seen = seen.lock().unwrap();
+            if seen.last() != Some(&phase) {
+                println!("{:>5.1} s {phase:?}", from.elapsed().as_secs_f32());
+                seen.push(phase);
+            }
+            let settings = row.status.settings();
+            match phase {
+                wire::Phase::Idle => Ok((settings.model.clone(), settings.permission.clone())),
+                _ => Err(format!("{phase:?} {:?}", row.exit_detail)),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    println!("model and permission: {answered:?}");
+    world.until_says("desk", "42").await;
+    assert_eq!(seen.into_inner().unwrap()[0], wire::Phase::Starting);
+    let versions = "claude --version; codex --version 2>&1 | head -1";
+    println!("{}", world.on_machine(versions).await);
+    drop((desk, service));
+    world.end().await;
+}
+
+/// By hand alone: each of the real programs shows a phone the page to sign in
+/// on, on a machine signed in to nothing. None is finished.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_shown_the_real_programs_pages() {
+    if Real::with_real_agents().is_none() {
+        return;
+    }
+    let world = World::new(&[PHONE], quick(), Vec::new()).await;
+    for (program, host, coded) in [
+        ("claude", "claude.", false),
+        ("codex", "auth.openai.com", true),
+        ("github", "github.com", true),
+    ] {
+        let from = std::time::Instant::now();
+        let mut signing = SigningIn::begin(&world, program).await;
+        let card = tokio::time::timeout(Duration::from_secs(300), signing.cards.message());
+        let card = card.await.expect("a card in time").unwrap().unwrap();
+        // Neither the page nor the code is anybody's to read.
+        let Some(Card::Page(page)) = card.card.unwrap().state else {
+            panic!("{program} shows no page")
+        };
+        println!("{program}: a page in {:.1} s", from.elapsed().as_secs_f32());
+        assert!(page.url.contains(host), "{program} shows another page");
+        assert_eq!((!page.code.is_empty(), page.wants_answer), (coded, !coded));
+        drop(signing);
+        world
+            .until("the machine to be gone", || async {
+                let left = world.machines().await.len();
+                (left == 0).then_some(()).ok_or(left)
+            })
+            .await
+            .unwrap();
+    }
     world.end().await;
 }

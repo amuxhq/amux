@@ -22,8 +22,10 @@ use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
+use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
 use shared_values::List;
+use store::AgentKey;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use wire::{ErrorCode, ErrorReason, SandboxConfig, SandboxState, SandboxStep};
@@ -34,6 +36,7 @@ use crate::shared::devices::devices;
 use crate::shared::sync::{read_entry, shared_value};
 use crate::{HostId, pairing};
 
+mod sign_in;
 mod work;
 
 /// The file, in the installation's root.
@@ -111,6 +114,13 @@ fn keep(root: &Path, config: &SandboxConfig) -> std::io::Result<()> {
     os::fs::write_durably(&root.join(SANDBOX), &kept.encode_to_vec())
 }
 
+/// Installs the programs that a sandbox told `config` lacks here, before its
+/// daemon starts: until that links, every device shows the chat as starting.
+/// Answers what could not be.
+pub fn install_programs(config: &SandboxConfig) -> Vec<String> {
+    programs::install_wanted(config)
+}
+
 /// A config as a device sends it.
 pub fn read(bytes: &[u8]) -> std::io::Result<SandboxConfig> {
     SandboxConfig::decode(bytes).map_err(std::io::Error::other)
@@ -170,6 +180,44 @@ pub fn places(root: &Path) -> Places {
     }
 }
 
+/// In the root, once the sandbox's last chat was deleted.
+const IS_OVER: &str = "over";
+
+/// Whether `agent` is the only chat of `own` among `rows`, each an agent and
+/// its parent. One started by another agent here is that chat's, not a chat.
+fn is_last<'a>(
+    rows: impl Iterator<Item = (&'a AgentKey, Option<&'a AgentKey>)>,
+    own: &[u8],
+    agent: &[u8],
+) -> bool {
+    let mut chats = rows
+        .filter(|(row, parent)| row.host == own && parent.is_none_or(|of| of.host != own))
+        .map(|(row, _)| row.agent.as_slice());
+    chats.next() == Some(agent) && chats.next().is_none()
+}
+
+/// `unpushed` as a person reads it.
+fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
+    let of = |n: u32, one: &str, several: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {several}")),
+    };
+    let each = unpushed.iter().map(|work| {
+        let commits = work.branches.iter().map(|branch| branch.commits).sum();
+        let parts: Vec<String> = [
+            of(work.changed_files, "changed file", "changed files"),
+            of(commits, "commit", "commits"),
+            of(work.stashes, "stash", "stashes"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        format!("{} in {}", parts.join(", "), work.folder)
+    });
+    each.collect::<Vec<_>>().join("; ")
+}
+
 /// What goes on in it that the store does not say.
 #[derive(Default)]
 struct Now {
@@ -189,6 +237,7 @@ pub(crate) struct Sandboxed {
     applying: tokio::sync::Mutex<()>,
     /// One start of its agent at a time.
     starting: tokio::sync::Mutex<()>,
+    signing: Mutex<Option<sign_in::Signing>>,
 }
 
 /// Something that keeps the sandbox up while it is held.
@@ -220,9 +269,13 @@ impl Sandboxed {
                 clock,
                 config: Mutex::new(config),
                 now: Mutex::default(),
-                state: watch::Sender::new(SandboxState::default()),
+                state: watch::Sender::new(SandboxState {
+                    over: root.join(IS_OVER).exists(),
+                    ..SandboxState::default()
+                }),
                 applying: tokio::sync::Mutex::new(()),
                 starting: tokio::sync::Mutex::new(()),
+                signing: Mutex::default(),
             })
         }))
     }
@@ -262,6 +315,46 @@ impl Sandboxed {
         }
         now.rest.sleep_now();
         Ok(())
+    }
+
+    /// Whether the sandbox goes with `agent`, its last chat: a subagent of
+    /// its own, or one chat of several, leaves it as it is. Refused while it
+    /// has work that is nowhere else, unless that may be lost.
+    pub(crate) async fn goes_with(
+        &self,
+        runtime: &ProfileRuntime,
+        agent: &[u8],
+        discard: bool,
+    ) -> Result<bool, wire::Error> {
+        let own = runtime.host().as_bytes().to_vec();
+        let rows = runtime.read_store(|store| store.agents()).await;
+        let rows = rows.map_err(failed("reading its chats"))?;
+        let rows = rows.map_err(failed("reading its chats"))?;
+        let rows = rows.iter().map(|row| (&row.agent, row.parent.as_ref()));
+        if !is_last(rows, &own, agent) {
+            return Ok(false);
+        }
+        self.find_unpushed(runtime).await;
+        let unpushed = self.state.borrow().unpushed.clone();
+        if unpushed.is_empty() || discard {
+            return Ok(true);
+        }
+        Err(wire::Error::new(
+            ErrorCode::FailedPrecondition,
+            format!(
+                "it is the sandbox's last chat, and the sandbox goes with it. What is nowhere else \
+                 would be lost: {}. Push it first, or delete it with --discard-changes.",
+                in_words(&unpushed)
+            ),
+        ))
+    }
+
+    /// Its last chat was deleted. Kept, for a device that hears only later.
+    pub(crate) fn mark_over(&self) {
+        if let Err(error) = std::fs::write(self.root.join(IS_OVER), []) {
+            tracing::warn!(%error, "that the last chat is gone was not kept");
+        }
+        self.state.send_modify(|state| state.over = true);
     }
 
     /// Makes this sandbox what `given` says it should be now.
@@ -311,9 +404,11 @@ impl Sandboxed {
         }
         // Answered once its chat is there, so a device that follows it finds
         // the chat it already shows.
-        self.do_work(runtime)
-            .await
-            .map_err(failed("starting its agent"))
+        self.do_work(runtime).await.map_err(|why| {
+            // There is no chat to say it in.
+            self.at_step(SandboxStep::Failed, why.clone());
+            failed("starting its agent")(why)
+        })
     }
 
     /// Trusts the devices that control it, and no others.
@@ -627,6 +722,25 @@ mod tests {
     use wire::{SharedValue, Stamp};
 
     use super::*;
+
+    /// Deleting a subagent never ends the sandbox, nor does one keep it.
+    #[test]
+    fn a_chat_is_the_last_whatever_subagents_there_are() {
+        let key = |host: u8, agent: u8| AgentKey::new([host], [agent]);
+        let is_last = |rows: &[(AgentKey, Option<AgentKey>)], agent: u8| {
+            let rows = rows.iter().map(|(row, parent)| (row, parent.as_ref()));
+            super::is_last(rows, &[1], &[agent])
+        };
+        let chat = (key(1, 1), None);
+        let subagent = (key(1, 2), Some(key(1, 1)));
+        let from_a_device = (key(1, 3), Some(key(9, 9)));
+        let family = [chat.clone(), subagent];
+        assert!(is_last(&family, 1));
+        assert!(!is_last(&family, 2));
+        assert!(!is_last(&[chat, from_a_device.clone()], 1));
+        assert!(is_last(&[from_a_device], 3));
+        assert!(!is_last(&[], 1));
+    }
 
     fn value(name: &str, at_ms: i64, value: Option<&str>) -> SharedValue {
         SharedValue {

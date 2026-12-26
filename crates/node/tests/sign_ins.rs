@@ -5,12 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
-use node::{Daemon, Edge, Launch, ProfileRuntime, Role};
+use node::{Daemon, Launch, ProfileRuntime};
 use prost::Message as _;
 use provider_fakes::dispatch::{self, Plan};
-use provider_fakes::sign_in::{
-    CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, Vendor, claude_token, codex_pass,
-};
+use provider_fakes::sign_in::{CLAUDE_CODE, Vendor, claude_token, codex_pass};
 use support::synthetic::quiet_launch;
 use support::*;
 use tokio::sync::mpsc;
@@ -30,7 +28,6 @@ struct Device {
     vendor: Vendor,
     daemon: Daemon,
     runtime: Arc<ProfileRuntime>,
-    edge: Arc<Edge>,
 }
 
 impl Device {
@@ -56,13 +53,11 @@ impl Device {
             .await
             .unwrap();
         let runtime = runtime(&daemon, &install);
-        let edge = runtime.edge().unwrap();
         Device {
             install,
             vendor,
             daemon,
             runtime,
-            edge,
         }
     }
 
@@ -79,10 +74,9 @@ impl Device {
             install: _install,
             daemon,
             runtime,
-            edge,
             ..
         } = self;
-        drop((runtime, edge));
+        drop(runtime);
         daemon.shutdown().await.unwrap();
     }
 }
@@ -198,70 +192,4 @@ async fn the_owning_computer_renews_codexs_pass_once() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(mac.vendor.renewals(), 1);
     mac.stop().await;
-}
-
-/// With only a phone, Codex and GitHub are signed in on a sandbox by a code
-/// typed on the vendor's page. The phone keeps what comes of it; the sandbox
-/// keeps nothing, and answers no device but the ones that control it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_phone_signs_in_on_a_sandbox_it_controls() {
-    let (phone, sandbox) = (Device::start().await, Device::start().await);
-    let now = jiff::Timestamp::now().as_second();
-    let pass = codex_pass(now, now + 10 * DAY_S);
-    sandbox.vendor.next_codex_pass(&pass);
-    phone.edge.trust(&sandbox.edge).await.unwrap();
-    sandbox.edge.trust(&phone.edge).await.unwrap();
-    let link = phone.edge.link_in_process(&sandbox.edge).unwrap();
-    let on = sandbox.runtime.host();
-    assert!(wait_for_route(&phone.edge, on, PATIENCE).await);
-
-    let nothing_typed = || futures_util::stream::pending().boxed();
-    let begin = |program: &str| {
-        phone
-            .runtime
-            .sign_in_on(on, program.to_owned(), nothing_typed())
-    };
-    let refused = begin("github").await.err().unwrap();
-    assert_eq!(refused.code(), tonic::Code::PermissionDenied);
-    let said = wire::SharedDevice {
-        name: "phone".into(),
-        pubkey: phone.edge.public_key().to_vec(),
-        ..wire::SharedDevice::default()
-    };
-    sandbox
-        .edge
-        .assign(phone.runtime.host(), said, Role::Controller)
-        .await
-        .unwrap();
-
-    let mut waiting = Vec::new();
-    for (program, url) in [
-        ("codex", "https://auth.openai.com/codex/device"),
-        ("github", "https://github.com/login/device"),
-    ] {
-        let mut cards = begin(program).await.unwrap();
-        let page = ProgramSignInPage {
-            url: url.into(),
-            code: DEVICE_CODE.into(),
-            ..Default::default()
-        };
-        assert_eq!(card(&mut cards).await, State::Page(page));
-        waiting.push(cards);
-    }
-    assert_eq!(phone.kept("codex"), None);
-    sandbox.vendor.approve();
-    for cards in &mut waiting {
-        assert_eq!(card(cards).await, State::Done(true));
-    }
-    let codex = phone.kept("codex").unwrap();
-    assert_eq!(codex.secret, pass);
-    assert!(codex.renewed_by_host_id.is_empty());
-    assert_eq!(phone.kept("github").unwrap().secret, NEW_GITHUB_TOKEN);
-    for program in ["codex", "gh"] {
-        assert!(!sandbox.vendor.0.join(program).exists());
-        assert_eq!(sandbox.kept(program), None);
-    }
-    drop((waiting, link));
-    phone.stop().await;
-    sandbox.stop().await;
 }

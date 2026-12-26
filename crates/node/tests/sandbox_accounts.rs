@@ -334,3 +334,222 @@ async fn a_checkouts_env_files_are_offered_and_the_picked_ones_kept() {
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }
+
+/// What a sandbox is to be handed is kept on the drive before anything is
+/// said to have started: where it cannot be, there is no chat to open that
+/// nothing would ever answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_cannot_be_written_down_is_not_started() {
+    let install = Install::new();
+    let daemon = node::start(install.serving("boot-1", quiet_launch()), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    let account = wire::SharedSandboxProvider {
+        kind: Kind::Boat as i32,
+        ..Default::default()
+    };
+    let name = format!("sandbox-provider/{}", uuid::Uuid::new_v4());
+    let account = prost::Message::encode_to_vec(&account);
+    runtime.shared().set(&name, account).unwrap();
+    std::fs::write(runtime.dir().join("sandbox-tasks"), "in the way").unwrap();
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let asked = wire::StartTaskRequest {
+        sandbox_id: vec![7; 16],
+        repository: "example.com/acme/shop".into(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: vec![8; 16],
+            provider: "claude".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let refused = service.start_task(asked).await.unwrap_err();
+    assert!(
+        refused.message().starts_with("starting a sandbox: "),
+        "{refused}"
+    );
+    let kept = runtime.shared().read(|list| list.under("sandbox/").count());
+    let chat = runtime.read_store(|store| store.agent_by_id(&[8; 16]).unwrap());
+    assert_eq!((kept, chat.await.unwrap()), (0, None));
+}
+
+/// One machine that comes up with an empty disk, so it takes nothing it is
+/// told.
+#[derive(Default)]
+struct Empty(std::sync::Mutex<Counted>);
+
+#[derive(Default)]
+struct Counted {
+    up: bool,
+    starts: usize,
+    stops: usize,
+}
+
+const EMPTY: &str = "amux-abc123-07070707070707070707070707070707-00000001";
+
+#[async_trait::async_trait]
+impl SandboxProvider for Empty {
+    async fn check(&self) -> Result<Account, ProviderError> {
+        unreachable!()
+    }
+    fn facts(&self) -> Facts {
+        let size = Size {
+            cpus: 4,
+            memory_gb: 8,
+        };
+        Facts {
+            deadline: None,
+            sleeps_itself: Some("sleep".into()),
+            stays_awake: None,
+            idle: Duration::from_secs(120),
+            memory: None,
+            touch_every: None,
+            default_size: size,
+            sizes: vec![size],
+            resizes: false,
+        }
+    }
+    async fn list(&self) -> Result<Listing, ProviderError> {
+        let machine = Machine {
+            id: MachineRef("m1".into()),
+            name: MachineName(EMPTY.into()),
+            power: match self.0.lock().unwrap().up {
+                true => Power::Running,
+                false => Power::Asleep,
+            },
+            said: String::new(),
+            made_at: None,
+            asleep_since: None,
+        };
+        Ok(Listing {
+            machines: vec![machine],
+            ..Listing::default()
+        })
+    }
+    async fn create(&self, _: &MachineName, _: &From, _: Size) -> Result<Machine, ProviderError> {
+        panic!("a second machine is asked for")
+    }
+    async fn start(&self, _: &MachineRef, _: Size) -> Result<(), ProviderError> {
+        let mut counted = self.0.lock().unwrap();
+        counted.up = true;
+        counted.starts += 1;
+        Ok(())
+    }
+    async fn stop(&self, _: &MachineRef) -> Result<(), ProviderError> {
+        let mut counted = self.0.lock().unwrap();
+        counted.up = false;
+        counted.stops += 1;
+        Ok(())
+    }
+    async fn delete(&self, _: &MachineRef) -> Result<(), ProviderError> {
+        panic!("it is deleted")
+    }
+    async fn set_deadline(&self, _: &MachineRef, _: Duration) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+    async fn run(&self, _: &MachineRef, _: &str, _: &[u8]) -> Result<RunOutput, ProviderError> {
+        Ok(RunOutput {
+            exit_code: 1,
+            stdout: Vec::new(),
+            stderr: b"this disk is not the sandbox's".to_vec(),
+        })
+    }
+    async fn save_copy(&self, _: &MachineRef, _: &CopyName) -> Result<SavedCopy, ProviderError> {
+        unreachable!()
+    }
+    async fn delete_copy(&self, _: &CopyRef) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+}
+
+/// A sandbox's machine comes back with nothing on its disk. It is given a
+/// quarter of an hour, stopped once, and costs nothing from then on, though
+/// somebody still waits. Somebody new who wants it has it tried again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() {
+    let install = Install::new();
+    let provider = Arc::new(Empty::default());
+    let opened = provider.clone();
+    let launch = Launch {
+        accounts: Accounts::new(move |_, _| Some(opened.clone() as Arc<dyn SandboxProvider>)),
+        ..quiet_launch()
+    };
+    let clock = agent_dir::ManualClock::new(1_800_000_000_000);
+    let options = node::StartOptions {
+        clock: Arc::new(clock.clone()),
+        ..install.serving("boot-1", launch)
+    };
+    let daemon = node::start(options, None).await.unwrap();
+    let runtime = runtime(&daemon, &install);
+    let account = uuid::Uuid::new_v4();
+    let kept = wire::SharedSandboxProvider {
+        kind: Kind::Boat as i32,
+        mark: "abc123".into(),
+        ..Default::default()
+    };
+    let kept = prost::Message::encode_to_vec(&kept);
+    let list = runtime.shared();
+    list.set(&format!("sandbox-provider/{account}"), kept)
+        .unwrap();
+    let id = uuid::Uuid::from_bytes([7; 16]);
+    let sandbox = wire::SharedSandbox {
+        provider_id: account.as_bytes().to_vec(),
+        cloud: Some(wire::CloudToken::default()),
+        machine: Some(wire::SandboxMachine {
+            name: EMPTY.into(),
+            seen: true,
+            ..Default::default()
+        }),
+        told: true,
+        ..Default::default()
+    };
+    let sandbox = prost::Message::encode_to_vec(&sandbox);
+    list.set(&format!("sandbox/{id}"), sandbox).unwrap();
+
+    // Time goes on by `step` at a time, `times` times.
+    let pass = async |step: Duration, times: usize| {
+        for _ in 0..times {
+            clock.advance(step.as_millis() as i64);
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+    };
+    let counts = || {
+        let counted = provider.0.lock().unwrap();
+        (counted.starts, counted.stops, counted.up)
+    };
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let wanted = wire::WantAwakeRequest {
+        sandbox_id: id.as_bytes().to_vec(),
+    };
+    let mut first = None;
+    for _ in 0..200 {
+        // It is taken on in a moment.
+        if let Ok(waits) = service.want_awake(wanted.clone()).await {
+            first = Some(waits.into_inner());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut first = first.expect("the sandbox is looked after");
+    pass(Duration::from_secs(2), 6 * 30).await;
+    assert_eq!(counts(), (1, 0, true), "after six minutes");
+    pass(Duration::from_secs(2), 12 * 30).await;
+    assert_eq!(counts(), (1, 1, false), "after eighteen");
+    pass(Duration::from_secs(5 * 60), 5 * 12).await;
+    assert_eq!(counts(), (1, 1, false), "five hours later");
+    let never = async {
+        while let Some(said) = first.message().await.unwrap() {
+            if said.trouble() == wire::SandboxTrouble::NeverAnswered {
+                return said.said;
+            }
+        }
+        panic!("the wait ended");
+    };
+    let said = tokio::time::timeout(Duration::from_secs(10), never).await;
+    assert!(said.unwrap().contains("this disk is not the sandbox's"));
+
+    let _again = service.want_awake(wanted).await.unwrap();
+    pass(Duration::from_secs(2), 30).await;
+    assert_eq!(counts(), (2, 1, true), "wanted again");
+}

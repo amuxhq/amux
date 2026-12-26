@@ -119,7 +119,7 @@ impl SandboxControlService for Control {
             Some(Step::Typed(typed)) => Some(typed),
             _ => None,
         });
-        let steps = runtime.sign_in_as_sandbox(&program, answers.boxed());
-        Ok(Response::new(steps))
+        let steps = sandboxed(&runtime)?.sign_in(&runtime, &program, answers.boxed());
+        steps.map(Response::new).map_err(status)
     }
 }

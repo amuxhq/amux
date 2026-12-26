@@ -6,7 +6,8 @@
 # OpenAI to end the sign-in held here, which is the pass its person's own
 # computer is using too. The address is for a Codex started another way.
 set -eu
-[ -x /opt/codex/bin/codex ] && [ -x /usr/local/bin/codex ] && exit 0
+# A provider may put its own back, which is not that codex.
+[ -x /opt/codex/bin/codex ] && grep -qs /opt/codex/bin/codex /usr/local/bin/codex && exit 0
 new=$(mktemp -d /opt/codex.XXXXXX)
 trap 'rm -rf "$new"' EXIT
 curl -fsSL "https://github.com/openai/codex/releases/latest/download/codex-package-$(uname -m)-unknown-linux-musl.tar.gz" |
@@ -15,6 +16,7 @@ chmod 755 "$new"
 test -x "$new/bin/codex-code-mode-host"
 rm -rf /opt/codex
 mv "$new" /opt/codex
+rm -f /usr/local/bin/codex
 cat >/usr/local/bin/codex <<'END'
 #!/bin/sh
 case "${1-} ${2-}" in

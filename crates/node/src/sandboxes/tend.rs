@@ -7,14 +7,16 @@ use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, to
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
-    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxTrouble,
-    SharedSandbox, WatchSandboxRequest,
+    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxState,
+    SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
+use super::status::wire_size;
 use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
 use crate::shared::sandboxes::{SANDBOX, sandbox_values};
+use crate::shared::sign_ins::SIGN_IN;
 
 /// The longest one call to a provider may take. What it was asked may still
 /// be done after it, which looking again finds.
@@ -61,6 +63,16 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             device.try_now();
         }
         let seen = unit.seen(&me, &sandbox, &device).await;
+        let over = |said: &Option<SandboxState>| said.as_ref().is_some_and(|said| said.over);
+        if !is_deleted && over(&unit.said.lock().unwrap()) {
+            // Its last chat was deleted there, by whoever may.
+            match me.delete_sandbox(unit.id) {
+                Ok(()) => continue,
+                Err(error) => {
+                    tracing::warn!(error = %error.message, sandbox = %unit.id, "a sandbox with no chat stays")
+                }
+            }
+        }
         if seen.linked
             && !is_deleted
             && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await
@@ -298,8 +310,13 @@ impl ProfileRuntime {
 
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
-        self.shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, false))
+        let mut values = self
+            .shared()
+            .read(|list| sandbox_values(list, &sandbox.repository, false));
+        if sandbox.for_sign_in {
+            values.retain(|value| !value.name.starts_with(SIGN_IN));
+        }
+        values
     }
 
     async fn does(
@@ -316,13 +333,17 @@ impl ProfileRuntime {
                 let random = uuid::Uuid::new_v4().as_fields().0;
                 let name = MachineName::new(mark, unit.id.as_bytes(), random);
                 let size = sandbox.machine.as_ref().and_then(|machine| machine.size);
-                let size = size.or_else(|| self.size_for(&sandbox.repository));
+                let size = size.or_else(|| {
+                    let chosen = self.size_for(&sandbox.repository)?;
+                    let nearest = facts.nearest(Size {
+                        cpus: chosen.cpus,
+                        memory_gb: chosen.memory_gb,
+                    });
+                    Some(wire_size(nearest))
+                });
                 let machine = SandboxMachine {
                     name: name.0,
-                    size: Some(size.unwrap_or(SandboxSize {
-                        cpus: facts.default_size.cpus,
-                        memory_gb: facts.default_size.memory_gb,
-                    })),
+                    size: Some(size.unwrap_or_else(|| wire_size(facts.default_size))),
                     ..SandboxMachine::default()
                 };
                 self.change_sandbox(unit, |sandbox| sandbox.machine = Some(machine))?;
@@ -355,7 +376,7 @@ impl ProfileRuntime {
     }
 
     /// Changes the sandbox's entry in the list, unless it was deleted.
-    fn change_sandbox(
+    pub(super) fn change_sandbox(
         &self,
         unit: &Unit,
         change: impl FnOnce(&mut SharedSandbox),
@@ -528,6 +549,7 @@ mod tests {
             wants: watch::Sender::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
+            resizing: Default::default(),
             moved: watch::Sender::default(),
         };
         let entry = Entry {

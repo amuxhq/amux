@@ -26,6 +26,7 @@ const APPROVED: &str = "approved";
 const PASS: &str = "pass";
 const NEXT_PASS: &str = "next-pass";
 const RENEWALS: &str = "renewals";
+const CODES: &str = "codes";
 const TOKEN: &str = "token";
 
 /// The token `claude setup-token` makes.
@@ -77,10 +78,26 @@ impl Vendor {
 
     /// How many times this computer's Codex got its next pass.
     pub fn renewals(&self) -> usize {
-        std::fs::read_to_string(self.0.join(RENEWALS)).map_or(0, |all| all.lines().count())
+        self.count(RENEWALS)
+    }
+
+    /// How many codes were given out for a person to type on a page.
+    pub fn codes(&self) -> usize {
+        self.count(CODES)
+    }
+
+    fn count(&self, name: &str) -> usize {
+        std::fs::read_to_string(self.0.join(name)).map_or(0, |all| all.lines().count())
+    }
+
+    fn note(&self, name: &str) {
+        let mut log = std::fs::OpenOptions::new();
+        let log = log.create(true).append(true).open(self.0.join(name));
+        let _ = writeln!(log.expect("the pretend vendor's folder"), "one");
     }
 
     fn wait_for_approval(&self) {
+        self.note(CODES);
         for _ in 0..MOST_LOOKS {
             if self.0.join(APPROVED).exists() {
                 return;
@@ -188,9 +205,7 @@ fn codex(vendor: &Vendor) -> i32 {
             "account/read" => {
                 if held.is_some() && params["refreshToken"] == true {
                     next();
-                    let mut log = std::fs::OpenOptions::new();
-                    let log = log.create(true).append(true).open(vendor.0.join(RENEWALS));
-                    let _ = writeln!(log.expect("the pretend vendor's folder"), "renewed");
+                    vendor.note(RENEWALS);
                 }
                 let account =
                     held.map(|_| json!({ "type": "chatgpt", "planType": "pro", "email": "a@b.c" }));

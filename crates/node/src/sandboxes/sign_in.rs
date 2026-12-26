@@ -1,0 +1,188 @@
+//! Signing a program in on a sandbox made for nothing else, for a person
+//! whose device runs no programs.
+//!
+//! The person leaves the app to answer, and a phone closes its links as they
+//! do. The sandbox carries on by itself, so this device asks it again until
+//! it has the last card. The sandbox is deleted then, or when the person
+//! gives up.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::{Stream, StreamExt as _};
+use link_layer::net_error::from_status;
+use tokio::sync::mpsc;
+use tonic::Status;
+use wire::sign_in_program_request::Step;
+use wire::{ErrorCode, SandboxConfig, SharedSandbox, SignInProgramRequest, SignInProgramResponse};
+
+use super::{Runtime, Unit, awake};
+use crate::HostId;
+use crate::grpc::wire_error;
+use crate::runtime::ProfileRuntime;
+use crate::shared::providers::connected;
+use crate::shared::sign_ins::{Answers, SIGN_IN_WITHIN, failed, is_last};
+
+/// How long the sandbox has to start before the person is told why it has
+/// not.
+const UP_WITHIN: Duration = Duration::from_secs(5 * 60);
+/// How long before a sandbox that could not be asked is asked again.
+const AGAIN: Duration = Duration::from_secs(1);
+
+impl ProfileRuntime {
+    /// Signs `program` in on a sandbox of its own.
+    pub(crate) fn sign_in_elsewhere(
+        &self,
+        program: String,
+        answers: Answers,
+    ) -> impl Stream<Item = SignInProgramResponse> + Send + use<> {
+        let (cards, mut taken) = mpsc::channel(4);
+        let runtime = self.me();
+        tokio::spawn(async move {
+            let why = match makes(&runtime).await {
+                Ok(id) => {
+                    let signing = signs_in(&runtime, id, &program, answers, &cards);
+                    let why = tokio::select! {
+                        ended = tokio::time::timeout(SIGN_IN_WITHIN, signing) => match ended {
+                            Ok(ended) => ended.err().map(|error| error.message),
+                            Err(_) => Some("Nobody finished signing in.".to_owned()),
+                        },
+                        () = cards.closed() => None,
+                    };
+                    if let Some(me) = runtime.upgrade()
+                        && let Err(error) = me.mark_deleted(id)
+                    {
+                        tracing::warn!(error = %error.message, sandbox = %id, "a sign-in's sandbox stays");
+                    }
+                    why
+                }
+                Err(error) => Some(error.message),
+            };
+            if let Some(why) = why {
+                let _ = cards.send(failed(why)).await;
+            }
+        });
+        futures_util::stream::poll_fn(move |cx| taken.poll_recv(cx))
+    }
+}
+
+fn stopping() -> wire::Error {
+    wire_error(ErrorCode::Unavailable, "amux is stopping")
+}
+
+/// A sandbox with no work and no chat, on any account that has one.
+async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
+    let me = runtime.upgrade().ok_or_else(stopping)?;
+    let accounts: Vec<_> = me.shared().read(|list| connected(list).collect());
+    let mut accounts = accounts.into_iter();
+    let account = accounts.find(|(_, account)| !me.is_offline(account));
+    let (provider_id, _) = account.ok_or_else(|| {
+        wire_error(
+            ErrorCode::FailedPrecondition,
+            "Connect a sandbox provider first: this device signs in on one of its machines.",
+        )
+    })?;
+    let id = HostId::new_v4();
+    let sandbox = SharedSandbox {
+        provider_id: provider_id.as_bytes().to_vec(),
+        for_sign_in: true,
+        ..SharedSandbox::default()
+    };
+    me.make_sandbox(id, sandbox, SandboxConfig::default())
+        .await?;
+    Ok(id)
+}
+
+/// Passes on every card of the sign-in, to the last.
+async fn signs_in(
+    runtime: &Runtime,
+    id: HostId,
+    program: &str,
+    mut answers: Answers,
+    cards: &mpsc::Sender<SignInProgramResponse>,
+) -> Result<(), wire::Error> {
+    let unit = taken_on(runtime, id).await?;
+    let _wanted = unit.want();
+    match tokio::time::timeout(UP_WITHIN, awake(runtime, id)).await {
+        Ok(up) => drop(up?),
+        Err(_) => {
+            let said = unit.standing().borrow().said.clone();
+            let why = match said.is_empty() {
+                true => "The sandbox to sign in on did not start.".to_owned(),
+                false => format!("The sandbox to sign in on did not start: {said}"),
+            };
+            return Err(wire_error(ErrorCode::Unavailable, why));
+        }
+    }
+    loop {
+        match follows(runtime, id, program, &mut answers, cards).await {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            // Refused in words is refused; a link that broke says none.
+            Err(status) => match from_status(&status) {
+                Some(error) if error.code() != ErrorCode::Unavailable => return Err(error),
+                _ => tracing::debug!(%status, sandbox = %id, "a sign-in is asked for again"),
+            },
+        }
+        tokio::time::sleep(AGAIN).await;
+        drop(awake(runtime, id).await?);
+    }
+}
+
+/// The sandbox `id`, once this device looks after it: a moment after it is
+/// in the list.
+async fn taken_on(runtime: &Runtime, id: HostId) -> Result<Arc<Unit>, wire::Error> {
+    let me = runtime.upgrade().ok_or_else(stopping)?;
+    let mut changes = me.sandboxes.known.subscribe();
+    drop(me);
+    loop {
+        changes.borrow_and_update();
+        let me = runtime.upgrade().ok_or_else(stopping)?;
+        if let Some(unit) = me.sandboxes.get(id) {
+            return Ok(unit);
+        }
+        drop(me);
+        changes.changed().await.map_err(|_| stopping())?;
+    }
+}
+
+/// Follows the sign-in from wherever it is; whether it is over.
+async fn follows(
+    runtime: &Runtime,
+    id: HostId,
+    program: &str,
+    answers: &mut Answers,
+    cards: &mpsc::Sender<SignInProgramResponse>,
+) -> Result<bool, Status> {
+    let Some(me) = runtime.upgrade() else {
+        return Ok(true);
+    };
+    let channel = me.reach(id).await;
+    let channel = channel.map_err(|_| Status::unavailable("it cannot be reached"))?;
+    drop(me);
+    let (says, mut said) = mpsc::channel(4);
+    let asked = |step| SignInProgramRequest { step: Some(step) };
+    let _ = says.try_send(asked(Step::Program(program.to_owned())));
+    let said = futures_util::stream::poll_fn(move |cx| said.poll_recv(cx));
+    let steps = wire::sandbox_control_service_client(channel)
+        .sign_in_program(said)
+        .await?;
+    let mut steps = steps.into_inner();
+    loop {
+        tokio::select! {
+            step = steps.message() => {
+                let Some(step) = step? else { return Ok(false) };
+                let last = is_last(&step);
+                if cards.send(step).await.is_err() || last {
+                    return Ok(true);
+                }
+            }
+            typed = answers.next() => {
+                // Their end is the person giving up.
+                let Some(typed) = typed else { return Ok(true) };
+                // One lost with the link is asked for again by the card.
+                let _ = says.send(asked(Step::Typed(typed))).await;
+            }
+        }
+    }
+}

@@ -8627,7 +8627,9 @@ pub struct DeleteAgentRequest {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     /// The person agreed to lose the uncommitted changes in the agent's
     /// workspace when the delete removes it. Without this, a workspace with
-    /// changes stays on disk and stops being amux's, so nothing is lost.
+    /// changes stays on disk and stops being amux's, so nothing is lost. A
+    /// sandbox goes with its last chat: while it has work that no remote has,
+    /// deleting that chat without this is refused with FAILED_PRECONDITION.
     #[prost(bool, tag = "2")]
     pub discard_changes: bool,
     /// What experiments say about the delete, each entry keyed by an experiment's
@@ -17685,12 +17687,16 @@ pub struct SharedSandbox {
     /// sandbox lists it. A device with a link to the sandbox keeps it right.
     #[prost(message, optional, tag = "8")]
     pub chat: ::core::option::Option<SharedChat>,
+    /// It is there to sign a program in and for nothing else: it has no chat, no
+    /// list shows it, and it is deleted once that is over.
+    #[prost(bool, tag = "12")]
+    pub for_sign_in: bool,
     /// The agent that started its chat, when one did, as `Agent.parent` and
     /// `Agent.started_by` say it. From the device that agent is on: of what the
     /// sandbox says itself nothing else is believed.
-    #[prost(message, optional, tag = "12")]
-    pub parent: ::core::option::Option<AgentRef>,
     #[prost(message, optional, tag = "13")]
+    pub parent: ::core::option::Option<AgentRef>,
+    #[prost(message, optional, tag = "14")]
     pub started_by: ::core::option::Option<AgentRef>,
 }
 impl ::prost::Name for SharedSandbox {
@@ -18063,6 +18069,10 @@ pub struct SandboxState {
     pub out_of_memory: bool,
     #[prost(bool, tag = "7")]
     pub disk_nearly_full: bool,
+    /// Its last chat was deleted, so there is nothing left to keep it for:
+    /// whoever hears deletes it.
+    #[prost(bool, tag = "8")]
+    pub over: bool,
 }
 impl ::prost::Name for SandboxState {
     const NAME: &'static str = "SandboxState";
@@ -18457,7 +18467,9 @@ pub mod sandbox_control_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on.
+        /// GitHub, for someone with no computer to do it on. The sign-in outlives
+        /// the call: asked again for the same program, it answers with the card the
+        /// sign-in is at. Opening a page closes a phone's links.
         pub async fn sign_in_program(
             &mut self,
             request: impl tonic::IntoStreamingRequest<
@@ -18542,7 +18554,9 @@ pub mod sandbox_control_service_server {
             + std::marker::Send
             + 'static;
         /// Signs a program in there with the person's answers: Claude, Codex or
-        /// GitHub, for someone with no computer to do it on.
+        /// GitHub, for someone with no computer to do it on. The sign-in outlives
+        /// the call: asked again for the same program, it answers with the card the
+        /// sign-in is at. Opening a page closes a phone's links.
         async fn sign_in_program(
             &self,
             request: tonic::Request<tonic::Streaming<super::SignInProgramRequest>>,

@@ -348,7 +348,7 @@ async fn remove(
         return Ok(None);
     };
     here.let_go(HostId(*host.as_bytes())).await;
-    Ok(Some(entry))
+    Ok(Some(*entry))
 }
 
 /// Keeps a device this profile is not paired with out of what its device

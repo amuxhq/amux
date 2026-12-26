@@ -61,6 +61,17 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             device.try_now();
         }
         let seen = unit.seen(&me, &sandbox, &device).await;
+        if seen.linked
+            && !is_deleted
+            && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await
+        {
+            match me.change_sandbox(&unit, |sandbox| sandbox.chat = Some(chat)) {
+                Ok(()) => continue,
+                Err(error) => {
+                    tracing::warn!(%error, sandbox = %unit.id, "the others are not told of its chat")
+                }
+            }
+        }
         let account = me.account_of(&sandbox.provider_id);
         let now = me.clock_now().max(0) as u64;
         let next = match &account {
@@ -76,13 +87,22 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 said: "it was deleted".into(),
                 up: false,
             },
-            false => unit.stands(&device, seen, needs_pro, account.is_some()),
+            false => {
+                let mut stands = unit.stands(&device, seen, needs_pro, account.is_some());
+                if stands.trouble == SandboxTrouble::Busy && me.is_on_offline(&sandbox) {
+                    stands.trouble = SandboxTrouble::ServerOffline;
+                }
+                stands
+            }
         };
-        unit.standing.send_if_modified(|held| {
+        let moved = unit.standing.send_if_modified(|held| {
             let moved = *held != standing;
             *held = standing;
             moved
         });
+        if moved {
+            unit.moved.send_replace(());
+        }
         let clock = me.clock().clone();
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
@@ -199,20 +219,16 @@ fn asked(machine: &SandboxMachine) -> Asked {
 impl Unit {
     async fn seen(&self, me: &ProfileRuntime, sandbox: &SharedSandbox, device: &Device) -> Seen {
         let linked = me.is_linked(self.id);
-        let wants = *self.wants.borrow() > 0;
-        let (said, heard) = {
-            let mut now = self.now.lock().unwrap();
-            now.heard |= linked;
-            (now.said.clone().unwrap_or_default(), now.heard)
+        let said = self.said.lock().unwrap().clone().unwrap_or_default();
+        // It was cut off by its provider, or has gone to sleep since this
+        // device last heard of it.
+        let behind = match !linked && device.power() != Some(Power::Running) {
+            true => me.heard_at_work(self.id).await,
+            false => None,
         };
-        // Or it was cut off by its provider, or has gone to sleep since this
-        // device last heard of it, if it ever did.
-        let wanted = wants
-            || !linked
-                && device.power() != Some(Power::Running)
-                && me.waits_to_hear(self.id, heard).await;
         Seen {
-            wanted,
+            wanted: *self.wants.borrow() > 0,
+            behind,
             has_task: !sandbox.told && me.has_task_for(self.id),
             linked,
             resting: linked && said.resting,
@@ -229,7 +245,10 @@ impl Unit {
             () if gone => SandboxPower::Gone,
             () if up => SandboxPower::Awake,
             () if device.given_up() => SandboxPower::Asleep,
-            () if seen.wanted || seen.has_task || device.power() == Some(Power::Running) => {
+            () if device.wants(&seen)
+                || seen.has_task
+                || device.power() == Some(Power::Running) =>
+            {
                 SandboxPower::Starting
             }
             () => SandboxPower::Asleep,
@@ -266,7 +285,7 @@ impl Unit {
 impl ProfileRuntime {
     /// Whether there is a link to `host`, and this device's copy of its chats
     /// is current.
-    fn is_linked(&self, host: crate::HostId) -> bool {
+    pub(super) fn is_linked(&self, host: crate::HostId) -> bool {
         self.host_entry_of(host).is_some_and(|entry| {
             entry.current() && matches!(entry.reach(), Some(wire::trusted::Reach::Online(_)))
         })
@@ -404,7 +423,7 @@ impl ProfileRuntime {
     }
 
     /// The size a repository's new sandboxes get, where its person chose one.
-    fn size_for(&self, repository: &str) -> Option<SandboxSize> {
+    pub(super) fn size_for(&self, repository: &str) -> Option<SandboxSize> {
         self.shared()
             .read(|list| crate::shared::sandboxes::repository(list, repository))?
             .size
@@ -500,10 +519,11 @@ mod tests {
     fn a_machine_that_was_let_go_is_said_never_to_have_answered() {
         let unit = Unit {
             id: uuid::Uuid::from_u128(7),
-            now: Mutex::default(),
+            said: Mutex::default(),
             wants: watch::Sender::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
+            moved: watch::Sender::default(),
         };
         let entry = Entry {
             asked: Some(asked(&SandboxMachine {

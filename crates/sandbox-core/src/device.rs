@@ -94,6 +94,9 @@ pub struct Entry {
 pub struct Seen {
     /// Something here is waiting for it, or using it.
     pub wanted: bool,
+    /// It was last heard of as at work, and may have gone to sleep since. It
+    /// says how far this device has heard it: another value is news.
+    pub behind: Option<Heard>,
     /// It was started on this device, which has what it is to be handed.
     pub has_task: bool,
     /// There is a link to it.
@@ -103,6 +106,10 @@ pub struct Seen {
     /// It says it is at work.
     pub busy: bool,
 }
+
+/// How far a device has heard a sandbox's chats: the generation of what it
+/// holds, and up to which revision.
+pub type Heard = (u64, u64);
 
 /// One thing to do. Whoever does it answers with [`Device::did`] or
 /// [`Device::failed`], and asks again.
@@ -180,6 +187,11 @@ pub struct Device {
     up_at: Option<Ms>,
     /// It has linked since it last came up.
     has_linked: bool,
+    /// It was started only to hear more than this.
+    catching_up: Option<Heard>,
+    /// It was started for that before, and linked. While this device has
+    /// heard no more it would again say nothing new, so it is left asleep.
+    caught_up: Option<Heard>,
     /// It is being restarted for never linking: it is let all the way down.
     restarting: bool,
     restarted: bool,
@@ -209,6 +221,12 @@ impl Device {
         }
     }
 
+    /// Whether it is to be up, as this device sees it: somebody asks for it,
+    /// or it may have more to say of what it was at.
+    pub fn wants(&self, seen: &Seen) -> bool {
+        seen.wanted || seen.behind.is_some() && seen.behind != self.caught_up
+    }
+
     /// What a machine is told has changed: it is told again, if it is up.
     pub fn has_news(&mut self) {
         self.owes = true;
@@ -232,6 +250,11 @@ impl Device {
             self.has_linked = true;
             self.restarted = false;
             self.given_up = false;
+            self.caught_up = self.catching_up.take().or(self.caught_up);
+        }
+        if seen.wanted {
+            self.catching_up = None;
+            self.caught_up = None;
         }
         // Told what it should be before it came to rest: telling it again is
         // what has it take messages.
@@ -247,6 +270,11 @@ impl Device {
             if now < self.not_before {
                 return Next::Wait(self.not_before);
             }
+            if let Do::Start(..) = what
+                && !seen.wanted
+            {
+                self.catching_up = seen.behind;
+            }
             self.doing = Some(what.clone());
             return Next::Do(what);
         }
@@ -259,7 +287,7 @@ impl Device {
         // to it, would make a second machine with nothing to put on it, and
         // the list would keep whichever was written last.
         let wanted = match entry.told {
-            true => seen.wanted,
+            true => self.wants(&seen),
             false => seen.has_task,
         };
         // One that was started is told what it is whatever becomes of the

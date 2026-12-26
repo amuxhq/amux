@@ -9,7 +9,7 @@ use net_harness::{
 };
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
-use sandbox_core::provider::{Facts, Machine, Power};
+use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
 use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnBoat, Real};
@@ -621,6 +621,163 @@ async fn two_devices_each_keep_the_chat_through_its_sleeps() {
     world.end().await;
 }
 
+/// A device that was off all the while lists the chat as its person last
+/// named it, idle, and starts no machine for that. It does when the chat is
+/// opened, and then has it whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_never_heard_of_a_sandbox_lists_its_chat_and_leaves_it_asleep() {
+    let mut world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.net.stop_daemon("laptop").await.unwrap();
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    desk.agent(&world.chat()).rename("the-shop").await.unwrap();
+    drop(desk);
+    world
+        .until("the other devices to be told its name", || async {
+            let chat = world.shared("desk").unwrap().chat.unwrap();
+            (chat.name == "the-shop").then_some(()).ok_or(chat.name)
+        })
+        .await
+        .unwrap();
+    world.until_power(Power::Asleep).await;
+    world.net.restart_daemon("laptop").await.unwrap();
+    let listed = world
+        .until("the laptop to list it", || async {
+            let runtime = world.net.runtime("laptop").unwrap();
+            let agent = world.agent;
+            let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+            row.await.unwrap().ok_or("no row")
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed.name, "the-shop");
+    assert_eq!(listed.status.phase(), wire::Phase::Idle);
+    // It would be on its way up within a second.
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(world.machines().await[0].power, Power::Asleep);
+    }
+    world.until_says("laptop", OPENED).await;
+    world.end().await;
+}
+
+/// The first thing said that `is` so.
+async fn until_said<T>(
+    said: &mut tonic::Streaming<wire::SubscribeSandboxesResponse>,
+    what: &str,
+    is: impl Fn(&wire::SubscribeSandboxesResponse) -> Option<T>,
+) -> T {
+    let mut last = None;
+    let waits = async {
+        while let Some(now) = said.message().await.unwrap() {
+            if let Some(is) = is(&now) {
+                return is;
+            }
+            last = Some(now);
+        }
+        panic!("it ended before {what}");
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(30), waits).await;
+    waited.unwrap_or_else(|_| panic!("never {what}: {last:?}"))
+}
+
+/// What the page about sandboxes draws: the account and what stands in its
+/// way, each repository, each sign-in as long as it works, and each sandbox
+/// as it stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_is_told_how_everything_about_sandboxes_stands() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        // No real account is refused when asked.
+        return world.end().await;
+    };
+    let mut service = world.service("desk").await;
+    let asked = wire::SubscribeSandboxesRequest {};
+    let mut said = service
+        .subscribe_sandboxes(asked)
+        .await
+        .unwrap()
+        .into_inner();
+    let first = until_said(&mut said, "anything", |now| Some(now.clone())).await;
+    let [account] = &*first.providers else {
+        panic!("{first:?}");
+    };
+    let facts = folders.facts();
+    assert_eq!(account.provider_id, world.account.as_bytes());
+    assert_eq!((&*account.label, account.trouble), ("ada", 0));
+    assert_eq!(account.sizes.len(), facts.sizes.len());
+    assert_eq!(account.resizes, facts.resizes);
+    assert_eq!(first.sandboxes, []);
+
+    let desk = world.net.runtime("desk").unwrap();
+    let sign_in = wire::SharedSignIn {
+        secret: "sk-ant-oat01-pretend".into(),
+        ends_at_ms: Some(world.net.now_ms() + 1_000),
+        ..wire::SharedSignIn::default()
+    };
+    desk.shared()
+        .set("sign-in/claude", sign_in.encode_to_vec())
+        .unwrap();
+    desk.shared()
+        .set(
+            &format!("env/{SHOP}/.env"),
+            wire::SharedEnvFile::default().encode_to_vec(),
+        )
+        .unwrap();
+    drop(desk);
+    for works in [true, false] {
+        until_said(&mut said, "the sign-in to work, and then to end", |now| {
+            (now.sign_ins.first()?.works == works).then_some(())
+        })
+        .await;
+    }
+
+    world.start("desk").await;
+    let of = |now: &wire::SubscribeSandboxesResponse, power| {
+        now.sandboxes
+            .iter()
+            .find(|one| one.power() == power)
+            .cloned()
+    };
+    use wire::SandboxPower::{Asleep, Awake, Starting};
+    until_said(&mut said, "it to start", |now| of(now, Starting)).await;
+    let awake = until_said(&mut said, "its repository to be ready", |now| {
+        of(now, Awake).filter(|one| one.step() == wire::SandboxStep::Ready)
+    })
+    .await;
+    assert_eq!(awake.sandbox_id, world.sandbox.as_bytes());
+    assert_eq!(awake.repository, SHOP);
+    assert_eq!(awake.trouble, 0, "{awake:?}");
+    let size = awake.size.unwrap();
+    let default = facts.default_size;
+    assert_eq!(
+        (size.cpus, size.memory_gb),
+        (default.cpus, default.memory_gb)
+    );
+    let known = until_said(&mut said, "it to sleep", |now| {
+        of(now, Asleep).map(|_| now.repositories.clone())
+    })
+    .await;
+    let [shop] = &*known else { panic!("{known:?}") };
+    assert_eq!(
+        (&*shop.address, &*shop.env_paths),
+        (SHOP, &[".env".to_owned()][..])
+    );
+
+    let refused = "that key was revoked";
+    folders.rules().refuse(Some(ProviderError::SignIn {
+        said: refused.into(),
+    }));
+    world.send("desk", "Close it.").await.unwrap_err();
+    until_said(&mut said, "the account to be refused", |now| {
+        let account = now.providers.first()?;
+        (account.trouble() == wire::SandboxTrouble::SignIn && account.said == refused).then_some(())
+    })
+    .await;
+    world.end().await;
+}
+
 fn asks() -> Vec<Step> {
     vec![
         Step::Ask(Ask::Question {
@@ -834,6 +991,8 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
     for device in [STRANGER, "desk"] {
         world.until_says(device, "It is closed.").await;
     }
+    let told = world.shared(STRANGER).unwrap().chat.unwrap();
+    assert_eq!(told.name, "open-the-shop");
     assert_eq!(world.machines().await.len(), 1);
     world.end().await;
 }

@@ -42,6 +42,13 @@ pub fn entries(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {
         .filter_map(|(id, _, value)| Some((id.parse().ok()?, SharedSandbox::decode(value).ok()?)))
 }
 
+/// Every repository a sandbox was started for or a person decided something
+/// about.
+pub fn repositories(list: &List) -> impl Iterator<Item = (&str, SharedRepository)> {
+    list.under(REPOSITORY)
+        .filter_map(|(address, _, value)| Some((address, SharedRepository::decode(value).ok()?)))
+}
+
 pub fn repository(list: &List, address: &str) -> Option<SharedRepository> {
     SharedRepository::decode(list.get(&format!("{REPOSITORY}{address}"))?).ok()
 }

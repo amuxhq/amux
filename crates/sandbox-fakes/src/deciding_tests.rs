@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use sandbox_core::device::{Asked, Device, Do, Done, Entry, Ms, Next, Seen};
+use sandbox_core::device::{Asked, Device, Do, Done, Entry, Heard, Ms, Next, Seen};
 use sandbox_core::provider::{From, MachineName, Power, ProviderError};
 
 use crate::rules::{Answer, Call, Effect, Fault, Rules, Traits, Verb};
@@ -18,6 +18,8 @@ struct World {
     /// When each told machine links, which it never does while `mute`.
     links_at: Option<Ms>,
     mute: bool,
+    /// What the device last heard of it as at work with, once it sleeps.
+    behind: Option<Heard>,
     resting: bool,
     /// The machine runs without the sandbox's disk, and says so when told.
     diskless: bool,
@@ -32,6 +34,7 @@ impl World {
             now: 1_000,
             links_at: None,
             mute: false,
+            behind: None,
             resting: false,
             diskless: false,
             done: Vec::new(),
@@ -57,6 +60,7 @@ impl World {
     fn seen(&self, wanted: bool) -> Seen {
         Seen {
             wanted,
+            behind: self.behind.filter(|_| !self.linked()),
             has_task: wanted,
             linked: self.linked(),
             resting: self.linked() && self.resting,
@@ -363,6 +367,37 @@ fn a_machine_started_for_nothing_is_told_all_the_same() {
     device.has_news();
     let _ = world.run(&mut device, false, 60_000, |_| false);
     assert_eq!(world.done, []);
+}
+
+/// It was at work when last heard of, and says so again each time it is
+/// looked at: it is started once to hear more, not for good. What it said
+/// since, or somebody asking, has it started again.
+#[test]
+fn a_machine_with_nothing_new_to_say_is_started_for_that_once() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    let id = id.unwrap();
+    let starts = |world: &mut World, device: &mut Device, behind, wanted: bool| {
+        world.done.clear();
+        for _ in 0..3 {
+            world.resting = true;
+            world.call(Call::Stop { id: id.clone() }).unwrap();
+            world.behind = Some(behind);
+            let _ = world.run(device, wanted, 10 * 60_000, World::linked);
+            // It has something to do once it is told, and rests again.
+            let _ = world.run(device, wanted, 60_000, |_| false);
+        }
+        let start = |what: &&Do| matches!(what, Do::Start(..));
+        world.done.iter().filter(start).count()
+    };
+    assert_eq!(starts(&mut world, &mut device, (1, 5), false), 1);
+    assert_eq!(starts(&mut world, &mut device, (1, 6), false), 1);
+    assert_eq!(starts(&mut world, &mut device, (1, 6), true), 3);
+    assert_eq!(starts(&mut world, &mut device, (1, 6), false), 1);
 }
 
 /// The person writes to a task from another device before the one they started

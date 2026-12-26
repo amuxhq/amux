@@ -13,10 +13,11 @@ use link_layer::trust::Role;
 use prost::Message as _;
 use wire::sandbox_config::Work;
 use wire::{
-    ErrorCode, SandboxConfig, SandboxRepository, SharedDevice, SharedRepository, SharedSandbox,
-    StartTaskRequest,
+    ErrorCode, SandboxConfig, SandboxRepository, SharedChat, SharedDevice, SharedRepository,
+    SharedSandbox, StartTaskRequest,
 };
 
+use super::chat::row_of;
 use crate::api::Caller;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
@@ -54,8 +55,6 @@ impl ProfileRuntime {
         let agent_id = uuid::Uuid::from_slice(&agent.agent_id)
             .map_err(|_| invalid("the agent's id is not sixteen bytes"))?;
         let provider_id = self.provider_for(asked.provider_id, &asked.repository)?;
-        let kind = wire::agents::own_provider(&agent.provider)
-            .map_or(wire::Kind::Acp, |provider| provider.kind);
         let name = agent.name.clone().filter(|name| !name.is_empty());
         let name = name.unwrap_or_else(|| {
             daemon_core::names::assign_name(u128::from_be_bytes(*agent_id.as_bytes()), &|_| false)
@@ -66,7 +65,20 @@ impl ProfileRuntime {
             wire_error(ErrorCode::Internal, format!("starting a sandbox: {error}"))
         };
         let (identity, pubkey) = DeviceIdentity::new_key().map_err(|error| failed(&error))?;
+        let chat = SharedChat {
+            agent_id: agent.agent_id.clone(),
+            provider: agent.provider.clone(),
+            name,
+            title: None,
+            folder: match asked.repository.rsplit('/').next() {
+                None | Some("") => "~".to_owned(),
+                Some(repository) => format!("/work/{repository}"),
+            },
+            created_at_ms: self.clock_now(),
+            filing: wire::Filing::Open as i32,
+        };
         let sandbox = SharedSandbox {
+            chat: Some(chat.clone()),
             repository: asked.repository.clone(),
             provider_id: provider_id.clone(),
             start_from: asked.start_from.clone(),
@@ -116,29 +128,7 @@ impl ProfileRuntime {
         edge.assign(id, device, Role::Sandbox { started_for })
             .await
             .map_err(|error| failed(&error))?;
-        let chat = wire::Agent {
-            agent_id: agent.agent_id.clone(),
-            host_id: id.as_bytes().to_vec(),
-            kind: kind as i32,
-            provider: agent.provider.clone(),
-            name,
-            folder: match sandbox.repository.is_empty() {
-                true => "~".to_owned(),
-                false => format!(
-                    "/work/{}",
-                    sandbox.repository.rsplit('/').next().unwrap_or_default()
-                ),
-            },
-            created_at_ms: self.clock_now(),
-            lifecycle: wire::Lifecycle::Live as i32,
-            incarnation: 1,
-            status: Some(Box::new(wire::AgentStatus {
-                phase: wire::Phase::Starting as i32,
-                phase_since_ms: self.clock_now(),
-                ..wire::AgentStatus::default()
-            })),
-            ..wire::Agent::default()
-        };
+        let chat = row_of(id, chat, wire::Phase::Starting);
         pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(chat))).await?;
         self.remember_provider(&sandbox.repository, provider_id)?;
         // Last: once it is in the list, it is looked after.

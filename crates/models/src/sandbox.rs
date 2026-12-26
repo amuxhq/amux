@@ -113,6 +113,9 @@ pub enum Plant {
     ForgetsNews,
     /// Machines of deleted sandboxes are left for the device that deleted.
     LeavesDeleted,
+    /// A device wakes a sandbox it last heard of as at work, however often
+    /// that brought nothing new.
+    WakesForNothing,
 }
 
 /// The kind of provider the sandbox is on.
@@ -267,13 +270,13 @@ struct Dev {
     /// It started the sandbox, and has not handed over its work yet; kept
     /// over a restart.
     task: bool,
-    /// It has linked to the sandbox since it came on.
-    heard: bool,
     link: Option<Link>,
     /// Whether what a sandbox is told had the removal in it when this device
     /// last looked, since it came on.
     noticed: Option<bool>,
     copy: Copied,
+    /// Its copy is of a chat the sandbox went back from, and it does not know.
+    misled: bool,
 }
 
 /// What a machine's drive holds.
@@ -533,12 +536,10 @@ impl Dev {
             typing: false,
             to_send: None,
             task: false,
-            // What a device does at its first look is left to one that
-            // restarts: the same, and told apart by its budget.
-            heard: true,
             link: None,
             noticed: Some(false),
             copy: Copied::default(),
+            misled: false,
         }
     }
 
@@ -560,20 +561,20 @@ impl Dev {
     }
 
     /// What it asks itself what is next with, as `model` has it.
-    fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife) -> (Entry, Seen) {
-        let left_at_work = kept.told
-            && self.link.is_none()
+    fn asks(&self, kept: &Kept, deleted: bool, model: &SandboxLife, now: Ms) -> (Entry, Seen) {
+        let left_at_work = self.link.is_none()
             && self.device.power() != Some(Power::Running)
-            && match self.copy.chat.is_empty() {
-                // Nothing says what it is at, so it is asked once.
-                true => !self.heard,
-                false => at_work(&self.copy.chat),
-            };
+            && at_work(&self.copy.chat);
+        let heard = match model.planted(Plant::WakesForNothing) {
+            true => (now, 0),
+            false => (self.copy.generation, self.copy.chat.len() as u64),
+        };
         let anybody = model.planted(Plant::AnybodyMakes);
         let mut entry = kept.entry(deleted, model);
         entry.told |= anybody;
         let seen = Seen {
-            wanted: self.wants() || left_at_work || anybody && self.task,
+            wanted: self.wants() || anybody && self.task,
+            behind: left_at_work.then_some(heard),
             has_task: self.task,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
@@ -908,7 +909,7 @@ impl SandboxLife {
             return;
         };
         dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, self);
+        let (entry, seen) = dev.asks(&kept, deleted, self, s.now);
         let mut asked = dev.device.clone();
         if !matches!(asked.next(&entry, seen, &self.facts, s.now), Next::Do(_)) {
             dev.device = asked;
@@ -927,7 +928,7 @@ impl SandboxLife {
             return Acted::Nothing;
         };
         dev.look_for_news(self);
-        let (entry, seen) = dev.asks(&kept, deleted, self);
+        let (entry, seen) = dev.asks(&kept, deleted, self, now);
         let mut next = dev.device.next(&entry, seen, &self.facts, now);
         if let Next::Wait(until) = next
             && hurried
@@ -1362,7 +1363,6 @@ impl SandboxLife {
             return false;
         }
         dev.link = Some(said);
-        dev.heard = true;
         let follows = daemon.links;
         let generation = vm.generation();
         if dev.copy.generation == generation && dev.copy.chat.len() > vm.disk.chat.len() {
@@ -1371,6 +1371,7 @@ impl SandboxLife {
             let record = vm.disk.record.as_mut().expect("a daemon has its record");
             record.counter = generation + 1;
             for (dev, _) in devices.iter_mut().zip(follows).filter(|(_, on)| *on) {
+                dev.misled = false;
                 dev.copy = Copied {
                     generation: generation + 1,
                     chat: vm.disk.chat.clone(),
@@ -1380,19 +1381,18 @@ impl SandboxLife {
             && dev.copy.generation == generation
             && !vm.disk.chat.starts_with(&dev.copy.chat)
         {
-            // Left out, as the code gets it wrong: an older disk was put
-            // back, and since then the sandbox came to the generation the
-            // copy is of and wrote as much as the copy holds. The device
-            // takes its copy for right, and keeps what the sandbox lost.
-            // Here it notices, so that all else after a put-back is judged.
-            dev.copy = Copied {
-                generation,
-                chat: vm.disk.chat.clone(),
-            };
+            // An older disk was put back, and since then the sandbox came to
+            // the generation the copy is of and wrote as much as the copy
+            // holds. The device takes its copy for right, and keeps what the
+            // sandbox lost.
+            dev.misled = true;
+            let from = dev.copy.chat.len();
+            dev.copy.chat.extend_from_slice(&vm.disk.chat[from..]);
         } else if dev.copy.generation == generation {
             let from = dev.copy.chat.len();
             dev.copy.chat.extend_from_slice(&vm.disk.chat[from..]);
         } else {
+            dev.misled = false;
             dev.copy = Copied {
                 generation,
                 chat: vm.disk.chat.clone(),
@@ -1980,7 +1980,7 @@ impl Machine for SandboxLife {
                 let flight = dev.flight.take();
                 dev.on = false;
                 dev.device = Device::default();
-                (dev.link, dev.heard, dev.typing) = (None, false, false);
+                (dev.link, dev.typing) = (None, false);
                 dev.noticed = None;
                 for daemon in s.vms.iter_mut().filter_map(|vm| vm.daemon.as_mut()) {
                     daemon.links[device] = false;
@@ -2137,13 +2137,15 @@ impl Machine for SandboxLife {
                 |_, s: &State| !s.seen.lost_after_clean_end,
             ),
             Property::always(
-                "a device that is linked holds the sandbox's chat as the sandbox has it",
+                "a device that is linked holds the sandbox's chat as the sandbox has it, unless \
+                 an older disk was put back and nothing showed it",
                 |_, s: &State| {
                     (0..2).all(|at| {
-                        Self::linked(s, at).is_none_or(|vm| {
-                            let (vm, copy) = (&s.vms[vm], &s.devices[at].copy);
-                            copy.generation == vm.generation() && copy.chat == vm.disk.chat
-                        })
+                        s.devices[at].misled
+                            || Self::linked(s, at).is_none_or(|vm| {
+                                let (vm, copy) = (&s.vms[vm], &s.devices[at].copy);
+                                copy.generation == vm.generation() && copy.chat == vm.disk.chat
+                            })
                     })
                 },
             ),

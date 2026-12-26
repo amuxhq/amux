@@ -6,16 +6,21 @@ use std::sync::Arc;
 
 use daemon_core::payload::{PeerRead, Response};
 use link_layer::routing::core_host;
+use tokio::task::JoinSet;
 use wire::{InventoryEvent, SessionEvent};
 
 use super::{Answers, Ask, Delivered};
 use crate::runtime::ProfileRuntime;
+use crate::sandboxes;
 use crate::serve::ServeError;
 
 /// One Subscribe stream: the opening the core read, then every change the
 /// core answers after it, verbatim.
 pub struct Subscription {
     answers: Answers,
+    /// Has the sandbox the chat is in up, when the chat was never copied from
+    /// it. Given up with the stream.
+    _fetching: Option<JoinSet<()>>,
 }
 
 impl Subscription {
@@ -69,7 +74,15 @@ impl ProfileRuntime {
         let room = self.launch().fanout_capacity;
         let mut answers = self.driver().call(ask, room).await;
         answers.opened().await?;
-        Ok(Subscription { answers })
+        let fetching = self.holds_unread(agent_id).await.map(|sandbox| {
+            let mut fetching = JoinSet::new();
+            fetching.spawn(sandboxes::fetch(self.me(), sandbox));
+            fetching
+        });
+        Ok(Subscription {
+            answers,
+            _fetching: fetching,
+        })
     }
 
     /// Opens a FollowSession stream on one of this host's own agents for the
@@ -91,7 +104,10 @@ impl ProfileRuntime {
             .peer_call(core_host(from), request, room)
             .await;
         answers.opened().await?;
-        Ok(Subscription { answers })
+        Ok(Subscription {
+            answers,
+            _fetching: None,
+        })
     }
 
     /// Opens a SubscribeInventory stream: the host set and every agent row

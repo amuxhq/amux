@@ -145,7 +145,9 @@ before their task. It is told to in its standing instructions
 (`node::sandboxed::instructions`), which never show in the chat. It writes
 `.agents/setup` (run once on a disk) and `.agents/resume` (run at every start
 of the machine), calls [`propose_setup`](AGENT_TOOLS.md#propose_setup) and goes
-on without waiting. Only the first is told so: once anybody has proposed, said
+on without waiting. What it adds to a `.env` file belongs in `.agents/resume`:
+a kept disk has none of the person's `.env` files, and each new sandbox gets
+them as the person shared them, before that script runs and its agent starts. Only the first is told so: once anybody has proposed, said
 yes or said no, later agents are not, and a subagent is told to skip it. An
 agent that finds it cannot be set up calls the tool with no script written, and
 its reason is said beside the repository.

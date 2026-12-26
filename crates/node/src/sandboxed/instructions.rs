@@ -62,8 +62,9 @@ This repository isn't set up yet. Do that first, then the task.
 
 - Work out the steps the setup needs and track them in your task list, with the person's task last.
 - Get the project running here, and write what it took in `.agents/setup`, so it works on a fresh \
-machine without you, and again on one it already set up. Put what has to start again after a \
-restart in `.agents/resume`. Keep secrets out of both.
+machine without you, and again on one it already set up. `.agents/resume` runs each time a machine \
+starts: put there what has to start again, and any line you add to a `.env` file, because every new \
+sandbox gets a fresh one. It must be safe to run twice. Keep secrets out of both.
 - Stop once you're fairly confident another agent could start work: it builds, the app starts, and \
 a quick test or two passes. Don't run whole test suites or fix failing tests. This should take \
 minutes. If one part is slow or stubborn, leave it out and say so.

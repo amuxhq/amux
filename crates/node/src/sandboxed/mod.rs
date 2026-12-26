@@ -428,7 +428,24 @@ impl Sandboxed {
         if roused.is_some() {
             self.rouse(runtime).await;
         }
-        self.set_controllers(runtime, &config).await?;
+        self.puts_in_place(runtime, &config).await?;
+        // Answered once its chat is there, so a device that follows it finds
+        // the chat it already shows.
+        self.do_work(runtime).await.map_err(|why| {
+            // There is no chat to say it in.
+            self.at_step(SandboxStep::Failed, why.clone());
+            failed("starting its agent")(why)
+        })
+    }
+
+    /// Trusts whom `config` names, and puts what an agent here may use where
+    /// it looks for it.
+    async fn puts_in_place(
+        self: &Arc<Self>,
+        runtime: &Arc<ProfileRuntime>,
+        config: &SandboxConfig,
+    ) -> Result<(), wire::Error> {
+        self.set_controllers(runtime, config).await?;
         if let Some(edge) = runtime.edge() {
             edge.line(config.server.as_ref());
         }
@@ -455,13 +472,7 @@ impl Sandboxed {
                 .await
                 .map_err(failed("using its token"))?;
         }
-        // Answered once its chat is there, so a device that follows it finds
-        // the chat it already shows.
-        self.do_work(runtime).await.map_err(|why| {
-            // There is no chat to say it in.
-            self.at_step(SandboxStep::Failed, why.clone());
-            failed("starting its agent")(why)
-        })
+        Ok(())
     }
 
     /// Trusts the devices that control it, and no others.
@@ -496,11 +507,15 @@ impl Sandboxed {
     /// was made for, and puts it to sleep.
     pub(crate) fn start(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> JoinHandle<()> {
         let sandboxed = self.clone();
-        if let Some(edge) = runtime.edge() {
-            edge.line(self.config.lock().unwrap().server.as_ref());
-        }
         let (at_first, runtime) = (runtime.clone(), Arc::downgrade(runtime));
         tokio::spawn(async move {
+            // Before its agent starts, which may write to its person at once.
+            let telling = sandboxed.applying.lock().await;
+            let config = sandboxed.config.lock().unwrap().clone();
+            if let Err(error) = sandboxed.puts_in_place(&at_first, &config).await {
+                tracing::warn!(error = %error.message, "the sandbox lacks what it was given");
+            }
+            drop(telling);
             if let Err(why) = sandboxed.do_work(&at_first).await {
                 tracing::warn!(why, "the sandbox's agent could not start");
             }

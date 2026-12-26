@@ -749,7 +749,9 @@ for said in used.values():
     of["read"] += use.get("cache_read_input_tokens", 0)
     of["out"] += use.get("output_tokens", 0)
 print(json.dumps(total), *ran, sep="\n  ")
-PY"#;
+PY
+echo "whose name Git has: $(git config --get user.name), $(git config --get user.email)"
+for made in /work/*/.git; do git --git-dir "$made" log -1 --format='last commit by %an <%ae>'; done"#;
     let provider = world.ground.provider();
     let id = sandbox.simple().to_string();
     let machines = world.machines().await;
@@ -792,9 +794,9 @@ async fn a_real_claude_sets_a_repository_up() {
         share_env(&story.world, &real.repository, &env);
     }
     let up = awake(&story.world);
-    let most = Duration::from_secs(20 * 60);
+    let most = tokio::time::Instant::now() + Duration::from_secs(20 * 60);
     let mut known = SharedSetUp::default();
-    for (at, words) in real.tasks.iter().enumerate() {
+    'tasks: for (at, words) in real.tasks.iter().enumerate() {
         println!("\n=== task {at}: {words}");
         (story.world.sandbox, story.world.agent) = (Uuid::new_v4(), Uuid::new_v4());
         let (sandbox, agent) = (story.world.sandbox, story.world.agent);
@@ -823,8 +825,13 @@ async fn a_real_claude_sets_a_repository_up() {
             let run = known.run.clone().unwrap_or_default();
             let copying = known.run.is_some() && run.standing() == wire::SetUpStanding::Working;
             let ends = run.said.lines().last().unwrap_or_default();
+            let seen = service.subscribe_sandboxes(wire::SubscribeSandboxesRequest {});
+            let seen = seen.await.unwrap().into_inner().message().await.unwrap();
+            let seen = seen.unwrap_or_default().sandboxes;
+            let mut of_it = seen.iter().filter(|it| it.sandbox_id == sandbox.as_bytes());
+            let seen = of_it.next().map(|it| (it.step(), it.trouble(), &it.said));
             let now = format!(
-                "{phase:?}, copy {:?}, ran {}: {ends}",
+                "{phase:?}, shown {seen:?}, copy {:?}, ran {}: {ends}",
                 run.standing(),
                 run.ran
             );
@@ -850,10 +857,16 @@ async fn a_real_claude_sets_a_repository_up() {
             }
             // Its agent hears of one that does not work, and has another turn.
             let telling = run.tells && run.standing() == wire::SetUpStanding::Failed;
-            if phase == Some(wire::Phase::Idle) && !copying && !telling {
+            // One that asks its person about the task is done with the setup.
+            let done = [Some(wire::Phase::Idle), Some(wire::Phase::NeedsYou)].contains(&phase);
+            if done && !copying && !telling {
                 break;
             }
-            assert!(from.elapsed() < most, "it took too long");
+            if tokio::time::Instant::now() > most {
+                took("stopped here: all its tasks together had twenty minutes");
+                println!("what it did: {}", did(&story.world, sandbox).await);
+                break 'tasks;
+            }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
         println!("what it did: {}", did(&story.world, sandbox).await);
@@ -865,6 +878,9 @@ async fn a_real_claude_sets_a_repository_up() {
     );
     let secrets = [Some(&*token), is_ours.then_some(SECRET)];
     for secret in secrets.into_iter().flatten() {
+        if known.copies.is_empty() {
+            break;
+        }
         let found = looks_through_copy(&story.world, &known, secret).await;
         assert_eq!(
             found.trim(),

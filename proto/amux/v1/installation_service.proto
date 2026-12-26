@@ -499,7 +499,4 @@ message ApplySandboxRequest {
   SandboxConfig config = 1;
 }
 
-message ApplySandboxResponse {
-  // The key devices pin this sandbox under.
-  bytes pubkey = 1;
-}
+message ApplySandboxResponse {}

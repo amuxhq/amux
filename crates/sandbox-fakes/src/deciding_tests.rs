@@ -338,6 +338,31 @@ fn a_machine_without_its_disk_is_waited_for_and_then_told_of() {
     assert_eq!(world.rules.created.len(), 1);
 }
 
+/// The person changes their mind once it is starting. Left there, it would
+/// run to its provider's limit: it is told what it is, and so when to sleep.
+#[test]
+fn a_machine_started_for_nothing_is_told_all_the_same() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, |world| {
+            world.done.iter().any(|did| matches!(did, Do::Create(_)))
+        })
+        .unwrap();
+    world
+        .run(&mut device, false, PATIENCE, World::linked)
+        .expect("it is told");
+    // News for it later does not have it started again.
+    world.resting = true;
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    world.call(Call::Stop { id: id.unwrap() }).unwrap();
+    let _ = world.run(&mut device, false, 60_000, |_| false);
+    world.done.clear();
+    device.has_news();
+    let _ = world.run(&mut device, false, 60_000, |_| false);
+    assert_eq!(world.done, []);
+}
+
 /// Where a machine cannot stop itself, a linked device does it once it
 /// rests, and moves its deadline while it works.
 #[test]

@@ -999,6 +999,25 @@ impl Daemon {
         self.parent_changed(key, ParentSays::Deleted, out)
     }
 
+    /// Keeps the chat a sandbox is about to have, unless the sandbox, or a
+    /// device that heard from it, has said something of it already.
+    pub(crate) fn await_chat(
+        &mut self,
+        call: CallId,
+        agent: &Agent,
+        out: &mut Vec<Output>,
+    ) -> Result<(), StoreError> {
+        let host = HostId::from_slice(&agent.host_id).filter(|host| self.sources.trusts(*host));
+        if host.is_some() && self.store.agent_by_id(&agent.agent_id)?.is_none() {
+            self.put_replica_row(agent, out)?;
+        }
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+        Ok(())
+    }
+
     pub(crate) fn put_replica_row(
         &mut self,
         agent: &Agent,
@@ -2106,6 +2125,60 @@ mod tests {
         );
         let kept = daemon.store.agent(&mine).unwrap().expect("still here");
         assert_eq!(kept.name, "mine");
+    }
+
+    /// The chat is listed from the start, and once the sandbox lists it
+    /// itself nothing said before changes it.
+    #[test]
+    fn a_sandboxs_chat_is_listed_before_the_sandbox_is_there() {
+        let mut daemon = daemon();
+        let await_chat = |daemon: &mut Daemon, call, name: &str| {
+            let agent = Agent {
+                name: name.into(),
+                ..listed(wire::Lifecycle::Live)
+            };
+            let request = ClientRequest::AwaitChat(Box::new(agent));
+            let out = step(
+                daemon,
+                Input::ClientCall {
+                    call: CallId(call),
+                    request,
+                },
+            );
+            assert!(out.iter().any(|output| matches!(
+                output,
+                Output::EndCall {
+                    status: Status::Ok,
+                    ..
+                }
+            )));
+            let row = daemon.store.agent(&key()).unwrap();
+            row.map(|row| row.name)
+        };
+        assert_eq!(
+            await_chat(&mut daemon, 900, "early"),
+            None,
+            "of no host known"
+        );
+        let inventory = following(&mut daemon);
+        assert_eq!(
+            await_chat(&mut daemon, 901, "waiting").as_deref(),
+            Some("waiting")
+        );
+        let own = Agent {
+            name: "its own".into(),
+            ..listed(wire::Lifecycle::Live)
+        };
+        for of in [
+            inventory_event::Of::Agent(own),
+            inventory_event::Of::CaughtUp(CaughtUp::default()),
+        ] {
+            step(&mut daemon, inventory_event(inventory, of));
+        }
+        assert_eq!(
+            await_chat(&mut daemon, 902, "late").as_deref(),
+            Some("its own")
+        );
     }
 
     /// The calls the step made of `PEER`.

@@ -24,8 +24,6 @@ pub struct Traits {
     pub facts: Facts,
     /// How long between a stop and the machine being asleep.
     pub stopping: Duration,
-    /// How long a sleeping machine's memory is kept. None: always.
-    pub memory: Option<Duration>,
     /// How long a machine takes to come up on its disk alone. Until then it
     /// is a stock machine, with nothing of its person's on it.
     pub starting: Duration,
@@ -434,7 +432,7 @@ impl Rules {
                     self.room()?;
                 }
                 let deadline = self.traits.facts.deadline.map(|ahead| now + ahead);
-                let memory = self.traits.memory;
+                let memory = self.traits.facts.memory;
                 let held = self.machines.get_mut(id).ok_or(ProviderError::Gone)?;
                 match state {
                     State::Running | State::Starting(_) => return Ok(Answer::Done),
@@ -599,7 +597,7 @@ mod tests {
         );
 
         rules.ask(S * 200, &stop).0.unwrap();
-        let later = S * 200 + stopping + rules.traits.memory.unwrap() + S;
+        let later = S * 200 + stopping + rules.traits.facts.memory.unwrap() + S;
         let (_, effects) = rules.ask(later, &start);
         let boot = Effect::Boot {
             id: id.clone(),

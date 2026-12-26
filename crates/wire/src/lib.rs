@@ -653,12 +653,18 @@ impl HostEntry {
         matches!(self.reach(), Some(trusted::Reach::Here(_)))
     }
 
-    /// Whether the host reads reachable: this machine, or online.
+    /// Whether the host reads reachable: this machine, online, or a sandbox
+    /// asleep, which a call wakes.
     pub fn reachable(&self) -> bool {
         matches!(
             self.reach(),
-            Some(trusted::Reach::Here(_) | trusted::Reach::Online(_))
+            Some(trusted::Reach::Here(_) | trusted::Reach::Online(_) | trusted::Reach::Asleep(_))
         )
+    }
+
+    /// Whether the host is a sandbox this machine controls.
+    pub fn is_sandbox(&self) -> bool {
+        self.trusted().is_some_and(|trusted| trusted.sandbox)
     }
 
     pub fn away(&self) -> bool {

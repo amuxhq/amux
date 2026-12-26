@@ -809,21 +809,39 @@ fn an_attempt_out_to_a_host_announced_as_arriving_is_dropped_for_its_dial() {
 /// Nobody else would: a sandbox dials none of the devices it answers.
 #[test]
 fn a_sandbox_announced_as_arriving_is_dialled_at_once() {
-    let mut trust = trusting();
+    let mut trust = TrustStore::of_hosts([DESK]);
     let desk = Uuid::from_bytes(DESK.0);
     let mut entry = trust.entry(desk).cloned().unwrap();
     entry.role = crate::trust::Role::Sandbox { started_for: None };
     trust.insert_for_test(desk, entry);
     let mut daemon = daemon(trust);
-    let (attempt, _) = dial_of(&step(&mut daemon, Input::Dialling(Dialling::All)), DESK);
+    step(&mut daemon, Input::Dialling(Dialling::All));
     up(&mut daemon, 1, RELAY, CarrierKind::Relay);
     let out = arrived(&mut daemon, 1, DESK);
-    assert!(out.contains(&Output::Abandon {
-        host: DESK,
-        attempt
-    }));
     assert!(dial_of(&out, DESK).1.through_relay, "{out:?}");
     assert!(!daemon.reach().expecting(DESK));
+}
+
+/// It sleeps for weeks at a time, on an account whose other devices are
+/// dialled through the relay all the while they are gone.
+#[test]
+fn a_sandbox_nothing_says_is_there_is_not_dialled() {
+    let mut trust = TrustStore::of_hosts([DESK]);
+    let desk = Uuid::from_bytes(DESK.0);
+    let mut entry = trust.entry(desk).cloned().unwrap();
+    entry.role = crate::trust::Role::Sandbox { started_for: None };
+    entry.on_account = true;
+    trust.insert_for_test(desk, entry);
+    let mut daemon = daemon(trust);
+    let out = step(&mut daemon, Input::Dialling(Dialling::All));
+    let linked = up(&mut daemon, 1, RELAY, CarrierKind::Relay);
+    assert!(dials(&out).is_empty() && dials(&linked).is_empty());
+    assert!(matches!(
+        daemon.reads(DESK),
+        wire::trusted::Reach::Asleep(_)
+    ));
+    let out = arrived(&mut daemon, 1, DESK);
+    assert!(dial_of(&out, DESK).1.through_relay, "{out:?}");
 }
 
 #[test]

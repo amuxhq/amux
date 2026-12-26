@@ -124,6 +124,9 @@ message Trusted {
     // the plan (no route at the relay, rate limited, revoked,
     // TLS or identity failure, timeout, link gone).
     Offline offline = 4;
+    // A sandbox with no link up. Nothing keeps trying it and nobody is told
+    // that it is away: a call to it wakes it.
+    Asleep asleep = 9;
   }
   // Whether this machine's copy of the host's inventory has caught up on a
   // live stream from it: its agents are as the host lists them now, not as
@@ -138,6 +141,9 @@ message Trusted {
   optional int64 last_seen_ms = 7;
   // The paired host that introduced it, by name; empty for one paired here.
   string introduced_by = 8;
+  // It is a sandbox this machine controls. Its chats are listed like any
+  // others, and it is never listed as a device.
+  bool sandbox = 10;
 }
 
 message Here {}
@@ -148,6 +154,8 @@ message Online {
 }
 
 message Away {}
+
+message Asleep {}
 
 message Offline {
   // The outcome of the daemon's last failed dial attempt at this host,

@@ -1,7 +1,6 @@
 //! `amux internal sandbox apply`: tells this machine how it should be, as a
 //! sandbox. A device runs it through the machine's provider, at the first
-//! start and after every wake, with a `SandboxConfig` on its input. Its last
-//! line is the key devices pin the machine under, in hex.
+//! start and after every wake, with a `SandboxConfig` on its input.
 
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -47,9 +46,7 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     let door = connect::front_door_now(config)
         .await
         .context("amux started and then did not answer")?;
-    let pubkey = door.apply_sandbox(given).await?;
-    let hex: String = pubkey.iter().map(|byte| format!("{byte:02x}")).collect();
-    println!("{hex}");
+    door.apply_sandbox(given).await?;
     Ok(())
 }
 

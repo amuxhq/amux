@@ -180,6 +180,9 @@ pub struct Facts {
     pub stays_awake: Option<String>,
     /// How long with nothing going on before a sandbox sleeps.
     pub idle: Duration,
+    /// How long a sleeping machine's memory is kept. None: as long as it
+    /// sleeps.
+    pub memory: Option<Duration>,
     /// A disk left longer than this may be cleared.
     pub touch_every: Option<Duration>,
     /// The size a machine gets when nobody chose.

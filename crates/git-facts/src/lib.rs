@@ -21,10 +21,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{LazyLock, Mutex};
 
+mod branches;
 pub mod browse;
 pub mod compare;
 pub mod objects;
 pub mod snapshot;
+
+pub use branches::{Branch, branches};
 
 /// How much a comparison changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -85,7 +85,7 @@ macro_rules! with_calls {
             Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
             Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
 
-            Ask Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;
+            Listen Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;
             Ask Host HostService get_catalogue GetCatalogue(wire::GetCatalogueRequest) -> wire::GetCatalogueResponse;
             Ask Host HostService get_activity GetActivity(wire::GetActivityRequest) -> wire::GetActivityResponse;
             Change Host HostService pin_folder PinFolder(wire::PinFolderRequest) -> wire::PinFolderResponse;

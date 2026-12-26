@@ -433,6 +433,10 @@ pub async fn create(
 ) -> Result<()> {
     let folder = create.folder()?.to_string_lossy().into_owned();
     let settings = create.settings(client, host).await?;
+    if let Some(new) = &new_worktree {
+        let of = wire::list_start_points_request::Of::Folder(folder.clone());
+        crate::in_sandboxes::check(client, host, of, new.start_from.as_ref()).await?;
+    }
     let worktree = new_worktree.is_some();
     let request = CreateAgentRequest {
         folder,

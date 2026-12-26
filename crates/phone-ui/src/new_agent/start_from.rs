@@ -32,9 +32,7 @@ pub fn start_from(profile: &ByteKey, view: &StartFromView, app: &FromApp) -> El<
             .as_ref()
             .map(|it| group(look, PLAIN, [one(look, it)])),
     );
-    if view.looking {
-        parts.push(quiet("Looking for branches…"));
-    }
+    parts.extend(view.looking.as_deref().map(quiet));
     parts.extend(view.said.as_deref().map(quiet));
     let parts = parts.into_iter().filter(|part| !part.is_nothing());
     let parts =

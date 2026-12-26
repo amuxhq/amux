@@ -102,8 +102,8 @@ for three of 8 GB. One that doesn't fit starts when another goes to sleep.
 Agents in a sandbox need sign-ins too. On the same page, sign in to:
 
 - **Claude** or **Codex**, whichever you want to run there
-- **GitHub**, to clone a private repository and to push. A public repository
-  can be cloned without it.
+- **GitHub**, to clone a private repository, to list its branches and pull
+  requests, and to push. A public repository needs it only for pushing.
 
 These are sign-ins of their own, so the ones on your devices stay as they are.
 Every sandbox gets them. Sign in once, not once for each sandbox.
@@ -119,8 +119,14 @@ runs from **This Folder** to **New Sandbox**. In the terminal app, that's
 `ctrl+s` and then `w`.
 
 Then choose what it starts from: the repository's main branch, another branch,
-or a pull request by its number. The sandbox clones what's been pushed. Commits
-and changes that are only on your device don't come along, so push them first.
+or a pull request. The newest of each are listed, and you can type the name of
+any other branch or the number of any other pull request. The sandbox clones
+what's been pushed. Commits and changes that are only on your device don't come
+along, so push them first. A branch you never pushed can't be chosen until you
+do.
+
+amux asks before it starts from a pull request written by someone who can't
+push to the repository, or one it can't find.
 
 If you haven't connected a provider or signed in yet, the page says so and lets
 you do it there. Your message stays in the box.

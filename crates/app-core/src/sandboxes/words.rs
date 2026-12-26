@@ -310,16 +310,18 @@ pub(crate) fn first_sandbox(repository: &str, agent: &str, has_script: bool) -> 
 
 pub(super) const LOOKS_LIKE_PRODUCTION: &str = "Looks like production. Best left out";
 
-pub(crate) fn from_outside(number: u32) -> String {
-    format!(
-        "#{number} was written by someone who can’t push to this repository. Its code runs \
-         beside your sign-ins."
-    )
-}
-
-/// Of a pull request that is not among those the repository was seen to have.
-pub(crate) fn from_nobody_known(number: u32) -> String {
-    format!("amux can’t tell who wrote #{number}. Its code runs beside your sign-ins.")
+/// Asked of a pull request before its code runs. It is `known` when the
+/// repository was seen to have it.
+pub(crate) fn from_outside(number: u32, known: bool, sandbox: bool) -> String {
+    let who = match known {
+        true => format!("#{number} was written by someone who can’t push to this repository."),
+        false => format!("amux can’t tell who wrote #{number}."),
+    };
+    let beside = match sandbox {
+        true => "your sign-ins",
+        false => "your own files and sign-ins",
+    };
+    format!("{who} Its code runs beside {beside}.")
 }
 
 /// A size as it is picked: "8 GB, 4 CPUs".

@@ -58,8 +58,12 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let stands = column(asking.into_iter().chain(stands).collect::<Vec<_>>());
     let stands = stands.gap(6.0).pad_xy(MARGIN, 0.0);
     let sandbox = maybe(view.sandbox.as_ref(), |it| sandbox_needs(look, it));
+    let notice = maybe(view.notice.as_ref(), |notice| {
+        column([notice_panel(look, notice)]).pad_xy(FLOATS_IN, 0.0)
+    });
+    let needs = column([sandbox, notice]).gap(10.0);
     let parts = column([
-        part("Where", place(look, view), sandbox),
+        part("Where", place(look, view), needs),
         part("Agent", runs_on(look, view), stands),
         group(look, PLAIN, [name(look, view)]),
     ]);
@@ -225,7 +229,7 @@ fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
         let offers = group(look, AFTER_LEAD, offers);
         return column([header(look, asks), offers]).gap(4.0);
     }
-    let first = maybe(sandbox.first.as_ref(), |first| {
+    maybe(sandbox.first.as_ref(), |first| {
         let files = first.env.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
             let tick = tick(look, &file.path, more, file.on, offer(&file.turn));
@@ -236,11 +240,7 @@ fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
             margin([note(look, over, MUTED)])
         });
         column([margin([note(look, &first.words, MUTED)]), over, files]).gap(10.0)
-    });
-    let notice = maybe(sandbox.notice.as_ref(), |notice| {
-        column([notice_panel(look, notice)]).pad_xy(FLOATS_IN, 0.0)
-    });
-    column([first, notice]).gap(10.0)
+    })
 }
 
 fn on_device(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {

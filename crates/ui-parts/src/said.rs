@@ -106,6 +106,7 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::NowhereToGo => "There is nowhere to go",
         Why::NoProvider => "Nothing is connected for sandboxes to run on",
         Why::NoRepository => "No repository is chosen",
+        Why::NotPushed => "The branch isn’t pushed yet",
         Why::ProviderInTrouble => "Something has to be mended first",
         Why::NoPreview => "No device shows its pages",
     }

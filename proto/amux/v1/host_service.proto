@@ -43,9 +43,11 @@ service HostService {
   // host's own entry says the change.
   rpc RemoveFolder(RemoveFolderRequest) returns (RemoveFolderResponse);
   // Where new work in a repository can start: its branches and its open pull
-  // requests, as `origin` has them now. Read over the network, so it may
-  // take a second. A person's to ask, refused to an agent.
-  rpc ListStartPoints(ListStartPointsRequest) returns (ListStartPointsResponse);
+  // requests. A host with a checkout says at once what that knows; then,
+  // within seconds, every host says what GitHub has too, or why it could not
+  // be asked, and the stream ends. Each message replaces the one before. A
+  // person's to ask, refused to an agent.
+  rpc ListStartPoints(ListStartPointsRequest) returns (stream ListStartPointsResponse);
 }
 
 message ListStartPointsRequest {
@@ -61,13 +63,15 @@ message ListStartPointsRequest {
 }
 
 message ListStartPointsResponse {
-  // Empty when `origin` names none.
+  // Empty when it is not known.
   string default_branch = 1;
-  // Newest work first, without the default branch.
+  // Newest work first, without the default branch. The most recent few
+  // hundred: another can be named all the same.
   repeated StartBranch branches = 2;
-  // Newest first.
+  // Newest first, the most recent thirty.
   repeated StartPullRequest pull_requests = 3;
-  // Why pull requests could not be listed, in a person's words.
+  // Why pull requests could not be listed, in a person's words; and
+  // branches, where the host has no checkout to know them from.
   optional string no_pull_requests = 4;
 }
 
@@ -78,6 +82,8 @@ message StartBranch {
   // Commits this host has on it that `origin` does not: a sandbox starts
   // without them.
   uint32 unpushed_commits = 3;
+  // `origin` has no such branch, so a sandbox cannot start from it.
+  bool only_here = 4;
 }
 
 message StartPullRequest {
@@ -87,6 +93,8 @@ message StartPullRequest {
   // Its branch is in somebody else's copy of the repository, so its code was
   // written by someone who cannot push to this one.
   bool from_outside = 4;
+  // Zero, and none failing, where GitHub did not say: it tells of checks
+  // only when signed in to.
   uint32 comments = 5;
   bool checks_failing = 6;
 }

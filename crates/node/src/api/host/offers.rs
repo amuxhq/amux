@@ -21,7 +21,7 @@ use wire::{
 
 use crate::api::Entry;
 use crate::api::caller::{Caller, for_a_caller};
-use crate::grpc::{settings_status, status, upgrade, wire_error};
+use crate::grpc::{EventStream, settings_status, status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
 
 /// Mounts HostService for `entry`: every entry asks the same.
@@ -131,10 +131,26 @@ impl HostService for Offers {
         Ok(Response::new(RemoveFolderResponse {}))
     }
 
+    type ListStartPointsStream = EventStream<ListStartPointsResponse>;
+
     async fn list_start_points(
         &self,
-        _: Request<ListStartPointsRequest>,
-    ) -> Result<Response<ListStartPointsResponse>, Status> {
-        Err(Status::unimplemented("listing where work can start"))
+        request: Request<ListStartPointsRequest>,
+    ) -> Result<Response<Self::ListStartPointsStream>, Status> {
+        if let Caller::Agent { .. } = Caller::of(&request)? {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person asks where work can start",
+            )));
+        }
+        let runtime = upgrade(&self.runtime)?;
+        let of = request.into_inner().of.ok_or_else(|| {
+            status(wire_error(
+                ErrorCode::InvalidArgument,
+                "of which repository",
+            ))
+        })?;
+        let said = runtime.list_start_points(of).await.map_err(status)?;
+        Ok(Response::new(said))
     }
 }

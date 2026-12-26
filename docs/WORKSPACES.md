@@ -124,6 +124,27 @@ not pushed yet starts from those. A pull request is kept at
 `refs/amux/pull/<number>`, so its commits do not count as the new branch's
 own when the workspace is removed.
 
+`HostService.ListStartPoints` answers what there is to start from
+([`node/src/start_points`](../crates/node/src/start_points/mod.rs)). A checkout
+answers first with what git knows there, asking nobody: branches by the date of
+their newest commit, which of them are checked out, and the commits `origin`
+has not got as of the last fetch. GitHub's answer follows, joined to it: branches
+pushed since, which of the checkout's are gone from `origin`, and the open
+pull requests. GitHub cannot sort branches by date, so its newest come from
+the repository's recent pushes, and a branch it says nothing of comes last, by
+name. The list stops at the newest 300 branches and thirty pull requests;
+anything else is typed.
+
+GitHub is asked with the sign-in sandboxes have, or with none, which reads a
+public repository up to a small number of times an hour. It is never asked with
+the sign-in of the host's own `gh`. Failing checks are known only with a
+sign-in, because the API that tells of them answers nobody else.
+
+A pull request is from outside when its branch is in another repository than
+the one it is for. Its code runs as soon as a worktree or a sandbox is set up,
+so the apps and the command line ask a person before starting from one, and
+from one the list does not hold.
+
 Without `start_from`, a new git worktree branches from what the creating
 folder has checked out. A new wt tree does too, unless that folder is on the repository's default
 branch, when it starts from `origin`'s, freshly fetched; a repository without

@@ -18352,18 +18352,18 @@ impl ::prost::Name for SharedSignIn {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
-pub struct SharedEnvFile {
+pub struct SharedFile {
     #[prost(bytes = "vec", tag = "1")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
 }
-impl ::prost::Name for SharedEnvFile {
-    const NAME: &'static str = "SharedEnvFile";
+impl ::prost::Name for SharedFile {
+    const NAME: &'static str = "SharedFile";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SharedEnvFile".into()
+        "amux.v1.SharedFile".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SharedEnvFile".into()
+        "type.googleapis.com/amux.v1.SharedFile".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -20183,7 +20183,7 @@ pub struct SandboxRepositoryStatus {
     #[prost(message, optional, tag = "4")]
     pub set_up: ::core::option::Option<SharedSetUpScript>,
     #[prost(string, repeated, tag = "5")]
-    pub env_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    pub file_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// How the making of its newest copy stands.
     #[prost(enumeration = "SetUpStanding", tag = "6")]
     pub copy_standing: i32,
@@ -20762,44 +20762,44 @@ impl ::prost::Name for SetDeviceYoursResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FindEnvFilesRequest {
+pub struct FindFilesRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
 }
-impl ::prost::Name for FindEnvFilesRequest {
-    const NAME: &'static str = "FindEnvFilesRequest";
+impl ::prost::Name for FindFilesRequest {
+    const NAME: &'static str = "FindFilesRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FindEnvFilesRequest".into()
+        "amux.v1.FindFilesRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FindEnvFilesRequest".into()
+        "type.googleapis.com/amux.v1.FindFilesRequest".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FindEnvFilesResponse {
+pub struct FindFilesResponse {
     /// Empty where this device has no checkout of the repository.
     #[prost(message, repeated, tag = "1")]
-    pub files: ::prost::alloc::vec::Vec<FoundEnvFile>,
+    pub files: ::prost::alloc::vec::Vec<FoundFile>,
     /// That checkout says itself how to set the repository up, in
     /// `.agents/setup`.
     #[prost(bool, tag = "2")]
     pub has_script: bool,
 }
-impl ::prost::Name for FindEnvFilesResponse {
-    const NAME: &'static str = "FindEnvFilesResponse";
+impl ::prost::Name for FindFilesResponse {
+    const NAME: &'static str = "FindFilesResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FindEnvFilesResponse".into()
+        "amux.v1.FindFilesResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FindEnvFilesResponse".into()
+        "type.googleapis.com/amux.v1.FindFilesResponse".into()
     }
 }
 /// A file by name alone: what is in it stays on the computer until its
 /// person picks it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FoundEnvFile {
+pub struct FoundFile {
     /// Inside the repository: `apps/web/.env.local`.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
@@ -20807,48 +20807,48 @@ pub struct FoundEnvFile {
     #[prost(bool, tag = "2")]
     pub picked: bool,
 }
-impl ::prost::Name for FoundEnvFile {
-    const NAME: &'static str = "FoundEnvFile";
+impl ::prost::Name for FoundFile {
+    const NAME: &'static str = "FoundFile";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.FoundEnvFile".into()
+        "amux.v1.FoundFile".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.FoundEnvFile".into()
+        "type.googleapis.com/amux.v1.FoundFile".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ShareEnvFilesRequest {
+pub struct ShareFilesRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
     #[prost(string, repeated, tag = "2")]
     pub paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
-impl ::prost::Name for ShareEnvFilesRequest {
-    const NAME: &'static str = "ShareEnvFilesRequest";
+impl ::prost::Name for ShareFilesRequest {
+    const NAME: &'static str = "ShareFilesRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ShareEnvFilesRequest".into()
+        "amux.v1.ShareFilesRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ShareEnvFilesRequest".into()
+        "type.googleapis.com/amux.v1.ShareFilesRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ShareEnvFilesResponse {}
-impl ::prost::Name for ShareEnvFilesResponse {
-    const NAME: &'static str = "ShareEnvFilesResponse";
+pub struct ShareFilesResponse {}
+impl ::prost::Name for ShareFilesResponse {
+    const NAME: &'static str = "ShareFilesResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ShareEnvFilesResponse".into()
+        "amux.v1.ShareFilesResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ShareEnvFilesResponse".into()
+        "type.googleapis.com/amux.v1.ShareFilesResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 #[prost(skip_debug)]
-pub struct SetEnvFileRequest {
+pub struct SetFileRequest {
     #[prost(string, tag = "1")]
     pub repository: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
@@ -20857,26 +20857,26 @@ pub struct SetEnvFileRequest {
     #[prost(bytes = "vec", optional, tag = "3")]
     pub contents: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
-impl ::prost::Name for SetEnvFileRequest {
-    const NAME: &'static str = "SetEnvFileRequest";
+impl ::prost::Name for SetFileRequest {
+    const NAME: &'static str = "SetFileRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetEnvFileRequest".into()
+        "amux.v1.SetFileRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetEnvFileRequest".into()
+        "type.googleapis.com/amux.v1.SetFileRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetEnvFileResponse {}
-impl ::prost::Name for SetEnvFileResponse {
-    const NAME: &'static str = "SetEnvFileResponse";
+pub struct SetFileResponse {}
+impl ::prost::Name for SetFileResponse {
+    const NAME: &'static str = "SetFileResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetEnvFileResponse".into()
+        "amux.v1.SetFileResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetEnvFileResponse".into()
+        "type.googleapis.com/amux.v1.SetFileResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -21511,11 +21511,11 @@ pub mod sandbox_service_client {
             self.inner.streaming(req, path, codec).await
         }
         /// The .env files this device's checkout of a repository has.
-        pub async fn find_env_files(
+        pub async fn find_files(
             &mut self,
-            request: impl tonic::IntoRequest<super::FindEnvFilesRequest>,
+            request: impl tonic::IntoRequest<super::FindFilesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::FindEnvFilesResponse>,
+            tonic::Response<super::FindFilesResponse>,
             tonic::Status,
         > {
             self.inner
@@ -21528,19 +21528,19 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/FindEnvFiles",
+                "/amux.v1.SandboxService/FindFiles",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "FindEnvFiles"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "FindFiles"));
             self.inner.unary(req, path, codec).await
         }
         /// Keeps the named ones of them for the repository's sandboxes.
-        pub async fn share_env_files(
+        pub async fn share_files(
             &mut self,
-            request: impl tonic::IntoRequest<super::ShareEnvFilesRequest>,
+            request: impl tonic::IntoRequest<super::ShareFilesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ShareEnvFilesResponse>,
+            tonic::Response<super::ShareFilesResponse>,
             tonic::Status,
         > {
             self.inner
@@ -21553,19 +21553,19 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/ShareEnvFiles",
+                "/amux.v1.SandboxService/ShareFiles",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "ShareEnvFiles"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ShareFiles"));
             self.inner.unary(req, path, codec).await
         }
         /// Keeps, or forgets, one file as the person wrote it.
-        pub async fn set_env_file(
+        pub async fn set_file(
             &mut self,
-            request: impl tonic::IntoRequest<super::SetEnvFileRequest>,
+            request: impl tonic::IntoRequest<super::SetFileRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetEnvFileResponse>,
+            tonic::Response<super::SetFileResponse>,
             tonic::Status,
         > {
             self.inner
@@ -21578,11 +21578,11 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SetEnvFile",
+                "/amux.v1.SandboxService/SetFile",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetEnvFile"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetFile"));
             self.inner.unary(req, path, codec).await
         }
         /// Says whether a paired device is this person's, and so may hold every
@@ -21815,29 +21815,26 @@ pub mod sandbox_service_server {
             tonic::Status,
         >;
         /// The .env files this device's checkout of a repository has.
-        async fn find_env_files(
+        async fn find_files(
             &self,
-            request: tonic::Request<super::FindEnvFilesRequest>,
+            request: tonic::Request<super::FindFilesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::FindEnvFilesResponse>,
+            tonic::Response<super::FindFilesResponse>,
             tonic::Status,
         >;
         /// Keeps the named ones of them for the repository's sandboxes.
-        async fn share_env_files(
+        async fn share_files(
             &self,
-            request: tonic::Request<super::ShareEnvFilesRequest>,
+            request: tonic::Request<super::ShareFilesRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ShareEnvFilesResponse>,
+            tonic::Response<super::ShareFilesResponse>,
             tonic::Status,
         >;
         /// Keeps, or forgets, one file as the person wrote it.
-        async fn set_env_file(
+        async fn set_file(
             &self,
-            request: tonic::Request<super::SetEnvFileRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::SetEnvFileResponse>,
-            tonic::Status,
-        >;
+            request: tonic::Request<super::SetFileRequest>,
+        ) -> std::result::Result<tonic::Response<super::SetFileResponse>, tonic::Status>;
         /// Says whether a paired device is this person's, and so may hold every
         /// sign-in, provider key and .env file.
         async fn set_device_yours(
@@ -22565,25 +22562,25 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/FindEnvFiles" => {
+                "/amux.v1.SandboxService/FindFiles" => {
                     #[allow(non_camel_case_types)]
-                    struct FindEnvFilesSvc<T: SandboxService>(pub Arc<T>);
+                    struct FindFilesSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::FindEnvFilesRequest>
-                    for FindEnvFilesSvc<T> {
-                        type Response = super::FindEnvFilesResponse;
+                    > tonic::server::UnaryService<super::FindFilesRequest>
+                    for FindFilesSvc<T> {
+                        type Response = super::FindFilesResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::FindEnvFilesRequest>,
+                            request: tonic::Request<super::FindFilesRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::find_env_files(&inner, request).await
+                                <T as SandboxService>::find_files(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -22594,7 +22591,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = FindEnvFilesSvc(inner);
+                        let method = FindFilesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -22610,26 +22607,25 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/ShareEnvFiles" => {
+                "/amux.v1.SandboxService/ShareFiles" => {
                     #[allow(non_camel_case_types)]
-                    struct ShareEnvFilesSvc<T: SandboxService>(pub Arc<T>);
+                    struct ShareFilesSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::ShareEnvFilesRequest>
-                    for ShareEnvFilesSvc<T> {
-                        type Response = super::ShareEnvFilesResponse;
+                    > tonic::server::UnaryService<super::ShareFilesRequest>
+                    for ShareFilesSvc<T> {
+                        type Response = super::ShareFilesResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::ShareEnvFilesRequest>,
+                            request: tonic::Request<super::ShareFilesRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::share_env_files(&inner, request)
-                                    .await
+                                <T as SandboxService>::share_files(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -22640,7 +22636,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = ShareEnvFilesSvc(inner);
+                        let method = ShareFilesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -22656,25 +22652,25 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/SetEnvFile" => {
+                "/amux.v1.SandboxService/SetFile" => {
                     #[allow(non_camel_case_types)]
-                    struct SetEnvFileSvc<T: SandboxService>(pub Arc<T>);
+                    struct SetFileSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::SetEnvFileRequest>
-                    for SetEnvFileSvc<T> {
-                        type Response = super::SetEnvFileResponse;
+                    > tonic::server::UnaryService<super::SetFileRequest>
+                    for SetFileSvc<T> {
+                        type Response = super::SetFileResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SetEnvFileRequest>,
+                            request: tonic::Request<super::SetFileRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::set_env_file(&inner, request).await
+                                <T as SandboxService>::set_file(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -22685,7 +22681,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SetEnvFileSvc(inner);
+                        let method = SetFileSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -28695,7 +28691,7 @@ pub struct UnpairResponse {
     pub peer: ::core::option::Option<Peer>,
     /// Removed from the devices that share the person's secrets: every one it
     /// had, by its name on the shared list (`sign-in/claude`,
-    /// `sandbox-provider/<id>`, `env/<repository>/<path>`), which only
+    /// `sandbox-provider/<id>`, `file/<repository>//<path>`), which only
     /// replacing it where it came from takes back.
     #[prost(string, repeated, tag = "2")]
     pub to_replace: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,

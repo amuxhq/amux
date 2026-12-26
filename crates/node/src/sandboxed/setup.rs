@@ -150,7 +150,7 @@ impl Sandboxed {
         self.prepare(repository)?;
         let folder = work::check_out_alone(&work_folder(), repository)
             .map_err(|said| disk::without(&said, &secrets(&config, &self.root)))?;
-        work::put_env_files(&self.root, &config)?;
+        work::put_files(&self.root, &config)?;
         Ok(folder)
     }
 

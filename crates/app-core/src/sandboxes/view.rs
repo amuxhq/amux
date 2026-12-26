@@ -87,7 +87,7 @@ pub struct RepositoryRow {
     /// The sizes its new sandboxes can have.
     pub sizes: Vec<SizeChoice>,
     /// The .env files its sandboxes get, each with what takes it away.
-    pub env: Vec<(String, SandboxButton)>,
+    pub files: Vec<(String, SandboxButton)>,
 }
 
 /// A setup that is another than it was not long ago: the words, and then the
@@ -139,7 +139,7 @@ pub struct YoursRow {
 
 /// A .env file there is to share.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EnvTick {
+pub struct FileTick {
     pub path: String,
     pub on: bool,
     pub said: Option<String>,
@@ -161,7 +161,7 @@ pub struct SandboxSheet {
     pub command_words: Option<String>,
     /// Files shown whole: each one's path, and what is in it.
     pub files: Vec<(String, String)>,
-    pub ticks: Vec<EnvTick>,
+    pub ticks: Vec<FileTick>,
     pub field: Option<SheetField>,
     /// What is on its way.
     pub working: Option<String>,
@@ -378,7 +378,7 @@ impl Sandboxes {
         let its = by.and_then(|chat| open("Open Its Chat", chat));
         let why = at.not_set_up_chat.as_ref();
         let why = why.and_then(|chat| open("Open Chat", chat));
-        let find = SandboxesAct::FindEnv(address());
+        let find = SandboxesAct::FindFiles(address());
         let share = self.button(profile, "Share .env Files", find);
         // They are read from the checkout of the device in hand, and a phone
         // has none.
@@ -422,9 +422,9 @@ impl Sandboxes {
                     }
                 })
                 .collect(),
-            env: (at.env_paths.iter())
+            files: (at.file_paths.iter())
                 .map(|path| {
-                    let forget = SandboxesAct::ForgetEnv {
+                    let forget = SandboxesAct::ForgetFile {
                         repository: address(),
                         path: path.clone(),
                     };
@@ -654,11 +654,11 @@ impl Sandboxes {
                     }
                 }
             }
-            Sheet::Env(files) => {
+            Sheet::Files(files) => {
                 let name = words::repository(&files.repository);
                 sheet.title = format!("Share .env Files of {name}");
                 sheet.ticks =
-                    files.ticks(|path, on| ready(profile, SandboxesAct::TurnEnv { path, on }));
+                    files.ticks(|path, on| ready(profile, SandboxesAct::TurnFile { path, on }));
                 sheet.problem = files.failed();
                 if files.looking() {
                     sheet.working = Some("Looking for them…".to_owned());
@@ -675,7 +675,7 @@ impl Sandboxes {
                             label: "Share".to_owned(),
                             act: Offer::Disabled(Why::NotFilledIn),
                         },
-                        false => button("Share", SandboxesAct::ShareEnv),
+                        false => button("Share", SandboxesAct::ShareFiles),
                     });
                 }
             }

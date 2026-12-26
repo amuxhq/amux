@@ -438,7 +438,7 @@ pub(crate) fn held_key(kind: ProviderKind) -> Held {
     }
 }
 
-pub(crate) fn held_env(repository_address: &str, path: &str) -> Held {
+pub(crate) fn held_file(repository_address: &str, path: &str) -> Held {
     Held {
         name: format!("{path} of {}", repository(repository_address)),
         detail: "Replace the secrets in it where each came from.",

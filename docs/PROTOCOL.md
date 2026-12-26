@@ -373,8 +373,8 @@ step is a card: a page to open, a code to type there, or a box to paste into.
 What may be kept of each sign-in, and why no more, is in
 [`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
 key pasted from the provider's own page and asks the provider whose it is
-before keeping it. `FindEnvFiles` names the `.env` files a checkout has that
-Git does not, one for production not picked, and `ShareEnvFiles` reads those
+before keeping it. `FindFiles` names the `.env` files a checkout has that
+Git does not, one for production not picked, and `ShareFiles` reads those
 the person picked.
 
 **What a sandbox is given of it** is decided in one place,
@@ -386,7 +386,7 @@ agent can read all its sandbox holds.
 (`set-up-proposal/<sandbox>`) and what came of that
 (`set-up-answered/<sandbox>`), the script a person said yes to
 (`set-up-script/<address>`) and those they said no to
-(`set-up-no/<address>/<hash>`), and the copies made with it at each provider,
+(`set-up-no/<address>//<hash>`), and the copies made with it at each provider,
 with how far the next one is (`set-up/<address>`). Each is a value of its own,
 so an answer on one device and progress on another never write over each other.
 An agent proposes with `ProposeSetUp`, which its sandbox says of itself

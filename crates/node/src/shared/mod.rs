@@ -9,18 +9,18 @@
 //!
 //! [`devices`] decides which devices are given the list; [`sync`] keeps it
 //! the same on all of them. [`sign_ins`], [`providers`] and
-//! [`env_files`] get what a person puts in it, and [`sandboxes`] decides what of it a sandbox is given.
+//! [`files`] get what a person puts in it, and [`sandboxes`] decides what of it a sandbox is given.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use shared_values::{Entry, List, OpenError, SharedFile, TooLarge, WriteError};
+use shared_values::{Entry, List, ListFile, OpenError, TooLarge, WriteError};
 use tokio::sync::watch;
 
 use crate::{Clock, HostId};
 
 pub mod devices;
-pub mod env_files;
+pub mod files;
 pub mod providers;
 pub mod sandboxes;
 pub mod sign_ins;
@@ -51,7 +51,7 @@ impl SharedError {
 pub struct Shared {
     own: HostId,
     clock: Arc<dyn Clock>,
-    file: Mutex<SharedFile>,
+    file: Mutex<ListFile>,
     changes: watch::Sender<u64>,
 }
 
@@ -59,7 +59,7 @@ impl Shared {
     pub fn open(profile: &Path, own: HostId, clock: Arc<dyn Clock>) -> Result<Self, OpenError> {
         // SQLite opens the file itself, not through std: a deep root's file
         // is handed over in its long form.
-        let file = SharedFile::open(&os::fs::long_form(&profile.join(SHARED)))?;
+        let file = ListFile::open(&os::fs::long_form(&profile.join(SHARED)))?;
         Ok(Self {
             own,
             clock,

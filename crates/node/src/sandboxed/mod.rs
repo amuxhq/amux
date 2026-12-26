@@ -529,7 +529,7 @@ impl Sandboxed {
         let (sandboxed, given) = (self.clone(), config.clone());
         blocking(move || {
             sign_ins::apply(&places(&sandboxed.root), &given.values)?;
-            work::put_env_files(&sandboxed.root, &given)
+            work::put_files(&sandboxed.root, &given)
                 .and_then(|()| sandboxed.instructs())
                 .map_err(std::io::Error::other)
         })
@@ -854,7 +854,8 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     let will_be_copied = matches!(held.work, Some(sandbox_config::Work::MakeCopy(_)));
     for value in given.values.iter().cloned() {
         if let Some((name, entry)) = read_entry(value) {
-            let is_secret = name.starts_with("sign-in/") || name.starts_with("env/");
+            let is_secret =
+                name.starts_with("sign-in/") || name.starts_with(sandbox_guest::files::FILE);
             if !(will_be_copied && is_secret && values.entry(&name).is_some()) {
                 values.take(name, entry);
             }
@@ -993,7 +994,7 @@ mod tests {
     /// searched for what is held. A phone removed meanwhile is still removed.
     #[test]
     fn a_disk_that_will_be_copied_keeps_the_secrets_its_setup_had() {
-        let env = "env/github.com/acme/shop/.env";
+        let env = "file/github.com/acme/shop//.env";
         let held = SandboxConfig {
             sent_at_ms: 50,
             work: Some(sandbox_config::Work::MakeCopy(MakeCopyWork::default())),
@@ -1008,7 +1009,7 @@ mod tests {
             sent_at_ms: 60,
             values: vec![
                 value(env, 55, Some("new")),
-                value("env/github.com/acme/shop/web/.env", 55, Some("new")),
+                value("file/github.com/acme/shop//web/.env", 55, Some("new")),
                 value("sign-in/github", 55, None),
                 value("standing/phone", 55, Some("removed")),
             ],
@@ -1018,7 +1019,7 @@ mod tests {
             merged(&held, given).values,
             vec![
                 value(env, 10, Some("old")),
-                value("env/github.com/acme/shop/web/.env", 55, Some("new")),
+                value("file/github.com/acme/shop//web/.env", 55, Some("new")),
                 value("sign-in/github", 10, Some("old")),
                 value("standing/phone", 55, Some("removed")),
             ]

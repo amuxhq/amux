@@ -1052,7 +1052,7 @@ mod tests {
         "SharedStanding",
         "SharedSandboxProvider",
         "SharedSignIn",
-        "SharedEnvFile",
+        "SharedFile",
         "SharedRepository",
         "SharedSetUp",
         "SharedSetUpScript",

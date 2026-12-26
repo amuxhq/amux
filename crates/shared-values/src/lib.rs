@@ -3,7 +3,7 @@
 //! The newest change to a name wins, a deletion is a change like any other
 //! and is kept, and there is no other merging. What a name or a value means
 //! is the caller's business. [`List`] is that rule over a list in memory;
-//! [`SharedFile`] keeps one on disk.
+//! [`ListFile`] keeps one on disk.
 //!
 //! Values are secrets, so nothing here prints one: an [`Entry`] shows its
 //! length alone.
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 mod file;
 
-pub use file::{OpenError, SharedFile, WriteError};
+pub use file::{ListFile, OpenError, WriteError};
 
 /// The most one value may hold.
 pub const MAX_VALUE: usize = 64 << 10;
@@ -178,7 +178,7 @@ mod tests {
         set(&mut mac, "sign-in/github", None, 20, MAC);
         set(&mut mac, "sign-in/claude", Some("mac's"), 20, MAC);
         set(&mut phone, "sign-in/claude", Some("phone's"), 20, PHONE);
-        set(&mut phone, "env/shop/.env", Some("A=1"), 15, PHONE);
+        set(&mut phone, "file/shop//.env", Some("A=1"), 15, PHONE);
 
         let (mut mac_first, mut phone_first) = (mac.clone(), phone.clone());
         send(&phone_first, &mut mac_first);
@@ -192,7 +192,7 @@ mod tests {
 
         assert_eq!(mac_first.get("sign-in/github"), None);
         assert_eq!(mac_first.get("sign-in/claude"), Some(&b"phone's"[..]));
-        assert_eq!(mac_first.get("env/shop/.env"), Some(&b"A=1"[..]));
+        assert_eq!(mac_first.get("file/shop//.env"), Some(&b"A=1"[..]));
         assert!(mac_first.newer_than(&stamps(&phone_first)).is_empty());
     }
 
@@ -223,12 +223,17 @@ mod tests {
     #[test]
     fn names_are_listed_under_their_prefix_alone() {
         let mut list = List::default();
-        for name in ["env/shop/.env", "env/shop/web/.env", "envy", "sign-in/a"] {
+        for name in [
+            "file/shop//.env",
+            "file/shop//web/.env",
+            "envy",
+            "sign-in/a",
+        ] {
             set(&mut list, name, Some(name), 1, MAC);
         }
-        set(&mut list, "env/shop/old", Some("x"), 1, MAC);
-        set(&mut list, "env/shop/old", None, 2, MAC);
-        let under: Vec<_> = list.under("env/shop/").map(|(rest, ..)| rest).collect();
+        set(&mut list, "file/shop//old", Some("x"), 1, MAC);
+        set(&mut list, "file/shop//old", None, 2, MAC);
+        let under: Vec<_> = list.under("file/shop//").map(|(rest, ..)| rest).collect();
         assert_eq!(under, [".env", "web/.env"]);
     }
 

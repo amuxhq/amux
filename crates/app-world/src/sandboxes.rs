@@ -34,7 +34,7 @@ pub struct Sandboxes {
     /// What each program's sign-in shows, step by step: the next once
     /// something is typed.
     pub sign_ins: BTreeMap<String, Vec<wire::ProgramSignInPage>>,
-    pub env: BTreeMap<String, wire::FindEnvFilesResponse>,
+    pub files: BTreeMap<String, wire::FindFilesResponse>,
     /// The branches and pull requests of a repository or folder; one that
     /// is not here is answered as a device that knows no such call does.
     pub start_points: BTreeMap<String, wire::ListStartPointsResponse>,
@@ -123,7 +123,7 @@ pub(crate) fn answer(
             | Request::ConnectSandboxProvider(_)
             | Request::SignInForSandboxes(_)
             | Request::WantAwake(_)
-            | Request::FindEnvFiles(_)
+            | Request::FindFiles(_)
             | Request::PreviewDeleteSandbox(_)
             | Request::DisconnectSandboxProvider(_)
             | Request::StartTask(_)
@@ -132,8 +132,8 @@ pub(crate) fn answer(
             | Request::UseBiggerMachine(_)
             | Request::SleepNow(_)
             | Request::DeleteSandbox(_)
-            | Request::ShareEnvFiles(_)
-            | Request::SetEnvFile(_)
+            | Request::ShareFiles(_)
+            | Request::SetFile(_)
             | Request::SetDeviceYours(_)
             | Request::RecoverMachine(_)
             | Request::DeleteMachine(_)
@@ -290,9 +290,9 @@ pub(crate) fn answer(
                 .boxed_local(),
             )
         }
-        Request::FindEnvFiles(find) => {
-            let found = kept.borrow().env.get(&find.repository).cloned();
-            let found = Response::FindEnvFiles(Box::new(found.unwrap_or_default()));
+        Request::FindFiles(find) => {
+            let found = kept.borrow().files.get(&find.repository).cloned();
+            let found = Response::FindFiles(Box::new(found.unwrap_or_default()));
             one(async move { Ok(found) })
         }
         Request::PreviewDeleteSandbox(look) => {
@@ -333,8 +333,8 @@ pub(crate) fn answer(
         Request::UseBiggerMachine(_) => done!(UseBiggerMachine),
         Request::SleepNow(_) => done!(SleepNow),
         Request::DeleteSandbox(_) => done!(DeleteSandbox),
-        Request::ShareEnvFiles(_) => done!(ShareEnvFiles),
-        Request::SetEnvFile(_) => done!(SetEnvFile),
+        Request::ShareFiles(_) => done!(ShareFiles),
+        Request::SetFile(_) => done!(SetFile),
         Request::SetDeviceYours(_) => done!(SetDeviceYours),
         Request::RecoverMachine(_) => done!(RecoverMachine),
         Request::DeleteMachine(_) => done!(DeleteMachine),

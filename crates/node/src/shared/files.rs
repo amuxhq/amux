@@ -7,10 +7,10 @@
 use std::path::{Component, Path, PathBuf};
 
 use prost::Message as _;
+use sandbox_guest::files::file_name;
 use shared_values::List;
-use wire::{ErrorCode, FindEnvFilesResponse, FoundEnvFile, SharedEnvFile};
+use wire::{ErrorCode, FindFilesResponse, FoundFile, SharedFile};
 
-use super::sandboxes::env_name;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 
@@ -34,8 +34,8 @@ fn offered(path: &str) -> Option<bool> {
 }
 
 /// The paths of the `.env` files kept for the repository at `repository`.
-pub fn env_paths(list: &List, repository: &str) -> Vec<String> {
-    list.under(&env_name(repository, ""))
+pub fn file_paths(list: &List, repository: &str) -> Vec<String> {
+    list.under(&file_name(repository, ""))
         .map(|(path, ..)| path.to_owned())
         .collect()
 }
@@ -57,7 +57,7 @@ fn inside(path: &str) -> Result<&str, wire::Error> {
 
 /// The `.env` files under `root` that Git does not have. Looks into no
 /// folder Git ignores: those are full of other people's packages.
-fn find(root: &Path) -> Vec<FoundEnvFile> {
+fn find(root: &Path) -> Vec<FoundFile> {
     let listed = |args: &[&str]| {
         let mut git = std::process::Command::new(git_facts::program());
         git.arg("-C").arg(root).args(["ls-files", "-z", "--others"]);
@@ -67,12 +67,12 @@ fn find(root: &Path) -> Vec<FoundEnvFile> {
     };
     let ignored = listed(&["--ignored", "--exclude-standard", "--directory"]);
     let untracked = listed(&["--exclude-standard"]);
-    let mut found: Vec<FoundEnvFile> = [ignored, untracked]
+    let mut found: Vec<FoundFile> = [ignored, untracked]
         .iter()
         .flat_map(|paths| paths.split_terminator('\0'))
         .filter_map(|path| Some((path, offered(path)?)))
         .filter(|(path, _)| root.join(path).is_file())
-        .map(|(path, picked)| FoundEnvFile {
+        .map(|(path, picked)| FoundFile {
             path: path.to_owned(),
             picked,
         })
@@ -81,6 +81,20 @@ fn find(root: &Path) -> Vec<FoundEnvFile> {
     found.dedup();
     found.truncate(MOST);
     found
+}
+
+/// Refuses a repository no file can be kept for: `//` in a name is where the
+/// repository ends, so one with it in its own address would be taken for a
+/// shorter one's.
+fn can_keep_for(repository: &str) -> Result<(), wire::Error> {
+    let said = match repository {
+        "" => "of which repository",
+        address if address.contains("//") => {
+            "a repository with // in its address can’t be shared for"
+        }
+        _ => return Ok(()),
+    };
+    Err(wire_error(ErrorCode::InvalidArgument, said))
 }
 
 impl ProfileRuntime {
@@ -98,25 +112,29 @@ impl ProfileRuntime {
 
     /// What this computer's checkout of `repository` has that its sandboxes
     /// could start with; nothing where it has no checkout.
-    pub(crate) async fn find_env_files(&self, repository: &str) -> FindEnvFilesResponse {
+    pub(crate) async fn find_files(
+        &self,
+        repository: &str,
+    ) -> Result<FindFilesResponse, wire::Error> {
+        can_keep_for(repository)?;
         let Some(root) = self.checkout_of(repository) else {
-            return FindEnvFilesResponse::default();
+            return Ok(FindFilesResponse::default());
         };
-        os::task::aside(move || FindEnvFilesResponse {
+        let found = os::task::aside(move || FindFilesResponse {
             files: find(&root),
             has_script: root.join(".agents/setup").is_file(),
-        })
-        .await
-        .unwrap_or_default()
+        });
+        Ok(found.await.unwrap_or_default())
     }
 
     /// Keeps `paths` of this computer's checkout for the sandboxes of
     /// `repository`: all of them, or none when one cannot be.
-    pub(crate) async fn share_env_files(
+    pub(crate) async fn share_files(
         &self,
         repository: &str,
         paths: Vec<String>,
     ) -> Result<(), wire::Error> {
+        can_keep_for(repository)?;
         let root = self.checkout_of(repository).ok_or_else(|| {
             wire_error(
                 ErrorCode::FailedPrecondition,
@@ -129,7 +147,7 @@ impl ProfileRuntime {
         let read = os::task::aside(move || {
             let read = |path: String| match std::fs::read(root.join(&path)) {
                 Ok(contents) => {
-                    let file = SharedEnvFile { contents };
+                    let file = SharedFile { contents };
                     match file.encoded_len() <= shared_values::MAX_VALUE {
                         true => Ok((path, file.contents)),
                         false => Err(wire_error(
@@ -146,30 +164,25 @@ impl ProfileRuntime {
             .await
             .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??;
         for (path, contents) in read {
-            self.set_env_file(repository, &path, Some(contents))?;
+            self.set_file(repository, &path, Some(contents))?;
         }
         Ok(())
     }
 
     /// Keeps `contents` as the file at `path` for the sandboxes of
     /// `repository`, or keeps none.
-    pub(crate) fn set_env_file(
+    pub(crate) fn set_file(
         &self,
         repository: &str,
         path: &str,
         contents: Option<Vec<u8>>,
     ) -> Result<(), wire::Error> {
-        if repository.is_empty() {
-            return Err(wire_error(
-                ErrorCode::InvalidArgument,
-                "of which repository",
-            ));
-        }
-        let name = env_name(repository, inside(path)?);
+        can_keep_for(repository)?;
+        let name = file_name(repository, inside(path)?);
         let kept = match contents {
             Some(contents) => self
                 .shared()
-                .set(&name, SharedEnvFile { contents }.encode_to_vec()),
+                .set(&name, SharedFile { contents }.encode_to_vec()),
             None => self.shared().delete(&name),
         };
         kept.map(|_| ()).map_err(|error| error.to_wire())

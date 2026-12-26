@@ -209,7 +209,7 @@ fn starting_one(screens: &Screens) {
 fn the_first(screens: &Screens) {
     let mut at = boxed(|at| {
         at.first();
-        at.env.clear();
+        at.files.clear();
     });
     at.new_sandbox();
     at.show(screens, "sandboxes.new-first");

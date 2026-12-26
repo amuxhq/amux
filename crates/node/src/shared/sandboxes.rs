@@ -1,6 +1,7 @@
 //! What of the list a sandbox is given.
 
 use prost::Message as _;
+use sandbox_guest::files::file_name;
 use sandbox_guest::scripts::hash;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
@@ -25,7 +26,7 @@ pub const SET_UP: &str = "set-up/";
 /// Where the script is that a person said yes to, by its repository's address.
 pub const SCRIPT: &str = "set-up-script/";
 /// Where it is which scripts a person said no to, by their repository's
-/// address and then their hash.
+/// address, `//` and their hash.
 pub const NO: &str = "set-up-no/";
 /// Where the newest proposal of each sandbox is, and what came of its
 /// proposals, by its host id.
@@ -86,7 +87,7 @@ pub fn script(list: &List, address: &str) -> Option<SharedSetUpScript> {
 
 /// The name a no to the script with `hash` is kept under.
 pub fn no_name(address: &str, hash: &str) -> String {
-    format!("{NO}{address}/{hash}")
+    format!("{NO}{address}//{hash}")
 }
 
 /// Whether a person said no to exactly `script`.
@@ -118,14 +119,6 @@ pub fn answered(list: &List, id: HostId) -> SharedSetUpAnswered {
         .unwrap_or_default()
 }
 
-/// Where a repository's `.env` files are kept, each under its path.
-pub const ENV: &str = "env/";
-
-/// The name `path`, in the repository at `repository`, is kept under.
-pub fn env_name(repository: &str, path: &str) -> String {
-    format!("{ENV}{repository}/{path}")
-}
-
 /// What of the list a sandbox for the repository at `repository` may have:
 /// which devices control it, the sign-ins it works with, and that
 /// repository's `.env` files and how it is set up. Each comes with its stamp, and deleted ones as
@@ -136,12 +129,12 @@ pub fn env_name(repository: &str, path: &str) -> String {
 /// (`for_copy`) runs no agent, so it gets GitHub's sign-in and no other, and is
 /// told what to run.
 pub fn sandbox_values(list: &List, repository: &str, for_copy: bool) -> Vec<SharedValue> {
-    let env = env_name(repository, "");
+    let files = file_name(repository, "");
     let (script, no) = (format!("{SCRIPT}{repository}"), no_name(repository, ""));
     let given = |name: &str| match name.strip_prefix(SIGN_IN) {
         Some(program) => !for_copy || program == GITHUB,
         None => {
-            [DEVICE, STANDING, &env]
+            [DEVICE, STANDING, &files]
                 .iter()
                 .any(|of| name.starts_with(of))
                 || !for_copy && (name == script || name.starts_with(&no))
@@ -167,14 +160,17 @@ mod tests {
             ("sign-in/claude", Some("token")),
             ("sign-in/codex", None),
             ("sign-in/github", Some("token")),
-            ("env/github.com/acme/shop/.env", Some("A=1")),
-            ("env/github.com/acme/shop-two/.env", Some("B=1")),
+            ("file/github.com/acme/shop//.env", Some("A=1")),
+            ("file/github.com/acme/shop-two//.env", Some("B=1")),
+            // A repository may be inside another's address.
+            ("file/github.com/acme/shop/web//.env", Some("C=1")),
             ("repository/github.com/acme/shop", Some("size")),
             ("set-up/github.com/acme/shop", Some("copies")),
             ("set-up-script/github.com/acme/shop", Some("script")),
             ("set-up-script/github.com/acme/shop-two", Some("script")),
-            ("set-up-no/github.com/acme/shop/5e1f", Some("no")),
-            ("set-up-no/github.com/acme/shop-two/5e1f", Some("no")),
+            ("set-up-no/github.com/acme/shop//5e1f", Some("no")),
+            ("set-up-no/github.com/acme/shop-two//5e1f", Some("no")),
+            ("set-up-no/github.com/acme/shop/web//5e1f", Some("no")),
             ("sandbox/s", Some("relay token")),
         ] {
             let value = value.map(|value| value.as_bytes().to_vec());
@@ -199,8 +195,8 @@ mod tests {
             given(false),
             pairs(&[
                 ("device/a", true),
-                ("env/github.com/acme/shop/.env", true),
-                ("set-up-no/github.com/acme/shop/5e1f", true),
+                ("file/github.com/acme/shop//.env", true),
+                ("set-up-no/github.com/acme/shop//5e1f", true),
                 ("set-up-script/github.com/acme/shop", true),
                 ("sign-in/claude", true),
                 ("sign-in/codex", false),
@@ -212,7 +208,7 @@ mod tests {
             given(true),
             pairs(&[
                 ("device/a", true),
-                ("env/github.com/acme/shop/.env", true),
+                ("file/github.com/acme/shop//.env", true),
                 ("sign-in/github", true),
                 ("standing/b", true),
             ])

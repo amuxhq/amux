@@ -237,13 +237,13 @@ fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
         return column([header(look, asks), offers]).gap(4.0);
     }
     maybe(sandbox.first.as_ref(), |first| {
-        let files = first.env.iter().map(|file| {
+        let files = first.files.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
             let tick = tick(look, &file.path, more, file.on, offer(&file.turn));
             line(look, nothing(), tick, nothing())
         });
         let files = group(look, PLAIN, files);
-        let over = maybe(first.env_words.as_ref(), |over| {
+        let over = maybe(first.files_words.as_ref(), |over| {
             margin([note(look, over, MUTED)])
         });
         let said = noted(look, Some(&first.title), &first.words, MUTED);

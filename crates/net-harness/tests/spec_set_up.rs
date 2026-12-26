@@ -326,7 +326,7 @@ async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
 async fn a_new_sandbox_has_its_persons_env_with_what_resume_adds() {
     const ADDS: &str = "grep -q ^DATABASE_URL= .env || echo DATABASE_URL=here >> .env";
     let mut story = Story::new(&[]).await;
-    share_env(&story.world, SHOP, "PORT=3000\n");
+    share_env_file(&story.world, SHOP, "PORT=3000\n");
     let resumes = format!("mkdir -p .agents && echo '{ADDS}' > .agents/resume");
     let steps = [runs(&resumes), proposes(WORKS), says_and_ends(OPENED)];
     story.start(steps.concat()).await;
@@ -512,7 +512,7 @@ async fn what_cannot_be_set_up_says_why() {
 async fn no_disk_is_kept_with_a_secret_on_it() {
     let mut story = Story::new(&[(".gitignore", "node_modules*\n.env\n")]).await;
     let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
-    share_env(&story.world, SHOP, &env);
+    share_env_file(&story.world, SHOP, &env);
     let sign_in = wire::SharedSignIn {
         secret: "gho_PretendPretend0123456789".into(),
         ..wire::SharedSignIn::default()
@@ -691,12 +691,12 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     String::from_utf8(looked.stdout).unwrap()
 }
 
-fn share_env(world: &World, address: &str, contents: &str) {
-    let env = wire::SharedEnvFile {
+fn share_env_file(world: &World, address: &str, contents: &str) {
+    let env = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
     };
     let desk = world.net.runtime("desk").unwrap();
-    let name = format!("env/{address}/.env");
+    let name = format!("file/{address}//.env");
     desk.shared().set(&name, env.encode_to_vec()).unwrap();
 }
 
@@ -791,7 +791,7 @@ async fn a_real_claude_sets_a_repository_up() {
     let is_ours = real.repository_key.is_some();
     if is_ours {
         let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
-        share_env(&story.world, &real.repository, &env);
+        share_env_file(&story.world, &real.repository, &env);
     }
     let up = awake(&story.world);
     let most = tokio::time::Instant::now() + Duration::from_secs(20 * 60);

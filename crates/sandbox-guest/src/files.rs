@@ -11,20 +11,30 @@ use std::path::{Component, Path, PathBuf};
 
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
-use wire::{SharedEnvFile, SharedValue};
+use wire::{SharedFile, SharedValue};
 
 use crate::sign_ins::Places;
 
 fn record(places: &Places) -> PathBuf {
-    places.private.join("env-files")
+    places.private.join("files")
+}
+
+/// Where a repository's files are in the list its person's devices share.
+pub const FILE: &str = "file/";
+
+/// The name `path`, in the repository at `repository`, is kept under. The
+/// `//` is where the repository ends: `host/a/b` and `host/a/b/c` may both be
+/// one, and neither gets the other's files.
+pub fn file_name(repository: &str, path: &str) -> String {
+    format!("{FILE}{repository}//{path}")
 }
 
 /// The paths `values` holds files for in `repository`, each inside it.
-pub fn env_paths<'a>(
+pub fn file_paths<'a>(
     values: &'a [SharedValue],
     repository: &str,
 ) -> impl Iterator<Item = &'a str> + use<'a> {
-    let prefix = format!("env/{repository}/");
+    let prefix = file_name(repository, "");
     values
         .iter()
         .filter(|value| value.value.is_some())
@@ -53,7 +63,7 @@ pub fn apply(
         Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
         Err(error) => return Err(error),
     };
-    let prefix = format!("env/{repository}/");
+    let prefix = file_name(repository, "");
     let mut now = BTreeMap::new();
     for value in values {
         let (Some(path), Some(file)) = (value.name.strip_prefix(&prefix), value.value.as_deref())
@@ -64,9 +74,7 @@ pub fn apply(
         if !Path::new(path).components().all(inside) || is_tracked(path) {
             continue;
         }
-        let contents = SharedEnvFile::decode(file)
-            .map_err(io::Error::other)?
-            .contents;
+        let contents = SharedFile::decode(file).map_err(io::Error::other)?.contents;
         let hash: String = Sha256::digest(&contents)
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -107,10 +115,10 @@ mod tests {
         let project = dir.path().join("shop");
         std::fs::create_dir_all(&project).unwrap();
         let file = |path: &str, text: &str| SharedValue {
-            name: format!("env/github.com/acme/shop/{path}"),
+            name: format!("file/github.com/acme/shop//{path}"),
             stamp: None,
             value: Some(
-                SharedEnvFile {
+                SharedFile {
                     contents: text.as_bytes().to_vec(),
                 }
                 .encode_to_vec(),

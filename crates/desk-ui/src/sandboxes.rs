@@ -205,7 +205,7 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         // What its new sandboxes get is of no use before it can be set up.
         [maybe(it.why.as_ref(), quiet), size.stiff(), more_does],
     );
-    let files = it.env.iter().map(|(path, remove)| {
+    let files = it.files.iter().map(|(path, remove)| {
         row([
             mark(icons::FILE, 12.0, TERTIARY).stiff(),
             words(span(path.clone(), SMALL_CODE, SECONDARY)).cut_middle(),

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use node::Launch;
-use node::shared::env_files::env_paths;
+use node::shared::files::file_paths;
 use node::shared::providers::{Accounts, connected};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
@@ -19,8 +19,8 @@ use tokio::sync::mpsc;
 use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
 use wire::{
-    ConnectSandboxProviderRequest, DisconnectSandboxProviderRequest, FindEnvFilesRequest,
-    SandboxProviderKind as Kind, SetEnvFileRequest, ShareEnvFilesRequest,
+    ConnectSandboxProviderRequest, DisconnectSandboxProviderRequest, FindFilesRequest,
+    SandboxProviderKind as Kind, SetFileRequest, ShareFilesRequest,
 };
 
 use crate::support;
@@ -192,7 +192,7 @@ fn git(at: &Path, args: &[&str]) {
 /// production not picked and none from an ignored folder of packages; those
 /// the person picks are kept for the repository's sandboxes.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_checkouts_env_files_are_offered_and_the_picked_ones_kept() {
+async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     let install = Install::new();
     let shop = install.path("shop");
     let write = |path: &str, text: &str| {
@@ -222,7 +222,7 @@ async fn a_checkouts_env_files_are_offered_and_the_picked_ones_kept() {
     let repository = "github.com/acme/shop".to_owned();
     let mut find = async || {
         let repository = repository.clone();
-        let found = service.find_env_files(FindEnvFilesRequest { repository });
+        let found = service.find_files(FindFilesRequest { repository });
         let files = found.await.unwrap().into_inner().files;
         files
             .into_iter()
@@ -251,26 +251,50 @@ async fn a_checkouts_env_files_are_offered_and_the_picked_ones_kept() {
         expected.map(|(path, picked)| (path.to_owned(), picked))
     );
 
-    let kept = || runtime.shared().read(|list| env_paths(list, &repository));
-    let share = |paths: &[&str]| ShareEnvFilesRequest {
+    let kept = || runtime.shared().read(|list| file_paths(list, &repository));
+    let share = |paths: &[&str]| ShareFilesRequest {
         repository: repository.clone(),
         paths: paths.iter().map(|path| (*path).to_owned()).collect(),
     };
-    let outside = service.share_env_files(share(&[".env", "../.env"])).await;
+    let outside = service.share_files(share(&[".env", "../.env"])).await;
     assert_eq!(outside.unwrap_err().code(), tonic::Code::InvalidArgument);
     assert!(kept().is_empty());
     service
-        .share_env_files(share(&[".env", "web/.env.local"]))
+        .share_files(share(&[".env", "web/.env.local"]))
         .await
         .unwrap();
     assert_eq!(kept(), [".env", "web/.env.local"]);
-    let forget = SetEnvFileRequest {
+    let forget = SetFileRequest {
         repository: repository.clone(),
         path: ".env".into(),
         contents: None,
     };
-    service.set_env_file(forget).await.unwrap();
+    service.set_file(forget).await.unwrap();
     assert_eq!(kept(), ["web/.env.local"]);
+
+    // Its name would read as a file of `github.com/acme`.
+    let doubled = "github.com/acme//shop".to_owned();
+    let refused = [
+        service
+            .find_files(FindFilesRequest {
+                repository: doubled.clone(),
+            })
+            .await
+            .map(drop),
+        service
+            .set_file(SetFileRequest {
+                repository: doubled,
+                path: ".env".into(),
+                contents: Some(b"A=1".to_vec()),
+            })
+            .await
+            .map(drop),
+    ];
+    for answer in refused {
+        let said = answer.unwrap_err();
+        assert_eq!(said.code(), tonic::Code::InvalidArgument);
+        assert!(said.message().contains("//"), "{}", said.message());
+    }
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }

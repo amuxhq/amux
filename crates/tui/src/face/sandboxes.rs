@@ -4,7 +4,7 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    EnvTick, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet, SandboxesAct,
+    FileTick, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet, SandboxesAct,
     SandboxesPage, SizeChoice,
 };
 use app_core::{Act, ByteKey, FieldId, Offer};
@@ -67,7 +67,7 @@ fn notice(doc: &mut Doc, it: &SandboxNotice, indent: usize) {
     buttons(doc, &it.buttons);
 }
 
-fn tick(doc: &mut Doc, it: &EnvTick) {
+fn tick(doc: &mut Doc, it: &FileTick) {
     let theme = doc.theme;
     doc.line().put("  ", theme.muted());
     press(doc, if it.on { "[x]" } else { "[ ]" }, &it.turn);
@@ -128,10 +128,10 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
     if let Some(first) = &it.first {
         let said = format!("{} {}", first.title, first.words);
         doc.para(&said, MARGIN, theme.muted());
-        if let Some(over) = &first.env_words {
+        if let Some(over) = &first.files_words {
             doc.para(over, MARGIN, theme.muted());
         }
-        for one in &first.env {
+        for one in &first.files {
             tick(&mut doc, one);
         }
     }
@@ -272,7 +272,7 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
         doc.line().put("  New sandboxes get", theme.faint());
         sizes(doc, &it.sizes);
     }
-    for (path, remove) in &it.env {
+    for (path, remove) in &it.files {
         doc.line()
             .put("  All get  ", theme.faint())
             .put(path, theme.muted())

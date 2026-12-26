@@ -238,7 +238,7 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     .held(HELD)
     .name(format!("{}, {line_of}, {more}", it.name))
     .menu(items);
-    let files = it.env.iter().map(|(path, remove)| {
+    let files = it.files.iter().map(|(path, remove)| {
         let path_of = words(span(path.clone(), look.small_mono, MUTED));
         let remove = small(look, remove, path, INK);
         match look.stacks() {

@@ -835,19 +835,19 @@ fn a_key_never_shows_and_is_never_said_in_a_line_of_debug() {
 // --- the first of a repository ------------------------------------------------
 
 #[test]
-fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_env_files() {
+fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
     let mut desk = desk_with(false, |at| {
         all_well(at);
         at.said.repositories.clear();
-        let file = |path: &str, picked| wire::FoundEnvFile {
+        let file = |path: &str, picked| wire::FoundFile {
             path: path.into(),
             picked,
         };
-        let found = wire::FindEnvFilesResponse {
+        let found = wire::FindFilesResponse {
             files: vec![file(".env", true), file(".env.production", false)],
             has_script: false,
         };
-        at.env.insert(SHOP.into(), found);
+        at.files.insert(SHOP.into(), found);
     });
     let first = desk.new_sandbox().first.clone().expect("it is the first");
     assert_eq!(first.title, "First sandbox for shop.");
@@ -856,10 +856,10 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_env_files(
         "Your agent sets shop up before it starts on your task. It takes a few minutes, once: \
          later sandboxes start ready."
     );
-    let ticks: Vec<(&str, bool)> = first.env.iter().map(|at| (&*at.path, at.on)).collect();
+    let ticks: Vec<(&str, bool)> = first.files.iter().map(|at| (&*at.path, at.on)).collect();
     assert_eq!(ticks, [(".env", true), (".env.production", false)]);
     assert!(
-        first.env[1]
+        first.files[1]
             .said
             .as_ref()
             .is_some_and(|it| it.contains("production"))
@@ -869,7 +869,7 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_env_files(
     let asked = desk.asked();
     assert_eq!(asked.len(), 2, "the files are shared and it is started");
     let share = asked.iter().find_map(|asked| match asked {
-        Request::ShareEnvFiles(share) => Some(share),
+        Request::ShareFiles(share) => Some(share),
         _ => None,
     });
     let share = share.expect("the files are shared");
@@ -1394,7 +1394,7 @@ fn the_only_other_device_once_unpaired_says_what_it_had_to_replace() {
     desk.says(|at| {
         at.to_replace = vec![
             "sign-in/claude".into(),
-            format!("env/{SHOP}/.env"),
+            format!("file/{SHOP}//.env"),
             "sign-in-of-a-newer-amux".into(),
         ];
     });
@@ -1529,7 +1529,7 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let mut desk = desk();
     desk.says(|at| {
         at.said.sign_ins = vec![sign_in("claude", true), sign_in("codex", false)];
-        at.said.repositories[0].env_paths = vec![".env".into()];
+        at.said.repositories[0].file_paths = vec![".env".into()];
     });
     desk.sandbox_is(|_| {});
     let page = desk.page().clone();
@@ -1553,9 +1553,9 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let size = set.size.as_ref().map(MachineSize::from);
     let (memory_gb, cpus) = (16, 8);
     assert_eq!(size, Some(MachineSize { memory_gb, cpus }));
-    assert_eq!(shop.env[0].0, ".env");
-    desk.press(&shop.env[0].1.act);
-    let Some(Request::SetEnvFile(gone)) = desk.asked().pop() else {
+    assert_eq!(shop.files[0].0, ".env");
+    desk.press(&shop.files[0].1.act);
+    let Some(Request::SetFile(gone)) = desk.asked().pop() else {
         panic!("the file is taken away");
     };
     assert_eq!((&*gone.path, &gone.contents), (".env", &None));

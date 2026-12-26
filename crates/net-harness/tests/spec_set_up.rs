@@ -99,6 +99,19 @@ impl Story {
         self.known().run.unwrap_or_default().standing()
     }
 
+    /// The device's word on the machine of the task it started last.
+    async fn until_task_is_said(&self, what: &str, is: impl Fn(&wire::SandboxStatus) -> bool) {
+        let mut service = self.world.service("desk").await;
+        let asked = wire::SubscribeSandboxesRequest {};
+        let said = service.subscribe_sandboxes(asked).await.unwrap();
+        until_said(&mut said.into_inner(), what, |now| {
+            let mut all = now.sandboxes.iter();
+            let one = all.find(|one| one.sandbox_id == self.world.sandbox.as_bytes())?;
+            is(one).then_some(())
+        })
+        .await;
+    }
+
     async fn until_stands(&self, wanted: SetUpStanding) {
         let what = format!("the setup to be {wanted:?}");
         let stood = self.world.until(&what, || async {
@@ -380,5 +393,146 @@ async fn a_setup_goes_on_wherever_its_device_was_stopped() {
     assert_eq!(chats.len(), 1);
     story.until_no_trial().await;
     assert_eq!(story.sandboxes().len(), 2);
+    story.world.end().await;
+}
+
+/// A package was added since the copy was made. The next task sets that up on
+/// its own machine and starts, and one more copy is made behind it, for those
+/// after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_lockfile_is_set_up_again_and_a_new_copy_made() {
+    let files = [
+        (".agents/setup", "cat package-lock.json >> node_modules\n"),
+        ("package-lock.json", "tea\n"),
+    ];
+    let mut story = Story::new(&files, Vec::new()).await;
+    story.start().await;
+    story.until_task_opens(0).await;
+    story.until_no_trial().await;
+    let mut known = story.known();
+    let old = known.copies[0].clone();
+
+    let changed = [("package-lock.json", "coffee\n")];
+    story.world.net.repository("acme/shop", &changed).unwrap();
+    // A copy is made afresh once a day at most.
+    let days = 2 * 24 * 60 * 60_000;
+    known.copies[0].made_at_ms -= days;
+    known.run.as_mut().unwrap().began_at_ms -= days;
+    let desk = story.world.net.runtime("desk").unwrap();
+    let known = known.encode_to_vec();
+    desk.shared().set(&format!("set-up/{SHOP}"), known).unwrap();
+    drop(desk);
+    story.start().await;
+    story.until_task_opens(1).await;
+    let had = story.in_task(1, "cat node_modules").await;
+    assert_eq!(had, "tea\ntea\ncoffee\n");
+
+    let fresh = story.world.until("a new copy", || async {
+        let known = story.known();
+        let is_new = known.copies.len() == 1 && known.copies[0].id != old.id;
+        is_new.then_some(()).ok_or(format!("{known:?}"))
+    });
+    fresh.await.unwrap();
+    story.until_no_trial().await;
+    story.start().await;
+    story.until_task_opens(2).await;
+    let had = story.in_task(2, "cat node_modules").await;
+    assert_eq!(had, "coffee\ncoffee\n");
+    assert_eq!(story.sandboxes().len(), 3, "no chat was asked");
+    story.world.end().await;
+}
+
+/// Somebody deleted the copy in the provider's console. The next task finds
+/// that out as it starts, and waits for another.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_is_gone_is_made_again() {
+    let files = [(".agents/setup", "echo ready >> node_modules\n")];
+    let mut story = Story::new(&files, Vec::new()).await;
+    story.start().await;
+    story.until_task_opens(0).await;
+    story.until_no_trial().await;
+    let old = story.known().copies[0].id.clone();
+    let copy = sandbox_core::provider::CopyRef(old.clone());
+    let provider = story.world.ground.provider();
+    provider.delete_copy(&copy).await.unwrap();
+    story.start().await;
+    story.until_task_opens(1).await;
+    assert_eq!(story.in_task(1, "cat node_modules").await, "ready\nready\n");
+    let copies = story.known().copies;
+    assert!(copies.len() == 1 && copies[0].id != old, "{copies:?}");
+    story.until_no_trial().await;
+    story.world.end().await;
+}
+
+/// The provider takes no more machines on the person's plan. The task has
+/// asked for none itself, and says all the same why nothing happens.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_waits_says_what_keeps_its_setup_from_going_on() {
+    let files = [(".agents/setup", "echo ready >> node_modules\n")];
+    let mut story = Story::new(&files, Vec::new()).await;
+    let refused = sandbox_core::provider::ProviderError::Plan {
+        said: "Your trial is over".into(),
+    };
+    story.folders().rules().refuse(Some(refused));
+    story.start().await;
+    let is = |one: &wire::SandboxStatus| {
+        one.trouble() == wire::SandboxTrouble::Plan && one.said == "Your trial is over"
+    };
+    story.until_task_is_said("the plan to be named", is).await;
+    assert_eq!(story.world.shared("desk").unwrap().machine, None);
+    story.folders().rules().refuse(None);
+    // As when the person comes back from the provider's page.
+    story.world.net.stop_daemon("desk").await.unwrap();
+    story.world.net.restart_daemon("desk").await.unwrap();
+    story.until_task_opens(0).await;
+    story.world.end().await;
+}
+
+/// The phone that began the setup is in a pocket when its next step is due.
+/// Nothing else can take it, so the sandbox sends the phone a notification,
+/// one, and the setup goes on when that is opened.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_setup_that_needs_its_device_calls_for_it() {
+    let looks = vec![
+        text("Let me look."),
+        Step::WaitFor {
+            path: PathBuf::from(".git/go"),
+        },
+    ];
+    let steps = [looks, offers(WORKS), says_it_is_done()].concat();
+    let mut story = Story::new(&[], steps).await;
+    let desk = story.world.net.runtime("desk").unwrap();
+    let phone = desk.host();
+    desk.want_notifications(Some(vec![5; 32]));
+    drop(desk);
+    story.start().await;
+    let chat = story.world.until("the chat to have its machine", || async {
+        let chat = story.sandboxes().into_iter();
+        let mut chat = chat.filter(|(_, one)| one.part() == SetUpPart::Chat);
+        let (id, one) = chat.next().ok_or("no chat")?;
+        let agent = Uuid::from_slice(&one.chat.ok_or("no agent")?.agent_id).unwrap();
+        Ok::<_, &str>((id, agent))
+    });
+    let (chat, agent) = chat.await.unwrap();
+    let task = std::mem::replace(&mut story.world.agent, agent);
+    story.world.until_says("desk", "Let me look.").await;
+    story.world.agent = task;
+    story.world.net.stop_daemon("desk").await.unwrap();
+    assert_eq!(story.world.net.relay().unwrap().pushes(), []);
+
+    let machines = story.world.machines().await;
+    let is_chat =
+        |one: &&sandbox_core::provider::Machine| one.name.0.contains(&chat.simple().to_string());
+    let machine = machines.iter().find(is_chat).unwrap();
+    let shop = story.folders().folder(&machine.id).join("home/work/shop");
+    std::fs::write(shop.join(".git/go"), "").unwrap();
+    let called = story.world.until("the phone to be called", || async {
+        let pushes = story.world.net.relay().unwrap().pushes();
+        (!pushes.is_empty()).then_some(pushes).ok_or("not yet")
+    });
+    assert_eq!(called.await.unwrap(), [(Some(chat), vec![phone])]);
+
+    story.world.net.restart_daemon("desk").await.unwrap();
+    story.until_task_opens(0).await;
     story.world.end().await;
 }

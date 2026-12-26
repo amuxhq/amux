@@ -308,8 +308,6 @@ pub struct Edge {
     server: bool,
     identity: DeviceIdentity,
     trust: SharedTrustStore,
-    /// The session tickets this profile issues, kept across restarts.
-    tickets: Arc<SessionTickets>,
     runtime: Weak<ProfileRuntime>,
     local_host: LiveLocalHost,
     channels: Arc<ChannelPool>,
@@ -570,7 +568,6 @@ impl Edge {
             dir: dir.to_owned(),
             identity,
             trust,
-            tickets,
             runtime: runtime.clone(),
             local_host,
             channels,

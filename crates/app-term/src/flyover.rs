@@ -318,9 +318,10 @@ pub(crate) fn view(
                         let (name, detail) = (one.name.clone(), String::new());
                         named(What::Named { name, detail }, one.chosen, &one.pick)
                     });
-                    let more = sandbox.offers.iter().map(|one| {
-                        let (name, detail) = (one.name.clone(), one.about.clone());
-                        named(What::Connect { name, detail }, false, &one.connect.act)
+                    let more = sandbox.offers.iter().filter_map(|one| {
+                        let (name, detail) = (one.choose.clone()?, one.about.clone());
+                        let connect = &one.connect.as_ref()?.act;
+                        Some(named(What::Connect { name, detail }, false, connect))
                     });
                     on.chain(more).collect()
                 }

@@ -32,6 +32,8 @@ mod resumption;
 mod review_files;
 mod reviews;
 mod sandbox_accounts;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+mod sandbox_servers;
 mod sandboxed;
 mod settings;
 mod shared;

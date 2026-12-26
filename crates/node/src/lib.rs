@@ -39,11 +39,15 @@ pub use host_settings::SettingsOptions;
 mod hosts;
 mod install;
 mod names;
+#[cfg(windows)] // out of scope on Windows: holding sandboxes
+mod no_server;
 mod offers;
 pub mod onboarding;
 mod outbox;
 mod outside;
 pub mod own_agents;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+pub mod own_server;
 pub mod pairing;
 mod peer_calls;
 mod plain_paths;

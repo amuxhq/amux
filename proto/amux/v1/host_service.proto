@@ -48,6 +48,18 @@ service HostService {
   // be asked, and the stream ends. Each message replaces the one before. A
   // person's to ask, refused to an agent.
   rpc ListStartPoints(ListStartPointsRequest) returns (stream ListStartPointsResponse);
+  // Turns sandboxes on for this server, as HostEntry.sandbox_server offers
+  // them. Answered once root let it begin, or didn't: the server does the rest
+  // by itself, and its entry says how far it is. Asked again while they are
+  // on, it changes nothing. A person's act, refused to an agent.
+  rpc SetUpSandboxServer(SetUpSandboxServerRequest) returns (SetUpSandboxServerResponse);
+  // Changes what sandboxes on this server may have. What is awake stays
+  // awake. Refused, as turning them off is, where an administrator set them
+  // up. A person's act, refused to an agent.
+  rpc ChangeSandboxServer(ChangeSandboxServerRequest) returns (ChangeSandboxServerResponse);
+  // Turns sandboxes off for this server, which deletes every one there and
+  // its chats on every device. A person's act, refused to an agent.
+  rpc TurnOffSandboxServer(TurnOffSandboxServerRequest) returns (TurnOffSandboxServerResponse);
 }
 
 message ListStartPointsRequest {
@@ -173,3 +185,37 @@ message RemoveFolderRequest {
 }
 
 message RemoveFolderResponse {}
+
+message SetUpSandboxServerRequest {
+  // What all sandboxes there may have between them.
+  uint32 memory_gb = 1;
+  uint32 disk_gb = 2;
+  // The account's password on the server, where `sudo` asks for one. It is
+  // given to `sudo` once and kept nowhere.
+  optional string password = 3;
+}
+
+message SetUpSandboxServerResponse {
+  SetUpServerOutcome outcome = 1;
+}
+
+message ChangeSandboxServerRequest {
+  uint32 memory_gb = 1;
+  uint32 disk_gb = 2;
+}
+
+message ChangeSandboxServerResponse {}
+
+message TurnOffSandboxServerRequest {}
+
+message TurnOffSandboxServerResponse {}
+
+enum SetUpServerOutcome {
+  SET_UP_SERVER_OUTCOME_UNSPECIFIED = 0;
+  SET_UP_SERVER_OUTCOME_STARTED = 1;
+  // Another password may be tried.
+  SET_UP_SERVER_OUTCOME_WRONG_PASSWORD = 2;
+  // `sudo` doesn't let this account, whatever its password: an administrator
+  // does it.
+  SET_UP_SERVER_OUTCOME_NOT_ALLOWED = 3;
+}

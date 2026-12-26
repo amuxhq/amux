@@ -661,6 +661,7 @@ impl Daemon {
                 }
                 self.providers_said(host, entry.providers);
                 self.folders_said(host, entry.folders);
+                self.sandbox_server_said(host, entry.sandbox_server);
                 self.experiments_said(host, entry.experimental);
                 self.push_key_said(host, entry.push_key, out);
                 return;

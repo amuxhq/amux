@@ -91,6 +91,9 @@ macro_rules! with_calls {
             Change Host HostService remove_folder RemoveFolder(wire::RemoveFolderRequest) -> wire::RemoveFolderResponse;
             Change Host HostService refresh_limits RefreshLimits(wire::RefreshLimitsRequest) -> wire::RefreshLimitsResponse;
             Change Host HostService redeem_reset RedeemReset(wire::RedeemResetRequest) -> wire::RedeemResetResponse;
+            Change Host HostService set_up_sandbox_server SetUpSandboxServer(wire::SetUpSandboxServerRequest) -> wire::SetUpSandboxServerResponse;
+            Change Host HostService change_sandbox_server ChangeSandboxServer(wire::ChangeSandboxServerRequest) -> wire::ChangeSandboxServerResponse;
+            Change Host HostService turn_off_sandbox_server TurnOffSandboxServer(wire::TurnOffSandboxServerRequest) -> wire::TurnOffSandboxServerResponse;
 
             Change Host AgentService create_agent CreateAgent(wire::CreateAgentRequest) -> wire::CreateAgentResponse;
             Change Host AgentService send_input SendInput(wire::SendInputRequest) -> wire::SendInputResponse;

@@ -7,16 +7,18 @@
 //! settings are: an agent, here or on a paired host, is refused. So is one
 //! redeeming a reset of a provider's account, which cannot be undone.
 
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
-    ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
-    ListStartPointsRequest, ListStartPointsResponse, PinFolderRequest, PinFolderResponse,
-    RedeemResetRequest, RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse,
-    RemoveFolderRequest, RemoveFolderResponse,
+    ChangeSandboxServerRequest, ChangeSandboxServerResponse, ErrorCode, GetActivityRequest,
+    GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse, ListStartPointsRequest,
+    ListStartPointsResponse, PinFolderRequest, PinFolderResponse, RedeemResetRequest,
+    RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest,
+    RemoveFolderResponse, SetUpSandboxServerRequest, SetUpSandboxServerResponse,
+    TurnOffSandboxServerRequest, TurnOffSandboxServerResponse,
 };
 
 use crate::api::Entry;
@@ -38,6 +40,19 @@ pub(in crate::api) fn mount(
 #[derive(Clone)]
 struct Offers {
     runtime: Weak<ProfileRuntime>,
+}
+
+impl Offers {
+    /// This host as a place for sandboxes, for a person to change.
+    fn as_server<T>(&self, request: &Request<T>) -> Result<Arc<ProfileRuntime>, Status> {
+        if let Caller::Agent { .. } = Caller::of(request)? {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person decides about the sandboxes a server holds",
+            )));
+        }
+        upgrade(&self.runtime)
+    }
 }
 
 #[tonic::async_trait]
@@ -114,6 +129,37 @@ impl HostService for Offers {
         Ok(Response::new(RedeemResetResponse {
             outcome: outcome as i32,
         }))
+    }
+
+    async fn set_up_sandbox_server(
+        &self,
+        request: Request<SetUpSandboxServerRequest>,
+    ) -> Result<Response<SetUpSandboxServerResponse>, Status> {
+        let server = self.as_server(&request)?;
+        let outcome = server.set_up_server(request.into_inner()).await;
+        Ok(Response::new(SetUpSandboxServerResponse {
+            outcome: outcome.map_err(status)? as i32,
+        }))
+    }
+
+    async fn change_sandbox_server(
+        &self,
+        request: Request<ChangeSandboxServerRequest>,
+    ) -> Result<Response<ChangeSandboxServerResponse>, Status> {
+        let server = self.as_server(&request)?;
+        let ChangeSandboxServerRequest { memory_gb, disk_gb } = request.into_inner();
+        let amounts = vm_core::Amounts { memory_gb, disk_gb };
+        server.change_server(amounts).await.map_err(status)?;
+        Ok(Response::new(ChangeSandboxServerResponse {}))
+    }
+
+    async fn turn_off_sandbox_server(
+        &self,
+        request: Request<TurnOffSandboxServerRequest>,
+    ) -> Result<Response<TurnOffSandboxServerResponse>, Status> {
+        let server = self.as_server(&request)?;
+        server.turn_off_server().await.map_err(status)?;
+        Ok(Response::new(TurnOffSandboxServerResponse {}))
     }
 
     async fn remove_folder(

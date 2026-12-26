@@ -51,6 +51,10 @@ pub struct Sandboxes {
     pub asked: Vec<Request>,
     /// The sandboxes wanted awake just now.
     pub awake: Vec<Vec<u8>>,
+    /// What the device says of being a server for them, on its own entry.
+    pub server: Option<wire::SandboxServer>,
+    /// The password `sudo` takes there.
+    pub sudo: String,
     /// Paired machines its fleet lists as its sandboxes, and whether each
     /// is asleep.
     pub(crate) hosts: BTreeMap<Vec<u8>, bool>,
@@ -134,11 +138,20 @@ pub(crate) fn answer(
             | Request::RecoverMachine(_)
             | Request::DeleteMachine(_)
             | Request::ListStartPoints(_)
+            | Request::SetUpSandboxServer(_)
+            | Request::ChangeSandboxServer(_)
+            | Request::TurnOffSandboxServer(_)
     );
     if !is_theirs {
         return Err(request);
     }
-    if !on {
+    let of_a_server = matches!(
+        request,
+        Request::SetUpSandboxServer(_)
+            | Request::ChangeSandboxServer(_)
+            | Request::TurnOffSandboxServer(_)
+    );
+    if !on && !of_a_server {
         return Ok(one(async { Err(no_such_service()) }));
     }
     macro_rules! done {
@@ -228,10 +241,6 @@ pub(crate) fn answer(
                                 let words = "This key isn’t one of ours.".to_owned();
                                 (Ok(Connected::Refused(words)), false)
                             }
-                            Step::ServerHostId(host) => match kept.borrow_mut().refuses.take() {
-                                Some(words) => (Err(refused(words)), true),
-                                None => (Ok(Connected::ProviderId(host)), true),
-                            },
                         };
                         let event = event.map(|event| {
                             let event = Some(event);
@@ -329,6 +338,35 @@ pub(crate) fn answer(
         Request::SetDeviceYours(_) => done!(SetDeviceYours),
         Request::RecoverMachine(_) => done!(RecoverMachine),
         Request::DeleteMachine(_) => done!(DeleteMachine),
+        Request::SetUpSandboxServer(set_up) => {
+            use wire::sandbox_server::Standing;
+            use wire::{RootAccess, SetUpServerOutcome};
+            let mut kept = kept.borrow_mut();
+            let root = kept.server.as_ref().and_then(|at| match &at.standing {
+                Some(Standing::Offered(at)) => Some(at.root()),
+                _ => None,
+            });
+            let right = set_up.password.as_ref() == Some(&kept.sudo);
+            let outcome = match root {
+                Some(RootAccess::Free) => SetUpServerOutcome::Started,
+                Some(RootAccess::Password) if right => SetUpServerOutcome::Started,
+                Some(RootAccess::Password) => SetUpServerOutcome::WrongPassword,
+                _ => SetUpServerOutcome::NotAllowed,
+            };
+            kept.asked.push(request.clone());
+            let refuses = kept.refuses.take();
+            one(async move {
+                let outcome = outcome as i32;
+                match refuses {
+                    Some(words) => Err(refused(words)),
+                    None => Ok(Response::SetUpSandboxServer(Box::new(
+                        wire::SetUpSandboxServerResponse { outcome },
+                    ))),
+                }
+            })
+        }
+        Request::ChangeSandboxServer(_) => done!(ChangeSandboxServer),
+        Request::TurnOffSandboxServer(_) => done!(TurnOffSandboxServer),
         other => unreachable!("{:?} is not about sandboxes", other.kind()),
     })
 }

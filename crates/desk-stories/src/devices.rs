@@ -11,8 +11,8 @@ use app_core::{
 };
 use app_desk::{DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
-use app_world::{Machine, World};
-use wire::ByteKey;
+use app_world::{Machine, Sandboxes, World, shown};
+use wire::{ByteKey, RootAccess};
 
 use crate::desk::{Scene, Screens};
 
@@ -33,6 +33,8 @@ pub const SCENES: &[Scene] = &[
     adding_a_device,
     no_code,
     adding_over_ssh,
+    adding_a_server,
+    unpairing_a_server,
 ];
 
 /// A person at their Mac with Devices in front.
@@ -511,4 +513,33 @@ fn adding_over_ssh(screens: &Screens) {
     );
     assert_eq!(list.row("nova").place, DevicePlace::Paired);
     list.show(screens, "add.done");
+}
+
+/// One that can run sandboxes says so where adding it ends.
+fn adding_a_server(screens: &Screens) {
+    let mut w = World::new(1);
+    let (mac, atlas) = (w.machine(MAC), w.server("atlas"));
+    mac.sign_in(ADA);
+    mac.sandboxes(Sandboxes::all_well);
+    atlas.says_of_sandboxes(Some(shown::offered("ada", RootAccess::Password, "")));
+    w.reaches_over_ssh(mac, atlas, &[]);
+    let mut list = List::open(w, mac);
+    let offered = list.page().ssh.first().cloned().expect("atlas is offered");
+    list.press(&offered.add);
+    let choices = list.page().choosing.clone().expect("its choices are open");
+    list.press(&choices.add);
+    list.w.settle();
+    list.show(screens, "add.done-server");
+}
+
+fn unpairing_a_server(screens: &Screens) {
+    let mut w = World::new(1);
+    let (mac, atlas) = (w.machine(MAC), w.server("atlas"));
+    w.pair(mac, atlas);
+    mac.sandboxes(|at| at.on_a_server(atlas.host_id(), "atlas"));
+    atlas.says_of_sandboxes(Some(shown::held(|_| {})));
+    let mut list = List::open(w, mac);
+    let unpair = list.row("atlas").unpair;
+    list.press(&unpair);
+    list.show(screens, "hosts.unpair-server");
 }

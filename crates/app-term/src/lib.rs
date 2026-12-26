@@ -236,7 +236,6 @@ impl Shape for Term {
             | News::Previews(..) => {}
             // It lists no devices to start one from.
             News::NewAgentOn { .. } | News::NewAgentLike(_) => {}
-            News::AddDevice(_) => place.devices(),
             News::OpenSandboxes => place.page(Page::Sandboxes),
             // A new agent runs on it by the body's doing.
             News::SandboxesConnected { .. } => {}

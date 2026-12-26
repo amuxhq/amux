@@ -1,5 +1,10 @@
-//! The accounts sandboxes run on: connecting one with a key its person made
-//! there, or a server of theirs that is already paired, and forgetting it.
+//! What sandboxes run on: the accounts a person connects with a key they made
+//! there, and forgetting one; and their own servers, which nobody connects.
+//!
+//! A server puts itself on the list while sandboxes are on there and takes
+//! itself off when they are not. It alone writes that, so however many
+//! devices see it come there is one of it, and one nobody has said is this
+//! person's has no list of theirs to be on.
 
 use std::convert::Infallible;
 use std::fmt;
@@ -16,8 +21,11 @@ use tonic::body::Body;
 use tonic::codegen::http;
 use tower::ServiceExt as _;
 use wire::connect_sandbox_provider_response::Event;
-use wire::{ErrorCode, SandboxProviderKind as Kind, SharedSandboxProvider};
+use wire::{
+    DeviceStanding as Standing, ErrorCode, SandboxProviderKind as Kind, SharedSandboxProvider,
+};
 
+use super::devices::standing;
 use super::sign_ins::Answers;
 use super::{Shared, SharedError};
 use crate::HostId;
@@ -25,7 +33,8 @@ use crate::grpc::wire_error;
 use crate::reach::Unreached;
 use crate::runtime::ProfileRuntime;
 
-/// Where each connected account is kept, by an id picked as it is.
+/// Where each is kept: an account by an id picked as it is connected, a
+/// server by its own.
 pub const PROVIDER: &str = "sandbox-provider/";
 
 /// How an account is opened with its key; none for a kind that has none. A test opens pretend ones.
@@ -75,11 +84,23 @@ pub fn key_page(kind: Kind) -> Option<&'static str> {
     }
 }
 
-/// The accounts connected, by id.
+/// What sandboxes can run on, by id. A server its person took off their
+/// devices is none, though it still holds what is on it: it is one again once
+/// it is theirs again.
 pub fn connected(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandboxProvider)> {
-    list.under(PROVIDER).filter_map(|(id, _, value)| {
+    let held = list.under(PROVIDER).filter_map(|(id, _, value)| {
         Some((id.parse().ok()?, SharedSandboxProvider::decode(value).ok()?))
+    });
+    held.filter(|(_, held)| {
+        let said = HostId::from_slice(&held.server_host_id).map(|server| standing(list, server));
+        !matches!(said, Ok(Some(Standing::Removed | Standing::NotYours)))
     })
+}
+
+/// A mark for a person's machines at a provider, as in
+/// [`SharedSandboxProvider::mark`].
+fn mark() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..6].to_owned()
 }
 
 impl ProfileRuntime {
@@ -112,21 +133,28 @@ impl ProfileRuntime {
         Ok(futures_util::stream::iter([page]).chain(answers))
     }
 
-    /// Connects the paired server `host`, which says itself whether it holds
-    /// machines.
-    pub(crate) async fn connect_server(self: &Arc<Self>, host: HostId) -> Event {
-        if let Err(error) = self.machines_on(host).check().await {
-            return Event::Refused(error.to_string());
-        }
-        let server = SharedSandboxProvider {
-            kind: Kind::Server as i32,
-            label: self.host_name(host),
-            server_host_id: host.as_bytes().to_vec(),
-            ..Default::default()
+    /// Puts this server on the list, or takes it off, as sandboxes are on
+    /// here or not.
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    pub(crate) fn is_provider(&self, on: bool) {
+        let name = format!("{PROVIDER}{}", self.host());
+        let listed = self.shared().read(|list| list.get(&name).is_some());
+        let written = match (on, listed) {
+            (true, false) => {
+                let server = SharedSandboxProvider {
+                    kind: Kind::Server as i32,
+                    label: self.host_name(self.host()),
+                    server_host_id: self.host().as_bytes().to_vec(),
+                    mark: mark(),
+                    ..Default::default()
+                };
+                self.shared().set(&name, server.encode_to_vec())
+            }
+            (false, true) => self.shared().delete(&name),
+            _ => return,
         };
-        match keep(self.shared(), server) {
-            Ok(id) => Event::ProviderId(id.as_bytes().to_vec()),
-            Err(error) => Event::Refused(error.to_string()),
+        if let Err(error) = written {
+            tracing::warn!(%error, "the list doesn't say whether sandboxes run here");
         }
     }
 
@@ -156,8 +184,9 @@ impl ProfileRuntime {
     /// its person can end that, at the provider.
     pub(crate) fn disconnect_account(&self, id: &[u8]) -> Result<(), wire::Error> {
         let known = uuid::Uuid::from_slice(id).ok().filter(|id| {
-            self.shared()
-                .read(|list| connected(list).any(|(known, _)| known == *id))
+            self.shared().read(|list| {
+                connected(list).any(|(known, held)| known == *id && held.kind() != Kind::Server)
+            })
         });
         let id = known.ok_or_else(|| wire_error(ErrorCode::NotFound, "no such account"))?;
         self.shared()
@@ -189,21 +218,15 @@ async fn checked(
 /// Keeps an account. One already connected keeps its id and its mark, which
 /// its machines are named by, and takes the new key.
 fn keep(shared: &Shared, account: SharedSandboxProvider) -> Result<uuid::Uuid, SharedError> {
-    // Servers have no key, so theirs are the same and their hosts tell them
-    // apart.
     let same = |held: &SharedSandboxProvider| {
         held.kind == account.kind
-            && held.server_host_id == account.server_host_id
             && (held.key == account.key
                 || (held.label == account.label && !account.label.is_empty()))
     };
     let held = shared.read(|list| connected(list).find(|(_, held)| same(held)));
     let (id, mark) = match held {
         Some((id, held)) => (id, held.mark),
-        None => {
-            let id = uuid::Uuid::new_v4();
-            (id, id.simple().to_string()[..6].to_owned())
-        }
+        None => (uuid::Uuid::new_v4(), mark()),
     };
     let account = SharedSandboxProvider { mark, ..account };
     shared.set(&format!("{PROVIDER}{id}"), account.encode_to_vec())?;
@@ -224,7 +247,7 @@ impl ToHost {
         let runtime = self.runtime.upgrade().ok_or_else(gone)?;
         #[cfg(unix)] // out of scope on Windows: holding sandboxes
         if self.host == runtime.host() {
-            return crate::api::machines_here(self.runtime.clone(), request).await;
+            return crate::api::machines_here(&runtime, request).await;
         }
         let channel = runtime.reach(self.host).await.map_err(|why| {
             let said = why.error(&runtime.host_name(self.host)).message;

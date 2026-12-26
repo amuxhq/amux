@@ -1,5 +1,6 @@
-//! What a server does next with one virtual machine, and whether another
-//! fits. See the crate's README for the rules both keep.
+//! What a server does next with one virtual machine, whether another fits,
+//! and whether the server can hold any. See the crate's README for the rules
+//! they keep.
 
 #![forbid(unsafe_code)]
 
@@ -12,8 +13,18 @@ pub const LINK_SOCKET: &str = "amux-link-socket-bin";
 
 mod limits;
 mod machine;
+mod server;
 
-pub use limits::{
-    Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out, suggest,
-};
+pub use limits::{Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out};
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};
+pub use server::{
+    AT_WORK, Amounts, LEAST_DISK_GB, LEAST_MEMORY_GB, ROOT, Root, SANDBOX_GB, STATE, Server, Stage,
+    State, administrators_command, may_sudo,
+};
+
+/// The sandbox image this amux starts machines from, named by its digest so
+/// that it never changes. None until one is published.
+pub fn image() -> Option<&'static str> {
+    let name = include_str!("../../../sandbox/image.txt").trim();
+    (!name.is_empty()).then_some(name)
+}

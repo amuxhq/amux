@@ -53,7 +53,6 @@ pub const OLD_ENOUGH_TO_DROP: Duration = Duration::from_secs(24 * 60 * 60);
 /// What the server keeps for itself while machines run.
 const SPARE_MIB: u64 = 512;
 const MIB: u64 = 1 << 20;
-const GIB: u64 = 1 << 30;
 
 /// Whether a machine of `size_mib` may start beside machines that have
 /// `awake_mib` between them.
@@ -105,19 +104,11 @@ pub fn is_running_out(limits: Limits, awake_mib: u64, free: u64) -> bool {
     free < limits.needs(awake_mib, 20)
 }
 
-/// What to offer someone turning this on: three quarters of the memory that
-/// is free, and half the free disk, from 50 GB to 500 GB, with 20 GB left.
-/// Memory in MiB, disk in bytes.
-pub fn suggest(free_memory_mib: u64, free_disk: u64) -> (u64, u64) {
-    let disk = (free_disk / 2)
-        .clamp(50 * GIB, 500 * GIB)
-        .min(free_disk.saturating_sub(20 * GIB));
-    (free_memory_mib / 4 * 3, disk)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GIB: u64 = 1 << 30;
 
     const LIMITS: Limits = Limits {
         memory_mib: 24 * 1024,
@@ -175,12 +166,5 @@ mod tests {
         assert_eq!(at(25 * GIB), Admission::Drop(vec![2]));
         assert_eq!(at(23 * GIB), Admission::Drop(vec![2, 3]));
         assert_eq!(at(18 * GIB), Admission::Wait(Full::Disk));
-    }
-
-    #[test]
-    fn a_small_disk_keeps_20_gb() {
-        assert_eq!(suggest(64_000, 1000 * GIB), (48_000, 500 * GIB));
-        assert_eq!(suggest(8000, 60 * GIB).1, 40 * GIB);
-        assert_eq!(suggest(8000, 10 * GIB).1, 0);
     }
 }

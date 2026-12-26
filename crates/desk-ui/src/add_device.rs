@@ -287,6 +287,14 @@ pub fn adding_page(desk: &DeskScreen, adding: &AddingView, profile: &ByteKey) ->
             });
             column([
                 column([words(span(paired, BODY, TEXT)), taken, by_hand]).gap(8.0),
+                maybe(adding.sandboxes.as_ref(), |set_up| {
+                    let can = two_lines(
+                        format!("{} can run sandboxes too", device(&adding.name)),
+                        "Give an agent a machine of its own there",
+                    );
+                    let set_up = small_button(&set_up.label, Tone::Quiet, offer(&set_up.act));
+                    card([pictured(device_tile(icons::BOX, 28.0), can, set_up)])
+                }),
                 button("Done", Tone::Primary, offer(&adding.put_away))
                     .key(Key::Enter)
                     .side(Align::Start),
@@ -380,6 +388,9 @@ pub fn unpairs(it: &UnpairQuestion, mac: bool) -> El<Do> {
         "Unpair"
     };
     let more = column([
+        maybe(it.sandboxes.as_ref(), |stay| {
+            words(span(stay.clone(), BODY, SECONDARY))
+        }),
         ticks_others(true, &it.others, it.others_too, [&it.turn_on, &it.turn_off]),
         maybe(it.failed.as_ref(), |why| {
             words(span(said::still_paired(why), BODY, FAILURE)).selects()

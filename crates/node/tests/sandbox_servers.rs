@@ -1,0 +1,412 @@
+//! A person's own server as a place for their sandboxes, seen from another
+//! device of theirs.
+
+use std::time::Duration;
+
+use node::own_server::Places;
+use node::own_server::pretend::{PretendServer, Sudo};
+use node::shared::providers::connected;
+use node::shared::sandboxes::{is_deleted, sandboxes};
+use node::{Launch, ProfileRuntime};
+use sandbox_core::provider::{CopyName, From, MachineName, MachineRef, Power, ProviderError, Size};
+use sandbox_providers::SandboxProvider;
+use support::synthetic::quiet_launch;
+use support::*;
+use vm_core::{Amounts, Stage};
+use wire::sandbox_server::Standing;
+use wire::{
+    MachinesPreparing, RootAccess, SandboxServer, SetUpServerOutcome, SharedSandboxProvider,
+};
+
+use crate::peer_server::Pair;
+use crate::support;
+
+const AMOUNTS: Amounts = Amounts {
+    memory_gb: 40,
+    disk_gb: 150,
+};
+
+async fn seen(pair: &Pair, what: &str, is: impl Fn(&SandboxServer) -> bool) -> SandboxServer {
+    let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
+    until(what, || async {
+        let said = laptop
+            .host_entry_of(desk)
+            .and_then(|entry| entry.sandbox_server);
+        said.clone()
+            .filter(|said| is(said))
+            .ok_or_else(|| format!("{said:?}"))
+    })
+    .await
+    .unwrap()
+}
+
+/// What a server can offer, how far getting it ready is, and what it has
+/// then, are on every device as they are on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_says_how_it_stands_to_every_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    let told = seen(&pair, "what it offers", |_| true).await;
+    let Some(Standing::Offered(offered)) = &told.standing else {
+        panic!("{told:?}");
+    };
+    assert_eq!(
+        (offered.root(), offered.memory_gb, offered.disk_gb),
+        (RootAccess::Password, 40, 150)
+    );
+    assert_eq!((told.account.as_str(), told.free_disk_gb), ("ada", 310));
+    let laptop = pair.laptop_runtime.host_entry();
+    assert_eq!(laptop.sandbox_server, None, "the laptop is no server");
+
+    let held = |said: &SandboxServer| match &said.standing {
+        Some(Standing::Held(held)) => Some(held.clone()),
+        _ => None,
+    };
+    server.prepares(Some(MachinesPreparing {
+        downloaded_percent: Some(40),
+        problem: String::new(),
+    }));
+    server.says(AMOUNTS, Stage::On);
+    let serving = server.serve();
+    let told = seen(&pair, "how much is downloaded", |said| {
+        held(said).is_some_and(|held| held.downloaded_percent.is_some())
+    })
+    .await;
+    let told = held(&told).unwrap();
+    assert!(told.getting_ready);
+    assert_eq!((told.memory_gb, told.downloaded_percent), (40, Some(40)));
+
+    server.prepares(None);
+    let told = seen(&pair, "it ready", |said| {
+        held(said).is_some_and(|held| !held.getting_ready)
+    })
+    .await;
+    assert_eq!(held(&told).unwrap().used_disk_gb, 23);
+
+    serving.abort();
+    server.goes();
+    seen(&pair, "it off again", |said| {
+        matches!(said.standing, Some(Standing::Offered(_)))
+    })
+    .await;
+}
+
+/// What a device's sandboxes can run on, by id.
+fn providers(runtime: &ProfileRuntime) -> Vec<(uuid::Uuid, SharedSandboxProvider)> {
+    runtime.shared().read(|list| connected(list).collect())
+}
+
+async fn providers_are(
+    runtime: &ProfileRuntime,
+    what: &str,
+    ids: &[uuid::Uuid],
+) -> Vec<(uuid::Uuid, SharedSandboxProvider)> {
+    until(what, || async {
+        let now = providers(runtime);
+        let at: Vec<_> = now.iter().map(|(id, _)| *id).collect();
+        (at == ids).then_some(now).ok_or_else(|| format!("{at:?}"))
+    })
+    .await
+    .unwrap()
+}
+
+/// A server with sandboxes on is a place to run them on every device of its
+/// person's, once and with nothing to connect, for as long as they are on. On
+/// a device whose person hasn't said the server is theirs, it is none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    server.says(AMOUNTS, Stage::On);
+    let serving = server.serve();
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    let (laptop, desk) = (&pair.laptop_runtime, &pair.desk_runtime);
+    let id = desk.host();
+    let there = providers_are(desk, "it on its own list", &[id]).await;
+    assert_eq!(there[0].1.mark.len(), 6);
+    assert!(providers(laptop).is_empty(), "nobody said it is theirs");
+
+    laptop.say_yours(id, true).unwrap();
+    assert_eq!(providers_are(laptop, "it here", &[id]).await, there);
+    let open = laptop.open_account(&there[0].1).expect("a server");
+    assert_eq!(open.list().await.unwrap().machines, []);
+
+    // Not theirs after all: it still has what is on it, under the same mark.
+    laptop.say_yours(id, false).unwrap();
+    providers_are(laptop, "it gone from here", &[]).await;
+    laptop.say_yours(id, true).unwrap();
+    assert_eq!(providers_are(laptop, "it here again", &[id]).await, there);
+
+    serving.abort();
+    server.goes();
+    providers_are(laptop, "it off everywhere", &[]).await;
+}
+
+/// Turning it on from another device: root is let in once by the account's
+/// password, which is in nothing but `sudo`'s input; the server follows by
+/// itself. Asked again, it changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_set_up_from_another_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    seen(&pair, "what it offers", |_| true).await;
+    let desk = pair.desk_runtime.host();
+    let to_desk = addressed(&pair.laptop_runtime, &desk.to_string()).await;
+    let set_up = async |memory_gb, password: Option<&str>| {
+        let asked = wire::SetUpSandboxServerRequest {
+            memory_gb,
+            disk_gb: 150,
+            password: password.map(str::to_owned),
+        };
+        assert!(!format!("{asked:?}").contains("sesame"));
+        let mut there = wire::host_service_client(to_desk.clone());
+        let answer = there.set_up_sandbox_server(asked).await;
+        answer.map(|answer| answer.into_inner().outcome())
+    };
+
+    let too_much = set_up(63, Some("open sesame")).await.unwrap_err();
+    assert_eq!(too_much.message(), "This server has 62 GB of memory.");
+    let nothing_typed = set_up(40, None).await.unwrap_err();
+    assert_eq!(nothing_typed.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(server.asked(), "-k -n true\n", "found out as it started");
+    let wrong = set_up(40, Some("sesame")).await.unwrap();
+    assert_eq!(wrong, SetUpServerOutcome::WrongPassword);
+    let right = set_up(40, Some("open sesame")).await.unwrap();
+    assert_eq!(right, SetUpServerOutcome::Started);
+    let told = seen(&pair, "it on", |said| {
+        matches!(said.standing, Some(Standing::Held(_)))
+    })
+    .await;
+    let Some(Standing::Held(held)) = told.standing else {
+        unreachable!()
+    };
+    assert_eq!((held.memory_gb, held.disk_gb), (40, 150));
+
+    let asked = server.asked();
+    assert_eq!(set_up(24, None).await.unwrap(), SetUpServerOutcome::Started);
+    assert_eq!(server.asked(), asked, "root isn't asked for what is done");
+    assert_eq!(asked.lines().count(), 3);
+    assert!(asked.lines().all(|line| line.starts_with("-k ")), "{asked}");
+    assert!(!asked.contains("sesame"), "{asked}");
+}
+
+/// A server whose `sudo` won't have the account, or that has none, says that
+/// an administrator is needed, on every device and from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_lets_nobody_in_asks_for_its_administrator() {
+    for sudo in [Sudo::DoesNotKnow, Sudo::Missing] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = PretendServer::new(dir.path().join("server"));
+        let pair = Pair::with(Launch {
+            own_server: Some(server.places()),
+            ..quiet_launch()
+        })
+        .await;
+        seen(&pair, "what it offers", |_| true).await;
+        server.sudo(sudo);
+        let desk = pair.desk_runtime.host();
+        let to_desk = addressed(&pair.laptop_runtime, &desk.to_string()).await;
+        let asked = wire::SetUpSandboxServerRequest {
+            memory_gb: 40,
+            disk_gb: 150,
+            password: Some("open sesame".to_owned()),
+        };
+        let mut there = wire::host_service_client(to_desk);
+        let answer = there.set_up_sandbox_server(asked).await.unwrap();
+        let outcome = answer.into_inner().outcome();
+        assert_eq!(outcome, SetUpServerOutcome::NotAllowed, "{sudo:?}");
+        seen(&pair, "that an administrator is needed", |said| {
+            matches!(&said.standing, Some(Standing::Offered(offered))
+                if offered.root() == RootAccess::Administrator)
+        })
+        .await;
+    }
+}
+
+/// Where `sudo` asks for nothing, nothing is typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_whose_sudo_is_free_is_set_up_without_a_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    server.sudo(Sudo::Free);
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    seen(&pair, "that sudo is free", |said| {
+        matches!(&said.standing, Some(Standing::Offered(offered))
+            if offered.root() == RootAccess::Free)
+    })
+    .await;
+    let mut here = wire::host_service_client(addressed(&pair.desk_runtime, "amux.local").await);
+    let asked = wire::SetUpSandboxServerRequest {
+        memory_gb: 8,
+        disk_gb: 20,
+        password: None,
+    };
+    let answer = here.set_up_sandbox_server(asked).await.unwrap();
+    assert_eq!(answer.into_inner().outcome(), SetUpServerOutcome::Started);
+    // What isn't a server has nobody to ask.
+    let mut laptop = wire::host_service_client(addressed(&pair.laptop_runtime, "amux.local").await);
+    let refused = laptop
+        .set_up_sandbox_server(wire::SetUpSandboxServerRequest::default())
+        .await;
+    assert_eq!(refused.unwrap_err().code(), tonic::Code::FailedPrecondition);
+}
+
+/// Neither changing the amounts nor turning it off asks for a password. When
+/// it is off, its sandboxes are deleted on every device; those elsewhere stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_changed_and_turned_off_from_another_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = PretendServer::new(dir.path().join("server"));
+    server.says(AMOUNTS, Stage::On);
+    let _serving = server.serve();
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
+    laptop.say_yours(desk, true).unwrap();
+    providers_are(laptop, "the server here", &[desk]).await;
+    let to_desk = addressed(laptop, &desk.to_string()).await;
+    let there = || wire::host_service_client(to_desk.clone());
+    let change = async |memory_gb, disk_gb| {
+        let to = wire::ChangeSandboxServerRequest { memory_gb, disk_gb };
+        let answer = there().change_sandbox_server(to).await;
+        answer
+            .map(drop)
+            .map_err(|status| status.message().to_owned())
+    };
+    assert!(
+        change(40, 100)
+            .await
+            .unwrap_err()
+            .contains("only be made larger")
+    );
+    assert!(
+        change(80, 150)
+            .await
+            .unwrap_err()
+            .contains("62 GB of memory")
+    );
+    change(48, 200).await.unwrap();
+    seen(&pair, "the new amounts", |said| {
+        matches!(&said.standing, Some(Standing::Held(held))
+            if (held.memory_gb, held.disk_gb) == (48, 200))
+    })
+    .await;
+
+    let (here, elsewhere) = (node::HostId::from_u128(5), node::HostId::from_u128(6));
+    for (id, on) in [(here, desk), (elsewhere, node::HostId::from_u128(9))] {
+        let sandbox = wire::SharedSandbox {
+            provider_id: on.as_bytes().to_vec(),
+            ..Default::default()
+        };
+        let sandbox = prost::Message::encode_to_vec(&sandbox);
+        laptop
+            .shared()
+            .set(&format!("sandbox/{id}"), sandbox)
+            .unwrap();
+    }
+    until("the server to know its sandbox", || async {
+        let known = pair.desk_runtime.shared();
+        let known = known.read(|list| sandboxes(list).count());
+        (known == 2).then_some(()).ok_or(known)
+    })
+    .await
+    .unwrap();
+    server.by_administrator = true;
+    server.says(AMOUNTS, Stage::On);
+    let off = wire::TurnOffSandboxServerRequest {};
+    let refused = there().turn_off_sandbox_server(off).await.unwrap_err();
+    assert!(refused.message().contains("administrator"), "{refused}");
+    assert!(change(40, 150).await.unwrap_err().contains("administrator"));
+    server.by_administrator = false;
+    server.says(AMOUNTS, Stage::On);
+
+    there().turn_off_sandbox_server(off).await.unwrap();
+    providers_are(laptop, "it off here", &[]).await;
+    let left = laptop
+        .shared()
+        .read(|list| sandboxes(list).map(|(id, _)| id).collect::<Vec<_>>());
+    assert_eq!(left, [elsewhere]);
+    assert!(laptop.shared().read(|list| is_deleted(list, here)));
+    assert_eq!(server.asked(), "-k -n true\n", "nobody was asked for root");
+}
+
+/// A machine used the whole way a device uses one: over the link to the
+/// server, through its daemon, to the root service there.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run alone on a server with sandboxes turned on: docs/SANDBOX_SERVERS.md"]
+async fn a_servers_machines_are_used_over_the_link_to_it() {
+    let pair = Pair::with(Launch {
+        own_server: Places::here(),
+        ..quiet_launch()
+    })
+    .await;
+    let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
+    laptop.say_yours(desk, true).unwrap();
+    let there = providers_are(laptop, "the server here", &[desk]).await;
+    let (_, account) = &there[0];
+    let server = laptop.open_account(account).expect("a server");
+
+    let name = MachineName::new(&account.mark, &[7; 16], 1);
+    let size = Size {
+        cpus: 2,
+        memory_gb: 2,
+    };
+    let made = server.create(&name, &From::Base, size).await.unwrap();
+    let used = use_it(&*server, &made.id, &name, size).await;
+    let gone = server.delete(&made.id).await;
+    used.unwrap();
+    gone.unwrap();
+    assert_eq!(server.list().await.unwrap().machine(&name), None);
+}
+
+async fn use_it(
+    server: &dyn SandboxProvider,
+    id: &MachineRef,
+    name: &MachineName,
+    size: Size,
+) -> Result<(), ProviderError> {
+    let became = async |wanted| {
+        for _ in 0..600 {
+            let all = server.list().await?;
+            if all.machine(name).is_some_and(|found| found.power == wanted) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("it never became {wanted:?}");
+    };
+    became(Power::Running).await?;
+    server.run(id, "cat > /run/note", b"kept").await?;
+    server.stop(id).await?;
+    became(Power::Asleep).await?;
+    server.start(id, size).await?;
+    became(Power::Running).await?;
+    // In memory only, so still there means it woke with its programs.
+    let note = server.run(id, "cat /run/note; exit 3", b"").await?;
+    assert_eq!((note.stdout.as_slice(), note.exit_code), (&b"kept"[..], 3));
+    let copy = CopyName(format!("{name}-copy"));
+    let copy = server.save_copy(id, &copy).await?;
+    assert!(server.list().await?.copies.contains(&copy));
+    server.delete_copy(&copy.id).await
+}

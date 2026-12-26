@@ -62,12 +62,71 @@ message HostEntry {
   // it. In an office, where more than three unpaired hosts are nearby, only
   // those on the account are new.
   bool fresh = 8;
+  // Whether this host can hold sandboxes, or does, said on its own entry by
+  // a Linux host that is no sandbox itself.
+  optional SandboxServer sandbox_server = 9;
   // What experiments say about the host, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
   // ignores every other key. The map is promised; its entries are not.
   // Empty outside experiments.
   map<string, bytes> experimental = 1000;
+}
+
+// A person's own server, as a place for sandboxes.
+message SandboxServer {
+  // The account amux runs as there.
+  string account = 1;
+  oneof standing {
+    // It can't, and why, as a sentence with no full stop.
+    string cannot = 2;
+    // It can, once somebody turns them on.
+    SandboxesOffered offered = 3;
+    // They are on, or being set up.
+    SandboxesHeld held = 4;
+    // It holds them for this other account there, and can't for two.
+    string held_for = 5;
+  }
+  // The most of each there is to give.
+  uint32 most_memory_gb = 6;
+  uint32 free_disk_gb = 7;
+}
+
+message SandboxesOffered {
+  RootAccess root = 1;
+  // What to suggest.
+  uint32 memory_gb = 2;
+  uint32 disk_gb = 3;
+  // Why they couldn't be set up the last time somebody tried, in the words of
+  // whatever failed. Empty when nobody has.
+  string failed = 4;
+}
+
+// How the account gets root there. UNSPECIFIED is never sent.
+enum RootAccess {
+  ROOT_ACCESS_UNSPECIFIED = 0;
+  // It is root, or `sudo` doesn't ask it.
+  ROOT_ACCESS_FREE = 1;
+  // `sudo` asks for its password.
+  ROOT_ACCESS_PASSWORD = 2;
+  // Not from this account, for all it knows: an administrator does it.
+  ROOT_ACCESS_ADMINISTRATOR = 3;
+}
+
+message SandboxesHeld {
+  uint32 memory_gb = 1;
+  uint32 disk_gb = 2;
+  // An administrator set them up, and changes them.
+  bool by_administrator = 3;
+  // No sandbox can start yet.
+  bool getting_ready = 4;
+  // How much of what they need has been downloaded, while that goes on.
+  optional uint32 downloaded_percent = 5;
+  // What keeps it from getting ready, in the words of whatever failed. It is
+  // tried again.
+  string problem = 6;
+  uint32 used_disk_gb = 7;
+  uint32 awake = 8;
 }
 
 // A folder a host offers to start an agent in.

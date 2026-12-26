@@ -11,7 +11,7 @@ use app_core::{
 };
 use app_desk::{DeskConfig, DeskCore, DeskIntent, Rail, WindowAct};
 use app_test::TestApp;
-use app_world::{Machine, World};
+use app_world::{Machine, Sandboxes, World, shown};
 use wire::ByteKey;
 
 const ADA: &str = "ada@example.com";
@@ -935,8 +935,13 @@ fn a_new_device_stays_new_until_the_person_is_in_front_of_the_list() {
 /// The laptop with its device list open, and a studio SSH reaches from it,
 /// asking `asks` first.
 fn over_ssh(asks: &[(&str, &str)]) -> Two {
+    over_ssh_with(asks, |_| {})
+}
+
+fn over_ssh_with(asks: &[(&str, &str)], change: impl FnOnce(&mut Sandboxes)) -> Two {
     let mut w = World::new(1);
     let laptop = w.machine("laptop");
+    laptop.sandboxes(change);
     let studio = w.machine("studio");
     w.reaches_over_ssh(laptop, studio, asks);
     let here = w.attach::<DeskCore>(laptop);
@@ -1506,4 +1511,74 @@ fn a_phone_paired_here_has_the_app_ask_to_notify_and_a_computer_does_not() {
     two.press_there(&yes);
     assert_eq!(listed(&two.here, "studio"), Some(DevicePlace::Paired));
     assert!(!two.here.effects().contains(&Effect::AskToNotify));
+}
+
+// --- a server that can run sandboxes ----------------------------------------------------
+
+/// The laptop runs sandboxes, and SSH reaches a server from it.
+fn with_a_server(says: Option<wire::SandboxServer>) -> Two {
+    let mut two = over_ssh_with(&[], Sandboxes::all_well);
+    let atlas = two.w.server("atlas");
+    if says.is_some() {
+        atlas.says_of_sandboxes(says);
+    }
+    two.w.reaches_over_ssh(two.laptop, atlas, &[]);
+    two.go_here(DeskIntent::OpenPage(Page::Usage));
+    two.go_here(DeskIntent::OpenPage(Page::Devices));
+    let ssh = &page(&two.here).ssh;
+    let add = ssh.iter().find(|machine| machine.name == "atlas");
+    let add = add.expect("the server is offered").add.clone();
+    two.press_here(&add);
+    let add = choices(&two.here).add.clone();
+    two.press_here(&add);
+    two
+}
+
+#[test]
+fn a_server_that_can_run_sandboxes_says_so_where_adding_it_ends() {
+    let can = shown::offered("ada", wire::RootAccess::Password, "");
+    let mut two = with_a_server(Some(can));
+    let adding = page(&two.here).adding.clone().unwrap();
+    assert!(matches!(adding.end, Some(AddEnd::Added { .. })));
+    two.press_here(&adding.sandboxes.expect("it can run them").act);
+    let sheet = two.here.screen().pages.sandboxes_around.sheet.clone();
+    assert_eq!(sheet.expect("it asks how much").title, "Set Up atlas");
+    assert!(page(&two.here).adding.is_none(), "that is done with");
+    assert_eq!(listed(&two.here, "atlas"), Some(DevicePlace::Paired));
+}
+
+/// Nothing turns up under what they were about to press.
+#[test]
+fn a_server_that_says_nothing_of_sandboxes_ends_its_adding_a_little_later() {
+    let mut two = with_a_server(None);
+    let adding = page(&two.here).adding.clone().unwrap();
+    assert_eq!(adding.end, None);
+    assert!(adding.put_away.ready().is_none());
+    two.w.advance(6_000);
+    let adding = page(&two.here).adding.clone().unwrap();
+    assert!(matches!(adding.end, Some(AddEnd::Added { .. })));
+    assert_eq!(adding.sandboxes, None);
+}
+
+#[test]
+fn unpairing_a_server_says_that_its_sandboxes_stay() {
+    let mut two = over_ssh_with(&[], Sandboxes::all_well);
+    let atlas = two.w.server("atlas");
+    two.w.pair(two.laptop, atlas);
+    let asks = |two: &mut Two| {
+        let unpair = row(&two.here, "atlas").unpair.clone();
+        two.press_here(&unpair);
+        let question = page(&two.here).unpair.clone().expect("it asks first");
+        two.press_here(&question.cancel);
+        question.sandboxes
+    };
+    two.w.settle();
+    assert_eq!(asks(&mut two), None);
+    two.laptop
+        .sandboxes(|at| at.on_a_server(atlas.host_id(), "atlas"));
+    two.w.settle();
+    assert_eq!(
+        asks(&mut two).as_deref(),
+        Some("Your 3 sandboxes stay on it.")
+    );
 }

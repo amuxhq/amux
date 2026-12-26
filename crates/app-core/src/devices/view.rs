@@ -4,6 +4,7 @@ use wire::{ByteKey, Platform};
 
 use super::DevicesAct;
 use crate::kit::Given;
+use crate::sandboxes::SandboxButton;
 use crate::{Act, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Reach};
 
 /// The device list of the profile in front, with what is being done to it.
@@ -280,6 +281,8 @@ pub struct AddingView {
     pub own_account: Option<String>,
     pub question: Option<SshQuestionView>,
     pub end: Option<AddEnd>,
+    /// What turns sandboxes on there, once it was added and can run them.
+    pub sandboxes: Option<SandboxButton>,
     /// The name it has, which may not be the one it was added by, where this
     /// device or another paired one has it too: see [`PairingView`]'s.
     pub name_taken: Option<String>,
@@ -352,6 +355,8 @@ pub struct UnpairQuestion {
     /// The other paired devices that can forget it too.
     pub others: Vec<String>,
     pub others_too: bool,
+    /// What becomes of the sandboxes there.
+    pub sandboxes: Option<String>,
     pub turn_on: Offer,
     pub turn_off: Offer,
     /// Why the last try left it paired.

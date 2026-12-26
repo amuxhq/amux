@@ -518,6 +518,38 @@ async fn say_name_taken(admin: &Admin, host: &[u8], name: &str) -> Result<()> {
     Ok(())
 }
 
+/// How long a device just added has to say what it can do.
+const SAYS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Says so where a server just added can run sandboxes and nobody has turned
+/// them on. One that says nothing of them in time is left at that.
+async fn say_can_run_sandboxes(client: &client::Client, id: &[u8], name: &str) {
+    use wire::inventory_event::Of;
+    let said = async {
+        let mut stream = client.inventory().subscribe().await.ok()?;
+        while let Some(Ok(event)) = stream.next().await {
+            if let Some(Of::Host(host)) = event.of
+                && host.host_id() == id
+                && (host.sandbox_server.is_some() || host.platform() != wire::Platform::Linux)
+            {
+                return can_run_sandboxes(&host, name);
+            }
+        }
+        None
+    };
+    if let Ok(Some(said)) = tokio::time::timeout(SAYS_WITHIN, said).await {
+        println!("{said}");
+    }
+}
+
+fn can_run_sandboxes(host: &HostEntry, name: &str) -> Option<String> {
+    use wire::sandbox_server::Standing;
+    let standing = host.sandbox_server.as_ref()?.standing.as_ref()?;
+    matches!(standing, Standing::Offered(_)).then(|| {
+        format!("{name} can run sandboxes too. To set it up, run this there: amux setup sandboxes")
+    })
+}
+
 /// What an ask says next, or why it came to nothing.
 async fn heard(
     news: &mut EventStream<wire::ask_to_pair_response::News>,
@@ -740,6 +772,9 @@ async fn add_over_ssh(
                     say_name_taken(&client.admin(), &peer.host_id, &peer.name).await?;
                 }
                 say_others(Others::Pair, &added.others);
+                if let Some(peer) = &added.peer {
+                    say_can_run_sandboxes(client, &peer.host_id, shown).await;
+                }
                 return Ok(());
             }
         }
@@ -1044,6 +1079,30 @@ mod tests {
             Target::Found("den mac".into())
         );
         assert!(Target::parse("  ").is_err());
+    }
+
+    #[test]
+    fn a_server_just_added_says_that_it_can_run_sandboxes_until_it_does() {
+        use wire::sandbox_server::Standing;
+        let says = |standing| {
+            let here = wire::trusted::Reach::Here(wire::Here {});
+            let mut host = HostEntry::trusted_host(vec![7; 32], "atlas", here);
+            host.sandbox_server = Some(wire::SandboxServer {
+                standing: Some(standing),
+                ..Default::default()
+            });
+            can_run_sandboxes(&host, "atlas")
+        };
+        let said = says(Standing::Offered(wire::SandboxesOffered::default()));
+        assert_eq!(
+            said.as_deref(),
+            Some(
+                "atlas can run sandboxes too. To set it up, run this there: \
+                 amux setup sandboxes"
+            )
+        );
+        assert_eq!(says(Standing::Held(wire::SandboxesHeld::default())), None);
+        assert_eq!(says(Standing::Cannot("It’s a container".into())), None);
     }
 
     /// A refusal reads as a sentence naming the device, and one only the

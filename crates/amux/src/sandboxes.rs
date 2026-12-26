@@ -2,26 +2,37 @@
 //! run, or stops it being one.
 
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-
-const GIB: u64 = 1 << 30;
+use node::own_server::Account;
+use vm_core::{Amounts, Root};
 
 #[derive(Debug, clap::Args)]
 pub struct Options {
     /// The memory all awake sandboxes may have between them, in GB.
     #[arg(long, value_name = "GB")]
-    memory: Option<u64>,
+    memory: Option<u32>,
     /// The disk sandboxes may take, in GB.
     #[arg(long, value_name = "GB")]
-    disk: Option<u64>,
+    disk: Option<u32>,
+    /// The account whose sandboxes these are, for an administrator of this
+    /// server. Only an administrator changes them or turns them off then.
+    #[arg(long = "for", value_name = "ACCOUNT")]
+    account: Option<String>,
     /// Take what is suggested for anything not given, without asking.
     #[arg(long)]
     yes: bool,
     /// Delete every sandbox on this server and all that was installed for
     /// them.
-    #[arg(long, conflicts_with_all = ["memory", "disk"])]
+    #[arg(long, conflicts_with_all = ["memory", "disk", "account"])]
     off: bool,
+    /// Begin, and leave the rest to go on by itself: how the server's amux
+    /// asks root for it.
+    #[arg(long, hide = true, requires_all = ["memory", "disk"])]
+    begin: bool,
     /// The sandbox image to start from, for trying one before it is
     /// published.
     #[arg(long, hide = true)]
@@ -29,86 +40,187 @@ pub struct Options {
 }
 
 pub async fn run(options: Options) -> Result<()> {
-    if !vmd::is_root()? {
-        return as_root();
-    }
+    let is_root = vmd::is_root()?;
     if options.off {
-        return turn_off(options.yes);
+        return match is_root {
+            true => turn_off(options.yes),
+            false => as_root(std::env::args_os().skip(1)),
+        };
     }
-    let found = vmd::check()?;
-    let ask = !options.yes && std::io::stdin().is_terminal();
-    let memory = match options.memory {
-        Some(gb) => gb,
-        None => choose(
-            "Memory for sandboxes",
-            found.memory_mib / 1024,
-            found.free_memory_mib / 1024,
-            ask,
-        )?,
+    if options.begin && is_root {
+        println!("{}", node::own_server::GRANTED);
+        let begun = begin(&options);
+        // Whoever asked reads one stream, `sudo`'s own words being on the
+        // other.
+        return begun.inspect_err(|error| println!("{error:#}"));
+    }
+    let image = match &options.image {
+        Some(image) => Some(image.as_str()),
+        None => vm_core::image(),
     };
-    let disk = match options.disk {
-        Some(gb) => gb,
-        None => choose(
-            "Disk for sandboxes",
-            found.disk_bytes / GIB,
-            found.free_disk / GIB,
-            ask,
-        )?,
-    };
-    if memory == 0 || disk < 20 {
-        bail!("Sandboxes need at least 1 GB of memory and 20 GB of disk.");
+    let amounts = amounts(&options, image.is_some())?;
+    if !is_root {
+        return on_to_root(&options, amounts).await;
     }
-    if memory * 1024 > found.all_memory_mib {
-        bail!(
-            "This server has {} GB of memory.",
-            found.all_memory_mib / 1024
-        );
-    }
-    let taken = if found.on { found.disk_bytes } else { 0 };
-    if disk * GIB >= found.free_disk + taken {
-        bail!("This server has {} GB of disk free.", found.free_disk / GIB);
-    }
-    let image = options
-        .image
-        .or_else(|| vmd::image().map(str::to_owned))
-        .context("This build of amux has no sandbox image. Install a released one.")?;
-    let choices = vmd::Choices {
-        memory_mib: memory * 1024,
-        disk_bytes: disk * GIB,
-        image,
+    let (owner, account) = match &options.account {
+        Some(name) => (number_of(name)?, name.clone()),
         // Who ran sudo is who amux runs as here.
-        owner: match std::env::var("SUDO_UID") {
-            Ok(id) => id.parse()?,
-            Err(_) => 0,
+        None => match (std::env::var("SUDO_UID"), std::env::var("SUDO_USER")) {
+            (Ok(id), Ok(name)) => (id.parse()?, name),
+            _ => (0, "root".to_owned()),
         },
+    };
+    let choices = vmd::Choices {
+        amounts,
+        image: image.context("no sandbox image")?.to_owned(),
+        owner,
+        account,
+        by_administrator: options.account.is_some(),
         amux: std::env::current_exe()?,
     };
-    vmd::turn_on(&choices, |said| println!("{said}…")).await?;
-    println!(
-        "Sandboxes are on, with {memory} GB of memory and {disk} GB of disk. The first one can \
-         start once the sandbox image is here, in a few minutes.\n\
-         Pair this server with your other devices, if you haven't: amux pair"
-    );
+    let changed = vmd::turn_on(&choices, |said| println!("{said}…")).await?;
+    let Amounts { memory_gb, disk_gb } = amounts;
+    println!("✓ Sandboxes are on, with {memory_gb} GB of memory and {disk_gb} GB of disk.");
+    if changed {
+        println!("  The first one can start in a few minutes.");
+    }
     Ok(())
 }
 
-/// Runs this same command again through `sudo`, by its whole path: root
-/// doesn't look where amux is installed.
-fn as_root() -> Result<()> {
+/// How much sandboxes are to have: what was given, and otherwise what they
+/// have already or what suits this server, asking where there is somebody to
+/// ask. Nothing of it takes root, so it comes before a password is asked for.
+fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
+    let server = vm_core::Server {
+        has_image,
+        ..node::own_server::facts()
+    };
+    let state = node::own_server::state(Path::new(vm_core::ROOT))?;
+    let before = state.filter(|state| state.stage == vm_core::Stage::On);
+    let before = before.map(|state| state.amounts);
+    // What sandboxes have already is in the way of nothing.
+    if before.is_none()
+        && let Some(why) = server.obstacle()
+    {
+        bail!("this server can't hold sandboxes. {why}.");
+    }
+    if !has_image {
+        bail!("this build of amux has no sandbox image");
+    }
+    let suggested = before.unwrap_or_else(|| server.suggest());
+    let ask = !options.yes && std::io::stdin().is_terminal();
+    let choose = |what, given: Option<u32>, suggested, free| match given {
+        Some(gb) => Ok(gb),
+        None if ask => choose(what, suggested, free),
+        None => Ok(suggested),
+    };
+    let amounts = Amounts {
+        memory_gb: choose(
+            "Memory for sandboxes",
+            options.memory,
+            suggested.memory_gb,
+            server.free_memory_mib / 1024,
+        )?,
+        disk_gb: choose(
+            "Disk for sandboxes",
+            options.disk,
+            suggested.disk_gb,
+            server.free_disk >> 30,
+        )?,
+    };
+    match amounts.refused(&server, before.map_or(0, |had| had.disk_gb)) {
+        Some(why) => bail!(why),
+        None => Ok(amounts),
+    }
+}
+
+/// Goes on as root with what was chosen, or says what an administrator is to
+/// run where this account isn't one.
+async fn on_to_root(options: &Options, amounts: Amounts) -> Result<()> {
+    if options.account.is_some() {
+        bail!("only an administrator sets this up for an account: run it with sudo");
+    }
+    let account = Account::this().await?;
+    if account.root("sudo").await == Root::Somebody {
+        let command = vm_core::administrators_command(&account.name, amounts);
+        bail!(
+            "{} isn't an administrator here. Somebody who is runs this, once:\n  {command}",
+            account.name
+        );
+    }
+    let image = options.image.iter().map(|image| format!("--image={image}"));
+    let args = ["setup", "sandboxes", "--yes"].map(str::to_owned);
+    let args = args.into_iter().chain(image).chain([
+        format!("--memory={}", amounts.memory_gb),
+        format!("--disk={}", amounts.disk_gb),
+    ]);
+    as_root(args.map(Into::into))
+}
+
+fn number_of(account: &str) -> Result<u32> {
+    let told = std::process::Command::new("id")
+        .args(["-u", "--", account])
+        .output()?;
+    if !told.status.success() {
+        bail!("there is no account called {account} here");
+    }
+    Ok(String::from_utf8_lossy(&told.stdout).trim().parse()?)
+}
+
+/// Runs this program again through `sudo`, by its whole path: root doesn't
+/// look where amux is installed.
+fn as_root(args: impl Iterator<Item = std::ffi::OsString>) -> Result<()> {
     use std::os::unix::process::CommandExt as _;
 
     let error = std::process::Command::new("sudo")
+        .arg("--")
         .arg(std::env::current_exe()?)
-        .args(std::env::args_os().skip(1))
+        .args(args)
         .exec();
-    Err(error).context("This needs root, and sudo could not be run")
+    Err(error).context("this needs root, and sudo could not be run")
+}
+
+/// Starts the setup apart from everything that asked for it, and leaves once
+/// it is at work: it takes minutes, and the amux that asked may be updated or
+/// stopped meanwhile. A scope of its own keeps it from going with that amux's
+/// service. A unit would run this program itself, which systems with SELinux
+/// don't let one do out of a person's home folder.
+fn begin(options: &Options) -> Result<()> {
+    let mut setup = std::process::Command::new("systemd-run");
+    setup
+        .args(["--scope", "--quiet", "--collect"])
+        .args(["--unit", "amux-sandboxes-setup", "--"])
+        .arg(std::env::current_exe()?)
+        .args(["setup", "sandboxes", "--yes"]);
+    for (name, given) in [("--memory", options.memory), ("--disk", options.disk)] {
+        setup.args(given.map(|gb| format!("{name}={gb}")));
+    }
+    setup
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // systemd answers nobody whose folder it can't enter.
+        .current_dir("/");
+    os::process::own_session(&mut setup);
+    let mut setup = setup.spawn().context("systemd-run")?;
+    for _ in 0..200 {
+        if node::own_server::at_work(Path::new(vm_core::ROOT)) {
+            return Ok(());
+        }
+        // One that ended before anybody saw it at work wrote down how.
+        if let Some(ended) = setup.try_wait()? {
+            if ended.success() || Path::new(vm_core::ROOT).join(vm_core::STATE).exists() {
+                return Ok(());
+            }
+            bail!("it couldn’t be started");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("it didn’t start")
 }
 
 /// Asks for a number of GB, with `suggested` for an empty answer.
-fn choose(what: &str, suggested: u64, free: u64, ask: bool) -> Result<u64> {
-    if !ask {
-        return Ok(suggested);
-    }
+fn choose(what: &str, suggested: u32, free: u64) -> Result<u32> {
     print!("{what}, in GB ({free} free) [{suggested}]: ");
     std::io::stdout().flush()?;
     let mut typed = String::new();
@@ -138,6 +250,6 @@ fn turn_off(yes: bool) -> Result<()> {
         }
     }
     vmd::turn_off()?;
-    println!("Sandboxes are off, and everything they had on this server is gone.");
+    println!("✓ Sandboxes are off, and everything they had on this server is gone.");
     Ok(())
 }

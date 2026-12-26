@@ -16,6 +16,10 @@ package amux.v1;
 service MachineService {
   rpc DescribeMachines(DescribeMachinesRequest) returns (DescribeMachinesResponse);
   rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
+  // Ends the service and removes every machine, with all that was installed
+  // for them. Answered once that is under way. This and SetMachineLimits are
+  // refused where an administrator set it up.
+  rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
   // Every machine and copy.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   // Makes a machine and starts it. Asked again with everything the same, it
@@ -70,9 +74,15 @@ message DescribeMachinesResponse {
   // The largest machine that fits here, which is what one gets when nobody
   // chose.
   MachineSize largest = 5;
-  // What is still being downloaded before a machine can start. Empty once
-  // it is ready.
-  string preparing = 6;
+  // Set until a machine can start.
+  optional MachinesPreparing preparing = 6;
+}
+
+message MachinesPreparing {
+  // How much of the sandbox image is here, while it downloads.
+  optional uint32 downloaded_percent = 1;
+  // What went wrong, in the words of whatever failed. It is tried again.
+  string problem = 2;
 }
 
 // What the person allows sandboxes on this server.
@@ -86,6 +96,10 @@ message SetMachineLimitsRequest {
 }
 
 message SetMachineLimitsResponse {}
+
+message TurnOffMachinesRequest {}
+
+message TurnOffMachinesResponse {}
 
 message ListMachinesRequest {}
 

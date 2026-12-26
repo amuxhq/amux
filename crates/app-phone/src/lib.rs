@@ -327,7 +327,6 @@ impl Shape for Phone {
             }
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
-            News::AddDevice(_) => place.devices(),
             News::OpenSandboxes => place.open(body, PhonePage::Sandboxes),
             // Settling follows the account in front, wherever it changed.
             News::Switched | News::SandboxesConnected { .. } => {}

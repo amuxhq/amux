@@ -19,10 +19,74 @@ thin a wall. Three parts share the work:
 `sandbox-providers`' `Server` is the other end: `MachineService` as one more
 sandbox provider.
 
+## Whether a server can
+
+A Linux host's own amux finds out as it starts, without root, and says so on
+its entry (`HostEntry.sandbox_server`), which every device of its person's
+holds. So all of them show the same line and follow it with no call or stream
+of its own. `vm-core`'s `Server` has the rules: what is in the way, else how
+much to offer, in whole sandboxes. What is free is looked at every few minutes,
+so that an offer doesn't move with each program that starts. Virtual machines
+turned off in the firmware show only once root tries, and are a failed setup
+then.
+
+How the account gets root is told from its groups before `sudo` is run:
+`sudo` writes to the administrator about an account it doesn't know. Where it
+may know it, it is asked once whether it wants a password.
+
+Once root has begun, the entry says what root wrote down:
+
+| In `/var/lib/amuxvm`, for anybody there to read | |
+| --- | --- |
+| `state.json` | For which account sandboxes are, how much they have, whether they are on or being set up, or why that failed |
+| `setup.lock` | Held while root sets them up or turns them off, so that a setup cut off is told from one under way |
+
+A `state.json` that can't be read says nothing. It is not taken for "off", which
+would delete the server's sandboxes from every device.
+
+## Being a place to run them
+
+There is nothing to connect. While sandboxes are on, the server keeps an entry
+for itself on the list the person's devices share (`sandbox-provider/` and its
+own host id), and takes it off when they are not. It alone writes that, so
+there can't be two of one server. A host nobody has said is this person's
+shares no list with them, so it is none of their providers.
+
+A server its person took off their devices is left out where the list is read
+and stays on it: its machines are named by the mark kept there, and would be
+strangers under a new one.
+
 ## Turning it on
 
-`amux setup sandboxes` asks for root, checks the server (x86-64, KVM, systemd, cgroup
-version 2), asks for the memory and disk sandboxes may take, and installs:
+| Asked from | How |
+| --- | --- |
+| Any of the person's devices | `HostService.SetUpSandboxServer`. The server's amux runs `amux setup sandboxes --begin` through `sudo` |
+| A shell on the server | `amux setup sandboxes`, which asks for the amounts and then goes through `sudo` |
+| An administrator, for an account | `scripts/install/install.sh` with `sandboxes --for <account>` |
+
+A password goes to `sudo` on its standard input and nowhere else, and `sudo`
+is told (`-k`) neither to use nor to keep what it remembers of passwords. The
+root side says `granted` first, so what goes wrong before that is `sudo`'s
+doing. A wrong password is known by the words both programs called `sudo` have
+for it. Any other refusal means this account isn't let in, and every device
+then offers the administrator's command.
+
+The rest takes minutes and goes on by itself, in a systemd scope of its own:
+the amux that asked may be updated meanwhile. It isn't a service, because
+systems with SELinux don't let systemd run a program out of a home folder.
+
+The administrator's command runs the amux it downloads, not the account's
+copy, which that account's agents could have changed, and leaves none behind.
+An app that turned a server on, or gave its person the administrator's
+command, also says that the server is theirs. Only a device said to be theirs
+gets their list of providers, and the server puts itself on that list. Until
+it is there the app says that it is setting up.
+
+What an administrator set up only an administrator changes or turns off.
+`vmd` refuses it too, as those agents can reach its socket. Run again with the
+same amounts and the same amux, it changes nothing.
+
+Setting up tries whether virtual machines run and installs:
 
 | Where | What |
 | --- | --- |
@@ -31,9 +95,20 @@ version 2), asks for the memory and disk sandboxes may take, and installs:
 | `amux-vmd.service` | Runs `amux vmd` |
 | user `amux-vm` | What Firecracker runs as |
 
-Running it again changes the limits and takes up the amux it is run from;
-updating amux does not change the copy root runs. `--off` stops everything and
-removes all of the above, sandboxes included.
+It takes up the amux it is run from. Updating amux does not change the copy
+root runs.
+
+## Changing it and turning it off
+
+`vmd` already does what the account it is for says, so neither takes a
+password: `HostService.ChangeSandboxServer` and `TurnOffSandboxServer` pass
+through the server's amux to it. Disk only grows. `vmd` can't turn itself off,
+as it ends with its unit, so it has systemd run `amux setup sandboxes --off`
+from root's copy. That removes `state.json` first and all of the above after it.
+
+When they are off, whoever turned them off, the server marks its sandboxes
+deleted on the shared list and forgets their machines, which went too. The
+other devices drop their chats as for any deleted sandbox.
 
 Disks are cloned whole, which takes a filesystem with reflinks. Where the
 server's has none, one file of the chosen size is formatted as XFS and mounted
@@ -128,7 +203,7 @@ Without, none is asked for, and it is told one as soon as the account pays.
 on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
 the service at random; `cuts` kills everything at once; `many` keeps many
 asleep; `fills` has one machine fill the disk beside a busy one. In
-`crates/node`, `sandbox_accounts::a_servers_machines_are_used_over_the_link_to_it`
+`crates/node`, `sandbox_servers::a_servers_machines_are_used_over_the_link_to_it`
 is ignored elsewhere and goes the whole way a device does.
 
 The checks and stories every provider is held to run against a server too

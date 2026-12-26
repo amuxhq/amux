@@ -1,6 +1,13 @@
 #!/bin/sh
 # Installs amux:  curl -fsSL https://amux.sh/install | sh
 #
+# Or, for an administrator of a Linux server, has it hold sandboxes for an
+# account there, with an amux that is used for that and not installed:
+#
+#   curl -fsSL https://amux.sh/install | sudo sh -s -- sandboxes --for <account>
+#
+# What comes after `sandboxes` is what `amux setup sandboxes` takes.
+#
 # The stable channel's manifest is the one document that says which build
 # each machine should run. This script reads it, takes this machine's
 # entry, downloads the binary the entry names, and installs it only if its
@@ -24,12 +31,33 @@ BINARY_NAME="amux"
 PROFILE=""
 
 main() {
+    if [ "${1:-}" = sandboxes ]; then
+        shift
+        set_up_sandboxes "$@"
+        return
+    fi
     detect_target
     read_manifest
     download_and_verify
     install_binary
     configure_path
     print_success
+}
+
+# Runs the setup from the download and leaves nothing of that behind. The
+# account's own amux is not what root should run: the agents it runs could
+# have changed it.
+set_up_sandboxes() {
+    [ "$(id -u)" = 0 ] || fail "only root can do this: run it with sudo."
+    # Many servers let nothing run from /tmp.
+    TMPDIR="${TMPDIR:-/var/lib}"
+    export TMPDIR
+    detect_target
+    read_manifest
+    download_and_verify
+    chmod +x "$DOWNLOADED"
+    # Its input is this script.
+    "$DOWNLOADED" setup sandboxes --yes "$@" < /dev/null
 }
 
 fail() {
@@ -208,4 +236,4 @@ print_success() {
     printf "  amux --help\n"
 }
 
-main
+main "$@"

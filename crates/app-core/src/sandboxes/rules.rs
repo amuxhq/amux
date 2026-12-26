@@ -1,15 +1,12 @@
 use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
-use super::connect::{Connecting, To};
+use super::connect::Connecting;
 use super::env::EnvFiles;
+use super::server::{Choosing, Done};
 use super::signing::Signing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
 use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
-
-/// What a server's person runs on it to let it run sandboxes, or to let
-/// them have more of it.
-pub(super) const SERVER_COMMAND: &str = "amux setup sandboxes";
 
 /// Whether the person may be sent there from what is shown here.
 fn may_go(url: &str) -> bool {
@@ -27,15 +24,12 @@ impl Sandboxes {
         }
         match act {
             SandboxesAct::Open => return Some(News::OpenSandboxes),
-            SandboxesAct::Connect(kind) => self.connect(profile, To::Account(kind), cx),
-            SandboxesAct::ConnectServer(host) => self.connect(profile, To::Server(host.0), cx),
-            SandboxesAct::AskServer => self.sheet = Some(Sheet::Server),
-            SandboxesAct::AddDevice => {
-                self.sheet = None;
-                return Some(News::AddDevice(profile.clone()));
-            }
+            SandboxesAct::Connect(kind) => self.connect(profile, kind, cx),
             SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
-            SandboxesAct::KeyTyped(edit) => self.connecting(|it| it.typed(edit)),
+            SandboxesAct::KeyTyped(edit) => match &mut self.sheet {
+                Some(Sheet::Server(it)) => it.typed(edit),
+                _ => self.connecting(|it| it.typed(edit)),
+            },
             SandboxesAct::SendKey => self.connecting(|it| it.send(cx)),
             SandboxesAct::Copied(text) => self.connecting(|it| it.copied(&text, cx)),
             SandboxesAct::Disconnect(id) => self.sheet = Some(Sheet::Disconnect(id.0)),
@@ -135,11 +129,34 @@ impl Sandboxes {
                 let not_done = "No sandbox was put to sleep.".to_owned();
                 self.goes(SandboxesAct::SleepOne(provider), not_done, sent);
             }
-            SandboxesAct::RaiseLimit(provider) => {
-                self.sheet = Some(Sheet::RaiseLimit(provider.0));
+            SandboxesAct::SetUpServer(host) => {
+                self.sheet = Some(Sheet::Server(Box::new(Choosing::of(host.0, false))));
             }
+            SandboxesAct::ChangeServer(host) => {
+                self.sheet = Some(Sheet::Server(Box::new(Choosing::of(host.0, true))));
+            }
+            SandboxesAct::GiveMemory(gb) => self.server(|it| it.memory_gb = Some(gb)),
+            SandboxesAct::GiveDisk(gb) => self.server(|it| it.disk_gb = Some(gb)),
+            SandboxesAct::SendServer => {
+                if let Some(Sheet::Server(it)) = &mut self.sheet {
+                    it.send(profile, cx);
+                }
+            }
+            SandboxesAct::TurnOffServer(host) => self.sheet = Some(Sheet::TurnOff(host.0)),
             SandboxesAct::CopyCommand => {
-                cx.effect(Effect::Copy(SERVER_COMMAND.to_owned()));
+                let known = Known::of(profile, cx.told());
+                let command = self.sheet(profile, known)?.command?;
+                cx.effect(Effect::Copy(command));
+                if let Some(Sheet::Server(it)) = &mut self.sheet {
+                    it.copied = true;
+                    let device = wire::ByteKey(it.host.clone());
+                    // Whoever has an administrator set it up for them says so.
+                    let yours = SandboxesAct::Yours {
+                        device,
+                        yours: true,
+                    };
+                    return self.act(profile, yours, cx);
+                }
             }
             SandboxesAct::Recover { provider, name } => {
                 let recover = wire::RecoverMachineRequest {
@@ -181,13 +198,21 @@ impl Sandboxes {
         }
     }
 
+    fn server(&mut self, act: impl FnOnce(&mut Choosing)) {
+        if let Some(Sheet::Server(it)) = &mut self.sheet
+            && it.waits()
+        {
+            act(it);
+        }
+    }
+
     fn signing(&mut self, act: impl FnOnce(&mut Signing)) {
         if let Some(Sheet::SignIn(signing)) = &mut self.sheet {
             act(signing);
         }
     }
 
-    fn connect(&mut self, profile: &ProfileId, to: To, cx: &mut Cx<'_>) {
+    fn connect(&mut self, profile: &ProfileId, to: ProviderKind, cx: &mut Cx<'_>) {
         let connecting = Connecting::begin(profile, to, cx);
         self.sheet = Some(Sheet::Connect(Box::new(connecting)));
     }
@@ -246,6 +271,18 @@ impl Sandboxes {
                     sent,
                 );
             }
+            Some(Sheet::TurnOff(host)) => {
+                let known = Known::of(profile, cx.told());
+                let name = known.map(|known| known.provider_name(&host));
+                let off = wire::TurnOffSandboxServerRequest {};
+                let sent = Sent::TurnOff(cx.host(profile, &host).change(off));
+                let not_done = format!(
+                    "Sandboxes on {} weren’t turned off.",
+                    name.unwrap_or_default()
+                );
+                let act = SandboxesAct::TurnOffServer(wire::ByteKey(host));
+                self.goes(act, not_done, sent);
+            }
             // Nothing else is a question.
             other => self.sheet = other,
         }
@@ -277,6 +314,27 @@ impl Sandboxes {
                 }
             }
             Some(Sheet::Env(files)) => files.settle(cx),
+            Some(Sheet::Server(it)) => {
+                let host = it.host.clone();
+                match it.settle(profile, cx) {
+                    None => {}
+                    Some(Done::Begun) => {
+                        let yours = SandboxesAct::Yours {
+                            device: wire::ByteKey(host),
+                            yours: true,
+                        };
+                        news.extend(self.act(profile, yours, cx));
+                    }
+                    Some(Done::SetUp) => {
+                        self.sheet = None;
+                        news.push(News::SandboxesConnected {
+                            profile: profile.clone(),
+                            provider: host,
+                        });
+                    }
+                    Some(Done::PutAway) => self.sheet = None,
+                }
+            }
             _ => {}
         }
         if let Some(known) = Known::of(profile, cx.told()) {

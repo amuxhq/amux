@@ -11,7 +11,7 @@ use app_world::{Machine, Sandboxes, World};
 use crossterm::event::KeyCode;
 use tui::Theme;
 use ui_state::AgentKey;
-use wire::{SandboxStatus, SandboxTrouble};
+use wire::{RootAccess, SandboxStatus, SandboxTrouble};
 
 use super::Shown;
 use super::world::{press, term};
@@ -125,6 +125,90 @@ pub fn disconnect(theme: Theme) -> Shown {
     seen.into()
 }
 
+/// The person's own servers beside boat, each as it stands.
+pub fn servers(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    shown::servers(&mut seen.w, seen.here);
+    seen.w.settle();
+    seen.press('w');
+    seen.into()
+}
+
+/// A server of the person's that says this of itself.
+fn a_server(theme: Theme, says: wire::SandboxServer) -> (Seen, Machine) {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    let atlas = seen.w.server("atlas");
+    seen.w.pair(seen.here, atlas);
+    atlas.says_of_sandboxes(Some(says));
+    seen.w.settle();
+    seen.press('w');
+    (seen, atlas)
+}
+
+fn setting_up(theme: Theme, account: &str, root: RootAccess) -> (Seen, Machine) {
+    let (mut seen, atlas) = a_server(theme, shown::offered(account, root, ""));
+    atlas.sandboxes(|at| at.sudo = "open sesame".to_owned());
+    does(
+        &mut seen,
+        SandboxesAct::SetUpServer(ByteKey(atlas.host_id())),
+    );
+    (seen, atlas)
+}
+
+pub fn server_set_up(theme: Theme) -> Shown {
+    setting_up(theme, "ada", RootAccess::Password).0.into()
+}
+
+fn with_password(theme: Theme, text: &str) -> Shown {
+    let (mut seen, _) = setting_up(theme, "ada", RootAccess::Password);
+    seen.typed(text);
+    seen.code(KeyCode::Enter);
+    seen.into()
+}
+
+pub fn server_wrong_password(theme: Theme) -> Shown {
+    with_password(theme, "open says me")
+}
+
+pub fn server_begun(theme: Theme) -> Shown {
+    with_password(theme, "open sesame")
+}
+
+pub fn server_administrator(theme: Theme) -> Shown {
+    setting_up(theme, "jlw", RootAccess::Administrator).0.into()
+}
+
+fn on_a_server(theme: Theme, does_there: impl FnOnce(ByteKey) -> SandboxesAct) -> Seen {
+    let (mut seen, atlas) = a_server(theme, shown::held(|_| {}));
+    let id = atlas.host_id();
+    seen.here
+        .sandboxes(|it| it.on_a_server(id.clone(), "atlas"));
+    seen.w.settle();
+    does(&mut seen, does_there(ByteKey(id)));
+    seen
+}
+
+pub fn server_change(theme: Theme) -> Shown {
+    let mut seen = on_a_server(theme, SandboxesAct::ChangeServer);
+    does(&mut seen, SandboxesAct::GiveMemory(48));
+    seen.into()
+}
+
+pub fn server_turn_off(theme: Theme) -> Shown {
+    on_a_server(theme, SandboxesAct::TurnOffServer).into()
+}
+
+/// With nothing connected, a server the person has comes first.
+pub fn new_server(theme: Theme) -> Shown {
+    let says = shown::offered("ada", RootAccess::Password, "");
+    let (mut seen, _) = a_server(theme, says);
+    seen.here.sandboxes(|at| at.said.providers.clear());
+    seen.w.settle();
+    seen.code(KeyCode::Esc);
+    new_sandbox(&mut seen);
+    seen.into()
+}
+
 // --- a new agent ---------------------------------------------------------------
 
 pub fn new(theme: Theme) -> Shown {
@@ -209,21 +293,6 @@ pub fn connect_typed(theme: Theme) -> Shown {
 pub fn connect_refused(theme: Theme) -> Shown {
     let mut seen = typed(theme);
     seen.code(KeyCode::Enter);
-    seen.into()
-}
-
-pub fn server_first(theme: Theme) -> Shown {
-    let mut seen = on_the_page(theme, Sandboxes::all_well);
-    does(&mut seen, SandboxesAct::AskServer);
-    seen.into()
-}
-
-pub fn server(theme: Theme) -> Shown {
-    let mut seen = on_the_page(theme, Sandboxes::all_well);
-    let refuses = "studio isn’t set up for sandboxes.".to_owned();
-    seen.here.sandboxes(|at| at.refuses = Some(refuses));
-    let here = ByteKey(seen.here.host_id());
-    does(&mut seen, SandboxesAct::ConnectServer(here));
     seen.into()
 }
 

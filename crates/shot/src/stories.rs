@@ -210,6 +210,7 @@ pub fn all() -> Vec<Story> {
         story("add.steps", homes::add_steps),
         story("add.failed", homes::add_failed),
         story("add.done", homes::add_done),
+        story("add.done-server", homes::add_done_server),
         // Usage.
         whole("usage.overview", pages::usage_overview),
         whole("usage.account", pages::usage_account),
@@ -231,8 +232,6 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.connect", sandboxes::connect),
         story("sandboxes.connect-typed", sandboxes::connect_typed),
         story("sandboxes.connect-refused", sandboxes::connect_refused),
-        story("sandboxes.server-first", sandboxes::server_first),
-        story("sandboxes.server", sandboxes::server),
         story("sandboxes.sign-in", sandboxes::sign_in),
         story("sandboxes.sign-in-code", sandboxes::sign_in_code),
         story("sandboxes.set-up", sandboxes::set_up),
@@ -249,6 +248,20 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.delete", sandboxes::delete),
         story("sandboxes.lost", sandboxes::lost),
         story("sandboxes.replace", sandboxes::replace),
+        whole("sandboxes.servers", sandboxes::servers),
+        story("sandboxes.server-set-up", sandboxes::server_set_up),
+        story(
+            "sandboxes.server-wrong-password",
+            sandboxes::server_wrong_password,
+        ),
+        story("sandboxes.server-begun", sandboxes::server_begun),
+        story(
+            "sandboxes.server-administrator",
+            sandboxes::server_administrator,
+        ),
+        story("sandboxes.server-change", sandboxes::server_change),
+        story("sandboxes.server-turn-off", sandboxes::server_turn_off),
+        story("sandboxes.new-server", sandboxes::new_server),
         // Pairing.
         story("pair.compare", homes::pair_compare),
         story("pair.nobody", homes::pair_nobody),

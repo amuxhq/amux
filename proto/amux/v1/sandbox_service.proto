@@ -185,9 +185,6 @@ message ConnectSandboxProviderRequest {
     SandboxProviderKind kind = 1;
     // The key the person made at the provider.
     string key = 2;
-    // A server, by the paired host it is. It takes no key, so this is the
-    // only message.
-    bytes server_host_id = 3;
   }
 }
 

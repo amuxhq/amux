@@ -125,16 +125,6 @@ impl SandboxService for Sandboxes {
         let mut asked = request.into_inner();
         let kind = match asked.message().await?.and_then(|asked| asked.step) {
             Some(Step::Kind(kind)) => SandboxProviderKind::try_from(kind).unwrap_or_default(),
-            Some(Step::ServerHostId(host)) => {
-                let host = named_host(&host).map_err(status)?;
-                let connecting = async move {
-                    Ok(ConnectSandboxProviderResponse {
-                        event: Some(runtime.connect_server(host).await),
-                    })
-                };
-                let events = futures_util::stream::once(connecting);
-                return Ok(Response::new(events.boxed()));
-            }
             _ => return Err(first_names("provider")),
         };
         let keys = typed(asked, |asked| match asked.step {

@@ -1002,7 +1002,7 @@ impl Edge {
 
     /// Links to the paired computer this sandbox runs on over their line, or
     /// to none.
-    pub(crate) fn line(&self, server: Option<&wire::SandboxServer>) {
+    pub(crate) fn line(&self, server: Option<&wire::SandboxLine>) {
         let line = server.and_then(|server| {
             Some(daemon_core::reach::Line {
                 host: daemon_core::HostId::from_slice(&server.host_id)?,

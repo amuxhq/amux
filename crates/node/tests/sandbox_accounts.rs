@@ -23,7 +23,6 @@ use wire::{
     SandboxProviderKind as Kind, SetEnvFileRequest, ShareEnvFilesRequest,
 };
 
-use crate::peer_server::Pair;
 use crate::support;
 
 /// An account opened with a key, which here says whether it is a good one.
@@ -140,102 +139,6 @@ async fn a_pasted_key_connects_an_account_once() {
     assert_eq!(gone.unwrap_err().code(), tonic::Code::NotFound);
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
-}
-
-/// A server is connected by the paired host it is, which answers for itself
-/// over the link: one that holds no machines says so, and one that isn't
-/// paired is said to be out of reach.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_server_answers_for_itself_when_it_is_connected() {
-    let pair = Pair::new().await;
-    let laptop = &pair.laptop_runtime;
-    let mut service = wire::sandbox_service_client(addressed(laptop, "amux.local").await);
-    let stranger = node::HostId::from_u128(7);
-    for (host, says) in [
-        (pair.desk_runtime.host(), "aren't turned on"),
-        (stranger, "cannot be reached"),
-    ] {
-        let step = Step::ServerHostId(host.as_bytes().to_vec());
-        let asked = ConnectSandboxProviderRequest { step: Some(step) };
-        let events = service
-            .connect_sandbox_provider(futures_util::stream::iter([asked]))
-            .await;
-        let event = events.unwrap().into_inner().message().await.unwrap();
-        match event.unwrap().event.unwrap() {
-            Event::Refused(said) => assert!(said.contains(says), "{said}"),
-            other => panic!("{other:?}"),
-        }
-    }
-    let held = laptop.shared().read(|list| connected(list).count());
-    assert_eq!(held, 0);
-}
-
-/// A machine used the whole way a device uses one: over the link to the
-/// server, through its daemon, to the root service there.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "run alone on a server with sandboxes turned on: docs/SANDBOX_SERVERS.md"]
-async fn a_servers_machines_are_used_over_the_link_to_it() {
-    let pair = Pair::new().await;
-    let laptop = &pair.laptop_runtime;
-    let mut service = wire::sandbox_service_client(addressed(laptop, "amux.local").await);
-    let step = Step::ServerHostId(pair.desk_runtime.host().as_bytes().to_vec());
-    let asked = ConnectSandboxProviderRequest { step: Some(step) };
-    let events = service
-        .connect_sandbox_provider(futures_util::stream::iter([asked]))
-        .await;
-    let event = events.unwrap().into_inner().message().await.unwrap();
-    assert!(
-        matches!(event, Some(ref said) if matches!(said.event, Some(Event::ProviderId(_)))),
-        "{event:?}"
-    );
-    let accounts = laptop
-        .shared()
-        .read(|list| connected(list).collect::<Vec<_>>());
-    let (_, account) = &accounts[0];
-    let server = laptop.open_account(account).expect("a server");
-
-    let name = MachineName::new(&account.mark, &[7; 16], 1);
-    let size = Size {
-        cpus: 2,
-        memory_gb: 2,
-    };
-    let made = server.create(&name, &From::Base, size).await.unwrap();
-    let used = use_it(&*server, &made.id, &name, size).await;
-    let gone = server.delete(&made.id).await;
-    used.unwrap();
-    gone.unwrap();
-    assert_eq!(server.list().await.unwrap().machine(&name), None);
-}
-
-async fn use_it(
-    server: &dyn SandboxProvider,
-    id: &MachineRef,
-    name: &MachineName,
-    size: Size,
-) -> Result<(), ProviderError> {
-    let became = async |wanted| {
-        for _ in 0..600 {
-            let all = server.list().await?;
-            if all.machine(name).is_some_and(|found| found.power == wanted) {
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!("it never became {wanted:?}");
-    };
-    became(Power::Running).await?;
-    server.run(id, "cat > /run/note", b"kept").await?;
-    server.stop(id).await?;
-    became(Power::Asleep).await?;
-    server.start(id, size).await?;
-    became(Power::Running).await?;
-    // In memory only, so still there means it woke with its programs.
-    let note = server.run(id, "cat /run/note; exit 3", b"").await?;
-    assert_eq!((note.stdout.as_slice(), note.exit_code), (&b"kept"[..], 3));
-    let copy = CopyName(format!("{name}-copy"));
-    let copy = server.save_copy(id, &copy).await?;
-    assert!(server.list().await?.copies.contains(&copy));
-    server.delete_copy(&copy.id).await
 }
 
 fn git(at: &Path, args: &[&str]) {

@@ -4,7 +4,7 @@
 use app_core::devices::DevicesAct;
 use app_core::fleet::FleetAct;
 use app_core::{Act, ByteKey, FieldId};
-use app_world::{Machine, Step, World};
+use app_world::{Machine, Sandboxes, Step, World, shown};
 use crossterm::event::KeyCode;
 use tui::Theme;
 use ui_state::AgentKey;
@@ -274,6 +274,20 @@ pub fn add_failed(theme: Theme) -> Shown {
 
 pub fn add_done(theme: Theme) -> Shown {
     let mut seen = over_ssh(theme, &[]);
+    adds_nova(&mut seen);
+    seen.into()
+}
+
+/// One that can run sandboxes says so where adding it ends.
+pub fn add_done_server(theme: Theme) -> Shown {
+    let mut w = World::new(1);
+    let (here, atlas) = (w.machine("studio"), w.server("nova"));
+    here.sandboxes(Sandboxes::all_well);
+    let says = shown::offered("ada", wire::RootAccess::Password, "");
+    atlas.says_of_sandboxes(Some(says));
+    w.reaches_over_ssh(here, atlas, &[]);
+    let mut seen = term(w, here, theme);
+    seen.press('h');
     adds_nova(&mut seen);
     seen.into()
 }

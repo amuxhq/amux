@@ -6,7 +6,7 @@ use app_core::kit::{HostNews, Kind, LocalNetwork};
 use app_core::{Act, DeviceLine, DevicePlace, Offer, PairEnd};
 use app_phone::{PhoneConfig, PhoneCore, PhoneIntent, Tab};
 use app_test::TestApp;
-use app_world::{Machine, World};
+use app_world::{Machine, World, shown};
 use wire::ByteKey;
 
 use crate::pocket::{ADA, BarePhone, HOUR, MAC, PHONE, Pocket, Scene, Screens, qr_link_for};
@@ -23,6 +23,7 @@ pub const SCENES: &[Scene] = &[
     needs_pro,
     scanned,
     needs_account,
+    unpairing_a_server,
 ];
 
 fn open_devices(w: World, phone: Machine) -> Pocket {
@@ -434,4 +435,17 @@ fn needs_account(screens: &Screens) {
     );
     assert_eq!(page(&bare.app).pairing.as_ref().expect("pairing").name, MAC);
     bare.write(screens, "pair.needs-account");
+}
+
+fn unpairing_a_server(screens: &Screens) {
+    let mut w = World::new(1);
+    let (phone, atlas) = (w.phone(PHONE), w.server("atlas"));
+    w.pair(phone, atlas);
+    phone.sandboxes(|at| at.on_a_server(atlas.host_id(), "atlas"));
+    atlas.says_of_sandboxes(Some(shown::held(|_| {})));
+    let mut p = Pocket::at(w, phone, PhoneConfig::android());
+    p.go(PhoneIntent::Tab(Tab::Devices));
+    let unpair = row(&p.app, "atlas").unpair;
+    p.press(&unpair);
+    p.write(screens, "hosts.unpair-server");
 }

@@ -219,9 +219,9 @@ fn of_sandbox(look: &Look, sandbox: &NewSandboxView) -> Vec<El<Do>> {
             on.push(Item::Line);
         }
         let more = sandbox.offers.iter();
-        on.extend(more.map(|it| {
-            let connect = offer(&it.connect.act);
-            item(format!("Connect {}…", it.name), false, connect).more(Some(it.about.clone()))
+        on.extend(more.filter_map(|it| {
+            let connect = offer(&it.connect.as_ref()?.act);
+            Some(item(it.choose.clone()?, false, connect).more(Some(it.about.clone())))
         }));
         chooses(look, "Runs On", None, now, MUTED, on)
     });

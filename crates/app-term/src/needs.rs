@@ -49,7 +49,8 @@ impl Needs {
 
     /// What can be pressed now, in the order it is drawn.
     pub fn presses(&self) -> Vec<&Act> {
-        let offers = self.offers.iter().map(|one| &one.connect.act);
+        let offers = self.offers.iter().filter_map(|one| one.connect.as_ref());
+        let offers = offers.map(|connect| &connect.act);
         let files = self.first.iter().flat_map(|first| &first.env);
         let buttons = self.notice.iter().flat_map(|notice| &notice.buttons);
         let all = offers

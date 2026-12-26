@@ -774,7 +774,7 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     let offers = desk.its_sandbox().offers.clone();
     let named: Vec<(&str, &str)> = offers.iter().map(|at| (&*at.name, &*at.about)).collect();
     assert_eq!(named[0], ("boat", "$20 a month covers about 1,100 hours"));
-    desk.press(&offers[0].connect.act);
+    desk.press(&offers[0].connect.as_ref().unwrap().act);
     assert_eq!(desk.opened(), [KEY_PAGE]);
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Connect boat");
@@ -1581,7 +1581,7 @@ fn disconnecting_says_what_stays_and_asks_first() {
     desk.in_chat();
     desk.sandbox_is(|_| {});
     let boat = desk.page().providers[0].clone();
-    desk.press(&boat.disconnect.as_ref().unwrap().act);
+    desk.press(&boat.button.as_ref().unwrap().act);
     let sheet = desk.sheet().clone();
     assert_eq!(sheet.title, "Disconnect boat?");
     assert_eq!(
@@ -1717,4 +1717,329 @@ fn an_answer_that_finds_the_agent_not_back_yet_does_not_say_it_has_exited() {
         let exit = [Step::Exit { code: 0 }];
         desk.sandbox.agent_does(agent, &exit);
     });
+}
+
+// --- the person's own servers ---------------------------------------------------------
+
+/// A server of theirs, `atlas`, that says this of itself.
+fn with_server(says: wire::SandboxServer) -> (Desk, Machine) {
+    let mut desk = desk();
+    let atlas = desk.w.server("atlas");
+    desk.w.pair(desk.laptop, atlas);
+    atlas.sandboxes(|at| at.sudo = "open sesame".to_owned());
+    atlas.says_of_sandboxes(Some(says));
+    desk.w.settle();
+    (desk, atlas)
+}
+
+fn asks_a_password() -> wire::SandboxServer {
+    shown::offered("ada", wire::RootAccess::Password, "")
+}
+
+impl Desk {
+    fn set_up(&mut self, server: Machine) -> &SandboxSheet {
+        self.does(SandboxesAct::SetUpServer(ByteKey(server.host_id())));
+        self.sheet()
+    }
+
+    fn gives_password(&mut self, text: &str) {
+        let field = FieldId::SandboxKey(self.profile());
+        self.app.type_into(&field, text);
+        self.press_in_sheet("Set Up");
+    }
+
+    /// Whom they said is theirs, by host.
+    fn yours(&self) -> Vec<Vec<u8>> {
+        let asked = self.asked().into_iter();
+        let yours = asked.filter_map(|asked| match asked {
+            Request::SetDeviceYours(set) if set.yours => Some(set.host_id.clone()),
+            _ => None,
+        });
+        yours.collect()
+    }
+
+    /// The server is one of theirs that sandboxes run on.
+    fn runs_on(&mut self, server: Machine) {
+        let at = shown::runs_on(server.host_id(), "atlas");
+        self.says(|it| it.said.providers.push(at));
+    }
+
+    /// What is chosen of the memory and the disk, and what is said of each.
+    fn amounts(&self) -> Vec<(String, String)> {
+        let amounts = self.sheet().amounts.iter();
+        amounts
+            .map(|it| (it.chosen().to_owned(), it.said.clone()))
+            .collect()
+    }
+}
+
+fn of_server(server: Machine) -> Vec<Request> {
+    server.of_sandboxes(|at| at.asked.clone())
+}
+
+#[test]
+fn each_server_says_how_it_stands_and_what_there_is_to_do() {
+    let mut desk = desk();
+    shown::servers(&mut desk.w, desk.laptop);
+    desk.w.settle();
+    let page = desk.page().clone();
+    let rows = page.providers.iter().map(|it| {
+        let menu = labels(&it.menu).join(", ");
+        let button = it.button.as_ref().map_or("", |it| &*it.label);
+        let does = if menu.is_empty() { button } else { &menu };
+        (&*it.name, it.account.clone(), it.at_work, does.to_owned())
+    });
+    let change = "Change Memory or Disk…, Turn Off…".to_owned();
+    assert_eq!(
+        rows.collect::<Vec<_>>(),
+        [
+            ("boat", "ada@acme.dev".into(), false, "Disconnect".into()),
+            (
+                "atlas",
+                "40 GB of memory, 150 GB of disk".into(),
+                false,
+                change.clone()
+            ),
+            (
+                "vega",
+                "Getting ready · 40% downloaded".into(),
+                true,
+                change
+            ),
+            (
+                "lyra",
+                "Couldn’t be set up: the disk filled up while it was downloading".into(),
+                false,
+                "Try Again".into()
+            ),
+        ]
+    );
+    let offers = page.offers.iter().map(|it| {
+        let connect = it.connect.as_ref().map_or("", |it| &*it.label);
+        (&*it.name, &*it.about, connect)
+    });
+    assert_eq!(
+        offers.collect::<Vec<_>>(),
+        [
+            ("nova", "Yours, nothing more to pay", "Set Up"),
+            ("Fly Sprites", "Pay for what you use", "Connect"),
+            ("E2B", "$100 of credit to start", "Connect"),
+            (
+                "orion",
+                "Runs sandboxes for sam already, and can’t for two accounts",
+                ""
+            ),
+            (
+                "pi",
+                "Can’t run sandboxes. It needs an x86-64 processor for now",
+                ""
+            ),
+        ]
+    );
+    // Where a new agent runs, what can't isn't said at all.
+    let names = desk.new_sandbox().offers.clone();
+    let names: Vec<_> = names.into_iter().filter_map(|it| it.choose).collect();
+    assert_eq!(
+        names,
+        [
+            "Set Up lyra…",
+            "Set Up nova…",
+            "Connect Fly Sprites…",
+            "Connect E2B…"
+        ]
+    );
+}
+
+#[test]
+fn a_server_is_set_up_with_its_password_and_the_new_agent_runs_there() {
+    let (mut desk, atlas) = with_server(asks_a_password());
+    desk.new_sandbox();
+    desk.write("Round the totals");
+    assert_eq!(desk.set_up(atlas).title, "Set Up atlas");
+    assert_eq!(
+        desk.amounts(),
+        [
+            ("40 GB".into(), "Five sandboxes awake at once".into()),
+            (
+                "150 GB".into(),
+                "310 GB free. Can grow later, but not shrink".into()
+            ),
+        ]
+    );
+    let sizes = desk.sheet().amounts[0].choices.clone();
+    let names: Vec<&str> = sizes.iter().map(|it| &*it.name).collect();
+    let whole = ["8 GB", "16 GB", "24 GB", "32 GB", "40 GB", "48 GB", "56 GB"];
+    assert_eq!(names, whole);
+    desk.press(&sizes[2].pick);
+    assert_eq!(desk.amounts()[0].1, "Three sandboxes awake at once");
+    // Nothing is sent without a password.
+    let set_up = desk.sheet().buttons[0].act.clone();
+    assert_eq!(set_up, Offer::Disabled(Why::NothingWritten));
+
+    desk.gives_password("open says me");
+    let wrong = desk.sheet().problem.clone();
+    assert_eq!(wrong.as_deref(), Some("That password isn’t right."));
+    assert!(desk.yours().is_empty());
+    assert_eq!(desk.amounts()[0].0, "24 GB", "what was picked stays");
+
+    desk.gives_password("open sesame");
+    let Some(Request::SetUpSandboxServer(asked)) = of_server(atlas).pop() else {
+        panic!("the server is asked");
+    };
+    assert_eq!((asked.memory_gb, asked.disk_gb), (24, 150));
+    assert_eq!(asked.password.as_deref(), Some("open sesame"));
+    assert_eq!(desk.yours(), [atlas.host_id()]);
+    assert_eq!(desk.sheet().working.as_deref(), Some("Setting up…"));
+    assert!(desk.sheet().field.is_none());
+
+    atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
+    desk.runs_on(atlas);
+    assert!(desk.no_sheet());
+    assert_eq!(desk.its_sandbox().runs_on.as_deref(), Some("atlas"));
+    assert_eq!(desk.written(), "Round the totals");
+}
+
+#[test]
+fn a_password_never_shows_in_a_line_of_debug() {
+    let (mut desk, atlas) = with_server(asks_a_password());
+    desk.set_up(atlas);
+    desk.gives_password("open sesame");
+    let Some(asked) = of_server(atlas).pop() else {
+        panic!("the server is asked");
+    };
+    for said in [format!("{:?}", desk.sheet()), format!("{asked:?}")] {
+        assert!(!said.contains("sesame"), "{said}");
+    }
+}
+
+#[test]
+fn a_server_that_could_not_be_set_up_says_why_on_the_sheet_and_is_tried_again() {
+    let old = shown::offered("ada", wire::RootAccess::Free, "it stopped halfway");
+    let (mut desk, atlas) = with_server(old);
+    desk.set_up(atlas);
+    assert!(desk.sheet().field.is_none(), "it asks no password");
+    desk.press_in_sheet("Set Up");
+    // What it said before is no news of this time.
+    assert_eq!(desk.sheet().problem, None);
+    atlas.says_of_sandboxes(Some(shown::held(|held| held.getting_ready = true)));
+    desk.w.settle();
+    let again = shown::offered("ada", wire::RootAccess::Free, "it stopped halfway");
+    atlas.says_of_sandboxes(Some(again));
+    desk.w.settle();
+    let why = desk.sheet().problem.clone();
+    assert_eq!(
+        why.as_deref(),
+        Some("Couldn’t be set up: it stopped halfway")
+    );
+    desk.press_in_sheet("Set Up");
+    assert_eq!(of_server(atlas).len(), 2);
+}
+
+#[test]
+fn an_administrator_is_given_a_command_with_the_amounts_in_it() {
+    let nobody = shown::offered("jlw", wire::RootAccess::Administrator, "");
+    let (mut desk, atlas) = with_server(nobody);
+    let sheet = desk.set_up(atlas).clone();
+    assert_eq!(
+        sheet.command_words.as_deref(),
+        Some("jlw isn’t an administrator on atlas. Somebody who is runs this there, once:")
+    );
+    assert!(sheet.field.is_none());
+    assert_eq!(labels(&sheet.buttons), ["Copy Command"]);
+    assert_eq!(sheet.put_away.label, "Close");
+    desk.does(SandboxesAct::GiveDisk(200));
+    desk.app.effects();
+    desk.press_in_sheet("Copy Command");
+    let command = "curl -fsSL https://amux.sh/install | sudo sh -s -- sandboxes --for jlw \
+                   --memory 40 --disk 200";
+    let copied = desk.app.effects();
+    assert!(
+        copied.contains(&Effect::Copy(command.to_owned())),
+        "{copied:?}"
+    );
+    assert_eq!(desk.yours(), [atlas.host_id()]);
+
+    let theirs = shown::held(|held| held.by_administrator = true);
+    atlas.says_of_sandboxes(Some(theirs));
+    desk.runs_on(atlas);
+    assert!(desk.no_sheet());
+    let row = desk.page().providers.last().cloned().expect("it is listed");
+    assert!(row.menu.is_empty() && row.button.is_none());
+    assert_eq!(
+        row.note.as_deref(),
+        Some("Set up by an administrator of atlas, who can change it or turn it off.")
+    );
+}
+
+#[test]
+fn an_account_sudo_turns_away_is_told_who_can() {
+    let (mut desk, atlas) = with_server(asks_a_password());
+    desk.set_up(atlas);
+    // `sudo` turned it away meanwhile.
+    let nobody = shown::offered("ada", wire::RootAccess::Administrator, "");
+    atlas.says_of_sandboxes(Some(nobody));
+    desk.w.settle();
+    assert!(desk.sheet().command.is_some() && desk.sheet().field.is_none());
+}
+
+#[test]
+fn a_servers_amounts_are_changed_and_sandboxes_turned_off_there() {
+    let (mut desk, atlas) = with_server(shown::held(|_| {}));
+    let host = || ByteKey(atlas.host_id());
+    desk.says(|at| at.on_a_server(atlas.host_id(), "atlas"));
+    desk.does(SandboxesAct::ChangeServer(host()));
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Change atlas");
+    assert!(sheet.field.is_none());
+    assert_eq!(
+        desk.amounts(),
+        [
+            (
+                "40 GB".into(),
+                "Five sandboxes awake at once. Two are awake now".into()
+            ),
+            ("150 GB".into(), "96 GB used. Another 160 GB is free".into()),
+        ]
+    );
+    let disk: Vec<&str> = (sheet.amounts[1].choices.iter())
+        .map(|it| &*it.name)
+        .collect();
+    assert_eq!(disk, ["150 GB", "200 GB", "300 GB"], "it never shrinks");
+    let change = sheet.buttons[0].act.clone();
+    assert_eq!(change, Offer::Disabled(Why::NothingWritten));
+    desk.does(SandboxesAct::GiveMemory(48));
+    atlas.sandboxes(|at| at.refuses = Some("This server has 40 GB of memory.".into()));
+    desk.press_in_sheet("Change");
+    let refused = desk.sheet().problem.clone();
+    assert_eq!(refused.as_deref(), Some("This server has 40 GB of memory."));
+    desk.press_in_sheet("Change");
+    assert!(desk.no_sheet());
+    let Some(Request::ChangeSandboxServer(asked)) = of_server(atlas).pop() else {
+        panic!("the server is asked");
+    };
+    assert_eq!((asked.memory_gb, asked.disk_gb), (48, 150));
+
+    desk.does(SandboxesAct::TurnOffServer(host()));
+    let sheet = desk.sheet().clone();
+    assert_eq!(sheet.title, "Turn Off Sandboxes on atlas?");
+    assert!(sheet.loses);
+    assert_eq!(
+        sheet.words,
+        ["This deletes its 3 sandboxes and their chats, with any work that isn’t pushed."]
+    );
+    desk.press_in_sheet("Turn Off");
+    let asked = of_server(atlas).pop().map(|asked| asked.kind());
+    assert_eq!(asked, Some(Kind::TurnOffSandboxServer));
+}
+
+#[test]
+fn a_server_out_of_reach_is_not_asked_for_anything() {
+    let (mut desk, atlas) = with_server(asks_a_password());
+    desk.w.cut(desk.laptop, atlas);
+    desk.w.settle();
+    let page = desk.page().clone();
+    let row = page.offers.iter().find(|it| it.name == "atlas");
+    let connect = row.and_then(|it| it.connect.clone());
+    let act = connect.expect("it still says what it can").act;
+    assert_eq!(act, Offer::Disabled(Why::OutOfReach));
 }

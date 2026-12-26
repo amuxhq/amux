@@ -38,7 +38,7 @@ fn choices(term: &Term) -> Vec<String> {
     let flyover = term.frame().flyover.as_ref().expect("a flyover is open");
     let named = flyover.choices.iter().map(|choice| match &choice.what {
         What::Named { name, .. } | What::PullRequest { name, .. } => name.clone(),
-        What::Connect { name, .. } => format!("connect {name}"),
+        What::Connect { name, .. } => name.clone(),
         other => format!("{other:?}"),
     });
     named.collect()
@@ -75,7 +75,7 @@ fn a_sandbox_is_picked_and_started_from_the_keyboard() {
     set(&mut term, 'h');
     let runs_on = choices(&term);
     assert_eq!(runs_on[0], "boat");
-    assert!(runs_on.contains(&"connect E2B".to_owned()), "{runs_on:?}");
+    assert!(runs_on.contains(&"Connect E2B…".to_owned()), "{runs_on:?}");
     term.code(Code::Esc);
     term.type_words("Fix the flaky cart spec");
     term.code(Code::Enter);

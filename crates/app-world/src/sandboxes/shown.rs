@@ -1,9 +1,11 @@
 //! The sandboxes every app's storybook shows: boat is connected, and has
 //! sandboxes of two repositories.
 
+use wire::sandbox_server::Standing;
 use wire::{SandboxPower, SandboxSize, SandboxStatus, SetUpProposal, SetUpScript};
 
 use super::Sandboxes;
+use crate::{Machine, World};
 
 pub const SHOP: &str = "github.com/acme/shop";
 pub const SITE: &str = "github.com/acme/website";
@@ -133,6 +135,18 @@ impl Sandboxes {
         self.said.sandboxes = each.collect();
     }
 
+    /// They run on this server too, and three of them are there.
+    pub fn on_a_server(&mut self, host: Vec<u8>, name: &str) {
+        self.all_well();
+        self.said.sandboxes = [1, 2, 3]
+            .map(|n| SandboxStatus {
+                provider_id: host.clone(),
+                ..one(vec![n; 32])
+            })
+            .into();
+        self.said.providers.push(runs_on(host, name));
+    }
+
     /// Nobody has said whose this device is, and boat has machines from
     /// another setup.
     pub fn left_over(&mut self, device: Vec<u8>) {
@@ -218,5 +232,88 @@ pub fn one(sandbox_id: Vec<u8>) -> SandboxStatus {
         power: SandboxPower::Awake as i32,
         size: Some(size(8, 4)),
         ..Default::default()
+    }
+}
+
+// --- the person's own servers -----------------------------------------------------
+
+/// A server that can run them, where the account gets root by `root`.
+pub fn offered(account: &str, root: wire::RootAccess, failed: &str) -> wire::SandboxServer {
+    server(
+        account,
+        Standing::Offered(wire::SandboxesOffered {
+            root: root as i32,
+            memory_gb: 40,
+            disk_gb: 150,
+            failed: failed.to_owned(),
+        }),
+    )
+}
+
+/// One that runs them for this account, with two awake.
+pub fn held(change: impl FnOnce(&mut wire::SandboxesHeld)) -> wire::SandboxServer {
+    let mut held = wire::SandboxesHeld {
+        memory_gb: 40,
+        disk_gb: 150,
+        used_disk_gb: 96,
+        awake: 2,
+        ..Default::default()
+    };
+    change(&mut held);
+    wire::SandboxServer {
+        free_disk_gb: 160,
+        ..server("ada", Standing::Held(held))
+    }
+}
+
+pub fn server(account: &str, standing: Standing) -> wire::SandboxServer {
+    wire::SandboxServer {
+        account: account.to_owned(),
+        standing: Some(standing),
+        most_memory_gb: 62,
+        free_disk_gb: 310,
+    }
+}
+
+/// The devices of this person's know this server as one that runs them.
+pub fn runs_on(host: Vec<u8>, name: &str) -> wire::SandboxProviderStatus {
+    wire::SandboxProviderStatus {
+        provider_id: host.clone(),
+        kind: wire::SandboxProviderKind::Server as i32,
+        label: name.to_owned(),
+        server_host_id: host,
+        ..Default::default()
+    }
+}
+
+/// A server of each kind, paired with `of`: ready, getting ready, one that
+/// could not be set up, one that can be, one that can't, and one that is
+/// somebody else's to use.
+pub fn servers(w: &mut World, of: Machine) {
+    use wire::RootAccess::Password;
+    let halfway = |held: &mut wire::SandboxesHeld| {
+        held.getting_ready = true;
+        held.downloaded_percent = Some(40);
+        held.awake = 0;
+    };
+    let failed = "the disk filled up while it was downloading";
+    let cannot = "It needs an x86-64 processor for now".to_owned();
+    let all = [
+        ("atlas", held(|_| {})),
+        ("vega", held(halfway)),
+        ("lyra", offered("ada", Password, failed)),
+        ("nova", offered("ada", Password, "")),
+        ("pi", server("ada", Standing::Cannot(cannot))),
+        ("orion", server("ada", Standing::HeldFor("sam".to_owned()))),
+    ];
+    for (name, says) in all {
+        let runs = matches!(says.standing, Some(Standing::Held(_)));
+        let machine = w.server(name);
+        w.pair(of, machine);
+        machine.says_of_sandboxes(Some(says));
+        if runs {
+            let at = runs_on(machine.host_id(), name);
+            of.sandboxes(|it| it.said.providers.push(at));
+        }
     }
 }

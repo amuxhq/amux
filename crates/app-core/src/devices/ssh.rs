@@ -13,7 +13,7 @@ use super::view::{
 };
 use super::{AddChoice, DevicesAct};
 use crate::body::News;
-use crate::kit::{Asked, Cx, Edit, Field, Given, ProfileId, Talking, Told, Words};
+use crate::kit::{Asked, Cx, Edit, Field, Given, Ms, ProfileId, Talking, Told, Words};
 use crate::{AddStepState, Device, Offer, Why, ssh_offers};
 
 #[derive(Debug, Default)]
@@ -58,8 +58,14 @@ struct Adding {
     now: AddStage,
     found: Option<wire::SshFound>,
     question: Option<wire::SshQuestion>,
+    /// It was added, and has until then to say whether it can run sandboxes:
+    /// what is offered at the end is there as the end is drawn.
+    added: Option<(AddedMachine, Ms)>,
     end: Option<End>,
 }
+
+/// How long one just paired is given to say what it can do.
+const SAYS_MS: Ms = 5_000;
 
 #[derive(Debug)]
 enum End {
@@ -77,9 +83,7 @@ const STEPS: [(AddStage, AddStep); 5] = [
 
 impl Ssh {
     fn busy(&self) -> bool {
-        self.adding
-            .as_ref()
-            .is_some_and(|adding| adding.talk.is_some())
+        self.adding.as_ref().is_some_and(Adding::goes_on)
     }
 
     pub fn choosing(&self) -> bool {
@@ -219,6 +223,7 @@ impl Ssh {
             now: AddStage::Connect,
             found: None,
             question: None,
+            added: None,
             end: None,
         });
     }
@@ -250,6 +255,10 @@ impl Ssh {
         let reply = Of::Reply(self.reply.words().text.clone());
         cx.say(talk, wire::AddOverSshRequest { of: Some(reply) });
         self.reply.clear();
+    }
+
+    pub fn put_away_added(&mut self) {
+        self.adding.take_if(|adding| adding.end.is_some());
     }
 
     /// Letting go of the session stops it after the step under way.
@@ -288,50 +297,11 @@ impl Ssh {
             }
         }
         let adding = self.adding.as_mut()?;
-        let talk = adding.talk.as_mut()?;
-        let mut news = None;
-        while let Some(said) = cx.next_of(talk) {
-            match said.news {
-                Some(Said::Doing(stage)) => {
-                    adding.now = AddStage::try_from(stage).unwrap_or(adding.now);
-                    adding.question = None;
-                }
-                Some(Said::Found(found)) => {
-                    if !found.account.is_empty() {
-                        adding.account = None;
-                    }
-                    adding.found = Some(found);
-                }
-                Some(Said::Question(question)) => adding.question = Some(question),
-                Some(Said::Added(added)) => {
-                    adding.question = None;
-                    let host = added.peer.as_ref().map(|peer| peer.host_id.clone());
-                    news = host.map(|host| News::Paired {
-                        profile: profile.clone(),
-                        host,
-                    });
-                    adding.end = Some(End::Added(added));
-                }
-                Some(Said::Failed(failed)) => {
-                    adding.question = None;
-                    // A daemon that went away said nothing of the step.
-                    if failed.stage() != AddStage::Unspecified {
-                        adding.now = failed.stage();
-                    }
-                    adding.end = Some(End::Failed(failed));
-                }
-                None => {}
-            }
-        }
-        if let Some(ended) = cx.ended_of(talk) {
-            adding.talk = None;
-            adding.question = None;
-            let message = ended.map(|why| why.to_string()).unwrap_or_default();
-            adding.end.get_or_insert(End::Failed(wire::AddFailed {
-                message,
-                ..wire::AddFailed::default()
-            }));
-        }
+        let news = match &mut adding.talk {
+            Some(_) => adding.hear(profile, cx),
+            None => None,
+        };
+        adding.finish(profile, cx);
         news
     }
 
@@ -347,10 +317,7 @@ impl Ssh {
         let Some(listed) = &self.listed else {
             return Vec::new();
         };
-        let busy = self
-            .adding
-            .as_ref()
-            .is_some_and(|adding| adding.talk.is_some());
+        let busy = self.busy();
         let machines = ssh_offers(&listed.machines, devices).into_iter();
         let machines = machines.filter(|machine| machine.platform() != wire::Platform::Windows);
         machines
@@ -449,6 +416,8 @@ impl Ssh {
                 reply: self.reply.given(),
                 send: ready(DevicesAct::Reply),
             }),
+            sandboxes: added
+                .and_then(|peer| crate::sandboxes::set_up_on(profile, &peer.host_id, told)),
             end: adding.end.as_ref().map(|end| match end {
                 End::Added(added) => AddEnd::Added {
                     run_there: added.run_there.clone(),
@@ -466,23 +435,93 @@ impl Ssh {
                     },
                 },
             }),
-            stop: match adding.talk {
-                Some(_) => ready(DevicesAct::StopAdding),
-                None => Offer::Hidden,
+            stop: match adding.goes_on() {
+                true => ready(DevicesAct::StopAdding),
+                false => Offer::Hidden,
             },
             again: match adding.failed() {
                 true => ready(DevicesAct::AddAgain),
                 false => Offer::Hidden,
             },
-            put_away: match adding.talk {
-                Some(_) => Offer::Hidden,
-                None => ready(DevicesAct::PutAwayAdding),
+            put_away: match adding.goes_on() {
+                true => Offer::Hidden,
+                false => ready(DevicesAct::PutAwayAdding),
             },
         })
     }
 }
 
 impl Adding {
+    fn hear(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) -> Option<News> {
+        let talk = self.talk.as_mut()?;
+        let mut news = None;
+        while let Some(said) = cx.next_of(talk) {
+            match said.news {
+                Some(Said::Doing(stage)) => {
+                    self.now = AddStage::try_from(stage).unwrap_or(self.now);
+                    self.question = None;
+                }
+                Some(Said::Found(found)) => {
+                    if !found.account.is_empty() {
+                        self.account = None;
+                    }
+                    self.found = Some(found);
+                }
+                Some(Said::Question(question)) => self.question = Some(question),
+                Some(Said::Added(added)) => {
+                    self.question = None;
+                    let host = added.peer.as_ref().map(|peer| peer.host_id.clone());
+                    news = host.map(|host| News::Paired {
+                        profile: profile.clone(),
+                        host,
+                    });
+                    self.added = Some((added, cx.now + SAYS_MS));
+                }
+                Some(Said::Failed(failed)) => {
+                    self.question = None;
+                    // A daemon that went away said nothing of the step.
+                    if failed.stage() != AddStage::Unspecified {
+                        self.now = failed.stage();
+                    }
+                    self.end = Some(End::Failed(failed));
+                }
+                None => {}
+            }
+        }
+        if let Some(ended) = cx.ended_of(talk) {
+            self.talk = None;
+            self.question = None;
+            let message = ended.map(|why| why.to_string()).unwrap_or_default();
+            if self.added.is_none() {
+                self.end.get_or_insert(End::Failed(wire::AddFailed {
+                    message,
+                    ..wire::AddFailed::default()
+                }));
+            }
+        }
+        news
+    }
+
+    /// Whether anything is still to come of it.
+    fn goes_on(&self) -> bool {
+        self.talk.is_some() || self.added.is_some()
+    }
+
+    /// Ends it once there is all to say of it that there will be.
+    fn finish(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        let Some((added, until)) = &self.added else {
+            return;
+        };
+        let host = added.peer.as_ref().map(|peer| &*peer.host_id);
+        let waits =
+            host.is_some_and(|host| crate::sandboxes::may_yet_say(profile, host, cx.told()));
+        if waits && *until > cx.now {
+            cx.wake(*until);
+        } else if let Some((added, _)) = self.added.take() {
+            self.end = Some(End::Added(added));
+        }
+    }
+
     fn failed(&self) -> bool {
         matches!(self.end, Some(End::Failed(_)))
     }

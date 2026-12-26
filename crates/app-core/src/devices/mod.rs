@@ -570,6 +570,11 @@ impl Devices {
         self.ssh.choosing()
     }
 
+    /// What adding a machine came to has been read.
+    pub fn put_away_added(&mut self) {
+        self.ssh.put_away_added();
+    }
+
     pub fn view(&self, profile: &ProfileId, told: &Told) -> DevicesView {
         let ready = |act| view::offer(act, profile);
         let fleet = told.fleet(profile);
@@ -705,7 +710,7 @@ impl Devices {
             add_typed,
             choosing: self.ssh.choices(profile, signed_in_as(profile, told)),
             adding: self.ssh.view(profile, told),
-            unpair: self.unpair_view(profile, &devices),
+            unpair: self.unpair_view(profile, &devices, told),
             replace: self.held.as_ref().map(|held| ReplaceView {
                 title: format!("Replace What {} Had", held.device),
                 detail: format!(
@@ -795,7 +800,12 @@ impl Devices {
         }
     }
 
-    fn unpair_view(&self, profile: &ProfileId, devices: &[Device]) -> Option<UnpairQuestion> {
+    fn unpair_view(
+        &self,
+        profile: &ProfileId,
+        devices: &[Device],
+        told: &Told,
+    ) -> Option<UnpairQuestion> {
         let unpairing = self.unpairing.as_ref()?;
         let device = devices
             .iter()
@@ -812,6 +822,7 @@ impl Devices {
             host: ByteKey(unpairing.host.clone()),
             name: device.name.clone(),
             platform: device.entry.platform(),
+            sandboxes: crate::sandboxes::stay_on(profile, &unpairing.host, told),
             turn_on: turn(true),
             turn_off: turn(false),
             others_too: unpairing.others_too && !others.is_empty(),

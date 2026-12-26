@@ -30,8 +30,8 @@ use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
-use crate::sandboxes::Sandboxes;
 use crate::sandboxes::chat::{Waking, in_sandbox};
+use crate::sandboxes::{Sandboxes, SandboxesAct};
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::{Beside, Setup};
@@ -381,6 +381,10 @@ impl Body {
                 self.news.extend(news);
             }
             Act::Sandboxes(id, act) => {
+                if let SandboxesAct::SetUpServer(_) = act {
+                    // Offered where adding it ended, which is done with.
+                    self.profile(&id.0).devices.put_away_added();
+                }
                 let news = self.profile(&id.0).sandboxes.act(&id.0, act, cx);
                 self.news.extend(news);
             }

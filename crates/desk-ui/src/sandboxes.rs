@@ -4,7 +4,7 @@
 
 use app_core::kit::{Edit, KeysTarget, Offer as Offered};
 use app_core::sandboxes::{
-    ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
+    Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
     SandboxesAct, SignInRow, UnknownRow,
 };
 use app_core::{Act, FieldId, Why};
@@ -21,7 +21,7 @@ use crate::controls::{
     Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
 };
 use crate::fields::{boxed, line_field, refused};
-use crate::forms::{card, group, tick, two_lines, wide_page};
+use crate::forms::{card, group, noted, tick, two_lines, wide_page};
 use crate::theme::*;
 use crate::tile::{device_tile, provider_tile, tile};
 use crate::words::offer;
@@ -85,10 +85,30 @@ fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> 
 }
 
 fn provider(it: &ProviderRow) -> El<Do> {
+    let ink = if it.failed { CAUTION } else { SECONDARY };
+    let stands = row([
+        maybe(it.at_work.then_some("Getting ready"), |said| {
+            spinner(said).stiff()
+        }),
+        words(span(it.account.clone(), SMALL, ink)),
+    ]);
+    let name = words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1);
+    let note = maybe(it.note.as_ref(), |note| {
+        words(span(note.clone(), SMALL, SECONDARY))
+    });
+    let more = maybe((!it.menu.is_empty()).then_some(&it.menu), |menu| {
+        let does = menu
+            .iter()
+            .map(|it| Item::new(it.label.clone(), offer(&it.act)));
+        more_for(&it.name, does.collect())
+    });
+    let button = maybe(it.button.as_ref(), |button| {
+        quiet(button).name(format!("{} {}", button.label, it.name))
+    });
     let line = listed(
         device_tile(icons::BOX, TILE),
-        two_lines(it.name.clone(), it.account.clone()),
-        it.disconnect.iter().map(quiet),
+        column([name, stands.gap(6.0), note]).gap(2.0),
+        [button, more],
     )
     .id(&it.provider.0)
     .name(&*it.name);
@@ -102,18 +122,47 @@ fn provider(it: &ProviderRow) -> El<Do> {
 }
 
 pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
-    let connect = small_button(&it.connect.label, Tone::Quiet, offer(&it.connect.act));
+    let connect = maybe(it.connect.as_ref(), |connect| {
+        quiet(connect).name(format!("{} {}", connect.label, it.name))
+    });
+    // One that can't is there to say why, and is nothing to choose.
+    let ink = if it.connect.is_some() {
+        TEXT
+    } else {
+        SECONDARY
+    };
     listed(
         device_tile(icons::BOX, TILE),
         // What it costs is never cut short.
         column([
-            words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+            words(span(it.name.clone(), ROW.weight(MEDIUM), ink)).lines(1),
             words(span(it.about.clone(), SMALL, SECONDARY)),
         ])
         .gap(2.0),
-        [connect.name(format!("Connect {}", it.name))],
+        [connect],
     )
     .name(&*it.name)
+}
+
+fn more_for(name: &str, does: Vec<Item<Do>>) -> El<Do> {
+    middle(mark(icons::ELLIPSIS, 16.0, SECONDARY))
+        .size(BUTTON, BUTTON)
+        .stiff()
+        .round(CONTROL)
+        .lights()
+        .name(format!("More for {name}"))
+        .menu(does)
+}
+
+/// How much of a server they may have, and what comes of that much.
+fn amount(it: &Amount) -> El<Do> {
+    let sizes = it.choices.iter();
+    let sizes =
+        sizes.map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
+    let chosen = chip(None, it.chosen(), true)
+        .name(format!("{}: {}", it.name, it.chosen()))
+        .menu(sizes.collect());
+    noted(&it.name, &it.said, [chosen.stiff()])
 }
 
 fn repository(it: &RepositoryRow) -> El<Do> {
@@ -145,13 +194,7 @@ fn repository(it: &RepositoryRow) -> El<Do> {
             .menu([title].into_iter().chain(sizes).collect())
     });
     let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
-    let more_does = middle(mark(icons::ELLIPSIS, 16.0, SECONDARY))
-        .size(BUTTON, BUTTON)
-        .stiff()
-        .round(CONTROL)
-        .lights()
-        .name(format!("More for {}", it.name))
-        .menu(does.collect());
+    let more_does = more_for(&it.name, does.collect());
     let line = listed(
         tile(it.mark.as_ref(), false, TILE),
         column([
@@ -339,24 +382,35 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         };
         let enter = first.and_then(|it| offer(&it.act).ready().cloned());
         let line = line_field(("sandbox", secret), &field.given, SMALL_CODE, typed)
-            .placeholder(&field.label)
+            .placeholder(if field.note.is_some() {
+                ""
+            } else {
+                &field.label
+            })
             .on(Key::Enter, enter);
         // Whoever looks over a shoulder is not to read it.
         let line = if secret { line.secret() } else { line };
-        boxed(
-            line,
-            &field.label,
-            KeysTarget::Field(id),
-            desk.pages.keys.as_ref(),
-        )
+        let label = maybe(field.note.as_ref(), |_| {
+            words(span(field.label.clone(), BODY, TEXT)).unsaid()
+        });
+        let note = maybe(field.note.as_ref(), |note| {
+            words(span(note.clone(), SMALL, SECONDARY))
+        });
+        let keys = desk.pages.keys.as_ref();
+        let line = boxed(line, &field.label, KeysTarget::Field(id), keys);
+        column([label, line, note]).gap(6.0)
     });
     let run = maybe(it.command.as_ref(), |line| {
-        words(span(line.clone(), SMALL_CODE, TEXT))
+        let line = words(span(line.clone(), SMALL_CODE, TEXT))
             .selects()
             .pad_xy(10.0, 8.0)
             .fill(INSET)
             .border(1.0, LINE)
-            .round(CONTROL)
+            .round(CONTROL);
+        column([maybe(it.command_words.as_ref(), plain), line]).gap(8.0)
+    });
+    let amounts = maybe((!it.amounts.is_empty()).then_some(&it.amounts), |all| {
+        card(all.iter().map(amount))
     });
     let files = it.files.iter().map(|(path, text)| {
         let text = code(text.clone(), CODE, PROSE).leading(3.0).wraps();
@@ -401,6 +455,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
             column(said.iter().map(plain).collect::<Vec<_>>()).gap(8.0)
         }),
         shown_code,
+        amounts,
         run,
         maybe((!it.files.is_empty()).then_some(files), |files| files),
         ticks,

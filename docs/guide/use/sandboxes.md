@@ -72,36 +72,39 @@ virtual machines, systemd, and at least 40 GB of disk free. A rented one is
 often a virtual machine itself, and then needs what its host calls nested
 virtualization.
 
-1. Install amux on the server and [pair it](../get-started/add-another-computer.md)
-   with your devices.
-2. On the server, run:
+1. [Pair the server](../get-started/add-another-computer.md) with one of your
+   devices.
+2. Open **Sandboxes** on any of them and choose **Set Up** beside the server's
+   name. If you add the server over SSH, amux offers this at the end too.
+3. Choose how much memory and disk your sandboxes may have between them. amux
+   suggests both. The disk can grow later, but not shrink, and it may be set
+   aside at once, so your host may warn that the server is nearly full.
+4. Give your account's password on the server if it's asked for: setting this up
+   needs root. amux uses it once and doesn't keep it.
 
-   ```sh
-   amux setup sandboxes
-   ```
+The server then downloads what sandboxes start from, about 1.3 GB, and its row
+says how far it is. You can close the page. If something fails, the row says what
+and has **Try Again**.
 
-   It says what's missing if the server can't do it. Otherwise it asks how much
-   memory and disk sandboxes may have between them, and suggests both. Then it
-   asks for your password, because it needs root. The disk may be set aside at
-   once, so your host may warn that the server is nearly full. It can be made
-   larger later, not smaller.
+A server that can't run sandboxes is listed with the reason.
 
-   If your account can't use `sudo` there, it prints a command for somebody who
-   can.
+**If your account isn't an administrator there,** amux shows a command instead.
+Copy it and send it to somebody who is. When they've run it, the server is ready
+for you, and only an administrator can change it or turn it off.
 
-   The server then downloads what sandboxes start from, about 1.3 GB. The first
-   one can start when that's done, which takes a few minutes.
-3. Open **Sandboxes** on any of your devices. The server is listed by its name,
-   with nothing to connect.
+**From a shell,** run `amux setup sandboxes` on the server. It asks for the same
+things.
 
 Each sandbox is a virtual machine. It reaches the internet, but not the server,
 the network the server is on, or another sandbox.
 
-- **To change the memory or disk,** run the command again.
-- **After you update amux on the server,** run it again too, so that sandboxes
-  get the new version.
-- **To stop,** run it with `--off` at the end. It deletes every sandbox on
-  the server, after asking.
+- **To change the memory or disk,** open the menu on the server's row and choose
+  **Change Memory or Disk**. Sandboxes that are awake stay awake.
+- **After you update amux on the server,** run `amux setup sandboxes` there, so
+  that sandboxes get the new version.
+- **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
+  the server and their chats, after asking. Unpairing the server doesn't: your
+  sandboxes stay on it.
 
 An awake sandbox takes its full memory from what you allowed, so 24 GB is room
 for three of 8 GB. One that doesn't fit starts when another goes to sleep, or
@@ -293,7 +296,7 @@ boat, yours names the provider you use.
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
-| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or allow them more by [running the command again](#use-your-own-server). |
+| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
 | This server's memory is in use by its other programs | Your own server is busy with something else. The sandbox starts when there's room. |
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |

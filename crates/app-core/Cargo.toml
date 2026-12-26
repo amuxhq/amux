@@ -19,6 +19,7 @@ ui-code = { workspace = true }
 ui-format = { workspace = true }
 ui-state = { workspace = true }
 uniffi = { workspace = true }
+vm-core = { workspace = true }
 wire = { workspace = true }
 
 [dev-dependencies]

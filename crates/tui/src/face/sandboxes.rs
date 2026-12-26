@@ -4,9 +4,10 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    EnvTick, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet, SandboxesPage,
+    EnvTick, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet, SandboxesAct,
+    SandboxesPage, SizeChoice,
 };
-use app_core::{ByteKey, FieldId, Offer};
+use app_core::{Act, ByteKey, FieldId, Offer};
 use app_term::{Needs, TermIntent};
 use ratatui::style::{Modifier, Style};
 
@@ -108,15 +109,18 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
     if let Some(asks) = &it.asks {
         doc.para(asks, MARGIN, theme.text());
         let names = it.offers.iter().map(|one| str_width(&one.name));
-        let column = UNDER + "[Connect]  ".len() + names.max().unwrap_or(0) + 2;
+        let labels = it.offers.iter().filter_map(|one| one.connect.as_ref());
+        let labels = labels.map(|one| str_width(&one.label) + "[]".len());
+        let names_at = UNDER + labels.max().unwrap_or(0) + 2;
+        let column = names_at + names.max().unwrap_or(0) + 2;
         for one in &it.offers {
+            let Some(connect) = &one.connect else {
+                continue;
+            };
             doc.line().put("  ", theme.muted());
-            press(
-                &mut doc,
-                &format!("[{}]", one.connect.label),
-                &one.connect.act,
-            );
-            doc.put(format!("  {}", one.name), theme.text())
+            press(&mut doc, &format!("[{}]", connect.label), &connect.act);
+            doc.pad_to(names_at)
+                .put(&one.name, theme.text())
                 .pad_to(column)
                 .put(&one.about, theme.muted());
         }
@@ -165,24 +169,52 @@ pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
     let column = MARGIN + widest.min(doc.width / 3) + 3;
     doc.heading("Where they run");
     for one in &page.providers {
-        let line = doc
-            .line()
-            .put(&one.name, theme.text())
-            .pad_to(column)
-            .put(&one.account, theme.muted());
-        if let Some(disconnect) = &one.disconnect {
-            line.careful(&verb(disconnect), &disconnect.act);
+        let ink = match one.failed {
+            true => theme.warning(),
+            false => theme.muted(),
+        };
+        let name = (one.name.as_str(), theme.text());
+        named(doc, name, column, (&one.account, ink), |doc| {
+            match (&one.button, one.failed) {
+                (Some(again), true) => doc.offer(&verb(again), &again.act),
+                (Some(disconnect), false) => doc.careful(&verb(disconnect), &disconnect.act),
+                (None, _) => doc,
+            };
+            for does in &one.menu {
+                let words = verb(does);
+                let words = words.trim_end_matches('…');
+                match does.act.ready() {
+                    Some(Act::Sandboxes(_, SandboxesAct::TurnOffServer(_))) => {
+                        doc.careful(words, &does.act)
+                    }
+                    _ => doc.offer(words, &does.act),
+                };
+            }
+        });
+        if let Some(note) = &one.note {
+            doc.para(note, UNDER, theme.faint());
         }
         if let Some(it) = &one.notice {
             notice(doc, it, UNDER);
         }
     }
     for one in &page.offers {
-        doc.line()
-            .put(format!("+ {}", one.name), theme.muted())
-            .pad_to(column)
-            .put(&one.about, theme.faint())
-            .offer(&verb(&one.connect), &one.connect.act);
+        let (sign, ink) = match one.connect {
+            Some(_) => ("+", theme.muted()),
+            None => (" ", theme.faint()),
+        };
+        let name = format!("{sign} {}", one.name);
+        named(
+            doc,
+            (&name, ink),
+            column,
+            (&one.about, theme.faint()),
+            |doc| {
+                if let Some(connect) = &one.connect {
+                    doc.offer(&verb(connect), &connect.act);
+                }
+            },
+        );
     }
     if !page.repositories.is_empty() {
         doc.heading("Repositories");
@@ -238,30 +270,36 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
     });
     if !it.sizes.is_empty() {
         doc.line().put("  New sandboxes get", theme.faint());
-        for size in &it.sizes {
-            match doc.at() + 2 + str_width(&size.name) + MARGIN > doc.width {
-                true => doc.line().pad_to(UNDER),
-                false => doc.put("  ", theme.muted()),
-            };
-            match (&size.pick, size.chosen) {
-                (Offer::Ready(act), false) => {
-                    doc.button(&size.name, theme.muted(), TermIntent::Act(act.clone()));
-                }
-                (_, true) => {
-                    let ink = theme.text().add_modifier(Modifier::UNDERLINED);
-                    doc.put(&size.name, ink);
-                }
-                _ => {
-                    doc.put(&size.name, theme.faint());
-                }
-            }
-        }
+        sizes(doc, &it.sizes);
     }
     for (path, remove) in &it.env {
         doc.line()
             .put("  All get  ", theme.faint())
             .put(path, theme.muted())
             .careful(&verb(remove), &remove.act);
+    }
+}
+
+/// Each to press, with the one that is chosen underlined.
+fn sizes(doc: &mut Doc, all: &[SizeChoice]) {
+    let theme = doc.theme;
+    for size in all {
+        match doc.at() + 2 + str_width(&size.name) + MARGIN > doc.width {
+            true => doc.line().pad_to(UNDER),
+            false => doc.put("  ", theme.muted()),
+        };
+        match (&size.pick, size.chosen) {
+            (Offer::Ready(act), false) => {
+                doc.button(&size.name, theme.muted(), TermIntent::Act(act.clone()));
+            }
+            (_, true) => {
+                let ink = theme.text().add_modifier(Modifier::UNDERLINED);
+                doc.put(&size.name, ink);
+            }
+            _ => {
+                doc.put(&size.name, theme.faint());
+            }
+        }
     }
 }
 
@@ -283,6 +321,14 @@ pub(super) fn sheet(
             .line()
             .put("  ", theme.muted())
             .put(code, theme.emphasis());
+    }
+    for one in &it.amounts {
+        doc.blank().line().put(&one.name, theme.text());
+        sizes(doc, &one.choices);
+        doc.para(&one.said, UNDER, theme.muted());
+    }
+    if let Some(words) = &it.command_words {
+        doc.blank().para(words, MARGIN, theme.text());
     }
     if let Some(command) = &it.command {
         doc.blank().para(command, UNDER, theme.code());
@@ -314,6 +360,9 @@ pub(super) fn sheet(
             true => fields.secret(doc, FieldId::SandboxKey(profile.clone()), enter),
             false => fields.put(doc, FieldId::SandboxCode(profile.clone()), "", enter),
         }
+        if let Some(note) = &field.note {
+            doc.para(note, MARGIN, theme.faint());
+        }
     }
     if let Some(problem) = &it.problem {
         doc.blank().para(problem, MARGIN, theme.warning());
@@ -321,12 +370,17 @@ pub(super) fn sheet(
     if let Some(working) = &it.working {
         doc.blank().para(working, MARGIN, theme.muted());
     }
+    // What is chosen already is right more often than not.
+    let first = match it.amounts.is_empty() {
+        true => 0,
+        false => doc.stops().len(),
+    };
     doc.blank();
     buttons(doc, it.buttons.iter().chain([&it.put_away]));
     if doc.asking.is_none() {
         doc.asking = match it.loses {
             true => doc.stops().len().checked_sub(1),
-            false => Some(0),
+            false => Some(first),
         };
     }
 }

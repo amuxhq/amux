@@ -380,6 +380,7 @@ dependencies = [
  "ui-format",
  "ui-state",
  "uniffi",
+ "vm-core",
  "wire",
 ]
 

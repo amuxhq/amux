@@ -416,6 +416,9 @@ pub fn unpairing(question: &UnpairQuestion, app: &FromApp) -> El<Do> {
     let content = vec![
         words(span(format!("Unpair {name}?"), look.title, INK)).role(Role::Heading),
         words(span(lost, look.body, MUTED)),
+        maybe(question.sandboxes.as_ref(), |stay| {
+            words(span(stay.clone(), look.body, MUTED))
+        }),
         maybe(question.failed.as_ref(), |why| {
             words(span(said::still_paired(why), look.detail, REMOVED))
         }),

@@ -76,6 +76,11 @@ systems with SELinux don't let systemd run a program out of a home folder.
 
 The administrator's command runs the amux it downloads, not the account's
 copy, which that account's agents could have changed, and leaves none behind.
+An app that turned a server on, or gave its person the administrator's
+command, also says that the server is theirs. Only a device said to be theirs
+gets their list of providers, and the server puts itself on that list. Until
+it is there the app says that it is setting up.
+
 What an administrator set up only an administrator changes or turns off.
 `vmd` refuses it too, as those agents can reach its socket. Run again with the
 same amounts and the same amux, it changes nothing.

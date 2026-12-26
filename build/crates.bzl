@@ -249,6 +249,7 @@ CRATES = {
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
+            "//crates/vm-core:vm-core",
             "//crates/wire:wire",
             "//third-party/rust:jiff",
             "//third-party/rust:prost",

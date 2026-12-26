@@ -11,7 +11,8 @@
 //! - Where the daemon runs none, nothing of any of this shows.
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
-//! it, `connect` and `signing` the two that take several steps, `env` the
+//! it, `connect` and `signing` the two that take several steps, `server` the
+//! person's own servers, `env` the
 //! files a repository keeps to itself, `proposal` the setup an agent
 //! proposes for one, `chat` what is said in one sandbox's
 //! chat, `view` what is shown, and `once` what a command says.
@@ -22,6 +23,7 @@ pub(crate) mod env;
 pub mod once;
 pub(crate) mod proposal;
 mod rules;
+mod server;
 mod signing;
 mod view;
 pub(crate) mod words;
@@ -31,10 +33,12 @@ use std::collections::{BTreeSet, VecDeque};
 use connect::Connecting;
 use env::EnvFiles;
 pub(crate) use proposal::proposed;
+use server::Choosing;
+pub(crate) use server::{may_yet_say, set_up_on, stay_on};
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
-    EnvTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxesAround,
+    Amount, EnvTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxesAround,
     SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
@@ -121,8 +125,15 @@ pub enum SandboxesAct {
     StartAnother(ByteKey),
     /// Puts to sleep the one longest idle at this provider.
     SleepOne(ByteKey),
-    /// Says how a server's limit is raised.
-    RaiseLimit(ByteKey),
+    /// Asks how much of a server sandboxes may have, and turns them on.
+    SetUpServer(ByteKey),
+    /// Asks for other amounts, on one they are on.
+    ChangeServer(ByteKey),
+    GiveMemory(u32),
+    GiveDisk(u32),
+    SendServer,
+    /// Asks first: every sandbox there goes.
+    TurnOffServer(ByteKey),
     CopyCommand,
     Recover {
         provider: ByteKey,
@@ -187,7 +198,8 @@ enum Sheet {
         provider: Vec<u8>,
         name: String,
     },
-    RaiseLimit(Vec<u8>),
+    Server(Box<Choosing>),
+    TurnOff(Vec<u8>),
     /// What this repository's new sandboxes are set up with.
     Script(String),
 }
@@ -232,6 +244,7 @@ sent!(
     Recover(wire::RecoverMachineResponse),
     DeleteMachine(wire::DeleteMachineResponse),
     Yours(wire::SetDeviceYoursResponse),
+    TurnOff(wire::TurnOffSandboxServerResponse),
 );
 
 /// Whether this daemon runs sandboxes at all.

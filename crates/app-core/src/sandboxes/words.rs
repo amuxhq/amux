@@ -49,7 +49,7 @@ impl ProviderKind {
             Self::Boat => "$20 a month covers about 1,100 hours",
             Self::Sprites => "Pay for what you use",
             Self::E2b => "$100 of credit to start",
-            Self::Server => "A Linux server you own",
+            Self::Server => "Yours, nothing more to pay",
         }
     }
 
@@ -327,6 +327,15 @@ pub(super) fn counted_awake(awake: usize, asleep: usize) -> Option<String> {
     let parts = parts.filter(|(count, _)| *count > 0);
     let parts: Vec<String> = parts.map(|(count, of)| format!("{count} {of}")).collect();
     (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// How many, as it begins a sentence.
+pub(super) fn how_many(count: u32) -> String {
+    let words = [
+        "No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+    ];
+    let word = words.get(count as usize);
+    word.map_or_else(|| count.to_string(), |word| (*word).to_owned())
 }
 
 fn counted(count: u32, one: &str, many: &str) -> String {

@@ -20,7 +20,7 @@ use crate::look::*;
 pub const LEAD: f32 = 20.0;
 const BETWEEN: f32 = 14.0;
 /// Between a row's ends and what is in it.
-const PAD: f32 = 16.0;
+pub const PAD: f32 = 16.0;
 
 /// Between one part of a page and the next.
 pub const BETWEEN_PARTS: f32 = 16.0;

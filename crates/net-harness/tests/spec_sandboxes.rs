@@ -180,6 +180,8 @@ impl World {
                 (device.account, device.router) = (None, None);
                 if real.real_devices {
                     device.provider = net_harness::Provider::Real;
+                    // As long as an installation's agents wait for it.
+                    device.agent_grace_secs = Some(300);
                 }
                 let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
                 assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));

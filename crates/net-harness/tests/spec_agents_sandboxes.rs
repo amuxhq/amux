@@ -264,6 +264,32 @@ async fn a_report_waits_for_a_device_that_was_off() {
     world.end().await;
 }
 
+/// The computer itself is shut down while the subagent works, which ends its
+/// parent's process too. The parent is only suspended by that, so the report
+/// is still for it, and has it carry on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_waits_for_a_computer_that_was_shut_down() {
+    let mut world = World::new(&["desk"], quick(), opens_after(4_000)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    until_works(&mut world, "scout").await;
+    until_row(&world, "desk", "scout", |row| {
+        row.status.phase() == Phase::Working
+    })
+    .await;
+    until_row(&world, "desk", "lead", |row| {
+        row.status.phase() == Phase::Idle
+    })
+    .await;
+    world.net.checkpoint_host("desk").await.unwrap();
+    world.net.stop_daemon("desk").await.unwrap();
+    world.until_power(Power::Asleep).await;
+    world.net.rewind_host("desk", &[]).await.unwrap();
+    until_heard(&world, OPENED).await;
+    world.until_power(Power::Asleep).await;
+    assert_eq!(reports(&world, OPENED).await, 1);
+    world.end().await;
+}
+
 /// The device is back while the machine is still up: once with the subagent
 /// done and its report waiting, and once with it still at work.
 #[tokio::test(flavor = "multi_thread")]

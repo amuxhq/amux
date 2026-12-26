@@ -210,6 +210,10 @@ impl Bounds {
 pub struct Measured {
     /// Distinct states explored.
     pub states: u64,
+    /// The longest path followed. Depth first, every state waiting beside a
+    /// path keeps its own whole path, so what is held grows with the square
+    /// of this.
+    pub depth: usize,
     pub seconds: f64,
 }
 
@@ -276,8 +280,12 @@ impl Verdict {
 
 impl Display for Verdict {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Measured { states, seconds } = self.measured;
-        writeln!(f, "{states} states in {seconds:.3}s")?;
+        let Measured {
+            states,
+            depth,
+            seconds,
+        } = self.measured;
+        writeln!(f, "{states} states, {depth} deep, in {seconds:.3}s")?;
         for judged in &self.properties {
             let (mark, path) = match &judged.outcome {
                 Outcome::Holds => ("holds", None),
@@ -377,6 +385,7 @@ fn judge<M: Machine>(
         properties: judged,
         measured: Measured {
             states: checker.unique_state_count() as u64,
+            depth: checker.max_depth(),
             seconds,
         },
     }

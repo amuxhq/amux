@@ -38,8 +38,8 @@ pub(crate) use server::{may_yet_say, set_up_on, stay_on, waits};
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
-    Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxesAround,
-    SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
+    AddsFile, Amount, FileTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet,
+    SandboxesAround, SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
@@ -103,12 +103,16 @@ pub enum SandboxesAct {
     },
     /// Shows what its new sandboxes are set up with.
     ViewScript(String),
-    /// Looks for the .env files this device's checkout has.
+    /// Looks for the files this device's checkout has and Git does not.
     FindFiles(String),
     TurnFile {
         path: String,
         on: bool,
     },
+    /// Files of that checkout picked by hand, wherever each is on this device.
+    AddFiles(Vec<String>),
+    FileTyped(Edit),
+    AddTyped,
     ShareFiles,
     ForgetFile {
         repository: String,

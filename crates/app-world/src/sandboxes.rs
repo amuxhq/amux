@@ -124,6 +124,7 @@ pub(crate) fn answer(
             | Request::SignInForSandboxes(_)
             | Request::WantAwake(_)
             | Request::FindFiles(_)
+            | Request::FindFile(_)
             | Request::PreviewDeleteSandbox(_)
             | Request::DisconnectSandboxProvider(_)
             | Request::StartTask(_)
@@ -333,6 +334,17 @@ pub(crate) fn answer(
         Request::UseBiggerMachine(_) => done!(UseBiggerMachine),
         Request::SleepNow(_) => done!(SleepNow),
         Request::DeleteSandbox(_) => done!(DeleteSandbox),
+        Request::FindFile(find) => {
+            let here = kept.borrow().files.get(&find.repository).cloned();
+            let within = here.unwrap_or_default().root;
+            let path = find.path.strip_prefix(&within).unwrap_or(&find.path);
+            let found = wire::FoundFile {
+                path: path.trim_start_matches('/').to_owned(),
+                unpicked_because: String::new(),
+            };
+            let found = wire::FindFileResponse { file: Some(found) };
+            one(async move { Ok(Response::FindFile(Box::new(found))) })
+        }
         Request::ShareFiles(_) => done!(ShareFiles),
         Request::SetFile(_) => done!(SetFile),
         Request::SetDeviceYours(_) => done!(SetDeviceYours),

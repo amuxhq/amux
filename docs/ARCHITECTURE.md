@@ -408,7 +408,7 @@ $TMPDIR/amux-<uid>/<hash>, <hash>.d
     link.sock                 where `amux internal ssh-link` hands in a peer's link over SSH (not on Windows)
     store.sqlite              agents, items, paired hosts, drafts, recent directories, deliveries,
                               notifications; written only by this profile's core
-    shared.sqlite             what the person's devices share: sign-ins, sandbox provider keys, `.env`
+    shared.sqlite             what the person's devices share: sign-ins, sandbox provider keys,
                               files; its values are nowhere else on disk, and never in a report
     core-ring/                the core's newest checkpoint and the inputs since, for dumps and replay
     tickets/                  TLS session tickets this profile's server issued, so a peer resumes

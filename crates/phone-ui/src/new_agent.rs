@@ -244,7 +244,8 @@ fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
         });
         let files = group(look, PLAIN, files);
         let over = maybe(first.files_words.as_ref(), |over| {
-            margin([note(look, over, MUTED)])
+            let title = first.files_title.as_ref().map(|title| format!("{title}."));
+            margin([noted(look, title.as_deref(), over, MUTED)])
         });
         let said = noted(look, Some(&first.title), &first.words, MUTED);
         column([margin([said]), over, files]).gap(10.0)

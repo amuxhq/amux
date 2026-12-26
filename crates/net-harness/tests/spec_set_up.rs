@@ -326,7 +326,7 @@ async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
 async fn a_new_sandbox_has_its_persons_env_with_what_resume_adds() {
     const ADDS: &str = "grep -q ^DATABASE_URL= .env || echo DATABASE_URL=here >> .env";
     let mut story = Story::new(&[]).await;
-    share_env_file(&story.world, SHOP, "PORT=3000\n");
+    share_file(&story.world, SHOP, ".env", "PORT=3000\n");
     let resumes = format!("mkdir -p .agents && echo '{ADDS}' > .agents/resume");
     let steps = [runs(&resumes), proposes(WORKS), says_and_ends(OPENED)];
     story.start(steps.concat()).await;
@@ -512,7 +512,7 @@ async fn what_cannot_be_set_up_says_why() {
 async fn no_disk_is_kept_with_a_secret_on_it() {
     let mut story = Story::new(&[(".gitignore", "node_modules*\n.env\n")]).await;
     let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
-    share_env_file(&story.world, SHOP, &env);
+    share_file(&story.world, SHOP, ".env", &env);
     let sign_in = wire::SharedSignIn {
         secret: "gho_PretendPretend0123456789".into(),
         ..wire::SharedSignIn::default()
@@ -545,6 +545,32 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
     }
     // The task's own has what the person gave it.
     assert!(story.in_task(0, "cat .env").await.contains(SECRET));
+    story.world.end().await;
+}
+
+/// A file the branch has in Git stays as the branch has it, and its person is
+/// told: over it, their own values would go out with the next commit. One
+/// shared for a repository inside this one's address is not this one's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_the_branch_has_in_git_is_left_alone_and_said() {
+    let path = "config/settings.json";
+    let theirs = "{\"from\": \"the branch\"}\n";
+    let mut story = Story::new(&[(path, theirs)]).await;
+    share_file(&story.world, SHOP, path, "{\"from\": \"a laptop\"}\n");
+    share_file(&story.world, SHOP, ".env", "PORT=3000\n");
+    share_file(&story.world, &format!("{SHOP}/web"), ".env", "PORT=4000\n");
+    story.start(opens()).await;
+    story.until_task_opens(0).await;
+    let said = story.until_is_said(0, "which are in Git", |_, shop| {
+        (!shop.files_in_git.is_empty()).then(|| shop.files_in_git.clone())
+    });
+    assert_eq!(said.await, [path]);
+    assert_eq!(story.in_task(0, &format!("cat {path}")).await, theirs);
+    assert_eq!(story.in_task(0, "cat .env").await, "PORT=3000\n");
+    let inner = story.in_task(0, "cat web/.env 2>&1 || true").await;
+    assert!(!inner.contains("4000"), "{inner}");
+    let status = story.in_task(0, "git status --porcelain").await;
+    assert_eq!(status, "");
     story.world.end().await;
 }
 
@@ -691,13 +717,13 @@ async fn looks_through_copy(world: &World, known: &SharedSetUp, secret: &str) ->
     String::from_utf8(looked.stdout).unwrap()
 }
 
-fn share_env_file(world: &World, address: &str, contents: &str) {
-    let env = wire::SharedFile {
+fn share_file(world: &World, address: &str, path: &str, contents: &str) {
+    let file = wire::SharedFile {
         contents: contents.as_bytes().to_vec(),
     };
     let desk = world.net.runtime("desk").unwrap();
-    let name = format!("file/{address}//.env");
-    desk.shared().set(&name, env.encode_to_vec()).unwrap();
+    let name = format!("file/{address}//{path}");
+    desk.shared().set(&name, file.encode_to_vec()).unwrap();
 }
 
 /// How long all the story's machines have been up, looked at every few
@@ -791,7 +817,7 @@ async fn a_real_claude_sets_a_repository_up() {
     let is_ours = real.repository_key.is_some();
     if is_ours {
         let env = format!("PORT=3000\nSTRIPE_KEY={SECRET}\n");
-        share_env_file(&story.world, &real.repository, &env);
+        share_file(&story.world, &real.repository, ".env", &env);
     }
     let up = awake(&story.world);
     let most = tokio::time::Instant::now() + Duration::from_secs(20 * 60);

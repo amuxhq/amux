@@ -128,11 +128,16 @@ pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
     if let Some(first) = &it.first {
         let said = format!("{} {}", first.title, first.words);
         doc.para(&said, MARGIN, theme.muted());
-        if let Some(over) = &first.files_words {
-            doc.para(over, MARGIN, theme.muted());
+        if !first.files.is_empty()
+            && let (Some(title), Some(over)) = (&first.files_title, &first.files_words)
+        {
+            doc.para(&format!("{title}. {over}"), MARGIN, theme.muted());
         }
         for one in &first.files {
             tick(&mut doc, one);
+        }
+        if let Some(problem) = &first.problem {
+            doc.para(problem, MARGIN, theme.warning());
         }
     }
     if let Some(it) = &it.notice {
@@ -272,11 +277,14 @@ fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
         doc.line().put("  New sandboxes get", theme.faint());
         sizes(doc, &it.sizes);
     }
-    for (path, remove) in &it.files {
+    for file in &it.files {
         doc.line()
             .put("  All get  ", theme.faint())
-            .put(path, theme.muted())
-            .careful(&verb(remove), &remove.act);
+            .put(&file.path, theme.muted())
+            .careful(&verb(&file.remove), &file.remove.act);
+        if let Some(said) = &file.said {
+            doc.para(said, MARGIN + "  All get  ".len(), theme.faint());
+        }
     }
 }
 
@@ -342,11 +350,20 @@ pub(super) fn sheet(
             doc.para(line, UNDER, theme.code());
         }
     }
-    if !it.ticks.is_empty() {
-        doc.blank();
+    if let Some(title) = &it.ticks_title {
+        doc.blank().line().put(title, theme.muted());
     }
     for one in &it.ticks {
         tick(doc, one);
+    }
+    if it.adds.is_some() {
+        doc.blank()
+            .line()
+            .put("Add a file, by its path in the checkout", theme.muted())
+            .put("  ", theme.muted());
+        let add = Act::Sandboxes(profile.clone(), SandboxesAct::AddTyped);
+        let field = FieldId::SandboxFile(profile.clone());
+        fields.put(doc, field, "", Some(TermIntent::Act(add)));
     }
     if let Some(field) = &it.field {
         doc.asking = Some(doc.stops().len());

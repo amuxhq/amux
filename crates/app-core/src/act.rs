@@ -206,6 +206,9 @@ pub enum FieldId {
     /// what a sign-in's page gave to bring back.
     SandboxKey(ByteKey),
     SandboxCode(ByteKey),
+    /// In one profile, by its id: the path of a file to share with a
+    /// repository's sandboxes.
+    SandboxFile(ByteKey),
     /// In one profile, by its id: what a branch or a pull request to start
     /// from is looked for by.
     StartFrom(ByteKey),
@@ -257,6 +260,9 @@ impl FieldId {
             }
             FieldId::SandboxCode(profile) => {
                 Act::Sandboxes(profile.clone(), SandboxesAct::AnswerTyped(edit))
+            }
+            FieldId::SandboxFile(profile) => {
+                Act::Sandboxes(profile.clone(), SandboxesAct::FileTyped(edit))
             }
             FieldId::StartFrom(profile) => {
                 Act::NewAgent(profile.clone(), NewAgentAct::StartFromTyped(edit))

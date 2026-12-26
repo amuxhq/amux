@@ -19,7 +19,7 @@ message SandboxConfig {
   bytes sandbox_id = 1;
   // The machine's name at its provider.
   string machine = 2;
-  // The devices that control it, and the sign-ins and .env files it may
+  // The devices that control it, and the sign-ins and shared files it may
   // have. Each is kept by its own stamp, so a device that missed a removal
   // cannot undo it by sending something newer beside it.
   repeated SharedValue values = 3;
@@ -165,6 +165,9 @@ message SandboxState {
   // It started from the default branch and had to run setup itself: there was
   // no copy, or its packages have changed since.
   bool copy_is_old = 11;
+  // The files it was given that its branch has in Git, and which are left as
+  // the branch has them.
+  repeated string files_in_git = 12;
 }
 
 // One step of signing a program in, as a card a person answers.

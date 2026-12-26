@@ -44,14 +44,18 @@ service SandboxService {
   rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
   // Signs a program in for every sandbox, on a sandbox of its own.
   rpc SignInForSandboxes(stream SignInForSandboxesRequest) returns (stream SignInForSandboxesResponse);
-  // The .env files this device's checkout of a repository has.
+  // The files this device's checkout of a repository has, Git does not, and
+  // its sandboxes are likely to need.
   rpc FindFiles(FindFilesRequest) returns (FindFilesResponse);
+  // Any other file of that checkout, which its person picked. Refused, and
+  // why, when it cannot be shared.
+  rpc FindFile(FindFileRequest) returns (FindFileResponse);
   // Keeps the named ones of them for the repository's sandboxes.
   rpc ShareFiles(ShareFilesRequest) returns (ShareFilesResponse);
   // Keeps, or forgets, one file as the person wrote it.
   rpc SetFile(SetFileRequest) returns (SetFileResponse);
   // Says whether a paired device is this person's, and so may hold every
-  // sign-in, provider key and .env file.
+  // sign-in, provider key and shared file.
   rpc SetDeviceYours(SetDeviceYoursRequest) returns (SetDeviceYoursResponse);
   // Takes up a machine none of this person's devices knows.
   rpc RecoverMachine(RecoverMachineRequest) returns (RecoverMachineResponse);
@@ -124,6 +128,9 @@ message SandboxRepositoryStatus {
   // What new sandboxes are set up with, where a person said yes to it.
   SharedSetUpScript set_up = 4;
   repeated string file_paths = 5;
+  // Those of them that the branch of a sandbox has in Git, which is what that
+  // sandbox works with.
+  repeated string files_in_git = 10;
   // How the making of its newest copy stands.
   SetUpStanding copy_standing = 6;
   // Why it could not be set up, and the chat that says more; empty where it
@@ -338,6 +345,19 @@ message FindFilesResponse {
   // That checkout says itself how to set the repository up, in
   // `.agents/setup`.
   bool has_script = 2;
+  // Where that checkout is.
+  string root = 3;
+}
+
+message FindFileRequest {
+  string repository = 1;
+  // Where it is on this device, or inside the checkout.
+  string path = 2;
+}
+
+message FindFileResponse {
+  // By its path inside the repository.
+  FoundFile file = 1;
 }
 
 // A file by name alone: what is in it stays on the computer until its
@@ -345,8 +365,9 @@ message FindFilesResponse {
 message FoundFile {
   // Inside the repository: `apps/web/.env.local`.
   string path = 1;
-  // It is offered picked. One for production is not.
-  bool picked = 2;
+  // Why it starts unpicked, for its person to read; empty where it starts
+  // picked.
+  string unpicked_because = 2;
 }
 
 message ShareFilesRequest {

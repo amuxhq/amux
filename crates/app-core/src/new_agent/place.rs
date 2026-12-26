@@ -13,7 +13,8 @@ use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::files::RepositoryFiles;
 use crate::sandboxes::{
-    FileTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, words,
+    AddsFile, FileTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes,
+    SandboxesAct, words,
 };
 use crate::{NewAgentChoices, Offer, Why};
 
@@ -157,7 +158,7 @@ pub struct ProviderChoice {
     pub pick: Offer,
 }
 
-/// The repository has had no sandbox: what happens first, and the .env files
+/// The repository has had no sandbox: what happens first, and the files
 /// it can be given.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirstSandbox {
@@ -165,8 +166,12 @@ pub struct FirstSandbox {
     /// What comes before the task there.
     pub words: String,
     pub files: Vec<FileTick>,
-    /// Said over the files; absent with none.
+    /// Said over the files; absent with none, and none that can be added.
+    pub files_title: Option<String>,
     pub files_words: Option<String>,
+    pub adds: Option<AddsFile>,
+    /// Why they could not be looked for, or one could not be added.
+    pub problem: Option<String>,
 }
 
 /// What was asked of the branches and pull requests there are.
@@ -478,7 +483,7 @@ impl NewAgent {
                 .zip(repository.clone())
                 .map(|(here, repository)| (here.host_id().to_vec(), Of::Repository(repository))),
         };
-        // What the first one does is said before it, with its .env files.
+        // What the first one does is said before it, with its files.
         let first = repository.filter(|repository| {
             place == RunsIn::NewSandbox
                 && Known::of(profile, told).is_some_and(|known| {
@@ -755,15 +760,20 @@ impl NewAgent {
         let first = self.files.as_ref().filter(|files| !files.looking());
         let first = first.map(|files| {
             let ticks = files.ticks(|path, on| of(NewAgentAct::TurnFile { path, on }));
+            let adds = files.adds();
+            let has_files = adds.is_some() || !ticks.is_empty();
             FirstSandbox {
                 title: words::first_sandbox(words::repository(&files.repository)),
                 words: words::sets_up_first(
                     words::repository(&files.repository),
                     files.has_script(),
                 ),
-                files_words: (!ticks.is_empty()).then(|| {
-                    "Sandboxes get these files. Agents will be able to read them.".to_owned()
+                files_title: has_files.then(|| words::GIT_HAS_NOT.to_owned()),
+                files_words: has_files.then(|| {
+                    "Sandboxes get those you tick. Agents will be able to read them.".to_owned()
                 }),
+                adds,
+                problem: files.failed(),
                 files: ticks,
             }
         });

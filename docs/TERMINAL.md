@@ -258,7 +258,7 @@ a chat starts from that chat's agent, folder and host instead.
 
 `w`, or the leader then `w` from a chat, opens the page about sandboxes where the daemon runs them, and Settings has
 the way there too: what they run on and what could be connected, each repository with the size its new sandboxes get
-and the `.env` files they are given, what they are signed in to, and machines in the person's accounts that no device
+and the files they are given, what they are signed in to, and machines in the person's accounts that no device
 knows. It lists no sandbox, since each has its chat. What is asked about them (a provider's key, a sign-in's code,
 whether to disconnect) takes the whole window: the keys begin in its field, or on its first button, or on the way out
 where the first loses something for good, and a key's letters show as dots. What went wrong with a chat's own sandbox

@@ -144,6 +144,7 @@ pub const SCENES: &[Scene] = &[
     signing_in,
     starting_one,
     the_first,
+    sharing_files,
     in_its_chat,
     setting_up,
     deleting,
@@ -233,6 +234,15 @@ fn the_first(screens: &Screens) {
     let mut at = boxed(Sandboxes::first);
     at.new_sandbox("Round the cart totals once, at the end.");
     at.show(screens, "sandboxes.new-first");
+}
+
+/// Which files its sandboxes are to get, one of them added by hand.
+fn sharing_files(screens: &Screens) {
+    let mut at = boxed(Sandboxes::to_share);
+    at.does(SandboxesAct::FindFiles(SHOP.to_owned()));
+    let added = "/Users/ada/src/shop/config/payments.json".to_owned();
+    at.does(SandboxesAct::AddFiles(vec![added]));
+    at.show(screens, "sandboxes.share-files");
 }
 
 /// An agent proposes how the shop is set up, then another line of it where

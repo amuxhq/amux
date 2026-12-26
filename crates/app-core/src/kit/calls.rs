@@ -70,6 +70,7 @@ macro_rules! with_calls {
             Converse Profile SandboxService sign_in_for_sandboxes SignInForSandboxes(wire::SignInForSandboxesRequest) -> wire::SignInForSandboxesResponse;
             Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
             Ask Profile SandboxService find_files FindFiles(wire::FindFilesRequest) -> wire::FindFilesResponse;
+            Ask Profile SandboxService find_file FindFile(wire::FindFileRequest) -> wire::FindFileResponse;
             Ask Profile SandboxService preview_delete_sandbox PreviewDeleteSandbox(wire::PreviewDeleteSandboxRequest) -> wire::PreviewDeleteSandboxResponse;
             Change Profile SandboxService disconnect_sandbox_provider DisconnectSandboxProvider(wire::DisconnectSandboxProviderRequest) -> wire::DisconnectSandboxProviderResponse;
             Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;

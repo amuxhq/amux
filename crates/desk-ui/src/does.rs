@@ -9,6 +9,7 @@ use app_core::composer::ComposerAct;
 use app_core::kit::{ChatId, HostNews, KeysTarget};
 use app_core::message::MessageAct;
 use app_core::new_agent::NewAgentAct;
+use app_core::sandboxes::SandboxesAct;
 use app_core::settings::SettingsAct;
 use app_core::setup::SetupAct;
 use app_core::{Act, ByteKey, FieldId};
@@ -39,6 +40,9 @@ pub enum Do {
     PickFiles(Message),
     /// Asks the person for folders to add.
     PickFolders(Folders),
+    /// Asks the person which files of the checkout there to share with its
+    /// sandboxes.
+    PickShared(Shares, String),
     /// Adds the folders among what was let go over somewhere to add them.
     DroppedFolders(Folders, Vec<std::path::PathBuf>),
     /// Has the person asked to let nearby devices through this one's firewall.
@@ -111,6 +115,22 @@ impl Folders {
             }
         };
         acts.into_iter().map(DeskIntent::Act).collect()
+    }
+}
+
+/// Where files of a checkout the person picks are to be ticked.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shares {
+    Sheet(ByteKey),
+    NewAgent(ByteKey),
+}
+
+impl Shares {
+    pub fn add(self, paths: Vec<String>) -> DeskIntent {
+        DeskIntent::Act(match self {
+            Shares::Sheet(profile) => Act::Sandboxes(profile, SandboxesAct::AddFiles(paths)),
+            Shares::NewAgent(profile) => Act::NewAgent(profile, NewAgentAct::AddFiles(paths)),
+        })
     }
 }
 

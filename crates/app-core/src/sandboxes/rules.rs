@@ -62,6 +62,21 @@ impl Sandboxes {
                     files.turn(path, on);
                 }
             }
+            SandboxesAct::AddFiles(paths) => {
+                if let Some(Sheet::Files(files)) = &mut self.sheet {
+                    files.add(profile, paths, cx);
+                }
+            }
+            SandboxesAct::FileTyped(edit) => {
+                if let Some(Sheet::Files(files)) = &mut self.sheet {
+                    files.typed(edit);
+                }
+            }
+            SandboxesAct::AddTyped => {
+                if let Some(Sheet::Files(files)) = &mut self.sheet {
+                    files.add_typed(profile, cx);
+                }
+            }
             SandboxesAct::ShareFiles => {
                 if let Some(Sheet::Files(files)) = &self.sheet {
                     let (repository, paths) = (files.repository.clone(), files.picked());
@@ -244,7 +259,7 @@ impl Sandboxes {
         };
         let sent = Sent::ShareFiles(cx.profile(profile).change(share));
         let name = words::repository(&repository);
-        let not_done = format!("The .env files of {name} weren’t shared.");
+        let not_done = format!("The files of {name} weren’t shared.");
         self.goes(SandboxesAct::ShareFiles, not_done, sent);
     }
 

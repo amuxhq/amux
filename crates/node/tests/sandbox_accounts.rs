@@ -19,8 +19,8 @@ use tokio::sync::mpsc;
 use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
 use wire::{
-    ConnectSandboxProviderRequest, DisconnectSandboxProviderRequest, FindFilesRequest,
-    SandboxProviderKind as Kind, SetFileRequest, ShareFilesRequest,
+    ConnectSandboxProviderRequest, DisconnectSandboxProviderRequest, FindFileRequest,
+    FindFilesRequest, SandboxProviderKind as Kind, SetFileRequest, ShareFilesRequest,
 };
 
 use crate::support;
@@ -200,7 +200,17 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write(".gitignore", ".env*\n!.env.example\nnode_modules/\n");
+    let ignored = ".env*\n!.env.example\nnode_modules/\n.dev.vars\nconfig/*.key\nbig\n";
+    write(".gitignore", ignored);
+    for path in [
+        ".dev.vars",
+        "config/master.key",
+        "config/other.key",
+        "app.json",
+    ] {
+        write(path, "A=1");
+    }
+    write("big", &"x".repeat(65 * 1024));
     for path in [".env", ".env.production", ".env.example", "web/.env.local"] {
         write(path, "A=1");
     }
@@ -226,9 +236,10 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
         let files = found.await.unwrap().into_inner().files;
         files
             .into_iter()
-            .map(|file| (file.path, file.picked))
+            .map(|file| (file.path, file.unpicked_because.is_empty()))
             .collect::<Vec<_>>()
     };
+    git(&shop, &["add", "app.json"]);
     // The host looks its folders over in the background as it starts.
     let found = tokio::time::timeout(PATIENCE, async {
         loop {
@@ -242,14 +253,44 @@ async fn a_checkouts_files_are_offered_and_the_picked_ones_kept() {
     .await
     .expect("the checkout found");
     let expected = [
+        (".dev.vars", true),
         (".env", true),
         (".env.production", false),
+        ("config/master.key", false),
         ("web/.env.local", true),
     ];
     assert_eq!(
         found,
         expected.map(|(path, picked)| (path.to_owned(), picked))
     );
+
+    // Any other is named by where it is on this computer.
+    let mut named = async |path: String| {
+        let find = FindFileRequest {
+            repository: repository.clone(),
+            path,
+        };
+        let found = service.find_file(find).await;
+        found.map(|found| found.into_inner().file.unwrap().path)
+    };
+    let outside = install.path("outside");
+    std::fs::write(&outside, "A=1").unwrap();
+    let at = |path: &str| shop.join(path).to_str().unwrap().to_owned();
+    let other = named(at("config/other.key")).await;
+    assert_eq!(other.unwrap(), "config/other.key");
+    let typed = named("config/other.key".into()).await;
+    assert_eq!(typed.unwrap(), "config/other.key");
+    for (path, why) in [
+        (at("app.json"), "Git has app.json"),
+        (at("big"), "too large"),
+        (at("missing"), "there is no file"),
+        (at("config"), "there is no file"),
+        (at(".git/config"), "inside the repository"),
+        (outside.to_str().unwrap().to_owned(), "there is no file"),
+    ] {
+        let said = named(path.clone()).await.unwrap_err();
+        assert!(said.message().contains(why), "{path}: {}", said.message());
+    }
 
     let kept = || runtime.shared().read(|list| file_paths(list, &repository));
     let share = |paths: &[&str]| ShareFilesRequest {

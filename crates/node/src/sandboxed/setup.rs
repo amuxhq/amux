@@ -142,7 +142,7 @@ impl Sandboxed {
         });
     }
 
-    /// The default branch, checked out with its `.env` files in it.
+    /// The default branch, checked out with the files shared for it.
     fn has_repository(&self) -> Result<PathBuf, String> {
         self.at_step(SandboxStep::Cloning, String::new());
         let config = self.config.lock().unwrap().clone();
@@ -150,7 +150,7 @@ impl Sandboxed {
         self.prepare(repository)?;
         let folder = work::check_out_alone(&work_folder(), repository)
             .map_err(|said| disk::without(&said, &secrets(&config, &self.root)))?;
-        work::put_files(&self.root, &config)?;
+        self.put_files(&config)?;
         Ok(folder)
     }
 

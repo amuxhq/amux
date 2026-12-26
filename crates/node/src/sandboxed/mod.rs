@@ -529,7 +529,8 @@ impl Sandboxed {
         let (sandboxed, given) = (self.clone(), config.clone());
         blocking(move || {
             sign_ins::apply(&places(&sandboxed.root), &given.values)?;
-            work::put_files(&sandboxed.root, &given)
+            sandboxed
+                .put_files(&given)
                 .and_then(|()| sandboxed.instructs())
                 .map_err(std::io::Error::other)
         })

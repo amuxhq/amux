@@ -73,8 +73,8 @@ impl SandboxProvider for Pretend {
 }
 
 /// A key the provider refuses is said to be, in its words, and another is
-/// taken. An account connected again keeps its id and the mark its machines
-/// are named by, with the new key.
+/// taken. An account connected again, disconnected in between or not, keeps its
+/// id and the mark its machines are named by, with the new key.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pasted_key_connects_an_account_once() {
     let install = Install::new();
@@ -93,8 +93,20 @@ async fn a_pasted_key_connects_an_account_once() {
             .read(|list| connected(list).collect::<Vec<_>>())
     };
 
-    let mut ids = Vec::new();
-    for key in ["good-1", "good-2"] {
+    let mut ids: Vec<Vec<u8>> = Vec::new();
+    for key in ["good-1", "good-2", "good-3"] {
+        if key == "good-3" {
+            let forget = |id: &[u8]| DisconnectSandboxProviderRequest {
+                provider_id: id.to_vec(),
+            };
+            service
+                .disconnect_sandbox_provider(forget(&ids[0]))
+                .await
+                .unwrap();
+            assert!(held().is_empty());
+            let gone = service.disconnect_sandbox_provider(forget(&ids[0])).await;
+            assert_eq!(gone.unwrap_err().code(), tonic::Code::NotFound);
+        }
         let (steps, mut asked) = mpsc::channel(4);
         let step = |step| ConnectSandboxProviderRequest { step: Some(step) };
         steps.try_send(step(Step::Kind(Kind::E2b as i32))).unwrap();
@@ -125,18 +137,9 @@ async fn a_pasted_key_connects_an_account_once() {
         assert_eq!((account.label.as_str(), account.mark.len()), ("acme", 6));
         ids.push(account.mark.clone().into_bytes());
     }
-    assert_eq!(ids[..2], ids[2..]);
-
-    let forget = |id: &[u8]| DisconnectSandboxProviderRequest {
-        provider_id: id.to_vec(),
-    };
-    service
-        .disconnect_sandbox_provider(forget(&ids[0]))
-        .await
-        .unwrap();
-    assert!(held().is_empty());
-    let gone = service.disconnect_sandbox_provider(forget(&ids[0])).await;
-    assert_eq!(gone.unwrap_err().code(), tonic::Code::NotFound);
+    for again in ids.chunks(2) {
+        assert_eq!(again, &ids[..2]);
+    }
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }
@@ -250,6 +253,7 @@ async fn a_task_that_cannot_be_written_down_is_not_started() {
     let runtime = runtime(&daemon, &install);
     let account = wire::SharedSandboxProvider {
         kind: Kind::Boat as i32,
+        key: "key".into(),
         ..Default::default()
     };
     let name = format!("sandbox-provider/{}", uuid::Uuid::new_v4());
@@ -390,6 +394,7 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     let account = uuid::Uuid::new_v4();
     let kept = wire::SharedSandboxProvider {
         kind: Kind::Boat as i32,
+        key: "key".into(),
         mark: "abc123".into(),
         ..Default::default()
     };

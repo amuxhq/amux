@@ -18161,7 +18161,8 @@ pub struct SharedSandboxProvider {
     #[prost(enumeration = "SandboxProviderKind", tag = "1")]
     pub kind: i32,
     /// What opens the account. Empty for the person's own server, which answers
-    /// a paired device.
+    /// a paired device, and for an account that was disconnected: the rest is
+    /// kept for when it is connected again, as its machines are still there.
     #[prost(string, tag = "2")]
     pub key: ::prost::alloc::string::String,
     /// The account as the provider names it, or the server's name.

@@ -8,8 +8,9 @@
 
 use prost::Message as _;
 use shared_values::{List, Stamp};
-use wire::{DeviceStanding as Standing, SharedDevice, SharedStanding};
+use wire::{DeviceStanding as Standing, SharedDevice, SharedSandboxProvider, SharedStanding};
 
+use super::providers::{PROVIDER, is_disconnected};
 use crate::HostId;
 
 /// Where each device says what it is.
@@ -17,7 +18,7 @@ pub const DEVICE: &str = "device/";
 /// Where the person's word of each is.
 pub const STANDING: &str = "standing/";
 /// What may hold a secret a lost device had, each under its own name.
-const SECRETS: [&str; 3] = ["sign-in/", "sandbox-provider/", "env/"];
+const SECRETS: [&str; 3] = ["sign-in/", PROVIDER, "env/"];
 
 /// What the person said of `host`, when they have.
 pub fn standing(list: &List, host: HostId) -> Option<Standing> {
@@ -86,6 +87,10 @@ pub fn still_to_replace(list: &List, host: HostId) -> Vec<String> {
         .flat_map(|prefix| {
             list.under(prefix)
                 .filter(move |(_, stamp, _): &(&str, Stamp, &[u8])| *stamp < removed)
+                .filter(move |(.., value)| {
+                    let account = SharedSandboxProvider::decode(*value);
+                    prefix != PROVIDER || !account.is_ok_and(|held| is_disconnected(&held))
+                })
                 .map(move |(rest, ..)| format!("{prefix}{rest}"))
         })
         .collect()
@@ -158,6 +163,14 @@ mod tests {
             still_to_replace(&list, PHONE),
             ["sign-in/claude", "env/shop/.env"]
         );
+        // Disconnected before then, and with no key to replace.
+        let account = SharedSandboxProvider {
+            kind: wire::SandboxProviderKind::Boat as i32,
+            ..SharedSandboxProvider::default()
+        };
+        let account = account.encode_to_vec();
+        set(&mut list, "sandbox-provider/x", Some(&account), 5);
+        assert_eq!(still_to_replace(&list, PHONE).len(), 2);
         set(&mut list, "sign-in/claude", Some(b"another"), 30);
         assert_eq!(still_to_replace(&list, PHONE), ["env/shop/.env"]);
     }

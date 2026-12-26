@@ -19,6 +19,7 @@ use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
+use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
 use wire::sign_in_for_sandboxes_request::Step as SignInStep;
@@ -314,7 +315,8 @@ impl World {
         let account = wire::SharedSandboxProvider {
             kind: wire::SandboxProviderKind::Boat as i32,
             key: "key".into(),
-            label: "ada".into(),
+            // As the pretend provider names it.
+            label: "pretend".into(),
             mark,
             server_host_id,
         };
@@ -743,6 +745,44 @@ async fn no_machine_is_made_until_the_account_pays() {
     let pro = net_harness::TierDecl::Pro;
     world.net.set_tier("ada", pro).await.unwrap();
     world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
+/// A sandbox stays when its account is disconnected, and cannot be used until
+/// that is connected again. It is the same one then, with its chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_is_there_again_once_its_account_is_connected_again() {
+    let world = World::new(&["desk"], quick(), many_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    world.until_power(Power::Asleep).await;
+    let before = world.machines().await;
+    let mut service = world.service("desk").await;
+    let disconnect = wire::DisconnectSandboxProviderRequest {
+        provider_id: world.account.as_bytes().to_vec(),
+    };
+    service
+        .disconnect_sandbox_provider(disconnect)
+        .await
+        .unwrap();
+    let refused = world.send("desk", "Again.").await.unwrap_err();
+    assert!(
+        refused.to_string().contains("no longer connected"),
+        "{refused}"
+    );
+    assert_eq!(world.machines().await, before);
+
+    let steps = [
+        Connect::Kind(wire::SandboxProviderKind::Boat as i32),
+        Connect::Key("another-key".into()),
+    ]
+    .map(|step| wire::ConnectSandboxProviderRequest { step: Some(step) });
+    let events = service.connect_sandbox_provider(futures_util::stream::iter(steps));
+    let mut events = events.await.unwrap().into_inner();
+    while events.message().await.unwrap().is_some() {}
+    world.send("desk", "Again.").await.unwrap();
+    world.until_turns("desk", 2).await;
+    assert_eq!(world.machines().await.len(), 1);
     world.end().await;
 }
 
@@ -1244,7 +1284,7 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     };
     let facts = folders.facts();
     assert_eq!(account.provider_id, world.account.as_bytes());
-    assert_eq!((&*account.label, account.trouble), ("ada", 0));
+    assert_eq!((&*account.label, account.trouble), ("pretend", 0));
     assert_eq!(account.sizes.len(), facts.sizes.len());
     assert_eq!(account.resizes, facts.resizes);
     assert_eq!(first.sandboxes, []);

@@ -165,6 +165,9 @@ pub fn run_daemon(
     for name in config.experiments.unknown_names() {
         tracing::warn!(name, "ignoring an experiment this build does not have");
     }
+    if let Ok(Some(_)) = node::sandboxed::kept(&config.root) {
+        node::sandboxed::memory::watch();
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

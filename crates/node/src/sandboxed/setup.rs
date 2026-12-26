@@ -26,8 +26,8 @@ use wire::{
     SetUpScript, SetUpUse, TellSetUpRequest,
 };
 
-use super::Sandboxed;
 use super::work::{self, checkout, work_folder};
+use super::{Sandboxed, memory};
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
 
@@ -121,7 +121,11 @@ impl Sandboxed {
     /// `said` as it may leave this machine.
     fn told(&self, folder: &Path, said: &str) -> String {
         let config = self.config.lock().unwrap().clone();
-        disk::without(said, &secrets(&config, folder))
+        let mut told = disk::without(said, &secrets(&config, folder));
+        if memory::ran_out() {
+            told.push_str("\n\nThis machine ran out of memory, and what used most was ended.");
+        }
+        told
     }
 
     /// Tries the script on this fresh machine and keeps what came of it,

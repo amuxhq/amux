@@ -75,7 +75,7 @@ pub(super) use utility::{give_way, gives_way};
 #[cfg(target_os = "linux")]
 mod apart;
 #[cfg(target_os = "linux")]
-pub(super) use apart::{give_way, gives_way, set_apart};
+pub(super) use apart::{give_way, gives_way, set_apart, stay_in_memory};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(super) fn give_way(_cmd: &mut std::process::Command) {}

@@ -443,6 +443,12 @@ impl FileId {
     }
 }
 
+/// How much more the disk `path` is on takes, in bytes. Unix alone.
+#[cfg(unix)]
+pub fn free_space(path: &Path) -> io::Result<u64> {
+    imp::free_space(path)
+}
+
 /// Sets when the file or folder at `path` was last modified. Windows opens
 /// a folder only with backup semantics, and sets its times only through a
 /// handle that may write them; this opens either as it must.

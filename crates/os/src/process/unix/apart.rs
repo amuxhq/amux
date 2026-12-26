@@ -34,6 +34,17 @@ pub(in crate::process) fn gives_way() -> bool {
     unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) > 0 }
 }
 
+pub(in crate::process) fn stay_in_memory() -> io::Result<()> {
+    // As each is first used: most of what is mapped, such as a thread's
+    // stack, never is.
+    let how = libc::MCL_CURRENT | libc::MCL_FUTURE | libc::MCL_ONFAULT;
+    // SAFETY: a system call on constants.
+    match unsafe { libc::mlockall(how) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
 pub(in crate::process) fn set_apart(pid: Pid) -> io::Result<()> {
     let output = std::process::Command::new("busctl")
         .args(["--user", "--quiet", "call"])

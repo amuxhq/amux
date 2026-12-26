@@ -87,6 +87,16 @@ memory, because the turn that asked would be lost with it. Where memory is
 kept as long as the machine sleeps, a question doesn't hold it. A question whose
 turn was lost is closed in the chat, and an answer to it is refused.
 
+**Out of memory.** A machine without swap that runs out can stand still for
+minutes: Linux keeps throwing out and reading back the pages programs run from,
+and ends nothing. So the sandbox's daemon (`node/src/sandboxed/memory.rs`)
+watches, with its own pages locked in memory. With under 400 MB left, in memory
+and in swap, it ends the program Linux ranks first, but never amux, Claude,
+Codex or what the system protects, such as Docker. The command that program
+belonged to fails and says "Killed", so the agent can run it with less, and
+the chat offers a bigger machine. It is an amount and not a share, since what
+must stay in memory to go on is much the same on 4 GB as on 16.
+
 **Started by an agent.** The entry says which agent started the sandbox, and
 whether its chat is that agent's subagent, so every device lists it under its
 parent. It is written by the device that agent is on. Of what the sandbox

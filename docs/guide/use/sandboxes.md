@@ -205,9 +205,11 @@ You don't choose a size when you start an agent. If a build needs more, open
 **Sandboxes**, find the repository and pick another size. New sandboxes for it
 get that one.
 
-If a sandbox runs out of memory, its chat says so and offers **Use a Bigger
-Machine**. The sandbox restarts at the next size up with its files kept, and so
-do new ones for that repository. On E2B only new ones can be bigger.
+If a sandbox runs out of memory, the program using the most is stopped, usually
+a build, so that the sandbox goes on. The agent sees that it was stopped, and
+the chat says so and offers **Use a Bigger Machine**. The sandbox restarts at
+the next size up with its files kept, and so do new ones for that repository.
+On E2B only new ones can be bigger.
 
 ## Share a .env file
 

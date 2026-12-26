@@ -145,6 +145,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 tokio::spawn(telling);
             }
         }
+        unit.heard_asking.send_replace(asked);
         let clock = me.clock().clone();
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
@@ -662,6 +663,7 @@ mod tests {
             heard: Mutex::default(),
             wants: watch::Sender::default(),
             asked: Default::default(),
+            heard_asking: watch::Sender::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
             resizing: Default::default(),

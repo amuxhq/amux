@@ -256,8 +256,12 @@ impl Device {
     }
 
     /// The person asked for it again, or changed something at the provider:
-    /// what waited is tried now.
+    /// what waited is tried now, and what stood in the way may no longer.
     pub fn try_now(&mut self) {
+        // Nothing done here finds a machine that is gone.
+        if self.trouble != Some(ProviderError::Gone) {
+            self.trouble = None;
+        }
         self.not_before = 0;
         self.wait = 0;
         self.given_up = false;

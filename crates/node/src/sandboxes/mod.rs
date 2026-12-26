@@ -93,8 +93,10 @@ pub(crate) struct Unit {
     heard: Mutex<Option<SandboxState>>,
     /// How many here want it awake.
     wants: watch::Sender<usize>,
-    /// How often it was wanted, by whoever wants it no more too.
+    /// How often it was wanted, by whoever wants it no more too, and how many
+    /// of those how it stands takes into account.
     asked: AtomicU64,
+    heard_asking: watch::Sender<u64>,
     /// Something it depends on changed.
     ring: Notify,
     standing: watch::Sender<Standing>,
@@ -105,21 +107,28 @@ pub(crate) struct Unit {
 }
 
 /// Keeps a sandbox awake, or on its way, while it is held.
-pub(crate) struct Want(Arc<Unit>);
+pub(crate) struct Want {
+    unit: Arc<Unit>,
+    /// Which asking for it this is.
+    nth: u64,
+}
 
 impl Drop for Want {
     fn drop(&mut self) {
-        self.0.wants.send_modify(|wants| *wants -= 1);
-        self.0.ring.notify_one();
+        self.unit.wants.send_modify(|wants| *wants -= 1);
+        self.unit.ring.notify_one();
     }
 }
 
 impl Unit {
     pub(crate) fn want(self: &Arc<Self>) -> Want {
-        self.asked.fetch_add(1, Ordering::Relaxed);
         self.wants.send_modify(|wants| *wants += 1);
+        let nth = self.asked.fetch_add(1, Ordering::Relaxed) + 1;
         self.ring.notify_one();
-        Want(self.clone())
+        Want {
+            unit: self.clone(),
+            nth,
+        }
     }
 
     pub(crate) fn standing(&self) -> watch::Receiver<Standing> {
@@ -238,6 +247,7 @@ impl ProfileRuntime {
                     heard: Mutex::default(),
                     wants: watch::Sender::default(),
                     asked: AtomicU64::new(0),
+                    heard_asking: watch::Sender::default(),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
                     resizing: AtomicBool::new(false),
@@ -399,10 +409,12 @@ pub(crate) async fn awake_for_an_agent(
 
 async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::Error> {
     let mut standing = unit.standing();
-    // What asking for it before came to: it is tried again for this.
-    let _ = standing
-        .wait_for(|standing| !standing.never_answered())
-        .await;
+    let mut heard = unit.heard_asking.subscribe();
+    // How it stands until then is what an earlier asking came to.
+    tokio::select! {
+        _ = standing.wait_for(|standing| standing.up) => {}
+        _ = heard.wait_for(|heard| *heard >= want.nth) => {}
+    }
     let stands = standing
         .wait_for(|standing| standing.up || standing.hopeless() || standing.never_answered())
         .await

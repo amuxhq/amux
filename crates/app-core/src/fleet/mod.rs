@@ -27,7 +27,7 @@ pub use list::{AgentMenu, AgentRow, AgentRows, AgentsMoved};
 use ui_state::{AgentKey, DeleteWarning};
 pub use view::{
     AgentListView, AgentParent, AgentQuestion, AgentScope, AgentSection, AgentView, AgentsView,
-    NoAgents, NotDone, NoticesView, TroubleView,
+    NoAgents, NotDone, NoticesView, SandboxGoes, TroubleView,
 };
 
 use crate::kit::{Asked, Edit, Field, Memo, Outcome};
@@ -146,6 +146,7 @@ enum Sent {
     Filed(Outcome<wire::SetFilingResponse>),
     Renamed(Outcome<wire::RenameAgentResponse>),
     Deleted(Outcome<wire::DeleteAgentResponse>),
+    SandboxDeleted(Outcome<wire::DeleteSandboxResponse>),
 }
 
 /// Moves each time this device hears that another one is there.
@@ -187,7 +188,20 @@ enum Asking {
         /// What goes with it; nothing when its folder stays.
         warning: Option<DeleteWarning>,
         looking: Option<Asked<wire::PreviewDeleteResponse>>,
+        /// It is the last agent of a sandbox, which goes with it.
+        sandbox: Option<SandboxGoing>,
     },
+}
+
+/// What is known of what a sandbox holds, before it is deleted.
+#[derive(Debug)]
+enum SandboxGoing {
+    Looking(Asked<wire::PreviewDeleteSandboxResponse>),
+    Holds(Vec<wire::UnpushedWork>),
+    /// It could not be looked in, in somebody's words.
+    Unknown(String),
+    /// Its machine is gone already.
+    Gone,
 }
 
 impl Asking {

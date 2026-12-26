@@ -21,6 +21,7 @@ mod picker;
 mod previews;
 mod reports;
 mod review;
+mod sandboxes;
 mod seen;
 mod settings;
 mod setup;

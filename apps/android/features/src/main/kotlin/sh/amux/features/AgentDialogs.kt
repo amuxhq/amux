@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
+import sh.amux.appcore.SandboxGoes
 import sh.amux.uistate.DeleteWarning
 
 /** Asks before an agent in the middle of something is settled. */
@@ -71,6 +72,7 @@ internal fun DeleteAgentCard(
     onConfirm: (discardingChanges: Boolean) -> Unit,
     descendants: Int = 0,
     warning: DeleteWarning? = null,
+    sandbox: SandboxGoes? = null,
 ) {
     val lines = DeleteWords.lines(warning)
     AgentDialogCard(
@@ -81,12 +83,12 @@ internal fun DeleteAgentCard(
                 label = stringResource(R.string.agent_delete_confirm),
                 emphasis = true,
                 destructive = true,
-                enabled = !DeleteWords.awaitsAnswer(warning),
+                enabled = !DeleteWords.awaitsAnswer(warning) && sandbox?.checking != true,
                 onClick = { onConfirm(DeleteWords.discards(warning)) },
             )
         },
     ) {
-        if (lines == null) {
+        if (lines == null && sandbox == null) {
             ConsequenceRow(kept = true, text = stringResource(R.string.agent_delete_edits_stay))
         }
         ConsequenceRow(kept = false, text = stringResource(R.string.agent_delete_chat_goes))
@@ -99,6 +101,11 @@ internal fun DeleteAgentCard(
                 kept = false,
                 text = stringResource(R.string.agent_delete_subagents_go, descendants),
             )
+        }
+        // The sandbox is the last agent's, and goes with it.
+        sandbox?.let { goes ->
+            ConsequenceRow(kept = false, pending = goes.checking, text = goes.words)
+            goes.unpushed.forEach { ConsequenceRow(kept = false, text = it) }
         }
         if (lines != null) {
             // Until the host answers, nothing is said to go but what certainly

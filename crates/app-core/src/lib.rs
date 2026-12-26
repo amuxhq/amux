@@ -32,6 +32,7 @@ pub mod pane;
 pub mod previews;
 pub mod reports;
 pub mod review;
+pub mod sandboxes;
 pub mod seen;
 pub mod settings;
 pub mod setup;
@@ -122,6 +123,7 @@ pub use review::find::{
     ReviewFound, ReviewFoundDefinition, ReviewFoundFile, ReviewFoundLine, find_in_change,
 };
 pub use review::page::*;
+pub(crate) use settings::choices::unattended;
 pub use settings::choices::{
     Changeability, ClientCommand, CommandView, ControlsSummary, EffortChoice, ModeChoice,
     ModelChoice, NewAgentChoices, NewAgentPick, PermissionChoice, SettingChange, SettingsView,

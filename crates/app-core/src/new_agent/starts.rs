@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use ui_state::AgentKey;
 use wire::{CreateAgentRequest, CreateAgentResponse, ErrorCode};
 
-use super::{NewAgent, NewAgentAct, NewAgentNews, NotMade, Page, WhyNot};
+use super::{NewAgent, NewAgentAct, NewAgentNews, NotMade, Page, Request, RunsIn, WhyNot};
 use crate::Offer;
 use crate::body::Chat;
 use crate::composer::{accepted, show_prompt};
@@ -22,7 +22,7 @@ pub(super) struct Start {
     pub(super) page: Page,
     /// The first message's id, if there is one.
     pub(super) input: Option<Vec<u8>>,
-    pub(super) request: CreateAgentRequest,
+    pub(super) request: Request,
     pub(super) stage: Stage,
     /// It was asked for before, and may have been made then.
     pub(super) again: bool,
@@ -31,6 +31,9 @@ pub(super) struct Start {
 #[derive(Debug)]
 pub(super) enum Stage {
     Asking(Outcome<CreateAgentResponse>),
+    /// A sandbox is asked of this device, which answers once it is written
+    /// down there.
+    AskingTask(Outcome<wire::StartTaskResponse>),
     /// The answer was lost. How many links to the device this app had read
     /// come up by then; None until the app has read its fleet, after a
     /// relaunch.
@@ -39,6 +42,65 @@ pub(super) enum Stage {
     },
     /// The agent is there, and its first message waits for its files.
     Made,
+}
+
+/// What is to be made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    InFolder,
+    InWorktree,
+    /// Of a repository, on a provider.
+    Task {
+        repository: String,
+        provider: Vec<u8>,
+        /// Unattended, as nobody may be there to ask. The person's own pick
+        /// comes first.
+        permission: Option<String>,
+    },
+}
+
+impl NewAgent {
+    /// What a press makes as the page stands.
+    pub(super) fn kind(&self, profile: &ProfileId, told: &Told) -> Kind {
+        let task = || {
+            let known = crate::sandboxes::Known::of(profile, told)?;
+            Some(Kind::Task {
+                repository: self.repository(profile, told)?,
+                provider: self.provider(known)?,
+                permission: self.chosen(RunsIn::NewSandbox).permission,
+            })
+        };
+        match self.place(profile, told) {
+            RunsIn::Folder => Kind::InFolder,
+            RunsIn::NewWorktree => Kind::InWorktree,
+            RunsIn::NewSandbox => task().unwrap_or(Kind::InFolder),
+        }
+    }
+}
+
+impl Request {
+    pub(super) fn agent(&self) -> &CreateAgentRequest {
+        static NONE: std::sync::LazyLock<CreateAgentRequest> =
+            std::sync::LazyLock::new(CreateAgentRequest::default);
+        match self {
+            Self::Agent(agent) => agent,
+            Self::Task(task) => task.agent.as_ref().unwrap_or(&NONE),
+        }
+    }
+
+    /// Asks for it, of the device `on` where it is not a sandbox.
+    fn ask(&self, profile: &ProfileId, on: &[u8], cx: &mut Cx<'_>) -> Stage {
+        match self {
+            Self::Agent(agent) => Stage::Asking(
+                cx.host(profile, on)
+                    .change(CreateAgentRequest::clone(agent)),
+            ),
+            Self::Task(task) => {
+                let task = wire::StartTaskRequest::clone(task);
+                Stage::AskingTask(cx.profile(profile).change(task))
+            }
+        }
+    }
 }
 
 /// A start nobody knows the fate of, as its chat says it.
@@ -52,7 +114,7 @@ impl Start {
     pub(super) fn begin(
         profile: &ProfileId,
         mut page: Page,
-        workspaces: bool,
+        kind: Kind,
         sends: bool,
         chats: &mut BTreeMap<ChatId, Chat>,
         cx: &mut Cx<'_>,
@@ -64,43 +126,49 @@ impl Start {
         let sent = message.as_ref().filter(|_| sends);
         let with_files = sent.is_some_and(Message::holds_files);
         let before = page.again.take();
-        let ask = |agent: Vec<u8>, input: &Option<Vec<u8>>| {
+        let ask = |sandbox: Vec<u8>, agent: Vec<u8>, input: &Option<Vec<u8>>| {
             let prompt = sent.filter(|_| !with_files);
-            page.request(agent, workspaces, prompt.zip(input.clone()))
+            page.request(sandbox, agent, &kind, prompt.zip(input.clone()))
         };
         // Asked for just as it was when nobody knew whether it was made, it
         // is the same agent, and its device makes it once.
         let same = before.filter(|before| {
-            let first = before.initial_prompt.as_ref();
+            let agent = before.agent();
+            let first = agent.initial_prompt.as_ref();
             let input = first.map(|first| first.input_id.clone());
-            *before == ask(before.agent_id.clone(), &input)
+            let sandbox = match before {
+                Request::Agent(_) => Vec::new(),
+                Request::Task(task) => task.sandbox_id.clone(),
+            };
+            *before == ask(sandbox, agent.agent_id.clone(), &input)
         });
         let again = same.is_some();
         let fresh = |cx: &mut Cx<'_>| {
             let agent = cx.new_id();
             let input = sent.map(|_| cx.new_id());
-            (ask(agent, &input), input)
+            let sandbox = match kind {
+                Kind::Task { .. } => cx.new_id(),
+                Kind::InFolder | Kind::InWorktree => Vec::new(),
+            };
+            (ask(sandbox, agent, &input), input)
         };
         let (request, input) = match same {
             Some(before) => {
-                let first = before.initial_prompt.as_ref();
+                let first = before.agent().initial_prompt.as_ref();
                 let input = first.map(|first| first.input_id.clone());
                 let input = input.or_else(|| sent.map(|_| cx.new_id()));
                 (before, input)
             }
             None => fresh(cx),
         };
-        let host = page.device.id().cloned().unwrap_or_default();
-        let outcome = cx.host(profile, &host).change(request.clone());
+        let agent = page.agent_of(&request);
+        let stage = request.ask(profile, &agent.host, cx);
         let mut start = Self {
-            agent: AgentKey {
-                host,
-                agent: request.agent_id.clone(),
-            },
+            agent,
             page,
             input,
             request,
-            stage: Stage::Asking(outcome),
+            stage,
             again,
         };
         start.open(profile, message.unwrap_or_default(), chats, cx);
@@ -117,7 +185,7 @@ impl Start {
         cx: &mut Cx<'_>,
     ) {
         let chat = self.chat(profile);
-        let row = asked(&self.agent.host, &self.request, cx.now);
+        let row = asked(&self.agent.host, self.request.agent(), cx.now);
         cx.begin_agent(&chat, row);
         let at = chats.entry(chat.clone()).or_default();
         match &self.input {
@@ -156,7 +224,12 @@ impl Start {
         let Have::Have(fleet) = told.fleet(profile) else {
             return None;
         };
-        Some(fleet.links(&self.agent.host))
+        Some(match self.request {
+            Request::Agent(_) => fleet.links(&self.agent.host),
+            // What was asked of this device is lost with the app's own link
+            // to it, which lists everything afresh.
+            Request::Task(_) => fleet.listings(),
+        })
     }
 
     /// Whether its device lists the agent.
@@ -240,7 +313,7 @@ impl NewAgent {
             cx.agent_is(&chat, *agent);
         }
         // Words alone went with the request, which took them.
-        if let Some(first) = &start.request.initial_prompt {
+        if let Some(first) = &start.request.agent().initial_prompt {
             cx.sent(&chat, first.input_id.clone(), accepted());
         }
         start.stage = Stage::Made;
@@ -263,8 +336,10 @@ impl NewAgent {
             stage,
             ..
         } = self.starts.remove(at);
-        if let Stage::Asking(outcome) = stage {
-            cx.let_go(outcome);
+        match stage {
+            Stage::Asking(outcome) => cx.let_go(outcome),
+            Stage::AskingTask(outcome) => cx.let_go(outcome),
+            Stage::Unknown { .. } | Stage::Made => {}
         }
         let chat = ChatId {
             profile: profile.clone(),
@@ -298,8 +373,7 @@ impl NewAgent {
         let Some(start) = starts.find(|start| start.agent == *agent && start.unsure()) else {
             return;
         };
-        let outcome = cx.host(profile, &agent.host).change(start.request.clone());
-        start.stage = Stage::Asking(outcome);
+        start.stage = start.request.ask(profile, &agent.host, cx);
         start.again = true;
     }
 
@@ -327,7 +401,7 @@ impl Start {
                     // The first time worked. With a workspace the device
                     // says the same of a folder in its way, so there the
                     // list of agents decides.
-                    if self.request.new_worktree.is_none() {
+                    if self.request.agent().new_worktree.is_none() {
                         return Some(Became::Made(None));
                     }
                     self.lost(profile, cx.told());
@@ -337,6 +411,27 @@ impl Start {
                 Err(Failure::Unsure(_)) => self.lost(profile, cx.told()),
                 Err(why) => return Some(Became::NotMade(WhyNot::from(&why))),
             },
+            Stage::AskingTask(outcome) => match cx.heard(outcome)? {
+                Ok(_) => return Some(Became::Made(None)),
+                Err(Failure::Refused(error))
+                    if self.again && error.code() == ErrorCode::AlreadyExists =>
+                {
+                    return Some(Became::Made(None));
+                }
+                Err(Failure::NotSent(_)) if self.again => self.lost(profile, cx.told()),
+                Err(Failure::Unsure(_)) => self.lost(profile, cx.told()),
+                Err(why) => return Some(Became::NotMade(WhyNot::from(&why))),
+            },
+            // Asking twice for a sandbox makes one.
+            Stage::Unknown { links } if matches!(self.request, Request::Task(_)) => {
+                let links = *links;
+                let now = self.links_now(profile, cx.told())?;
+                if links.is_none_or(|links| now > links) {
+                    self.stage = self.request.ask(profile, &self.agent.host, cx);
+                    self.again = true;
+                }
+                return None;
+            }
             Stage::Unknown { links: None } => {
                 let links = self.links_now(profile, cx.told());
                 self.stage = Stage::Unknown { links };
@@ -357,8 +452,53 @@ impl Page {
     /// the rest is what the device remembers, or the agent's own.
     fn request(
         &self,
+        sandbox_id: Vec<u8>,
         agent_id: Vec<u8>,
-        workspaces: bool,
+        kind: &Kind,
+        first: Option<(&Message, Vec<u8>)>,
+    ) -> Request {
+        let mut agent = self.agent_request(agent_id, first);
+        match kind {
+            Kind::InFolder => {}
+            Kind::InWorktree => {
+                let start_from = self.from.wire();
+                agent.new_worktree = Some(wire::NewWorktree { start_from });
+            }
+            Kind::Task {
+                repository,
+                provider,
+                permission,
+            } => {
+                // Where it works there is the sandbox's to say.
+                agent.folder.clear();
+                let settings = agent.settings.get_or_insert_default();
+                settings.permission.clone_from(permission);
+                return Request::Task(Box::new(wire::StartTaskRequest {
+                    sandbox_id,
+                    provider_id: provider.clone(),
+                    repository: repository.clone(),
+                    start_from: self.from.wire(),
+                    agent: Some(agent),
+                }));
+            }
+        }
+        Request::Agent(Box::new(agent))
+    }
+
+    /// The agent a request makes, by the host it is to be one of.
+    pub(super) fn agent_of(&self, request: &Request) -> AgentKey {
+        AgentKey {
+            host: match request {
+                Request::Agent(_) => self.device.id().cloned().unwrap_or_default(),
+                Request::Task(task) => task.sandbox_id.clone(),
+            },
+            agent: request.agent().agent_id.clone(),
+        }
+    }
+
+    fn agent_request(
+        &self,
+        agent_id: Vec<u8>,
         first: Option<(&Message, Vec<u8>)>,
     ) -> CreateAgentRequest {
         let agent = self.agent.as_ref().map_or("", |agent| &agent.id);
@@ -374,7 +514,6 @@ impl Page {
                 prompt: Some(message.prompt()),
                 ..Default::default()
             }),
-            new_worktree: (self.new_worktree && workspaces).then(Default::default),
             remember_model: picked(&self.chosen.model, &self.copied.0),
             remember_effort: picked(&self.chosen.effort, &self.copied.1),
             remember_permission: picked(&self.chosen.permission, &self.copied.2),

@@ -39,6 +39,9 @@ pub struct DevicesView {
     pub choosing: Option<AddChoices>,
     pub adding: Option<AddingView>,
     pub unpair: Option<UnpairQuestion>,
+    /// What a device just unpaired had, each to be replaced where it came
+    /// from.
+    pub replace: Option<ReplaceView>,
     pub problem: Option<DevicesProblem>,
 }
 
@@ -355,6 +358,25 @@ pub struct UnpairQuestion {
     pub failed: Option<NotTaken>,
     pub unpair: Offer,
     pub cancel: Offer,
+}
+
+/// What a lost device held of the person's sign-ins, keys and files. It was
+/// taken off their other devices, but only replacing each where it came from
+/// takes it back from whoever has the device.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReplaceView {
+    pub title: String,
+    pub detail: String,
+    pub things: Vec<ReplaceRow>,
+    pub done: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ReplaceRow {
+    pub name: String,
+    pub detail: String,
+    /// Opens the page it is replaced on; hidden where there is no one page.
+    pub open: Offer,
 }
 
 /// Something done to the list that was not done.

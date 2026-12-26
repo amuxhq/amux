@@ -8,7 +8,7 @@ use super::{
     Around, Carried, Commanding, Comments, Composer, ComposerAct, ComposerNews, Dictated,
     Dictation, First, Notice, Parcel, Restarting, Withdrawing,
 };
-use crate::asks::Writing;
+use crate::asks::{NotTaken, Writing};
 use crate::feed::inputs::Act as KindAct;
 use crate::kit::{ChatId, Cx, Effect, FILE, Failure, Hearing, Ms, Offer, SystemPage, Told, Words};
 use crate::message::{Message, MessageAct};
@@ -117,8 +117,18 @@ impl Composer {
     }
 
     /// What was said in the composer's place was not taken.
-    pub fn turned_away(&mut self, why: Refusal) {
-        self.notice = Some(Notice::NotSent(why));
+    pub(crate) fn turned_away(&mut self, not: NotTaken) {
+        self.notice = Some(match not {
+            NotTaken::Refused(why) => Notice::NotSent(why),
+            NotTaken::TooLate(words) => {
+                // It can still be said, as a message.
+                let held = self.message.words();
+                if !words.is_empty() && held.is_empty() {
+                    self.message.field_mut().give(Words::plain(words));
+                }
+                Notice::AnswerTooLate
+            }
+        });
     }
 
     fn write(

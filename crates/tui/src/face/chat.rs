@@ -1464,6 +1464,9 @@ fn notice_words(notice: &app_core::composer::Notice) -> String {
             NotAttachedWhy::NoImages => "This agent takes no images.".to_owned(),
             NotAttachedWhy::Failed(why) => format!("{} is not attached: {why}", file.name),
         },
+        Notice::AnswerTooLate => {
+            "Your answer came too late. The agent is carrying on, and may ask again.".to_owned()
+        }
         Notice::NoLongerWaiting => "The agent had already started on it.".to_owned(),
         Notice::NotConfirmed => "The connection dropped before the agent answered.".to_owned(),
         Notice::NoSuchCommand {

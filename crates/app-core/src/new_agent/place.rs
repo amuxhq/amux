@@ -1,0 +1,760 @@
+//! Where a new agent runs and what it starts from: the folder it is asked
+//! for in, a new worktree of that folder's repository, or a sandbox, which
+//! is of a repository and needs no device to be on.
+
+use std::collections::BTreeMap;
+
+use wire::list_start_points_request::Of;
+use wire::{ByteKey, SandboxTrouble, start_from};
+
+use super::folders::in_repository;
+use super::view::{AgentChoice, act};
+use super::{NewAgent, NewAgentAct};
+use crate::kit::{Asked, Cx, Given, Ms, ProfileId, Told};
+use crate::sandboxes::env::EnvFiles;
+use crate::sandboxes::{
+    EnvTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, words,
+};
+use crate::{NewAgentChoices, Offer, Why};
+
+/// How long the branches are waited for before the menu stops saying so.
+/// One can always be typed.
+const PATIENCE_MS: Ms = 8_000;
+/// How many branches and pull requests the menu lists of each.
+const LISTED: usize = 8;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum RunsIn {
+    /// The folder itself.
+    #[default]
+    Folder,
+    NewWorktree,
+    NewSandbox,
+}
+
+/// What new work starts from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum StartPoint {
+    /// What is checked out in the folder, for a worktree. A sandbox has no
+    /// folder to look at, and starts from the default branch.
+    #[default]
+    Usual,
+    DefaultBranch,
+    Branch(String),
+    PullRequest(u32),
+}
+
+impl StartPoint {
+    /// None is for the daemon to say.
+    pub(super) fn wire(&self) -> Option<wire::StartFrom> {
+        let at = match self {
+            Self::Usual => return None,
+            Self::DefaultBranch => start_from::At::DefaultBranch(wire::Empty::default()),
+            Self::Branch(name) => start_from::At::Branch(name.clone()),
+            Self::PullRequest(number) => start_from::At::PullRequest(*number),
+        };
+        Some(wire::StartFrom { at: Some(at) })
+    }
+
+    pub(super) fn of(from: Option<&wire::StartFrom>) -> Self {
+        match from.and_then(|from| from.at.as_ref()) {
+            None => Self::Usual,
+            Some(start_from::At::DefaultBranch(_)) => Self::DefaultBranch,
+            Some(start_from::At::Branch(name)) => Self::Branch(name.clone()),
+            Some(start_from::At::PullRequest(number)) => Self::PullRequest(*number),
+        }
+    }
+
+    /// What a person means by typing it: `#482`, `482` or a branch.
+    fn typed(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let number = text.strip_prefix('#').unwrap_or(text);
+        if let Ok(number) = number.parse()
+            && number > 0
+        {
+            return Some(Self::PullRequest(number));
+        }
+        let branch = !text.is_empty() && !text.starts_with(['-', '#', '/']);
+        let bad = |letter: char| letter.is_whitespace() || "~^:?*[\\".contains(letter);
+        (branch && !text.contains(bad) && !text.contains("..") && !text.ends_with('/'))
+            .then(|| Self::Branch(text.to_owned()))
+    }
+}
+
+/// Where it runs, of those there are.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaceChoice {
+    pub place: RunsIn,
+    pub name: String,
+    pub detail: String,
+    pub chosen: bool,
+    pub pick: Offer,
+}
+
+/// What it starts from, and the menu of others.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartFromView {
+    /// "main", "#482"
+    pub name: String,
+    pub open: bool,
+    /// Opens the menu, or closes it.
+    pub turn: Offer,
+    pub search: Given,
+    /// Those that hold what is searched for: the first group has no title.
+    pub branches: Vec<StartRow>,
+    pub pull_requests: Vec<StartRow>,
+    /// The branches are still being read.
+    pub looking: bool,
+    /// Why some are not listed. One can be typed all the same.
+    pub said: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StartRow {
+    pub from: StartPoint,
+    pub name: String,
+    pub detail: Option<String>,
+    pub chosen: bool,
+    pub pick: Offer,
+}
+
+/// What there is to choose of a sandbox.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewSandboxView {
+    /// The repository's name.
+    pub repository: Option<String>,
+    pub repositories: Vec<RepositoryChoice>,
+    /// What it runs on.
+    pub runs_on: Option<String>,
+    pub providers: Vec<ProviderChoice>,
+    /// What else could be connected. With no provider these are what the
+    /// page asks for.
+    pub offers: Vec<ProviderOffer>,
+    /// What keeps it from starting, or will hold it up.
+    pub notice: Option<SandboxNotice>,
+    pub first: Option<FirstSandbox>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepositoryChoice {
+    pub address: String,
+    pub name: String,
+    pub mark: Option<crate::Repository>,
+    pub chosen: bool,
+    pub pick: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProviderChoice {
+    pub provider: ByteKey,
+    pub name: String,
+    pub chosen: bool,
+    pub pick: Offer,
+}
+
+/// The repository has had no sandbox: what happens first, and the .env files
+/// it can be given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FirstSandbox {
+    pub words: String,
+    pub env: Vec<EnvTick>,
+    /// Said over the files; absent with none.
+    pub env_words: Option<String>,
+}
+
+/// What was asked of the branches and pull requests there are.
+#[derive(Debug, Default)]
+pub(super) struct Points {
+    of: Option<(Vec<u8>, Of)>,
+    asked: Option<Asked<wire::ListStartPointsResponse>>,
+    since: Ms,
+    came: Option<Result<wire::ListStartPointsResponse, String>>,
+    late: bool,
+}
+
+impl Points {
+    fn found(&self) -> Option<&wire::ListStartPointsResponse> {
+        self.came.as_ref()?.as_ref().ok()
+    }
+
+    /// Asks again whenever it is of something else.
+    fn settle(&mut self, profile: &ProfileId, of: Option<(Vec<u8>, Of)>, cx: &mut Cx<'_>) {
+        if self.of != of {
+            let asked = of.as_ref().map(|(host, of)| {
+                let list = wire::ListStartPointsRequest {
+                    of: Some(of.clone()),
+                };
+                cx.host(profile, host).ask(list)
+            });
+            *self = Self {
+                of,
+                asked,
+                since: cx.now,
+                came: None,
+                late: false,
+            };
+        }
+        if let Some(came) = cx.landed(&mut self.asked) {
+            // A device that knows no such call has nothing to say of it.
+            self.came = Some(came.map_err(|why| match why.unknown_there() {
+                true => String::new(),
+                false => why.to_string(),
+            }));
+        }
+        let until = self.since + PATIENCE_MS;
+        self.late = self.asked.is_some() && until <= cx.now;
+        if self.asked.is_some() && !self.late {
+            cx.wake(until);
+        }
+    }
+}
+
+/// Whether sandboxes run this agent: those they have a sign-in for.
+pub(super) fn runs_in_sandboxes(provider: &str) -> bool {
+    wire::agents::own_provider(provider).is_some()
+}
+
+/// An address a sandbox can clone: a local remote is a path.
+fn clones(remote: &str) -> bool {
+    let mut parts = remote.split('/');
+    let host = parts.next().unwrap_or_default();
+    host.contains('.')
+        && !host.starts_with('.')
+        && parts.filter(|part| !part.is_empty()).count() >= 2
+}
+
+impl NewAgent {
+    /// Where it runs as the page stands: what was chosen may not be there
+    /// to choose now.
+    pub(super) fn place(&self, profile: &ProfileId, told: &Told) -> RunsIn {
+        let worktree = || {
+            let host = self.host(profile, told);
+            let folder = self.page.folder.as_ref();
+            folder.is_some_and(|folder| in_repository(folder, host) != Some(false))
+        };
+        match self.page.place {
+            RunsIn::NewSandbox if Known::of(profile, told).is_some() => RunsIn::NewSandbox,
+            RunsIn::NewWorktree if worktree() => RunsIn::NewWorktree,
+            _ => RunsIn::Folder,
+        }
+    }
+
+    /// The repository a sandbox would be of: the one picked, else that of
+    /// the folder, else, with no folder, the first there is.
+    pub(super) fn repository(&self, profile: &ProfileId, told: &Told) -> Option<String> {
+        if let Some(picked) = &self.page.repository {
+            return Some(picked.clone());
+        }
+        let host = self.host(profile, told);
+        if let Some(folder) = &self.page.folder {
+            let mut listed = host?.folders.iter();
+            let at = listed.find(|at| at.path == folder.path)?;
+            let remote = at.checkout.as_ref()?.remote.clone();
+            return remote.filter(|remote| clones(remote));
+        }
+        self.repositories(profile, told).into_iter().next()
+    }
+
+    /// Every repository there is to start a sandbox of: those that had one,
+    /// and those the person's devices have checked out.
+    fn repositories(&self, profile: &ProfileId, told: &Told) -> Vec<String> {
+        let had = Known::of(profile, told).into_iter();
+        let had = had.flat_map(|known| known.said.repositories.iter().map(|at| &at.address));
+        let devices = super::rules::devices(profile, told).into_iter();
+        let folders = devices.flat_map(|host| &host.folders);
+        let remotes = folders.filter_map(|at| at.checkout.as_ref()?.remote.as_ref());
+        let mut all: Vec<String> = had
+            .chain(remotes.filter(|at| clones(at)))
+            .cloned()
+            .collect();
+        all.sort_by_key(|at| (words::repository(at).to_lowercase(), at.clone()));
+        all.dedup();
+        all
+    }
+
+    /// What it would run on: the one picked while it is still connected,
+    /// else the first.
+    pub(super) fn provider(&self, known: Known<'_>) -> Option<Vec<u8>> {
+        let picked = self.page.provider.as_ref();
+        let picked = picked.filter(|id| known.provider(id).is_some());
+        let first = || known.said.providers.first().map(|at| &at.provider_id);
+        picked.or_else(first).cloned()
+    }
+
+    /// The pull request chosen, when its code was written outside.
+    fn outside_pull(&self) -> Option<u32> {
+        let StartPoint::PullRequest(number) = self.page.from else {
+            return None;
+        };
+        let mut listed = self.points.found()?.pull_requests.iter();
+        listed.find(|at| at.number == number && at.from_outside)?;
+        Some(number)
+    }
+
+    /// Whether a sandbox can be started as the page stands.
+    pub(super) fn may_start_sandbox(&self, profile: &ProfileId, told: &Told) -> Result<(), Why> {
+        let known = Known::of(profile, told).ok_or(Why::NoProvider)?;
+        if self.repository(profile, told).is_none() {
+            return Err(Why::NoRepository);
+        }
+        let provider = self.provider(known).ok_or(Why::NoProvider)?;
+        let trouble = known.provider(&provider).map(|at| at.trouble());
+        // What passes by itself holds nothing up: the chat says it waits.
+        if let Some(SandboxTrouble::SignIn | SandboxTrouble::Plan | SandboxTrouble::NeedsPro) =
+            trouble
+        {
+            return Err(Why::ProviderInTrouble);
+        }
+        let agent = self.page.agent.as_ref();
+        if agent.is_some_and(|agent| Self::signed_in(known, &agent.id) != Some(true)) {
+            return Err(Why::ProviderInTrouble);
+        }
+        match self.outside_pull() {
+            Some(number) if self.page.allowed != Some(number) => Err(Why::NotConfirmed),
+            _ => Ok(()),
+        }
+    }
+
+    /// The settings chosen, and in a sandbox the permission that works
+    /// unattended where the person picked none: nobody may be there to ask,
+    /// and what the agent can reach is the sandbox's.
+    pub(super) fn chosen(&self, place: RunsIn) -> NewAgentChoices {
+        let mut chosen = self.page.chosen.clone();
+        if place == RunsIn::NewSandbox
+            && chosen.permission.is_none()
+            && let (Some(device), Some(agent)) = (self.page.device.id(), &self.page.agent)
+            && let Some(catalogue) = self.offers.catalogue(device, &agent.id)
+        {
+            chosen.permission = crate::unattended(catalogue, &chosen);
+        }
+        chosen
+    }
+
+    /// With no device's agents to choose from, those sandboxes are signed in
+    /// to: they start on what is usual there.
+    pub(super) fn agents_of_sandboxes(&self, profile: &ProfileId, told: &Told) -> Vec<AgentChoice> {
+        let known = Known::of(profile, told).into_iter();
+        let sign_ins = known.flat_map(|known| &known.said.sign_ins);
+        let agents = sign_ins.filter(|at| runs_in_sandboxes(&at.program));
+        let chosen = self.page.agent.as_ref().map(|agent| agent.id.as_str());
+        agents
+            .map(|at| AgentChoice {
+                agent: at.program.clone(),
+                name: words::program(&at.program).to_owned(),
+                chosen: chosen == Some(at.program.as_str()),
+                signed_out: None,
+                offered: super::Offered::Unavailable,
+                settings: None,
+                pick: Offer::Ready(act(profile, NewAgentAct::Agent(at.program.clone()))),
+            })
+            .collect()
+    }
+
+    /// An agent sandboxes run, where the one there is runs only on a device.
+    pub(super) fn settle_sandbox_agent(&mut self, profile: &ProfileId, told: &Told) {
+        let agent = self.page.agent.as_ref();
+        if agent.is_some_and(|agent| runs_in_sandboxes(&agent.id)) {
+            return;
+        }
+        let gave_way = agent.filter(|agent| agent.picked);
+        let gave_way = gave_way.map(|agent| agent.name.clone());
+        let Some(first) = self.agent_choices(profile, told).into_iter().next() else {
+            return;
+        };
+        self.page.agent = Some(super::Agent {
+            id: first.agent,
+            name: first.name,
+            picked: false,
+        });
+        self.page.start_afresh();
+        self.page.gave_way = gave_way;
+    }
+
+    /// Whether sandboxes have a sign-in for this program that works; none
+    /// where they never had one.
+    fn signed_in(known: Known<'_>, program: &str) -> Option<bool> {
+        let mut sign_ins = known.said.sign_ins.iter();
+        Some(sign_ins.find(|at| at.program == program)?.works)
+    }
+
+    /// What is said where sandboxes are not signed in to this program.
+    fn unsigned(
+        profile: &ProfileId,
+        known: Known<'_>,
+        program: &str,
+        sandboxes: &Sandboxes,
+    ) -> Option<SandboxNotice> {
+        let title = match Self::signed_in(known, program) {
+            Some(true) => return None,
+            Some(false) => words::signed_out(program),
+            None => words::not_signed_in(program),
+        };
+        let sign_in = SandboxesAct::SignIn(program.to_owned());
+        Some(SandboxNotice {
+            title,
+            detail: (program == words::GITHUB).then(|| words::PRIVATE_NEEDS_GITHUB.to_owned()),
+            waits: false,
+            buttons: vec![sandboxes.button(profile, "Sign In", sign_in)],
+        })
+    }
+
+    pub(super) fn turn_env(&mut self, path: String, on: bool) {
+        if let Some(env) = &mut self.env {
+            env.turn(path, on);
+        }
+    }
+
+    pub(super) fn start_from(&mut self, from: StartPoint) {
+        self.page.from = from;
+        self.page.why = None;
+        self.close_start_from();
+    }
+
+    pub(super) fn close_start_from(&mut self) {
+        self.choosing_from = false;
+        self.searching.clear();
+    }
+
+    /// Reads what the page needs for where it runs.
+    pub(super) fn settle_place(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        let told = cx.told();
+        let place = self.place(profile, told);
+        let repository = self.repository(profile, told);
+        let here = told.fleet_so_far(profile).and_then(|fleet| fleet.here());
+        let of = match place {
+            RunsIn::Folder => None,
+            RunsIn::NewWorktree => {
+                let host = self.host(profile, told).filter(|host| host.reachable());
+                let folder = self.page.folder.as_ref();
+                host.zip(folder)
+                    .map(|(host, at)| (host.host_id().to_vec(), Of::Folder(at.path.clone())))
+            }
+            RunsIn::NewSandbox => here
+                .zip(repository.clone())
+                .map(|(here, repository)| (here.host_id().to_vec(), Of::Repository(repository))),
+        };
+        // Its .env files are asked for until it has been set up once.
+        let first = repository.filter(|repository| {
+            place == RunsIn::NewSandbox
+                && Known::of(profile, told).is_some_and(|known| {
+                    let at = known.repository(repository);
+                    at.is_none_or(|at| at.set_up_standing() == wire::SetUpStanding::Unspecified)
+                })
+        });
+        self.points.settle(profile, of, cx);
+        if first.as_ref() != self.env.as_ref().map(|env| &env.repository) {
+            self.env = first.map(|repository| EnvFiles::find(profile, repository, cx));
+        }
+        if let Some(env) = &mut self.env {
+            env.settle(cx);
+        }
+        if place == RunsIn::Folder {
+            self.close_start_from();
+        }
+    }
+
+    pub(super) fn place_choices(&self, profile: &ProfileId, told: &Told) -> Vec<PlaceChoice> {
+        let host = self.host(profile, told);
+        let folder = self.page.folder.as_ref();
+        let there = match host {
+            Some(host) if !host.here() => format!("on {}", host.name()),
+            _ => "on this device".to_owned(),
+        };
+        let known = Known::of(profile, told);
+        let runs_on = known.and_then(|known| Some(known.provider_name(&self.provider(known)?)));
+        let place = self.place(profile, told);
+        let choice = |at: RunsIn, name: &str, detail: String| PlaceChoice {
+            place: at,
+            name: name.to_owned(),
+            detail,
+            chosen: place == at,
+            pick: Offer::Ready(act(profile, NewAgentAct::RunIn(at))),
+        };
+        let mut choices = vec![choice(
+            RunsIn::Folder,
+            "This Folder",
+            format!("Works in it as it is, {there}"),
+        )];
+        if folder.is_some_and(|folder| in_repository(folder, host) != Some(false)) {
+            let detail = format!("Its own branch, {there}");
+            choices.push(choice(RunsIn::NewWorktree, "New Worktree", detail));
+        }
+        if known.is_some() {
+            let detail = match runs_on {
+                Some(name) => format!("A machine of its own on {name}. Goes on with this off"),
+                None => "A machine of its own. Goes on with this off".to_owned(),
+            };
+            choices.push(choice(RunsIn::NewSandbox, "New Sandbox", detail));
+        }
+        choices
+    }
+
+    pub(super) fn start_from_view(
+        &self,
+        profile: &ProfileId,
+        told: &Told,
+    ) -> Option<StartFromView> {
+        let place = self.place(profile, told);
+        if place == RunsIn::Folder {
+            return None;
+        }
+        let nothing = wire::ListStartPointsResponse::default();
+        let found = self.points.found().unwrap_or(&nothing);
+        let default = match found.default_branch.as_str() {
+            "" => "Default Branch",
+            branch => branch,
+        };
+        let from = match &self.page.from {
+            StartPoint::Usual if place == RunsIn::NewSandbox => &StartPoint::DefaultBranch,
+            from => from,
+        };
+        let sandbox = place == RunsIn::NewSandbox;
+        let row = |at: StartPoint, name: String, detail: Option<String>| StartRow {
+            chosen: *from == at,
+            pick: Offer::Ready(act(profile, NewAgentAct::StartFrom(at.clone()))),
+            from: at,
+            name,
+            detail,
+        };
+        let typed = self.searching.words().text.trim().to_lowercase();
+        let holds = |text: &str| text.to_lowercase().contains(typed.trim_start_matches('#'));
+        let mut branches = Vec::new();
+        if place == RunsIn::NewWorktree && typed.is_empty() {
+            branches.push(row(
+                StartPoint::Usual,
+                "What’s Checked Out".to_owned(),
+                Some("A new branch from this folder’s last commit".to_owned()),
+            ));
+        }
+        if holds(default) {
+            let detail = match found.default_branch.is_empty() {
+                true => "A new branch from the latest of it".to_owned(),
+                false => format!("A new branch from the latest {default}"),
+            };
+            branches.push(row(
+                StartPoint::DefaultBranch,
+                default.to_owned(),
+                Some(detail),
+            ));
+        }
+        let listed = found.branches.iter().filter(|at| holds(&at.name));
+        branches.extend(listed.take(LISTED).map(|at| {
+            let commits = match at.unpushed_commits {
+                1 => "1 commit".to_owned(),
+                count => format!("{count} commits"),
+            };
+            let detail = match (at.checked_out, at.unpushed_commits) {
+                // A sandbox clones what was pushed.
+                (true, 1..) if sandbox => Some(format!(
+                    "Checked out here. Push {commits} first to include them"
+                )),
+                (false, 1..) if sandbox => Some(format!("Push {commits} first to include them")),
+                (true, _) => Some("Checked out here".to_owned()),
+                (false, _) => None,
+            };
+            row(StartPoint::Branch(at.name.clone()), at.name.clone(), detail)
+        }));
+        let pulls = found
+            .pull_requests
+            .iter()
+            .filter(|at| holds(&at.title) || holds(&at.branch) || holds(&at.number.to_string()));
+        let pull_requests: Vec<StartRow> = pulls
+            .take(LISTED)
+            .map(|at| {
+                let comments = match at.comments {
+                    0 => None,
+                    1 => Some("1 comment".to_owned()),
+                    count => Some(format!("{count} comments")),
+                };
+                let failing = at.checks_failing.then(|| "checks failing".to_owned());
+                let outside = at.from_outside.then(|| "from outside".to_owned());
+                let parts = [Some(at.branch.clone()), comments, failing, outside];
+                let parts: Vec<String> = parts.into_iter().flatten().collect();
+                row(
+                    StartPoint::PullRequest(at.number),
+                    format!("#{} {}", at.number, at.title),
+                    Some(parts.join(" · ")),
+                )
+            })
+            .collect();
+        // One that is not listed can be named all the same.
+        let named = StartPoint::typed(&self.searching.words().text);
+        let known = |at: &StartPoint| {
+            let mut rows = branches.iter().chain(&pull_requests);
+            rows.any(|row| row.from == *at || row.name == self.searching.words().text.trim())
+        };
+        if let Some(named) = named.filter(|at| !known(at)) {
+            let (name, detail) = match &named {
+                StartPoint::PullRequest(number) => {
+                    (format!("#{number}"), "Carry on with this pull request")
+                }
+                _ => {
+                    let name = self.searching.words().text.trim().to_owned();
+                    (name, "A new branch from this one")
+                }
+            };
+            branches.push(row(named, name, Some(detail.to_owned())));
+        }
+        let failed = self
+            .points
+            .came
+            .as_ref()
+            .and_then(|came| came.as_ref().err());
+        let looking = self.points.asked.is_some() && !self.points.late;
+        let said = match failed {
+            Some(_) => Some("Type a branch, or a pull request’s number.".to_owned()),
+            None if self.points.late => {
+                Some("Type a branch, or a pull request’s number.".to_owned())
+            }
+            None => found.no_pull_requests.clone(),
+        };
+        Some(StartFromView {
+            name: match from {
+                StartPoint::Usual => "What’s Checked Out".to_owned(),
+                StartPoint::DefaultBranch => default.to_owned(),
+                StartPoint::Branch(name) => name.clone(),
+                StartPoint::PullRequest(number) => format!("#{number}"),
+            },
+            open: self.choosing_from,
+            turn: Offer::Ready(act(profile, NewAgentAct::ChoosingFrom(!self.choosing_from))),
+            search: self.searching.given(),
+            branches,
+            pull_requests,
+            looking,
+            said,
+        })
+    }
+
+    pub(super) fn sandbox_view(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<NewSandboxView> {
+        let known = Known::of(profile, told)?;
+        if self.place(profile, told) != RunsIn::NewSandbox {
+            return None;
+        }
+        let of = |does| Offer::Ready(act(profile, does));
+        let repository = self.repository(profile, told);
+        let provider = self.provider(known);
+        let all = self.repositories(profile, told);
+        let mut names: BTreeMap<&str, usize> = BTreeMap::new();
+        for address in &all {
+            *names.entry(words::repository(address)).or_default() += 1;
+        }
+        // Two of one name are told apart by whose they are.
+        let named = |address: &str| {
+            let name = words::repository(address);
+            match names.get(name) {
+                Some(2..) => address.split_once('/').map_or(address, |(_, rest)| rest),
+                _ => name,
+            }
+            .to_owned()
+        };
+        let outside = self.outside_pull();
+        let outside = outside.filter(|number| self.page.allowed != Some(*number));
+        let asks = outside.map(|number| SandboxNotice {
+            title: words::from_outside(number),
+            detail: None,
+            waits: false,
+            buttons: vec![
+                SandboxButton {
+                    label: "Use It".to_owned(),
+                    act: of(NewAgentAct::AllowOutside(number)),
+                },
+                SandboxButton {
+                    label: "Choose Another".to_owned(),
+                    act: of(NewAgentAct::ChoosingFrom(true)),
+                },
+            ],
+        });
+        let trouble = provider.as_ref();
+        let trouble = trouble.and_then(|id| known.provider_notice(profile, id, sandboxes));
+        let agent = self
+            .page
+            .agent
+            .as_ref()
+            .map_or("agent’s", |agent| &agent.name);
+        let first = self.env.as_ref().filter(|env| !env.looking());
+        let first = first.map(|env| {
+            let files = env.ticks(|path, on| of(NewAgentAct::TurnEnv { path, on }));
+            FirstSandbox {
+                words: words::first_sandbox(
+                    words::repository(&env.repository),
+                    agent,
+                    env.has_script(),
+                ),
+                env_words: (!files.is_empty()).then(|| {
+                    "It gets these files too. Agents will be able to read them.".to_owned()
+                }),
+                env: files,
+            }
+        });
+        Some(NewSandboxView {
+            repositories: (all.iter())
+                .map(|address| RepositoryChoice {
+                    name: named(address),
+                    mark: crate::Repository::of(Some(address), ""),
+                    chosen: repository.as_ref() == Some(address),
+                    pick: of(NewAgentAct::Repository(address.clone())),
+                    address: address.clone(),
+                })
+                .collect(),
+            repository: repository.map(|address| named(&address)),
+            runs_on: provider.as_ref().map(|id| known.provider_name(id)),
+            providers: (known.said.providers.iter())
+                .map(|at| ProviderChoice {
+                    provider: ByteKey(at.provider_id.clone()),
+                    name: known.provider_name(&at.provider_id),
+                    chosen: provider.as_ref() == Some(&at.provider_id),
+                    pick: of(NewAgentAct::RunOn(ByteKey(at.provider_id.clone()))),
+                })
+                .collect(),
+            offers: sandboxes.offers(profile, known),
+            notice: provider.and_then(|_| {
+                let agent = self.page.agent.iter().map(|agent| agent.id.as_str());
+                let unsigned = |of| Self::unsigned(profile, known, of, sandboxes);
+                let agent = agent.filter_map(unsigned).next();
+                trouble
+                    .or(agent)
+                    .or(asks)
+                    .or_else(|| unsigned(words::GITHUB))
+            }),
+            first,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_typed_names_a_branch_or_a_pull_request() {
+        let branch = |name: &str| Some(StartPoint::Branch(name.into()));
+        for (typed, meant) in [
+            ("482", Some(StartPoint::PullRequest(482))),
+            (" #482 ", Some(StartPoint::PullRequest(482))),
+            ("rails-8-1", branch("rails-8-1")),
+            ("ada/fix.totals", branch("ada/fix.totals")),
+            ("0", branch("0")),
+            ("", None),
+            ("#totals", None),
+            ("two words", None),
+            ("--upload-pack=x", None),
+            ("a..b", None),
+        ] {
+            assert_eq!(StartPoint::typed(typed), meant, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_remote_somebody_serves_can_be_cloned() {
+        assert!(clones("github.com/acme/shop"));
+        assert!(clones("git.example.com/a/b/c"));
+        for local in ["/Users/ada/shop.git", "../shop", "shop", "github.com/acme"] {
+            assert!(!clones(local), "{local}");
+        }
+    }
+}

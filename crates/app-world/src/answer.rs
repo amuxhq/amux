@@ -21,7 +21,7 @@ use node::{
 
 use crate::carry::{Answering, Written};
 use crate::here::Here;
-use crate::{install, pairing as pairs, terminals};
+use crate::{install, pairing as pairs, sandboxes, terminals};
 
 /// Starts answering `request` on `here`, asked for by `who`. What the app
 /// says after it is read from `written`.
@@ -32,12 +32,19 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             one(async move { Ok(Response::$call(Box::new($answer.await?))) })
         };
     }
+    let request = match sandboxes::answer(&here, request, written.clone()) {
+        Ok(answering) => return answering,
+        Err(request) => request,
+    };
     match request {
         Request::Inventory(_) => {
             let fleet = here.follow(ClientRequest::SubscribeInventory);
-            Box::pin(fleet.map(|said| match said.map_err(read_failed)? {
+            let sandboxes = here.shell.sandboxes.clone();
+            Box::pin(fleet.map(move |said| match said.map_err(read_failed)? {
                 payload::Response::Inventory(event) => {
-                    let event = Some(wire::InventoryEvent::clone(&event));
+                    let mut event = wire::InventoryEvent::clone(&event);
+                    sandboxes.borrow().marks(&mut event);
+                    let event = Some(event);
                     let said = wire::SubscribeInventoryResponse { event };
                     Ok(Response::Inventory(Box::new(said)))
                 }
@@ -337,13 +344,7 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             Ok(Response::Shutdown(Box::new(heard)))
         }),
 
-        request @ (Request::Terminals(_)
-        | Request::CreateTerminal(_)
-        | Request::EndTerminal(_)
-        | Request::CloseTerminal(_)
-        | Request::RenameTerminal(_)
-        | Request::CaptureTerminal(_)
-        | Request::AttachTerminal(_)) => terminals::answer(here, who, request, written)
+        request => terminals::answer(here, who, request, written)
             .unwrap_or_else(|| one(async { Err(no_such_service()) })),
     }
 }

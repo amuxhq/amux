@@ -4,7 +4,7 @@
 
 use app_core::accounts::{SignInEnd, SignInOfferView};
 use app_core::crashes::CrashesView;
-use app_core::fleet::{AgentQuestion, FleetAct, NotDone};
+use app_core::fleet::{AgentQuestion, FleetAct, NotDone, SandboxGoes};
 use app_core::kit::{ChatId, Given, KeysTarget};
 use app_core::{Act, FieldId, FleetCard, Offer as Offered, Why};
 use app_desk::{DeskScreen, Window};
@@ -106,9 +106,13 @@ fn asked<'a>(desk: &DeskScreen, question: &'a AgentQuestion) -> (&'a Offered, El
         AgentQuestion::Delete {
             card,
             warning,
+            sandbox,
             delete,
             cancel,
-        } => (cancel, deletes(card, warning.as_ref(), [cancel, delete])),
+        } => {
+            let goes = (warning.as_ref(), sandbox.as_ref());
+            (cancel, deletes(card, goes, [cancel, delete]))
+        }
     }
 }
 
@@ -187,11 +191,12 @@ pub fn asks_name(
 
 fn deletes(
     card: &FleetCard,
-    warning: Option<&DeleteWarning>,
+    (warning, sandbox): (Option<&DeleteWarning>, Option<&SandboxGoes>),
     [cancel, delete]: [&Offered; 2],
 ) -> El<Do> {
     let title = format!("Delete “{}”?", fleet::name(card));
-    let checking = warning == Some(&DeleteWarning::Checking);
+    let looking = sandbox.is_some_and(|goes| goes.checking);
+    let checking = looking || warning == Some(&DeleteWarning::Checking);
     let delete = match checking {
         true => Offer::Off("Checking what gets deleted…".to_owned()),
         false => offer(delete),
@@ -201,7 +206,7 @@ fn deletes(
         .round(CONTROL)
         .fill(QUIET)
         .stiff();
-    let said = fleet::deleting(card, warning);
+    let said = fleet::deleting(card, warning, sandbox);
     let branch = match warning {
         Some(DeleteWarning::Goes(goes)) => goes.branch.as_deref(),
         _ => None,
@@ -222,6 +227,12 @@ fn deletes(
     let said = column([
         words(span(title.clone(), READING.weight(SEMIBOLD), TEXT)),
         rich(spans),
+        column(
+            sandbox
+                .into_iter()
+                .flat_map(|goes| &goes.unpushed)
+                .map(|line| words(span(format!("•  {line}"), BODY, TEXT))),
+        ),
     ]);
     sheet(
         &title,
@@ -231,7 +242,10 @@ fn deletes(
                 .cross(Align::Start),
             row([
                 maybe(
-                    checking.then_some("Checking for uncommitted changes"),
+                    checking.then_some(match looking {
+                        true => "Checking for work that isn’t pushed",
+                        false => "Checking for uncommitted changes",
+                    }),
                     spinner,
                 ),
                 space(),

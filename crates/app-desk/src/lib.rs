@@ -379,7 +379,8 @@ impl Shape for Desk {
             }
             // Nothing on screen belongs to another account: the place follows
             // the profile in front as it settles.
-            News::Switched => {}
+            News::Switched | News::SandboxesConnected { .. } => {}
+            News::OpenSandboxes => place.show(Rail::Sandboxes),
             News::Composer(_, ComposerNews::Pick(_) | ComposerNews::AskName) => {}
             News::AlwaysReport => body.settings.set(Switch::AutoReports, true),
             News::NewAgent(NewAgentNews::Started(chat)) | News::OpenChat(chat) => {
@@ -448,7 +449,7 @@ impl Shape for Desk {
             }
             News::Files(of, news) => place.heard_of_files(body, of, news, cx),
             News::OpenFiles(of) => place.device_files(of),
-            News::NewAgentOn { .. } => place.open_new_agent(body),
+            News::NewAgentOn { .. } | News::NewAgentLike(_) => place.open_new_agent(body),
         }
     }
 
@@ -574,6 +575,7 @@ impl Place {
             }
             Page::Devices => self.show(Rail::Devices),
             Page::Usage => self.show(Rail::Usage),
+            Page::Sandboxes => self.show(Rail::Sandboxes),
             Page::Settings => (self.settings, self.window) = (true, Window::Settings),
             // Always in the main window, beside the rest.
             Page::Accounts => self.main = true,

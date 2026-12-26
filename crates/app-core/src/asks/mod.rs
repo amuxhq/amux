@@ -34,6 +34,25 @@ pub use view::{
 use crate::kit::{Edit, Field, Memo, Ms, Shared};
 use crate::{AskCard, AskDraft, AskEvent};
 
+/// An answer on its way.
+#[derive(Debug)]
+struct Given {
+    ask: String,
+    input: InputId,
+    /// What the person wrote in it.
+    words: String,
+}
+
+/// An answer that was not taken, whose ask has gone.
+#[derive(Debug, PartialEq)]
+pub(crate) enum NotTaken {
+    Refused(ui_state::Refusal),
+    /// The sandbox's machine lost what its agent was asking before the
+    /// answer came: the agent goes on without it, and these words were
+    /// written for it.
+    TooLate(String),
+}
+
 /// How an app puts the questions of one ask.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Questions {
@@ -123,7 +142,7 @@ pub struct Asks {
     entered: Option<Entered>,
     /// The last answer sent, until it is known what became of it, and the
     /// ask it is to.
-    given: Option<(String, InputId)>,
+    given: Option<Given>,
     card: Memo<u64, Option<Shared<AskCard>>>,
 }
 

@@ -731,15 +731,13 @@ PY"#;
     let machine = machine.unwrap().id.clone();
     let size = provider.facts().default_size;
     let ran = world.until("what was spent", || async {
-        // Asked just as it falls asleep, it answers only much later.
-        let ran = provider.run(&machine, ADDS_UP, b"");
-        let why = match tokio::time::timeout(Duration::from_secs(20), ran).await {
-            Ok(Ok(ran)) => return Ok(ran),
-            Ok(Err(error)) => error.to_string(),
-            Err(_) => "it does not answer".to_owned(),
-        };
-        let _ = provider.start(&machine, size).await;
-        Err(why)
+        match provider.run(&machine, ADDS_UP, b"").await {
+            Ok(ran) => Ok(ran),
+            Err(error) => {
+                let _ = provider.start(&machine, size).await;
+                Err(error)
+            }
+        }
     });
     String::from_utf8(ran.await.unwrap().stdout).unwrap()
 }
@@ -824,7 +822,9 @@ async fn a_real_claude_sets_a_repository_up() {
                 }
                 continue;
             }
-            if phase == Some(wire::Phase::Idle) && !copying && !run.tells {
+            // Its agent hears of one that does not work, and has another turn.
+            let telling = run.tells && run.standing() == wire::SetUpStanding::Failed;
+            if phase == Some(wire::Phase::Idle) && !copying && !telling {
                 break;
             }
             assert!(from.elapsed() < most, "it took too long");

@@ -1196,7 +1196,8 @@ fn a_new_worktree_is_made_where_the_folder_is_a_repository_and_stays_chosen() {
     desk.w.settle();
     desk.act(NewAgentAct::RunIn(RunsIn::NewWorktree));
     desk.take("plain");
-    assert_eq!(desk.page().worktree().map(|(on, _)| on), None);
+    let mut places = desk.page().places.iter();
+    assert!(!places.any(|at| at.place == RunsIn::NewWorktree));
     desk.laptop.repo("web");
     desk.take("web");
     assert_eq!(desk.page().place, RunsIn::NewWorktree);

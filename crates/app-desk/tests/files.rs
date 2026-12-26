@@ -10,6 +10,7 @@ use app_core::files::{
     FindAct, FindView, Finder, LineRange, Listing,
 };
 use app_core::kit::{ChatId, CopySaid, CopyStep, Effect, HostNews, KeysTarget, Kind, Offer};
+use app_core::new_agent::RunsIn;
 use app_core::{Act, FieldId, FilesProblem, FolderRow, FolderRowOf, LinesChanged, Why};
 use app_desk::{DeskIntent, Shows, ToolsAct};
 use app_world::{Machine, World};
@@ -379,7 +380,9 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
     desk.go(Act::Files(of.clone(), start));
     let page = desk.app.screen().pages.new_agent.clone();
     let page = page.expect("the New Agent page is open");
-    assert!(page.worktree().is_some(), "it is in a repository");
+    let mut places = page.places.iter();
+    let worktree = places.any(|at| at.place == RunsIn::NewWorktree);
+    assert!(worktree, "it is in a repository");
     assert_eq!(page.folder.map(|folder| folder.path), Some(src));
 }
 

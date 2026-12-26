@@ -222,8 +222,8 @@ the agent; a host that refuses brings back the draft with why (Ctrl+Enter starts
 `+ Name │ Claude · Opus (High) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
 unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
 the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
-name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
-does the same. The models, efforts, permissions and modes are what the chosen host says that agent offers there,
+name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `w` where it runs, `f` what it starts from, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
+does the same, and the key line names the letters once `ctrl+s` is pressed. The models, efforts, permissions and modes are what the chosen host says that agent offers there,
 asked of the host before any agent runs on it; until it answers a model can be typed by name. Another model starts
 at its own default effort, and a permission it does not take gives way to the normal one. An agent the host
 says is signed out reads `Codex (not signed in)` on the edge, and in the agent panel with its host's words for
@@ -236,6 +236,12 @@ agent is to plan, where plan shares the permission's cycle (Claude, Antigravity)
 has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
 agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
 for an agent with nothing to step, such as Grok.
+`w` lists where it can run: this folder, a new worktree of it, or a new sandbox. A new worktree or a sandbox adds what
+it starts from to the edge (`shop · new sandbox · from main`), and `f` finds a branch or a pull request, or takes one
+typed. In a sandbox `d` is its repository and `h` what it runs on, with the accounts and servers that could be
+connected under those that are. What a sandbox needs before it can start (something to run on, a sign-in, a word about
+a pull request written outside) stands over the box with its buttons ([`face/sandboxes.rs`](../crates/tui/src/face/sandboxes.rs)).
+Tab gives them the keys, as does an Enter that cannot start the agent yet: it never does what it lands on unseen.
 The folder's panel ([`face/setup.rs`](../crates/tui/src/face/setup.rs)) has one field, **Search, or type a
 path**: what is typed narrows the folders used on that host, allowing for gaps, and a path (`/…`, `~/…`) lists the
 folders it leads to. `Browse Files` looks through the host's folders a level at a time, and **Use “…”** takes the one
@@ -247,6 +253,16 @@ A new agent always shows the values it will start with, as the host's catalogue 
 `new_agent.codex` and `new_agent.<id>` for an ACP agent hold a person's remembered model and effort (never a mode), and whatever they do not set is what the provider's own
 settings resolve to. amux ships no values of its own and never writes the provider's settings. The leader then `n` from
 a chat starts from that chat's agent, folder and host instead.
+
+### Sandboxes
+
+`w`, or the leader then `w` from a chat, opens the page about sandboxes where the daemon runs them, and Settings has
+the way there too: what they run on and what could be connected, each repository with the size its new sandboxes get
+and the `.env` files they are given, what they are signed in to, and machines in the person's accounts that no device
+knows. It lists no sandbox, since each has its chat. What is asked about them (a provider's key, a sign-in's code,
+whether to disconnect) takes the whole window: the keys begin in its field, or on its first button, or on the way out
+where the first loses something for good, and a key's letters show as dots. What went wrong with a chat's own sandbox
+stands over its message box, and what is wrong with all of them over the list on home, each reached with Tab.
 
 ### Hosts
 
@@ -703,9 +719,11 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | `x` | Settle (asking first only when it cuts work short), or delete a settled agent, asking first |
 | `p` | Pin or unpin an agent with no parent |
 | `h` | Hosts |
+| `w` | Sandboxes, where the daemon runs them |
 | `u` | Usage |
 | `b` | Report a problem |
 | `,` | Settings |
+| Tab | To the buttons of what is said over the list |
 | `x` on `Finish setting up` | Dismiss it |
 | `q` | Leave for the shell; agents keep running |
 | `?` | Every key |
@@ -733,6 +751,7 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | Ctrl+X | Stop the turn; the agent stays live and idle, and the draft is untouched. In a subagent's chat, stop the subagent, asking first |
 | Shift+Tab | The agent's next mode, or where it has none its next permission |
 | Ctrl+S then `m`, `e` or `p` | The agent's model, effort or permission, where it can change from here |
+| Tab | To the buttons of what is said over the box, then to the tool beside the chat |
 | Ctrl+O | The overview |
 | Page Up, Page Down, mouse wheel | Scroll |
 | Ctrl+Home, Ctrl+End | The oldest held row; follow the newest |
@@ -822,6 +841,7 @@ clicked.
 | `<leader> s` | Home |
 | `<leader> n` | A new agent, starting from this chat's agent, folder and host |
 | `<leader> h` | Hosts |
+| `<leader> w` | Sandboxes |
 | `<leader> u` | Usage |
 | `<leader> b` | Report a problem |
 | `<leader> ,` | Settings |

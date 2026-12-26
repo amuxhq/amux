@@ -16,7 +16,7 @@ use node::handle::Host as _;
 use node::reports::Reports as _;
 use node::{
     Caller, CatalogueError, ServeError, blobs, changes, crashes, create, drafts, files, own_agents,
-    pairing, relay, reviews, settled, usage,
+    pairing, relay, reviews, usage,
 };
 
 use crate::carry::{Answering, Written};
@@ -191,13 +191,6 @@ pub(crate) fn answer(here: Here, who: Caller, request: Request, written: Written
             let removed = wire::RemoveFolderResponse {};
             Ok(Response::RemoveFolder(Box::new(removed)))
         }),
-        Request::GetSettledWorktrees(_) => {
-            carried!(GetSettledWorktrees, settled::offered(&here, &who))
-        }
-        Request::AnswerSettledWorktrees(request) => carried!(
-            AnswerSettledWorktrees,
-            settled::answer(&here, &who, *request)
-        ),
         Request::ListFolder(request) => {
             carried!(ListFolder, files::list_folder(&here, &who, *request))
         }

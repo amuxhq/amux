@@ -7,19 +7,16 @@
 //! (its owner marker says so) is in that worktree; otherwise one inside a
 //! repository is in a `folder` workspace at the repository's working tree;
 //! otherwise it is a `folder` workspace of its own. A folder that no longer
-//! exists is a `folder` workspace at its path as written; the daemon core
-//! knows which of those it tidied away.
+//! exists is a `folder` workspace at its path as written.
 //!
 //! Each kind with a backend has two halves: its [`Maker`] plans, makes,
-//! starts and removes it, and makes one tidied away again, and its
-//! [`Holder`] counts amux's claim beside the holds from outside amux, stops
-//! it once nothing holds it and gives the environment agents run in. A
-//! `folder` workspace has neither: it is never made, started, stopped or
-//! removed.
+//! starts and removes it, and its [`Holder`] counts amux's claim beside the
+//! holds from outside amux, stops it once nothing holds it and gives the
+//! environment agents run in. A `folder` workspace has neither: it is never
+//! made, started, stopped or removed.
 //!
 //! "Made by this host" lives with the workspace, so it survives store
-//! resets: a git worktree
-//! carries `amux-owner` in its private git directory, holding the host's
+//! resets: a git worktree carries `amux-owner` in its private git directory, holding the host's
 //! id, and a wt tree's owner is `amux:<host id>`. A workspace another host
 //! made is hand-made to this one.
 //!
@@ -31,19 +28,18 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom, WorkspaceDone,
     WorkspaceJob,
 };
-use store::TidiedWorktree;
 use uuid::Uuid;
 
 use crate::plain_paths::canonical;
 
+mod clear;
 pub(crate) mod git;
-mod ignored;
 // out of scope on Windows: wt
 #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
 pub(crate) mod wt;
@@ -80,16 +76,6 @@ impl Environment {
     }
 }
 
-/// What tidying a workspace away came to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tidy {
-    /// It is as it was.
-    Kept,
-    Gone,
-    /// It is a workspace no more, but some of it would not go.
-    Part,
-}
-
 /// What makes, starts and removes the workspaces of one kind.
 pub(crate) trait Maker: Send + Sync {
     /// A new workspace named `name` of the repository `folder` is in, its
@@ -109,17 +95,6 @@ pub(crate) trait Maker: Send + Sync {
     /// Removes it without waiting for anyone: one held, or with changes and
     /// no `discard`, is kept and no longer this host's.
     fn delete(&self, workspace: &Key, discard: bool) -> Removal;
-    /// What would make it again, when nothing in it would be lost by its
-    /// going; none for one that must stay, or is not this host's.
-    fn inspect(&self, workspace: &Key) -> Option<TidiedWorktree>;
-    /// Removes it if [`Maker::inspect`] would still let it go; one that is
-    /// kept stays this host's.
-    fn tidy(&self, workspace: &Key) -> Tidy;
-    /// When setting it up ended, which says too that it did; none for one
-    /// that is not this host's or was never finished.
-    fn set_up(&self, workspace: &Key) -> Option<SystemTime>;
-    /// Makes it again where it was, on its branch. Nothing is there.
-    fn remake(&self, workspace: &Key, tidied: &TidiedWorktree) -> Result<(), String>;
     /// The workspaces of this kind this host made, as they say on disk.
     fn owned(&self) -> Vec<Key>;
 }
@@ -152,7 +127,9 @@ pub struct Workspaces {
     wt: wt::WtBackend,
     /// On a sandbox, what makes the checkout it is for.
     checkout: Option<Arc<dyn Maker>>,
-    tidying: Mutex<()>,
+    /// Held while cleared folders are deleted, so the disk does one
+    /// worktree's at a time.
+    deleting: Mutex<()>,
 }
 
 impl Workspaces {
@@ -168,7 +145,7 @@ impl Workspaces {
             #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
             wt: wt::WtBackend::new(host, wt_home),
             checkout: None,
-            tidying: Mutex::new(()),
+            deleting: Mutex::default(),
         }
     }
 
@@ -319,45 +296,28 @@ impl Workspaces {
             .map_or(Removal::Kept, |maker| maker.delete(workspace, discard))
     }
 
-    pub fn inspect(&self, workspace: &Key) -> Option<TidiedWorktree> {
-        self.maker(workspace.kind)?.inspect(workspace)
+    /// Moves the heavy build folders out of a worktree this host made, for
+    /// [`Workspaces::delete_cleared`] to delete. One something holds is left
+    /// as it is.
+    pub fn clear(&self, workspace: &Key) -> Result<(), String> {
+        let resolved = self.resolve(&workspace.id);
+        if resolved.workspace != *workspace || !resolved.made_here {
+            return Err("it is not this host's any more".to_owned());
+        }
+        // out of scope on Windows: wt
+        #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
+        if workspace.kind == Kind::Wt {
+            self.wt.check_unheld(workspace)?;
+        }
+        let home = os::paths::home_dir().unwrap_or_default();
+        clear::set_aside(Path::new(&workspace.id), &home)
     }
 
-    /// One at a time: many may be due at once, and removals in one
-    /// repository would fail on each other's locks.
-    pub fn tidy(&self, workspace: &Key) -> Tidy {
-        let _one = self.tidying.lock().unwrap();
-        self.maker(workspace.kind)
-            .map_or(Tidy::Kept, |maker| maker.tidy(workspace))
-    }
-
-    /// Makes a workspace tidied away again, over whatever a removal or a
-    /// remaking that was cut short left there.
-    pub fn remake(&self, workspace: &Key, tidied: &TidiedWorktree) -> Result<(), String> {
-        let maker = self
-            .maker(workspace.kind)
-            .ok_or_else(|| format!("this host makes no {:?} workspace", workspace.kind))?;
-        let made = clear_rest(tidied).and_then(|()| {
-            maker.remake(workspace, tidied).inspect_err(|_| {
-                let rest = TidiedWorktree {
-                    interrupted: true,
-                    ..tidied.clone()
-                };
-                if let Err(error) = clear_rest(&rest) {
-                    tracing::warn!(id = %workspace.id, %error, "clearing a half-made worktree failed");
-                }
-            })
-        });
-        made.map_err(|error| format!("making its worktree again: {error}"))
-    }
-
-    /// Whether the workspace `folder` is in is one this host made and all
-    /// there, rather than what a removal or a remaking cut short left.
-    fn whole(&self, folder: &str) -> bool {
-        let workspace = self.resolve(folder).workspace;
-        self.maker(workspace.kind)
-            .is_some_and(|maker| maker.set_up(&workspace).is_some())
-            && !broken(Path::new(&workspace.id))
+    /// Deletes what was cleared from the worktree, now or by a daemon that
+    /// ended before it could.
+    pub fn delete_cleared(&self, workspace: &Key) {
+        let _one = self.deleting.lock().unwrap();
+        clear::delete(Path::new(&workspace.id));
     }
 
     pub fn try_claim(&self, workspace: &Key) -> Result<bool, String> {
@@ -394,29 +354,9 @@ pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
         WorkspaceJob::Plan { folder, name, from } => {
             WorkspaceDone::Planned(backends.plan(Path::new(&folder), &name, &from))
         }
-        WorkspaceJob::Resolve {
-            folder,
-            interrupted,
-        } => WorkspaceDone::Resolved {
+        WorkspaceJob::Resolve { folder } => WorkspaceDone::Resolved {
             resolved: backends.resolve(&folder),
-            exists: Path::new(&folder).is_dir() && (!interrupted || backends.whole(&folder)),
             folder,
-        },
-        WorkspaceJob::Inspect { workspace } => WorkspaceDone::Inspected {
-            tidied: backends.inspect(&workspace),
-            workspace,
-        },
-        WorkspaceJob::Tidy { workspace } => {
-            let tidy = backends.tidy(&workspace);
-            WorkspaceDone::Tidied {
-                workspace,
-                removed: tidy != Tidy::Kept,
-                rest: tidy == Tidy::Part,
-            }
-        }
-        WorkspaceJob::Remake { workspace, tidied } => WorkspaceDone::Made {
-            result: backends.remake(&workspace, &tidied),
-            workspace,
         },
         WorkspaceJob::Owned => WorkspaceDone::Owned(backends.owned()),
         WorkspaceJob::Make { workspace, plan } => WorkspaceDone::Made {
@@ -446,6 +386,10 @@ pub fn run(backends: &Workspaces, job: WorkspaceJob) -> WorkspaceDone {
             removal: backends.delete(&workspace, discard),
             workspace,
         },
+        WorkspaceJob::Clear { workspace } => WorkspaceDone::Cleared {
+            result: backends.clear(&workspace),
+            workspace,
+        },
     }
 }
 
@@ -460,13 +404,8 @@ pub(crate) fn refused(code: wire::ErrorCode, message: String) -> PlanRefusal {
 
 /// Runs git in `cwd`, its output trimmed, or what it said on failure.
 pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-    git_with(cwd, &[], args)
-}
-
-fn git_with(cwd: &Path, env: &[(&str, &Path)], args: &[&str]) -> Result<String, String> {
     let output = Command::new(git_facts::program())
         .args(args)
-        .envs(env.iter().copied())
         .current_dir(cwd)
         .stdin(Stdio::null())
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -486,158 +425,6 @@ pub(crate) fn toplevel(folder: &Path) -> Option<PathBuf> {
         .ok()
         .filter(|root| !root.is_empty())
         .map(PathBuf::from)
-}
-
-/// The main checkout of the repository `folder` is in, or the repository
-/// itself when that is bare. A worktree is removed from there: git will not
-/// remove the one it runs in.
-pub(crate) fn main_of(folder: &Path) -> Result<PathBuf, String> {
-    let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    let common = PathBuf::from(git(folder, &common)?);
-    Ok(match (common.file_name(), common.parent()) {
-        (Some(name), Some(main)) if name == ".git" => main.to_owned(),
-        _ => common,
-    })
-}
-
-/// The branch checked out in `path`, if one is.
-pub(crate) fn branch_of(path: &Path) -> Option<String> {
-    git(path, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok()
-}
-
-/// Whether nothing in the working tree at `path` is changed or untracked.
-/// Explicit flags, as wt's own check has, since a repository's
-/// `status.showUntrackedFiles=no` would hide files a forced removal then
-/// deletes. Ignored files are not changes; [`ignored`] says which of them
-/// are work.
-pub(crate) fn clean(path: &Path) -> bool {
-    let status = [
-        "status",
-        "--porcelain",
-        "--untracked-files=normal",
-        "--ignore-submodules=none",
-    ];
-    git(path, &status).is_ok_and(|status| status.is_empty())
-}
-
-/// What would make the worktree at `path`, set up by `set_up`, again, when
-/// its going would lose nothing. Besides changes and ignored files that are
-/// work, two things have no other home than the worktree: commits on no
-/// branch, as in the middle of a rebase, and a submodule's own repository.
-pub(crate) fn inspect(
-    path: &Path,
-    by_wt: bool,
-    set_up: Option<SystemTime>,
-) -> Option<TidiedWorktree> {
-    let branch = branch_of(path)?;
-    let git_dir = git(path, &["rev-parse", "--absolute-git-dir"]).ok()?;
-    let main = main_of(path).ok()?;
-    if !clean(path)
-        || Path::new(&git_dir).join("modules").exists()
-        || ignored::holds_work(git(path, &ignored::LIST), path, &main, set_up)
-    {
-        return None;
-    }
-    Some(TidiedWorktree {
-        path: path.to_string_lossy().into_owned(),
-        by_wt,
-        repository: main.to_string_lossy().into_owned(),
-        branch,
-        head: commit(path, "HEAD")?,
-        interrupted: true,
-    })
-}
-
-/// When the file `mark` in the private git directory of the worktree at
-/// `path` was written.
-pub(crate) fn marked_at(path: &Path, mark: &str) -> Option<SystemTime> {
-    let mark = git_facts::private_dir(path)?.join(mark);
-    mark.metadata().ok()?.modified().ok()
-}
-
-/// Whether part of the worktree at `path` is gone, as when removing it
-/// stopped halfway. When git cannot say, it is not.
-pub(crate) fn broken(path: &Path) -> bool {
-    git_facts::private_dir(path).is_none()
-        || git(path, &["ls-files", "--deleted"]).is_ok_and(|gone| !gone.is_empty())
-}
-
-/// Clears the way for a worktree to be made again. What an interrupted
-/// removal or remaking left at its path goes if there is nothing in it but
-/// what will be there again, and is otherwise moved aside, whole, for its
-/// person to look through. Anything else there was put there by a person:
-/// it stays, and is an error.
-fn clear_rest(tidied: &TidiedWorktree) -> Result<(), String> {
-    let (path, repository) = (Path::new(&tidied.path), Path::new(&tidied.repository));
-    if path.symlink_metadata().is_ok() {
-        if !tidied.interrupted {
-            return Err(format!("{} already exists", path.display()));
-        }
-        if only_rest(repository, tidied)
-            && let Err(error) = os::fs::remove_patiently(path, crate::install::REMOVAL_PATIENCE)
-        {
-            tracing::warn!(path = %path.display(), %error, "removing half a worktree failed");
-        }
-        if path.symlink_metadata().is_ok() {
-            let aside = (1..100)
-                .map(|count| PathBuf::from(format!("{}.interrupted-{count}", tidied.path)))
-                .find(|aside| aside.symlink_metadata().is_err())
-                .ok_or_else(|| format!("{} is in the way", path.display()))?;
-            std::fs::rename(path, &aside)
-                .map_err(|error| format!("moving {} aside: {error}", path.display()))?;
-            tracing::warn!(from = %path.display(), to = %aside.display(), "moved half a worktree aside");
-        }
-    }
-    // Git may still count the worktree as there, and hold its branch for it.
-    // Twice forced, as one git had not finished adding is locked. There is
-    // nothing to remove when it was not interrupted, which is an error.
-    let _ = git(
-        repository,
-        &["worktree", "remove", "--force", "--force", &tidied.path],
-    );
-    Ok(())
-}
-
-/// Whether what is at an interrupted worktree's path is only part of its
-/// commit, and ignored files that are not work. Read through the
-/// repository, since the worktree's own git directory and index may be gone
-/// or not there yet.
-fn only_rest(repository: &Path, tidied: &TidiedWorktree) -> bool {
-    let path = Path::new(&tidied.path);
-    let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    let Ok(common) = git(repository, &common) else {
-        return false;
-    };
-    let index = std::env::temp_dir().join(format!("amux-index-{}", Uuid::new_v4()));
-    let env = [
-        ("GIT_DIR", Path::new(&common)),
-        ("GIT_WORK_TREE", path),
-        ("GIT_INDEX_FILE", &index),
-    ];
-    let git = |args: &[&str]| git_with(path, &env, args);
-    let head = commit(repository, &format!("refs/heads/{}", tidied.branch))
-        .unwrap_or_else(|| tidied.head.clone());
-    let nothing = |args: &[&str]| git(args).is_ok_and(|said| said.is_empty());
-    let only = git(&["read-tree", &head]).is_ok()
-        && nothing(&[
-            "diff",
-            "--name-only",
-            "--diff-filter=d",
-            "--ignore-submodules=none",
-        ])
-        && nothing(&["ls-files", "--others", "--exclude-standard"])
-        && !ignored::holds_work(git(&ignored::LIST), path, repository, None);
-    let _ = std::fs::remove_file(&index);
-    only
-}
-
-/// Puts back the branch of a worktree about to be made again, if it went
-/// with it, having no commits of its own.
-pub(crate) fn restore_branch(repository: &Path, tidied: &TidiedWorktree) -> Result<(), String> {
-    if commit(repository, &format!("refs/heads/{}", tidied.branch)).is_none() {
-        git(repository, &["branch", &tidied.branch, &tidied.head])?;
-    }
-    Ok(())
 }
 
 /// `path` with its longest existing ancestor made canonical, so a folder

@@ -222,7 +222,6 @@ impl Daemon {
                 self.pairing_call_closed(call, out);
                 self.publish_pairing(out);
                 self.message_cancelled(call, out);
-                self.worktree_offer_cancelled(call);
             }
             Input::AnswerLagged { call } => self.lagged(call, out),
             Input::JobDone { job, result } if self.is_checkpoint(job) => {
@@ -283,7 +282,7 @@ impl Daemon {
                 self.deliveries_due();
                 self.introductions_due();
             }
-            Input::Timer { id: TimerId::Tidy } => self.tidy_due(out),
+            Input::Timer { id: TimerId::Clear } => self.clear_timer(out),
             Input::Timer {
                 id: TimerId::Checkpoint,
             } => self.take_checkpoint(out),

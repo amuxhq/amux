@@ -305,6 +305,11 @@ Then:
    `provider` is `boat`, `sprites` or `e2b`. `asleep_secs` has the first story
    leave its machine asleep for so long, and `works_secs` says how long the
    turn takes in the one about a long turn.
+   With `"real_agents": true` the machines get amux and nothing else, and it
+   installs the real programs. That is for two stories only:
+   `a_real_claude_answers` asks one short question with the token on the
+   line `claude:` of the keys, which spends that plan, and
+   `a_phone_is_shown_the_real` begins the three sign-ins and finishes none.
 4. Run one story at a time:
 
    ```sh

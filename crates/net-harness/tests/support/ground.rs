@@ -47,9 +47,28 @@ pub struct Real {
     /// How long its longest turn takes, where that is what it is about.
     #[serde(default)]
     pub works_secs: u64,
+    /// The machines have amux and nothing else of ours, and it installs the
+    /// real Claude and Codex, for the stories about those.
+    #[serde(default)]
+    pub real_agents: bool,
 }
 
 impl Real {
+    /// The line `<named>: <key>` of the file of keys.
+    pub fn key(&self, named: &str) -> String {
+        let keys = std::fs::read_to_string(&self.keys).expect("the file of keys");
+        let of = |line: &str| {
+            let key = line.strip_prefix(named)?.strip_prefix(':')?;
+            Some(key.trim().to_owned())
+        };
+        keys.lines().find_map(of).expect("a key of that name")
+    }
+
+    /// What the stories of real agents run on, where they were asked for.
+    pub fn with_real_agents() -> Option<Self> {
+        Self::asked_for().filter(|real| real.real_agents)
+    }
+
     pub fn asked_for() -> Option<Self> {
         let path = std::env::var_os("AMUX_TEST_SANDBOXES")?;
         let text = std::fs::read(path).expect("the file AMUX_TEST_SANDBOXES names");
@@ -122,6 +141,7 @@ impl Ground {
 pub struct OnReal {
     at: Arc<dyn SandboxProvider>,
     pack: String,
+    real_agents: bool,
     /// What the pretend agents play.
     script: Script,
     idle: Duration,
@@ -162,24 +182,27 @@ python3 -c 'import json; both = json.load(open("/opt/amux-test/both.json"))
 json.dump(both["script"], open("/opt/amux-test/script.json", "w"))
 json.dump(both["plan"], open("/opt/amux-test/bin/claude.plan.json", "w"))'"#;
 
+/// The same with amux itself where a person's machine has it, which installs
+/// the rest.
+const STOCK_AMUX_ALONE: &str = r#"set -e
+cd /opt
+test -e amux-test/ready && exit 0
+mkdir -p amux-test
+curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
+install -m 755 amux-test/amux /usr/local/bin/amux
+touch amux-test/ready"#;
+
+/// What that amux is run with, for this story's relay.
+const AMUX_ALONE_WITH: &str = "export AMUX_CONFIG=/opt/amux-test/config.toml \
+    AMUX_CLOUD_TLS_CA=/opt/amux-test/relay-ca.pem \
+    AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES=";
+
 impl OnReal {
     pub fn new(real: &Real, script: Script, idle: Duration, forgets: bool) -> Self {
-        let keys = std::fs::read_to_string(&real.keys).expect("the file of keys");
-        let key = |named: &str| {
-            let of = |line: &'_ str| {
-                Some(
-                    line.strip_prefix(named)?
-                        .strip_prefix(':')?
-                        .trim()
-                        .to_owned(),
-                )
-            };
-            keys.lines().find_map(of).expect("a key for the provider")
-        };
         let at: Arc<dyn SandboxProvider> = match &*real.provider {
-            "boat" => Arc::new(Boat::new(&key("boat"))),
-            "sprites" => Arc::new(Sprites::new(&key("fly"))),
-            "e2b" => Arc::new(E2b::new(&key("e2b"))),
+            "boat" => Arc::new(Boat::new(&real.key("boat"))),
+            "sprites" => Arc::new(Sprites::new(&real.key("fly"))),
+            "e2b" => Arc::new(E2b::new(&real.key("e2b"))),
             other => panic!("no provider is called {other}"),
         };
         assert!(
@@ -190,6 +213,7 @@ impl OnReal {
         OnReal {
             at,
             pack: real.pack.clone(),
+            real_agents: real.real_agents,
             script,
             idle,
             forgets,
@@ -220,7 +244,11 @@ impl OnReal {
             real: None,
         }));
         let both = serde_json::json!({"plan": plan, "script": self.script});
-        let script = format!("PACK='{}'\n{STOCK}", self.pack);
+        let stock = match self.real_agents {
+            true => STOCK_AMUX_ALONE,
+            false => STOCK,
+        };
+        let script = format!("PACK='{}'\n{stock}", self.pack);
         let ran = self
             .at
             .run(id, &script, both.to_string().as_bytes())
@@ -381,7 +409,13 @@ impl SandboxProvider for OnReal {
         if script == APPLY {
             self.stock(id).await?;
         }
-        let ran = self.at.run(id, script, input).await?;
+        let ran = match self.real_agents && script == APPLY {
+            true => {
+                let script = format!("{AMUX_ALONE_WITH}\n{script}");
+                self.at.run(id, &script, input).await?
+            }
+            false => self.at.run(id, script, input).await?,
+        };
         if script == APPLY && ran.exit_code != 0 {
             eprintln!("apply: {}", String::from_utf8_lossy(&ran.stderr));
         }

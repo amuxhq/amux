@@ -1306,3 +1306,107 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     drop((edge, service));
     world.end().await;
 }
+
+/// By hand alone, as it spends its owner's plan: the real Claude, on a
+/// machine that comes without it, answers a person's first message. The chat
+/// is starting until then, on a device that shows it from the start.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_claude_answers_on_a_new_machine() {
+    let Some(real) = Real::with_real_agents() else {
+        return;
+    };
+    let world = World::new(&["desk"], quick(), Vec::new()).await;
+    let sign_in = wire::SharedSignIn {
+        secret: real.key("claude"),
+        ..wire::SharedSignIn::default()
+    };
+    let desk = world.net.runtime("desk").unwrap();
+    let shared = desk.shared();
+    shared
+        .set("sign-in/claude", sign_in.encode_to_vec())
+        .unwrap();
+    let question = "What is 17 + 25? Answer with the number alone.";
+    let agent = wire::CreateAgentRequest {
+        agent_id: world.agent.as_bytes().to_vec(),
+        name: Some("adds-up".into()),
+        provider: "claude".into(),
+        settings: Some(wire::AgentSettings {
+            model: Some("haiku".into()),
+            ..wire::AgentSettings::default()
+        }),
+        initial_prompt: Some(net_harness::submission(b"what-is-17-and-25", question)),
+        ..wire::CreateAgentRequest::default()
+    };
+    let asked = wire::StartTaskRequest {
+        sandbox_id: world.sandbox.as_bytes().to_vec(),
+        agent: Some(agent),
+        ..wire::StartTaskRequest::default()
+    };
+    let from = std::time::Instant::now();
+    let mut service = world.service("desk").await;
+    service.start_task(asked).await.unwrap();
+    let seen = Mutex::new(Vec::new());
+    let answered = until_within("Claude's answer", Duration::from_secs(300), || {
+        let agent = world.agent;
+        let row = desk.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+        let seen = &seen;
+        async move {
+            let row = row.await.unwrap().ok_or("no chat")?;
+            let phase = row.status.phase();
+            let mut seen = seen.lock().unwrap();
+            if seen.last() != Some(&phase) {
+                println!("{:>5.1} s {phase:?}", from.elapsed().as_secs_f32());
+                seen.push(phase);
+            }
+            let settings = row.status.settings();
+            match phase {
+                wire::Phase::Idle => Ok((settings.model.clone(), settings.permission.clone())),
+                _ => Err(format!("{phase:?} {:?}", row.exit_detail)),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    println!("model and permission: {answered:?}");
+    world.until_says("desk", "42").await;
+    assert_eq!(seen.into_inner().unwrap()[0], wire::Phase::Starting);
+    let versions = "claude --version; codex --version 2>&1 | head -1";
+    println!("{}", world.on_machine(versions).await);
+    world.end().await;
+}
+
+/// By hand alone: each of the real programs shows a phone the page to sign in
+/// on, on a machine signed in to nothing. None is finished.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_shown_the_real_programs_pages() {
+    if Real::with_real_agents().is_none() {
+        return;
+    }
+    let world = World::new(&[PHONE], quick(), Vec::new()).await;
+    for (program, host, coded) in [
+        ("claude", "claude.", false),
+        ("codex", "auth.openai.com", true),
+        ("github", "github.com", true),
+    ] {
+        let from = std::time::Instant::now();
+        let mut signing = SigningIn::begin(&world, program).await;
+        let card = tokio::time::timeout(Duration::from_secs(300), signing.cards.message());
+        let card = card.await.expect("a card in time").unwrap().unwrap();
+        // Neither the page nor the code is anybody's to read.
+        let Some(Card::Page(page)) = card.card.unwrap().state else {
+            panic!("{program} shows no page")
+        };
+        println!("{program}: a page in {:.1} s", from.elapsed().as_secs_f32());
+        assert!(page.url.contains(host), "{program} shows another page");
+        assert_eq!((!page.code.is_empty(), page.wants_answer), (coded, !coded));
+        drop(signing);
+        world
+            .until("the machine to be gone", || async {
+                let left = world.machines().await.len();
+                (left == 0).then_some(()).ok_or(left)
+            })
+            .await
+            .unwrap();
+    }
+    world.end().await;
+}

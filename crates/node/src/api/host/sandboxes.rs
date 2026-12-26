@@ -113,9 +113,10 @@ impl SandboxService for Sandboxes {
 
     async fn subscribe_sandboxes(
         &self,
-        _: Request<SubscribeSandboxesRequest>,
+        request: Request<SubscribeSandboxesRequest>,
     ) -> Result<Response<Self::SubscribeSandboxesStream>, Status> {
-        Err(not_yet("following sandboxes"))
+        let runtime = self.of_a_person(&request)?;
+        Ok(Response::new(runtime.follow_sandboxes()))
     }
 
     async fn connect_sandbox_provider(

@@ -87,13 +87,22 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 said: "it was deleted".into(),
                 up: false,
             },
-            false => unit.stands(&device, seen, needs_pro, account.is_some()),
+            false => {
+                let mut stands = unit.stands(&device, seen, needs_pro, account.is_some());
+                if stands.trouble == SandboxTrouble::Busy && me.is_on_offline(&sandbox) {
+                    stands.trouble = SandboxTrouble::ServerOffline;
+                }
+                stands
+            }
         };
-        unit.standing.send_if_modified(|held| {
+        let moved = unit.standing.send_if_modified(|held| {
             let moved = *held != standing;
             *held = standing;
             moved
         });
+        if moved {
+            unit.moved.send_replace(());
+        }
         let clock = me.clock().clone();
         match (next, account) {
             (Next::Do(Do::Forget), _) => {
@@ -276,7 +285,7 @@ impl Unit {
 impl ProfileRuntime {
     /// Whether there is a link to `host`, and this device's copy of its chats
     /// is current.
-    fn is_linked(&self, host: crate::HostId) -> bool {
+    pub(super) fn is_linked(&self, host: crate::HostId) -> bool {
         self.host_entry_of(host).is_some_and(|entry| {
             entry.current() && matches!(entry.reach(), Some(wire::trusted::Reach::Online(_)))
         })
@@ -414,7 +423,7 @@ impl ProfileRuntime {
     }
 
     /// The size a repository's new sandboxes get, where its person chose one.
-    fn size_for(&self, repository: &str) -> Option<SandboxSize> {
+    pub(super) fn size_for(&self, repository: &str) -> Option<SandboxSize> {
         self.shared()
             .read(|list| crate::shared::sandboxes::repository(list, repository))?
             .size
@@ -514,6 +523,7 @@ mod tests {
             wants: watch::Sender::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
+            moved: watch::Sender::default(),
         };
         let entry = Entry {
             asked: Some(asked(&SandboxMachine {

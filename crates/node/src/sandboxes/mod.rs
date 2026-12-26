@@ -38,6 +38,7 @@ use crate::{HostId, pairing};
 mod asked;
 mod chat;
 mod chores;
+mod status;
 mod task;
 mod tend;
 
@@ -78,6 +79,8 @@ pub(crate) struct Unit {
     /// Something it depends on changed.
     ring: Notify,
     standing: watch::Sender<Standing>,
+    /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
+    moved: watch::Sender<()>,
 }
 
 /// Keeps a sandbox awake, or on its way, while it is held.
@@ -103,6 +106,7 @@ impl Unit {
 
     fn says(&self, said: Option<SandboxState>) {
         *self.said.lock().unwrap() = said;
+        self.moved.send_replace(());
         self.ring.notify_one();
     }
 }
@@ -111,6 +115,8 @@ impl Unit {
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     strangers: watch::Sender<chores::Strangers>,
+    /// Told whenever one of them says something or stands otherwise.
+    moved: watch::Sender<()>,
 }
 
 impl Sandboxes {
@@ -118,6 +124,7 @@ impl Sandboxes {
         Self {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
+            moved: watch::Sender::default(),
         }
     }
 
@@ -184,6 +191,7 @@ impl ProfileRuntime {
                     wants: watch::Sender::default(),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
+                    moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());
                 unit

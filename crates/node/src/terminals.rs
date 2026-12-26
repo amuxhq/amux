@@ -641,16 +641,24 @@ impl Terminals {
     /// blocking, for their processes to go: the workspace directory is about
     /// to be removed.
     pub(crate) fn end_under_blocking(&self, root: &str) {
-        let base = Path::new(root);
         let matching: Vec<_> = self
             .terminals
             .lock()
             .unwrap()
             .values()
-            .filter(|t| t.root == root || Path::new(&t.root).starts_with(base))
+            .filter(|terminal| Path::new(&terminal.root).starts_with(root))
             .cloned()
             .collect();
         Self::end_blocking(matching);
+    }
+
+    /// Whether a terminal is open in `root` or any subdirectory under it.
+    pub(crate) fn any_under(&self, root: &str) -> bool {
+        self.terminals
+            .lock()
+            .unwrap()
+            .values()
+            .any(|terminal| Path::new(&terminal.root).starts_with(root))
     }
 
     /// Ends every terminal of the profile, as

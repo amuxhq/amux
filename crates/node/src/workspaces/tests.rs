@@ -339,6 +339,90 @@ fn a_clean_worktree_goes_with_its_empty_branch_and_a_dirty_one_stays_nobodys() {
     assert_eq!(backends.delete(&empty, false), Removal::Removed);
 }
 
+/// A worktree with nothing unsaved goes and comes back as it was: on its
+/// branch, at its commit, and still this host's. Its branch stays with
+/// commits of its own, pushed or not, and is put back without.
+#[test]
+fn a_tidied_worktree_comes_back_on_its_branch_at_its_commit() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    for (name, commits) in [("untouched", false), ("worked", true)] {
+        let planned = backends.plan(&repo, name, &StartFrom::Checkout).unwrap();
+        backends.make(&planned.workspace, &planned.plan).unwrap();
+        let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+        if commits {
+            std::fs::write(path.join("fix"), "").unwrap();
+            run_git(path, &["add", "fix"]);
+            run_git(path, &["commit", "-q", "-m", "fix"]);
+        }
+        let head = run_git(path, &["rev-parse", "HEAD"]);
+        let tidied = backends.inspect(workspace).unwrap();
+        assert_eq!((&tidied.branch[..], &tidied.head), (name, &head));
+
+        assert!(backends.tidy(workspace));
+        assert!(!path.exists());
+        let kept = run_git(&repo, &["branch", "--list", name]);
+        assert_eq!(!kept.is_empty(), commits);
+        // The repository moves on meanwhile.
+        run_git(&repo, &["commit", "-q", "--allow-empty", "-m", "later"]);
+
+        backends.remake(workspace, &tidied).unwrap();
+        assert_eq!(run_git(path, &["branch", "--show-current"]), name);
+        assert_eq!(run_git(path, &["rev-parse", "HEAD"]), head);
+        assert!(backends.resolve(&workspace.id).made_here);
+        assert_eq!(backends.inspect(workspace), Some(tidied));
+    }
+}
+
+/// What has no home but the worktree keeps it, and it stays this host's, to
+/// go once that is saved.
+#[test]
+fn a_worktree_with_anything_unsaved_is_not_tidied_away() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    let planned = backends.plan(&repo, "fix", &StartFrom::Checkout).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+    let stays = |why: &str| {
+        assert_eq!(backends.inspect(workspace), None, "{why}");
+        assert!(backends.resolve(&workspace.id).made_here, "{why}");
+    };
+
+    std::fs::write(path.join("draft"), "").unwrap();
+    stays("an untracked file");
+    // Saved after it was looked at: the removal looks again.
+    assert!(!backends.tidy(workspace));
+    assert!(path.join("draft").exists());
+    stays("an untracked file, still");
+    std::fs::remove_file(path.join("draft")).unwrap();
+    std::fs::write(path.join("README"), "changed\n").unwrap();
+    stays("a change");
+    run_git(path, &["checkout", "-q", "README"]);
+    // As in the middle of a rebase: its commits are on no branch.
+    run_git(path, &["checkout", "-q", "--detach"]);
+    run_git(path, &["commit", "-q", "--allow-empty", "-m", "loose"]);
+    stays("commits on no branch");
+    run_git(path, &["checkout", "-q", "fix"]);
+
+    // Another host's, or a person's, is never this one's to tidy.
+    assert_eq!(place.backends(OTHER).inspect(workspace), None);
+    assert!(!place.backends(OTHER).tidy(workspace));
+    assert!(backends.inspect(workspace).is_some());
+
+    // Its branch in use elsewhere, it cannot come back, and says where.
+    let tidied = backends.inspect(workspace).unwrap();
+    std::fs::write(path.join("fix"), "").unwrap();
+    run_git(path, &["add", "fix"]);
+    run_git(path, &["commit", "-q", "-m", "fix"]);
+    assert!(backends.tidy(workspace));
+    run_git(&repo, &["switch", "-q", "fix"]);
+    let refused = backends.remake(workspace, &tidied).unwrap_err();
+    assert!(refused.contains("shop"), "{refused}");
+    assert!(!path.exists());
+}
+
 #[test]
 fn untracked_files_count_as_changes_whatever_the_repository_shows() {
     let place = Place::new();
@@ -624,6 +708,44 @@ stop = "echo stopped >> .wt/ran"
         backends.make(&child.workspace, &child.plan).unwrap();
         assert!(Path::new(&child.workspace.id).join("feature").exists());
         wait_for(&child.workspace, "created");
+    }
+
+    /// A wt tree goes unless it is held or has something unsaved, and comes
+    /// back with its environment and its hooks run.
+    #[test]
+    fn a_tidied_tree_is_set_up_again_where_it_was() {
+        let place = Place::new();
+        configured(&place);
+        let backends = place.backends(HOST);
+        let planned = backends
+            .plan(&place.repo(), "fix", &StartFrom::Checkout)
+            .unwrap();
+        backends.make(&planned.workspace, &planned.plan).unwrap();
+        let tree = &planned.workspace;
+        wait_for(tree, "created");
+        let tidied = backends.inspect(tree).unwrap();
+        assert!(tidied.by_wt);
+
+        // As a person's `wt shell` holds it.
+        let wt = ::wt::Wt::with_home(place.wt_home()).unwrap();
+        let held = wt.find(None, Path::new(&tree.id)).unwrap();
+        let hold = held.try_hold().unwrap().unwrap();
+        assert!(!backends.tidy(tree));
+        assert!(backends.resolve(&tree.id).made_here, "still this host's");
+        drop(hold);
+
+        assert!(backends.tidy(tree));
+        assert!(!Path::new(&tree.id).exists());
+        backends.remake(tree, &tidied).unwrap();
+        wait_for(tree, "created");
+        assert!(backends.resolve(&tree.id).made_here);
+        assert_eq!(
+            run_git(Path::new(&tree.id), &["branch", "--show-current"]),
+            planned.plan.branch
+        );
+        let env = backends.environment(tree).unwrap().unwrap();
+        assert_eq!(env.vars["SHOP_MODE"], "tree-fix");
+        assert_eq!(backends.inspect(tree), Some(tidied));
     }
 
     #[test]

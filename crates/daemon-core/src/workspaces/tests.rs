@@ -1,4 +1,4 @@
-//! The workspaces experiment composed into the daemon core: a create in a
+//! Workspaces composed into the daemon core: a create in a
 //! new workspace, a launch waiting for its claim, the jobs its lifecycle
 //! asks for, and a restarted daemon resolving its agents again.
 
@@ -672,6 +672,7 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         ids[0],
         WorkspaceDone::Resolved {
             folder: tree.id.clone(),
+            exists: true,
             resolved: Resolved {
                 workspace: tree.clone(),
                 made_here: true,
@@ -697,6 +698,7 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         ids[1],
         WorkspaceDone::Resolved {
             folder: "/src/notes".into(),
+            exists: true,
             resolved: Resolved {
                 workspace: Key {
                     kind: Kind::Folder,
@@ -841,6 +843,7 @@ fn a_restarted_daemon_makes_no_provider_subagent_a_member_of_its_parents_workspa
         resolve,
         WorkspaceDone::Resolved {
             folder: tree.id.clone(),
+            exists: true,
             resolved: Resolved {
                 workspace: tree.clone(),
                 made_here: true,
@@ -861,4 +864,328 @@ fn a_restarted_daemon_makes_no_provider_subagent_a_member_of_its_parents_workspa
             .view_of(member(SUB))
             .is_none()
     );
+}
+
+const HOUR: u64 = TIDY_AFTER_MS;
+const FIX: &str = "/trees/shop/fix";
+
+fn fix() -> Key {
+    Key {
+        kind: Kind::Git,
+        id: FIX.to_owned(),
+    }
+}
+
+fn tidied_fix() -> TidiedWorktree {
+    TidiedWorktree {
+        path: FIX.into(),
+        by_wt: false,
+        repository: "/src/shop".into(),
+        branch: "fix".into(),
+        head: "c0ffee".into(),
+    }
+}
+
+/// An exited agent that worked in the worktree, settled at `settled_at`.
+fn finished(agent: AgentId, settled_at: Option<u64>) -> AgentRow {
+    let mut row = AgentRow::new(AgentKey::new(OWN, agent.0), wire::Kind::Codex, FIX);
+    row.name = String::from_utf8_lossy(&agent.0[..4]).into_owned();
+    row.lifecycle = Lifecycle::Exited as i32;
+    if let Some(at) = settled_at {
+        row.filing = wire::Filing::Closed as i32;
+        row.filed_at_ms = at as i64;
+    }
+    row
+}
+
+fn tidying(out: &[Output]) -> Vec<WorkspaceJob> {
+    workspace_jobs(out)
+        .into_iter()
+        .filter(|job| {
+            matches!(
+                job,
+                WorkspaceJob::Inspect { .. }
+                    | WorkspaceJob::Tidy { .. }
+                    | WorkspaceJob::Remake { .. }
+            )
+        })
+        .collect()
+}
+
+impl Rig {
+    /// A daemon started at `now` over `rows`, all in the worktree this host
+    /// made, which is on disk or is not.
+    fn over_worktree(store: Sqlite, now: u64, exists: bool) -> (Self, Vec<Output>) {
+        let (mut rig, resolving) = Self::looking_for_worktree(store, now);
+        let out = rig.found_worktree(resolving, exists);
+        (rig, out)
+    }
+
+    /// A daemon started at `now` that has yet to hear what is on disk.
+    fn looking_for_worktree(store: Sqlite, now: u64) -> (Self, [JobId; 2]) {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let mut rig = Rig {
+            daemon: daemon(store, &dir),
+            next_call: 0,
+            _dir: dir,
+        };
+        rig.at(now);
+        let out = rig.step(Input::Swept);
+        let (resolve, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::Resolve { .. }));
+        let (owned, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::Owned));
+        (rig, [resolve, owned])
+    }
+
+    fn found_worktree(&mut self, [resolve, owned]: [JobId; 2], exists: bool) -> Vec<Output> {
+        // What is not there resolves as a plain folder.
+        let workspace = match exists {
+            true => fix(),
+            false => Key {
+                kind: Kind::Folder,
+                id: FIX.into(),
+            },
+        };
+        self.done(
+            resolve,
+            WorkspaceDone::Resolved {
+                folder: FIX.into(),
+                resolved: Resolved {
+                    workspace,
+                    made_here: exists,
+                },
+                exists,
+            },
+        );
+        let owns = if exists { vec![fix()] } else { Vec::new() };
+        self.done(owned, WorkspaceDone::Owned(owns))
+    }
+
+    fn at(&mut self, now_ms: u64) {
+        self.step(Input::Tick { now_ms, link_ms: 0 });
+    }
+
+    /// The timer rings at `now`.
+    fn tidies_at(&mut self, now: u64) -> Vec<Output> {
+        self.at(now);
+        self.step(Input::Timer { id: TimerId::Tidy })
+    }
+
+    fn file(&mut self, agent: AgentId, filing: crate::families::Filing) -> Vec<Output> {
+        self.call(ClientRequest::SetFiling { agent, filing }).1
+    }
+
+    /// The worktree is found to hold nothing unsaved, and goes.
+    fn goes(&mut self, out: &[Output]) {
+        let (inspect, _) = self.job(out, |job| matches!(job, WorkspaceJob::Inspect { .. }));
+        let out = self.done(
+            inspect,
+            WorkspaceDone::Inspected {
+                workspace: fix(),
+                tidied: Some(tidied_fix()),
+            },
+        );
+        assert_eq!(
+            self.daemon.store.tidied_worktrees().unwrap(),
+            vec![tidied_fix()],
+            "what makes it again is kept before it goes"
+        );
+        let (tidy, _) = self.job(&out, |job| matches!(job, WorkspaceJob::Tidy { .. }));
+        self.done(
+            tidy,
+            WorkspaceDone::Tidied {
+                workspace: fix(),
+                removed: true,
+            },
+        );
+    }
+
+    /// Resumes `agent` as a message to it does, up to its launch.
+    fn written_to(&mut self, agent: AgentId) -> Vec<Output> {
+        let (_, out) = self.call(ClientRequest::ResumeAgent(Box::new(crate::Resume {
+            agent,
+            bootstrap: None,
+            if_suspended: false,
+        })));
+        let next = |out: &[Output]| {
+            out.iter()
+                .find_map(|output| match output {
+                    Output::Job { id, op } if !matches!(op, Job::Workspace(_)) => Some(*id),
+                    _ => None,
+                })
+                .expect("a job of the resume's")
+        };
+        let out = self.step(Input::JobDone {
+            job: next(&out),
+            result: JobResult::Done,
+        });
+        self.step(Input::JobDone {
+            job: next(&out),
+            result: JobResult::Spec(Some(Box::new(AgentSpec {
+                agent_id: agent.0.to_vec(),
+                kind: wire::Kind::Codex as i32,
+                folder: FIX.into(),
+                incarnation: 2,
+                ..AgentSpec::default()
+            }))),
+        })
+    }
+}
+
+/// A store in which tidying began long ago, holding `rows`.
+fn tidying_store(rows: &[AgentRow]) -> Sqlite {
+    let mut store = store();
+    store
+        .put_worktree_offer(WorktreeOffer {
+            settled_before_ms: 0,
+            answered: true,
+        })
+        .unwrap();
+    store.put_agents(rows).unwrap();
+    store
+}
+
+#[test]
+fn a_worktree_goes_an_hour_after_its_last_agent_is_settled_and_comes_back_when_one_is_written_to() {
+    use crate::families::Filing;
+    let store = tidying_store(&[finished(LEAD, Some(1_000)), finished(MATE, None)]);
+    let (mut rig, _) = Rig::over_worktree(store, 5_000, true);
+    assert_eq!(tidying(&rig.tidies_at(2 * HOUR)), vec![], "one is not");
+
+    let settled = 3 * HOUR;
+    rig.at(settled);
+    let out = rig.file(MATE, Filing::Closed);
+    assert!(out.contains(&Output::ArmTimer {
+        id: TimerId::Tidy,
+        at_ms: settled + HOUR
+    }));
+    // Taken back within the hour, and settled again.
+    rig.at(settled + HOUR / 2);
+    rig.file(MATE, Filing::Open);
+    assert_eq!(tidying(&rig.tidies_at(settled + HOUR)), vec![]);
+    rig.file(MATE, Filing::Closed);
+
+    let out = rig.tidies_at(settled + 2 * HOUR);
+    assert_eq!(
+        tidying(&out),
+        vec![WorkspaceJob::Inspect { workspace: fix() }]
+    );
+    // Something in it is unsaved: it stays, and is looked at an hour on.
+    let (inspect, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::Inspect { .. }));
+    let none = WorkspaceDone::Inspected {
+        workspace: fix(),
+        tidied: None,
+    };
+    assert_eq!(tidying(&rig.done(inspect, none)), vec![]);
+    let out = rig.tidies_at(settled + 3 * HOUR);
+    rig.goes(&out);
+    assert_eq!(tidying(&rig.tidies_at(settled + 5 * HOUR)), vec![]);
+
+    let out = rig.written_to(LEAD);
+    let remake = WorkspaceJob::Remake {
+        workspace: fix(),
+        tidied: tidied_fix(),
+    };
+    assert_eq!(tidying(&out), vec![remake.clone()]);
+    assert!(spawned(&out, LEAD).is_none(), "not before it is there");
+    let (job, _) = rig.job(&out, |job| *job == remake);
+    let out = rig.done(
+        job,
+        WorkspaceDone::Made {
+            workspace: fix(),
+            result: Ok(()),
+        },
+    );
+    assert!(spawned(&out, LEAD).is_some());
+    assert!(rig.daemon.store.tidied_worktrees().unwrap().is_empty());
+}
+
+#[test]
+fn a_restarted_daemon_knows_a_worktree_it_tidied_away() {
+    let rows = [finished(LEAD, Some(1_000))];
+    let mut store = tidying_store(&rows);
+    store.put_tidied_worktree(&tidied_fix()).unwrap();
+    let (mut rig, _) = Rig::over_worktree(store, 9 * HOUR, false);
+    let out = rig.written_to(LEAD);
+    let (job, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::Remake { .. }));
+    // It cannot be made: the agent says why, and may be written to again.
+    let why = "fix is checked out at /src/shop";
+    rig.done(
+        job,
+        WorkspaceDone::Made {
+            workspace: fix(),
+            result: Err(why.into()),
+        },
+    );
+    let row = rig.row(LEAD).unwrap();
+    assert_eq!(row.exit_cause, ExitCause::CouldNotStart as i32);
+    assert_eq!(row.exit_detail.as_deref(), Some(why));
+    let out = rig.written_to(LEAD);
+    rig.job(&out, |job| matches!(job, WorkspaceJob::Remake { .. }));
+
+    // A daemon that ended between keeping what makes it again and removing
+    // it finds the worktree where it was.
+    let mut store = tidying_store(&rows);
+    store.put_tidied_worktree(&tidied_fix()).unwrap();
+    let (rig, out) = Rig::over_worktree(store, 9 * HOUR, true);
+    assert_eq!(
+        tidying(&out),
+        vec![WorkspaceJob::Inspect { workspace: fix() }]
+    );
+    assert!(rig.daemon.store.tidied_worktrees().unwrap().is_empty());
+}
+
+fn offered(out: &[Output]) -> Option<Vec<Key>> {
+    out.iter().find_map(|output| match output {
+        Output::Answer {
+            response: Response::Worktrees(worktrees),
+            ..
+        } => Some(worktrees.clone()),
+        _ => None,
+    })
+}
+
+/// An app that asks as the daemon starts hears of the worktrees once the
+/// daemon has found them, and an answer given as early keeps them.
+#[test]
+fn the_offer_asked_or_answered_as_a_daemon_starts_waits_for_it_to_know() {
+    let begun = 9 * HOUR;
+    let mut store = store();
+    store.put_agents(&[finished(LEAD, Some(1_000))]).unwrap();
+    let (mut rig, resolving) = Rig::looking_for_worktree(store, begun);
+    let (_, out) = rig.call(ClientRequest::OfferedWorktrees);
+    assert_eq!(offered(&out), None);
+    let (_, out) = rig.call(ClientRequest::AnswerWorktreeOffer { clear: false });
+    assert!(
+        !out.iter()
+            .any(|output| matches!(output, Output::EndCall { .. }))
+    );
+    let out = rig.found_worktree(resolving, true);
+    assert_eq!(offered(&out), Some(vec![fix()]));
+    assert_eq!(tidying(&out), vec![]);
+    assert_eq!(tidying(&rig.tidies_at(begun + 9 * HOUR)), vec![], "left");
+}
+
+#[test]
+fn worktrees_settled_before_tidying_began_wait_for_the_persons_word() {
+    let begun = 9 * HOUR;
+    for clear in [true, false] {
+        let mut store = store();
+        store.put_agents(&[finished(LEAD, Some(1_000))]).unwrap();
+        let (mut rig, out) = Rig::over_worktree(store, begun, true);
+        assert_eq!(tidying(&out), vec![]);
+        assert_eq!(tidying(&rig.tidies_at(begun + 5 * HOUR)), vec![]);
+        let offered = |rig: &mut Rig| {
+            let (_, out) = rig.call(ClientRequest::OfferedWorktrees);
+            offered(&out).expect("an answer")
+        };
+        assert_eq!(offered(&mut rig), vec![fix()]);
+        let (_, out) = rig.call(ClientRequest::AnswerWorktreeOffer { clear });
+        assert_eq!(offered(&mut rig), vec![], "asked once");
+        assert_eq!(tidying(&out).len(), usize::from(clear));
+        let offer = rig.daemon.store.worktree_offer().unwrap().unwrap();
+        assert!(offer.answered);
+        if !clear {
+            assert_eq!(tidying(&rig.tidies_at(begun + 9 * HOUR)), vec![]);
+        }
+    }
 }

@@ -17,17 +17,24 @@
 //! workspaces this host made on disk are swept, each without a member
 //! removed. A launch asked for before its agent is resolved waits for the
 //! resolution.
+//!
+//! A worktree this host made goes an hour after the last of its agents was
+//! settled, unless something in it is unsaved. What makes it again is
+//! written to the store before it goes, and it is made again before the
+//! next of its agents launches.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use store::{TidiedWorktree, WorktreeOffer};
 use workspace_core::{Input as Core, MemberId, Output as Wants, Workspaces};
 pub use workspace_core::{Key, Kind, Plan, Removal, StartFrom};
 
 use crate::families::Refusal;
-use crate::ids::{AgentId, JobId};
+use crate::ids::{AgentId, CallId, JobId, TimerId};
 use crate::io::{Job, Output};
-use crate::payload::JobResult;
+use crate::payload::{CallError, JobResult, Response, Status};
 use crate::{Daemon, codec};
 
 /// A folder's workspace, as the driver resolved it from what is on disk.
@@ -70,6 +77,17 @@ pub enum WorkspaceJob {
         name: String,
         from: StartFrom,
     },
+    /// Say what would make the workspace again, or that it must stay for
+    /// what is in it.
+    Inspect { workspace: Key },
+    /// Remove the workspace unless something in it is unsaved or in use,
+    /// leaving it this host's if it stays.
+    Tidy { workspace: Key },
+    /// Make the workspace again as it was.
+    Remake {
+        workspace: Key,
+        tidied: TidiedWorktree,
+    },
     /// Resolve `folder` to its workspace.
     Resolve { folder: String },
     /// List the workspaces this host made, as they say on disk.
@@ -98,6 +116,16 @@ pub enum WorkspaceDone {
     Resolved {
         folder: String,
         resolved: Resolved,
+        /// The folder is there.
+        exists: bool,
+    },
+    Inspected {
+        workspace: Key,
+        tidied: Option<TidiedWorktree>,
+    },
+    Tidied {
+        workspace: Key,
+        removed: bool,
     },
     Owned(Vec<Key>),
     Made {
@@ -122,7 +150,11 @@ pub enum WorkspaceDone {
     },
 }
 
-/// The experiment's state in the daemon core.
+/// How long after the last of its agents was settled a worktree goes, and
+/// how long until one that was kept is looked at again.
+pub const TIDY_AFTER_MS: u64 = 60 * 60 * 1000;
+
+/// The workspaces' state in the daemon core.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceState {
     core: Workspaces,
@@ -130,6 +162,10 @@ pub struct WorkspaceState {
     start: Start,
     /// Launches asked for before their agent was resolved.
     deferred: BTreeSet<AgentId>,
+    /// The calls of the offer to clear older worktrees that came before the
+    /// start knew which worktrees there are: to list them, or the person's
+    /// answer.
+    offer_calls: Vec<(CallId, Option<bool>)>,
     /// The jobs outstanding, so a checker can renumber them.
     jobs: BTreeSet<JobId>,
 }
@@ -152,7 +188,7 @@ enum Start {
 }
 
 impl WorkspaceState {
-    /// The jobs the experiment waits on.
+    /// The jobs the workspaces wait on.
     pub(crate) fn jobs(&self, out: &mut Vec<JobId>) {
         out.extend(self.jobs.iter().copied());
     }
@@ -272,6 +308,22 @@ impl Daemon {
             Wants::Delete { workspace, discard } => {
                 self.workspace_job(WorkspaceJob::Delete { workspace, discard }, out);
             }
+            // What makes it again is asked for first, and kept before the
+            // workspace goes, so a crash between never leaves its agents
+            // without either.
+            Wants::Tidy { workspace } => {
+                self.workspace_job(WorkspaceJob::Inspect { workspace }, out);
+            }
+            Wants::Remake { workspace } => match self.tidied(&workspace.id) {
+                Some(tidied) => {
+                    self.workspace_job(WorkspaceJob::Remake { workspace, tidied }, out);
+                }
+                None => {
+                    let result = Err("its worktree is gone".to_owned());
+                    self.feed(Core::Made { workspace, result }, None, out);
+                }
+            },
+            Wants::Forget { workspace } => self.forget_tidied(&workspace.id),
             Wants::Launch { member } => self.workspace_launched(AgentId(member.0), out),
             Wants::NotMade { member, detail } => {
                 self.workspace_not_made(AgentId(member.0), detail, out)
@@ -335,6 +387,7 @@ impl Daemon {
                 member: member(agent),
                 workspace: resolved.workspace.clone(),
                 made_here: resolved.made_here,
+                away: false,
                 running: false,
             },
             None,
@@ -504,12 +557,29 @@ impl Daemon {
 
     /// Each agent in a folder just resolved joins its workspace, running if
     /// its process still is.
-    fn folder_resolved(&mut self, folder: String, resolved: Resolved, out: &mut Vec<Output>) {
+    fn folder_resolved(
+        &mut self,
+        folder: String,
+        resolved: Resolved,
+        exists: bool,
+        out: &mut Vec<Output>,
+    ) {
         let Start::Resolving { folders, .. } = &mut self.workspaces.start else {
             return;
         };
         let Some(agents) = folders.remove(&folder) else {
             return;
+        };
+        // A folder that is gone may be in a worktree tidied away. One that
+        // is there was never removed, or was put back by hand.
+        let tidied = self.tidied(&folder);
+        let (resolved, away) = match tidied {
+            Some(tidied) if !exists => (tidied_workspace(&tidied), true),
+            Some(tidied) => {
+                self.forget_tidied(&tidied.path);
+                (resolved, false)
+            }
+            None => (resolved, false),
         };
         for agent in agents {
             // Deleted while its folder was resolved.
@@ -523,6 +593,7 @@ impl Daemon {
                     member: member(agent),
                     workspace: resolved.workspace.clone(),
                     made_here: resolved.made_here,
+                    away,
                     running,
                 },
                 None,
@@ -550,10 +621,14 @@ impl Daemon {
         let owned = owned.clone();
         self.workspaces.start = Start::Done;
         self.feed(Core::Swept { owned }, None, out);
+        self.forget_unclaimed();
+        self.start_tidying(out);
+        for (call, answer) in std::mem::take(&mut self.workspaces.offer_calls) {
+            self.worktree_offer_call(call, answer, out);
+        }
         for agent in std::mem::take(&mut self.workspaces.deferred) {
             if self.workspaces.core.workspace_of(member(agent)).is_none() {
-                // Not resolved at the start, so it launches as without the
-                // experiment.
+                // Not resolved at the start: nothing holds it back.
                 self.workspace_launched(agent, out);
                 continue;
             }
@@ -565,6 +640,198 @@ impl Daemon {
                 out,
             );
         }
+    }
+
+    // --- tidying away what is settled -------------------------------------
+
+    /// Tidying begins with this start. The worktrees settled before the
+    /// first such start are left for the person to say, once.
+    fn start_tidying(&mut self, out: &mut Vec<Output>) {
+        match self.store.worktree_offer() {
+            Ok(None) => {
+                let offer = WorktreeOffer {
+                    settled_before_ms: self.timers.now_ms as i64,
+                    answered: false,
+                };
+                if let Err(error) = self.store.put_worktree_offer(offer) {
+                    tracing::warn!(%error, "noting when tidying began failed");
+                }
+            }
+            Ok(Some(_)) => self.tidy_due(out),
+            Err(error) => tracing::warn!(%error, "reading when tidying began failed"),
+        }
+    }
+
+    /// An agent's row is settled: its worktree may go an hour from then. A
+    /// timer already set comes no later than this one would, and looks at
+    /// every worktree when it rings.
+    pub(crate) fn arm_tidy(&mut self, row: &store::AgentRow, out: &mut Vec<Output>) {
+        let made_here = AgentId::from_slice(&row.agent.agent)
+            .and_then(|agent| self.workspaces.core.view_of(member(agent)))
+            .is_some_and(|view| view.made_here);
+        if made_here && !self.timers.armed.contains(&TimerId::Tidy) {
+            self.arm(TimerId::Tidy, row.filed_at_ms as u64 + TIDY_AFTER_MS, out);
+        }
+    }
+
+    /// Asks for every worktree whose hour is up to be tidied away, and sets
+    /// the timer for the next. One that is kept is looked at again an hour
+    /// from now, since what kept it may have been saved or closed.
+    pub(crate) fn tidy_due(&mut self, out: &mut Vec<Output>) {
+        self.timers.armed.remove(&TimerId::Tidy);
+        let now = self.timers.now_ms;
+        let left_alone = match self.store.worktree_offer() {
+            Ok(offer) => offer.map_or(0, |offer| offer.settled_before_ms),
+            Err(error) => {
+                tracing::warn!(%error, "reading which worktrees to leave failed");
+                return;
+            }
+        };
+        let mut next: Option<u64> = None;
+        for workspace in self.workspaces.core.keys().cloned().collect::<Vec<_>>() {
+            let Some(settled_at) = self.settled_at(&workspace) else {
+                continue;
+            };
+            if settled_at <= left_alone {
+                continue;
+            }
+            let mut due = settled_at as u64 + TIDY_AFTER_MS;
+            if due <= now {
+                due = now + TIDY_AFTER_MS;
+                let settled = self.workspaces.core.members(&workspace);
+                self.feed(Core::Tidy { workspace, settled }, None, out);
+            }
+            next = Some(next.map_or(due, |next| next.min(due)));
+        }
+        if let Some(next) = next {
+            self.arm(TimerId::Tidy, next, out);
+        }
+    }
+
+    /// When the last agent of a worktree this host made was settled; none
+    /// while one of them is not, or it was already tidied away.
+    fn settled_at(&self, workspace: &Key) -> Option<i64> {
+        let view = self.workspaces.core.view(workspace)?;
+        if !view.made_here || view.away {
+            return None;
+        }
+        let mut latest = None;
+        for member in self.workspaces.core.members(workspace) {
+            let row = self.store.agent(&self.own_key(AgentId(member.0))).ok()??;
+            if !row.is_closed() {
+                return None;
+            }
+            latest = latest.max(Some(row.filed_at_ms));
+        }
+        latest
+    }
+
+    fn tidied_away(&mut self, workspace: Key, removed: bool, out: &mut Vec<Output>) {
+        if !removed {
+            self.forget_tidied(&workspace.id);
+        }
+        self.feed(Core::Tidied { workspace, removed }, None, out);
+    }
+
+    /// What makes the worktree `folder` was in again, when it was tidied
+    /// away.
+    fn tidied(&self, folder: &str) -> Option<TidiedWorktree> {
+        let tidied = self.store.tidied_worktrees().unwrap_or_else(|error| {
+            tracing::warn!(%error, "reading the worktrees tidied away failed");
+            Vec::new()
+        });
+        tidied
+            .into_iter()
+            .find(|tidied| Path::new(folder).starts_with(&tidied.path))
+    }
+
+    fn forget_tidied(&mut self, path: &str) {
+        if let Err(error) = self.store.remove_tidied_worktree(path) {
+            tracing::warn!(%error, "forgetting a worktree tidied away failed");
+        }
+    }
+
+    /// Forgets the worktrees whose last agent went as the daemon before
+    /// ended.
+    fn forget_unclaimed(&mut self) {
+        for tidied in self.store.tidied_worktrees().unwrap_or_default() {
+            let workspace = tidied_workspace(&tidied).workspace;
+            if self.workspaces.core.view(&workspace).is_none() {
+                self.forget_tidied(&tidied.path);
+            }
+        }
+    }
+
+    /// Lists the worktrees offered, or takes the person's `answer`, once the
+    /// start knows which there are. Before then the list would be empty, and
+    /// an answer to leave them would not know which to leave.
+    pub(crate) fn worktree_offer_call(
+        &mut self,
+        call: CallId,
+        answer: Option<bool>,
+        out: &mut Vec<Output>,
+    ) {
+        match answer {
+            _ if self.workspaces.start != Start::Done => {
+                self.workspaces.offer_calls.push((call, answer));
+            }
+            None => self.offered_worktrees(call, out),
+            Some(clear) => self.answer_worktree_offer(call, clear, out),
+        }
+    }
+
+    pub(crate) fn worktree_offer_cancelled(&mut self, call: CallId) {
+        self.workspaces
+            .offer_calls
+            .retain(|(held, _)| *held != call);
+    }
+
+    /// The worktrees settled before tidying began, until the person has said
+    /// what becomes of them.
+    fn offered_worktrees(&self, call: CallId, out: &mut Vec<Output>) {
+        let offer = match self.store.worktree_offer() {
+            Ok(offer) => offer.filter(|offer| !offer.answered),
+            Err(error) => {
+                let status = Status::Failed(CallError::Store(error.to_string()));
+                return out.push(Output::EndCall { call, status });
+            }
+        };
+        let offered = |workspace: &&Key| {
+            offer.is_some_and(|offer| {
+                self.settled_at(workspace)
+                    .is_some_and(|at| at <= offer.settled_before_ms)
+            })
+        };
+        let worktrees = self.workspaces.core.keys().filter(offered).cloned();
+        out.push(Output::Answer {
+            call,
+            response: Response::Worktrees(worktrees.collect()),
+        });
+        out.push(Output::EndCall {
+            call,
+            status: Status::Ok,
+        });
+    }
+
+    /// The person's answer to the offer: the older worktrees go as any
+    /// other does, or are left until their chats are settled again.
+    fn answer_worktree_offer(&mut self, call: CallId, clear: bool, out: &mut Vec<Output>) {
+        let settled_before_ms = match self.store.worktree_offer() {
+            Ok(Some(offer)) if !clear => offer.settled_before_ms,
+            _ => 0,
+        };
+        let answered = self.store.put_worktree_offer(WorktreeOffer {
+            settled_before_ms,
+            answered: true,
+        });
+        let status = match answered {
+            Ok(()) => Status::Ok,
+            Err(error) => Status::Failed(CallError::Store(error.to_string())),
+        };
+        if clear {
+            self.tidy_due(out);
+        }
+        out.push(Output::EndCall { call, status });
     }
 
     // --- what the driver reports ---------------------------------------------
@@ -588,8 +855,26 @@ impl Daemon {
         }
         match done.clone() {
             WorkspaceDone::Planned(_) => {}
-            WorkspaceDone::Resolved { folder, resolved } => {
-                self.folder_resolved(folder, resolved, out)
+            WorkspaceDone::Resolved {
+                folder,
+                resolved,
+                exists,
+            } => self.folder_resolved(folder, resolved, exists, out),
+            WorkspaceDone::Inspected { workspace, tidied } => {
+                let kept = tidied.map(|tidied| self.store.put_tidied_worktree(&tidied));
+                match kept {
+                    Some(Ok(())) => {
+                        self.workspace_job(WorkspaceJob::Tidy { workspace }, out);
+                    }
+                    Some(Err(error)) => {
+                        tracing::warn!(id = %workspace.id, %error, "remembering a worktree failed");
+                        self.tidied_away(workspace, false, out);
+                    }
+                    None => self.tidied_away(workspace, false, out),
+                }
+            }
+            WorkspaceDone::Tidied { workspace, removed } => {
+                self.tidied_away(workspace, removed, out)
             }
             WorkspaceDone::Owned(owned) => {
                 if let Start::Resolving { owned: listed, .. } = &mut self.workspaces.start {
@@ -598,6 +883,9 @@ impl Daemon {
                 self.start_done(out);
             }
             WorkspaceDone::Made { workspace, result } => {
+                if result.is_ok() {
+                    self.forget_tidied(&workspace.id);
+                }
                 self.feed(Core::Made { workspace, result }, None, out);
             }
             WorkspaceDone::Claimed { workspace, result } => {
@@ -620,6 +908,17 @@ impl Daemon {
             }
         }
         true
+    }
+}
+
+/// The workspace a worktree tidied away was, and will be again.
+fn tidied_workspace(tidied: &TidiedWorktree) -> Resolved {
+    Resolved {
+        workspace: Key {
+            kind: if tidied.by_wt { Kind::Wt } else { Kind::Git },
+            id: tidied.path.clone(),
+        },
+        made_here: true,
     }
 }
 

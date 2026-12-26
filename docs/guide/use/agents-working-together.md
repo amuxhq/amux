@@ -133,6 +133,18 @@ Settling or deleting an agent does the same to its subagents, and to their
 subagents in turn, on every device. A subagent on a device that's offline
 follows as soon as that device is back.
 
+An hour after you settle the last agent in a worktree amux made, amux removes
+the worktree to give you the disk space back. The chats stay, and so does the
+branch if it has commits of its own. Write to one of the agents and the
+worktree comes back where it was, on the same branch. Only files Git ignores,
+such as build output, are lost. A worktree stays while anything in it is
+changed or untracked, or a terminal is open in it. Unsettling an
+agent within the hour keeps it too.
+
+If the worktree can't come back, the agent says why. Usually its branch is
+checked out somewhere else: switch that folder to another branch and write
+to the agent again.
+
 Deleting the last agent in a worktree amux made removes the worktree too.
 Before you confirm, the terminal and the iPhone and Mac apps ask the agent's
 device what the delete takes with it, and say they're checking until it

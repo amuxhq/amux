@@ -488,3 +488,71 @@ stop = "echo stopping >> .wt/ran; sleep 3; echo stopped >> .wt/ran"
     drop(runtime);
     daemon.shutdown().await.unwrap();
 }
+
+/// Every agent there settled for over an hour, the worktree goes, and a
+/// message to one of them brings it back, a daemon later, at the same
+/// folder and commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settled_worktree_goes_and_comes_back_when_its_agent_is_written_to() {
+    let install = Install::new();
+    let repo = repository(&install);
+    let daemon = install.start("boot-1", launch(&install)).await;
+    let runtime = runtime(&daemon, &install);
+    let agent = runtime
+        .spawn(in_new_worktree(&repo, "fix"), None)
+        .await
+        .unwrap();
+    running(&runtime, &agent).await;
+    let tree = PathBuf::from(&agent.folder);
+    git(&tree, &["commit", "-q", "--allow-empty", "-m", "fix"]);
+    let head = git(&tree, &["rev-parse", "HEAD"]);
+    runtime
+        .file(id_of(&agent), daemon_core::Filing::Closed)
+        .await
+        .unwrap();
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+
+    // As if that was two hours ago, tidying having begun before it.
+    let mut store = install.store();
+    let key = store::AgentKey::new(
+        install.profile.as_bytes().to_vec(),
+        id_of(&agent).as_bytes().to_vec(),
+    );
+    let mut row = store.agent(&key).unwrap().unwrap();
+    row.filed_at_ms -= 2 * 60 * 60 * 1000;
+    store.put_agent(&row).unwrap();
+    let settled_before_ms = row.filed_at_ms - 1;
+    store
+        .put_worktree_offer(store::WorktreeOffer {
+            settled_before_ms,
+            answered: false,
+        })
+        .unwrap();
+    drop(store);
+
+    let daemon = install.start("boot-1", launch(&install)).await;
+    gone(&tree).await;
+    let runtime = support::runtime(&daemon, &install);
+    let refused = runtime.changes(id_of(&agent), None).await.unwrap_err();
+    assert!(refused.to_string().contains("write to it"), "{refused}");
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+    assert!(branches(&repo).contains(&"fix".to_owned()));
+
+    let daemon = install.start("boot-1", launch(&install)).await;
+    let runtime = support::runtime(&daemon, &install);
+    let resumed = runtime.resume(id_of(&agent), None).await.unwrap();
+    assert_eq!(resumed.incarnation, 2);
+    assert_eq!(resumed.folder, agent.folder);
+    running(&runtime, &agent).await;
+    assert_eq!(git(&tree, &["branch", "--show-current"]), "fix");
+    assert_eq!(git(&tree, &["rev-parse", "HEAD"]), head);
+
+    // It is this host's as before: it goes with its last agent.
+    kill_all(&runtime).await;
+    runtime.delete(id_of(&agent)).await.unwrap();
+    gone(&tree).await;
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+}

@@ -18,11 +18,12 @@ use std::sync::Mutex;
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
 };
+use store::TidiedWorktree;
 use uuid::Uuid;
 
 use super::{
-    Environment, Holder, Maker, branch_start, canonical_beyond, delete_if_empty, refused,
-    start_commit,
+    Environment, Holder, Maker, branch_start, canonical_beyond, delete_if_empty, inspect, refused,
+    restore_branch, start_commit,
 };
 
 /// The wt trees of one host.
@@ -58,6 +59,27 @@ impl WtBackend {
         }
     }
 
+    /// Removes the tree, and its branch when that has no commits of its own.
+    /// The branch is deleted here rather than by wt, by the rule a delete's
+    /// warning counts with, so the two cannot disagree.
+    fn remove(&self, wt: &::wt::Wt, tree: &::wt::Tree, discard: bool) -> Result<(), ::wt::Error> {
+        let options = ::wt::Remove {
+            ignore_dirty: discard,
+            delete_empty_branch: false,
+            ..::wt::Remove::default()
+        };
+        let removed = wt.remove(tree, options)?;
+        for warning in &removed.warnings {
+            tracing::warn!(root = %tree.root.display(), %warning, "removing a wt tree");
+        }
+        if let Some(branch) = &removed.branch
+            && let Err(error) = delete_if_empty(&tree.main, branch)
+        {
+            tracing::warn!(root = %tree.root.display(), %error, "deleting a wt tree's empty branch failed");
+        }
+        Ok(())
+    }
+
     /// The tree whose root is the workspace's id.
     fn tree(&self, workspace: &Key) -> Result<::wt::Tree, String> {
         let wt = self.open().map_err(|error| error.to_string())?;
@@ -76,6 +98,39 @@ fn canonical(path: &Path) -> String {
         .unwrap_or_else(|_| path.to_owned())
         .to_string_lossy()
         .into_owned()
+}
+
+/// Refuses a plan that no longer puts the tree where the workspace is.
+fn still_at(planned: &::wt::Planned, workspace: &Key) -> Result<(), ::wt::Error> {
+    if canonical_beyond(&planned.path).to_string_lossy() == workspace.id {
+        return Ok(());
+    }
+    Err(::wt::Error::Conflict(format!(
+        "the tree would now be at {}",
+        planned.path.display()
+    )))
+}
+
+/// Makes the planned tree, with its inputs, and starts its create hook.
+fn set_up(
+    wt: &::wt::Wt,
+    planned: &::wt::Planned,
+    options: ::wt::NewTree,
+) -> Result<(), ::wt::Error> {
+    let created = wt.new_tree(planned, options)?;
+    for warning in &created.warnings {
+        tracing::info!(path = %planned.path.display(), %warning, "making a wt tree");
+    }
+    let tree = created.tree;
+    tree.copy_inputs()?;
+    // The create hook builds on in the background; wt keeps a start, a stop
+    // or a removal behind it.
+    if let Some(mut child) = tree.spawn_create()? {
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
+    Ok(())
 }
 
 impl Maker for WtBackend {
@@ -131,12 +186,7 @@ impl Maker for WtBackend {
                 .ok_or_else(|| {
                     ::wt::Error::Conflict("wt is no longer configured for the repository".into())
                 })?;
-            if canonical_beyond(&planned.path).to_string_lossy() != workspace.id {
-                return Err(::wt::Error::Conflict(format!(
-                    "the tree would now be at {}",
-                    planned.path.display()
-                )));
-            }
+            still_at(&planned, workspace)?;
             // wt starts a tree from the default branch, freshly fetched,
             // when it is told nothing.
             let repository = Path::new(&plan.repository);
@@ -151,20 +201,7 @@ impl Maker for WtBackend {
                 fresh_branch: true,
                 owner: Some(self.owner.clone()),
             };
-            let created = wt.new_tree(&planned, options)?;
-            for warning in &created.warnings {
-                tracing::info!(id = %workspace.id, %warning, "making a wt tree");
-            }
-            let tree = created.tree;
-            tree.copy_inputs()?;
-            // The create hook builds on in the background; wt keeps a
-            // start, a stop or a removal behind it.
-            if let Some(mut child) = tree.spawn_create()? {
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            }
-            Ok(())
+            set_up(&wt, &planned, options)
         })();
         made.map_err(|error: ::wt::Error| format!("making the wt tree: {error}"))
     }
@@ -193,25 +230,8 @@ impl Maker for WtBackend {
         if tree.owner().as_deref() != Some(self.owner.as_str()) {
             return Removal::Kept;
         }
-        // The branch is deleted here rather than by wt, by the rule a
-        // delete's warning counts with, so the two cannot disagree.
-        let options = ::wt::Remove {
-            ignore_dirty: discard,
-            delete_empty_branch: false,
-            ..::wt::Remove::default()
-        };
-        match wt.remove(&tree, options) {
-            Ok(removed) => {
-                for warning in &removed.warnings {
-                    tracing::warn!(id = %workspace.id, %warning, "removing a wt tree");
-                }
-                if let Some(branch) = &removed.branch
-                    && let Err(error) = delete_if_empty(&tree.main, branch)
-                {
-                    tracing::warn!(id = %workspace.id, %error, "deleting a wt tree's empty branch failed");
-                }
-                Removal::Removed
-            }
+        match self.remove(&wt, &tree, discard) {
+            Ok(()) => Removal::Removed,
             // Someone holds it, or it has work nobody agreed to lose: it
             // stays, nobody's.
             Err(::wt::Error::Held(why) | ::wt::Error::Conflict(why)) => {
@@ -226,6 +246,57 @@ impl Maker for WtBackend {
                 Removal::Kept
             }
         }
+    }
+
+    fn inspect(&self, workspace: &Key) -> Option<TidiedWorktree> {
+        let tree = self.tree(workspace).ok()?;
+        if tree.owner().as_deref() != Some(self.owner.as_str()) {
+            return None;
+        }
+        inspect(Path::new(&workspace.id), true)
+    }
+
+    fn tidy(&self, workspace: &Key) -> bool {
+        let (Ok(wt), Ok(tree)) = (self.open(), self.tree(workspace)) else {
+            return false;
+        };
+        if tree.owner().as_deref() != Some(self.owner.as_str()) {
+            return false;
+        }
+        match self.remove(&wt, &tree, false) {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::info!(id = %workspace.id, %error, "keeping a settled wt tree");
+                false
+            }
+        }
+    }
+
+    fn remake(&self, workspace: &Key, tidied: &TidiedWorktree) -> Result<(), String> {
+        let repository = Path::new(&tidied.repository);
+        restore_branch(repository, tidied)?;
+        let made = (|| {
+            let wt = self.open()?;
+            let name = Path::new(&workspace.id)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let request = ::wt::PlanRequest {
+                branch: Some(tidied.branch.clone()),
+                ..::wt::PlanRequest::named(name)
+            };
+            let planned = wt.plan_new(repository, &request)?;
+            still_at(&planned, workspace)?;
+            // Its branch is here: nothing is fetched to check it out.
+            let options = ::wt::NewTree {
+                from: None,
+                fetch: false,
+                fresh_branch: false,
+                owner: Some(self.owner.clone()),
+            };
+            set_up(&wt, &planned, options)
+        })();
+        made.map_err(|error: ::wt::Error| error.to_string())
     }
 
     fn owned(&self) -> Vec<Key> {

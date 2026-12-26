@@ -58,6 +58,7 @@ impl Run {
             member: member(n),
             workspace: key(kind),
             made_here,
+            away: false,
             running: false,
         })
     }
@@ -542,6 +543,7 @@ fn a_restarted_daemon_retakes_claims_for_running_members_and_sweeps_memberless_w
         member: member(1),
         workspace: key(Kind::Wt),
         made_here: true,
+        away: false,
         running: true,
     });
     assert_eq!(adopted, vec![take(Kind::Wt)]);
@@ -684,4 +686,112 @@ fn every_check_has_a_distinct_token() {
         assert!(check.id.starts_with("workspace."));
         assert!(CHECKS[..index].iter().all(|earlier| earlier.id != check.id));
     }
+}
+
+/// A git worktree this host made, member 1 asleep in it.
+fn asleep_in_a_worktree() -> Run {
+    let mut run = Run::new();
+    run.added(1, Kind::Git, true);
+    run
+}
+
+fn tidy(run: &mut Run, settled: &[u8]) -> Vec<Output> {
+    run.step(Input::Tidy {
+        workspace: key(Kind::Git),
+        settled: settled.iter().copied().map(member).collect(),
+    })
+}
+
+fn tidied(run: &mut Run, removed: bool) -> Vec<Output> {
+    run.step(Input::Tidied {
+        workspace: key(Kind::Git),
+        removed,
+    })
+}
+
+const TIDY: fn() -> Vec<Output> = || {
+    vec![Output::Tidy {
+        workspace: key(Kind::Git),
+    }]
+};
+
+#[test]
+fn a_workspace_is_tidied_away_once_every_member_is_settled_and_asleep() {
+    let mut run = asleep_in_a_worktree();
+    run.added(2, Kind::Git, true);
+    assert_eq!(tidy(&mut run, &[1]), vec![], "the other is not settled");
+    run.launching(2);
+    assert_eq!(tidy(&mut run, &[1, 2]), vec![], "one is awake");
+    run.slept(2);
+    assert_eq!(tidy(&mut run, &[1, 2]), TIDY());
+    assert_eq!(tidy(&mut run, &[1, 2]), vec![], "once at a time");
+
+    // Refused, it is this host's still: tidied another time, and deleted
+    // with its last member.
+    assert_eq!(tidied(&mut run, false), vec![]);
+    assert_eq!(tidy(&mut run, &[1, 2]), TIDY());
+    tidied(&mut run, false);
+    run.removed(1, false);
+    assert_eq!(
+        run.removed(2, false),
+        vec![Output::Delete {
+            workspace: key(Kind::Git),
+            discard: false
+        }]
+    );
+
+    // A workspace a person made is never tidied away.
+    let mut run = Run::new();
+    run.added(1, Kind::Git, false);
+    assert_eq!(tidy(&mut run, &[1]), vec![]);
+}
+
+#[test]
+fn a_workspace_tidied_away_is_made_again_for_a_member_that_wakes() {
+    let remake = vec![Output::Remake {
+        workspace: key(Kind::Git),
+    }];
+    let made = |run: &mut Run, result| {
+        run.step(Input::Made {
+            workspace: key(Kind::Git),
+            result,
+        })
+    };
+    // As it is being tidied away: it waits, then has it made again.
+    let mut run = asleep_in_a_worktree();
+    tidy(&mut run, &[1]);
+    assert_eq!(run.launching(1), vec![]);
+    assert_eq!(tidied(&mut run, true), remake);
+    assert_eq!(made(&mut run, Ok(())), vec![launch(1)]);
+
+    // Known as away by a restarted daemon. A failure ends that launch, and
+    // the next asks again.
+    let mut run = Run::new();
+    run.step(Input::Added {
+        member: member(1),
+        workspace: key(Kind::Git),
+        made_here: true,
+        away: true,
+        running: false,
+    });
+    assert_eq!(tidy(&mut run, &[1]), vec![], "there is nothing to tidy");
+    assert_eq!(run.launching(1), remake);
+    assert_eq!(
+        made(&mut run, Err("in use".to_owned())),
+        vec![Output::NotMade {
+            member: member(1),
+            detail: "in use".to_owned()
+        }]
+    );
+    assert_eq!(run.launching(1), remake);
+    made(&mut run, Err("in use".to_owned()));
+
+    // Its last member gone, there is nobody to make it for.
+    assert_eq!(
+        run.removed(1, true),
+        vec![Output::Forget {
+            workspace: key(Kind::Git)
+        }]
+    );
+    assert_eq!(run.core.keys().count(), 0);
 }

@@ -35,6 +35,11 @@
 //!   waits for no other holder: the backend refuses a tree someone holds,
 //!   or a dirty one without consent, and keeps it, clearing its owner, so
 //!   it is no longer this host's.
+//! - A workspace this host made is tidied away once every member of it is
+//!   settled and asleep, when the driver says it is time. The backend
+//!   refuses one with anything unsaved, and unlike a delete it then stays
+//!   this host's, to be tidied another time. One tidied away keeps its
+//!   members, and is made again before the next of them launches.
 //!
 //! An entry lives while the workspace has a member or a job of the core's is
 //! outstanding on it, so the answer to a job always finds the entry that
@@ -149,12 +154,14 @@ pub enum Input {
     /// resolved from its folder as the daemon starts. `made_here` is what
     /// the workspace said on disk as it was resolved: this host made it. It
     /// counts for the workspace's first member; after that the core's own
-    /// record stands. `running`: its process already runs, as one a
-    /// restarted daemon adopts.
+    /// record stands. `away`: it is not on disk, having been tidied away.
+    /// `running`: its process already runs, as one a restarted daemon
+    /// adopts.
     Added {
         member: MemberId,
         workspace: Key,
         made_here: bool,
+        away: bool,
         running: bool,
     },
     /// The daemon is about to launch the member's process, to start or
@@ -183,7 +190,8 @@ pub enum Input {
         workspace: Key,
         result: Result<(), String>,
     },
-    /// [`Output::Make`] finished: the workspace exists, or could not be made.
+    /// [`Output::Make`] or [`Output::Remake`] finished: the workspace exists,
+    /// or could not be made.
     Made {
         workspace: Key,
         result: Result<(), String>,
@@ -202,6 +210,15 @@ pub enum Input {
     },
     /// [`Output::Delete`] finished.
     Deleted { workspace: Key, removal: Removal },
+    /// It is time to tidy the workspace away, if every member of it is one of
+    /// `settled`, those a person is done with.
+    Tidy {
+        workspace: Key,
+        settled: Vec<MemberId>,
+    },
+    /// [`Output::Tidy`] finished: the workspace is gone, or the backend
+    /// refused and it is as it was.
+    Tidied { workspace: Key, removed: bool },
     /// A launch read the workspace's environment, or it would not load; the
     /// member launches without it and the failure is the workspace's
     /// problem.
@@ -236,6 +253,15 @@ pub enum Output {
     /// asked for while amux's claim is held or a stop call is outstanding.
     /// Answered with [`Input::Deleted`].
     Delete { workspace: Key, discard: bool },
+    /// Remove the workspace, which can be made again: refused, and left as it
+    /// is, if anyone holds it or it has anything unsaved. Answered with
+    /// [`Input::Tidied`].
+    Tidy { workspace: Key },
+    /// Make the workspace tidied away again, where it was; answered with
+    /// [`Input::Made`].
+    Remake { workspace: Key },
+    /// The workspace tidied away has no member left to be made again for.
+    Forget { workspace: Key },
     /// The member's process may start now.
     Launch { member: MemberId },
     /// The member cannot launch: its workspace could not be made, or was
@@ -253,6 +279,8 @@ pub struct View {
     pub made_here: bool,
     /// It is being made.
     pub creating: bool,
+    /// It was tidied away, and is not made again yet.
+    pub away: bool,
     /// A hook that failed, a claim that could not be taken or an environment
     /// that would not load, as the newest of them said.
     pub problem: Option<String>,
@@ -298,8 +326,8 @@ pub const HOOKS_WITHOUT_HOOKS: Check = Check {
 };
 pub const CLAIMED_ABSENT: Check = Check {
     id: "workspace.claimed_absent",
-    sentence: "a workspace being made holds no claim, and one gone holds none beyond a claim \
-               asked for before it went",
+    sentence: "a workspace being made or tidied away holds no claim, and one gone holds none \
+               beyond a claim asked for before it went",
 };
 pub const DELETE_BESIDE_STOP: Check = Check {
     id: "workspace.delete_beside_stop",
@@ -346,6 +374,12 @@ enum Phase {
     Ready,
     /// Its delete is outstanding.
     Deleting,
+    /// Its tidying is outstanding: a member that wakes waits for the answer.
+    Tidying,
+    /// It was tidied away, and is made again for the next member to wake.
+    Away,
+    /// It was tidied away and is being made again.
+    Remaking,
     /// Nothing of it exists that the core knows of: its make failed, or it
     /// was removed.
     Absent,
@@ -503,6 +537,7 @@ impl Workspaces {
             workspace: key.clone(),
             made_here: workspace.made_here,
             creating: workspace.phase == Phase::Creating,
+            away: matches!(workspace.phase, Phase::Away | Phase::Remaking),
             problem: workspace.problem.as_ref().map(|(_, detail)| detail.clone()),
         })
     }
@@ -536,8 +571,8 @@ impl Workspaces {
     ///   is taking it, and a held claim has an awake member;
     /// - no stop-when-unheld call is outstanding beside this host's start
     ///   job, and either is outstanding only on a kind with hooks;
-    /// - a workspace being made holds no claim, and one gone holds none
-    ///   beyond a claim asked for before it went, whose answer releases it;
+    /// - a workspace being made or tidied away holds no claim, and one gone
+    ///   holds none beyond a claim asked for before it went, whose answer releases it;
     /// - no delete is outstanding beside a stop-when-unheld call;
     /// - a workspace without members is kept only while a job of the core's
     ///   is outstanding on it;
@@ -554,7 +589,7 @@ impl Workspaces {
                 .any(|awake| *awake == Awake::Running);
             if running
                 && workspace.claim == Claim::None
-                && matches!(workspace.phase, Phase::Ready | Phase::Deleting)
+                && !matches!(workspace.phase, Phase::Creating | Phase::Absent)
             {
                 return Err(broken(RUNNING_WITHOUT_CLAIM, key, workspace));
             }
@@ -568,7 +603,9 @@ impl Workspaces {
                 return Err(broken(HOOKS_WITHOUT_HOOKS, key, workspace));
             }
             let claimed = match workspace.phase {
-                Phase::Creating => workspace.claim != Claim::None,
+                Phase::Creating | Phase::Tidying | Phase::Away | Phase::Remaking => {
+                    workspace.claim != Claim::None
+                }
                 Phase::Absent => workspace.claim == Claim::Held,
                 Phase::Ready | Phase::Deleting => false,
             };
@@ -582,7 +619,7 @@ impl Workspaces {
                 && workspace.claim != Claim::Taking
                 && !workspace.starting
                 && !workspace.waiter
-                && !matches!(workspace.phase, Phase::Creating | Phase::Deleting)
+                && matches!(workspace.phase, Phase::Ready | Phase::Absent | Phase::Away)
             {
                 return Err(broken(IDLE_ENTRY, key, workspace));
             }
@@ -635,6 +672,8 @@ impl Workspaces {
             | Input::Started { workspace, .. }
             | Input::Stopped { workspace, .. }
             | Input::Deleted { workspace, .. }
+            | Input::Tidy { workspace, .. }
+            | Input::Tidied { workspace, .. }
             | Input::Environment { workspace, .. } => keys.push(workspace.clone()),
         }
         keys
@@ -670,17 +709,19 @@ impl Workspaces {
                 member,
                 workspace,
                 made_here,
+                away,
                 running,
             } => {
                 self.detach(member, &workspace);
                 let made_here = made_here && workspace.kind.makes();
+                let phase = if away { Phase::Away } else { Phase::Ready };
                 let entry = self
                     .workspaces
                     .entry(workspace.clone())
-                    .or_insert_with(|| Workspace::new(made_here, Phase::Ready));
+                    .or_insert_with(|| Workspace::new(made_here, phase));
                 // A workspace resolved from its folder exists, whatever the
                 // core last knew of it.
-                if entry.phase == Phase::Absent {
+                if matches!(entry.phase, Phase::Absent | Phase::Away) && !away {
                     entry.phase = Phase::Ready;
                     entry.made_here = made_here;
                 }
@@ -754,11 +795,16 @@ impl Workspaces {
                 let Some(entry) = self.workspaces.get_mut(&workspace) else {
                     return;
                 };
-                if entry.phase != Phase::Creating {
+                if !matches!(entry.phase, Phase::Creating | Phase::Remaking) {
                     return;
                 }
                 match result {
                     Ok(()) => entry.phase = Phase::Ready,
+                    // Still to be made again, for the next member to wake.
+                    Err(detail) if entry.phase == Phase::Remaking => {
+                        entry.phase = Phase::Away;
+                        entry.not_made(&detail, out);
+                    }
                     // What is left of it is still this host's to remove
                     // with its last member.
                     Err(detail) => {
@@ -810,6 +856,34 @@ impl Workspaces {
                     Removal::Kept => entry.phase = Phase::Ready,
                 }
             }
+            Input::Tidy { workspace, settled } => {
+                let Some(entry) = self.workspaces.get_mut(&workspace) else {
+                    return;
+                };
+                let finished = !entry.members.is_empty()
+                    && entry.members.keys().all(|member| settled.contains(member));
+                if finished
+                    && entry.made_here
+                    && entry.phase == Phase::Ready
+                    && !entry.awake()
+                    && entry.claim == Claim::None
+                    && !entry.starting
+                    && !entry.waiter
+                {
+                    entry.phase = Phase::Tidying;
+                    out.push(Output::Tidy { workspace });
+                }
+            }
+            Input::Tidied { workspace, removed } => {
+                if let Some(entry) = self.workspaces.get_mut(&workspace)
+                    && entry.phase == Phase::Tidying
+                {
+                    entry.phase = if removed { Phase::Away } else { Phase::Ready };
+                    if removed {
+                        entry.problem = None;
+                    }
+                }
+            }
             Input::Environment { workspace, result } => {
                 if let Some(entry) = self.workspaces.get_mut(&workspace) {
                     entry.note(Source::Environment, result);
@@ -846,6 +920,21 @@ impl Workspaces {
         };
         let kind = key.kind;
         let awake = workspace.awake();
+
+        if workspace.phase == Phase::Away {
+            if awake {
+                workspace.phase = Phase::Remaking;
+                out.push(Output::Remake {
+                    workspace: key.clone(),
+                });
+            } else if workspace.members.is_empty() {
+                workspace.phase = Phase::Absent;
+                workspace.made_here = false;
+                out.push(Output::Forget {
+                    workspace: key.clone(),
+                });
+            }
+        }
 
         // A claim nothing awake needs goes, and the stop it held off is owed.
         if workspace.claim == Claim::Held && !awake {

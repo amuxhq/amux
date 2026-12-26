@@ -1543,6 +1543,17 @@ impl CoreThread {
                 }
                 Ok(false) => WorkspaceJob::TakeClaim { workspace },
             },
+            // A terminal open there is somebody still at work in it.
+            WorkspaceJob::Inspect { workspace }
+                if runtime
+                    .terminals_started()
+                    .is_some_and(|terminals| terminals.any_under(&workspace.id)) =>
+            {
+                let tidied = None;
+                return self
+                    .again
+                    .push_back(done(WorkspaceDone::Inspected { workspace, tidied }));
+            }
             job => job,
         };
         let inputs = self.inputs.clone();

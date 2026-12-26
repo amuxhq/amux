@@ -112,6 +112,30 @@ pub struct RecentDirectories {
     pub removed: std::collections::BTreeSet<String>,
 }
 
+/// A worktree removed once its chats were settled, and what makes it again.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TidiedWorktree {
+    /// Its root: the folder its agents' rows name, or one above it.
+    pub path: String,
+    /// It was a wt tree, rather than a git worktree.
+    pub by_wt: bool,
+    /// The main checkout of its repository.
+    pub repository: String,
+    /// The branch it had checked out.
+    pub branch: String,
+    /// The commit that branch was at, should the branch be gone.
+    pub head: String,
+}
+
+/// Where the offer to clear the worktrees whose chats were settled before
+/// this host removed any by itself stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorktreeOffer {
+    /// A worktree settled by then is left alone.
+    pub settled_before_ms: i64,
+    pub answered: bool,
+}
+
 /// An agent by the host that owns it and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AgentKey {

@@ -536,8 +536,7 @@ pub struct ProfileRuntime {
     /// What the person's devices share, kept apart from the core and store.
     pub(crate) shared: Arc<crate::shared::Shared>,
     /// The workspaces agents run in: the backends that make, hold, start,
-    /// stop and remove them, and the worktrees made without the
-    /// workspaces experiment.
+    /// stop and remove them.
     workspaces: Arc<crate::workspaces::Workspaces>,
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.

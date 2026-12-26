@@ -1,4 +1,5 @@
-//! What an edit the agent asks to make would change, line by line.
+//! What an edit the agent asks to make would change, line by line, or how it
+//! would have its repository set up.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -83,7 +84,9 @@ impl Patches {
     /// A patch is shown plain until its colours come.
     pub fn work(&mut self, asks: Option<(&ChatId, &Shared<AskCard>)>) -> Option<Work> {
         let edit = asks.and_then(|(chat, card)| match &card.body {
-            AskBody::Edit { path, patch, .. } => Some((chat, card, path, patch)),
+            AskBody::Edit { path, patch, .. } | AskBody::SetUp { path, patch, .. } => {
+                Some((chat, card, path, patch))
+            }
             _ => None,
         });
         let Some((chat, card, path, patch)) = edit else {

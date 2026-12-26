@@ -144,9 +144,14 @@ fn wants(said: &Said, provider: &str) -> String {
         Said::Died { detail } => or(detail, "Stopped unexpectedly"),
         // Told in a notification, never on a row.
         Said::TerminalFinished { command, .. } => first_line(command).to_owned(),
-        Said::SetUpWaits { repository } => {
-            format!("Open amux to finish setting up {repository}")
-        }
+        Said::SetUpProposed {
+            repository,
+            changes: false,
+        } => format!("Wants to set up sandboxes for {repository}"),
+        Said::SetUpProposed {
+            repository,
+            changes: true,
+        } => format!("Wants to change {repository}’s setup"),
     }
 }
 

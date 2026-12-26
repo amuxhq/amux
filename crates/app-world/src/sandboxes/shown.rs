@@ -1,7 +1,7 @@
 //! The sandboxes every app's storybook shows: boat is connected, and has
 //! sandboxes of two repositories.
 
-use wire::{SandboxPower, SandboxSize, SandboxStatus, SetUpStanding};
+use wire::{SandboxPower, SandboxSize, SandboxStatus, SetUpProposal, SetUpScript};
 
 use super::Sandboxes;
 
@@ -24,9 +24,48 @@ fn signed_in(program: &str) -> wire::ProgramSignInStatus {
 fn repository(address: &str) -> wire::SandboxRepositoryStatus {
     wire::SandboxRepositoryStatus {
         address: address.to_owned(),
-        set_up_standing: SetUpStanding::Ready as i32,
+        copies: vec![wire::PreparedCopy::default()],
+        set_up: Some(wire::SharedSetUpScript {
+            script: Some(set_up("")),
+            ..Default::default()
+        }),
         ..Default::default()
     }
+}
+
+/// How shop is set up, with a `line` more than it once was.
+fn set_up(line: &str) -> SetUpScript {
+    SetUpScript {
+        setup: format!(
+            "set -e\nmise install\ndocker compose up -d --wait postgres redis\n{line}bundle \
+             install\nyarn install --immutable\nbin/rails db:prepare\n"
+        ),
+        resume: String::new(),
+    }
+}
+
+/// `agent` in this sandbox proposes how shop is set up.
+pub fn proposes(sandbox: &mut SandboxStatus, agent: &[u8]) {
+    let summary = "Installs Ruby and Node, runs Postgres and Redis, and fills the database. \
+                   Paying at checkout won’t work without a Stripe key.";
+    sandbox.proposal = Some(SetUpProposal {
+        number: 1,
+        agent_id: agent.to_vec(),
+        script: Some(set_up("")),
+        summary: summary.to_owned(),
+    });
+}
+
+/// `agent` in this sandbox proposes another line for how shop is set up.
+pub fn proposes_a_change(sandbox: &mut SandboxStatus, agent: &[u8]) {
+    let summary = "Product photos are resized with libvips now, and new sandboxes don’t have it.";
+    sandbox.proposal = Some(SetUpProposal {
+        number: 1,
+        agent_id: agent.to_vec(),
+        script: Some(set_up("sudo apt-get install -y libvips\n")),
+        summary: summary.to_owned(),
+    });
+    sandbox.proposal_replaces = Some(set_up(""));
 }
 
 impl Sandboxes {
@@ -52,6 +91,7 @@ impl Sandboxes {
             from_outside,
             comments: 2,
             checks_failing: number == 482,
+            author: if from_outside { "pat-dev" } else { "ada" }.to_owned(),
         };
         let branch = |name: &str, unpushed_commits| wire::StartBranch {
             name: name.to_owned(),
@@ -71,13 +111,15 @@ impl Sandboxes {
         self.start_points.insert(SHOP.to_owned(), from);
     }
 
-    /// One repository has a file of secrets and the other is not set up,
+    /// One repository has a file of secrets and the other cannot be set up,
     /// sandboxes are awake and asleep, and Codex is signed out there.
     pub fn in_use(&mut self) {
         self.all_well();
         self.said.sign_ins[1].works = false;
         self.said.repositories[0].env_paths = vec![".env".to_owned()];
-        self.said.repositories[1].set_up_standing = SetUpStanding::Failed as i32;
+        let site = &mut self.said.repositories[1];
+        (site.copies, site.set_up) = (Vec::new(), None);
+        site.not_set_up = "The database needs a file only your team has.".to_owned();
         let each = [(SHOP, true), (SHOP, false), (SHOP, false), (SITE, false)];
         let each = each.into_iter().zip(0u8..);
         let each = each.map(|((repository, awake), n)| SandboxStatus {

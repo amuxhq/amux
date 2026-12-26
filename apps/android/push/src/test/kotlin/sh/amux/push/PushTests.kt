@@ -101,7 +101,7 @@ class SealedPushTests {
             "died" to "Stopped unexpectedly: exited with status 1",
             "a terminal's command failed" to "cargo test --workspace failed · exit 101 · 3m 12s",
             "a terminal's command finished" to "npm run build finished · 45s",
-            "a repository's setup waits" to "Open amux to finish setting up shop",
+            "an agent proposes a setup" to "Wants to set up sandboxes for shop",
         )
         assertEquals(expected.keys, fixture.cases.map { it.name }.toSet())
         for (sample in fixture.cases) {

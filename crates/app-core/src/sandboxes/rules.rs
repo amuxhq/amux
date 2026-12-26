@@ -57,16 +57,8 @@ impl Sandboxes {
                 let not_done = format!("The size for {name} wasn’t changed.");
                 self.goes(SandboxesAct::SetSize { repository, size }, not_done, sent);
             }
-            SandboxesAct::SetUp(repository) => {
-                let set_up = wire::SetUpRepositoryRequest {
-                    repository: repository.clone(),
-                    // The one last used.
-                    provider_id: Vec::new(),
-                };
-                let sent = Sent::SetUp(cx.profile(profile).change(set_up));
-                let name = words::repository(&repository);
-                let not_done = format!("Setting up {name} didn’t start.");
-                self.goes(SandboxesAct::SetUp(repository), not_done, sent);
+            SandboxesAct::ViewScript(repository) => {
+                self.sheet = Some(Sheet::Script(repository));
             }
             SandboxesAct::FindEnv(repository) => {
                 self.sheet = Some(Sheet::Env(EnvFiles::find(profile, repository, cx)));
@@ -103,14 +95,6 @@ impl Sandboxes {
                         agent,
                     })
                 });
-            }
-            SandboxesAct::StartWithoutSetup(sandbox) => {
-                let start = wire::StartWithoutSetupRequest {
-                    sandbox_id: sandbox.0.clone(),
-                };
-                let sent = Sent::WithoutSetup(cx.profile(profile).change(start));
-                let not_done = "It still waits for setup.".to_owned();
-                self.goes(SandboxesAct::StartWithoutSetup(sandbox), not_done, sent);
             }
             SandboxesAct::UseBigger(sandbox) => {
                 let bigger = wire::UseBiggerMachineRequest {

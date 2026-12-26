@@ -79,9 +79,9 @@ message AgentSpec {
   // break, before it stops its provider process; the next message resumes it.
   // Zero never suspends.
   uint64 suspend_after_ms = 19;
-  // It works out how its sandbox's repository is set up, and may have that
-  // checked: its tools have `check_setup`.
-  bool sets_up = 20;
+  // It works in a sandbox: where its repository does not say itself how it is
+  // set up, its tools have `propose_setup`.
+  bool in_sandbox = 20;
   // What experiments tell the agent process, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A process reads only the entries of the versions it implements and

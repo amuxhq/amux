@@ -131,34 +131,36 @@ impl Drop for Ends {
 
 impl World {
     /// The first of `devices` is connected to the provider, and shares it.
-    /// How to set the shop up was given up before, so its tasks start at once
-    /// on machines of their own.
+    /// The shop says itself how it is set up, which its tasks do each on
+    /// their own machine: no copy is made of it.
     pub(crate) async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
         let files = [(".agents/setup", "echo ready > node_modules\n")];
         let world = Self::with(devices, traits, steps, &files).await;
         for device in [devices[0], STRANGER] {
             if devices.contains(&device) {
-                let known = wire::SharedSetUp {
-                    run: Some(wire::SetUpRun {
-                        carried_by_host_id: host_id(&world.net, device).as_bytes().to_vec(),
-                        standing: wire::SetUpStanding::Failed as i32,
-                        ..wire::SetUpRun::default()
-                    }),
-                    ..wire::SharedSetUp::default()
-                };
-                let runtime = world.net.runtime(device).unwrap();
-                let known = known.encode_to_vec();
-                runtime
-                    .shared()
-                    .set(&format!("set-up/{SHOP}"), known)
-                    .unwrap();
+                world.makes_no_copy(device, SHOP);
             }
         }
         world
     }
 
-    /// The same with nothing known of how to set the shop up, which has
-    /// `files` in it.
+    /// `device` has the setup of `address` made into a copy no more today.
+    pub(crate) fn makes_no_copy(&self, device: &str, address: &str) {
+        let runtime = self.net.runtime(device).unwrap();
+        let known = wire::SharedSetUp {
+            run: Some(wire::SetUpRun {
+                carried_by_host_id: runtime.host().as_bytes().to_vec(),
+                began_at_ms: jiff::Timestamp::now().as_millisecond(),
+                standing: wire::SetUpStanding::Failed as i32,
+                ..wire::SetUpRun::default()
+            }),
+            ..wire::SharedSetUp::default()
+        };
+        let name = format!("set-up/{address}");
+        runtime.shared().set(&name, known.encode_to_vec()).unwrap();
+    }
+
+    /// The same with nobody having set the shop up, which has `files` in it.
     pub(crate) async fn with(
         devices: &[&str],
         traits: Traits,
@@ -289,20 +291,29 @@ impl World {
     }
 
     pub(crate) async fn start_with(&self, device: &str, first: Option<wire::PromptSubmission>) {
+        let asked = self.task("open-the-shop", first);
+        self.service(device).await.start_task(asked).await.unwrap();
+    }
+
+    /// The world's sandbox, for an agent called `name`.
+    pub(crate) fn task(
+        &self,
+        name: &str,
+        first: Option<wire::PromptSubmission>,
+    ) -> wire::StartTaskRequest {
         let agent = wire::CreateAgentRequest {
             agent_id: self.agent.as_bytes().to_vec(),
-            name: Some("open-the-shop".into()),
+            name: Some(name.into()),
             provider: "claude".into(),
             initial_prompt: first,
             ..wire::CreateAgentRequest::default()
         };
-        let asked = wire::StartTaskRequest {
+        wire::StartTaskRequest {
             sandbox_id: self.sandbox.as_bytes().to_vec(),
             repository: SHOP.into(),
             agent: Some(agent),
             ..wire::StartTaskRequest::default()
-        };
-        self.service(device).await.start_task(asked).await.unwrap();
+        }
     }
 
     fn chat(&self) -> wire::AgentRef {
@@ -954,13 +965,12 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     use wire::SandboxPower::{Asleep, Awake, Starting};
     until_said(&mut said, "it to start", |now| of(now, Starting)).await;
     let awake = until_said(&mut said, "its repository to be ready", |now| {
-        of(now, Awake).filter(|one| one.step() == wire::SandboxStep::Failed)
+        of(now, Awake).filter(|one| one.step() == wire::SandboxStep::Ready)
     })
     .await;
     assert_eq!(awake.sandbox_id, world.sandbox.as_bytes());
     assert_eq!(awake.repository, SHOP);
-    // It started without the setup, which was given up.
-    assert_eq!(awake.trouble(), wire::SandboxTrouble::SetUpFailed);
+    assert_eq!(awake.trouble(), wire::SandboxTrouble::Unspecified);
     let size = awake.size.unwrap();
     let default = facts.default_size;
     assert_eq!(

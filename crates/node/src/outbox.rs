@@ -207,7 +207,7 @@ mod tests {
             }
             .encode_to_vec(),
             terminal: None,
-            set_up_waits: None,
+            set_up: None,
             recipients: vec![PushRecipient {
                 host_id: vec![4; 16],
                 push_key: push_key(),

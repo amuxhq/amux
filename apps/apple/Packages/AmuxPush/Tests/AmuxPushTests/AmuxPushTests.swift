@@ -86,7 +86,7 @@ final class SealedPushTests: XCTestCase {
             "died": "Stopped unexpectedly: exited with status 1",
             "a terminal's command failed": "cargo test --workspace failed · exit 101 · 3m 12s",
             "a terminal's command finished": "npm run build finished · 45s",
-            "a repository's setup waits": "Open amux to finish setting up shop",
+            "an agent proposes a setup": "Wants to set up sandboxes for shop",
         ]
         XCTAssertEqual(Set(expected.keys), Set(fixture.cases.map(\.name)))
         for sample in fixture.cases {

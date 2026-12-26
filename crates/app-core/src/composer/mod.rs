@@ -18,7 +18,7 @@ mod rules;
 pub mod session;
 mod view;
 
-pub(crate) use rules::{accepted, show_prompt};
+pub(crate) use rules::{accepted, say, show_prompt};
 use ui_state::InputId;
 pub use view::{CommandOffer, ComposerKeys, ComposerView, QueuedView, SendOrStop, UnderwayView};
 use wire::{Attachment, ByteKey, PromptInput};

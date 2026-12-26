@@ -15,7 +15,7 @@ use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
 use wire::list_start_points_request::Of;
 use wire::start_from::At;
-use wire::{ErrorCode, SetUpStanding, StartFrom, SubscribeSandboxesResponse};
+use wire::{ErrorCode, StartFrom, SubscribeSandboxesResponse};
 
 use crate::pairing::{Typed, fleet_of};
 use crate::verbs::Create;
@@ -225,12 +225,11 @@ pub async fn start(
     let shop = repository_name(&repository);
     println!("✓ {agent} is starting in {shop}{on}");
     let held = said.repositories.iter().find(|at| at.address == repository);
-    match held.map_or(SetUpStanding::Unspecified, |at| at.set_up_standing()) {
-        SetUpStanding::Ready | SetUpStanding::Failed => {}
-        SetUpStanding::Unspecified | SetUpStanding::Working => println!(
-            "  {shop} isn't set up for sandboxes yet, so amux does that first. {agent} starts \
-             when it's done."
-        ),
+    if held.is_none_or(|at| at.sets_up_first) {
+        println!(
+            "  This is the first sandbox for {shop}, so it's set up before {agent} starts on your \
+             task. It takes a few minutes, once."
+        );
     }
     Ok(())
 }

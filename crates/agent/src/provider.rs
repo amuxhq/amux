@@ -1059,6 +1059,8 @@ fn claude_launch(
     let allow: Vec<String> = tools
         .iter()
         .flat_map(|_| crate::tools::unasked())
+        // The person is asked by amux itself.
+        .chain(spec.in_sandbox.then_some(wire::PROPOSE_SETUP_TOOL))
         .map(|tool| format!("mcp__{}__{tool}", interpret::AMUX_TOOL_SERVER))
         .chain([format!("Read(/{}/**)", rule_path(&dir.join(dir::BLOBS)))])
         .collect();

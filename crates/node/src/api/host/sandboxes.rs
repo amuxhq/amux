@@ -2,9 +2,9 @@
 //!
 //! Answered by the node the client is attached to, never on a link: it acts
 //! on the providers itself, with every other device off. An agent may start
-//! a task, and the one that works out how a repository is set up may have that
-//! checked, and nothing else here: the rest spends its person's money or opens
-//! their accounts.
+//! a task, and one in a sandbox may propose how its repository is set up, and
+//! nothing else here: the rest spends its person's money or opens their
+//! accounts.
 
 use std::sync::{Arc, Weak};
 
@@ -13,19 +13,19 @@ use tonic::service::RoutesBuilder;
 use tonic::{Request, Response, Status, Streaming};
 use wire::sandbox_service_server::SandboxService;
 use wire::{
-    CheckSetUpRequest, CheckSetUpResponse, ConnectSandboxProviderRequest,
+    AnswerSetUpRequest, AnswerSetUpResponse, ConnectSandboxProviderRequest,
     ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
     DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
     DisconnectSandboxProviderResponse, ErrorCode, FindEnvFilesRequest, FindEnvFilesResponse,
-    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, RecoverMachineRequest,
-    RecoverMachineResponse, SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse,
-    SetEnvFileRequest, SetEnvFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse,
-    SetUpRepositoryRequest, SetUpRepositoryResponse, ShareEnvFilesRequest, ShareEnvFilesResponse,
-    SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse,
-    StartTaskRequest, StartTaskResponse, StartWithoutSetupRequest, StartWithoutSetupResponse,
-    SubscribeSandboxesRequest, SubscribeSandboxesResponse, UseBiggerMachineRequest,
-    UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
-    connect_sandbox_provider_request, sign_in_for_sandboxes_request,
+    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest,
+    ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
+    SetDeviceYoursRequest, SetDeviceYoursResponse, SetEnvFileRequest, SetEnvFileResponse,
+    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareEnvFilesRequest,
+    ShareEnvFilesResponse, SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest,
+    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
+    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
+    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
+    sign_in_for_sandboxes_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -192,40 +192,40 @@ impl SandboxService for Sandboxes {
         Ok(Response::new(said.boxed()))
     }
 
-    async fn start_without_setup(
+    async fn propose_set_up(
         &self,
-        request: Request<StartWithoutSetupRequest>,
-    ) -> Result<Response<StartWithoutSetupResponse>, Status> {
-        let runtime = self.of_a_person(&request)?;
-        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
-        runtime.start_without_set_up(host).map_err(status)?;
-        Ok(Response::new(StartWithoutSetupResponse {}))
+        request: Request<ProposeSetUpRequest>,
+    ) -> Result<Response<ProposeSetUpResponse>, Status> {
+        let runtime = upgrade(&self.runtime)?;
+        let refused = |said| status(wire_error(ErrorCode::FailedPrecondition, said));
+        let agent = match Caller::of(&request)? {
+            Caller::Agent { agent, .. } if agent.host == runtime.host() => agent.agent,
+            _ => {
+                return Err(refused(
+                    "only an agent proposes a setup, in its own sandbox",
+                ));
+            }
+        };
+        let sandboxed = runtime
+            .sandboxed()
+            .ok_or_else(|| refused("only in a sandbox is a repository's setup proposed"))?;
+        let summary = request.into_inner().summary;
+        let said = sandboxed.propose_set_up(&runtime, agent.as_bytes().to_vec(), summary);
+        let said = said.await.map_err(status)?;
+        Ok(Response::new(ProposeSetUpResponse { said }))
     }
 
-    async fn set_up_repository(
+    async fn answer_set_up(
         &self,
-        request: Request<SetUpRepositoryRequest>,
-    ) -> Result<Response<SetUpRepositoryResponse>, Status> {
+        request: Request<AnswerSetUpRequest>,
+    ) -> Result<Response<AnswerSetUpResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let asked = request.into_inner();
+        let sandbox = named_host(&asked.sandbox_id).map_err(status)?;
         runtime
-            .set_up_repository(&asked.repository, asked.provider_id)
+            .answer_set_up(sandbox, asked.number, asked.answer())
             .map_err(status)?;
-        Ok(Response::new(SetUpRepositoryResponse {}))
-    }
-
-    async fn check_set_up(
-        &self,
-        request: Request<CheckSetUpRequest>,
-    ) -> Result<Response<CheckSetUpResponse>, Status> {
-        let runtime = upgrade(&self.runtime)?;
-        let sandboxed = runtime.sandboxed().ok_or_else(|| {
-            let said = "only in a sandbox is a repository's setup worked out";
-            status(wire_error(ErrorCode::FailedPrecondition, said))
-        })?;
-        let checked = sandboxed.check_set_up(request.into_inner()).await;
-        checked.map_err(status)?;
-        Ok(Response::new(CheckSetUpResponse {}))
+        Ok(Response::new(AnswerSetUpResponse {}))
     }
 
     async fn set_repository_size(

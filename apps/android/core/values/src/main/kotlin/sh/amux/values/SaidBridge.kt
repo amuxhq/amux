@@ -18,7 +18,8 @@ fun liftSaid(data: SaidData): PushSaid = when (data) {
     is SaidData.UsageLimit -> PushSaid.UsageLimit(resetsAtMs = data.resetsAtMs)
     is SaidData.Failed -> PushSaid.Failed(message = data.message)
     is SaidData.Died -> PushSaid.Died(detail = data.detail)
-    is SaidData.SetUpWaits -> PushSaid.SetUpWaits(repository = data.repository)
+    is SaidData.SetUpProposed ->
+        PushSaid.SetUpProposed(repository = data.repository, changes = data.changes)
     is SaidData.TerminalFinished -> PushSaid.TerminalFinished(
         terminal = data.terminal,
         command = data.command,
@@ -38,7 +39,8 @@ fun lowerSaid(said: PushSaid): SaidData = when (said) {
     is PushSaid.UsageLimit -> SaidData.UsageLimit(resetsAtMs = said.resetsAtMs)
     is PushSaid.Failed -> SaidData.Failed(message = said.message)
     is PushSaid.Died -> SaidData.Died(detail = said.detail)
-    is PushSaid.SetUpWaits -> SaidData.SetUpWaits(repository = said.repository)
+    is PushSaid.SetUpProposed ->
+        SaidData.SetUpProposed(repository = said.repository, changes = said.changes)
     is PushSaid.TerminalFinished -> SaidData.TerminalFinished(
         terminal = said.terminal,
         command = said.command,

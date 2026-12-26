@@ -205,8 +205,9 @@ pub enum SaidData {
         exit_code: Option<i32>,
         duration_ms: u64,
     },
-    SetUpWaits {
+    SetUpProposed {
         repository: String,
+        changes: bool,
     },
 }
 
@@ -266,7 +267,13 @@ uniffi::custom_type!(Said, SaidData, {
         Said::UsageLimit { resets_at_ms } => SaidData::UsageLimit { resets_at_ms },
         Said::Failed { message } => SaidData::Failed { message },
         Said::Died { detail } => SaidData::Died { detail },
-        Said::SetUpWaits { repository } => SaidData::SetUpWaits { repository },
+        Said::SetUpProposed {
+            repository,
+            changes,
+        } => SaidData::SetUpProposed {
+            repository,
+            changes,
+        },
         Said::TerminalFinished {
             terminal,
             command,
@@ -290,7 +297,13 @@ uniffi::custom_type!(Said, SaidData, {
         SaidData::UsageLimit { resets_at_ms } => Said::UsageLimit { resets_at_ms },
         SaidData::Failed { message } => Said::Failed { message },
         SaidData::Died { detail } => Said::Died { detail },
-        SaidData::SetUpWaits { repository } => Said::SetUpWaits { repository },
+        SaidData::SetUpProposed {
+            repository,
+            changes,
+        } => Said::SetUpProposed {
+            repository,
+            changes,
+        },
         SaidData::TerminalFinished {
             terminal,
             command,

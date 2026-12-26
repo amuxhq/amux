@@ -106,11 +106,13 @@ pub enum Said {
         exit_code: Option<i32>,
         duration_ms: u64,
     },
-    /// Setting a repository up waits for the device this goes to, which alone
-    /// carries it on: pushed, never on a row.
-    SetUpWaits {
+    /// An agent in a sandbox proposes how its repository is set up: pushed,
+    /// never on a row.
+    SetUpProposed {
         /// As its person calls it: `shop`.
         repository: String,
+        /// It changes the setup there is.
+        changes: bool,
     },
 }
 

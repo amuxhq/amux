@@ -11,7 +11,7 @@ use app_world::{Machine, Sandboxes, World};
 use crossterm::event::KeyCode;
 use tui::Theme;
 use ui_state::AgentKey;
-use wire::SandboxTrouble;
+use wire::{SandboxStatus, SandboxTrouble};
 
 use super::Shown;
 use super::world::{press, term};
@@ -262,12 +262,47 @@ fn in_chat(theme: Theme) -> (Seen, Machine, AgentKey) {
 }
 
 fn trouble(theme: Theme, trouble: SandboxTrouble) -> Shown {
-    let (mut seen, sandbox, _) = in_chat(theme);
+    said_of(theme, |said, _| said.trouble = trouble as i32).into()
+}
+
+/// The chat once its device says of the sandbox what `change` makes of it.
+fn said_of(theme: Theme, change: impl FnOnce(&mut SandboxStatus, &AgentKey)) -> Seen {
+    let (mut seen, sandbox, agent) = in_chat(theme);
     let mut said = shown::one(sandbox.host_id());
-    said.trouble = trouble as i32;
+    change(&mut said, &agent);
     seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
     seen.w.settle();
     seen.draw();
+    seen
+}
+
+pub fn set_up(theme: Theme) -> Shown {
+    said_of(theme, |said, agent| shown::proposes(said, &agent.agent)).into()
+}
+
+/// The chat works on the pull request of a stranger.
+pub fn set_up_change(theme: Theme) -> Shown {
+    let changes = |said: &mut SandboxStatus, agent: &AgentKey| {
+        shown::proposes_a_change(said, &agent.agent);
+        said.outside_author = Some("pat-dev".to_owned());
+    };
+    said_of(theme, changes).into()
+}
+
+pub fn set_up_ready(theme: Theme) -> Shown {
+    let ready = |said: &mut SandboxStatus, agent: &AgentKey| {
+        said.set_up_ready = Some(wire::SetUpReady {
+            agent_id: agent.agent.clone(),
+            at_ms: i64::MAX,
+        });
+    };
+    said_of(theme, ready).into()
+}
+
+pub fn set_up_script(theme: Theme) -> Shown {
+    let mut seen = said_of(theme, |_, _| {});
+    let script = SandboxesAct::ViewScript(SHOP.to_owned());
+    does(&mut seen, script);
     seen.into()
 }
 

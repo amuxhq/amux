@@ -43,10 +43,19 @@ pub struct Push {
     /// notice: under the terminals experiment, raised by the node rather
     /// than the core.
     pub terminal: Option<TerminalFinished>,
-    /// The repository whose setup waits for the device this goes to, also
-    /// in place of a notice.
-    pub set_up_waits: Option<String>,
+    /// The setup an agent in a sandbox proposes to its person, also in place
+    /// of a notice.
+    pub set_up: Option<SetUpProposed>,
     pub recipients: Vec<PushRecipient>,
+}
+
+/// A setup that waits for its person's answer.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SetUpProposed {
+    /// As its person calls it: `shop`.
+    pub repository: String,
+    /// It changes the setup there is.
+    pub changes: bool,
 }
 
 /// A long command that finished in a terminal nobody watched.

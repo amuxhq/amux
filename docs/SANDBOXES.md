@@ -140,46 +140,59 @@ An agent on a bare clone spends its first ten minutes installing packages. So
 a repository is set up once, on a machine whose disk is kept, and every later
 sandbox of it is made from that copy.
 
-**A setup goes by trials.** A trial is a fresh machine no agent was ever on.
-It clones the default branch, runs `.agents/setup` twice, since later work
-runs it again over itself. It then puts the `.env` files back as the person
-has them, since a later sandbox gets them so and not with what setup wrote in
-them, and runs `.agents/resume` and the checks. If all of that works its disk
-is cleaned and kept. The first trial is of what is known:
-the script the person's devices have, else the repository's own. Where there
-is none, or it does not do, a chat in a sandbox of its own works one out. Its
-agent writes the two files and calls [`check_setup`](AGENT_TOOLS.md#check_setup)
-with the commands that show the project works; each such offer gets a trial,
-and the chat is told what came of it. The chat's own disk is never kept: what
-its agent did by hand is on it, and so are its sign-ins.
+**The first agent there works it out,** in the chat its person started and
+before their task. It is told to in its standing instructions
+(`node::sandboxed::instructions`), which never show in the chat. It writes
+`.agents/setup` (run once on a disk) and `.agents/resume` (run at every start
+of the machine), calls [`propose_setup`](AGENT_TOOLS.md#propose_setup) and goes
+on without waiting. Only the first is told so: once anybody has proposed, said
+yes or said no, later agents are not, and a subagent is told to skip it. An
+agent that finds it cannot be set up calls the tool with no script written, and
+its reason is said beside the repository.
 
-**A task waits until the setup passed or was given up.** Three scripts of the
-chat's that fail, an agent that stops twice with nothing offered, a deleted
-chat, three lost machines or a repository that cannot be cloned give it up.
-Tasks then start on bare machines, and their agents are told what did not
-work. The person can start one without waiting at any time.
+**Only the person saves it.** The newest proposal of each sandbox is in the
+shared list (`set-up-proposal/<sandbox>`), so any of the person's devices can
+show it, and take the answer, while the sandbox sleeps. What a yes saves is
+exactly what the card showed (`set-up-script/<address>`). A no is remembered
+for exactly that script, by its hash. A script that says what is already saved
+asks nothing. The agent's own machine changes nothing for others, so an agent
+misled by what it reads can only ask. Where the chat works on a pull request
+of somebody who cannot push to the repository, the card says whose it is.
 
-**One device carries a setup,** the one whose task began it, unlike
-everything else about sandboxes. Its steps are long, and each decides the
-next, so two devices at it would try everything twice. It keeps its progress
-in the shared list (`SharedSetUp.run`) and writes down which machine it is
-about to make before making it, so it carries on after a restart from any
-step. If it is away when a trial or the chat has something for it, that
-sandbox stays up and sends it a notification, and the other devices say which
-one to open. Unpairing it frees the repository to be set up by another.
+**A yes is tried before it is used.** It runs once, on a clean machine that no
+agent was ever on, with a clone of the default branch. If it works that disk
+is cleaned and kept, and the chat says that new sandboxes start ready. If it
+does not, what was saved before is used again, with its copy, and the agent is
+sent the end of the output as a message. The disk of the agent that proposed it
+is never kept: what it did by hand is on it, and so are its sign-ins. A task
+that starts between the yes and the copy runs the script on its own machine.
+
+**A repository's own script comes first.** With `.agents/setup` in Git on the
+default branch no agent is told to set anything up or offered the tool. A
+change to it is part of the agent's ordinary work, and counts once merged.
+Otherwise Git leaves both files out in every sandbox's checkout, so they are in
+nobody's change by accident.
+
+**One device makes a copy,** the one the person said yes on, unlike everything
+else about sandboxes. Its steps are long, and each decides the next, so two
+devices at it would do everything twice. It keeps its progress in the shared
+list (`SharedSetUp.run`) and writes down which machine it is about to make
+before making it, so it carries on after a restart from any step. No task waits
+for it. Unpairing it leaves the making to whoever says yes, or updates the
+copy, next.
 
 **No secret stays in a copy.** `amux internal sandbox clean` runs on the
-trial's machine once it passed: it stops the daemon for good, takes away
+clean machine once the script worked: it stops the daemon for good, takes away
 everything amux put there (keys, sign-ins, `.env` files, the profile), then
 reads the whole disk for the value of every secret the sandbox was given, as
-it is and in base64. If one is found the script has failed, and the chat is
-told which secret and where. It does not see inside compressed files or freed
+it is and in base64. If one is found the script has failed, and its agent is
+told which secret and where. A script that has one written in it is not even
+proposed. It does not see inside compressed files or freed
 blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
 taken for a secret.
 
 **Keeping up.** A sandbox made from a copy compares the packages it was set
-up for (the script, every lockfile and version file, and whatever else the
-script says it depends on) with its own checkout, and runs setup again if
+up for (the script and every lockfile and version file) with its own checkout, and runs setup again if
 they differ. If that happens on the default branch a new copy is made in the
 background, once a day at most; one that fails leaves the old copy in use.
 
@@ -364,11 +377,11 @@ that arrives late) and stay on the pretend provider. The two about a sandbox
 that forgets need machines that lose their memory at another size, which E2B's
 don't. (At Sprites they are put to sleep cold instead.)
 
-`spec_set_up` tells how a repository is set up, on the pretend provider. Three
-stories in it are for real machines alone, and do nothing without: a disk kept
-with nothing on it of what its person gave, a disk with a secret on it that
-isn't kept, and a real Claude that sets up a repository it never saw. Run one
-by its whole name, as `spec_set_up::a_real_disk_is_kept`. The last needs
+`spec_set_up` tells how a repository is set up, on the pretend provider. Its
+last story is for real machines alone, and does nothing without: a real Claude
+is given `tasks`, each in a sandbox of its own, one after the other, and what it
+proposes is said yes to. Run it by its whole name,
+`spec_set_up::a_real_claude_sets_a_repository_up`. It needs
 `"real_agents": true`, a `repository` (`github.com/<owner>/<name>`), where that
 is private a `repository_key` that opens it and nothing else, and
 `"works_secs": 1500`. It spends minutes of a Claude plan.

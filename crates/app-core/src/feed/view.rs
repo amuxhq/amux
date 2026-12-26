@@ -2,7 +2,10 @@ use ui_state::{AgentKey, Key};
 
 use super::{Feed, FeedAct, Jump, NotRead, Opening, Spot};
 use crate::kit::{ChatId, Keyed, Older, RowsMoved, SessionFollow, Shared, Told, memos_off};
-use crate::{Act, ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Offer, Row};
+use crate::{
+    Act, ActivityNotice, ChatAgents, ChatProblem, FeedCache, LiveRow, Offer, Placement, Row,
+    RowKind,
+};
 
 /// A chat's rows in order, oldest first.
 pub type FeedRows = Shared<Vec<Shared<Row>>>;
@@ -81,15 +84,18 @@ impl Keyed for Row {
 /// The rows as last built. Building them again costs only what changed.
 #[derive(Debug, Default)]
 pub(super) struct Built {
-    from: Option<(u64, u64)>,
+    from: Option<(u64, u64, Option<i64>)>,
     cache: FeedCache,
     rows: FeedRows,
 }
 
 impl Built {
-    fn level(&mut self, feed: &Feed, session: &SessionFollow) {
+    /// `ready` is a repository whose sandboxes start ready by what this
+    /// chat's agent proposed, and since when.
+    fn level(&mut self, feed: &Feed, session: &SessionFollow, ready: Option<(String, i64)>) {
         let state = session.state();
-        let from = (state.window(), feed.folded);
+        let at = ready.as_ref().map(|(_, at)| *at);
+        let from = (state.window(), feed.folded, at);
         if self.from == Some(from) {
             return;
         }
@@ -100,9 +106,39 @@ impl Built {
             let sized = row.sized(|picture| session.picture_size(picture));
             sized.map_or_else(|| Shared::from(row), Shared::new)
         });
-        let rows = rows.collect();
+        let mut rows: Vec<Shared<Row>> = rows.collect();
+        if let Some((repository, at_ms)) = ready {
+            // It stands where it was said. Above rows not read in yet, that
+            // is for when they are.
+            let below = rows.iter().rposition(|row| row.at_ms <= at_ms);
+            let stands = match below {
+                Some(below) => Some(below + 1),
+                None => (!state.transcript().has_older()).then_some(0),
+            };
+            if let Some(stands) = stands {
+                let order = below.map_or(0, |below| rows[below].order);
+                rows.insert(stands, Shared::new(ready_row(repository, at_ms, order)));
+            }
+        }
         self.rows = Shared::new(rows);
         self.from = Some(from);
+    }
+}
+
+fn ready_row(repository: String, at_ms: i64, order: u64) -> Row {
+    Row {
+        id: "set-up-ready".into(),
+        order,
+        at_ms,
+        kind: RowKind::SetUpReady { repository },
+        run: None,
+        placement: Placement::Own,
+        decision: None,
+        attention: false,
+        opens: None,
+        reads: None,
+        group: None,
+        closing: None,
     }
 }
 
@@ -118,13 +154,14 @@ impl Feed {
     /// The same list as before while no row of it changed.
     pub fn rows(&self, chat: &ChatId, told: &Told) -> Option<FeedRows> {
         let session = told.session(chat)?;
+        let ready = crate::sandboxes::proposal::ready(chat, told);
         Some(if memos_off() {
             let mut anew = Built::default();
-            anew.level(self, session);
+            anew.level(self, session, ready);
             anew.rows
         } else {
             let mut built = self.built.borrow_mut();
-            built.level(self, session);
+            built.level(self, session, ready);
             built.rows.clone()
         })
     }

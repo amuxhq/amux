@@ -6,8 +6,6 @@
 //! chat says is only in the sandbox: that is fetched, once, when somebody
 //! opens it.
 
-use std::sync::atomic::Ordering;
-
 use daemon_core::from_wire;
 use daemon_core::payload::ClientRequest;
 use store::AgentRow;
@@ -149,11 +147,6 @@ pub(super) async fn follow(runtime: Runtime) {
                     .ok()
                     .and_then(|host| me.sandboxes.get(host));
                 let Some(unit) = unit else { continue };
-                let phase = agent.status.as_ref().map(|status| status.phase());
-                let asks = phase == Some(Phase::NeedsYou);
-                if unit.asks.swap(asks, Ordering::Relaxed) != asks {
-                    unit.moved.send_replace(());
-                }
                 if me.tells_otherwise(&unit, agent) {
                     unit.ring.notify_one();
                 }

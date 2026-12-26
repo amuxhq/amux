@@ -127,7 +127,7 @@ process makes a spawn's call under the same rule.
 | `stop_subagent` | `name` | `{}` once the child has ended | `ResolveAgent`, then `SetFiling` (closed) addressed to the child's host |
 | `set_working_on` | `working_on`: a string, or null | `ok` | nothing |
 | `attach_file` | `path`, `name?` | the attachment element | nothing |
-| `check_setup` | `checks`, `inputs?`, `stand_ins?` | a line that says to end the turn | `SandboxService.CheckSetUp` on its own host |
+| `propose_setup` | `summary` | a line that says to carry on | `SandboxService.ProposeSetUp` on its own host |
 
 A refusal comes back as the tool's error text, in words a model can act on:
 `no agent named <name>`, `<name> names more than one agent; pick one with
@@ -396,14 +396,9 @@ The answer is the new agent's row, with the branch named after it. From then on
 it is a subagent like any other: it reports, a message to it wakes its sandbox,
 and `stop_subagent` closes it, which lets the sandbox sleep.
 
-**A repository that is not set up yet** is set up first, as for a person's task
-([sandboxes](SANDBOXES.md)). The answer's `set_up` says so, or that the setup was
-given up and the agent starts on a plain clone, and why. Where it is given up
-while a subagent waits, its parent is sent that as a message from the subagent.
-The setup is for every later sandbox of the person's, so it works with the
-model and effort a new agent of theirs gets, not with what the agent picked for
-this one, and its machines count for no agent. The subagent that waits does
-count: those that wait for one setup all wake together.
+**A repository that is not set up yet** holds up no subagent: it installs what
+its own work needs. Setting the repository up is for the agent a person talks
+to ([sandboxes](SANDBOXES.md#how-a-repository-is-set-up)).
 
 **At most five awake.** An agent and everything below it, counted from the head
 of the family on its host, may have five sandboxes awake
@@ -505,15 +500,17 @@ interpreter makes the element an attachment on the reply's item, which both
 clients draw as the image or file. [Attachments](ATTACHMENTS.md) describes
 blobs and the element syntax.
 
-### check_setup
+### propose_setup
 
-Offered only to the agent that works out how a repository's sandboxes are set
-up. It hands over the `.agents/setup` and `.agents/resume` it wrote, with the
-commands that show the project works (`checks`), files besides lockfiles that
-decide what is installed (`inputs`), and what it had to pretend
-(`stand_ins`), which the person is shown. They are tried on a fresh machine,
-which takes minutes, so the answer comes later as a message from amux. See
-[sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
+Offered to every agent in a sandbox, unless its repository has its own
+`.agents/setup` in Git. It reads the `.agents/setup` and `.agents/resume` in the
+agent's checkout and has the person asked whether new sandboxes should start
+from them, with the agent's `summary` of what the setup does and what won't
+work. It answers at once and the agent carries on: a yes is not something to
+wait for, and what comes of one that doesn't work arrives later as a message
+from amux. With no `.agents/setup` written the repository can't be set up, and
+the summary is why. It refuses a script with one of the sandbox's secrets in it.
+See [sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
 
 ## What the interpreter makes of the calls
 

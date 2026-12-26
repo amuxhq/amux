@@ -239,18 +239,37 @@ impl Ask<'_> {
                 removed,
                 reason,
                 ..
+            } => vec![
+                why(reason, SECONDARY),
+                file(path, Some(*added), Some(*removed)),
+                patches.shown(&Rc::new(LOOK.clone())),
+            ],
+            AskBody::SetUp {
+                summary,
+                path,
+                added,
+                removed,
+                warning,
+                ..
             } => {
-                let digits = SMALL.even_digits();
-                let count = |said, ink| words(span(said, digits, ink)).lines(1).stiff();
-                vec![
-                    why(reason, SECONDARY),
+                let some = |count: u32| Some(count).filter(|count| *count > 0);
+                let named = maybe((!path.is_empty()).then_some(path), |path| {
+                    file(path, some(*added), some(*removed))
+                });
+                let warning = maybe((!warning.is_empty()).then_some(warning), |warning| {
                     row([
-                        words(span(path.clone(), SMALL_CODE, PROSE)),
-                        count(format!("+{added}"), ADDED),
-                        count(format!("−{removed}"), REMOVED),
+                        mark(icons::CIRCLE_ALERT, 14.0, CAUTION).stiff(),
+                        prose::line(&LOOK, warning, SMALL, CAUTION)
+                            .leading(4.0)
+                            .grow(),
                     ])
-                    .gap(6.0),
-                    patches.shown(&Rc::new(LOOK.clone())),
+                    .gap(10.0)
+                    .cross(Align::Start)
+                });
+                vec![
+                    why(summary, PROSE),
+                    column([named, patches.shown(&Rc::new(LOOK.clone()))]).gap(8.0),
+                    warning,
                 ]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
@@ -660,6 +679,22 @@ fn answers(first: El<Do>, written: bool, given: impl IntoIterator<Item = El<Do>>
         }
         (y - GAP).max(0.0)
     })
+}
+
+/// A file an ask is about, and how many lines of it change.
+fn file(path: &str, added: Option<u32>, removed: Option<u32>) -> El<Do> {
+    let count = |sign: &str, count: Option<u32>, ink| {
+        maybe(count, |count| {
+            let said = format!("{sign}{count}");
+            words(span(said, SMALL.even_digits(), ink)).lines(1).stiff()
+        })
+    };
+    row([
+        words(span(path.to_owned(), SMALL_CODE, PROSE)),
+        count("+", added, ADDED),
+        count("−", removed, REMOVED),
+    ])
+    .gap(6.0)
 }
 
 fn small(name: &str, does: &Offered) -> El<Do> {

@@ -73,9 +73,10 @@ impl AskCard {
     /// [`AskDraft`] for this card.
     pub fn spec(&self) -> AskSpec {
         let body = match &self.body {
-            AskBody::Command { .. } | AskBody::Edit { .. } | AskBody::Tool { .. } => {
-                AskSpecBody::Permission
-            }
+            AskBody::Command { .. }
+            | AskBody::Edit { .. }
+            | AskBody::Tool { .. }
+            | AskBody::SetUp { .. } => AskSpecBody::Permission,
             AskBody::Plan { .. } => AskSpecBody::Plan,
             AskBody::Access { .. } => AskSpecBody::Access,
             AskBody::Link { local_page, .. } => AskSpecBody::Link {

@@ -341,7 +341,7 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         } else {
             0
         },
-        sets_up: launch.sets_up && parentless,
+        in_sandbox: launch.in_sandbox,
         experimental: BTreeMap::new(),
     })
 }

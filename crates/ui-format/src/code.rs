@@ -239,9 +239,100 @@ pub struct HunkStart {
     pub new: u32,
 }
 
+/// What turns `old` into `new`, line by line, with up to `around` lines that
+/// stay on each side of a change. For texts a person reads whole: it takes
+/// time and room for every pair of their lines.
+pub fn changed_lines(old: &str, new: &str, around: usize) -> Vec<PatchHunk> {
+    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    // How many lines the rest of the two share, from each pair of places on.
+    let wide = new.len() + 1;
+    let mut shared = vec![0u32; (old.len() + 1) * wide];
+    for at in (0..old.len()).rev() {
+        for to in (0..new.len()).rev() {
+            shared[at * wide + to] = match old[at] == new[to] {
+                true => shared[(at + 1) * wide + to + 1] + 1,
+                false => shared[(at + 1) * wide + to].max(shared[at * wide + to + 1]),
+            };
+        }
+    }
+    let line = |kind, number: usize, text: &str| PatchLine {
+        number: Some(number as u32 + 1),
+        kind,
+        text: text.to_owned(),
+    };
+    let mut lines = Vec::new();
+    let (mut at, mut to) = (0, 0);
+    while at < old.len() || to < new.len() {
+        if at < old.len() && to < new.len() && old[at] == new[to] {
+            lines.push((at, to, line(LineKind::Context, to, new[to])));
+            (at, to) = (at + 1, to + 1);
+        } else if to == new.len()
+            || at < old.len() && shared[(at + 1) * wide + to] >= shared[at * wide + to + 1]
+        {
+            lines.push((at, to, line(LineKind::Removed, at, old[at])));
+            at += 1;
+        } else {
+            lines.push((at, to, line(LineKind::Added, to, new[to])));
+            to += 1;
+        }
+    }
+    let changes: Vec<usize> = (0..lines.len())
+        .filter(|at| lines[*at].2.kind != LineKind::Context)
+        .collect();
+    let mut hunks: Vec<PatchHunk> = Vec::new();
+    let mut shown = 0;
+    for change in changes {
+        let from = change.saturating_sub(around);
+        if from > shown || hunks.is_empty() {
+            let (old, new, _) = &lines[from];
+            hunks.push(PatchHunk {
+                start: Some(HunkStart {
+                    old: *old as u32 + 1,
+                    new: *new as u32 + 1,
+                }),
+                lines: Vec::new(),
+            });
+            shown = from;
+        }
+        let to = (change + around + 1).min(lines.len());
+        let hunk = hunks.last_mut().expect("one was just begun");
+        let more = lines[shown.min(to)..to].iter();
+        hunk.lines.extend(more.map(|(_, _, line)| line.clone()));
+        shown = shown.max(to);
+    }
+    hunks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_changed_text_shows_its_changes_and_what_is_beside_them() {
+        let shown = |old: &str, new: &str| {
+            let hunks = changed_lines(old, new, 1);
+            let line = |line: &PatchLine| match line.kind {
+                LineKind::Added => format!("+{}", line.text),
+                LineKind::Removed => format!("-{}", line.text),
+                LineKind::Context => line.text.clone(),
+            };
+            let of = |hunk: &PatchHunk| hunk.lines.iter().map(line).collect::<Vec<_>>().join(" ");
+            hunks.iter().map(of).collect::<Vec<_>>()
+        };
+        assert_eq!(shown("a\nb\nc\nd", "a\nb\nnew\nc\nd"), ["b +new c"]);
+        assert_eq!(shown("a\nb\nc", "a\nB\nc"), ["a -b +B c"]);
+        // Two that share the line between them are one.
+        assert_eq!(shown("a\nb\nc", "A\nb\nC"), ["-a +A b -c +C"]);
+        assert_eq!(
+            shown("a\nb\nc\nd\ne", "A\nb\nc\nd\nE"),
+            ["-a +A b", "d -e +E"]
+        );
+        assert_eq!(shown("", "a\nb"), ["+a +b"]);
+        assert_eq!(shown("a", ""), ["-a"]);
+        assert_eq!(shown("a\nb", "a\nb"), [""; 0]);
+        let start = changed_lines("a\nb\nc", "a\nb\nc\nd", 1)[0].start;
+        assert_eq!(start, Some(HunkStart { old: 3, new: 3 }));
+    }
 
     #[test]
     fn the_result_crosses_as_json() {

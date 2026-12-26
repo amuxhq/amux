@@ -4,10 +4,9 @@
 
 use wire::{
     ByteKey, SandboxPower, SandboxProviderKind, SandboxStatus, SandboxStep, SandboxTrouble,
-    SetUpStep,
 };
 
-use super::{Known, ProviderKind, SandboxNotice, Sandboxes, SandboxesAct, ready, words};
+use super::{Known, ProviderKind, SandboxNotice, Sandboxes, SandboxesAct, words};
 use crate::accounts::AccountsAct;
 use crate::kit::{ChatId, Cx, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::SandboxButton;
@@ -214,16 +213,6 @@ impl Known<'_> {
         }
     }
 
-    /// The way to a sandbox's chat, where there is one.
-    fn to_chat(self, profile: &ProfileId, label: &str, sandbox: &[u8]) -> Option<SandboxButton> {
-        self.chat_of(sandbox)?;
-        let open = SandboxesAct::OpenChat(ByteKey(sandbox.to_vec()));
-        Some(SandboxButton {
-            label: label.to_owned(),
-            act: ready(profile, open),
-        })
-    }
-
     /// What the chat of `sandbox` says of it, if there is anything.
     fn chat_notice(
         self,
@@ -259,21 +248,12 @@ impl Known<'_> {
                     SandboxesAct::StartAnother(id()),
                 )],
             },
-            SandboxTrouble::SetUpFailed => {
-                let by = self.repository(&sandbox.repository);
-                let by = by.map(|at| at.set_up_sandbox_id.as_slice());
-                // In the chat that is setting it up there is nowhere to go.
-                let by = by.filter(|by| *by != sandbox.sandbox_id);
-                let open = by.and_then(|by| self.to_chat(profile, "Open Setup", by));
-                SandboxNotice {
-                    title: words::not_set_up(repository),
-                    detail: said,
-                    waits: false,
-                    buttons: (open.into_iter())
-                        .chain([button("Not Now", SandboxesAct::NotNow(id()))])
-                        .collect(),
-                }
-            }
+            SandboxTrouble::SetUpFailed => SandboxNotice {
+                title: words::not_set_up(repository),
+                detail: said,
+                waits: false,
+                buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
+            },
             SandboxTrouble::OutOfMemory => {
                 let next = self.next_size(sandbox);
                 let resizes = self
@@ -301,23 +281,6 @@ impl Known<'_> {
                 waits: false,
                 buttons: vec![button("Not Now", SandboxesAct::NotNow(id()))],
             },
-            _ if !sandbox.waits_for_sandbox_id.is_empty() => {
-                let by = &sandbox.waits_for_sandbox_id;
-                let open = self.to_chat(profile, "Open Setup", by);
-                let start = SandboxesAct::StartWithoutSetup(id());
-                let at = self.repository(&sandbox.repository);
-                let step = at.map(|at| at.set_up_step()).unwrap_or_default();
-                let needs = at.and_then(|at| self.set_up_needs(at));
-                let detail = needs.as_deref().map(words::needs_device);
-                SandboxNotice {
-                    title: words::waits_for_setup(repository),
-                    waits: detail.is_none() && step != SetUpStep::Asking,
-                    detail: detail.or_else(|| words::set_up_step(step).map(str::to_owned)),
-                    buttons: (open.into_iter())
-                        .chain([button("Start Without Setup", start)])
-                        .collect(),
-                }
-            }
             _ if sandbox.step() == SandboxStep::Updating => says(
                 words::updating(repository),
                 Some(words::UPDATING.to_owned()),
@@ -325,16 +288,7 @@ impl Known<'_> {
             _ if sandbox.step() == SandboxStep::SettingUp => {
                 says(words::setting_up(repository), None)
             }
-            _ => {
-                let at = self.repository(&sandbox.repository);
-                let at = at.filter(|at| at.set_up_sandbox_id == sandbox.sandbox_id)?;
-                let title = words::own_set_up_step(at.set_up_step())?;
-                let needs = self.set_up_needs(at);
-                SandboxNotice {
-                    waits: needs.is_none(),
-                    ..says(title.to_owned(), needs.as_deref().map(words::needs_device))
-                }
-            }
+            _ => return None,
         })
     }
 }

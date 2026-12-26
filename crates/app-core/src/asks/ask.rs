@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ui_format::code::PatchHunk;
 use ui_format::markdown::{InlineRun, Markdown, inline_runs};
 use ui_format::text::within;
 use ui_state::{InputState, OpenAsk, Refusal, SessionState};
@@ -121,6 +122,26 @@ pub enum AskBody {
         write: Vec<String>,
         network: bool,
         hosts: Vec<String>,
+    },
+    /// How an agent in a sandbox proposes its repository is set up, from now
+    /// on and for every new sandbox. amux asks it, and the agent works on
+    /// meanwhile.
+    SetUp {
+        /// As its person calls it: `shop`.
+        repository: String,
+        /// It changes the setup there is, and the files show only what
+        /// changes. Otherwise they are whole, and nothing in them is marked.
+        changes: bool,
+        /// The agent's words: what it does, and what won't work.
+        summary: String,
+        /// Its file and what changes in it, as an edit has them; with two
+        /// files the path is empty, and the patch names each.
+        path: String,
+        added: u32,
+        removed: u32,
+        patch: Vec<FilePatch>,
+        /// Said where a stranger wrote what the chat works on; else empty.
+        warning: Vec<InlineRun>,
     },
     /// An ask this build cannot read, one a newer protocol added: the only
     /// way out is Stop.
@@ -247,6 +268,18 @@ pub enum ChoiceOutcome {
     OpenLink,
     GrantForTurn,
     GrantForSession,
+    /// New sandboxes are set up this way. With `changes`, instead of the way
+    /// they are now.
+    UseSetUp {
+        changes: bool,
+    },
+    /// The same, and the agent opens a pull request with it.
+    UseSetUpAndOpenPullRequest {
+        changes: bool,
+    },
+    DontUseSetUp {
+        changes: bool,
+    },
 }
 
 impl ChoiceOutcome {
@@ -257,7 +290,11 @@ impl ChoiceOutcome {
     pub fn refuses(&self) -> bool {
         match self {
             Self::Offered { refuses, .. } => *refuses,
-            Self::Deny | Self::DenyAndStop | Self::Decline | Self::SendBack => true,
+            Self::Deny
+            | Self::DenyAndStop
+            | Self::Decline
+            | Self::SendBack
+            | Self::DontUseSetUp { .. } => true,
             Self::AllowOnce
             | Self::AllowAlways { .. }
             | Self::AllowForSession
@@ -267,7 +304,9 @@ impl ChoiceOutcome {
             | Self::Submit
             | Self::OpenLink
             | Self::GrantForTurn
-            | Self::GrantForSession => false,
+            | Self::GrantForSession
+            | Self::UseSetUp { .. }
+            | Self::UseSetUpAndOpenPullRequest { .. } => false,
         }
     }
 }
@@ -295,6 +334,9 @@ pub enum Answer {
     /// Any ACP agent's. One with nothing in it (a question answer, which no
     /// ACP ask takes) sends nothing.
     Acp(wire::AcpAnswer),
+    /// What becomes of a proposed setup. This device keeps it: the agent is
+    /// sent nothing.
+    SetUp(wire::SetUpAnswer),
 }
 
 /// The head ask, or None when nothing is open or, before CaughtUp, when the

@@ -12,13 +12,15 @@
 //!
 //! `words` is every sentence, `rules` what a person does and what comes of
 //! it, `connect` and `signing` the two that take several steps, `env` the
-//! files a repository keeps to itself, `chat` what is said in one sandbox's
+//! files a repository keeps to itself, `proposal` the setup an agent
+//! proposes for one, `chat` what is said in one sandbox's
 //! chat, `view` what is shown, and `once` what a command says.
 
 pub(crate) mod chat;
 mod connect;
 pub(crate) mod env;
 pub mod once;
+pub(crate) mod proposal;
 mod rules;
 mod signing;
 mod view;
@@ -28,11 +30,12 @@ use std::collections::{BTreeSet, VecDeque};
 
 use connect::Connecting;
 use env::EnvFiles;
+pub(crate) use proposal::proposed;
 use signing::Signing;
 use ui_state::FleetState;
 pub use view::{
     EnvTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxesAround,
-    SandboxesPage, SignInRow, SizeChoice, UnknownRow, YoursRow,
+    SandboxesPage, SetUpChanged, SignInRow, SizeChoice, UnknownRow, YoursRow,
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
@@ -99,8 +102,8 @@ pub enum SandboxesAct {
         repository: String,
         size: MachineSize,
     },
-    /// Works out how it is set up, afresh.
-    SetUp(String),
+    /// Shows what its new sandboxes are set up with.
+    ViewScript(String),
     /// Looks for the .env files this device's checkout has.
     FindEnv(String),
     TurnEnv {
@@ -114,7 +117,6 @@ pub enum SandboxesAct {
     },
     /// Goes to the chat a sandbox is for.
     OpenChat(ByteKey),
-    StartWithoutSetup(ByteKey),
     UseBigger(ByteKey),
     /// Has one that never answered started once more.
     TryAgain(ByteKey),
@@ -193,6 +195,8 @@ enum Sheet {
         name: String,
     },
     RaiseLimit(Vec<u8>),
+    /// What this repository's new sandboxes are set up with.
+    Script(String),
 }
 
 /// A sandbox that is wanted once more, for as long as it takes to come up.
@@ -228,10 +232,8 @@ macro_rules! sent {
 sent!(
     Disconnect(wire::DisconnectSandboxProviderResponse),
     Size(wire::SetRepositorySizeResponse),
-    SetUp(wire::SetUpRepositoryResponse),
     ShareEnv(wire::ShareEnvFilesResponse),
     SetEnv(wire::SetEnvFileResponse),
-    WithoutSetup(wire::StartWithoutSetupResponse),
     Bigger(wire::UseBiggerMachineResponse),
     Sleep(wire::SleepNowResponse),
     Recover(wire::RecoverMachineResponse),
@@ -271,15 +273,6 @@ impl<'a> Known<'a> {
     pub(crate) fn repository(self, address: &str) -> Option<&'a wire::SandboxRepositoryStatus> {
         let mut repositories = self.said.repositories.iter();
         repositories.find(|one| one.address == address)
-    }
-
-    /// The device the repository's setup cannot go on without, where that is
-    /// away.
-    fn set_up_needs(self, at: &wire::SandboxRepositoryStatus) -> Option<String> {
-        let needs = Some(&at.set_up_needs_host_id).filter(|id| !id.is_empty())?;
-        let host = self.fleet.and_then(|fleet| fleet.host(needs));
-        let name = host.map(|host| host.name().to_owned());
-        Some(name.unwrap_or_else(|| "the device you started it on".to_owned()))
     }
 
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {

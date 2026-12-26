@@ -524,7 +524,7 @@ impl Service {
             return Ok(held.told());
         }
         if !from.exists() {
-            return Err(Failed::Refused("That copy isn't on this server.".into()));
+            return Err(Failed::Gone);
         }
         let size = self.fit(asked);
         self.admit(name, size)?;

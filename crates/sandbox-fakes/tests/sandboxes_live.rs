@@ -1,6 +1,7 @@
 //! The checks of `sandbox_fakes::checks` on a real provider's account, which
 //! costs what the machines cost: `just live sandboxes <provider> <keys file>`.
-//! The file has a line `<provider>: <key>`, `fly:` for Sprites. Everything
+//! The file has a line `<provider>: <key>`, `fly:` for Sprites, and for a
+//! person's own `server:` where its service's socket is on this computer. Everything
 //! made is named `amux-test-…` and deleted, whatever comes of it. With a
 //! third word, what the provider answers is kept in the file it names
 //! (`sandbox_fakes::tape`).
@@ -9,7 +10,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use sandbox_fakes::checks::{Bench, check, check_refused};
+use sandbox_fakes::checks::{Bench, Found, check, check_refused};
 use sandbox_fakes::tape::Recorder;
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
 
@@ -20,6 +21,8 @@ fn open(provider: &str, key: &str, through: Option<&str>) -> Option<Arc<dyn Sand
         ("boat", Some(at)) => Arc::new(Boat::at(&format!("{at}/api/v1"), key)),
         ("e2b", None) => Arc::new(E2b::new(key)),
         ("e2b", Some(at)) => Arc::new(E2b::at(at, at, key)),
+        #[cfg(unix)]
+        ("server", None) => sandbox_fakes::own_server::at(key),
         ("sprites", None) => Arc::new(Sprites::new(key)),
         ("sprites", Some(at)) => Arc::new(Sprites::at(&format!("{at}/v1"), key)),
         _ => return None,
@@ -81,7 +84,11 @@ async fn main() -> ExitCode {
         None => adapter,
     };
     let (real, refused) = (watched(real), watched(refused));
-    let refused = check_refused(refused.as_ref()).await;
+    // A server takes no key: who may ask is who is paired with it.
+    let refused = match provider.as_str() {
+        "server" => Found::default(),
+        _ => check_refused(refused.as_ref()).await,
+    };
     println!("{refused}\n");
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let bench = Bench {

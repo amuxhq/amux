@@ -24,9 +24,9 @@ use crate::shared::providers::connected;
 use crate::workspaces::git;
 use crate::{AgentId, HostId, delegation};
 
-/// How long a sandbox may take to say that it has nothing more to do, once
-/// its agents are done. An agent often asks for its next as the report of the
-/// last arrives.
+/// How long to wait for room before saying there is none. An agent often asks
+/// for its next as the report of the last arrives, which may be before this
+/// device hears that the last is done.
 const SAYS_SO_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn cannot(said: impl Into<String>) -> wire::Error {
@@ -125,7 +125,7 @@ impl ProfileRuntime {
     /// Makes room for one more sandbox awake for `agent` here and its
     /// family, beside those they have. One that finished its work a moment
     /// ago and has yet to fall asleep does so now. Refused in words for
-    /// `agent` where too many are at work.
+    /// `agent` where too many stay at work.
     ///
     /// Whoever asks holds [`Sandboxes::one_at_a_time`] until the one it asks
     /// for counts too.
@@ -135,6 +135,7 @@ impl ProfileRuntime {
         let mut moved = self.sandboxes.moved.subscribe();
         let until = tokio::time::Instant::now() + SAYS_SO_WITHIN;
         let mut stays = BTreeSet::new();
+        let mut waited = false;
         loop {
             moved.borrow_and_update();
             let rows = self.read_store(|store| store.agents()).await;
@@ -146,12 +147,10 @@ impl ProfileRuntime {
                 self.started_here(unit.id)
                     .is_some_and(|agent| family.contains(agent.as_bytes()))
             });
-            let mut finishing = false;
             let each: Vec<(HostId, Is)> = theirs
                 .map(|unit| {
-                    let (is, quiet) = self.stands(&unit, &rows);
+                    let is = self.stands(&unit, &rows);
                     let stays = is == Is::Idle && stays.contains(&unit.id);
-                    finishing |= is == Is::AtWork && quiet;
                     (unit.id, if stays { Is::AtWork } else { is })
                 })
                 .collect();
@@ -168,7 +167,12 @@ impl ProfileRuntime {
                 // Each turn finds one more that will not sleep, or answers.
                 continue;
             }
-            if finishing && let Ok(Ok(())) = tokio::time::timeout_at(until, moved.changed()).await {
+            if !waited {
+                // Its chat may be the last to say that it is done, which does
+                // not end the wait, so there is one more look after it.
+                waited = tokio::time::timeout_at(until, moved.changed())
+                    .await
+                    .is_err();
                 continue;
             }
             let up = each.iter().filter(|(_, is)| *is != Is::Asleep);
@@ -217,34 +221,31 @@ impl ProfileRuntime {
         told && !up && *unit.wants.borrow() == 0
     }
 
-    /// How the sandbox stands, for how many are awake, and whether its agents
-    /// are done, which this device may hear before the sandbox says that it
-    /// has nothing else to do.
-    fn stands(&self, unit: &Unit, rows: &[AgentRow]) -> (Is, bool) {
+    /// How the sandbox stands, for how many are awake.
+    fn stands(&self, unit: &Unit, rows: &[AgentRow]) -> Is {
         let told = self.shared_sandbox(unit.id).is_some_and(|it| it.told);
         let standing = unit.standing().borrow().clone();
         if standing.hopeless() || standing.never_answered() {
-            return (Is::Asleep, false);
+            return Is::Asleep;
         }
         if !told || *unit.wants.borrow() > 0 {
-            return (Is::AtWork, false);
+            return Is::AtWork;
         }
         match standing.power {
-            SandboxPower::Starting => (Is::AtWork, false),
+            SandboxPower::Starting => Is::AtWork,
             SandboxPower::Awake => {
                 let host = unit.id.as_bytes();
                 let quiet = rows.iter().filter(|row| row.agent.host == host).all(|row| {
                     row.lifecycle == wire::Lifecycle::Exited as i32
                         || row.status.phase() == Phase::Idle && row.status.background_jobs == 0
                 });
-                let is = match &*unit.said.lock().unwrap() {
+                match &*unit.said.lock().unwrap() {
                     Some(said) if said.resting => Is::Asleep,
                     Some(said) if !said.busy && quiet => Is::Idle,
                     _ => Is::AtWork,
-                };
-                (is, quiet)
+                }
             }
-            _ => (Is::Asleep, false),
+            _ => Is::Asleep,
         }
     }
 }

@@ -515,10 +515,7 @@ impl Sandboxed {
         };
         going_on.at_work |= self.calls_for_carrier(runtime).await;
         let ways = self.ways();
-        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         let free = os::fs::free_space(&self.root).ok();
-        #[cfg(not(unix))] // out of scope on Windows: holding sandboxes
-        let free: Option<u64> = None;
         let mut act = {
             let mut now = self.now.lock().unwrap();
             // Counted again under the lock a call enters by.

@@ -16,6 +16,8 @@ use support::*;
 
 use crate::support;
 
+const SHOP: &str = "example.com/acme/shop";
+
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
 fn device(name: &str) -> HostDecl {
@@ -76,7 +78,7 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
     let runtime = net.runtime("desk").unwrap();
     let mut values = runtime
         .shared()
-        .read(|list| node::shared::sandboxes::sandbox_values(list, "", false));
+        .read(|list| node::shared::sandboxes::sandbox_values(list, SHOP, false));
     assert!(!values.is_empty(), "the desk says what it is");
     values.sort_by(|a, b| a.name.cmp(&b.name));
     let facts = forgetful().facts;
@@ -88,7 +90,6 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
         work: Some(wire::sandbox_config::Work::Task(wire::CreateAgentRequest {
             agent_id: agent.as_bytes().to_vec(),
             name: Some("open-the-shop".into()),
-            folder: "~".into(),
             provider: "claude".into(),
             initial_prompt: Some(net_harness::submission(
                 b"open-the-shop-01",
@@ -96,6 +97,12 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
             )),
             ..wire::CreateAgentRequest::default()
         })),
+        repository: Some(wire::SandboxRepository {
+            address: SHOP.into(),
+            git_name: "Ada".into(),
+            git_email: "ada@example.com".into(),
+            ..wire::SandboxRepository::default()
+        }),
         sleep_with: facts.sleeps_itself,
         stay_awake_with: facts.stays_awake,
         idle_seconds: 2,
@@ -115,6 +122,11 @@ async fn config(net: &Net, desk: &Edge, id: HostId, agent: uuid::Uuid) -> wire::
 async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_stand() {
     let topology = Topology::new().relay(&["ada"]).host_decl(device("desk"));
     let net = Net::start(topology).await.unwrap();
+    net.repository(
+        "acme/shop",
+        &[(".agents/setup", "echo ready > node_modules\n")],
+    )
+    .unwrap();
     let provider = net.pretend_provider("desk", forgetful()).unwrap();
     let desk = edge(&net, "desk");
     let (id, agent) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
@@ -161,6 +173,10 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
             .await
             .unwrap()
     };
+    let shop = provider.folder(&machine).join("home/work/shop");
+    assert!(shop.join("node_modules").exists(), "it was not set up");
+    let branch = std::fs::read_to_string(shop.join(".git/HEAD")).unwrap();
+    assert_eq!(branch, "ref: refs/heads/open-the-shop\n");
     let before = generation().await;
     assert!(before.is_some());
     until_power(&provider, Power::Asleep).await;

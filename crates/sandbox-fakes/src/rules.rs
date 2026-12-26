@@ -605,7 +605,9 @@ mod tests {
             id: id.clone(),
             boot: 2,
         };
-        assert_eq!(effects[1..], [boot, Effect::Stock { id: id.clone() }]);
+        let kill = Effect::Kill { id: id.clone() };
+        let stock = Effect::Stock { id: id.clone() };
+        assert_eq!(effects[1..], [kill, boot, stock]);
         let back = later + rules.traits.starting;
         assert_eq!(rules.pass(back), [Effect::Restore { id }]);
     }

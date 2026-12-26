@@ -1,21 +1,21 @@
-//! The work a sandbox was made for: its repository checked out, set up,
-//! and the agent on it started. Each part is done once for a disk and is
-//! nothing to do again, so a daemon that starts halfway through, or a
-//! device that says it twice, carries on from what is there.
+//! The work a sandbox was made for: the agent on it started, its repository
+//! checked out and set up. Each part is done once for a disk and is nothing
+//! to do again, so a device that says it twice changes nothing.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use daemon_core::workspaces::StartFrom;
+use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
 use sandbox_guest::{env_files, sign_ins};
 use wire::sandbox_config::Work;
+use wire::start_from::At as From;
 use wire::{SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork};
 
 use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
 use crate::runtime::ProfileRuntime;
-use crate::workspaces::git;
+use crate::workspaces::{Maker, git};
 
 /// Where a machine that is only a sandbox keeps the repository. One place
 /// for every sandbox of a repository: Claude Code files its conversations
@@ -29,67 +29,142 @@ pub(super) const IS_SET_UP: &str = "set-up";
 const SAID: usize = 4_000;
 
 impl Sandboxed {
-    pub(super) async fn do_work(
-        self: &Arc<Self>,
-        runtime: &Arc<ProfileRuntime>,
-    ) -> Result<(), String> {
+    /// Starts the agent the sandbox is for, unless it was. Its chat is there
+    /// from then on, and what is written to it waits while the repository is
+    /// checked out and set up, as for any agent whose workspace is made for
+    /// it (the [`Maker`] here).
+    pub(super) async fn do_work(&self, runtime: &Arc<ProfileRuntime>) -> Result<(), String> {
+        let _one = self.starting.lock().await;
         let config = self.config.lock().unwrap().clone();
         let mut task = match config.work.clone() {
             Some(Work::Task(task)) => task,
             Some(Work::SetUpWork(work)) => work.agent.ok_or("the setup chat has no agent")?,
             Some(Work::Check(_)) => return Err("this amux cannot check a set-up yet".into()),
-            None => return Ok(()),
-        };
-        if let Some(repository) = config.repository.clone() {
-            self.at_step(SandboxStep::Cloning, String::new());
-            let (root, named) = (self.root.clone(), task.name.clone());
-            let given = config.clone();
-            let folder = off_the_runtime(move || {
-                let folder = check_out(&work_folder(), &repository, named.as_deref())?;
-                sign_ins::prepare(&places(&root), &folder)
-                    .map_err(|error| format!("setting its programs up: {error}"))?;
-                put_env_files(&root, &given)?;
-                Ok(folder)
-            })
-            .await?;
-            if matches!(config.work, Some(Work::Task(_))) {
-                self.at_step(SandboxStep::SettingUp, String::new());
-                let (root, folder) = (self.root.clone(), folder.clone());
-                let given = config.clone();
-                off_the_runtime(move || set_up(&root, &folder, &given)).await?;
+            None => {
+                self.at_step(SandboxStep::Ready, String::new());
+                return Ok(());
             }
-            task.folder = folder.display().to_string();
-        }
+        };
         let agent = task.agent_id.clone();
         let made = runtime
             .read_store(move |store| store.agent_by_id(&agent))
             .await
             .map_err(|_| "the daemon is stopping")?
-            .map_err(|error| error.to_string())?
-            .is_some();
-        if !made {
-            // The person who started it did so on the device that made the
-            // sandbox, whose own analytics count it.
-            let person = Caller::Person {
-                at: At::Here,
-                surface: Surface::Terminal,
-            };
-            crate::create::create(&**runtime, &person, task)
-                .await
-                .map_err(|error| error.message)?;
+            .map_err(|error| error.to_string())?;
+        if made.is_some() {
+            return Ok(());
         }
+        if let Some(repository) = &config.repository {
+            let folder = checkout(&work_folder(), repository)?;
+            std::fs::create_dir_all(&folder)
+                .map_err(|error| format!("making {}: {error}", folder.display()))?;
+            task.folder = folder.display().to_string();
+            task.new_worktree = Some(wire::NewWorktree {
+                start_from: Some(repository.start_from.clone().unwrap_or(wire::StartFrom {
+                    at: Some(From::DefaultBranch(wire::Empty {})),
+                })),
+            });
+        }
+        // The person who started it did so on the device that made the
+        // sandbox, whose own analytics count it.
+        let person = Caller::Person {
+            at: At::Here,
+            surface: Surface::Terminal,
+        };
+        crate::create::create(&**runtime, &person, task)
+            .await
+            .map_err(|error| error.message)?;
+        if config.repository.is_none() {
+            self.is_done()?;
+        }
+        Ok(())
+    }
+
+    /// The work it was made for needs nothing more of the daemon.
+    fn is_done(&self) -> Result<(), String> {
         let mut held = self.config.lock().unwrap();
         held.work = None;
-        keep(&self.root, &held).map_err(|error| format!("keeping that it is done: {error}"))
+        keep(&self.root, &held).map_err(|error| format!("keeping that it is done: {error}"))?;
+        drop(held);
+        self.at_step(SandboxStep::Ready, String::new());
+        Ok(())
+    }
+
+    fn check_out_and_set_up(&self, named: &str, from: &StartFrom) -> Result<(), String> {
+        let config = self.config.lock().unwrap().clone();
+        let repository = config.repository.as_ref().ok_or("it has no repository")?;
+        self.at_step(SandboxStep::Cloning, String::new());
+        let folder = check_out(&work_folder(), repository, named, from)?;
+        sign_ins::prepare(&places(&self.root), &folder)
+            .map_err(|error| format!("setting its programs up: {error}"))?;
+        put_env_files(&self.root, &config)?;
+        if let Some(Work::Task(_)) = config.work {
+            self.at_step(SandboxStep::SettingUp, String::new());
+            set_up(&self.root, &folder, &config)?;
+        }
+        self.is_done()
     }
 }
 
-async fn off_the_runtime<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| error.to_string())?
+impl Maker for Sandboxed {
+    fn plan(
+        &self,
+        folder: &Path,
+        name: &str,
+        from: &StartFrom,
+    ) -> Result<Option<Planned>, PlanRefusal> {
+        let config = self.config.lock().unwrap();
+        // Only for the agent the sandbox is for: once that is started, one
+        // that asks for a new worktree gets an ordinary one.
+        let (Some(repository), Some(_)) = (&config.repository, &config.work) else {
+            return Ok(None);
+        };
+        let ours = checkout(&work_folder(), repository).ok();
+        if !ours.is_some_and(|ours| {
+            crate::plain_paths::canonical(&ours).is_ok_and(|ours| ours == folder)
+        }) {
+            return Ok(None);
+        }
+        let base_branch = match from {
+            StartFrom::Branch(branch) => Some(branch.clone()),
+            StartFrom::Checkout | StartFrom::DefaultBranch | StartFrom::PullRequest(_) => None,
+        };
+        Ok(Some(Planned {
+            workspace: Key {
+                kind: Kind::Checkout,
+                id: folder.display().to_string(),
+            },
+            plan: Plan {
+                repository: repository.address.clone(),
+                name: name.to_owned(),
+                branch: name.to_owned(),
+                from: from.clone(),
+            },
+            base_branch,
+        }))
+    }
+
+    fn make(&self, _: &Key, plan: &Plan) -> Result<(), String> {
+        let made = self.check_out_and_set_up(&plan.branch, &plan.from);
+        if let Err(why) = &made {
+            tracing::warn!(why, "the sandbox could not get ready");
+            self.at_step(SandboxStep::Failed, why.clone());
+        }
+        made
+    }
+
+    fn start(&self, _: &Key) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// It goes with its machine.
+    fn delete(&self, _: &Key, _: bool) -> Removal {
+        Removal::Kept
+    }
+
+    fn owned(&self) -> Vec<Key> {
+        Vec::new()
+    }
 }
 
 /// `/work`, or a folder in the home of a user who may not make that.
@@ -116,7 +191,8 @@ fn checkout(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, Stri
 fn check_out(
     work: &Path,
     repository: &SandboxRepository,
-    named: Option<&str>,
+    branch: &str,
+    from: &StartFrom,
 ) -> Result<PathBuf, String> {
     let address = &repository.address;
     let folder = checkout(work, repository)?;
@@ -145,7 +221,6 @@ fn check_out(
             git(&folder, &["config", key, value])?;
         }
     }
-    let branch = named.unwrap_or("amux");
     let there = format!("refs/heads/{branch}");
     if git(&folder, &["rev-parse", "--verify", "--quiet", &there]).is_ok() {
         // Made by an earlier try, or the clone's own: where it is, it stays,
@@ -157,13 +232,7 @@ fn check_out(
         }
         return Ok(folder);
     }
-    use wire::start_from::At as From;
-    let from = match repository.start_from.clone().and_then(|from| from.at) {
-        None | Some(From::DefaultBranch(_)) => StartFrom::DefaultBranch,
-        Some(From::Branch(name)) => StartFrom::Branch(name),
-        Some(From::PullRequest(number)) => StartFrom::PullRequest(number),
-    };
-    let commit = crate::workspaces::start_commit(&folder, &from)?;
+    let commit = crate::workspaces::start_commit(&folder, from)?;
     git(&folder, &["switch", "--quiet", "--create", branch, &commit])?;
     Ok(folder)
 }
@@ -278,8 +347,6 @@ pub(super) fn unpushed(tree: &Path) -> Option<UnpushedWork> {
 
 #[cfg(test)]
 mod tests {
-    use wire::start_from::At as From;
-
     use super::*;
 
     /// `origin` with one commit on `main`, reached by the address a sandbox
@@ -347,13 +414,14 @@ mod tests {
         git(&work, &["clone", "--quiet", "--no-checkout", &from, &to]).unwrap();
         let repository = SandboxRepository {
             address: "example.com/acme/shop".into(),
-            start_from: Some(wire::StartFrom {
-                at: Some(From::Branch("main".into())),
-            }),
+            start_from: None,
             git_name: "Ada".into(),
             git_email: "ada@example.com".into(),
         };
-        let again = || check_out(&work, &repository, Some("fix-cart")).unwrap();
+        let again = || {
+            let from = StartFrom::Branch("main".into());
+            check_out(&work, &repository, "fix-cart", &from).unwrap()
+        };
         assert_eq!(again(), folder);
         assert_eq!(
             std::fs::read_to_string(folder.join("shop.js")).unwrap(),

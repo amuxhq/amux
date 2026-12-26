@@ -62,6 +62,9 @@ pub enum Kind {
     Git,
     /// A wt tree, made by amux or by hand.
     Wt,
+    /// The checkout a sandbox's machine is for: made once, before its first
+    /// agent starts, and gone only with the machine.
+    Checkout,
 }
 
 impl Kind {

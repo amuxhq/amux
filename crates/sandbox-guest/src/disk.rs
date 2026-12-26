@@ -117,7 +117,9 @@ fn settings(text: &str) -> Vec<(String, String)> {
 
 /// The parts of a setting's value that would give something away wherever
 /// they were found: the password in an address, each line of a key, a value
-/// whose name says that it is secret or that nobody would pick by hand.
+/// whose name says that it is secret or that nobody would pick by hand. One
+/// that is secret by its name is so whole too: a password may be words none
+/// of which says anything.
 fn telling<'a>(name: &str, value: &'a str) -> Vec<&'a str> {
     const SAY_SO: [&str; 10] = [
         "KEY",
@@ -133,6 +135,7 @@ fn telling<'a>(name: &str, value: &'a str) -> Vec<&'a str> {
     ];
     let name = name.to_uppercase();
     let says_so = SAY_SO.iter().any(|word| name.contains(word));
+    let whole = [value].into_iter().filter(|_| says_so);
     let parts = value.split(['\n', '"', '\'', ' ', ',']);
     // A key's lines are often written as one, with `\n` between.
     let parts = parts.flat_map(|part| part.split("\\n"));
@@ -165,6 +168,8 @@ fn telling<'a>(name: &str, value: &'a str) -> Vec<&'a str> {
         })
         .filter(|(part, sure)| part.len() >= SHORTEST && (*sure || is_random(part)))
         .map(|(part, _)| part)
+        .filter(|part| !says_so || *part != value)
+        .chain(whole)
         .collect()
 }
 
@@ -453,6 +458,8 @@ MODEL=claude-sonnet-5-6
 PUBLIC_KEY=in-the-example-file
 export STRIPE=sk_live_51HabcDEF0123456789 # ours
 ADMIN_PASSWORD='correct horse'
+DB_PASSWORD="red fox over hill"
+GREETING="red fox over there"
 DATABASE_URL="postgres://shop:hunter2hunter2@db.example.com/shop?sslmode=require"
 SENTRY=https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/12
 HEROKU=01234567-89ab-cdef-0123-456789abcdef
@@ -469,6 +476,8 @@ MIIEvQIBADANBgkqhkiG9w0BAQEF
             .collect();
         let expected = [
             ("STRIPE", "sk_live_51HabcDEF0123456789"),
+            ("ADMIN_PASSWORD", "correct horse"),
+            ("DB_PASSWORD", "red fox over hill"),
             ("DATABASE_URL", "hunter2hunter2"),
             ("SENTRY", "0123456789abcdef0123456789abcdef"),
             ("HEROKU", "01234567-89ab-cdef-0123-456789abcdef"),

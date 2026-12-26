@@ -1,7 +1,9 @@
 //! Sandboxes as a person meets them: starting one, what is said when one is
 //! not at work, and the page about them.
 
-use app_core::asks::AskField;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use app_core::asks::{AskField, AsksView};
 use app_core::composer::Notice;
 use app_core::devices::DevicesAct;
 use app_core::fleet::{AgentQuestion, FleetAct, SandboxGoes};
@@ -11,12 +13,15 @@ use app_core::sandboxes::{
     MachineSize, ProviderKind, SandboxButton, SandboxNotice, SandboxSheet, SandboxesAct,
     SandboxesPage,
 };
-use app_core::{Act, ActivityNotice, FieldId, NewAgentPick, Offer, Page, Why};
+use app_core::{
+    Act, ActivityNotice, AskBody, CardState, FieldId, NewAgentPick, Offer, Page, RowKind, RowState,
+    SecondLine, Why,
+};
 use app_desk::{DeskCore, DeskIntent, Rail};
 use app_test::TestApp;
-use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World};
+use app_world::{KEY_PAGE, Machine, Sandboxes, Step, World, shown};
 use ui_state::AgentKey;
-use wire::{ByteKey, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble};
+use wire::{ByteKey, Said, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble, SetUpAnswer};
 
 const SHOP: &str = "github.com/acme/shop";
 
@@ -58,7 +63,7 @@ fn all_well(at: &mut Sandboxes) {
         .into();
     at.said.repositories = vec![wire::SandboxRepositoryStatus {
         address: SHOP.into(),
-        set_up_standing: wire::SetUpStanding::Ready as i32,
+        copies: vec![wire::PreparedCopy::default()],
         ..Default::default()
     }];
 }
@@ -222,6 +227,22 @@ impl Desk {
     fn chat_says(&self) -> Option<SandboxNotice> {
         let mut chats = self.app.screen().chats.values();
         chats.next().expect("a chat is open").sandbox.clone()
+    }
+
+    fn card(&self) -> Option<AsksView> {
+        let mut chats = self.app.screen().chats.values();
+        chats.next().expect("a chat is open").asks.clone()
+    }
+
+    /// The answers given to what its agents propose, by proposal.
+    fn answered(&self) -> Vec<(u32, SetUpAnswer)> {
+        let asked = self.asked().into_iter();
+        asked
+            .filter_map(|asked| match asked {
+                Request::AnswerSetUp(answer) => Some((answer.number, answer.answer())),
+                _ => None,
+            })
+            .collect()
     }
 
     fn at_work(&self) -> Option<ActivityNotice> {
@@ -467,6 +488,7 @@ fn start_points() -> wire::ListStartPointsResponse {
         from_outside,
         comments: 2,
         checks_failing: number == 482,
+        author: if from_outside { "pat-dev" } else { "ada" }.into(),
     };
     wire::ListStartPointsResponse {
         default_branch: "main".into(),
@@ -873,12 +895,12 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_env_files(
         at.env.insert(SHOP.into(), found);
     });
     let first = desk.new_sandbox().first.clone().expect("it is the first");
-    assert!(
-        first
-            .words
-            .starts_with("Nothing in shop says how to set it up")
+    assert_eq!(first.title, "First sandbox for shop.");
+    assert_eq!(
+        first.words,
+        "Your agent sets shop up before it starts on your task. It takes a few minutes, once: \
+         later sandboxes start ready."
     );
-    assert!(first.words.contains("your Claude plan"), "{}", first.words);
     let ticks: Vec<(&str, bool)> = first.env.iter().map(|at| (&*at.path, at.on)).collect();
     assert_eq!(ticks, [(".env", true), (".env.production", false)]);
     assert!(
@@ -1125,61 +1147,206 @@ fn a_button_that_was_not_done_says_why() {
 }
 
 #[test]
-fn one_that_waits_for_setup_can_start_without_it() {
+fn a_setup_an_agent_proposes_is_asked_about_as_a_question_is() {
     let mut desk = desk();
-    desk.in_chat();
-    desk.sandbox_is(|at| at.waits_for_sandbox_id = b"setting up".to_vec());
-    let says = desk.chat_says().expect("it waits");
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
+    let row = desk
+        .app
+        .screen()
+        .agents
+        .iter()
+        .find(|row| row.row.card.agent == agent);
+    let row = row.expect("it is listed").clone();
+    assert_eq!(row.row.card.state, RowState::NeedsYou);
+    let said = SecondLine::Said(Said::SetUpProposed {
+        repository: "shop".into(),
+        changes: false,
+    });
+    assert_eq!(row.row.second_line, said);
+    let card = desk.card().expect("it is asked");
+    let AskBody::SetUp {
+        path,
+        patch,
+        warning,
+        ..
+    } = &card.card.body
+    else {
+        panic!("{:?}", card.card.body);
+    };
     assert_eq!(
-        (&*says.title, says.waits),
-        ("Starts when shop is ready.", true)
+        (&**path, patch[0].hunks[0].lines.len()),
+        (".agents/setup", 6)
     );
-    desk.choose(&says.buttons, "Start Without Setup");
-    assert_eq!(
-        desk.asked().last().map(Request::kind),
-        Some(Kind::StartWithoutSetup)
+    assert!(warning.is_empty());
+
+    desk.press(&card.main.expect("yes is expected").press);
+    assert_eq!(desk.answered(), [(1, SetUpAnswer::Use)]);
+    assert!(
+        desk.sandbox.prompts_of(&agent).is_empty(),
+        "it is told nothing"
     );
+    let card = desk.card().expect("until its daemon has it");
+    assert_eq!(card.card.state, CardState::Sending);
+    desk.sandbox_is(|at| {
+        at.set_up_ready = Some(wire::SetUpReady {
+            agent_id: agent.agent.clone(),
+            at_ms: i64::MAX,
+        });
+    });
+    assert_eq!(desk.card(), None);
+    let chats = &desk.app.screen().chats;
+    let rows = &chats.values().next().expect("a chat is open").rows;
+    let ready = RowKind::SetUpReady {
+        repository: "shop".into(),
+    };
+    assert_eq!(rows.last().map(|row| &row.kind), Some(&ready));
 }
 
-/// Whatever a chat waits for while its repository is set up, it says what
-/// that is, and whether its person has to do anything.
 #[test]
-fn one_that_waits_for_setup_says_how_far_that_is() {
+fn a_setup_is_answered_in_every_other_way_too() {
     let mut desk = desk();
-    desk.in_chat();
-    desk.sandbox_is(|at| at.waits_for_sandbox_id = b"setting up".to_vec());
-    let mut said = std::collections::BTreeSet::new();
-    use wire::SetUpStep::{Asking, Keeping, Looking, Trying, WorkingOut};
-    for step in [Looking, WorkingOut, Asking, Trying, Keeping] {
-        desk.repository_is(|at| at.set_up_step = step as i32);
-        let says = desk.chat_says().expect("it waits");
-        assert_eq!(says.waits, step != Asking, "{step:?}");
-        assert!(said.insert(says.detail.expect("it says what for")));
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| shown::proposes_a_change(at, &agent.agent));
+    let card = desk.card().expect("it is asked");
+    let AskBody::SetUp {
+        added,
+        removed,
+        patch,
+        changes,
+        ..
+    } = &card.card.body
+    else {
+        panic!("{:?}", card.card.body);
+    };
+    assert_eq!((*added, *removed, *changes), (1, 0, true));
+    assert_eq!(
+        patch[0].hunks[0].lines.len(),
+        3,
+        "a line around it is shown"
+    );
+
+    // Another proposal is another card, though the first was answered.
+    desk.press(&card.refusals[0].press);
+    desk.sandbox_is(|at| {
+        shown::proposes(at, &agent.agent);
+        at.proposal.as_mut().expect("just made").number = 2;
+    });
+    let card = desk.card().expect("the newer one is asked about");
+    assert_eq!(card.card.state, CardState::Open);
+    desk.press(&card.others[0].press);
+    let told = desk.sandbox.prompts_of(&agent);
+    assert!(told[0].contains("open a pull request"), "{told:?}");
+
+    let answers = [(1, SetUpAnswer::DontUse), (2, SetUpAnswer::Use)];
+    assert_eq!(desk.answered(), answers);
+}
+
+#[test]
+fn a_setup_can_be_replied_to_in_words() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
+    desk.press(&desk.card().expect("it is asked").reply.clone());
+    let card = desk.card().expect("they write");
+    let chat = desk.laptop.chat(&agent);
+    let field = FieldId::Ask(chat, card.card.key.clone(), AskField::Reply);
+    desk.app.type_into(&field, "Leave Redis out.");
+    desk.press(
+        &desk
+            .card()
+            .and_then(|it| it.replying)
+            .expect("they do")
+            .send,
+    );
+    let told = desk.sandbox.prompts_of(&agent);
+    assert_eq!(told, ["Leave Redis out."]);
+    assert_eq!(desk.answered(), [(1, SetUpAnswer::Replied)]);
+}
+
+#[test]
+fn an_answer_that_is_not_kept_leaves_the_setup_to_be_answered() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    desk.sandbox_is(|at| shown::proposes(at, &agent.agent));
+    desk.says(|at| at.refuses = Some("The disk is full.".into()));
+    desk.press(&desk.card().expect("it is asked").others[0].press.clone());
+    let card = desk.card().expect("it still is");
+    let CardState::Rejected(why) = &card.card.state else {
+        panic!("{:?}", card.card.state);
+    };
+    assert!(why.detail.as_ref().is_some_and(|why| why.contains("full")));
+    assert!(desk.sandbox.prompts_of(&agent).is_empty());
+    desk.press(&card.main.expect("it can be answered again").press);
+    assert_eq!(desk.answered().len(), 2);
+}
+
+/// Whoever wrote what it works on may have had it write the script.
+#[test]
+fn a_setup_from_a_strangers_pull_request_says_whose_that_is() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    for (author, says) in [("pat-dev", "by pat-dev, who isn’t"), ("", "can’t tell who")] {
+        desk.sandbox_is(|at| {
+            shown::proposes(at, &agent.agent);
+            at.outside_author = Some(author.to_owned());
+        });
+        let card = desk.card().expect("it is asked");
+        let AskBody::SetUp { warning, .. } = &card.card.body else {
+            panic!("{:?}", card.card.body);
+        };
+        let said: String = warning.iter().map(|run| &*run.text).collect();
+        assert!(said.contains(says), "{said}");
     }
-    desk.repository_is(|at| at.set_up_needs_host_id = b"a phone".to_vec());
-    let says = desk.chat_says().expect("it waits");
-    assert!(!says.waits);
-    assert_eq!(
-        says.detail.as_deref(),
-        Some("Open amux on the device you started it on to carry on. The setup began there.")
-    );
 }
 
-/// The chat that works the setup out has nothing to do while that is tried.
 #[test]
-fn the_chat_that_sets_a_repository_up_says_when_that_is_tried() {
+fn the_page_says_who_changed_the_setup_and_why_there_is_none() {
     let mut desk = desk();
     let agent = desk.in_chat();
     desk.sandbox_is(|_| {});
+    let chat = wire::AgentRef {
+        host_id: agent.host.clone(),
+        agent_id: agent.agent.clone(),
+    };
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = now.expect("after 1970").as_millis() as i64;
+    let set_up = |saved_at_ms, changed| wire::SharedSetUpScript {
+        script: Some(wire::SetUpScript {
+            setup: "mise install\n".into(),
+            resume: String::new(),
+        }),
+        chat: Some(chat.clone()),
+        saved_at_ms,
+        changed,
+    };
+    desk.repository_is(|at| at.set_up = Some(set_up(now, true)));
+    let shop = desk.page().repositories[0].clone();
+    let changed = shop.changed.expect("it says who changed it");
+    assert_eq!(changed.words, "Setup changed today in");
+    assert_eq!((&*changed.chat.label, shop.count), ("brisk-otter", None));
+    assert_eq!(labels(&shop.buttons)[..2], ["View Script", "Open Its Chat"]);
+    desk.choose(&shop.buttons, "View Script");
+    let sheet = desk.app.screen().pages.sandboxes_around.sheet.clone();
+    let files = sheet.expect("it is shown").files;
+    assert_eq!(files, [(".agents/setup".into(), "mise install".into())]);
+
+    desk.repository_is(|at| at.set_up = Some(set_up(0, true)));
+    let shop = desk.page().repositories[0].clone();
+    assert_eq!(
+        (shop.changed, shop.count.as_deref()),
+        (None, Some("1 awake"))
+    );
+
     desk.repository_is(|at| {
-        at.set_up_sandbox_id.clone_from(&agent.host);
-        at.set_up_step = wire::SetUpStep::WorkingOut as i32;
+        (at.set_up, at.copies) = (None, Vec::new());
+        at.not_set_up = "The database needs a file only your team has.".into();
+        at.not_set_up_chat = Some(chat.clone());
     });
-    assert_eq!(desk.chat_says(), None);
-    desk.repository_is(|at| at.set_up_step = wire::SetUpStep::Trying as i32);
-    let says = desk.chat_says().expect("it is tried");
-    let title = "This setup is being tried on a fresh machine.";
-    assert_eq!((&*says.title, says.waits), (title, true));
+    let shop = desk.page().repositories[0].clone();
+    assert_eq!(shop.trouble.as_deref(), Some("Couldn’t be set up."));
+    assert_eq!(shop.line, "The database needs a file only your team has.");
+    assert_eq!(shop.why.map(|why| why.label), Some("Open Chat".into()));
 }
 
 #[test]

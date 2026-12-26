@@ -537,6 +537,26 @@
       "clients": ["phone", "terminal", "desktop"]
     },
     {
+      "name": "sandboxes.set-up",
+      "shows": "An agent asks whether new sandboxes start from the setup it wrote, while it works on.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.set-up-change",
+      "shows": "An agent asks to change the setup, in a chat that works on a stranger’s pull request.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.set-up-ready",
+      "shows": "The chat says that new sandboxes start ready.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
+      "name": "sandboxes.set-up-script",
+      "shows": "What a repository’s new sandboxes are set up with.",
+      "clients": ["phone", "terminal", "desktop"]
+    },
+    {
       "name": "sandboxes.chat-memory",
       "shows": "A chat whose sandbox ran out of memory.",
       "clients": ["phone", "terminal", "desktop"]

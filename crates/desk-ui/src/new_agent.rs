@@ -20,7 +20,7 @@ use gui::window::Key;
 use gui::window::accesskit::Role;
 
 use crate::chat::{FOOT, column_in};
-use crate::composer::{attach, chips, frame, message_field, round, with_code};
+use crate::composer::{attach, chips, coded, frame, message_field, round, with_code};
 use crate::controls::{Controls, dismiss, help, line_across, popover, typed_in};
 use crate::fields::line_field;
 use crate::forms::{card, tick};
@@ -327,7 +327,8 @@ fn sandbox_first(page: &NewAgentView) -> El<Do> {
         return column([title.pad_xy(2.0, 0.0), card(offers)]).gap(8.0);
     }
     maybe(sandbox.first.as_ref(), |first| {
-        let said = with_code(&first.words);
+        let title = span(format!("{} ", first.title), SMALL.weight(SEMIBOLD), TEXT);
+        let said = rich([title].into_iter().chain(coded(&first.words)));
         let ticks = first.env.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
             tick(&file.path, more, file.on, offer(&file.turn))

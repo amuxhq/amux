@@ -647,6 +647,10 @@ fn own_lines<'a, A: Does>(shown: &'a Shown<A>, lines: &mut Vec<Line<A>>) -> Opti
                 More::Aloud(text.to_owned(), most)
             })
         }
+        RowKind::SetUpReady { repository } => Line::new(
+            icons::BOX,
+            format!("New sandboxes for {repository} start ready"),
+        ),
         RowKind::Unrecognized { what, summary } => Line {
             note: some(first_line(summary).to_owned()),
             ..Line::new(icons::FILE_QUESTION, "Can’t show").subject(what.clone())

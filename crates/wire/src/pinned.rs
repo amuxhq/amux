@@ -17,7 +17,7 @@ fn the_strings_outside_protobuf_have_not_changed() {
     assert_eq!(crate::CALLER_HEADER, "amux-caller-bin");
     assert_eq!(crate::WORKING_ON_TOOL, "set_working_on");
     assert_eq!(crate::MESSAGE_TOOL, "message_agent");
-    assert_eq!(crate::CHECK_SETUP_TOOL, "check_setup");
+    assert_eq!(crate::PROPOSE_SETUP_TOOL, "propose_setup");
     assert_eq!(crate::ATTACH_TOOL, "attach_file");
     assert_eq!(crate::START_TOOL, "start_subagent");
     assert_eq!(crate::START_TOP_LEVEL_TOOL, "start_agent");

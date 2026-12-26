@@ -9,7 +9,10 @@ use app_core::sandboxes::{
 };
 use app_core::{Act, FieldId, Why};
 use app_desk::DeskScreen;
-use gui::el::{El, Item, by_hand, column, mark, maybe, nothing, row, space, words};
+use gui::code::code;
+use gui::el::{
+    El, Item, Link, by_hand, column, layers, mark, maybe, nothing, rich, row, scroll, space, words,
+};
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::Key;
@@ -25,6 +28,8 @@ use crate::words::offer;
 use crate::{Do, icons, middle};
 
 const TILE: f32 = 28.0;
+/// The tallest a script is before it scrolls.
+const SCRIPT: f32 = 320.0;
 /// Past this a line of words and what is done about it stand too far apart.
 const WIDEST: f32 = 680.0;
 
@@ -112,12 +117,26 @@ pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
 }
 
 fn repository(it: &RepositoryRow) -> El<Do> {
-    let more = match &it.count {
-        Some(count) => format!("{} · {count}", it.line),
-        None => it.line.clone(),
-    };
+    let said = [Some(&it.line), it.count.as_ref()];
+    let said: Vec<_> = said.into_iter().flatten().map(|it| &**it).collect();
+    let mut more = vec![span(said.join(" · "), SMALL, SECONDARY)];
+    if let Some(trouble) = &it.trouble {
+        more.insert(0, span(format!("{trouble} "), SMALL, CAUTION));
+    }
+    let mut links = Vec::new();
+    if let Some(changed) = &it.changed {
+        more.push(span(format!(" · {} ", changed.words), SMALL, SECONDARY));
+        let to = span(changed.chat.label.clone(), SMALL, SECONDARY);
+        more.push(to.link(0));
+        links.push(Link {
+            press: offer(&changed.chat.act),
+            help: "Open its chat".to_owned(),
+            menu: Vec::new(),
+        });
+    }
     let size = it.sizes.iter().find(|size| size.chosen);
-    let size = maybe(size.or(it.sizes.first()), |size| {
+    let size = size.or(it.sizes.first()).filter(|_| it.trouble.is_none());
+    let size = maybe(size, |size| {
         let sizes = (it.sizes.iter())
             .map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
         let title = Item::Title("New Sandboxes Get".to_owned());
@@ -135,8 +154,13 @@ fn repository(it: &RepositoryRow) -> El<Do> {
         .menu(does.collect());
     let line = listed(
         tile(it.mark.as_ref(), false, TILE),
-        two_lines(it.name.clone(), more),
-        [size.stiff(), more_does],
+        column([
+            words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+            rich(more).links(links),
+        ])
+        .gap(2.0),
+        // What its new sandboxes get is of no use before it can be set up.
+        [maybe(it.why.as_ref(), quiet), size.stiff(), more_does],
     );
     let files = it.env.iter().map(|(path, remove)| {
         row([
@@ -287,7 +311,7 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
     let profile = profile.unwrap_or_default();
     let away = &it.put_away;
     let plain = |said: &String| words(span(said.clone(), BODY, SECONDARY)).selects();
-    let code = maybe(it.code.as_ref(), |code| {
+    let shown_code = maybe(it.code.as_ref(), |code| {
         words(span(code.clone(), CODE.sized(20.0), TEXT)).selects()
     });
     let ticks = it.ticks.iter().map(|it| {
@@ -334,6 +358,25 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
             .border(1.0, LINE)
             .round(CONTROL)
     });
+    let files = it.files.iter().map(|(path, text)| {
+        let text = code(text.clone(), CODE, PROSE).leading(3.0).wraps();
+        let text = scroll(
+            ("script", path),
+            column([text.el("script")]).pad_xy(12.0, 10.0),
+        );
+        let text = text.read_by_key().fades(INSET).most_height(SCRIPT);
+        column([
+            words(span(path.clone(), SMALL_CODE, SECONDARY)),
+            layers([text])
+                .fill(INSET)
+                .border(1.0, LINE)
+                .round(CONTROL)
+                .clip()
+                .selects(),
+        ])
+        .gap(6.0)
+    });
+    let files = column(files.collect::<Vec<_>>()).gap(12.0);
     let working = maybe(it.working.as_ref(), |working| {
         row([
             spinner(working),
@@ -354,9 +397,12 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
     end.extend(does);
     let shown = column([
         words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
-        column(it.words.iter().map(plain).collect::<Vec<_>>()).gap(8.0),
-        code,
+        maybe((!it.words.is_empty()).then_some(&it.words), |said| {
+            column(said.iter().map(plain).collect::<Vec<_>>()).gap(8.0)
+        }),
+        shown_code,
         run,
+        maybe((!it.files.is_empty()).then_some(files), |files| files),
         ticks,
         field,
         refused(it.problem.clone()),

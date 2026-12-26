@@ -222,16 +222,6 @@ fn making_a_lost_machine_again_is_caught() {
 }
 
 #[test]
-fn an_agent_that_starts_before_setup_ended_is_caught() {
-    finds(
-        Plant::StartsBeforeSetUp,
-        quiet(),
-        By::Walks,
-        "the agent starts only once setup passed, gave up or was skipped",
-    );
-}
-
-#[test]
 fn a_removal_undone_by_a_device_that_missed_it_is_caught() {
     finds(
         Plant::TellsOverNewer,

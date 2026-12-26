@@ -15,8 +15,8 @@ public func amuxLiftSaid(_ data: SaidData) -> AmuxPush.Said {
         return .failed(message: message)
     case .died(let detail):
         return .died(detail: detail)
-    case .setUpWaits(let repository):
-        return .setUpWaits(repository: repository)
+    case .setUpProposed(let repository, let changes):
+        return .setUpProposed(repository: repository, changes: changes)
     case .terminalFinished(let terminal, let command, let exitCode, let durationMs):
         return .terminalFinished(
             terminal: terminal, command: command, exitCode: exitCode, durationMs: durationMs)
@@ -35,8 +35,8 @@ public func amuxLowerSaid(_ said: AmuxPush.Said) -> SaidData {
         return .failed(message: message)
     case .died(let detail):
         return .died(detail: detail)
-    case .setUpWaits(let repository):
-        return .setUpWaits(repository: repository)
+    case .setUpProposed(let repository, let changes):
+        return .setUpProposed(repository: repository, changes: changes)
     case .terminalFinished(let terminal, let command, let exitCode, let durationMs):
         return .terminalFinished(
             terminal: terminal, command: command, exitCode: exitCode, durationMs: durationMs)

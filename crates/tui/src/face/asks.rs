@@ -199,7 +199,7 @@ impl At<'_> {
             }
             _ => {}
         }
-        self.head(asking_verb(card));
+        self.head(&asking_verb(card));
         self.rejected(card);
         let reason = self.subject(card);
         if !reason.is_empty() {
@@ -309,6 +309,21 @@ impl At<'_> {
                 self.edit(path, *files, *line, reason, patch);
                 String::new()
             }
+            AskBody::SetUp {
+                summary,
+                path,
+                patch,
+                warning,
+                ..
+            } => {
+                self.wrapped(summary, theme.muted());
+                let warning: String = warning.iter().map(|run| &*run.text).collect();
+                if !warning.is_empty() {
+                    self.wrapped(&warning, theme.warning());
+                }
+                self.edit(path, 1, None, "", patch);
+                String::new()
+            }
             _ => String::new(),
         }
     }
@@ -353,10 +368,12 @@ impl At<'_> {
         });
         let at = first.map(|line| format!(" · line {line}"));
         let after: usize = more.iter().chain(&at).map(|s| text::str_width(s)).sum();
-        self.doc.bare().put(
-            text::tail(path, width.saturating_sub(after).max(1)),
-            theme.code(),
-        );
+        if !path.is_empty() {
+            self.doc.bare().put(
+                text::tail(path, width.saturating_sub(after).max(1)),
+                theme.code(),
+            );
+        }
         for words in more.into_iter().chain(at) {
             self.doc.put(words, theme.faint());
         }
@@ -650,7 +667,10 @@ impl At<'_> {
         match &self.face.sent {
             _ if matches!(
                 card.body,
-                AskBody::Question(_) | AskBody::Form { .. } | AskBody::Link { .. }
+                AskBody::Question(_)
+                    | AskBody::Form { .. }
+                    | AskBody::Link { .. }
+                    | AskBody::SetUp { .. }
             ) =>
             {
                 "Sending…".to_owned()
@@ -1100,6 +1120,16 @@ pub(crate) fn choice_label(choice: &Choice) -> String {
         ChoiceOutcome::OpenLink => "I opened it".to_owned(),
         ChoiceOutcome::GrantForTurn => "Grant for this turn".to_owned(),
         ChoiceOutcome::GrantForSession => "Grant for this session".to_owned(),
+        ChoiceOutcome::UseSetUp { changes: false } => "Use this setup".to_owned(),
+        ChoiceOutcome::UseSetUp { changes: true } => "Update".to_owned(),
+        ChoiceOutcome::UseSetUpAndOpenPullRequest { changes: false } => {
+            "Use and open a pull request".to_owned()
+        }
+        ChoiceOutcome::UseSetUpAndOpenPullRequest { changes: true } => {
+            "Update and open a pull request".to_owned()
+        }
+        ChoiceOutcome::DontUseSetUp { changes: false } => "Don’t use".to_owned(),
+        ChoiceOutcome::DontUseSetUp { changes: true } => "Don’t update".to_owned(),
     };
     if choice.takes_note {
         format!("{label}…")
@@ -1141,6 +1171,9 @@ fn box_label(choice: &Choice) -> String {
         ChoiceOutcome::Submit => "Submit".to_owned(),
         ChoiceOutcome::Decline => "Decline".to_owned(),
         ChoiceOutcome::OpenLink => "Done".to_owned(),
+        ChoiceOutcome::UseSetUp { .. }
+        | ChoiceOutcome::UseSetUpAndOpenPullRequest { .. }
+        | ChoiceOutcome::DontUseSetUp { .. } => choice_label(choice),
         _ => {
             let words = choice_label(choice);
             let mut chars = words.chars();
@@ -1185,8 +1218,8 @@ fn short_subject(card: &AskCard) -> String {
 }
 
 /// The step's asking verb.
-fn asking_verb(card: &AskCard) -> &'static str {
-    match &card.body {
+fn asking_verb(card: &AskCard) -> String {
+    let said = match &card.body {
         AskBody::Command { .. } => "Wants to run",
         AskBody::Edit {
             created: Some(true),
@@ -1196,8 +1229,19 @@ fn asking_verb(card: &AskCard) -> &'static str {
         AskBody::Edit { .. } => "Wants to edit",
         AskBody::Plan { .. } => "Plan ready",
         AskBody::Access { .. } => "Wants access to",
+        AskBody::SetUp {
+            repository,
+            changes,
+            ..
+        } => {
+            return match changes {
+                true => format!("Wants to change {repository}’s setup"),
+                false => format!("Wants to set up sandboxes for {repository}"),
+            };
+        }
         _ => "Wants to use",
-    }
+    };
+    said.to_owned()
 }
 
 /// A question's name on its tab and in the review: its header, else its

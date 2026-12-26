@@ -8,18 +8,19 @@ use shared_values::List;
 use tokio::sync::watch;
 use wire::{
     SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus, SandboxSize,
-    SandboxStatus, SandboxStep, SandboxTrouble, SetUpStanding, SetUpStep, SharedSandbox,
-    SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
+    SandboxStatus, SandboxStep, SandboxTrouble, SetUpReady, SharedSandbox, SharedSandboxProvider,
+    SubscribeSandboxesResponse, UnknownMachine,
 };
 
 use super::chores::Strangers;
+use super::setup::{not_set_up, sets_up_first};
 use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
 use crate::shared::env_files::env_paths;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{repositories, sandboxes, set_up};
+use crate::shared::sandboxes::{answered, proposal, repositories, sandboxes, script, set_up};
 use crate::shared::sign_ins::sign_in_statuses;
 
 /// What is wrong with an account, and not with one machine there, worst
@@ -64,24 +65,20 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
     let status = |(address, known): (&str, wire::SharedRepository)| {
         let set_up = set_up(list, address).unwrap_or_default();
         let run = set_up.run.unwrap_or_default();
+        let (not_set_up, chat) = not_set_up(list, address).unzip();
         SandboxRepositoryStatus {
             address: address.to_owned(),
             size: known.size,
             copies: set_up.copies,
-            set_up_standing: run.standing,
-            set_up: set_up.script,
+            copy_standing: run.standing,
+            set_up: script(list, address),
             env_paths: env_paths(list, address),
-            set_up_sandbox_id: run.chat_sandbox_id,
-            ..SandboxRepositoryStatus::default()
+            not_set_up: not_set_up.unwrap_or_default(),
+            not_set_up_chat: chat,
+            sets_up_first: sets_up_first(list, address),
         }
     };
     repositories(list).map(status).collect()
-}
-
-/// What keeps a sandbox from going on that waits for nothing but another
-/// one: that one's.
-fn inherited(own: SandboxTrouble, of: &SandboxStatus) -> bool {
-    own == SandboxTrouble::Unspecified && of.trouble() != SandboxTrouble::SetUpFailed
 }
 
 impl ProfileRuntime {
@@ -103,30 +100,6 @@ impl ProfileRuntime {
             .is_some_and(|account| self.is_offline(&account))
     }
 
-    /// Where the setup of a repository under way is, and the device it cannot
-    /// go on without, where that is away.
-    fn set_up_now(&self, run: &wire::SetUpRun) -> (SetUpStep, Vec<u8>) {
-        if run.standing() != SetUpStanding::Working {
-            return Default::default();
-        }
-        let asks = HostId::from_slice(&run.chat_sandbox_id)
-            .ok()
-            .and_then(|chat| self.sandboxes.get(chat))
-            .is_some_and(|unit| unit.asks.load(Ordering::Relaxed));
-        let step = match &run.trial {
-            Some(trial) if trial.passed => SetUpStep::Keeping,
-            Some(trial) if trial.of == 0 => SetUpStep::Looking,
-            Some(_) => SetUpStep::Trying,
-            None if asks => SetUpStep::Asking,
-            None if !run.chat_sandbox_id.is_empty() => SetUpStep::WorkingOut,
-            None => SetUpStep::Looking,
-        };
-        let away = HostId::from_slice(&run.carried_by_host_id)
-            .is_ok_and(|carrier| carrier != self.host() && !self.is_linked(carrier));
-        let needs = away.then(|| run.carried_by_host_id.clone());
-        (step, needs.unwrap_or_default())
-    }
-
     fn status_of(&self, id: HostId, sandbox: SharedSandbox) -> SandboxStatus {
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
@@ -142,7 +115,20 @@ impl ProfileRuntime {
             (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
             other => other,
         };
-        let waits_for = self.waited_for(&sandbox).unwrap_or_default();
+        let (proposed, answered, saved) = self.shared().read(|list| {
+            (
+                proposal(list, id).and_then(|held| held.proposal),
+                answered(list, id),
+                script(list, &sandbox.repository),
+            )
+        });
+        let chat = sandbox.chat.as_ref().map(|chat| chat.agent_id.clone());
+        let by = proposed.as_ref().map(|it| it.agent_id.clone()).or(chat);
+        let ready = answered.ready_at_ms.map(|at_ms| SetUpReady {
+            agent_id: by.unwrap_or_default(),
+            at_ms,
+        });
+        let open = proposed.filter(|it| it.script.is_some() && it.number > answered.number);
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
@@ -158,7 +144,12 @@ impl ProfileRuntime {
             step: step as i32,
             trouble: trouble as i32,
             said: words,
-            waits_for_sandbox_id: waits_for,
+            proposal_replaces: open
+                .as_ref()
+                .and_then(|_| saved.and_then(|saved| saved.script)),
+            proposal: open,
+            outside_author: sandbox.outside_author,
+            set_up_ready: ready,
         }
     }
 
@@ -201,7 +192,7 @@ impl ProfileRuntime {
     /// Everything about sandboxes, as this device has it now.
     fn sandboxes_now(self: &std::sync::Arc<Self>) -> SubscribeSandboxesResponse {
         let now = self.clock_now();
-        let (accounts, mut repositories, sign_ins, held) = self.shared().read(|list| {
+        let (accounts, repositories, sign_ins, held) = self.shared().read(|list| {
             (
                 connected(list).collect::<Vec<_>>(),
                 repositories_now(list),
@@ -209,41 +200,18 @@ impl ProfileRuntime {
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
             )
         });
-        for repository in &mut repositories {
-            let run = self.set_up_of(&repository.address).and_then(|it| it.run);
-            if let Some(run) = run {
-                let (step, needs) = self.set_up_now(&run);
-                repository.set_up_step = step as i32;
-                repository.set_up_needs_host_id = needs;
-            }
-        }
-        // A trial has no chat and is gone in minutes, and the tasks that wait
-        // for it say how it stands. Of one for a sign-in, the sign-in does.
+        // A clean machine has no chat and is gone in minutes. Of one for a
+        // sign-in, the sign-in says how it stands.
         let unlisted: Vec<Vec<u8>> = held
             .iter()
-            .filter(|(_, one)| one.part() == wire::SetUpPart::Trial || one.for_sign_in)
+            .filter(|(_, one)| one.for_copy || one.for_sign_in)
             .map(|(id, _)| id.as_bytes().to_vec())
             .collect();
-        let mut sandboxes: Vec<SandboxStatus> = held
+        let all: Vec<SandboxStatus> = held
             .into_iter()
             .map(|(id, sandbox)| self.status_of(id, sandbox))
             .collect();
-        let all = sandboxes.clone();
-        for one in &mut sandboxes {
-            let run = self.set_up_of(&one.repository).and_then(|it| it.run);
-            let trial = run.and_then(|run| run.trial).map(|trial| trial.sandbox_id);
-            let waits_for = |other: &&SandboxStatus| {
-                !one.waits_for_sandbox_id.is_empty()
-                    && (one.waits_for_sandbox_id == other.sandbox_id
-                        || trial.as_ref() == Some(&other.sandbox_id))
-            };
-            let of = all.iter().filter(waits_for);
-            let mut of = of.filter(|of| inherited(one.trouble(), of));
-            if let Some(of) = of.find(|of| of.trouble() != SandboxTrouble::Unspecified) {
-                let (trouble, said) = (of.trouble, of.said.clone());
-                (one.trouble, one.said) = (trouble, said);
-            }
-        }
+        let mut sandboxes = all.clone();
         let unknown = self.strange_machines().into_iter();
         // Their troubles are the account's all the same.
         let providers = accounts

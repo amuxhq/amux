@@ -186,9 +186,11 @@ const ATTACH: &str = "Attach a file from this host to your reply, to show it the
 a document, or a file that may be gone or changed later. To point at a file in the code, write \
 its path instead. Returns an amux attachment element; put that element in your reply exactly as returned.";
 
-const CHECK_SETUP: &str = "Have the `.agents/setup` and `.agents/resume` in your checkout tried \
-on a fresh machine: setup is run twice, then resume, then your checks. It answers at once. End \
-your turn then: what came of it arrives as a message. Call it again once you have changed them.";
+const PROPOSE_SETUP: &str = "Propose the `.agents/setup` and `.agents/resume` in your checkout to \
+your person, as what new sandboxes of this repository are set up with. They see both files whole, \
+or what changed, and answer when they like. It answers at once: carry on without waiting. With no \
+`.agents/setup` there it says that the repository can't be set up, and the summary why. A later \
+proposal takes the place of one nobody has answered.";
 
 /// What the server tells the model at initialize. Claude defers some MCP
 /// tools behind its tool search, naming them only, but always shows a
@@ -263,8 +265,7 @@ struct Server {
     /// This agent's id, from its newest spec; the directory's name is the
     /// same id, but the spec says it in the wire's own bytes.
     me: Vec<u8>,
-    /// It works out how its sandbox's repository is set up.
-    sets_up: bool,
+    in_sandbox: bool,
     /// The agent's folder: where a spawn on this host starts when no cwd is
     /// given, and what a relative path is read from.
     folder: String,
@@ -303,7 +304,7 @@ impl Server {
             .unwrap_or_default();
         Self {
             dir,
-            sets_up: spec.as_ref().is_some_and(|spec| spec.sets_up),
+            in_sandbox: spec.as_ref().is_some_and(|spec| spec.in_sandbox),
             me: spec.map(|spec| spec.agent_id).unwrap_or_default(),
             folder,
         }
@@ -363,7 +364,7 @@ impl Server {
             wire::STOP_TOOL => self.stop(arguments).await,
             wire::WORKING_ON_TOOL => status(arguments),
             wire::ATTACH_TOOL => self.attach(arguments),
-            wire::CHECK_SETUP_TOOL if self.sets_up => self.check_setup(arguments).await,
+            wire::PROPOSE_SETUP_TOOL if self.in_sandbox => self.propose_setup(arguments).await,
             _ => return None,
         })
     }
@@ -552,44 +553,42 @@ impl Server {
     /// Every tool this agent has.
     fn definitions(&self) -> Value {
         let mut tools = definitions();
-        if self.sets_up
+        if self.may_propose_setup()
             && let Some(tools) = tools.as_array_mut()
         {
-            tools.push(check_setup_definition());
+            tools.push(propose_setup_definition());
         }
         tools
     }
 
-    async fn check_setup(&self, arguments: &Value) -> Answer {
-        let read = |field: &str| {
-            let given = arguments.get(field).cloned().unwrap_or(json!([]));
-            serde_json::from_value::<Vec<String>>(given)
-                .map_err(|_| Refusal(format!("{field} is a list of strings")))
+    /// It works in a sandbox, on a repository that does not have its setup in
+    /// Git, where that is changed like any other file.
+    fn may_propose_setup(&self) -> bool {
+        // What the default branch has under that name, which may be nothing;
+        // it fails where there is no clone.
+        let mut git = std::process::Command::new("git");
+        git.args(["ls-tree", "refs/remotes/origin/HEAD", "--full-tree", "--"])
+            .arg(".agents/setup")
+            .current_dir(&self.folder)
+            .stdin(std::process::Stdio::null());
+        self.in_sandbox
+            && git
+                .output()
+                .is_ok_and(|ran| ran.status.success() && ran.stdout.is_empty())
+    }
+
+    async fn propose_setup(&self, arguments: &Value) -> Answer {
+        let asked = wire::ProposeSetUpRequest {
+            summary: required(arguments, "summary")?,
         };
-        let stand_in = |given: &Value| {
-            Ok(wire::StandIn {
-                what: required(given, "what")?,
-                why: required(given, "why")?,
-            })
-        };
-        let stand_ins = arguments["stand_ins"].as_array().into_iter().flatten();
-        let asked = wire::CheckSetUpRequest {
-            checks: read("checks")?,
-            inputs: read("inputs")?,
-            stand_ins: stand_ins.map(stand_in).collect::<Result<_, Refusal>>()?,
-        };
-        let what = "the check".to_owned();
-        let wire::CheckSetUpResponse {} = once(&self.dir, To::Here, what, |mut stubs| {
+        let what = "the proposal".to_owned();
+        let answered = once(&self.dir, To::Here, what, |mut stubs| {
             let asked = asked.clone();
-            async move { stubs.sandboxes.check_set_up(asked).await }
+            async move { stubs.sandboxes.propose_set_up(asked).await }
         })
         .await
         .map_err(|refusal| refusal.or_else(|status| Refusal(plain(&status))))?;
-        Ok(
-            "It is being tried on a fresh machine, which takes minutes. End your turn: what came \
-            of it arrives as a message."
-                .to_owned(),
-        )
+        Ok(answered.said)
     }
 
     /// A child's create is asked of the agent process, which asks the
@@ -908,9 +907,9 @@ impl Start {
 
 /// What a start answers of the agent `start` made, or why there is none.
 fn made_words(made: Spawned, start: &Start) -> Result<Value, Refusal> {
-    let (agent, set_up) = match made {
-        Spawned::Created(response) => (response.agent, None),
-        Spawned::Started(response) => (response.agent, response.set_up),
+    let agent = match made {
+        Spawned::Created(response) => response.agent,
+        Spawned::Started(response) => response.agent,
         Spawned::Refused(why) => return Err(Refusal(why)),
     };
     let agent = agent.ok_or(NO_AGENT)?;
@@ -927,9 +926,6 @@ fn made_words(made: Spawned, start: &Start) -> Result<Value, Refusal> {
     // it.
     if start.branches() {
         answer["branch"] = json!(agent.name);
-    }
-    if let Some(set_up) = set_up {
-        answer["set_up"] = json!(set_up);
     }
     Ok(answer)
 }
@@ -1565,29 +1561,17 @@ fn definitions() -> Value {
     tools
 }
 
-/// Only for the agent that works out how its sandbox's repository is set up,
-/// which nobody watches: it asks for nothing.
-fn check_setup_definition() -> Value {
-    let strings = json!({ "type": "string" });
+/// Only for an agent in a sandbox.
+fn propose_setup_definition() -> Value {
     json!({
-        "name": wire::CHECK_SETUP_TOOL,
-        "description": CHECK_SETUP,
+        "name": wire::PROPOSE_SETUP_TOOL,
+        "description": PROPOSE_SETUP,
         "inputSchema": {
             "type": "object",
             "properties": {
-                "checks": { "type": "array", "items": strings, "description": "Commands that show that the project works, each run in the repository's folder with bash." },
-                "inputs": { "type": "array", "items": strings, "description": "Files beyond lockfiles and version files that decide what setup installs, as paths in the repository: setup is run again for work where one of them has changed." },
-                "stand_ins": { "type": "array", "description": "What you had to stand something in for, which the person is shown.", "items": {
-                    "type": "object",
-                    "properties": {
-                        "what": { "type": "string", "description": "What stands in for what, such as `a fake payment server for Stripe`." },
-                        "why": { "type": "string" },
-                    },
-                    "required": ["what", "why"],
-                    "additionalProperties": false,
-                } },
+                "summary": { "type": "string", "description": "For the person, in a sentence or two: what it sets up, or what changed and why, and what won't work." },
             },
-            "required": ["checks"],
+            "required": ["summary"],
             "additionalProperties": false,
         },
         "_meta": { "anthropic/alwaysLoad": true },

@@ -10,6 +10,7 @@ use app_core::{
     Act, AskBody, AskMode, CardState, ChoiceOutcome, FieldId, FormField, FormFieldKind, OptionView,
     QuestionAnswerSummary, QuestionView, Scope, Why,
 };
+use gui::brush::Drawing;
 use gui::code::code;
 use gui::el::{
     Align, El, Item, Offer, column, hosted, layers, mark, maybe, nothing, row, scroll, sideways,
@@ -52,6 +53,7 @@ pub fn note_wanted(required: bool) -> &'static str {
 fn answer(outcome: &ChoiceOutcome) -> String {
     match outcome {
         ChoiceOutcome::SendBack => "Send Back".to_owned(),
+        ChoiceOutcome::UseSetUp { changes: false } => "Use".to_owned(),
         other => says::answer(other),
     }
 }
@@ -224,17 +226,32 @@ impl Ask<'_> {
                 patch,
                 ..
             } => {
-                let count = |said, ink| words(span(said, look.small_mono, ink)).lines(1).stiff();
-                let path = row([
-                    words(span(path.clone(), look.mono, INK))
-                        .cut_middle()
-                        .grow(),
-                    count(format!("+{added}"), ADDED),
-                    count(format!("−{removed}"), REMOVED),
-                ]);
                 let lines = patch.iter().any(|file| !file.hunks.is_empty());
                 let lines = maybe(lines.then_some(()), |()| self.edit());
-                vec![well(path.gap(6.0)), lines, self.why(reason)]
+                let named = self.file(path, Some(*added), Some(*removed));
+                vec![named, lines, self.why(reason)]
+            }
+            AskBody::SetUp {
+                summary,
+                path,
+                added,
+                removed,
+                warning,
+                ..
+            } => {
+                let some = |count: u32| Some(count).filter(|count| *count > 0);
+                let named = maybe((!path.is_empty()).then_some(path), |path| {
+                    self.file(path, some(*added), some(*removed))
+                });
+                let warning = maybe((!warning.is_empty()).then_some(warning), |warning| {
+                    row([
+                        mark(icons::CIRCLE_ALERT, look.grown(16.0), NEARLY_OUT).stiff(),
+                        line(&look.parts, warning, look.detail, NEARLY_OUT).grow(),
+                    ])
+                    .gap(8.0)
+                    .cross(Align::Start)
+                });
+                vec![named, self.edit(), self.why(summary), warning]
             }
             AskBody::Tool { arguments, .. } if arguments.is_empty() => Vec::new(),
             AskBody::Tool { arguments, .. } => vec![self.given(arguments)],
@@ -327,7 +344,11 @@ impl Ask<'_> {
         };
         let others = others.iter().map(|it| {
             let (said, detail) = scoped(&it.outcome);
-            self.offered(said, detail, offer(&it.press))
+            let icon = match it.outcome {
+                ChoiceOutcome::UseSetUpAndOpenPullRequest { .. } => icons::GIT_BRANCH,
+                _ => icons::REPEAT,
+            };
+            self.offered(icon, said, detail, offer(&it.press))
         });
         let others: Vec<_> = others.collect();
         parts.push(maybe((!others.is_empty()).then_some(others), |others| {
@@ -354,7 +375,7 @@ impl Ask<'_> {
                 let name = match (&view.card.body, &view.switch) {
                     (AskBody::Plan { .. }, _) => "Approve".to_owned(),
                     (AskBody::Access { .. }, _) => "Grant".to_owned(),
-                    _ => says::answer(&main.outcome),
+                    _ => answer(&main.outcome),
                 };
                 self.answer(&name, tone, &main.press)
             })
@@ -389,6 +410,24 @@ impl Ask<'_> {
         button(self.look, name, tone, offer(does))
     }
 
+    /// A file an ask is about, and how many lines of it change.
+    fn file(&self, path: &str, added: Option<u32>, removed: Option<u32>) -> El<Do> {
+        let look = self.look;
+        let count = |sign: &str, count: Option<u32>, ink| {
+            maybe(count, |count| {
+                let said = format!("{sign}{count}");
+                words(span(said, look.small_mono, ink)).lines(1).stiff()
+            })
+        };
+        let path = words(span(path.to_owned(), look.mono, INK));
+        let named = row([
+            path.cut_middle().grow(),
+            count("+", added, ADDED),
+            count("−", removed, REMOVED),
+        ]);
+        well(named.gap(6.0))
+    }
+
     /// What an edit changes: its start, and all of it once that is asked for.
     fn edit(&self) -> El<Do> {
         let look = self.look;
@@ -397,9 +436,10 @@ impl Ask<'_> {
         let most = if all { DIFF_MOST } else { DIFF_START };
         let patches = &self.app.drawn.patches;
         let (lines, more) = patches.start(&look.parts, most);
-        let said = match all {
-            true => "Show less",
-            false => "Show the whole diff",
+        let said = match (all, &self.view.card.body) {
+            (true, _) => "Show less",
+            (false, AskBody::SetUp { changes: false, .. }) => "Show all of it",
+            (false, _) => "Show the whole diff",
         };
         let turn = self.leads(said, Offer::Ready(Do::Fold(name)));
         column([lines, maybe((more || all).then_some(turn), |turn| turn)]).gap(8.0)
@@ -461,10 +501,16 @@ impl Ask<'_> {
     }
 
     /// An answer besides the main one: what it allows, and how far.
-    fn offered(&self, said: String, detail: Option<String>, does: Offer<Do>) -> El<Do> {
+    fn offered(
+        &self,
+        icon: Drawing,
+        said: String,
+        detail: Option<String>,
+        does: Offer<Do>,
+    ) -> El<Do> {
         let look = self.look;
         row([
-            mark(icons::REPEAT, look.grown(17.0), MUTED).stiff(),
+            mark(icon, look.grown(17.0), MUTED).stiff(),
             column([
                 words(span(said, look.body, INK)),
                 maybe(detail, |detail| words(span(detail, look.small_mono, MUTED))),

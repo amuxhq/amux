@@ -851,8 +851,8 @@ pub const AMUX_TOOL_SERVER: &str = "amux";
 pub const WORKING_ON_TOOL: &str = "set_working_on";
 /// amux's tool that messages another agent.
 pub const MESSAGE_TOOL: &str = "message_agent";
-/// amux's tool that has a repository's setup tried on a fresh machine.
-pub const CHECK_SETUP_TOOL: &str = "check_setup";
+/// amux's tool that proposes how a repository is set up to its person.
+pub const PROPOSE_SETUP_TOOL: &str = "propose_setup";
 /// amux's tool that attaches a file to the caller's reply.
 pub const ATTACH_TOOL: &str = "attach_file";
 /// amux's tool that starts a child agent.
@@ -1055,6 +1055,10 @@ mod tests {
         "SharedEnvFile",
         "SharedRepository",
         "SharedSetUp",
+        "SharedSetUpScript",
+        "SharedSetUpNo",
+        "SharedSetUpProposal",
+        "SharedSetUpAnswered",
         "SharedSandbox",
         // Named, not encoded: the bits of a number.
         "TerminalMod",

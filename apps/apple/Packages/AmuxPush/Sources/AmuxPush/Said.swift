@@ -20,9 +20,9 @@ public enum Said: Codable, Hashable, Sendable {
     /// A long command in a terminal of the agent's workspace finished while
     /// nobody watched it: pushed, never on a row.
     case terminalFinished(terminal: String, command: String, exitCode: Int32?, durationMs: UInt64)
-    /// Setting a repository up waits for the device this goes to, which alone
-    /// carries it on: pushed, never on a row.
-    case setUpWaits(repository: String)
+    /// An agent in a sandbox proposes how its repository is set up, or
+    /// `changes` to that: pushed, never on a row.
+    case setUpProposed(repository: String, changes: Bool)
 
     private enum Tag: String, CodingKey {
         case ask = "Ask"
@@ -30,7 +30,7 @@ public enum Said: Codable, Hashable, Sendable {
         case failed = "Failed"
         case died = "Died"
         case terminalFinished = "TerminalFinished"
-        case setUpWaits = "SetUpWaits"
+        case setUpProposed = "SetUpProposed"
     }
 
     private enum AskKeys: String, CodingKey {
@@ -59,8 +59,9 @@ public enum Said: Codable, Hashable, Sendable {
         case durationMs = "duration_ms"
     }
 
-    private enum SetUpWaitsKeys: String, CodingKey {
+    private enum SetUpProposedKeys: String, CodingKey {
         case repository
+        case changes
     }
 
     public init(from decoder: any Decoder) throws {
@@ -114,11 +115,12 @@ public enum Said: Codable, Hashable, Sendable {
                 command: try _fields.decode(String.self, forKey: .command),
                 exitCode: try _fields.decodeIfPresent(Int32.self, forKey: .exitCode),
                 durationMs: try _fields.decode(UInt64.self, forKey: .durationMs))
-        case .setUpWaits:
+        case .setUpProposed:
             let _fields = try _container.nestedContainer(
-                keyedBy: SetUpWaitsKeys.self, forKey: .setUpWaits)
-            self = .setUpWaits(
-                repository: try _fields.decode(String.self, forKey: .repository))
+                keyedBy: SetUpProposedKeys.self, forKey: .setUpProposed)
+            self = .setUpProposed(
+                repository: try _fields.decode(String.self, forKey: .repository),
+                changes: try _fields.decode(Bool.self, forKey: .changes))
         }
     }
 
@@ -154,10 +156,12 @@ public enum Said: Codable, Hashable, Sendable {
             try _fields.encode(command, forKey: .command)
             try _fields.encode(exitCode, forKey: .exitCode)
             try _fields.encode(durationMs, forKey: .durationMs)
-        case .setUpWaits(let repository):
+        case .setUpProposed(let repository, let changes):
             var _container = encoder.container(keyedBy: Tag.self)
-            var _fields = _container.nestedContainer(keyedBy: SetUpWaitsKeys.self, forKey: .setUpWaits)
+            var _fields = _container.nestedContainer(
+                keyedBy: SetUpProposedKeys.self, forKey: .setUpProposed)
             try _fields.encode(repository, forKey: .repository)
+            try _fields.encode(changes, forKey: .changes)
         }
     }
 }

@@ -97,6 +97,8 @@ message StartPullRequest {
   // only when signed in to.
   uint32 comments = 5;
   bool checks_failing = 6;
+  // Its author's name at GitHub.
+  string author = 7;
 }
 
 message GetCatalogueRequest {

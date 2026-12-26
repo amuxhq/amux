@@ -29,12 +29,12 @@ fn installer(program: &str) -> Option<&'static str> {
 }
 
 /// The programs a sandbox told `config` is to have: its agent's, and each it
-/// has a sign-in for, as an agent may start another. One that checks a set-up
-/// has them all, since others start from its disk.
+/// has a sign-in for, as an agent may start another. A clean machine has
+/// them all, since others start from its disk.
 fn wanted(config: &SandboxConfig) -> BTreeSet<&str> {
     let signed_in = config.values.iter().filter(|value| value.value.is_some());
     let signed_in = signed_in.filter_map(|value| value.name.strip_prefix(SIGN_IN));
-    if let Some(Work::Check(_)) = config.work {
+    if let Some(Work::MakeCopy(_)) = config.work {
         return BTreeSet::from([CLAUDE, CODEX]);
     }
     signed_in
@@ -46,8 +46,7 @@ fn wanted(config: &SandboxConfig) -> BTreeSet<&str> {
 fn of_agent(config: &SandboxConfig) -> Option<&str> {
     let agent = match config.work.as_ref()? {
         Work::Task(agent) => agent,
-        Work::SetUpWork(work) => work.agent.as_ref()?,
-        Work::Check(_) => return None,
+        Work::MakeCopy(_) => return None,
     };
     Some(&agent.provider)
 }
@@ -111,7 +110,7 @@ fn install(program: &str, command: &mut Command) -> Result<(), String> {
 
 #[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
-    use wire::{CheckWork, CreateAgentRequest, SharedValue};
+    use wire::{CreateAgentRequest, MakeCopyWork, SharedValue};
 
     use super::*;
 
@@ -146,8 +145,8 @@ mod tests {
             ["claude", "codex"]
         );
         assert_eq!(of(&[signed_in("codex", false)], task("opencode")), [""; 0]);
-        let check = Some(Work::Check(CheckWork {}));
-        assert_eq!(of(&[github], check), ["claude", "codex"]);
+        let copy = Some(Work::MakeCopy(MakeCopyWork::default()));
+        assert_eq!(of(&[github], copy), ["claude", "codex"]);
     }
 
     #[test]

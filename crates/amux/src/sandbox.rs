@@ -44,9 +44,9 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     node::sandboxed::make(&config.root, id, &given)
         .with_context(|| format!("making the sandbox in {}", config.root.display()))?;
     let missing = node::sandboxed::install_programs(&given);
-    if let (Some(why), Some(Work::Check(_))) = (missing.first(), &given.work) {
+    if let (Some(why), Some(Work::MakeCopy(_))) = (missing.first(), &given.work) {
         // Others would start from its disk: the machine is no good, whatever
-        // the script it is to try.
+        // the script comes to there.
         bail!("{why}");
     }
     // Any other is tried again with the chat there, which then says why.

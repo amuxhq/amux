@@ -8,7 +8,7 @@ use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
     HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxState,
-    SandboxTrouble, SetUpPart, SharedSandbox, WatchSandboxRequest,
+    SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -45,7 +45,6 @@ impl std::convert::From<ProviderError> for Failed {
 pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut device = Device::default();
     let mut needs_pro = false;
-    let mut told_of_set_up = false;
     let mut values = None;
     let mut wants = 0;
     loop {
@@ -68,21 +67,15 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         if wants > wanted {
             device.try_now();
         }
-        let mut seen = unit.seen(&me, &sandbox, &device).await;
-        seen.waits = seen.has_task && !is_deleted && me.waits_for_set_up(&sandbox).await;
-        if seen.has_task && !seen.waits && !is_deleted && !told_of_set_up {
-            told_of_set_up = true;
-            let telling = super::family::starts_bare(runtime.clone(), unit.id);
-            tokio::spawn(telling);
-        }
-        let is_old = unit
-            .said
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|said| said.copy_is_old);
-        if is_old && !is_deleted {
+        let seen = unit.seen(&me, &sandbox, &device).await;
+        let said = unit.said.lock().unwrap().clone().unwrap_or_default();
+        if said.copy_is_old && !is_deleted {
             me.refresh_copy(&sandbox);
+        }
+        if let Some(proposal) = said.proposal.filter(|_| !is_deleted)
+            && let Err(error) = me.hears_proposal(unit.id, &sandbox, &proposal)
+        {
+            tracing::warn!(error = %error.message, sandbox = %unit.id, "a proposal is not kept");
         }
         let over = |said: &Option<SandboxState>| said.as_ref().is_some_and(|said| said.over);
         if !is_deleted && over(&unit.said.lock().unwrap()) {
@@ -276,7 +269,6 @@ impl Unit {
             wanted: *self.wants.borrow() > 0,
             behind,
             has_task: !sandbox.told && me.has_task_for(self.id),
-            waits: false,
             linked,
             resting: linked && said.resting,
             busy: linked && said.busy,
@@ -340,10 +332,9 @@ impl ProfileRuntime {
 
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
-        let for_check = sandbox.part() == SetUpPart::Trial;
         let mut values = self
             .shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, for_check));
+            .read(|list| sandbox_values(list, &sandbox.repository, sandbox.for_copy));
         if sandbox.for_sign_in {
             values.retain(|value| !value.name.starts_with(SIGN_IN));
         }
@@ -482,7 +473,7 @@ impl ProfileRuntime {
             idle_seconds: facts.idle.as_secs() as u32,
             sent_at_ms: self.clock_now(),
             pubkey: sandbox.pubkey.clone(),
-            ..self.set_up_for(&sandbox, task)
+            ..task
         })
     }
 
@@ -589,7 +580,6 @@ mod tests {
             ring: Notify::new(),
             standing: watch::Sender::default(),
             resizing: Default::default(),
-            asks: Default::default(),
             moved: watch::Sender::default(),
         };
         let entry = Entry {

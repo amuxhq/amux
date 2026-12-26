@@ -98,8 +98,6 @@ pub(crate) struct Unit {
     standing: watch::Sender<Standing>,
     /// It is being restarted on a bigger machine.
     resizing: AtomicBool,
-    /// An agent in it waits for its person's answer.
-    asks: AtomicBool,
     /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
     moved: watch::Sender<()>,
 }
@@ -139,7 +137,7 @@ impl Unit {
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     strangers: watch::Sender<chores::Strangers>,
-    /// The repositories whose setup is being carried from step to step here.
+    /// The repositories whose copy is being made from step to step here.
     carried: Mutex<BTreeSet<String>>,
     /// Held by an agent's start, or a message of one's that wakes a sandbox,
     /// from counting how many are awake until its own counts too.
@@ -231,7 +229,6 @@ impl ProfileRuntime {
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
                     resizing: AtomicBool::new(false),
-                    asks: AtomicBool::new(false),
                     moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());

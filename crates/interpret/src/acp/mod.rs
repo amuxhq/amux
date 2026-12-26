@@ -363,9 +363,9 @@ fn double_underscore(name: &str, server: &str, tool: &str) -> bool {
 const AMUX_TOOLS: [&str; 9] = [
     wire::AGENTS_TOOL,
     wire::ATTACH_TOOL,
-    wire::CHECK_SETUP_TOOL,
     wire::HOSTS_TOOL,
     wire::MESSAGE_TOOL,
+    wire::PROPOSE_SETUP_TOOL,
     wire::START_TOOL,
     wire::START_TOP_LEVEL_TOOL,
     wire::STOP_TOOL,
@@ -378,9 +378,9 @@ const AMUX_TOOLS: [&str; 9] = [
 /// would ask about goes through them first.
 const AMUX_TOOLS_UNASKED: [&str; 8] = [
     wire::AGENTS_TOOL,
-    wire::CHECK_SETUP_TOOL,
     wire::HOSTS_TOOL,
     wire::MESSAGE_TOOL,
+    wire::PROPOSE_SETUP_TOOL,
     wire::START_TOOL,
     wire::START_TOP_LEVEL_TOOL,
     wire::STOP_TOOL,

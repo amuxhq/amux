@@ -235,6 +235,10 @@ pub fn all() -> Vec<Story> {
         story("sandboxes.server", sandboxes::server),
         story("sandboxes.sign-in", sandboxes::sign_in),
         story("sandboxes.sign-in-code", sandboxes::sign_in_code),
+        story("sandboxes.set-up", sandboxes::set_up),
+        story("sandboxes.set-up-change", sandboxes::set_up_change),
+        story("sandboxes.set-up-ready", sandboxes::set_up_ready),
+        story("sandboxes.set-up-script", sandboxes::set_up_script),
         story("sandboxes.chat-memory", sandboxes::chat_memory),
         story("sandboxes.chat-waits", sandboxes::chat_waits),
         story(

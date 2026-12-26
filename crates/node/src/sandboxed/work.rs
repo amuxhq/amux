@@ -10,7 +10,7 @@ use sandbox_guest::{env_files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
 use wire::{
-    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStarter, SandboxStep, SetUpUse,
+    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStarter, SandboxStep,
     UnpushedWork, permissions,
 };
 
@@ -41,13 +41,8 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let mut task = match config.work.clone() {
             Some(Work::Task(task)) => task,
-            Some(Work::SetUpWork(work)) => {
-                let agent = work.agent.ok_or("the setup chat has no agent")?;
-                self.is_set_up_by(&agent.agent_id)?;
-                agent
-            }
-            Some(Work::Check(_)) => {
-                self.try_script();
+            Some(Work::MakeCopy(copy)) => {
+                self.makes_copy(copy.script);
                 return Ok(());
             }
             None => {
@@ -118,15 +113,14 @@ impl Sandboxed {
         self.prepare(repository)?;
         let folder = check_out(&work_folder(), repository, named, from)?;
         put_env_files(&self.root, &config)?;
-        super::instructions::write(&places(&self.root).home, &config)?;
-        let set_up = match config.work {
-            // Not as its person may expect it, which they are told.
-            Some(Work::Task(_)) if config.set_up_use() == SetUpUse::GaveUp => {
-                Err(config.set_up_said.clone())
-            }
-            Some(Work::Task(_)) => self.brings_up_to_date(&folder, from),
-            _ => Ok(()),
-        };
+        // Written by a setup, and in nobody's changes until its person wants it
+        // in Git.
+        for path in [scripts::SET_UP, scripts::RESUME] {
+            scripts::leave_out(&folder, path)
+                .map_err(|error| format!("keeping {path} out of Git: {error}"))?;
+        }
+        self.instructs()?;
+        let set_up = self.brings_up_to_date(&folder, from);
         self.is_done()?;
         // Its agent starts all the same: it may need none of what failed, and
         // can see to the rest.
@@ -377,27 +371,6 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
             .map_err(|error| format!("keeping its .env files out of Git: {error}"))?;
     }
     Ok(())
-}
-
-/// Puts them as a later sandbox gets them, without what a setup wrote in one.
-/// Answers those that it had.
-pub(super) fn put_env_files_again(
-    root: &Path,
-    config: &SandboxConfig,
-) -> Result<Vec<String>, String> {
-    let Some(repository) = &config.repository else {
-        return Ok(Vec::new());
-    };
-    let folder = checkout(&work_folder(), repository)?;
-    let paths: Vec<&str> = env_files::env_paths(&config.values, &repository.address).collect();
-    let had = |path: &&str| std::fs::read(folder.join(path)).ok();
-    let before: Vec<_> = paths.iter().map(had).collect();
-    env_files::forget(&places(root))
-        .map_err(|error| format!("putting its .env files in place: {error}"))?;
-    put_env_files(root, config)?;
-    let changed = paths.iter().zip(before);
-    let changed = changed.filter(|(path, before)| had(path) != *before);
-    Ok(changed.map(|(path, _)| (*path).to_owned()).collect())
 }
 
 /// What the working tree at `tree` has that no remote does; none when that

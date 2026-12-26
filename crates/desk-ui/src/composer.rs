@@ -12,7 +12,7 @@ use gui::color::Shade;
 use gui::edit::{Edit, Given, Text};
 use gui::el::{Align, El, Offer, column, layers, mark, maybe, nothing, rich, row, space, words};
 use gui::field::{Chip, Look, Styled, field};
-use gui::text::span;
+use gui::text::{Span, span};
 use gui::window::accesskit::Role;
 use gui::window::{Clip, Key};
 use ui_format::draft_inks;
@@ -128,13 +128,16 @@ pub fn said(why: String, away: Offer<Do>) -> El<Do> {
 
 /// Words with code between backticks.
 pub fn with_code(said: &str) -> El<Do> {
+    rich(coded(said).collect::<Vec<_>>())
+}
+
+pub fn coded(said: &str) -> impl Iterator<Item = Span> {
     let mut code = true;
-    let spans = said.split('`').map(|part| {
+    said.split('`').map(move |part| {
         code = !code;
         let set = if code { SMALL_CODE } else { SMALL };
         span(part.to_owned(), set, SECONDARY)
-    });
-    rich(spans.collect::<Vec<_>>())
+    })
 }
 
 fn sign_in(view: &SignInView, device: &str) -> El<Do> {

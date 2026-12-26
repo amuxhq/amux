@@ -31,7 +31,7 @@ pub use view::{
     QuestionsView, ReplyView, SwitchView,
 };
 
-use crate::kit::{Edit, Field, Memo, Ms, Shared};
+use crate::kit::{Edit, Field, Memo, Ms, Outcome, Shared};
 use crate::{AskCard, AskDraft, AskEvent};
 
 /// An answer on its way.
@@ -144,6 +144,24 @@ pub struct Asks {
     /// ask it is to.
     given: Option<Given>,
     card: Memo<u64, Option<Shared<AskCard>>>,
+    /// The last answer to a setup the agent proposed.
+    set_up: Option<SetUpGiven>,
+}
+
+/// An answer to a proposed setup, which this device's daemon keeps.
+#[derive(Debug)]
+struct SetUpGiven {
+    ask: String,
+    came: SetUpCame,
+}
+
+#[derive(Debug)]
+enum SetUpCame {
+    /// On its way, with what the agent is told once it is kept.
+    Sending(Outcome<wire::AnswerSetUpResponse>, Option<String>),
+    /// Kept: the card goes as soon as the daemon says so to everybody.
+    Kept,
+    NotKept(String),
 }
 
 /// What was entered on the ask that stands, until it closes.

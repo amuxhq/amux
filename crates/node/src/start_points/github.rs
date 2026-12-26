@@ -98,8 +98,15 @@ struct Activity {
 struct Pull {
     number: u32,
     title: String,
+    /// None once the account is gone.
+    user: Option<User>,
     head: End,
     base: End,
+}
+
+#[derive(Deserialize)]
+struct User {
+    login: String,
 }
 
 #[derive(Deserialize)]
@@ -172,6 +179,7 @@ fn pull_requests(pulls: Vec<Pull>, extras: &Extras) -> Vec<StartPullRequest> {
                 branch: pull.head.branch,
                 comments,
                 checks_failing,
+                author: pull.user.map(|user| user.login).unwrap_or_default(),
             }
         })
         .collect()

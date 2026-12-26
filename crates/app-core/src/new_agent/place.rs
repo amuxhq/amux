@@ -161,6 +161,8 @@ pub struct ProviderChoice {
 /// it can be given.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirstSandbox {
+    pub title: String,
+    /// What comes before the task there.
     pub words: String,
     pub env: Vec<EnvTick>,
     /// Said over the files; absent with none.
@@ -306,6 +308,19 @@ impl NewAgent {
         let sandbox = self.page.place == RunsIn::NewSandbox;
         let says = words::from_outside(number, listed.is_some(), sandbox);
         (self.page.allowed != Some(number)).then_some((number, says))
+    }
+
+    /// Who the start is told wrote its pull request.
+    pub(super) fn outside_author(&self) -> Option<String> {
+        let StartPoint::PullRequest(number) = self.page.from else {
+            return None;
+        };
+        let listed = self.points.found.iter();
+        let mut listed = listed.flat_map(|found| &found.pull_requests);
+        match listed.find(|at| at.number == number) {
+            Some(at) => at.from_outside.then(|| at.author.clone()),
+            None => Some(String::new()),
+        }
     }
 
     /// Whether a sandbox can be started as the page stands.
@@ -463,12 +478,12 @@ impl NewAgent {
                 .zip(repository.clone())
                 .map(|(here, repository)| (here.host_id().to_vec(), Of::Repository(repository))),
         };
-        // Its .env files are asked for until it has been set up once.
+        // What the first one does is said before it, with its .env files.
         let first = repository.filter(|repository| {
             place == RunsIn::NewSandbox
                 && Known::of(profile, told).is_some_and(|known| {
                     let at = known.repository(repository);
-                    at.is_none_or(|at| at.set_up_standing() == wire::SetUpStanding::Unspecified)
+                    at.is_none_or(|at| at.sets_up_first)
                 })
         });
         self.points.settle(profile, of, cx);
@@ -737,22 +752,14 @@ impl NewAgent {
             }
             .to_owned()
         };
-        let agent = self
-            .page
-            .agent
-            .as_ref()
-            .map_or("agent’s", |agent| &agent.name);
         let first = self.env.as_ref().filter(|env| !env.looking());
         let first = first.map(|env| {
             let files = env.ticks(|path, on| of(NewAgentAct::TurnEnv { path, on }));
             FirstSandbox {
-                words: words::first_sandbox(
-                    words::repository(&env.repository),
-                    agent,
-                    env.has_script(),
-                ),
+                title: words::first_sandbox(words::repository(&env.repository)),
+                words: words::sets_up_first(words::repository(&env.repository), env.has_script()),
                 env_words: (!files.is_empty()).then(|| {
-                    "It gets these files too. Agents will be able to read them.".to_owned()
+                    "Sandboxes get these files. Agents will be able to read them.".to_owned()
                 }),
                 env: files,
             }

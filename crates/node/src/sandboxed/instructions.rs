@@ -3,26 +3,39 @@
 
 use std::path::Path;
 
-use wire::sandbox_config::Work;
-use wire::{SandboxConfig, SetUpUse};
-
 /// The files, in the home the agents run in.
 const FILES: [&str; 2] = [".claude/CLAUDE.md", ".codex/AGENTS.md"];
+/// Where amux's own part of them begins, which is the last.
 const HEADING: &str = "# This machine";
 
-/// Writes them for the agent `config` is to start, once for a disk.
-pub(super) fn write(home: &Path, config: &SandboxConfig) -> Result<(), String> {
-    let text = text(config);
+/// How the sandbox's repository stands, for an agent that starts now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stands {
+    /// It has its own script in Git, which is changed like the rest of it.
+    SaysItself,
+    /// A person said yes to a script.
+    Saved,
+    /// Nobody set it up, and this sandbox's agent is to.
+    First,
+    /// Nobody set it up, and that is somebody else's to do or nobody's.
+    NotSetUp,
+}
+
+/// Writes them, in the place of what they said before. `repository` is none
+/// for a sandbox that has none.
+pub(super) fn write(home: &Path, repository: Option<Stands>) -> Result<(), String> {
+    let text = text(repository);
     for file in FILES {
         let at = home.join(file);
         let held = std::fs::read_to_string(&at).unwrap_or_default();
-        if held.contains(HEADING) {
+        let own = held.split(HEADING).next().unwrap_or_default();
+        let written = match own.trim() {
+            "" => text.clone(),
+            own => format!("{own}\n\n{text}"),
+        };
+        if written == held {
             continue;
         }
-        let written = match held.trim() {
-            "" => text.clone(),
-            held => format!("{held}\n\n{text}"),
-        };
         let folder = at.parent().unwrap_or(home);
         std::fs::create_dir_all(folder)
             .and_then(|()| std::fs::write(&at, written))
@@ -31,48 +44,73 @@ pub(super) fn write(home: &Path, config: &SandboxConfig) -> Result<(), String> {
     Ok(())
 }
 
-/// What an agent is told where its repository's setup was given up. The reason
-/// follows.
-pub(crate) const GAVE_UP: &str = "The repository has not been set up here: working out how was \
-                                  given up, for the reason below.";
+fn text(repository: Option<Stands>) -> String {
+    let set_up = match repository {
+        None | Some(Stands::SaysItself) => "",
+        Some(Stands::Saved) => {
+            "
+New sandboxes here start from `.agents/setup`. If it's wrong, or you added something every future \
+agent would benefit from, update it and call `propose_setup` once, just before you end your turn.
+"
+        }
+        Some(Stands::First) => {
+            "
+The rest is for the agent the person talks to. If another agent started you, you are a subagent: \
+skip it, and install what your work needs.
 
-fn text(config: &SandboxConfig) -> String {
-    let mut text = format!(
+This repository isn't set up yet. Do that first, then the task.
+
+- Work out the steps the setup needs and track them in your task list, with the person's task last.
+- Get the project running here, and write what it took in `.agents/setup`, so it works on a fresh \
+machine without you, and again on one it already set up. Put what has to start again after a \
+restart in `.agents/resume`. Keep secrets out of both.
+- Stop once you're fairly confident another agent could start work: it builds, the app starts, and \
+a quick test or two passes. Don't run whole test suites or fix failing tests. This should take \
+minutes. If one part is slow or stubborn, leave it out and say so.
+- Call `propose_setup`, then start the task without waiting for an answer. Mistakes are fine: a \
+later agent can propose a fix.
+
+If the person asks you to skip this, skip it.
+"
+        }
+        Some(Stands::NotSetUp) => {
+            "
+This repository isn't set up. Install what your work needs, and call `propose_setup` only if the \
+person asks for a setup.
+"
+        }
+    };
+    format!(
         "{HEADING}
 
 It is a sandbox: a machine of its own for this one piece of work. You may install anything, \
 start servers and databases, and change any setting. Nobody else works here, and the person's \
 own computer is not reachable from it. The machine sleeps when nothing goes on and may start \
 afresh when it wakes, with its files as they were and nothing running.
-"
-    );
-    if config.repository.is_none() || matches!(config.work, Some(Work::SetUpWork(_))) {
-        return text;
+{set_up}"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It is written again whenever the repository stands otherwise.
+    #[test]
+    fn what_is_told_replaces_what_was_and_leaves_the_rest() {
+        let home = tempfile::tempdir().unwrap();
+        let at = home.path().join(FILES[0]);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, "Use tabs.\n").unwrap();
+        let read = || std::fs::read_to_string(&at).unwrap();
+        write(home.path(), Some(Stands::First)).unwrap();
+        assert!(read().starts_with("Use tabs.\n\n# This machine"));
+        assert!(read().contains("isn't set up yet"));
+        write(home.path(), Some(Stands::Saved)).unwrap();
+        assert!(!read().contains("isn't set up yet"));
+        assert!(read().starts_with("Use tabs.\n\n# This machine"));
+        assert!(read().contains("New sandboxes here start from"));
+        let other = std::fs::read_to_string(home.path().join(FILES[1])).unwrap();
+        assert!(other.starts_with(HEADING));
     }
-    let used = match config.set_up_use() {
-        SetUpUse::Unspecified => {
-            "
-The repository was set up by `.agents/setup`, which later sandboxes run again whenever its \
-packages change, and `.agents/resume` starts what it needs running after each start of the \
-machine. When you install something by hand that the project needs from now on, add it to \
-`.agents/setup` too, in the same change. If Git leaves that file out here, your change can only \
-carry it with `git add --force .agents/setup`: do that when the person wants it shared.
-"
-        }
-        SetUpUse::GaveUp => {
-            text.push_str(&format!("\n{GAVE_UP}"));
-            " Install what your work needs, and tell the person if something stays impossible.\n"
-        }
-        SetUpUse::None => {
-            "
-The repository has not been set up here, because the person wanted to start at once. Install \
-what your work needs.
-"
-        }
-    };
-    text.push_str(used);
-    if config.set_up_use() == SetUpUse::GaveUp && !config.set_up_said.is_empty() {
-        text.push_str(&format!("\n```\n{}\n```\n", config.set_up_said));
-    }
-    text
 }

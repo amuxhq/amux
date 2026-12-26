@@ -123,8 +123,7 @@ pub(crate) fn answer(
             | Request::PreviewDeleteSandbox(_)
             | Request::DisconnectSandboxProvider(_)
             | Request::StartTask(_)
-            | Request::StartWithoutSetup(_)
-            | Request::SetUpRepository(_)
+            | Request::AnswerSetUp(_)
             | Request::SetRepositorySize(_)
             | Request::UseBiggerMachine(_)
             | Request::SleepNow(_)
@@ -318,10 +317,7 @@ pub(crate) fn answer(
             done!(DisconnectSandboxProvider)
         }
         Request::StartTask(_) => done!(StartTask),
-        Request::StartWithoutSetup(_) => {
-            done!(StartWithoutSetup)
-        }
-        Request::SetUpRepository(_) => done!(SetUpRepository),
+        Request::AnswerSetUp(_) => done!(AnswerSetUp),
         Request::SetRepositorySize(_) => {
             done!(SetRepositorySize)
         }

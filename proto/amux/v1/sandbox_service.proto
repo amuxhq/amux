@@ -4,6 +4,7 @@ package amux.v1;
 
 import "amux/v1/agent_service.proto";
 import "amux/v1/inventory.proto";
+import "amux/v1/records.proto";
 import "amux/v1/sandbox.proto";
 import "amux/v1/shared_values.proto";
 
@@ -13,8 +14,8 @@ import "amux/v1/shared_values.proto";
 //
 // A local service: answered by the node a client is attached to, which acts
 // on the providers itself, so it works with every other device off. A
-// person may make every call; an agent may only start a task, and the one that
-// works a setup out may have it checked.
+// person may make every call; an agent may only start a task, and propose how
+// its sandbox's repository is set up.
 service SandboxService {
   // Everything about sandboxes, now and again whole on every change.
   rpc SubscribeSandboxes(SubscribeSandboxesRequest) returns (stream SubscribeSandboxesResponse);
@@ -27,14 +28,11 @@ service SandboxService {
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
   // Wants a sandbox awake while the call is open, and says how that goes.
   rpc WantAwake(WantAwakeRequest) returns (stream WantAwakeResponse);
-  // Starts a waiting task on a bare machine.
-  rpc StartWithoutSetup(StartWithoutSetupRequest) returns (StartWithoutSetupResponse);
-  // Works out how a repository is set up, afresh.
-  rpc SetUpRepository(SetUpRepositoryRequest) returns (SetUpRepositoryResponse);
-  // Has the script in the checkout of a setup's chat tried on a fresh machine.
-  // Asked by that chat's agent, in its sandbox. Answers at once: what comes of
-  // it is a message in the chat.
-  rpc CheckSetUp(CheckSetUpRequest) returns (CheckSetUpResponse);
+  // Proposes the setup in the checkout of the agent that asks, in its sandbox,
+  // to its person. Answers at once.
+  rpc ProposeSetUp(ProposeSetUpRequest) returns (ProposeSetUpResponse);
+  // The person's answer to a sandbox's proposal, which may be asleep.
+  rpc AnswerSetUp(AnswerSetUpRequest) returns (AnswerSetUpResponse);
   // Sets the size a repository's new sandboxes get.
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
@@ -120,30 +118,23 @@ message SandboxRepositoryStatus {
   string address = 1;
   SandboxSize size = 2;
   repeated PreparedCopy copies = 3;
-  // How it is set up; absent until somebody has worked that out.
-  SetUpScript set_up = 4;
+  // What new sandboxes are set up with, where a person said yes to it.
+  SharedSetUpScript set_up = 4;
   repeated string env_paths = 5;
-  // The sandbox whose chat is working out how to set it up, or did last.
-  bytes set_up_sandbox_id = 6;
-  SetUpStanding set_up_standing = 7;
-  SetUpStep set_up_step = 8;
-  // The device a setup cannot go on without, which is off or asleep.
-  bytes set_up_needs_host_id = 9;
+  // How the making of its newest copy stands.
+  SetUpStanding copy_standing = 6;
+  // Why it could not be set up, and the chat that says more; empty where it
+  // could, or nobody has tried.
+  string not_set_up = 7;
+  AgentRef not_set_up_chat = 8;
+  // The first sandbox of it sets it up.
+  bool sets_up_first = 9;
 }
 
-// Where a setup under way is.
-enum SetUpStep {
-  SET_UP_STEP_UNSPECIFIED = 0;
-  // What the repository says itself is tried.
-  SET_UP_STEP_LOOKING = 1;
-  // An agent works it out, in the chat of `set_up_sandbox_id`.
-  SET_UP_STEP_WORKING_OUT = 2;
-  // That agent asked the person something.
-  SET_UP_STEP_ASKING = 3;
-  // Its script is tried on a fresh machine.
-  SET_UP_STEP_TRYING = 4;
-  // That works, and its disk is being kept.
-  SET_UP_STEP_KEEPING = 5;
+// New sandboxes start ready, because of what this agent proposed.
+message SetUpReady {
+  bytes agent_id = 1;
+  int64 at_ms = 2;
 }
 
 message ProgramSignInStatus {
@@ -173,8 +164,14 @@ message SandboxStatus {
   SandboxTrouble trouble = 7;
   string said = 8;
   SandboxSize size = 9;
-  // It is waiting for its repository's setup, which this sandbox does.
-  bytes waits_for_sandbox_id = 10;
+  // A setup its agent proposes, while nobody has answered.
+  SetUpProposal proposal = 10;
+  // What that would replace; absent where the repository is not set up.
+  SetUpScript proposal_replaces = 11;
+  // Who wrote the pull request it starts from, where they cannot push to the
+  // repository; empty where nobody could say.
+  optional string outside_author = 12;
+  SetUpReady set_up_ready = 13;
 }
 
 message UnknownMachine {
@@ -227,14 +224,14 @@ message StartTaskRequest {
   // The account as an agent knows it, which is told no ids: by its label, or
   // as its provider is called.
   string provider_name = 6;
+  // Who wrote the pull request it starts from, where they cannot push to the
+  // repository; empty where nobody could say.
+  optional string outside_author = 7;
 }
 
 message StartTaskResponse {
   // The new agent, as the fleet lists it from now on.
   Agent agent = 1;
-  // For an agent that asked: what it is to know of the repository's setup, in
-  // words. Absent where the new one starts at once with everything in place.
-  optional string set_up = 2;
 }
 
 message WantAwakeRequest {
@@ -247,26 +244,34 @@ message WantAwakeResponse {
   string said = 3;
 }
 
-message StartWithoutSetupRequest {
+message ProposeSetUpRequest {
+  // What it does and what will not work, for the person.
+  string summary = 1;
+}
+
+message ProposeSetUpResponse {
+  // What the agent is told of it.
+  string said = 1;
+}
+
+message AnswerSetUpRequest {
   bytes sandbox_id = 1;
+  // Which of its proposals the person saw. Refused once there is a newer one.
+  uint32 number = 2;
+  SetUpAnswer answer = 3;
 }
 
-message StartWithoutSetupResponse {}
-
-message SetUpRepositoryRequest {
-  string repository = 1;
-  bytes provider_id = 2;
+enum SetUpAnswer {
+  SET_UP_ANSWER_UNSPECIFIED = 0;
+  // New sandboxes start from it, on all the person's devices.
+  SET_UP_ANSWER_USE = 1;
+  // The same script is not asked about again.
+  SET_UP_ANSWER_DONT_USE = 2;
+  // Neither: the person wrote to the agent instead.
+  SET_UP_ANSWER_REPLIED = 3;
 }
 
-message SetUpRepositoryResponse {}
-
-message CheckSetUpRequest {
-  repeated string checks = 1;
-  repeated string inputs = 2;
-  repeated StandIn stand_ins = 3;
-}
-
-message CheckSetUpResponse {}
+message AnswerSetUpResponse {}
 
 message SetRepositorySizeRequest {
   string repository = 1;

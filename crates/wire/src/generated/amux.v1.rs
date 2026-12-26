@@ -9864,6 +9864,9 @@ pub struct StartPullRequest {
     pub comments: u32,
     #[prost(bool, tag = "6")]
     pub checks_failing: bool,
+    /// Its author's name at GitHub.
+    #[prost(string, tag = "7")]
+    pub author: ::prost::alloc::string::String,
 }
 impl ::prost::Name for StartPullRequest {
     const NAME: &'static str = "StartPullRequest";
@@ -17603,31 +17606,17 @@ impl ::prost::Name for SandboxSize {
         "type.googleapis.com/amux.v1.SandboxSize".into()
     }
 }
-/// How a repository is made ready to run.
-#[derive(Clone, PartialEq, ::prost::Message)]
+/// How a repository is set up, in its own two files.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetUpScript {
-    /// `.agents/setup`: run once on a disk, and again by a task whose inputs
+    /// `.agents/setup`: run once on a disk, and again by a task whose packages
     /// differ.
     #[prost(string, tag = "1")]
     pub setup: ::prost::alloc::string::String,
-    /// `.agents/resume`: run after every start of the machine.
+    /// `.agents/resume`: run after every start of the machine. Empty where
+    /// there is nothing to start.
     #[prost(string, tag = "2")]
     pub resume: ::prost::alloc::string::String,
-    /// Commands that show the project works.
-    #[prost(string, repeated, tag = "3")]
-    pub checks: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Files beyond lockfiles and version files that decide what the script
-    /// installs.
-    #[prost(string, repeated, tag = "4")]
-    pub inputs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// What it had to fake for the project to work.
-    #[prost(message, repeated, tag = "5")]
-    pub stand_ins: ::prost::alloc::vec::Vec<StandIn>,
-    /// A hash of the repository's own script that this one was written instead
-    /// of; empty where it had none. A checkout whose own is another says better
-    /// than this how it is set up.
-    #[prost(string, tag = "6")]
-    pub instead_of: ::prost::alloc::string::String,
 }
 impl ::prost::Name for SetUpScript {
     const NAME: &'static str = "SetUpScript";
@@ -17639,22 +17628,110 @@ impl ::prost::Name for SetUpScript {
         "type.googleapis.com/amux.v1.SetUpScript".into()
     }
 }
-/// Something a project needs and a sandbox has only a pretence of.
+/// The script new sandboxes of a repository are set up with, which a person
+/// said yes to. Apart from `SharedSetUp`, which another device may be writing
+/// as they do.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StandIn {
-    #[prost(string, tag = "1")]
-    pub what: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub why: ::prost::alloc::string::String,
+pub struct SharedSetUpScript {
+    #[prost(message, optional, tag = "1")]
+    pub script: ::core::option::Option<SetUpScript>,
+    /// The chat it was proposed in, and when it was saved.
+    #[prost(message, optional, tag = "2")]
+    pub chat: ::core::option::Option<AgentRef>,
+    #[prost(int64, tag = "3")]
+    pub saved_at_ms: i64,
+    /// Another was there before it, so it changed the setup.
+    #[prost(bool, tag = "4")]
+    pub changed: bool,
 }
-impl ::prost::Name for StandIn {
-    const NAME: &'static str = "StandIn";
+impl ::prost::Name for SharedSetUpScript {
+    const NAME: &'static str = "SharedSetUpScript";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StandIn".into()
+        "amux.v1.SharedSetUpScript".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StandIn".into()
+        "type.googleapis.com/amux.v1.SharedSetUpScript".into()
+    }
+}
+/// A person said no to the script with this hash, in this repository.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpNo {
+    #[prost(int64, tag = "1")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SharedSetUpNo {
+    const NAME: &'static str = "SharedSetUpNo";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpNo".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpNo".into()
+    }
+}
+/// The newest proposal of a sandbox's agents, as a device heard it, so that it
+/// can be answered while the sandbox sleeps.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpProposal {
+    #[prost(string, tag = "1")]
+    pub repository: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub proposal: ::core::option::Option<SetUpProposal>,
+}
+impl ::prost::Name for SharedSetUpProposal {
+    const NAME: &'static str = "SharedSetUpProposal";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpProposal".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpProposal".into()
+    }
+}
+/// What came of a sandbox's proposals. Apart from the proposal, which a device
+/// that has not heard of the answer may write once more.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedSetUpAnswered {
+    /// The newest one a person answered.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+    /// When new sandboxes started ready because of one.
+    #[prost(int64, optional, tag = "2")]
+    pub ready_at_ms: ::core::option::Option<i64>,
+}
+impl ::prost::Name for SharedSetUpAnswered {
+    const NAME: &'static str = "SharedSetUpAnswered";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSetUpAnswered".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSetUpAnswered".into()
+    }
+}
+/// A setup an agent proposes to its person.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUpProposal {
+    /// Counted from one, over all of the sandbox's.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Absent: the repository cannot be set up, for the reason in `summary`.
+    #[prost(message, optional, tag = "3")]
+    pub script: ::core::option::Option<SetUpScript>,
+    #[prost(string, tag = "4")]
+    pub summary: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SetUpProposal {
+    const NAME: &'static str = "SetUpProposal";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpProposal".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpProposal".into()
     }
 }
 /// A saved disk with a repository ready to run, at one provider.
@@ -17707,19 +17784,14 @@ impl ::prost::Name for SharedRepository {
         "type.googleapis.com/amux.v1.SharedRepository".into()
     }
 }
-/// How a repository is set up, and how far that is. Apart from
-/// `SharedRepository`, which any device changes as it starts a sandbox: one
-/// device at a time carries a setup, and what another had not heard of must
-/// not undo its steps.
+/// What a repository's new sandboxes start from, and the making of the next
+/// one.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SharedSetUp {
-    /// What made the newest copy.
-    #[prost(message, optional, tag = "1")]
-    pub script: ::core::option::Option<SetUpScript>,
-    #[prost(message, repeated, tag = "2")]
+    #[prost(message, repeated, tag = "1")]
     pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
-    /// The setup under way, or as the last one ended.
-    #[prost(message, optional, tag = "3")]
+    /// The copy being made, or the last one that was.
+    #[prost(message, optional, tag = "2")]
     pub run: ::core::option::Option<SetUpRun>,
 }
 impl ::prost::Name for SharedSetUp {
@@ -17732,8 +17804,9 @@ impl ::prost::Name for SharedSetUp {
         "type.googleapis.com/amux.v1.SharedSetUp".into()
     }
 }
-/// One setup of a repository (`sandbox_core::setup::Run`).
-#[derive(Clone, PartialEq, ::prost::Message)]
+/// A repository set up once on a clean machine, whose disk is kept
+/// (`sandbox_core::setup::Run`).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetUpRun {
     /// The device that carries it from step to step.
     #[prost(bytes = "vec", tag = "1")]
@@ -17742,36 +17815,34 @@ pub struct SetUpRun {
     pub provider_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(int64, tag = "3")]
     pub began_at_ms: i64,
-    /// The program and settings its chat's agent has: those of the task it began
-    /// for.
-    #[prost(string, tag = "4")]
-    pub agent_provider: ::prost::alloc::string::String,
+    /// What it runs; absent for what the repository has itself.
+    #[prost(message, optional, tag = "4")]
+    pub script: ::core::option::Option<SharedSetUpScript>,
+    /// What is used again if this does not work.
     #[prost(message, optional, tag = "5")]
-    pub agent_settings: ::core::option::Option<AgentSettings>,
-    /// The sandbox whose chat works the script out; empty while none does.
+    pub before: ::core::option::Option<SharedSetUpScript>,
+    /// The sandbox that is the clean machine, while there is one.
     #[prost(bytes = "vec", tag = "6")]
-    pub chat_sandbox_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "7")]
-    pub trial: ::core::option::Option<SetUpTrial>,
-    #[prost(bool, tag = "8")]
-    pub looked: bool,
+    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    /// It ran, and its disk is being cleaned and kept.
+    #[prost(bool, tag = "7")]
+    pub ran: bool,
+    /// Then: what its packages hash to.
+    #[prost(string, tag = "8")]
+    pub inputs_hash: ::prost::alloc::string::String,
+    /// Machines lost under it.
     #[prost(uint32, tag = "9")]
-    pub tried: u32,
-    #[prost(uint32, tag = "10")]
-    pub failures: u32,
-    #[prost(uint32, tag = "11")]
     pub losses: u32,
-    #[prost(message, optional, tag = "12")]
-    pub news: ::core::option::Option<SetUpNews>,
-    #[prost(bool, tag = "13")]
-    pub nudged: bool,
-    #[prost(bool, tag = "14")]
-    pub refreshes: bool,
-    #[prost(enumeration = "SetUpStanding", tag = "15")]
+    #[prost(enumeration = "SetUpStanding", tag = "10")]
     pub standing: i32,
-    /// What failed last, or why it was given up.
-    #[prost(string, tag = "16")]
+    /// Why it did not work.
+    #[prost(string, tag = "11")]
     pub said: ::prost::alloc::string::String,
+    /// The chat that proposed it is still to be told so.
+    #[prost(bool, tag = "12")]
+    pub tells: bool,
+    #[prost(int64, tag = "13")]
+    pub ended_at_ms: i64,
 }
 impl ::prost::Name for SetUpRun {
     const NAME: &'static str = "SetUpRun";
@@ -17781,64 +17852,6 @@ impl ::prost::Name for SetUpRun {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SetUpRun".into()
-    }
-}
-/// A machine no agent was ever on, that shows whether a script does.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SetUpTrial {
-    #[prost(bytes = "vec", tag = "1")]
-    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
-    /// Which of the chat's scripts it tries, from one; zero for what is known
-    /// without the chat.
-    #[prost(uint32, tag = "2")]
-    pub of: u32,
-    #[prost(bool, tag = "3")]
-    pub passed: bool,
-    /// What it tries; absent, whatever the repository has itself. Once it has
-    /// passed, what it ran.
-    #[prost(message, optional, tag = "4")]
-    pub script: ::core::option::Option<SetUpScript>,
-    /// Once it has passed: what its packages hash to.
-    #[prost(string, tag = "5")]
-    pub inputs_hash: ::prost::alloc::string::String,
-}
-impl ::prost::Name for SetUpTrial {
-    const NAME: &'static str = "SetUpTrial";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpTrial".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpTrial".into()
-    }
-}
-/// What the setup's chat is still to be told.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpNews {
-    #[prost(oneof = "set_up_news::Of", tags = "1, 2, 3")]
-    pub of: ::core::option::Option<set_up_news::Of>,
-}
-/// Nested message and enum types in `SetUpNews`.
-pub mod set_up_news {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Of {
-        #[prost(message, tag = "1")]
-        Passed(super::Empty),
-        #[prost(string, tag = "2")]
-        Failed(::prost::alloc::string::String),
-        /// Its agent stopped with nothing offered and nothing asked.
-        #[prost(message, tag = "3")]
-        Stopped(super::Empty),
-    }
-}
-impl ::prost::Name for SetUpNews {
-    const NAME: &'static str = "SetUpNews";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpNews".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpNews".into()
     }
 }
 /// One sandbox, from the moment a person asks for it until they delete its
@@ -17868,17 +17881,19 @@ pub struct SharedSandbox {
     pub told: bool,
     /// The chat it was started for, as a device that never heard from the
     /// sandbox lists it. A device with a link to the sandbox keeps it right.
-    /// Absent for a setup's trial, which has none.
+    /// Absent for one that has none.
     #[prost(message, optional, tag = "8")]
     pub chat: ::core::option::Option<SharedChat>,
     #[prost(bytes = "vec", tag = "9")]
     pub started_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    /// It takes part in setting its repository up, and so waits for no setup.
-    #[prost(enumeration = "SetUpPart", tag = "10")]
-    pub part: i32,
-    /// The person said to start without the repository's setup.
-    #[prost(bool, tag = "11")]
-    pub without_set_up: bool,
+    /// It is the clean machine a copy is made of: it has no chat, no list shows
+    /// it, and it goes once its disk is kept.
+    #[prost(bool, tag = "10")]
+    pub for_copy: bool,
+    /// Who wrote the pull request it starts from, where they cannot push to the
+    /// repository; empty where nobody could say.
+    #[prost(string, optional, tag = "11")]
+    pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
     /// It is there to sign a program in and for nothing else: it has no chat, no
     /// list shows it, and it is deleted once that is over.
     #[prost(bool, tag = "12")]
@@ -18046,16 +18061,17 @@ impl SandboxProviderKind {
         }
     }
 }
-/// How far a repository is from new sandboxes starting ready.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum SetUpStanding {
-    /// Nobody has begun.
     Unspecified = 0,
     Working = 1,
+    /// The copy is kept.
     Ready = 2,
-    /// It was given up, and sandboxes start with what works.
+    /// It did not work, and what was used before is used on.
     Failed = 3,
+    /// No machine lasted for it, which says nothing of the script.
+    Lost = 4,
 }
 impl SetUpStanding {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -18068,6 +18084,7 @@ impl SetUpStanding {
             Self::Working => "SET_UP_STANDING_WORKING",
             Self::Ready => "SET_UP_STANDING_READY",
             Self::Failed => "SET_UP_STANDING_FAILED",
+            Self::Lost => "SET_UP_STANDING_LOST",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -18077,35 +18094,7 @@ impl SetUpStanding {
             "SET_UP_STANDING_WORKING" => Some(Self::Working),
             "SET_UP_STANDING_READY" => Some(Self::Ready),
             "SET_UP_STANDING_FAILED" => Some(Self::Failed),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SetUpPart {
-    Unspecified = 0,
-    Chat = 1,
-    Trial = 2,
-}
-impl SetUpPart {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SET_UP_PART_UNSPECIFIED",
-            Self::Chat => "SET_UP_PART_CHAT",
-            Self::Trial => "SET_UP_PART_TRIAL",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SET_UP_PART_UNSPECIFIED" => Some(Self::Unspecified),
-            "SET_UP_PART_CHAT" => Some(Self::Chat),
-            "SET_UP_PART_TRIAL" => Some(Self::Trial),
+            "SET_UP_STANDING_LOST" => Some(Self::Lost),
             _ => None,
         }
     }
@@ -18132,9 +18121,6 @@ pub struct SandboxConfig {
     pub cloud: ::core::option::Option<CloudToken>,
     #[prost(message, optional, tag = "5")]
     pub repository: ::core::option::Option<SandboxRepository>,
-    /// How the repository is set up, where that is known without looking in it.
-    #[prost(message, optional, tag = "6")]
-    pub set_up: ::core::option::Option<SetUpScript>,
     /// The provider's commands, run inside: what puts the machine to sleep,
     /// when it can do that itself, and what keeps it awake, run again and
     /// again while the sandbox is busy.
@@ -18163,24 +18149,16 @@ pub struct SandboxConfig {
     /// until the machine has taken it, and never after.
     #[prost(bytes = "vec", tag = "16")]
     pub identity: ::prost::alloc::vec::Vec<u8>,
-    /// The setup its disk comes with. Said once, with its work.
-    #[prost(enumeration = "SetUpUse", tag = "17")]
-    pub set_up_use: i32,
-    /// For SET_UP_USE_GAVE_UP: what did not work.
-    #[prost(string, tag = "18")]
-    pub set_up_said: ::prost::alloc::string::String,
-    /// The device that carries the setup this sandbox takes part in. While it is
-    /// away it gets a notification of what waits for it, which opens this chat.
-    #[prost(bytes = "vec", tag = "19")]
-    pub carried_by_host_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "20")]
-    pub notice_opens: ::core::option::Option<AgentRef>,
+    /// Nobody has set the repository up and nobody was asked to: the sandbox's
+    /// agent does so first. Said once, with the work.
+    #[prost(bool, tag = "17")]
+    pub sets_up_first: bool,
     /// The agent on one of those devices that `task` is from, when one is. Its
     /// subagent there reports to it. Said once, with the work.
     #[prost(message, optional, tag = "21")]
     pub starter: ::core::option::Option<SandboxStarter>,
     /// What to do first. Absent once it has been taken.
-    #[prost(oneof = "sandbox_config::Work", tags = "7, 8, 9")]
+    #[prost(oneof = "sandbox_config::Work", tags = "7, 8")]
     pub work: ::core::option::Option<sandbox_config::Work>,
 }
 /// Nested message and enum types in `SandboxConfig`.
@@ -18191,9 +18169,7 @@ pub mod sandbox_config {
         #[prost(message, tag = "7")]
         Task(super::CreateAgentRequest),
         #[prost(message, tag = "8")]
-        SetUpWork(super::SetUpWork),
-        #[prost(message, tag = "9")]
-        Check(super::CheckWork),
+        MakeCopy(super::MakeCopyWork),
     }
 }
 impl ::prost::Name for SandboxConfig {
@@ -18245,81 +18221,39 @@ impl ::prost::Name for SandboxRepository {
         "type.googleapis.com/amux.v1.SandboxRepository".into()
     }
 }
-/// Be the chat that works out how to set the repository up.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SetUpWork {
-    /// The chat, with its first message.
+/// Set the repository up on this clean machine, whose disk is then kept.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MakeCopyWork {
+    /// How, unless the repository says so itself.
     #[prost(message, optional, tag = "1")]
-    pub agent: ::core::option::Option<CreateAgentRequest>,
-}
-impl ::prost::Name for SetUpWork {
-    const NAME: &'static str = "SetUpWork";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpWork".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpWork".into()
-    }
-}
-/// Prove the repository's setup script on a machine no agent has been on.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CheckWork {}
-impl ::prost::Name for CheckWork {
-    const NAME: &'static str = "CheckWork";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CheckWork".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CheckWork".into()
-    }
-}
-/// A script the setup's chat offers for a trial.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SetUpOffer {
-    /// Counted from one.
-    #[prost(uint32, tag = "1")]
-    pub number: u32,
-    #[prost(message, optional, tag = "2")]
     pub script: ::core::option::Option<SetUpScript>,
 }
-impl ::prost::Name for SetUpOffer {
-    const NAME: &'static str = "SetUpOffer";
+impl ::prost::Name for MakeCopyWork {
+    const NAME: &'static str = "MakeCopyWork";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpOffer".into()
+        "amux.v1.MakeCopyWork".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpOffer".into()
+        "type.googleapis.com/amux.v1.MakeCopyWork".into()
     }
 }
-/// What came of a trial.
-#[derive(Clone, PartialEq, ::prost::Message)]
+/// What came of that.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetUpOutcome {
-    /// The script it tried: the repository's own may have won over the one it was
-    /// given.
-    #[prost(message, optional, tag = "5")]
-    pub script: ::core::option::Option<SetUpScript>,
-    #[prost(oneof = "set_up_outcome::Of", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "set_up_outcome::Of", tags = "1, 2")]
     pub of: ::core::option::Option<set_up_outcome::Of>,
 }
 /// Nested message and enum types in `SetUpOutcome`.
 pub mod set_up_outcome {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Of {
-        /// It works, and its packages hash to this.
+        /// It is set up, and its packages hash to this.
         #[prost(string, tag = "1")]
-        Passed(::prost::alloc::string::String),
+        Ran(::prost::alloc::string::String),
         /// What failed, with the end of its output.
         #[prost(string, tag = "2")]
         Failed(::prost::alloc::string::String),
-        /// Nothing says how the repository is set up.
-        #[prost(message, tag = "3")]
-        NoScript(super::Empty),
-        /// The repository could not be had.
-        #[prost(string, tag = "4")]
-        NoRepository(::prost::alloc::string::String),
     }
 }
 impl ::prost::Name for SetUpOutcome {
@@ -18332,26 +18266,17 @@ impl ::prost::Name for SetUpOutcome {
         "type.googleapis.com/amux.v1.SetUpOutcome".into()
     }
 }
-/// What a sandbox keeps on its disk of its part in its repository's setup.
-#[derive(Clone, PartialEq, ::prost::Message)]
+/// What a sandbox keeps on its disk about its repository's setup.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetUpKept {
-    /// The setup's chat, in the sandbox that has it.
-    #[prost(bytes = "vec", tag = "1")]
-    pub chat_agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "1")]
+    pub proposal: ::core::option::Option<SetUpProposal>,
     #[prost(message, optional, tag = "2")]
-    pub offer: ::core::option::Option<SetUpOffer>,
-    /// The newest offer the chat was told of, and when it was last told
-    /// anything.
-    #[prost(uint32, tag = "3")]
-    pub answered: u32,
-    #[prost(int64, tag = "4")]
-    pub told_at_ms: i64,
-    #[prost(message, optional, tag = "5")]
     pub outcome: ::core::option::Option<SetUpOutcome>,
-    #[prost(bool, tag = "6")]
+    #[prost(bool, tag = "3")]
     pub copy_is_old: bool,
     /// The boot of the machine its `.agents/resume` was last run on.
-    #[prost(string, tag = "7")]
+    #[prost(string, tag = "4")]
     pub resumed_on: ::prost::alloc::string::String,
 }
 impl ::prost::Name for SetUpKept {
@@ -18430,18 +18355,15 @@ pub struct SandboxState {
     /// whoever hears deletes it.
     #[prost(bool, tag = "8")]
     pub over: bool,
-    /// Of the setup's chat: the newest script it offers, and that its agent has
-    /// stopped with nothing offered and nothing asked.
+    /// The newest setup one of its agents proposed.
+    #[prost(message, optional, tag = "9")]
+    pub proposal: ::core::option::Option<SetUpProposal>,
+    /// Of a clean machine, once it is over.
     #[prost(message, optional, tag = "10")]
-    pub offer: ::core::option::Option<SetUpOffer>,
-    #[prost(bool, tag = "11")]
-    pub set_up_stopped: bool,
-    /// Of a setup's trial, once it is over.
-    #[prost(message, optional, tag = "12")]
     pub outcome: ::core::option::Option<SetUpOutcome>,
-    /// It started from the default branch, whose packages have changed since the
-    /// copy it was made from.
-    #[prost(bool, tag = "13")]
+    /// It started from the default branch and had to run setup itself: there was
+    /// no copy, or its packages have changed since.
+    #[prost(bool, tag = "11")]
     pub copy_is_old: bool,
 }
 impl ::prost::Name for SandboxState {
@@ -18507,40 +18429,6 @@ impl ::prost::Name for ProgramSignInPage {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.ProgramSignInPage".into()
-    }
-}
-/// What a sandbox does about its repository's setup.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SetUpUse {
-    /// Its disk is a copy: whatever has changed since is set up again.
-    Unspecified = 0,
-    /// The setup was given up: its agent works on a bare machine, and is told
-    /// what did not work.
-    GaveUp = 1,
-    /// The person said to start without it.
-    None = 2,
-}
-impl SetUpUse {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SET_UP_USE_UNSPECIFIED",
-            Self::GaveUp => "SET_UP_USE_GAVE_UP",
-            Self::None => "SET_UP_USE_NONE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SET_UP_USE_UNSPECIFIED" => Some(Self::Unspecified),
-            "SET_UP_USE_GAVE_UP" => Some(Self::GaveUp),
-            "SET_UP_USE_NONE" => Some(Self::None),
-            _ => None,
-        }
     }
 }
 /// Where a sandbox is on its way to an agent at work.
@@ -18663,16 +18551,13 @@ impl ::prost::Name for SleepResponse {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TellSetUpRequest {
-    /// Which script it is about.
-    #[prost(uint32, tag = "1")]
-    pub of: u32,
-    #[prost(message, optional, tag = "2")]
-    pub news: ::core::option::Option<SetUpNews>,
-    /// How many more may fail before tasks start without.
-    #[prost(uint32, tag = "3")]
-    pub tries_left: u32,
-    /// Which setup of the repository's this is, of several one chat works on.
-    #[prost(int64, tag = "4")]
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// What failed on a clean machine.
+    #[prost(string, tag = "2")]
+    pub failed: ::prost::alloc::string::String,
+    /// When it was tried: of two that failed alike each is told.
+    #[prost(int64, tag = "3")]
     pub began_at_ms: i64,
 }
 impl ::prost::Name for TellSetUpRequest {
@@ -18911,8 +18796,8 @@ pub mod sandbox_control_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxControlService", "Sleep"));
             self.inner.unary(req, path, codec).await
         }
-        /// Tells the setup's chat what came of its last script, as a message in it.
-        /// Told twice, it is there once.
+        /// Tells an agent there that the setup it proposed does not work, as a message
+        /// in its chat. Told twice, it is there once.
         pub async fn tell_set_up(
             &mut self,
             request: impl tonic::IntoRequest<super::TellSetUpRequest>,
@@ -19018,8 +18903,8 @@ pub mod sandbox_control_service_server {
             &self,
             request: tonic::Request<super::SleepRequest>,
         ) -> std::result::Result<tonic::Response<super::SleepResponse>, tonic::Status>;
-        /// Tells the setup's chat what came of its last script, as a message in it.
-        /// Told twice, it is there once.
+        /// Tells an agent there that the setup it proposed does not work, as a message
+        /// in its chat. Told twice, it is there once.
         async fn tell_set_up(
             &self,
             request: tonic::Request<super::TellSetUpRequest>,
@@ -19487,21 +19372,23 @@ pub struct SandboxRepositoryStatus {
     pub size: ::core::option::Option<SandboxSize>,
     #[prost(message, repeated, tag = "3")]
     pub copies: ::prost::alloc::vec::Vec<PreparedCopy>,
-    /// How it is set up; absent until somebody has worked that out.
+    /// What new sandboxes are set up with, where a person said yes to it.
     #[prost(message, optional, tag = "4")]
-    pub set_up: ::core::option::Option<SetUpScript>,
+    pub set_up: ::core::option::Option<SharedSetUpScript>,
     #[prost(string, repeated, tag = "5")]
     pub env_paths: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// The sandbox whose chat is working out how to set it up, or did last.
-    #[prost(bytes = "vec", tag = "6")]
-    pub set_up_sandbox_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(enumeration = "SetUpStanding", tag = "7")]
-    pub set_up_standing: i32,
-    #[prost(enumeration = "SetUpStep", tag = "8")]
-    pub set_up_step: i32,
-    /// The device a setup cannot go on without, which is off or asleep.
-    #[prost(bytes = "vec", tag = "9")]
-    pub set_up_needs_host_id: ::prost::alloc::vec::Vec<u8>,
+    /// How the making of its newest copy stands.
+    #[prost(enumeration = "SetUpStanding", tag = "6")]
+    pub copy_standing: i32,
+    /// Why it could not be set up, and the chat that says more; empty where it
+    /// could, or nobody has tried.
+    #[prost(string, tag = "7")]
+    pub not_set_up: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "8")]
+    pub not_set_up_chat: ::core::option::Option<AgentRef>,
+    /// The first sandbox of it sets it up.
+    #[prost(bool, tag = "9")]
+    pub sets_up_first: bool,
 }
 impl ::prost::Name for SandboxRepositoryStatus {
     const NAME: &'static str = "SandboxRepositoryStatus";
@@ -19511,6 +19398,24 @@ impl ::prost::Name for SandboxRepositoryStatus {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxRepositoryStatus".into()
+    }
+}
+/// New sandboxes start ready, because of what this agent proposed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUpReady {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(int64, tag = "2")]
+    pub at_ms: i64,
+}
+impl ::prost::Name for SetUpReady {
+    const NAME: &'static str = "SetUpReady";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpReady".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpReady".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -19555,9 +19460,18 @@ pub struct SandboxStatus {
     pub said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "9")]
     pub size: ::core::option::Option<SandboxSize>,
-    /// It is waiting for its repository's setup, which this sandbox does.
-    #[prost(bytes = "vec", tag = "10")]
-    pub waits_for_sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    /// A setup its agent proposes, while nobody has answered.
+    #[prost(message, optional, tag = "10")]
+    pub proposal: ::core::option::Option<SetUpProposal>,
+    /// What that would replace; absent where the repository is not set up.
+    #[prost(message, optional, tag = "11")]
+    pub proposal_replaces: ::core::option::Option<SetUpScript>,
+    /// Who wrote the pull request it starts from, where they cannot push to the
+    /// repository; empty where nobody could say.
+    #[prost(string, optional, tag = "12")]
+    pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "13")]
+    pub set_up_ready: ::core::option::Option<SetUpReady>,
 }
 impl ::prost::Name for SandboxStatus {
     const NAME: &'static str = "SandboxStatus";
@@ -19699,6 +19613,10 @@ pub struct StartTaskRequest {
     /// as its provider is called.
     #[prost(string, tag = "6")]
     pub provider_name: ::prost::alloc::string::String,
+    /// Who wrote the pull request it starts from, where they cannot push to the
+    /// repository; empty where nobody could say.
+    #[prost(string, optional, tag = "7")]
+    pub outside_author: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for StartTaskRequest {
     const NAME: &'static str = "StartTaskRequest";
@@ -19715,10 +19633,6 @@ pub struct StartTaskResponse {
     /// The new agent, as the fleet lists it from now on.
     #[prost(message, optional, tag = "1")]
     pub agent: ::core::option::Option<Agent>,
-    /// For an agent that asked: what it is to know of the repository's setup, in
-    /// words. Absent where the new one starts at once with everything in place.
-    #[prost(string, optional, tag = "2")]
-    pub set_up: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for StartTaskResponse {
     const NAME: &'static str = "StartTaskResponse";
@@ -19765,90 +19679,67 @@ impl ::prost::Name for WantAwakeResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartWithoutSetupRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
+pub struct ProposeSetUpRequest {
+    /// What it does and what will not work, for the person.
+    #[prost(string, tag = "1")]
+    pub summary: ::prost::alloc::string::String,
 }
-impl ::prost::Name for StartWithoutSetupRequest {
-    const NAME: &'static str = "StartWithoutSetupRequest";
+impl ::prost::Name for ProposeSetUpRequest {
+    const NAME: &'static str = "ProposeSetUpRequest";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StartWithoutSetupRequest".into()
+        "amux.v1.ProposeSetUpRequest".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StartWithoutSetupRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartWithoutSetupResponse {}
-impl ::prost::Name for StartWithoutSetupResponse {
-    const NAME: &'static str = "StartWithoutSetupResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.StartWithoutSetupResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.StartWithoutSetupResponse".into()
+        "type.googleapis.com/amux.v1.ProposeSetUpRequest".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpRepositoryRequest {
+pub struct ProposeSetUpResponse {
+    /// What the agent is told of it.
     #[prost(string, tag = "1")]
-    pub repository: ::prost::alloc::string::String,
-    #[prost(bytes = "vec", tag = "2")]
-    pub provider_id: ::prost::alloc::vec::Vec<u8>,
+    pub said: ::prost::alloc::string::String,
 }
-impl ::prost::Name for SetUpRepositoryRequest {
-    const NAME: &'static str = "SetUpRepositoryRequest";
+impl ::prost::Name for ProposeSetUpResponse {
+    const NAME: &'static str = "ProposeSetUpResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpRepositoryRequest".into()
+        "amux.v1.ProposeSetUpResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpRepositoryRequest".into()
+        "type.googleapis.com/amux.v1.ProposeSetUpResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerSetUpRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub sandbox_id: ::prost::alloc::vec::Vec<u8>,
+    /// Which of its proposals the person saw. Refused once there is a newer one.
+    #[prost(uint32, tag = "2")]
+    pub number: u32,
+    #[prost(enumeration = "SetUpAnswer", tag = "3")]
+    pub answer: i32,
+}
+impl ::prost::Name for AnswerSetUpRequest {
+    const NAME: &'static str = "AnswerSetUpRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AnswerSetUpRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AnswerSetUpRequest".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SetUpRepositoryResponse {}
-impl ::prost::Name for SetUpRepositoryResponse {
-    const NAME: &'static str = "SetUpRepositoryResponse";
+pub struct AnswerSetUpResponse {}
+impl ::prost::Name for AnswerSetUpResponse {
+    const NAME: &'static str = "AnswerSetUpResponse";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SetUpRepositoryResponse".into()
+        "amux.v1.AnswerSetUpResponse".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SetUpRepositoryResponse".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct CheckSetUpRequest {
-    #[prost(string, repeated, tag = "1")]
-    pub checks: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(string, repeated, tag = "2")]
-    pub inputs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(message, repeated, tag = "3")]
-    pub stand_ins: ::prost::alloc::vec::Vec<StandIn>,
-}
-impl ::prost::Name for CheckSetUpRequest {
-    const NAME: &'static str = "CheckSetUpRequest";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CheckSetUpRequest".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CheckSetUpRequest".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CheckSetUpResponse {}
-impl ::prost::Name for CheckSetUpResponse {
-    const NAME: &'static str = "CheckSetUpResponse";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CheckSetUpResponse".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CheckSetUpResponse".into()
+        "type.googleapis.com/amux.v1.AnswerSetUpResponse".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -20310,50 +20201,6 @@ impl SandboxTrouble {
         }
     }
 }
-/// Where a setup under way is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SetUpStep {
-    Unspecified = 0,
-    /// What the repository says itself is tried.
-    Looking = 1,
-    /// An agent works it out, in the chat of `set_up_sandbox_id`.
-    WorkingOut = 2,
-    /// That agent asked the person something.
-    Asking = 3,
-    /// Its script is tried on a fresh machine.
-    Trying = 4,
-    /// That works, and its disk is being kept.
-    Keeping = 5,
-}
-impl SetUpStep {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SET_UP_STEP_UNSPECIFIED",
-            Self::Looking => "SET_UP_STEP_LOOKING",
-            Self::WorkingOut => "SET_UP_STEP_WORKING_OUT",
-            Self::Asking => "SET_UP_STEP_ASKING",
-            Self::Trying => "SET_UP_STEP_TRYING",
-            Self::Keeping => "SET_UP_STEP_KEEPING",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SET_UP_STEP_UNSPECIFIED" => Some(Self::Unspecified),
-            "SET_UP_STEP_LOOKING" => Some(Self::Looking),
-            "SET_UP_STEP_WORKING_OUT" => Some(Self::WorkingOut),
-            "SET_UP_STEP_ASKING" => Some(Self::Asking),
-            "SET_UP_STEP_TRYING" => Some(Self::Trying),
-            "SET_UP_STEP_KEEPING" => Some(Self::Keeping),
-            _ => None,
-        }
-    }
-}
 /// Where a sandbox's machine is, as a person would say it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -20390,6 +20237,41 @@ impl SandboxPower {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SetUpAnswer {
+    Unspecified = 0,
+    /// New sandboxes start from it, on all the person's devices.
+    Use = 1,
+    /// The same script is not asked about again.
+    DontUse = 2,
+    /// Neither: the person wrote to the agent instead.
+    Replied = 3,
+}
+impl SetUpAnswer {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SET_UP_ANSWER_UNSPECIFIED",
+            Self::Use => "SET_UP_ANSWER_USE",
+            Self::DontUse => "SET_UP_ANSWER_DONT_USE",
+            Self::Replied => "SET_UP_ANSWER_REPLIED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SET_UP_ANSWER_UNSPECIFIED" => Some(Self::Unspecified),
+            "SET_UP_ANSWER_USE" => Some(Self::Use),
+            "SET_UP_ANSWER_DONT_USE" => Some(Self::DontUse),
+            "SET_UP_ANSWER_REPLIED" => Some(Self::Replied),
+            _ => None,
+        }
+    }
+}
 /// Generated client implementations.
 #[cfg(feature = "grpc")]
 pub mod sandbox_service_client {
@@ -20408,8 +20290,8 @@ pub mod sandbox_service_client {
     ///
     /// A local service: answered by the node a client is attached to, which acts
     /// on the providers itself, so it works with every other device off. A
-    /// person may make every call; an agent may only start a task, and the one that
-    /// works a setup out may have it checked.
+    /// person may make every call; an agent may only start a task, and propose how
+    /// its sandbox's repository is set up.
     #[derive(Debug, Clone)]
     pub struct SandboxServiceClient<T> {
         inner: tonic::client::Grpc<T>,
@@ -20616,12 +20498,13 @@ pub mod sandbox_service_client {
                 .insert(GrpcMethod::new("amux.v1.SandboxService", "WantAwake"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Starts a waiting task on a bare machine.
-        pub async fn start_without_setup(
+        /// Proposes the setup in the checkout of the agent that asks, in its sandbox,
+        /// to its person. Answers at once.
+        pub async fn propose_set_up(
             &mut self,
-            request: impl tonic::IntoRequest<super::StartWithoutSetupRequest>,
+            request: impl tonic::IntoRequest<super::ProposeSetUpRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StartWithoutSetupResponse>,
+            tonic::Response<super::ProposeSetUpResponse>,
             tonic::Status,
         > {
             self.inner
@@ -20634,19 +20517,19 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/StartWithoutSetup",
+                "/amux.v1.SandboxService/ProposeSetUp",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "StartWithoutSetup"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "ProposeSetUp"));
             self.inner.unary(req, path, codec).await
         }
-        /// Works out how a repository is set up, afresh.
-        pub async fn set_up_repository(
+        /// The person's answer to a sandbox's proposal, which may be asleep.
+        pub async fn answer_set_up(
             &mut self,
-            request: impl tonic::IntoRequest<super::SetUpRepositoryRequest>,
+            request: impl tonic::IntoRequest<super::AnswerSetUpRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetUpRepositoryResponse>,
+            tonic::Response<super::AnswerSetUpResponse>,
             tonic::Status,
         > {
             self.inner
@@ -20659,38 +20542,11 @@ pub mod sandbox_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/SetUpRepository",
+                "/amux.v1.SandboxService/AnswerSetUp",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "SetUpRepository"));
-            self.inner.unary(req, path, codec).await
-        }
-        /// Has the script in the checkout of a setup's chat tried on a fresh machine.
-        /// Asked by that chat's agent, in its sandbox. Answers at once: what comes of
-        /// it is a message in the chat.
-        pub async fn check_set_up(
-            &mut self,
-            request: impl tonic::IntoRequest<super::CheckSetUpRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::CheckSetUpResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/amux.v1.SandboxService/CheckSetUp",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("amux.v1.SandboxService", "CheckSetUp"));
+                .insert(GrpcMethod::new("amux.v1.SandboxService", "AnswerSetUp"));
             self.inner.unary(req, path, codec).await
         }
         /// Sets the size a repository's new sandboxes get.
@@ -21077,30 +20933,21 @@ pub mod sandbox_service_server {
             &self,
             request: tonic::Request<super::WantAwakeRequest>,
         ) -> std::result::Result<tonic::Response<Self::WantAwakeStream>, tonic::Status>;
-        /// Starts a waiting task on a bare machine.
-        async fn start_without_setup(
+        /// Proposes the setup in the checkout of the agent that asks, in its sandbox,
+        /// to its person. Answers at once.
+        async fn propose_set_up(
             &self,
-            request: tonic::Request<super::StartWithoutSetupRequest>,
+            request: tonic::Request<super::ProposeSetUpRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::StartWithoutSetupResponse>,
+            tonic::Response<super::ProposeSetUpResponse>,
             tonic::Status,
         >;
-        /// Works out how a repository is set up, afresh.
-        async fn set_up_repository(
+        /// The person's answer to a sandbox's proposal, which may be asleep.
+        async fn answer_set_up(
             &self,
-            request: tonic::Request<super::SetUpRepositoryRequest>,
+            request: tonic::Request<super::AnswerSetUpRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SetUpRepositoryResponse>,
-            tonic::Status,
-        >;
-        /// Has the script in the checkout of a setup's chat tried on a fresh machine.
-        /// Asked by that chat's agent, in its sandbox. Answers at once: what comes of
-        /// it is a message in the chat.
-        async fn check_set_up(
-            &self,
-            request: tonic::Request<super::CheckSetUpRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::CheckSetUpResponse>,
+            tonic::Response<super::AnswerSetUpResponse>,
             tonic::Status,
         >;
         /// Sets the size a repository's new sandboxes get.
@@ -21215,8 +21062,8 @@ pub mod sandbox_service_server {
     ///
     /// A local service: answered by the node a client is attached to, which acts
     /// on the providers itself, so it works with every other device off. A
-    /// person may make every call; an agent may only start a task, and the one that
-    /// works a setup out may have it checked.
+    /// person may make every call; an agent may only start a task, and propose how
+    /// its sandbox's repository is set up.
     #[derive(Debug)]
     pub struct SandboxServiceServer<T> {
         inner: Arc<T>,
@@ -21537,26 +21384,25 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/StartWithoutSetup" => {
+                "/amux.v1.SandboxService/ProposeSetUp" => {
                     #[allow(non_camel_case_types)]
-                    struct StartWithoutSetupSvc<T: SandboxService>(pub Arc<T>);
+                    struct ProposeSetUpSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::StartWithoutSetupRequest>
-                    for StartWithoutSetupSvc<T> {
-                        type Response = super::StartWithoutSetupResponse;
+                    > tonic::server::UnaryService<super::ProposeSetUpRequest>
+                    for ProposeSetUpSvc<T> {
+                        type Response = super::ProposeSetUpResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::StartWithoutSetupRequest>,
+                            request: tonic::Request<super::ProposeSetUpRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::start_without_setup(&inner, request)
-                                    .await
+                                <T as SandboxService>::propose_set_up(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21567,7 +21413,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = StartWithoutSetupSvc(inner);
+                        let method = ProposeSetUpSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -21583,26 +21429,25 @@ pub mod sandbox_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/amux.v1.SandboxService/SetUpRepository" => {
+                "/amux.v1.SandboxService/AnswerSetUp" => {
                     #[allow(non_camel_case_types)]
-                    struct SetUpRepositorySvc<T: SandboxService>(pub Arc<T>);
+                    struct AnswerSetUpSvc<T: SandboxService>(pub Arc<T>);
                     impl<
                         T: SandboxService,
-                    > tonic::server::UnaryService<super::SetUpRepositoryRequest>
-                    for SetUpRepositorySvc<T> {
-                        type Response = super::SetUpRepositoryResponse;
+                    > tonic::server::UnaryService<super::AnswerSetUpRequest>
+                    for AnswerSetUpSvc<T> {
+                        type Response = super::AnswerSetUpResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SetUpRepositoryRequest>,
+                            request: tonic::Request<super::AnswerSetUpRequest>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SandboxService>::set_up_repository(&inner, request)
-                                    .await
+                                <T as SandboxService>::answer_set_up(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -21613,52 +21458,7 @@ pub mod sandbox_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = SetUpRepositorySvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/amux.v1.SandboxService/CheckSetUp" => {
-                    #[allow(non_camel_case_types)]
-                    struct CheckSetUpSvc<T: SandboxService>(pub Arc<T>);
-                    impl<
-                        T: SandboxService,
-                    > tonic::server::UnaryService<super::CheckSetUpRequest>
-                    for CheckSetUpSvc<T> {
-                        type Response = super::CheckSetUpResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::CheckSetUpRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as SandboxService>::check_set_up(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = CheckSetUpSvc(inner);
+                        let method = AnswerSetUpSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -30764,10 +30564,10 @@ pub struct AgentSpec {
     /// Zero never suspends.
     #[prost(uint64, tag = "19")]
     pub suspend_after_ms: u64,
-    /// It works out how its sandbox's repository is set up, and may have that
-    /// checked: its tools have `check_setup`.
+    /// It works in a sandbox: where its repository does not say itself how it is
+    /// set up, its tools have `propose_setup`.
     #[prost(bool, tag = "20")]
-    pub sets_up: bool,
+    pub in_sandbox: bool,
     /// What experiments tell the agent process, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A process reads only the entries of the versions it implements and

@@ -212,16 +212,24 @@ impl SandboxService for Sandboxes {
 
     async fn set_repository_size(
         &self,
-        _: Request<SetRepositorySizeRequest>,
+        request: Request<SetRepositorySizeRequest>,
     ) -> Result<Response<SetRepositorySizeResponse>, Status> {
-        Err(not_yet("a repository's size"))
+        let runtime = self.of_a_person(&request)?;
+        let SetRepositorySizeRequest { repository, size } = request.into_inner();
+        runtime
+            .set_repository_size(&repository, size)
+            .map_err(status)?;
+        Ok(Response::new(SetRepositorySizeResponse {}))
     }
 
     async fn use_bigger_machine(
         &self,
-        _: Request<UseBiggerMachineRequest>,
+        request: Request<UseBiggerMachineRequest>,
     ) -> Result<Response<UseBiggerMachineResponse>, Status> {
-        Err(not_yet("a bigger machine"))
+        let runtime = self.of_a_person(&request)?;
+        let host = named_host(&request.get_ref().sandbox_id).map_err(status)?;
+        runtime.use_bigger_machine(host).map_err(status)?;
+        Ok(Response::new(UseBiggerMachineResponse {}))
     }
 
     async fn sleep_now(

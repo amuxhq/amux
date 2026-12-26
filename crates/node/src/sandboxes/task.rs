@@ -160,14 +160,21 @@ impl ProfileRuntime {
     }
 
     fn remember_provider(&self, address: &str, provider_id: Vec<u8>) -> Result<(), wire::Error> {
+        self.change_repository(address, |repository| repository.provider_id = provider_id)
+    }
+
+    /// Changes what is known of the repository at `address`, if there is one.
+    pub(super) fn change_repository(
+        &self,
+        address: &str,
+        change: impl FnOnce(&mut SharedRepository),
+    ) -> Result<(), wire::Error> {
         if address.is_empty() {
             return Ok(());
         }
         let held = self.shared().read(|list| repository(list, address));
-        let kept = SharedRepository {
-            provider_id,
-            ..held.unwrap_or_default()
-        };
+        let mut kept = held.unwrap_or_default();
+        change(&mut kept);
         self.shared()
             .set(&format!("{REPOSITORY}{address}"), kept.encode_to_vec())
             .map(drop)

@@ -237,6 +237,11 @@ impl Rules {
         self.refusing = error;
     }
 
+    /// The size the machine called `name` runs at.
+    pub fn size(&self, name: &MachineName) -> Option<Size> {
+        Some(self.machines[&self.id(name)?].size)
+    }
+
     /// The machine called `name`, however it is.
     pub fn id(&self, name: &MachineName) -> Option<MachineRef> {
         self.machines
@@ -428,19 +433,28 @@ impl Rules {
                 self.machines.insert(id, held);
                 Ok(Answer::Machine(machine))
             }
-            Call::Start { id, .. } => {
+            Call::Start { id, size } => {
                 let state = self.machines.get(id).ok_or(ProviderError::Gone)?.state;
                 if let State::Asleep(_) = state {
                     self.room()?;
                 }
                 let deadline = self.traits.facts.deadline.map(|ahead| now + ahead);
                 let memory = self.traits.facts.memory;
+                let resizes = self.traits.facts.resizes;
                 let held = self.machines.get_mut(id).ok_or(ProviderError::Gone)?;
+                // Another size takes a machine that is down, and its memory
+                // does not last through that.
+                let resized = matches!(state, State::Asleep(_)) && resizes && held.size != *size;
+                if resized {
+                    held.size = *size;
+                }
                 match state {
                     State::Running | State::Starting(_) => return Ok(Answer::Done),
                     // Called off before anything stopped.
                     State::Stopping(_) => {}
-                    State::Asleep(since) if memory.is_none_or(|kept| now - since <= kept) => {
+                    State::Asleep(since)
+                        if !resized && memory.is_none_or(|kept| now - since <= kept) =>
+                    {
                         effects.push(Effect::Thaw { id: id.clone() });
                     }
                     State::Asleep(_) => {

@@ -1,6 +1,7 @@
 //! Everything a client is told about sandboxes, whole on every change.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use sandbox_core::provider::Size;
 use shared_values::List;
@@ -31,7 +32,7 @@ const OF_ACCOUNT: [SandboxTrouble; 5] = [
     SandboxTrouble::Busy,
 ];
 
-fn wire_size(size: Size) -> SandboxSize {
+pub(super) fn wire_size(size: Size) -> SandboxSize {
     SandboxSize {
         cpus: size.cpus,
         memory_gb: size.memory_gb,
@@ -97,10 +98,17 @@ impl ProfileRuntime {
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
         let standing = standing.unwrap_or_default();
-        let said = unit.and_then(|unit| unit.said.lock().unwrap().clone());
+        let said = unit
+            .as_ref()
+            .and_then(|unit| unit.said.lock().unwrap().clone());
         let said = said.unwrap_or_default();
         let step = said.step();
-        let (trouble, words) = trouble(&standing, step, &said);
+        let resizing = unit.is_some_and(|unit| unit.resizing.load(Ordering::Relaxed));
+        let (trouble, words) = match trouble(&standing, step, &said) {
+            // Being seen to.
+            (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
+            other => other,
+        };
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),

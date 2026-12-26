@@ -11,6 +11,7 @@ use wire::{
     SharedSandbox, WatchSandboxRequest,
 };
 
+use super::status::wire_size;
 use super::{Runtime, Standing, Unit};
 use crate::account_service::SandboxTokenError;
 use crate::runtime::ProfileRuntime;
@@ -311,13 +312,17 @@ impl ProfileRuntime {
                 let random = uuid::Uuid::new_v4().as_fields().0;
                 let name = MachineName::new(mark, unit.id.as_bytes(), random);
                 let size = sandbox.machine.as_ref().and_then(|machine| machine.size);
-                let size = size.or_else(|| self.size_for(&sandbox.repository));
+                let size = size.or_else(|| {
+                    let chosen = self.size_for(&sandbox.repository)?;
+                    let nearest = facts.nearest(Size {
+                        cpus: chosen.cpus,
+                        memory_gb: chosen.memory_gb,
+                    });
+                    Some(wire_size(nearest))
+                });
                 let machine = SandboxMachine {
                     name: name.0,
-                    size: Some(size.unwrap_or(SandboxSize {
-                        cpus: facts.default_size.cpus,
-                        memory_gb: facts.default_size.memory_gb,
-                    })),
+                    size: Some(size.unwrap_or_else(|| wire_size(facts.default_size))),
                     ..SandboxMachine::default()
                 };
                 self.change_sandbox(unit, |sandbox| sandbox.machine = Some(machine))?;
@@ -350,7 +355,7 @@ impl ProfileRuntime {
     }
 
     /// Changes the sandbox's entry in the list, unless it was deleted.
-    fn change_sandbox(
+    pub(super) fn change_sandbox(
         &self,
         unit: &Unit,
         change: impl FnOnce(&mut SharedSandbox),
@@ -523,6 +528,7 @@ mod tests {
             wants: watch::Sender::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
+            resizing: Default::default(),
             moved: watch::Sender::default(),
         };
         let entry = Entry {

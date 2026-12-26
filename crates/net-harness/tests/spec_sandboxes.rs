@@ -809,6 +809,68 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     world.end().await;
 }
 
+/// A repository's new sandboxes are as big as its person chose. One that is
+/// too small restarts at the next size where its provider can do that, and
+/// goes on with its chat; elsewhere only the next ones are bigger.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_too_small_for_its_work_gets_a_bigger_machine() {
+    for resizes in [true, false] {
+        let quick = quick();
+        let facts = Facts {
+            resizes,
+            ..quick.facts.clone()
+        };
+        let world = World::new(&["desk"], Traits { facts, ..quick }, two_turns()).await;
+        let Ground::Pretend(folders) = world.ground.clone() else {
+            // What a real provider does with a size its own checks say.
+            return world.end().await;
+        };
+        let mut service = world.service("desk").await;
+        let [small, usual, _] = &*folders.facts().sizes else {
+            panic!("three sizes");
+        };
+        let asked = wire::SetRepositorySizeRequest {
+            repository: SHOP.into(),
+            size: Some(wire::SandboxSize {
+                cpus: small.cpus,
+                memory_gb: small.memory_gb,
+            }),
+        };
+        service.set_repository_size(asked).await.unwrap();
+        world.start("desk").await;
+        world.until_says("desk", OPENED).await;
+        let machine = world.machines().await.remove(0).name;
+        assert_eq!(folders.rules().size(&machine), Some(*small));
+
+        let asked = wire::UseBiggerMachineRequest {
+            sandbox_id: world.sandbox.as_bytes().to_vec(),
+        };
+        service.use_bigger_machine(asked).await.unwrap();
+        let runs_at = if resizes { usual } else { small };
+        world
+            .until("the machine to run at its size", || async {
+                let power = world.machines().await.remove(0).power;
+                let size = folders.rules().size(&machine);
+                (size == Some(*runs_at) && power == Power::Running)
+                    .then_some(())
+                    .ok_or(format!("{power:?} at {size:?}"))
+            })
+            .await
+            .unwrap();
+        let desk = world.net.runtime("desk").unwrap();
+        let name = format!("repository/{SHOP}");
+        let kept = desk.shared().read(|list| list.get(&name).unwrap().to_vec());
+        drop(desk);
+        let kept = wire::SharedRepository::decode(&*kept).unwrap();
+        assert_eq!(kept.size.unwrap().memory_gb, usual.memory_gb);
+        world.send("desk", "Close it.").await.unwrap();
+        // One that restarted says its first line again.
+        world.until_turns("desk", 2).await;
+        assert_eq!(world.machines().await.len(), 1);
+        world.end().await;
+    }
+}
+
 fn asks() -> Vec<Step> {
     vec![
         Step::Ask(Ask::Question {

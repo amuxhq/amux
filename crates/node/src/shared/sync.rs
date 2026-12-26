@@ -339,7 +339,12 @@ impl Sending {
             // more of the list, however much of it was waiting.
             if self.runtime.upgrade()?.sharing_with(self.to) == Sharing::Shared {
                 if self.next.is_empty() {
-                    self.next = self.shared.read(|list| list.newer_than(&self.held)).into();
+                    let mut next = self.shared.read(|list| list.newer_than(&self.held));
+                    // Values first. A secret is replaced by writing another
+                    // and then deleting it, and a device cut off between the
+                    // two is to have both, not neither.
+                    next.sort_by_key(|(_, entry)| entry.value.is_none());
+                    self.next = next.into();
                 }
                 if let Some((name, entry)) = self.next.pop_front() {
                     self.held.insert(name.clone(), entry.stamp);

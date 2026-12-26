@@ -1053,6 +1053,9 @@ mod tests {
         "SharedSandboxProvider",
         "SharedSignIn",
         "SharedFile",
+        "SharedSecret",
+        // Encoded inside it, so that its lock is bound to those bytes.
+        "SharedSecret.About",
         "SharedRepository",
         "SharedSetUp",
         "SharedSetUpScript",

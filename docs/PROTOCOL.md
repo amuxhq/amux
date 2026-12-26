@@ -344,7 +344,10 @@ newest change to a name wins, and a deletion is kept.
 
 While two devices are linked each follows the other's (`SyncShared`): it says
 the stamp of every name it holds, is sent what is newer, and then every
-change. The list never passes through the profile's core or store, because a
+change. Values are sent before deletions: a secret (`secret/<id>`, locked to
+its person's own devices) is replaced by writing another and then deleting it,
+so a device cut off between the two has both for a while, and never neither.
+ The list never passes through the profile's core or store, because a
 report carries the core's inputs and a copy of the store.
 
 **Who is given it.** A phone or a person's computer on the same account is. A

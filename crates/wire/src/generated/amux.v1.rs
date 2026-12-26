@@ -18366,6 +18366,62 @@ impl ::prost::Name for SharedFile {
         "type.googleapis.com/amux.v1.SharedFile".into()
     }
 }
+/// A key or a password of the person's that agents may ask to use. No sandbox
+/// is ever given one. It is never changed: another in its place is written
+/// under a name of its own and then this one is deleted, so two devices that
+/// change one while apart lose neither.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SharedSecret {
+    /// The public key it is locked to. Only a device with that vault's private
+    /// half can open it.
+    #[prost(bytes = "vec", tag = "1")]
+    pub vault: ::prost::alloc::vec::Vec<u8>,
+    /// An encoded About. As bytes, since the lock is bound to exactly these.
+    #[prost(bytes = "vec", tag = "2")]
+    pub about: ::prost::alloc::vec::Vec<u8>,
+    /// The key, locked.
+    #[prost(bytes = "vec", tag = "3")]
+    pub locked: ::prost::alloc::vec::Vec<u8>,
+}
+/// Nested message and enum types in `SharedSecret`.
+pub mod shared_secret {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    #[prost(skip_debug)]
+    pub struct About {
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub note: ::prost::alloc::string::String,
+        /// The websites it is for.
+        #[prost(string, repeated, tag = "3")]
+        pub websites: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+        /// When the key itself was typed in. A change that keeps the key keeps
+        /// this, so it says which keys a lost device had.
+        #[prost(int64, tag = "4")]
+        pub key_saved_at_ms: i64,
+    }
+    impl ::prost::Name for About {
+        const NAME: &'static str = "About";
+        const PACKAGE: &'static str = "amux.v1";
+        fn full_name() -> ::prost::alloc::string::String {
+            "amux.v1.SharedSecret.About".into()
+        }
+        fn type_url() -> ::prost::alloc::string::String {
+            "type.googleapis.com/amux.v1.SharedSecret.About".into()
+        }
+    }
+}
+impl ::prost::Name for SharedSecret {
+    const NAME: &'static str = "SharedSecret";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedSecret".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedSecret".into()
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SandboxSize {
     #[prost(uint32, tag = "1")]

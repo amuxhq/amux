@@ -748,7 +748,7 @@ fn cksum(bytes: &[u8]) -> u32 {
     !crc
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use sandbox_core::provider::Facts;
 

@@ -312,7 +312,8 @@ fn a_new_sandbox_is_asked_for_with_its_repository_and_opens_its_chat() {
     let sandbox = desk.new_sandbox();
     assert_eq!(sandbox.repository.as_deref(), Some("shop"));
     assert_eq!(sandbox.runs_on.as_deref(), Some("boat"));
-    assert_eq!((&sandbox.notice, &sandbox.first), (&None, &None));
+    assert_eq!(sandbox.first, None);
+    assert_eq!(desk.new_page().notice, None);
     desk.write("fix the totals");
     desk.start();
     let task = desk.task();
@@ -473,6 +474,7 @@ fn start_points() -> wire::ListStartPointsResponse {
             name: "rails-8-1".into(),
             checked_out: true,
             unpushed_commits: 3,
+            only_here: false,
         }],
         pull_requests: vec![
             pull(482, "Cart totals", false),
@@ -491,8 +493,8 @@ fn it_starts_from_a_branch_or_a_pull_request_of_the_repository() {
     desk.new_sandbox();
     let from = desk.new_page().start_from.clone().expect("there is a menu");
     assert_eq!(
-        (&*from.name, from.open, from.looking),
-        ("main", false, false)
+        (&*from.name, from.open, &from.looking),
+        ("main", false, &None)
     );
     let names = |rows: &[app_core::new_agent::StartRow]| -> Vec<(String, Option<String>)> {
         let rows = rows.iter();
@@ -548,14 +550,14 @@ fn a_pull_request_from_outside_is_asked_about_before_its_code_runs() {
     desk.write("have a look");
     desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(490)));
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotConfirmed));
-    let asks = desk.its_sandbox().notice.clone().expect("it asks");
+    let asks = desk.new_page().notice.clone().expect("it asks");
     assert_eq!(
         asks.title,
         "#490 was written by someone who can’t push to this repository. Its code runs beside \
          your sign-ins."
     );
     desk.choose(&asks.buttons, "Use It");
-    assert_eq!(desk.its_sandbox().notice, None);
+    assert_eq!(desk.new_page().notice, None);
     desk.start();
     let at = desk.task().start_from.and_then(|from| from.at);
     assert_eq!(at, Some(wire::start_from::At::PullRequest(490)));
@@ -575,11 +577,11 @@ fn a_pull_request_nothing_is_known_of_is_asked_about_too() {
     desk.write("have a look");
     desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(7)));
     // Who wrote it is on its way: nothing is asked, and nothing starts.
-    assert_eq!(desk.its_sandbox().notice, None);
+    assert_eq!(desk.new_page().notice, None);
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotConfirmed));
     desk.w.advance(9_000);
     assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotConfirmed));
-    let asks = desk.its_sandbox().notice.clone().expect("it asks");
+    let asks = desk.new_page().notice.clone().expect("it asks");
     assert_eq!(
         asks.title,
         "amux can’t tell who wrote #7. Its code runs beside your sign-ins."
@@ -592,7 +594,7 @@ fn a_pull_request_nothing_is_known_of_is_asked_about_too() {
     desk.new_does(NewAgentAct::Repository(SHOP.to_owned()));
     desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(7)));
     desk.w.advance(9_000);
-    let asks = desk.its_sandbox().notice.clone().expect("it asks again");
+    let asks = desk.new_page().notice.clone().expect("it asks again");
     desk.choose(&asks.buttons, "Use It");
     desk.start();
     let at = desk.task().start_from.and_then(|from| from.at);
@@ -634,16 +636,99 @@ fn branches_that_never_come_leave_the_default_branch() {
     let held = desk.w.hold_request(&desk.app, Kind::ListStartPoints, at);
     desk.new_sandbox();
     let from = desk.new_page().start_from.clone().expect("there is a menu");
-    assert!(from.looking);
+    assert_eq!(from.looking.as_deref(), Some("Looking for branches…"));
     assert_eq!(from.said, None);
     desk.w.advance(9_000);
     let from = desk.new_page().start_from.clone().expect("there is a menu");
-    assert!(!from.looking);
+    assert_eq!(from.looking, None);
     assert!(from.said.is_some());
     desk.write("fix the totals");
     desk.start();
     assert_eq!(desk.task().start_from, None);
     desk.w.lose(held);
+}
+
+/// What a checkout knows is there to choose while GitHub says nothing.
+#[test]
+fn a_silent_github_holds_up_no_branch() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.start_points.insert(SHOP.into(), start_points());
+        at.github_is_silent = true;
+    });
+    desk.new_sandbox();
+    let from = desk.new_page().start_from.clone().expect("there is a menu");
+    assert_eq!(from.branches.len(), 2);
+    assert_eq!(from.looking.as_deref(), Some("Looking for pull requests…"));
+    desk.press(&from.branches[1].pick);
+    desk.write("finish it");
+    desk.start();
+    let at = desk.task().start_from.and_then(|from| from.at);
+    assert_eq!(at, Some(wire::start_from::At::Branch("rails-8-1".into())));
+
+    desk.new_sandbox();
+    desk.w.advance(9_000);
+    let from = desk.new_page().start_from.clone().expect("there is a menu");
+    assert_eq!((from.branches.len(), &from.looking), (2, &None));
+    assert!(from.said.is_some());
+}
+
+/// A sandbox clones what was pushed; a worktree is made from what is here.
+#[test]
+fn a_branch_that_was_never_pushed_starts_no_sandbox() {
+    let mut points = start_points();
+    points.branches[0].only_here = true;
+    let folder = |desk: &Desk| desk.new_page().folder.clone().expect("a folder").path;
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.start_points.insert(SHOP.into(), points.clone());
+    });
+    desk.new_sandbox();
+    let from = desk.new_page().start_from.clone().expect("there is a menu");
+    let row = &from.branches[1];
+    assert_eq!(row.pick, Offer::Disabled(Why::NotPushed));
+    assert_eq!(
+        row.detail.as_deref(),
+        Some("Only on this device. Push it to start from it")
+    );
+    // Chosen for a worktree, it is no sandbox's either.
+    let path = folder(&desk);
+    desk.says(|at| drop(at.start_points.insert(path, points)));
+    desk.new_does(NewAgentAct::RunIn(RunsIn::NewWorktree));
+    let from = desk.new_page().start_from.clone().expect("there is a menu");
+    desk.press(&from.branches[2].pick);
+    desk.write("finish it");
+    assert!(desk.new_page().start.ready().is_some());
+    desk.new_does(NewAgentAct::RunIn(RunsIn::NewSandbox));
+    assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotPushed));
+}
+
+#[test]
+fn a_pull_request_from_outside_is_asked_about_in_a_worktree_too() {
+    let mut desk = desk_with(false, all_well);
+    desk.new_sandbox();
+    let path = desk.new_page().folder.clone().expect("a folder").path;
+    desk.says(|at| drop(at.start_points.insert(path, start_points())));
+    desk.new_does(NewAgentAct::RunIn(RunsIn::NewWorktree));
+    desk.write("have a look");
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(482)));
+    assert_eq!(desk.new_page().notice, None);
+    assert!(desk.new_page().start.ready().is_some());
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(490)));
+    assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotConfirmed));
+    let asks = desk.new_page().notice.clone().expect("it asks");
+    assert_eq!(
+        asks.title,
+        "#490 was written by someone who can’t push to this repository. Its code runs beside \
+         your own files and sign-ins."
+    );
+    desk.choose(&asks.buttons, "Use It");
+    assert!(desk.new_page().start.ready().is_some());
+    // In the folder itself, nothing is started from it.
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(490)));
+    desk.new_does(NewAgentAct::RunIn(RunsIn::Folder));
+    assert_eq!(desk.new_page().notice, None);
+    assert!(desk.new_page().start.ready().is_some());
 }
 
 // --- connecting ----------------------------------------------------------------
@@ -839,7 +924,7 @@ fn a_program_sandboxes_are_not_signed_in_to_is_signed_in_first() {
         desk.new_page().start,
         Offer::Disabled(Why::ProviderInTrouble)
     );
-    let says = desk.its_sandbox().notice.clone().expect("it says so");
+    let says = desk.new_page().notice.clone().expect("it says so");
     assert_eq!(says.title, "Sandboxes aren’t signed in to Claude yet.");
     desk.choose(&says.buttons, "Sign In");
     assert_eq!(desk.sheet().title, "Sign In to Claude for Sandboxes");

@@ -416,8 +416,8 @@ fn clearing_takes_the_build_folders_git_ignores_and_nothing_else() {
         write(&tree, path);
     }
     std::fs::write(tree.join("README"), "changed\n").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(tree.join("linked"), tree.join("node_modules")).unwrap();
+    let link = tree.join("node_modules");
+    let linked = os::testing::faults::symlink(&tree.join("linked"), &link).unwrap();
     let heavy = ["target", "web/build", "web/node_modules", "vendor/bundle"];
     for folder in heavy {
         write(&tree, &format!("{folder}/deep/output"));
@@ -433,8 +433,9 @@ fn clearing_takes_the_build_folders_git_ignores_and_nothing_else() {
     for path in kept {
         assert!(tree.join(path).is_file(), "{path} stays");
     }
-    #[cfg(unix)]
-    assert!(tree.join("node_modules").is_symlink());
+    if matches!(linked, os::testing::faults::Linked::Made) {
+        assert!(link.is_symlink());
+    }
     assert_eq!(run_git(&tree, &["status", "--porcelain"]), before);
     assert!(!cleared_folder(&tree).exists(), "all of it is deleted");
 
@@ -471,6 +472,8 @@ fn a_daemon_that_ends_while_it_deletes_leaves_no_half_folder_and_the_next_finish
     assert!(!tree.exists());
 }
 
+// Unix only by nature: where Buck2 keeps what it says of a daemon, by the
+// path of its tree from `/`.
 #[cfg(unix)]
 #[test]
 fn buck2s_folder_stays_while_its_daemon_runs_and_the_others_go() {

@@ -280,7 +280,11 @@ fn hold_to_role(
         Caller::settled(request.extensions()),
         Ok(Caller::Person { .. })
     );
-    let agent = started_for.map(AgentId::from_bytes).ok_or_else(refused)?;
+    let own = runtime.host().into_bytes();
+    let agent = started_for
+        .filter(|starter| starter.host.0 == own)
+        .map(|starter| AgentId::from_bytes(starter.agent))
+        .ok_or_else(refused)?;
     if person || !A_SANDBOX_MAY.contains(&request.uri().path()) {
         return Err(refused());
     }

@@ -11,14 +11,11 @@ pub fn repository_name(address: &str) -> &str {
     words::repository(address)
 }
 
-/// Asked before the code of pull request `number` runs in a sandbox, where
-/// it was written by someone who cannot push to its repository, or where
-/// that is not known.
-pub fn from_outside(number: u32, known: bool) -> String {
-    match known {
-        true => words::from_outside(number),
-        false => words::from_nobody_known(number),
-    }
+/// Asked before the code of pull request `number` runs, where it was
+/// written by someone who cannot push to its repository, or where that is
+/// not known.
+pub fn from_outside(number: u32, known: bool, sandbox: bool) -> String {
+    words::from_outside(number, known, sandbox)
 }
 
 /// Why a provider would not take a key, in its words.

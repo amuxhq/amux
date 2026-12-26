@@ -10,7 +10,8 @@
 //!
 //! The one ask today is a spawn: the child the tool server wants, with the
 //! host it is to run on named by id (the tool server resolved the name a
-//! model gave), or none for the agent's own host. The agent process makes
+//! model gave), or none for the agent's own host, which also starts one that
+//! is to have a sandbox of its own. The agent process makes
 //! the create, addressed to that host, through its daemon, which passes a
 //! call for another host on to it, and hands the answer back. So it knows
 //! of every child it asked for from before any daemon does, wherever the
@@ -25,8 +26,7 @@ use std::path::{Path, PathBuf};
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use wire::{
-    AgentAnswer, AgentAsk, AgentRefused, CreateAgentRequest, CreateAgentResponse, SpawnAsk,
-    agent_answer, agent_ask,
+    AgentAnswer, AgentAsk, AgentRefused, CreateAgentResponse, SpawnAsk, agent_answer, agent_ask,
 };
 
 use crate::ctl::{read_message, write_message};
@@ -86,19 +86,11 @@ impl From<Spawned> for AgentAnswer {
     }
 }
 
-/// Asks the agent process in `dir` for the child `request` describes, made
-/// on the host `host_id` names (empty, the agent's own), and waits for its
-/// answer.
-pub async fn spawn(
-    dir: &Path,
-    host_id: &[u8],
-    request: &CreateAgentRequest,
-) -> Result<Spawned, AskError> {
+/// Asks the agent process in `dir` for the child `spawn` describes, made on
+/// the host it names, and waits for its answer.
+pub async fn spawn(dir: &Path, spawn: SpawnAsk) -> Result<Spawned, AskError> {
     let asked = AgentAsk {
-        of: Some(agent_ask::Of::Spawn(SpawnAsk {
-            request: Some(request.clone()),
-            host_id: host_id.to_vec(),
-        })),
+        of: Some(agent_ask::Of::Spawn(spawn)),
     };
     match ask(dir, &asked).await?.of {
         Some(agent_answer::Of::Spawned(response)) => Ok(Spawned::Created(Box::new(response))),
@@ -126,7 +118,16 @@ pub async fn write_answer<W: AsyncWrite + Unpin>(
 
 #[cfg(test)]
 mod tests {
+    use wire::{CreateAgentRequest, spawn_ask};
+
     use super::*;
+
+    fn of(request: CreateAgentRequest) -> SpawnAsk {
+        SpawnAsk {
+            of: Some(spawn_ask::Of::Request(request)),
+            host_id: vec![7; 16],
+        }
+    }
 
     /// Both answers to a spawn come back as they were written.
     #[tokio::test]
@@ -144,11 +145,11 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             std::fs::create_dir(dir.path().join(PRIVATE)).unwrap();
             let mut listener = local_socket::LocalListener::bind(&path(dir.path())).unwrap();
-            let request = CreateAgentRequest {
+            let ask = of(CreateAgentRequest {
                 agent_id: b"child".to_vec(),
                 ..Default::default()
-            };
-            let (asked, served) = tokio::join!(spawn(dir.path(), &[7; 16], &request), async {
+            });
+            let (asked, served) = tokio::join!(spawn(dir.path(), ask.clone()), async {
                 let mut stream = listener.accept().await.unwrap();
                 let ask = read_ask(&mut stream).await.unwrap();
                 write_answer(&mut stream, &answer.clone().into())
@@ -159,10 +160,7 @@ mod tests {
             assert_eq!(
                 served,
                 Some(AgentAsk {
-                    of: Some(agent_ask::Of::Spawn(SpawnAsk {
-                        request: Some(request),
-                        host_id: vec![7; 16],
-                    })),
+                    of: Some(agent_ask::Of::Spawn(ask)),
                 })
             );
             assert_eq!(asked.unwrap(), answer);
@@ -175,14 +173,14 @@ mod tests {
     async fn an_ask_with_no_answer_says_whether_it_was_taken() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join(PRIVATE)).unwrap();
-        let request = CreateAgentRequest::default();
+        let ask = || of(CreateAgentRequest::default());
         assert!(matches!(
-            spawn(dir.path(), &[], &request).await,
+            spawn(dir.path(), ask()).await,
             Err(AskError::NotListening(_))
         ));
 
         let mut listener = local_socket::LocalListener::bind(&path(dir.path())).unwrap();
-        let (asked, ()) = tokio::join!(spawn(dir.path(), &[], &request), async {
+        let (asked, ()) = tokio::join!(spawn(dir.path(), ask()), async {
             let mut stream = listener.accept().await.unwrap();
             let _ = read_ask(&mut stream).await;
         });

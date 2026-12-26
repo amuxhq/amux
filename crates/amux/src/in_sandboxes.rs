@@ -13,6 +13,7 @@ use futures_util::StreamExt as _;
 use uuid::Uuid;
 use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
+use wire::list_start_points_request::Of;
 use wire::start_from::At;
 use wire::{ErrorCode, SetUpStanding, StartFrom, SubscribeSandboxesResponse};
 
@@ -192,7 +193,8 @@ pub async fn start(
     if let Some(why) = once::held_up(&said, Some(&fleet), provider, &program) {
         bail!("{why} Put it right in Sandboxes, in any amux app.");
     }
-    check(client, host, &repository, from.as_ref()).await?;
+    let of = Of::Repository(repository.clone());
+    check(client, host, of, from.as_ref()).await?;
 
     let sandbox = Uuid::new_v4().as_bytes().to_vec();
     let mut agent = create.request(settings);
@@ -205,6 +207,7 @@ pub async fn start(
         repository: repository.clone(),
         start_from: from,
         agent: Some(agent),
+        ..wire::StartTaskRequest::default()
     };
     client.sandboxes().start(task).await.map_err(|error| {
         match provider.is_none() && error.code() == Some(ErrorCode::FailedPrecondition) {
@@ -245,27 +248,35 @@ async fn repository(folder: &Path) -> Result<String> {
 }
 
 /// What the person is told or asked about where the work starts. A sandbox
-/// clones from `origin`, and what a stranger wrote is run there beside the
+/// clones from `origin`, and what a stranger wrote is run beside the
 /// person's sign-ins, so it is run only on their word. Nobody to ask is a no.
-async fn check(
-    client: &Client,
-    host: &[u8],
-    repository: &str,
-    from: Option<&StartFrom>,
-) -> Result<()> {
-    let Some(at @ (At::Branch(_) | At::PullRequest(_))) = from.and_then(|from| from.at.as_ref())
-    else {
-        return Ok(());
+pub async fn check(client: &Client, host: &[u8], of: Of, from: Option<&StartFrom>) -> Result<()> {
+    let sandbox = matches!(of, Of::Repository(_));
+    let at = match from.and_then(|from| from.at.as_ref()) {
+        Some(at @ At::PullRequest(_)) => at,
+        Some(at @ At::Branch(_)) if sandbox => at,
+        _ => return Ok(()),
     };
-    let of = wire::list_start_points_request::Of::Repository(repository.to_owned());
     let host = client.host(host);
-    let listed = tokio::time::timeout(ASKING, host.start_points(of)).await;
-    let listed = listed.ok().and_then(Result::ok).flatten();
+    let mut listed = None;
+    let _ = tokio::time::timeout(ASKING, async {
+        let mut said = host.start_points(of).await.ok()?;
+        while let Ok(Some(more)) = said.message().await {
+            listed = Some(more);
+        }
+        Some(())
+    })
+    .await;
     match at {
         At::Branch(name) => {
             let mut branches = listed.iter().flat_map(|listed| &listed.branches);
-            let unpushed = branches.find(|at| at.name == *name);
-            match unpushed.map_or(0, |at| at.unpushed_commits) {
+            let Some(branch) = branches.find(|at| at.name == *name) else {
+                return Ok(());
+            };
+            if branch.only_here {
+                bail!("{name} is only on this device: push it, so the sandbox can clone it");
+            }
+            match branch.unpushed_commits {
                 0 => {}
                 1 => println!("1 commit on {name} isn't pushed: the sandbox starts without it."),
                 count => println!(
@@ -279,7 +290,7 @@ async fn check(
             if listed.is_some_and(|at| !at.from_outside) {
                 return Ok(());
             }
-            let asks = once::from_outside(*number, listed.is_some());
+            let asks = once::from_outside(*number, listed.is_some(), sandbox);
             if !Typed::new().yes(&format!("{asks} Start it?")).await? {
                 bail!("not started");
             }

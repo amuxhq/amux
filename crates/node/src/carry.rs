@@ -79,7 +79,13 @@ pub(crate) trait Reach: Send + Sync + 'static {
 
     /// Has `host` up for a call that uses it, if it is a sandbox, and keeps
     /// it so while what this answers is held. None: it is no sandbox.
-    fn awake(&self, _: HostId) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
+    ///
+    /// `by_agent`: it is a message of an agent's, which may have so many up.
+    fn awake(
+        &self,
+        _: HostId,
+        _by_agent: bool,
+    ) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
         Box::pin(async { Ok(None) })
     }
 }
@@ -103,10 +109,19 @@ impl Reach for Weak<ProfileRuntime> {
             .map_or_else(|| format!("host {host}"), |runtime| runtime.host_name(host))
     }
 
-    fn awake(&self, host: HostId) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
-        Box::pin(crate::sandboxes::awake(self, host))
+    fn awake(
+        &self,
+        host: HostId,
+        by_agent: bool,
+    ) -> BoxFuture<'_, Result<Option<Want>, wire::Error>> {
+        match by_agent {
+            true => Box::pin(crate::sandboxes::awake_for_an_agent(self, host)),
+            false => Box::pin(crate::sandboxes::awake(self, host)),
+        }
     }
 }
+
+const SEND_MESSAGE: &str = "/amux.v1.AgentService/SendMessage";
 
 /// How often a call a sandbox was too sleepy for is sent again, and how long
 /// apart. Between the two is the time it takes to say that it sleeps, after
@@ -167,6 +182,8 @@ impl Carrier {
         let name = || self.reach.name(host);
         let class = class_of(&line.method);
         let used = uses(&line.method);
+        // Not one that stops its subagent, which is how it makes room.
+        let by_agent = matches!(caller, Caller::Agent { .. }) && line.method == SEND_MESSAGE;
         let (parts, body) = request.into_parts();
         let mut body = Some(body);
         let mut again: Option<Again> = None;
@@ -176,7 +193,7 @@ impl Carrier {
             // Held until its answer begins: from then on it is the sandbox
             // that knows it is in use.
             let want = match used {
-                true => self.reach.awake(host).await,
+                true => self.reach.awake(host, by_agent).await,
                 false => Ok(None),
             };
             let want = match want {

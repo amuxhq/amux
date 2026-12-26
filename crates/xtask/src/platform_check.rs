@@ -72,7 +72,15 @@ const HOMES: &[&str] = &[
     "crates/qualification/src/platform/",
 ];
 
-const OUT_OF_SCOPE_FEATURES: &[&str] = &["wt", "browser", "native host", "ssh", "arm64", "tui"];
+const OUT_OF_SCOPE_FEATURES: &[&str] = &[
+    "wt",
+    "browser",
+    "native host",
+    "ssh",
+    "arm64",
+    "tui",
+    "holding sandboxes",
+];
 
 const MOBILE_OS: &[&str] = &["ios", "android"];
 

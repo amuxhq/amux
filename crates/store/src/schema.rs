@@ -444,6 +444,6 @@ ALTER TABLE turns ADD COLUMN presented BLOB; -- item keys, length-delimited, old
     // before, is another of the person's own devices.
     r#"
 ALTER TABLE trusted_hosts ADD COLUMN role INTEGER NOT NULL DEFAULT 0; -- 0 a device of the person's, 1 a sandbox, 2 a controller of this one
-ALTER TABLE trusted_hosts ADD COLUMN started_for BLOB; -- a sandbox: the agent here that asked for it, when one did
+ALTER TABLE trusted_hosts ADD COLUMN started_for BLOB; -- a sandbox: the host and the id of the agent that asked for it, when one did
 "#,
 ];

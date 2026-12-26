@@ -69,7 +69,8 @@ pub struct TrustedHost {
     /// What the host is to this one, by the daemon core's number for it; 0
     /// is another of the person's own devices.
     pub role: i64,
-    /// The agent here a sandbox was started for, when one asked for it.
+    /// The agent a sandbox was started for, when one asked for it: its
+    /// host's id and then its own.
     pub started_for: Option<Vec<u8>>,
 }
 

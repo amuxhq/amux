@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/agent_service.proto";
+import "amux/v1/caller.proto";
 import "amux/v1/records.proto";
 import "amux/v1/shared_values.proto";
 
@@ -62,6 +63,9 @@ message SandboxConfig {
   // away it gets a notification of what waits for it, which opens this chat.
   bytes carried_by_host_id = 19;
   AgentRef notice_opens = 20;
+  // The agent on one of those devices that `task` is from, when one is. Its
+  // subagent there reports to it. Said once, with the work.
+  SandboxStarter starter = 21;
 }
 
 // What a sandbox does about its repository's setup.
@@ -73,6 +77,11 @@ enum SetUpUse {
   SET_UP_USE_GAVE_UP = 1;
   // The person said to start without it.
   SET_UP_USE_NONE = 2;
+}
+
+message SandboxStarter {
+  bytes host_id = 1;
+  AgentCaller agent = 2;
 }
 
 message SandboxRepository {

@@ -37,8 +37,10 @@ use crate::shared::sandboxes::{SANDBOX, entries, is_deleted, sandboxes};
 use crate::{HostId, pairing};
 
 mod asked;
+mod by_agent;
 mod chat;
 mod chores;
+mod family;
 mod setup;
 mod sign_in;
 mod size;
@@ -70,6 +72,14 @@ impl Standing {
                 | SandboxTrouble::Plan
                 | SandboxTrouble::NeedsPro
         )
+    }
+}
+
+impl Standing {
+    /// It never took what it was told, and is left until it is asked for
+    /// again.
+    fn never_answered(&self) -> bool {
+        self.trouble == SandboxTrouble::NeverAnswered
     }
 }
 
@@ -131,6 +141,9 @@ pub(crate) struct Sandboxes {
     strangers: watch::Sender<chores::Strangers>,
     /// The repositories whose setup is being carried from step to step here.
     carried: Mutex<BTreeSet<String>>,
+    /// Held by an agent's start, or a message of one's that wakes a sandbox,
+    /// from counting how many are awake until its own counts too.
+    one_at_a_time: tokio::sync::Mutex<()>,
     /// Told whenever another is looked after.
     known: watch::Sender<()>,
     /// Told whenever one of them says something or stands otherwise.
@@ -143,6 +156,7 @@ impl Sandboxes {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
             carried: Mutex::default(),
+            one_at_a_time: tokio::sync::Mutex::default(),
             known: watch::Sender::default(),
             moved: watch::Sender::default(),
         }
@@ -168,6 +182,7 @@ impl ProfileRuntime {
             let mut tasks = JoinSet::new();
             tasks.spawn(chat::follow(runtime.clone()));
             tasks.spawn(chores::keep_up(runtime.clone()));
+            tasks.spawn(family::follow(runtime.clone()));
             loop {
                 let Some(me) = runtime.upgrade() else { return };
                 hosts.borrow_and_update();
@@ -236,18 +251,19 @@ impl ProfileRuntime {
         let listed: BTreeMap<HostId, SharedSandbox> =
             self.shared().read(|list| sandboxes(list).collect());
         for (id, sandbox) in &listed {
-            if edge.is_trusted(*id) || sandbox.pubkey.is_empty() {
-                continue;
-            }
             let device = SharedDevice {
                 platform: wire::Platform::Linux as i32,
                 name: self.runs_on(&sandbox.provider_id),
                 pubkey: sandbox.pubkey.clone(),
                 ..SharedDevice::default()
             };
-            // Who one was started for only the device that started it says,
-            // in its own record, before the list has it.
-            let role = Role::Sandbox { started_for: None };
+            // As the device it was started on says: that one has it in its
+            // own record before the list has the sandbox.
+            let started_for = task::starter_of(sandbox);
+            let role = Role::Sandbox { started_for };
+            if sandbox.pubkey.is_empty() || self.driver().role(*id) == Some(role) {
+                continue;
+            }
             if let Err(error) = edge.assign(*id, device, role).await {
                 tracing::warn!(%error, sandbox = %id, "a sandbox could not be trusted");
             }
@@ -342,10 +358,37 @@ impl ProfileRuntime {
 /// keeps it so while what this answers is held. None for a host that is no
 /// sandbox. The runtime is not held meanwhile: it may be waited for all day.
 pub(crate) async fn awake(runtime: &Runtime, host: HostId) -> Result<Option<Want>, wire::Error> {
-    let Some(unit) = runtime.upgrade().and_then(|me| me.sandboxes.get(host)) else {
+    match runtime.upgrade().and_then(|me| me.sandboxes.get(host)) {
+        Some(unit) => held_awake(unit.want(), unit).await,
+        None => Ok(None),
+    }
+}
+
+/// [`awake`], for a message of an agent's: refused where that would have too
+/// many awake for the agent the sandbox was started for.
+pub(crate) async fn awake_for_an_agent(
+    runtime: &Runtime,
+    host: HostId,
+) -> Result<Option<Want>, wire::Error> {
+    let Some(me) = runtime.upgrade() else {
         return Ok(None);
     };
+    let Some(unit) = me.sandboxes.get(host) else {
+        return Ok(None);
+    };
+    let one = me.sandboxes.one_at_a_time.lock().await;
+    if let Some(starter) = me.started_here(host)
+        && me.sleeps(&unit)
+    {
+        me.make_room(starter, true).await?;
+    }
     let want = unit.want();
+    drop(one);
+    drop(me);
+    held_awake(want, unit).await
+}
+
+async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::Error> {
     let mut standing = unit.standing();
     let stands = standing
         .wait_for(|standing| standing.up || standing.hopeless())

@@ -144,6 +144,8 @@ message Trusted {
   // It is a sandbox this machine controls. Its chats are listed like any
   // others, and it is never listed as a device.
   bool sandbox = 10;
+  // It controls this machine, which is a sandbox, and starts nothing for it.
+  bool controls = 11;
 }
 
 message Here {}

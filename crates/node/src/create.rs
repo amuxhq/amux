@@ -82,13 +82,37 @@ pub async fn create(
         .map_err(|error| error.to_wire())
 }
 
+/// [`create`], for the work a sandbox was made for: what the agent that
+/// started it asked was settled where that agent is
+/// ([`delegation::in_sandbox`]).
+pub(crate) async fn create_settled(
+    host: &impl Starts,
+    caller: &Caller,
+    request: CreateAgentRequest,
+) -> Result<Agent, wire::Error> {
+    make_as(host, caller, request, None, true)
+        .await
+        .map_err(|error| error.to_wire())
+}
+
 /// [`create`], and the chats setup brings in, each a copy of the
 /// conversation `brought_in`.
 pub(crate) async fn make(
     host: &impl Starts,
     caller: &Caller,
+    request: CreateAgentRequest,
+    brought_in: Option<(wire::ForkFrom, Option<String>)>,
+) -> Result<Agent, RegistryError> {
+    make_as(host, caller, request, brought_in, false).await
+}
+
+/// `settled`: what an agent asked is taken as it is.
+async fn make_as(
+    host: &impl Starts,
+    caller: &Caller,
     mut request: CreateAgentRequest,
     brought_in: Option<(wire::ForkFrom, Option<String>)>,
+    settled: bool,
 ) -> Result<Agent, RegistryError> {
     let id = match request.agent_id.len() {
         0 => host.new_id(),
@@ -111,7 +135,7 @@ pub(crate) async fn make(
     };
     // What an agent may not name is refused as its own, before whether
     // this host runs what it named.
-    if matches!(caller, Caller::Agent { .. }) {
+    if matches!(caller, Caller::Agent { .. }) && !settled {
         delegation::only_picks(&request)?;
     }
     let kind = provider_kind(host, &request.provider)?;
@@ -126,13 +150,14 @@ pub(crate) async fn make(
             provider,
             permission,
             ..
-        } => {
+        } if !settled => {
             let parent = delegation::Parent {
                 provider,
                 permission: permission.as_deref(),
             };
             Some(delegation::delegate(host, &mut request, *agent, parent).await?)
         }
+        Caller::Agent { .. } => None,
         Caller::Person { .. } => {
             person_picks(&request)?;
             None
@@ -371,7 +396,7 @@ async fn continued(
 /// as Claude, Codex as Codex, and an ACP agent the config names as ACP.
 /// Refused, in words naming this host, by a host that runs no agents,
 /// and for a provider this host does not know.
-fn provider_kind(host: &impl Starts, provider: &str) -> Result<Kind, RegistryError> {
+pub(crate) fn provider_kind(host: &impl Starts, provider: &str) -> Result<Kind, RegistryError> {
     if !host.runs_agents() {
         return Err(RegistryError::RunsNoAgents(host.name_of(host.id())));
     }
@@ -411,7 +436,7 @@ fn person_picks(request: &wire::CreateAgentRequest) -> Result<(), RegistryError>
 /// (the daemon's own working directory means nothing to the person). The
 /// answer is canonical, so one folder has one spelling wherever the fleet
 /// shows or compares it.
-fn this_hosts_folder(typed: &str, home: Option<&Path>) -> Result<String, RegistryError> {
+pub(crate) fn this_hosts_folder(typed: &str, home: Option<&Path>) -> Result<String, RegistryError> {
     let refused = |path: &Path| RegistryError::BadFolder(path.display().to_string());
     if typed.is_empty() {
         return Err(RegistryError::BadFolder(String::new()));

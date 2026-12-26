@@ -10,7 +10,7 @@ use wire::{ByteKey, SandboxTrouble, start_from};
 use super::folders::in_repository;
 use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
-use crate::kit::{Asked, Cx, Given, Ms, ProfileId, Told};
+use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
 use crate::sandboxes::env::EnvFiles;
 use crate::sandboxes::{
     EnvTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, words,
@@ -108,8 +108,8 @@ pub struct StartFromView {
     pub pull_requests: Vec<StartRow>,
     /// What is typed, where nothing listed is called that. It comes last.
     pub typed: Option<StartRow>,
-    /// The branches are still being read.
-    pub looking: bool,
+    /// Said while more may come.
+    pub looking: Option<String>,
     /// Why some are not listed. One can be typed all the same.
     pub said: Option<String>,
 }
@@ -137,8 +137,6 @@ pub struct NewSandboxView {
     /// What else could be connected. With no provider these are what the
     /// page asks for.
     pub offers: Vec<ProviderOffer>,
-    /// What keeps it from starting, or will hold it up.
-    pub notice: Option<SandboxNotice>,
     pub first: Option<FirstSandbox>,
 }
 
@@ -173,17 +171,16 @@ pub struct FirstSandbox {
 #[derive(Debug, Default)]
 pub(super) struct Points {
     of: Option<(Vec<u8>, Of)>,
-    asked: Option<Asked<wire::ListStartPointsResponse>>,
+    asked: Option<Listening<wire::ListStartPointsResponse>>,
     since: Ms,
-    came: Option<Result<wire::ListStartPointsResponse, String>>,
+    /// All that was said so far.
+    found: Option<wire::ListStartPointsResponse>,
+    /// It ended before all was said, or the device knows no such call.
+    failed: bool,
     late: bool,
 }
 
 impl Points {
-    fn found(&self) -> Option<&wire::ListStartPointsResponse> {
-        self.came.as_ref()?.as_ref().ok()
-    }
-
     /// Whether they are waited for still.
     fn looking(&self) -> bool {
         self.asked.is_some() && !self.late
@@ -196,22 +193,23 @@ impl Points {
                 let list = wire::ListStartPointsRequest {
                     of: Some(of.clone()),
                 };
-                cx.host(profile, host).ask(list)
+                cx.host(profile, host).listen(list)
             });
             *self = Self {
                 of,
                 asked,
                 since: cx.now,
-                came: None,
-                late: false,
+                ..Self::default()
             };
         }
-        if let Some(came) = cx.landed(&mut self.asked) {
-            // A device that knows no such call has nothing to say of it.
-            self.came = Some(came.map_err(|why| match why.unknown_there() {
-                true => String::new(),
-                false => why.to_string(),
-            }));
+        if let Some(asked) = &mut self.asked {
+            while let Some(found) = cx.next(asked) {
+                self.found = Some(found);
+            }
+            if let Some(ended) = cx.ended(asked) {
+                self.failed = ended.is_some();
+                self.asked = None;
+            }
         }
         let until = self.since + PATIENCE_MS;
         self.late = self.asked.is_some() && until <= cx.now;
@@ -299,13 +297,14 @@ impl NewAgent {
         let StartPoint::PullRequest(number) = self.page.from else {
             return None;
         };
-        let listed = self.points.found().into_iter();
+        let listed = self.points.found.iter();
         let mut listed = listed.flat_map(|found| &found.pull_requests);
-        let says = match listed.find(|at| at.number == number) {
-            Some(at) if !at.from_outside => return None,
-            Some(_) => words::from_outside(number),
-            None => words::from_nobody_known(number),
-        };
+        let listed = listed.find(|at| at.number == number);
+        if listed.is_some_and(|at| !at.from_outside) {
+            return None;
+        }
+        let sandbox = self.page.place == RunsIn::NewSandbox;
+        let says = words::from_outside(number, listed.is_some(), sandbox);
         (self.page.allowed != Some(number)).then_some((number, says))
     }
 
@@ -327,6 +326,17 @@ impl NewAgent {
         if agent.is_some_and(|agent| Self::signed_in(known, &agent.id) != Some(true)) {
             return Err(Why::ProviderInTrouble);
         }
+        let mut listed = self.points.found.iter().flat_map(|found| &found.branches);
+        let chosen = |name: &str| self.page.from == StartPoint::Branch(name.to_owned());
+        match listed.any(|at| at.only_here && chosen(&at.name)) {
+            true => Err(Why::NotPushed),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether the code it starts from may run: that of a pull request from
+    /// outside waits for the person's word, in a worktree as in a sandbox.
+    pub(super) fn may_run_its_code(&self) -> Result<(), Why> {
         match self.outside_pull() {
             Some(_) => Err(Why::NotConfirmed),
             None => Ok(()),
@@ -521,7 +531,7 @@ impl NewAgent {
             return None;
         }
         let nothing = wire::ListStartPointsResponse::default();
-        let found = self.points.found().unwrap_or(&nothing);
+        let found = self.points.found.as_ref().unwrap_or(&nothing);
         let default = match found.default_branch.as_str() {
             "" => "Default Branch",
             branch => branch,
@@ -565,6 +575,14 @@ impl NewAgent {
                 1 => "1 commit".to_owned(),
                 count => format!("{count} commits"),
             };
+            if sandbox && at.only_here {
+                let from = StartPoint::Branch(at.name.clone());
+                let detail = "Only on this device. Push it to start from it".to_owned();
+                return StartRow {
+                    pick: Offer::Disabled(Why::NotPushed),
+                    ..row(from, at.name.clone(), Some(detail))
+                };
+            }
             let detail = match (at.checked_out, at.unpushed_commits) {
                 // A sandbox clones what was pushed.
                 (true, 1..) if sandbox => Some(format!(
@@ -617,18 +635,13 @@ impl NewAgent {
             };
             row(named, name, Some(detail.to_owned()))
         });
-        let failed = self
-            .points
-            .came
-            .as_ref()
-            .and_then(|came| came.as_ref().err());
-        let looking = self.points.looking();
-        let said = match failed {
-            Some(_) => Some("Type a branch, or a pull request’s number.".to_owned()),
-            None if self.points.late => {
-                Some("Type a branch, or a pull request’s number.".to_owned())
-            }
-            None => found.no_pull_requests.clone(),
+        let looking = self.points.looking().then(|| match self.points.found {
+            Some(_) => "Looking for pull requests…".to_owned(),
+            None => "Looking for branches…".to_owned(),
+        });
+        let said = match self.points.failed || self.points.late {
+            true => Some("Type a branch, or a pull request’s number.".to_owned()),
+            false => found.no_pull_requests.clone(),
         };
         Some(StartFromView {
             name: match from {
@@ -654,6 +667,47 @@ impl NewAgent {
             looking,
             said,
         })
+    }
+
+    /// What keeps it from starting, or will hold it up.
+    pub(super) fn notice(
+        &self,
+        profile: &ProfileId,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> Option<SandboxNotice> {
+        let of = |does| Offer::Ready(act(profile, does));
+        // Who wrote it may still be on its way.
+        let outside = self.outside_pull().filter(|_| !self.points.looking());
+        let asks = outside.map(|(number, title)| SandboxNotice {
+            title,
+            detail: None,
+            waits: false,
+            buttons: vec![
+                SandboxButton {
+                    label: "Use It".to_owned(),
+                    act: of(NewAgentAct::AllowOutside(number)),
+                },
+                SandboxButton {
+                    label: "Choose Another".to_owned(),
+                    act: of(NewAgentAct::ChoosingFrom(true)),
+                },
+            ],
+        });
+        match self.place(profile, told) {
+            RunsIn::Folder => None,
+            RunsIn::NewWorktree => asks,
+            RunsIn::NewSandbox => {
+                let known = Known::of(profile, told)?;
+                let provider = self.provider(known)?;
+                let agent = self.page.agent.iter().map(|agent| agent.id.as_str());
+                let unsigned = |of| Self::unsigned(profile, known, of, sandboxes);
+                let agent = agent.filter_map(unsigned).next();
+                let trouble = known.provider_notice(profile, &provider, sandboxes);
+                let said = trouble.or(agent).or(asks);
+                said.or_else(|| unsigned(words::GITHUB))
+            }
+        }
     }
 
     pub(super) fn sandbox_view(
@@ -683,25 +737,6 @@ impl NewAgent {
             }
             .to_owned()
         };
-        // Who wrote it may still be on its way.
-        let outside = self.outside_pull().filter(|_| !self.points.looking());
-        let asks = outside.map(|(number, title)| SandboxNotice {
-            title,
-            detail: None,
-            waits: false,
-            buttons: vec![
-                SandboxButton {
-                    label: "Use It".to_owned(),
-                    act: of(NewAgentAct::AllowOutside(number)),
-                },
-                SandboxButton {
-                    label: "Choose Another".to_owned(),
-                    act: of(NewAgentAct::ChoosingFrom(true)),
-                },
-            ],
-        });
-        let trouble = provider.as_ref();
-        let trouble = trouble.and_then(|id| known.provider_notice(profile, id, sandboxes));
         let agent = self
             .page
             .agent
@@ -744,15 +779,6 @@ impl NewAgent {
                 })
                 .collect(),
             offers: sandboxes.offers(profile, known),
-            notice: provider.and_then(|_| {
-                let agent = self.page.agent.iter().map(|agent| agent.id.as_str());
-                let unsigned = |of| Self::unsigned(profile, known, of, sandboxes);
-                let agent = agent.filter_map(unsigned).next();
-                trouble
-                    .or(agent)
-                    .or(asks)
-                    .or_else(|| unsigned(words::GITHUB))
-            }),
             first,
         })
     }

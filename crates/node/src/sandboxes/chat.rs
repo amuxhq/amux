@@ -23,11 +23,15 @@ use crate::{HostId, pairing};
 const REOPEN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The row of a chat in the sandbox `id` that has not been heard from.
-pub(super) fn row_of(id: HostId, chat: SharedChat, phase: Phase) -> wire::Agent {
+/// None for a sandbox that has none.
+pub(super) fn row_of(id: HostId, sandbox: &SharedSandbox, phase: Phase) -> Option<wire::Agent> {
+    let chat = sandbox.chat.clone()?;
     let kind = wire::agents::own_provider(&chat.provider)
         .map_or(wire::Kind::Acp, |provider| provider.kind);
-    wire::Agent {
+    Some(wire::Agent {
         agent_id: chat.agent_id,
+        parent: sandbox.parent.clone(),
+        started_by: sandbox.started_by.clone(),
         host_id: id.as_bytes().to_vec(),
         kind: kind as i32,
         provider: chat.provider,
@@ -44,7 +48,7 @@ pub(super) fn row_of(id: HostId, chat: SharedChat, phase: Phase) -> wire::Agent 
             ..wire::AgentStatus::default()
         })),
         ..wire::Agent::default()
-    }
+    })
 }
 
 /// What the others are told of the chat whose row here is `row`.
@@ -84,9 +88,10 @@ impl ProfileRuntime {
             listed
         });
         for (id, sandbox) in unheard.await.unwrap_or_default() {
-            let Some(chat) = sandbox.chat else { continue };
             // What it is at is not known, and nobody waits for it.
-            let row = row_of(id, chat, Phase::Idle);
+            let Some(row) = row_of(id, &sandbox, Phase::Idle) else {
+                continue;
+            };
             let kept = pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(row))).await;
             if let Err(error) = kept {
                 tracing::warn!(error = %error.message, sandbox = %id, "a sandbox's chat could not be listed");

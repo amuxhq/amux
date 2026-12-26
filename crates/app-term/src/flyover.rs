@@ -99,8 +99,8 @@ pub struct Flyover {
     /// The field that takes what is typed: a name, a folder's path, or a
     /// branch.
     pub field: Option<FieldId>,
-    /// More choices are on their way.
-    pub looking: bool,
+    /// Said while more choices are on their way.
+    pub looking: Option<String>,
     /// Said under the choices: why some are not there.
     pub said: Option<String>,
 }
@@ -237,7 +237,7 @@ pub(crate) fn view(
 ) -> Option<Flyover> {
     let mut field = None;
     let mut walk = None;
-    let (mut looking, mut said) = (false, None);
+    let (mut looking, mut said) = (None, None);
     let choices = match on {
         On::NewAgent(profile) => {
             let page = new_agent_view(body, profile, manner, told)?;
@@ -327,7 +327,7 @@ pub(crate) fn view(
                 Setting::StartFrom => {
                     let from = page.start_from.as_ref().filter(|from| from.open)?;
                     field = Some(FieldId::StartFrom(key));
-                    (looking, said) = (from.looking, from.said.clone());
+                    (looking, said) = (from.looking.clone(), from.said.clone());
                     let detail = |row: &StartRow| row.detail.clone().unwrap_or_default();
                     let branch = |row: &StartRow| {
                         let (name, detail) = (row.name.clone(), detail(row));

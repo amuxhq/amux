@@ -4979,6 +4979,9 @@ pub struct Trusted {
     /// others, and it is never listed as a device.
     #[prost(bool, tag = "10")]
     pub sandbox: bool,
+    /// It controls this machine, which is a sandbox, and starts nothing for it.
+    #[prost(bool, tag = "11")]
+    pub controls: bool,
     /// How the host reads from the daemon that lists it, from the outcome of
     /// opening a channel to it. A host whose route comes up keeps the reach it
     /// had until the first channel attempt on that route concludes.
@@ -9793,16 +9796,18 @@ impl ::prost::Name for ListStartPointsRequest {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListStartPointsResponse {
-    /// Empty when `origin` names none.
+    /// Empty when it is not known.
     #[prost(string, tag = "1")]
     pub default_branch: ::prost::alloc::string::String,
-    /// Newest work first, without the default branch.
+    /// Newest work first, without the default branch. The most recent few
+    /// hundred: another can be named all the same.
     #[prost(message, repeated, tag = "2")]
     pub branches: ::prost::alloc::vec::Vec<StartBranch>,
-    /// Newest first.
+    /// Newest first, the most recent thirty.
     #[prost(message, repeated, tag = "3")]
     pub pull_requests: ::prost::alloc::vec::Vec<StartPullRequest>,
-    /// Why pull requests could not be listed, in a person's words.
+    /// Why pull requests could not be listed, in a person's words; and
+    /// branches, where the host has no checkout to know them from.
     #[prost(string, optional, tag = "4")]
     pub no_pull_requests: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -9827,6 +9832,9 @@ pub struct StartBranch {
     /// without them.
     #[prost(uint32, tag = "3")]
     pub unpushed_commits: u32,
+    /// `origin` has no such branch, so a sandbox cannot start from it.
+    #[prost(bool, tag = "4")]
+    pub only_here: bool,
 }
 impl ::prost::Name for StartBranch {
     const NAME: &'static str = "StartBranch";
@@ -9850,6 +9858,8 @@ pub struct StartPullRequest {
     /// written by someone who cannot push to this one.
     #[prost(bool, tag = "4")]
     pub from_outside: bool,
+    /// Zero, and none failing, where GitHub did not say: it tells of checks
+    /// only when signed in to.
     #[prost(uint32, tag = "5")]
     pub comments: u32,
     #[prost(bool, tag = "6")]
@@ -10343,13 +10353,15 @@ pub mod host_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Where new work in a repository can start: its branches and its open pull
-        /// requests, as `origin` has them now. Read over the network, so it may
-        /// take a second. A person's to ask, refused to an agent.
+        /// requests. A host with a checkout says at once what that knows; then,
+        /// within seconds, every host says what GitHub has too, or why it could not
+        /// be asked, and the stream ends. Each message replaces the one before. A
+        /// person's to ask, refused to an agent.
         pub async fn list_start_points(
             &mut self,
             request: impl tonic::IntoRequest<super::ListStartPointsRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ListStartPointsResponse>,
+            tonic::Response<tonic::codec::Streaming<super::ListStartPointsResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -10367,7 +10379,7 @@ pub mod host_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.HostService", "ListStartPoints"));
-            self.inner.unary(req, path, codec).await
+            self.inner.server_streaming(req, path, codec).await
         }
     }
 }
@@ -10447,14 +10459,22 @@ pub mod host_service_server {
             tonic::Response<super::RemoveFolderResponse>,
             tonic::Status,
         >;
+        /// Server streaming response type for the ListStartPoints method.
+        type ListStartPointsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::ListStartPointsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
         /// Where new work in a repository can start: its branches and its open pull
-        /// requests, as `origin` has them now. Read over the network, so it may
-        /// take a second. A person's to ask, refused to an agent.
+        /// requests. A host with a checkout says at once what that knows; then,
+        /// within seconds, every host says what GitHub has too, or why it could not
+        /// be asked, and the stream ends. Each message replaces the one before. A
+        /// person's to ask, refused to an agent.
         async fn list_start_points(
             &self,
             request: tonic::Request<super::ListStartPointsRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ListStartPointsResponse>,
+            tonic::Response<Self::ListStartPointsStream>,
             tonic::Status,
         >;
     }
@@ -10809,11 +10829,13 @@ pub mod host_service_server {
                     struct ListStartPointsSvc<T: HostService>(pub Arc<T>);
                     impl<
                         T: HostService,
-                    > tonic::server::UnaryService<super::ListStartPointsRequest>
-                    for ListStartPointsSvc<T> {
+                    > tonic::server::ServerStreamingService<
+                        super::ListStartPointsRequest,
+                    > for ListStartPointsSvc<T> {
                         type Response = super::ListStartPointsResponse;
+                        type ResponseStream = T::ListStartPointsStream;
                         type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
+                            tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
@@ -10844,7 +10866,7 @@ pub mod host_service_server {
                                 max_decoding_message_size,
                                 max_encoding_message_size,
                             );
-                        let res = grpc.unary(method, req).await;
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -17861,6 +17883,13 @@ pub struct SharedSandbox {
     /// list shows it, and it is deleted once that is over.
     #[prost(bool, tag = "12")]
     pub for_sign_in: bool,
+    /// The agent that started its chat, when one did, as `Agent.parent` and
+    /// `Agent.started_by` say it. From the device that agent is on: of what the
+    /// sandbox says itself nothing else is believed.
+    #[prost(message, optional, tag = "13")]
+    pub parent: ::core::option::Option<AgentRef>,
+    #[prost(message, optional, tag = "14")]
+    pub started_by: ::core::option::Option<AgentRef>,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -18146,6 +18175,10 @@ pub struct SandboxConfig {
     pub carried_by_host_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "20")]
     pub notice_opens: ::core::option::Option<AgentRef>,
+    /// The agent on one of those devices that `task` is from, when one is. Its
+    /// subagent there reports to it. Said once, with the work.
+    #[prost(message, optional, tag = "21")]
+    pub starter: ::core::option::Option<SandboxStarter>,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8, 9")]
     pub work: ::core::option::Option<sandbox_config::Work>,
@@ -18171,6 +18204,23 @@ impl ::prost::Name for SandboxConfig {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SandboxConfig".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxStarter {
+    #[prost(bytes = "vec", tag = "1")]
+    pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "2")]
+    pub agent: ::core::option::Option<AgentCaller>,
+}
+impl ::prost::Name for SandboxStarter {
+    const NAME: &'static str = "SandboxStarter";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxStarter".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxStarter".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -19640,9 +19690,15 @@ pub struct StartTaskRequest {
     /// Absent: the default branch.
     #[prost(message, optional, tag = "4")]
     pub start_from: ::core::option::Option<StartFrom>,
-    /// With its first message. Its folder is the sandbox's to say.
+    /// With its first message. Where it works there is the sandbox's to say, so
+    /// a person's client names no folder. An agent names one here, which is in
+    /// the checkout its subagent is to have a clone of, and no `repository`.
     #[prost(message, optional, tag = "5")]
     pub agent: ::core::option::Option<CreateAgentRequest>,
+    /// The account as an agent knows it, which is told no ids: by its label, or
+    /// as its provider is called.
+    #[prost(string, tag = "6")]
+    pub provider_name: ::prost::alloc::string::String,
 }
 impl ::prost::Name for StartTaskRequest {
     const NAME: &'static str = "StartTaskRequest";
@@ -19654,8 +19710,12 @@ impl ::prost::Name for StartTaskRequest {
         "type.googleapis.com/amux.v1.StartTaskRequest".into()
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct StartTaskResponse {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct StartTaskResponse {
+    /// The new agent, as the fleet lists it from now on.
+    #[prost(message, optional, tag = "1")]
+    pub agent: ::core::option::Option<Agent>,
+}
 impl ::prost::Name for StartTaskResponse {
     const NAME: &'static str = "StartTaskResponse";
     const PACKAGE: &'static str = "amux.v1";
@@ -31243,11 +31303,22 @@ impl ::prost::Name for AgentAsk {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SpawnAsk {
-    #[prost(message, optional, tag = "1")]
-    pub request: ::core::option::Option<CreateAgentRequest>,
-    /// The host the spawn is made on, by id; empty, the agent's own host.
+    /// The host a `request` is made on, by id; empty, the agent's own host.
     #[prost(bytes = "vec", tag = "2")]
     pub host_id: ::prost::alloc::vec::Vec<u8>,
+    #[prost(oneof = "spawn_ask::Of", tags = "1, 3")]
+    pub of: ::core::option::Option<spawn_ask::Of>,
+}
+/// Nested message and enum types in `SpawnAsk`.
+pub mod spawn_ask {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Request(super::CreateAgentRequest),
+        /// In a sandbox of its own, which the agent's own host starts.
+        #[prost(message, tag = "3")]
+        Task(super::StartTaskRequest),
+    }
 }
 impl ::prost::Name for SpawnAsk {
     const NAME: &'static str = "SpawnAsk";

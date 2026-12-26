@@ -63,20 +63,14 @@ impl Host {
         Ok(wire::Catalogue::decode(answer.bytes.as_slice()).ok())
     }
 
-    /// Where new work in a repository can start, as `origin` has it now. None
-    /// from a host that does not say.
+    /// Where new work in a repository can start: each answer holds all that
+    /// is known by then, and the last comes within seconds.
     pub async fn start_points(
         &self,
         of: wire::list_start_points_request::Of,
-    ) -> Result<Option<wire::ListStartPointsResponse>, RpcError> {
+    ) -> Result<tonic::Streaming<wire::ListStartPointsResponse>, RpcError> {
         let request = wire::ListStartPointsRequest { of: Some(of) };
-        match self.stub()?.list_start_points(request).await {
-            Ok(answer) => Ok(Some(answer.into_inner())),
-            Err(status) => match RpcError::from(status) {
-                refused if refused.code() == Some(wire::ErrorCode::Unimplemented) => Ok(None),
-                refused => Err(refused),
-            },
-        }
+        Ok(self.stub()?.list_start_points(request).await?.into_inner())
     }
 
     /// Pins `path` at the end of this host's repositories, or unpins it.

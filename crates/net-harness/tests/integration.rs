@@ -5,6 +5,8 @@ mod support;
 
 mod harness;
 mod spec_acp;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+mod spec_agents_sandboxes;
 mod spec_analytics;
 mod spec_carried;
 mod spec_edge;
@@ -17,8 +19,9 @@ mod spec_replication;
 mod spec_reports;
 mod spec_reviews;
 mod spec_sandbox_tokens;
-#[cfg(unix)]
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod spec_sandboxes;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod spec_set_up;
 mod spec_shared;
 mod spec_sign_in_offers;

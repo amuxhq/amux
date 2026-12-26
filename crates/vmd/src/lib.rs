@@ -1,7 +1,7 @@
 //! The root service that holds a Linux server's virtual machines for
 //! sandboxes. See the crate's README.
 
-#![cfg(unix)]
+#![cfg(unix)] // out of scope on Windows: holding sandboxes
 
 mod firecracker;
 mod guest;

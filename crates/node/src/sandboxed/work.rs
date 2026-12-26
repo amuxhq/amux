@@ -10,8 +10,8 @@ use sandbox_guest::{env_files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
 use wire::{
-    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStep, SetUpUse, UnpushedWork,
-    permissions,
+    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStarter, SandboxStep, SetUpUse,
+    UnpushedWork, permissions,
 };
 
 use super::{Sandboxed, keep, places};
@@ -78,15 +78,19 @@ impl Sandboxed {
             task.folder = "~".to_owned();
         }
         settle_permission(runtime, &mut task).await;
-        // The person who started it did so on the device that made the
-        // sandbox, whose own analytics count it.
-        let person = Caller::Person {
-            at: At::Here,
-            surface: Surface::Terminal,
+        let made = match config.starter.as_ref().and_then(starter) {
+            Some(starter) => crate::create::create_settled(&**runtime, &starter, task).await,
+            None => {
+                // The person who started it did so on the device that made
+                // the sandbox, whose own analytics count it.
+                let person = Caller::Person {
+                    at: At::Here,
+                    surface: Surface::Terminal,
+                };
+                crate::create::create(&**runtime, &person, task).await
+            }
         };
-        crate::create::create(&**runtime, &person, task)
-            .await
-            .map_err(|error| error.message)?;
+        made.map_err(|error| error.message)?;
         if config.repository.is_none() {
             self.is_done()?;
             let ready = os::task::aside(move || programs::ready_for_agent(&config)).await;
@@ -220,6 +224,37 @@ impl Maker for Sandboxed {
     fn owned(&self) -> Vec<Key> {
         Vec::new()
     }
+}
+
+/// The agent that started the one here, on one of the devices that control
+/// the sandbox, as who asks for it.
+fn starter(starter: &SandboxStarter) -> Option<Caller> {
+    let host = uuid::Uuid::from_slice(&starter.host_id).ok()?;
+    let agent = starter.agent.clone()?;
+    Some(Caller::agent_of(
+        host,
+        uuid::Uuid::from_slice(&agent.agent_id).ok()?,
+        agent.name,
+        agent.incarnation,
+        agent.provider,
+        agent.permission,
+    ))
+}
+
+/// That agent as this sandbox lists it.
+pub(super) fn listed(starter: &SandboxStarter) -> Option<wire::Agent> {
+    let agent = starter.agent.clone()?;
+    Some(wire::Agent {
+        agent_id: agent.agent_id,
+        host_id: starter.host_id.clone(),
+        kind: wire::agents::kind_of(&agent.provider) as i32,
+        provider: agent.provider,
+        name: agent.name,
+        lifecycle: wire::Lifecycle::Live as i32,
+        incarnation: agent.incarnation,
+        filing: wire::Filing::Open as i32,
+        ..wire::Agent::default()
+    })
 }
 
 /// `/work`, or a folder in the home of a user who may not make that.

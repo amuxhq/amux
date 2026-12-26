@@ -8,6 +8,7 @@ TEST_DEPS = [
     "//crates/provider-fakes:provider-fakes",
     "//third-party/rust:futures-util",
     "//third-party/rust:tempfile",
+    "//third-party/rust:tonic-prost",
 ]
 
 amux_rust_library(

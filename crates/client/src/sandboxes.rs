@@ -67,4 +67,12 @@ impl Sandboxes {
         self.stub().start_task(request).await?;
         Ok(())
     }
+
+    /// Deletes the sandbox, its machine and its chats, with all that is in it.
+    pub async fn delete(&self, sandbox: &[u8]) -> Result<(), RpcError> {
+        let sandbox_id = sandbox.to_vec();
+        let request = wire::DeleteSandboxRequest { sandbox_id };
+        self.stub().delete_sandbox(request).await?;
+        Ok(())
+    }
 }

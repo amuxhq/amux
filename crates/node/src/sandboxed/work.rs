@@ -36,6 +36,8 @@ impl Sandboxed {
         runtime: &Arc<ProfileRuntime>,
     ) -> Result<(), String> {
         let _one = self.starting.lock().await;
+        // Not while its chat is being deleted, which would make another.
+        let _begins = self.chats.read().await;
         if self.state.borrow().over {
             return Ok(());
         }

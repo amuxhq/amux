@@ -994,6 +994,83 @@ async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
     world.end().await;
 }
 
+/// A chat another device starts while the last one is being deleted is never
+/// taken with the machine: it is refused, as the sandbox is ending. Here Git
+/// takes as long as the other device needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_started_as_the_last_is_deleted_is_refused() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    for device in ["desk", "laptop"] {
+        world.until_says(device, OPENED).await;
+    }
+    let slow = "printf '#!/bin/sh\ntouch ~/looking\nfor i in $(seq 200); do \
+        test -e ~/go && break; sleep 0.1; done\nexit 1\n' > ~/slow && chmod +x ~/slow";
+    world
+        .on_machine(&format!(
+            "{slow} && {IN_SHOP} && git config core.fsmonitor ~/slow"
+        ))
+        .await;
+    let desk = world.net.person("desk").await.unwrap();
+    let laptop = world.net.person("laptop").await.unwrap();
+    let (chat, last) = (world.chat(), desk.clone());
+    let deleting = tokio::spawn(async move { last.agent(&chat).delete(true).await });
+    let looks = world.until("Git to be asked", || async {
+        let said = world.on_machine("ls ~").await;
+        said.contains("looking").then_some(()).ok_or(said)
+    });
+    looks.await.unwrap();
+
+    let sandbox = world.sandbox;
+    let mut starting = tokio::spawn(async move {
+        let another = wire::CreateAgentRequest {
+            folder: "/".into(),
+            provider: "claude".into(),
+            ..wire::CreateAgentRequest::default()
+        };
+        let sandbox = laptop.host(sandbox.as_bytes());
+        sandbox.agents().create(another).await
+    });
+    let early = tokio::time::timeout(Duration::from_secs(3), &mut starting).await;
+    assert!(early.is_err(), "it was started: {early:?}");
+    world.on_machine("touch ~/go").await;
+    deleting.await.unwrap().unwrap();
+    let refused = starting.await.unwrap().unwrap_err().to_string();
+    assert!(refused.contains("last chat was deleted"), "{refused}");
+    drop(desk);
+    world.until_nowhere().await;
+    world.end().await;
+}
+
+/// Two chats deleted at once, each by its own device, leave no machine with
+/// none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_goes_when_its_last_two_chats_are_deleted_at_once() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("laptop", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    let laptop = world.net.person("laptop").await.unwrap();
+    let another = wire::CreateAgentRequest {
+        folder: "/".into(),
+        provider: "claude".into(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let sandbox = desk.host(world.sandbox.as_bytes());
+    let another = sandbox.agents().create(another).await.unwrap();
+    let another = wire::AgentRef {
+        host_id: another.host_id,
+        agent_id: another.agent_id,
+    };
+    let chat = world.chat();
+    let (one, other) = (desk.agent(&chat), laptop.agent(&another));
+    let (one, other) = tokio::join!(one.delete(true), other.delete(true));
+    one.unwrap();
+    other.unwrap();
+    world.until_nowhere().await;
+    world.end().await;
+}
+
 /// What the first chat left in the repository is asked about when the last
 /// one goes, wherever that one works, and so is a clone an agent made
 /// somewhere of its own.

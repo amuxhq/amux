@@ -38,10 +38,7 @@ impl ProfileRuntime {
             fresh: false,
             folders: self.folders(),
             push_key: self.push_key(),
-            #[cfg(unix)] // out of scope on Windows: holding sandboxes
             sandbox_server: self.server_said(),
-            #[cfg(windows)]
-            sandbox_server: None,
             experimental: wire::experimental::Map::new(),
         }
     }

@@ -90,18 +90,7 @@ pub struct Choices {
 /// is, so that everybody can tell a setup under way from one cut off.
 pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     let root = Path::new(ROOT);
-    fs::create_dir_all(root)?;
-    set_mode(root, 0o711)?;
-    let at_work = File::create(root.join(vm_core::AT_WORK))?;
-    set_mode(&root.join(vm_core::AT_WORK), 0o644)?;
-    // Whoever only looks whether it is held holds it for a moment too.
-    let mut tries = 0..20;
-    while at_work.try_lock().is_err() {
-        if tries.next().is_none() {
-            bail!("Sandboxes are being set up here already.");
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let _at_work = alone(root)?;
     let before = Config::read(root).ok();
     if let Some(config) = before.as_ref().filter(|at| at.owner != choices.owner) {
         bail!(
@@ -221,8 +210,47 @@ WantedBy=multi-user.target
     Ok(())
 }
 
+/// Holds [`vm_core::AT_WORK`] for as long as what it answers is kept.
+fn alone(root: &Path) -> Result<File> {
+    fs::create_dir_all(root)?;
+    set_mode(root, 0o711)?;
+    let at_work = File::create(root.join(vm_core::AT_WORK))?;
+    set_mode(&root.join(vm_core::AT_WORK), 0o644)?;
+    // Whoever only looks whether it is held holds it for a moment too.
+    for _ in 0..20 {
+        if at_work.try_lock().is_ok() {
+            return Ok(at_work);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("Sandboxes are being set up or turned off here already.")
+}
+
+/// Has the service that asks for it turned off. It couldn't do so itself: it
+/// ends with its unit.
+pub fn begin_turning_off() -> Result<()> {
+    command(
+        "systemd-run",
+        &[
+            "--quiet",
+            "--collect",
+            "--unit",
+            "amux-sandboxes-off",
+            &format!("{PROGRAMS}/amux"),
+            "setup",
+            "sandboxes",
+            "--off",
+            "--yes",
+        ],
+    )?;
+    Ok(())
+}
+
 /// Turns it off and removes everything it made: every sandbox here with it.
 pub fn turn_off() -> Result<()> {
+    let _at_work = alone(Path::new(ROOT))?;
+    // First, so that nobody takes them for being on while they go.
+    clear(&Path::new(ROOT).join(vm_core::STATE))?;
     let _ = command("systemctl", &["disable", "--now", "--quiet", SERVICE]);
     let _ = command("systemctl", &["stop", host::SLICE]);
     host::remove_rules();

@@ -6,6 +6,7 @@ use std::time::Duration;
 use node::own_server::Places;
 use node::own_server::pretend::{PretendServer, Sudo};
 use node::shared::providers::connected;
+use node::shared::sandboxes::{is_deleted, sandboxes};
 use node::{Launch, ProfileRuntime};
 use sandbox_core::provider::{CopyName, From, MachineName, MachineRef, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
@@ -266,6 +267,88 @@ async fn a_server_whose_sudo_is_free_is_set_up_without_a_password() {
         .set_up_sandbox_server(wire::SetUpSandboxServerRequest::default())
         .await;
     assert_eq!(refused.unwrap_err().code(), tonic::Code::FailedPrecondition);
+}
+
+/// Neither changing the amounts nor turning it off asks for a password. When
+/// it is off, its sandboxes are deleted on every device; those elsewhere stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_changed_and_turned_off_from_another_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = PretendServer::new(dir.path().join("server"));
+    server.says(AMOUNTS, Stage::On);
+    let _serving = server.serve();
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    let (laptop, desk) = (&pair.laptop_runtime, pair.desk_runtime.host());
+    laptop.say_yours(desk, true).unwrap();
+    providers_are(laptop, "the server here", &[desk]).await;
+    let to_desk = addressed(laptop, &desk.to_string()).await;
+    let there = || wire::host_service_client(to_desk.clone());
+    let change = async |memory_gb, disk_gb| {
+        let to = wire::ChangeSandboxServerRequest { memory_gb, disk_gb };
+        let answer = there().change_sandbox_server(to).await;
+        answer
+            .map(drop)
+            .map_err(|status| status.message().to_owned())
+    };
+    assert!(
+        change(40, 100)
+            .await
+            .unwrap_err()
+            .contains("only be made larger")
+    );
+    assert!(
+        change(80, 150)
+            .await
+            .unwrap_err()
+            .contains("62 GB of memory")
+    );
+    change(48, 200).await.unwrap();
+    seen(&pair, "the new amounts", |said| {
+        matches!(&said.standing, Some(Standing::Held(held))
+            if (held.memory_gb, held.disk_gb) == (48, 200))
+    })
+    .await;
+
+    let (here, elsewhere) = (node::HostId::from_u128(5), node::HostId::from_u128(6));
+    for (id, on) in [(here, desk), (elsewhere, node::HostId::from_u128(9))] {
+        let sandbox = wire::SharedSandbox {
+            provider_id: on.as_bytes().to_vec(),
+            ..Default::default()
+        };
+        let sandbox = prost::Message::encode_to_vec(&sandbox);
+        laptop
+            .shared()
+            .set(&format!("sandbox/{id}"), sandbox)
+            .unwrap();
+    }
+    until("the server to know its sandbox", || async {
+        let known = pair.desk_runtime.shared();
+        let known = known.read(|list| sandboxes(list).count());
+        (known == 2).then_some(()).ok_or(known)
+    })
+    .await
+    .unwrap();
+    server.by_administrator = true;
+    server.says(AMOUNTS, Stage::On);
+    let off = wire::TurnOffSandboxServerRequest {};
+    let refused = there().turn_off_sandbox_server(off).await.unwrap_err();
+    assert!(refused.message().contains("administrator"), "{refused}");
+    assert!(change(40, 150).await.unwrap_err().contains("administrator"));
+    server.by_administrator = false;
+    server.says(AMOUNTS, Stage::On);
+
+    there().turn_off_sandbox_server(off).await.unwrap();
+    providers_are(laptop, "it off here", &[]).await;
+    let left = laptop
+        .shared()
+        .read(|list| sandboxes(list).map(|(id, _)| id).collect::<Vec<_>>());
+    assert_eq!(left, [elsewhere]);
+    assert!(laptop.shared().read(|list| is_deleted(list, here)));
+    assert_eq!(server.asked(), "-k -n true\n", "nobody was asked for root");
 }
 
 /// A machine used the whole way a device uses one: over the link to the

@@ -39,6 +39,8 @@ pub use host_settings::SettingsOptions;
 mod hosts;
 mod install;
 mod names;
+#[cfg(windows)] // out of scope on Windows: holding sandboxes
+mod no_server;
 mod offers;
 pub mod onboarding;
 mod outbox;

@@ -10252,6 +10252,59 @@ impl ::prost::Name for SetUpSandboxServerResponse {
         "type.googleapis.com/amux.v1.SetUpSandboxServerResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChangeSandboxServerRequest {
+    #[prost(uint32, tag = "1")]
+    pub memory_gb: u32,
+    #[prost(uint32, tag = "2")]
+    pub disk_gb: u32,
+}
+impl ::prost::Name for ChangeSandboxServerRequest {
+    const NAME: &'static str = "ChangeSandboxServerRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ChangeSandboxServerRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ChangeSandboxServerRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChangeSandboxServerResponse {}
+impl ::prost::Name for ChangeSandboxServerResponse {
+    const NAME: &'static str = "ChangeSandboxServerResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ChangeSandboxServerResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ChangeSandboxServerResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TurnOffSandboxServerRequest {}
+impl ::prost::Name for TurnOffSandboxServerRequest {
+    const NAME: &'static str = "TurnOffSandboxServerRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TurnOffSandboxServerRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TurnOffSandboxServerRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TurnOffSandboxServerResponse {}
+impl ::prost::Name for TurnOffSandboxServerResponse {
+    const NAME: &'static str = "TurnOffSandboxServerResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TurnOffSandboxServerResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TurnOffSandboxServerResponse".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -10625,6 +10678,59 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "SetUpSandboxServer"));
             self.inner.unary(req, path, codec).await
         }
+        /// Changes what sandboxes on this server may have. What is awake stays
+        /// awake. Refused, as turning them off is, where an administrator set them
+        /// up. A person's act, refused to an agent.
+        pub async fn change_sandbox_server(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ChangeSandboxServerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ChangeSandboxServerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/ChangeSandboxServer",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "ChangeSandboxServer"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Turns sandboxes off for this server, which deletes every one there and
+        /// its chats on every device. A person's act, refused to an agent.
+        pub async fn turn_off_sandbox_server(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TurnOffSandboxServerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffSandboxServerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/TurnOffSandboxServer",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "TurnOffSandboxServer"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -10730,6 +10836,25 @@ pub mod host_service_server {
             request: tonic::Request<super::SetUpSandboxServerRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SetUpSandboxServerResponse>,
+            tonic::Status,
+        >;
+        /// Changes what sandboxes on this server may have. What is awake stays
+        /// awake. Refused, as turning them off is, where an administrator set them
+        /// up. A person's act, refused to an agent.
+        async fn change_sandbox_server(
+            &self,
+            request: tonic::Request<super::ChangeSandboxServerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ChangeSandboxServerResponse>,
+            tonic::Status,
+        >;
+        /// Turns sandboxes off for this server, which deletes every one there and
+        /// its chats on every device. A person's act, refused to an agent.
+        async fn turn_off_sandbox_server(
+            &self,
+            request: tonic::Request<super::TurnOffSandboxServerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffSandboxServerResponse>,
             tonic::Status,
         >;
     }
@@ -11157,6 +11282,98 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetUpSandboxServerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/ChangeSandboxServer" => {
+                    #[allow(non_camel_case_types)]
+                    struct ChangeSandboxServerSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::ChangeSandboxServerRequest>
+                    for ChangeSandboxServerSvc<T> {
+                        type Response = super::ChangeSandboxServerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ChangeSandboxServerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::change_sandbox_server(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ChangeSandboxServerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/TurnOffSandboxServer" => {
+                    #[allow(non_camel_case_types)]
+                    struct TurnOffSandboxServerSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::TurnOffSandboxServerRequest>
+                    for TurnOffSandboxServerSvc<T> {
+                        type Response = super::TurnOffSandboxServerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TurnOffSandboxServerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::turn_off_sandbox_server(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TurnOffSandboxServerSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -16415,6 +16632,30 @@ impl ::prost::Name for SetMachineLimitsResponse {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TurnOffMachinesRequest {}
+impl ::prost::Name for TurnOffMachinesRequest {
+    const NAME: &'static str = "TurnOffMachinesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TurnOffMachinesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TurnOffMachinesRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TurnOffMachinesResponse {}
+impl ::prost::Name for TurnOffMachinesResponse {
+    const NAME: &'static str = "TurnOffMachinesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TurnOffMachinesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TurnOffMachinesResponse".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListMachinesRequest {}
 impl ::prost::Name for ListMachinesRequest {
     const NAME: &'static str = "ListMachinesRequest";
@@ -16837,6 +17078,33 @@ pub mod machine_service_client {
                 .insert(GrpcMethod::new("amux.v1.MachineService", "SetMachineLimits"));
             self.inner.unary(req, path, codec).await
         }
+        /// Ends the service and removes every machine, with all that was installed
+        /// for them. Answered once that is under way. This and SetMachineLimits are
+        /// refused where an administrator set it up.
+        pub async fn turn_off_machines(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TurnOffMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.MachineService/TurnOffMachines",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.MachineService", "TurnOffMachines"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Every machine and copy.
         pub async fn list_machines(
             &mut self,
@@ -17071,6 +17339,16 @@ pub mod machine_service_server {
             tonic::Response<super::SetMachineLimitsResponse>,
             tonic::Status,
         >;
+        /// Ends the service and removes every machine, with all that was installed
+        /// for them. Answered once that is under way. This and SetMachineLimits are
+        /// refused where an administrator set it up.
+        async fn turn_off_machines(
+            &self,
+            request: tonic::Request<super::TurnOffMachinesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::TurnOffMachinesResponse>,
+            tonic::Status,
+        >;
         /// Every machine and copy.
         async fn list_machines(
             &self,
@@ -17298,6 +17576,52 @@ pub mod machine_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetMachineLimitsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.MachineService/TurnOffMachines" => {
+                    #[allow(non_camel_case_types)]
+                    struct TurnOffMachinesSvc<T: MachineService>(pub Arc<T>);
+                    impl<
+                        T: MachineService,
+                    > tonic::server::UnaryService<super::TurnOffMachinesRequest>
+                    for TurnOffMachinesSvc<T> {
+                        type Response = super::TurnOffMachinesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TurnOffMachinesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as MachineService>::turn_off_machines(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TurnOffMachinesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

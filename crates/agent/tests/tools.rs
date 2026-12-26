@@ -289,6 +289,20 @@ impl HostService for Fleet {
         Err(Status::unimplemented("no tool asks it"))
     }
 
+    async fn change_sandbox_server(
+        &self,
+        _: Request<wire::ChangeSandboxServerRequest>,
+    ) -> Result<Response<wire::ChangeSandboxServerResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
+    async fn turn_off_sandbox_server(
+        &self,
+        _: Request<wire::TurnOffSandboxServerRequest>,
+    ) -> Result<Response<wire::TurnOffSandboxServerResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
     type ListStartPointsStream =
         futures_util::stream::Empty<Result<wire::ListStartPointsResponse, Status>>;
 

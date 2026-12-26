@@ -309,11 +309,28 @@ impl Service {
 
     /// Changes what sandboxes may have. What is awake stays awake.
     pub fn set_limits(&self, memory_mib: u64, disk_bytes: u64) -> Done<()> {
+        self.changeable()?;
         let mut config = self.config();
         config.resize(&self.root, memory_mib, disk_bytes)?;
         config.write(&self.root)?;
         *lock(&self.config) = config;
         Ok(())
+    }
+
+    /// The account these are for is somebody's whose agents could ask too, so
+    /// an administrator's word is kept here and not only by who asks.
+    fn changeable(&self) -> Done<()> {
+        match self.config().by_administrator {
+            true => Err(Failed::Refused(
+                "An administrator of this server set its sandboxes up, and changes them.".into(),
+            )),
+            false => Ok(()),
+        }
+    }
+
+    pub fn turn_off(&self) -> Done<()> {
+        self.changeable()?;
+        Ok(setup::begin_turning_off()?)
     }
 
     fn held(&self, name: &str) -> Done<Arc<Held>> {

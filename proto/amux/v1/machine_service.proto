@@ -16,6 +16,10 @@ package amux.v1;
 service MachineService {
   rpc DescribeMachines(DescribeMachinesRequest) returns (DescribeMachinesResponse);
   rpc SetMachineLimits(SetMachineLimitsRequest) returns (SetMachineLimitsResponse);
+  // Ends the service and removes every machine, with all that was installed
+  // for them. Answered once that is under way. This and SetMachineLimits are
+  // refused where an administrator set it up.
+  rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
   // Every machine and copy.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   // Makes a machine and starts it. Asked again with everything the same, it
@@ -92,6 +96,10 @@ message SetMachineLimitsRequest {
 }
 
 message SetMachineLimitsResponse {}
+
+message TurnOffMachinesRequest {}
+
+message TurnOffMachinesResponse {}
 
 message ListMachinesRequest {}
 

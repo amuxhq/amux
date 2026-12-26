@@ -53,6 +53,13 @@ service HostService {
   // by itself, and its entry says how far it is. Asked again while they are
   // on, it changes nothing. A person's act, refused to an agent.
   rpc SetUpSandboxServer(SetUpSandboxServerRequest) returns (SetUpSandboxServerResponse);
+  // Changes what sandboxes on this server may have. What is awake stays
+  // awake. Refused, as turning them off is, where an administrator set them
+  // up. A person's act, refused to an agent.
+  rpc ChangeSandboxServer(ChangeSandboxServerRequest) returns (ChangeSandboxServerResponse);
+  // Turns sandboxes off for this server, which deletes every one there and
+  // its chats on every device. A person's act, refused to an agent.
+  rpc TurnOffSandboxServer(TurnOffSandboxServerRequest) returns (TurnOffSandboxServerResponse);
 }
 
 message ListStartPointsRequest {
@@ -191,6 +198,17 @@ message SetUpSandboxServerRequest {
 message SetUpSandboxServerResponse {
   SetUpServerOutcome outcome = 1;
 }
+
+message ChangeSandboxServerRequest {
+  uint32 memory_gb = 1;
+  uint32 disk_gb = 2;
+}
+
+message ChangeSandboxServerResponse {}
+
+message TurnOffSandboxServerRequest {}
+
+message TurnOffSandboxServerResponse {}
 
 enum SetUpServerOutcome {
   SET_UP_SERVER_OUTCOME_UNSPECIFIED = 0;

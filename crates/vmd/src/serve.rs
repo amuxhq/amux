@@ -20,7 +20,8 @@ use wire::{
     MachineLimits, MachinePower, MachineSize, RunInMachineRequest, RunInMachineResponse,
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
-    StopVirtualMachineRequest, StopVirtualMachineResponse, VirtualMachine,
+    StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
+    TurnOffMachinesResponse, VirtualMachine,
 };
 
 use crate::machine::{Size, clear};
@@ -233,6 +234,14 @@ impl MachineService for Calls {
         self.ask(move |service| service.set_limits(limits.memory_mib, limits.disk_bytes))
             .await?;
         Ok(Response::new(SetMachineLimitsResponse {}))
+    }
+
+    async fn turn_off_machines(
+        &self,
+        _: Request<TurnOffMachinesRequest>,
+    ) -> Answer<TurnOffMachinesResponse> {
+        self.ask(|service| service.turn_off()).await?;
+        Ok(Response::new(TurnOffMachinesResponse {}))
     }
 
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {

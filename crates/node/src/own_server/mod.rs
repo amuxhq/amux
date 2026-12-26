@@ -26,6 +26,7 @@ use wire::{
 
 use crate::runtime::ProfileRuntime;
 
+mod change;
 #[cfg(feature = "testing")]
 pub mod pretend;
 mod set_up;
@@ -371,6 +372,9 @@ impl ProfileRuntime {
             self.tell_own_host();
         }
         if let Some(on) = is_provider {
+            if !on {
+                self.forget_sandboxes_here();
+            }
             self.is_provider(on);
         }
         under_way

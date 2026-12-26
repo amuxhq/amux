@@ -15,7 +15,7 @@ use tokio::process::Command;
 use vm_core::{Amounts, Root, Stage};
 use wire::{ErrorCode, SetUpSandboxServerRequest, SetUpServerOutcome as Outcome};
 
-use super::{Places, state};
+use super::{Places, at_work, state};
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
 
@@ -151,6 +151,11 @@ impl ProfileRuntime {
             memory_gb: request.memory_gb,
             disk_gb: request.disk_gb,
         };
+        if at_work(&places.root) {
+            return Err(not(
+                "Sandboxes are being turned off there. Try again in a minute.",
+            ));
+        }
         let server = places.look();
         if let Some(why) = server.obstacle() {
             return Err(not(&format!("{why}.")));

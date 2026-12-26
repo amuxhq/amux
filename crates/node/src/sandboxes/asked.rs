@@ -60,7 +60,7 @@ impl ProfileRuntime {
         self.mark_deleted(id)
     }
 
-    pub(super) fn mark_deleted(&self, id: HostId) -> Result<(), wire::Error> {
+    pub(crate) fn mark_deleted(&self, id: HostId) -> Result<(), wire::Error> {
         let at = self.clock_now().to_be_bytes();
         self.shared()
             .set(&format!("{DELETED}{id}"), at.to_vec())

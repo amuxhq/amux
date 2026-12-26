@@ -19,7 +19,8 @@ use wire::{
     MachineLimits, MachinePower, MachinesPreparing, RunInMachineRequest, RunInMachineResponse,
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
-    StopVirtualMachineRequest, StopVirtualMachineResponse, VirtualMachine,
+    StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
+    TurnOffMachinesResponse, VirtualMachine,
 };
 
 use super::{Account, GRANTED, Places};
@@ -30,6 +31,8 @@ const GIB: u64 = 1 << 30;
 pub struct PretendServer {
     pub account: Account,
     pub server: Server,
+    /// Who says what is written there next.
+    pub by_administrator: bool,
     dir: PathBuf,
     held: Arc<Mutex<Held>>,
 }
@@ -76,6 +79,7 @@ impl PretendServer {
                 free_disk: 310 * GIB,
                 has_image: true,
             },
+            by_administrator: false,
             dir,
             held: Arc::default(),
         };
@@ -149,7 +153,7 @@ impl PretendServer {
         let state = State {
             owner: self.account.uid,
             account: self.account.name.clone(),
-            by_administrator: false,
+            by_administrator: self.by_administrator,
             amounts,
             stage,
         };
@@ -217,6 +221,15 @@ impl MachineService for PretendServer {
         };
         self.says(amounts, Stage::On);
         Ok(Response::new(SetMachineLimitsResponse {}))
+    }
+
+    async fn turn_off_machines(
+        &self,
+        _: Request<TurnOffMachinesRequest>,
+    ) -> Answer<TurnOffMachinesResponse> {
+        self.held.lock().unwrap().machines.clear();
+        self.goes();
+        Ok(Response::new(TurnOffMachinesResponse {}))
     }
 
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {

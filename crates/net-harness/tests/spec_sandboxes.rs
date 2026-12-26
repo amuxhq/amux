@@ -275,7 +275,6 @@ impl World {
             label: "ada".into(),
             mark,
             server_host_id,
-            ..wire::SharedSandboxProvider::default()
         };
         let account_id = Uuid::new_v4();
         let name = format!("sandbox-provider/{account_id}");

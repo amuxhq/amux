@@ -13,7 +13,7 @@ use std::time::SystemTime;
 
 use link_layer::identity::DeviceIdentity;
 use link_layer::link::framed::{FramedKind, StreamOnly};
-use link_layer::link::quic::LinkEndpoint;
+use link_layer::link::quic::{LinkEndpoint, RELAY_QUIC_HANDSHAKE_TIMEOUT};
 use link_layer::link::resumption::SessionTickets;
 use link_layer::link::run::{
     LinkConnectorAuth, LinkConnectorToken, LinkConnectorTokenRefresher, spawn_connector,
@@ -68,10 +68,16 @@ impl RelayHost {
         // the byte stream to it.
         let endpoint = LinkEndpoint::new(Arc::new(StreamOnly), identity.host_id, Some(server))
             .map_err(|error| unavailable(&error))?;
-        let relay =
-            QuicCarrier::connect_framed(&endpoint, io, FramedKind::RelayTcp, quic, server_name)
-                .await
-                .map_err(|error| unavailable(&error))?;
+        let relay = QuicCarrier::connect_framed(
+            &endpoint,
+            io,
+            FramedKind::RelayTcp,
+            RELAY_QUIC_HANDSHAKE_TIMEOUT,
+            quic,
+            server_name,
+        )
+        .await
+        .map_err(|error| unavailable(&error))?;
         Self::link(identity, trust, endpoint, relay, token, expires_at).await
     }
 

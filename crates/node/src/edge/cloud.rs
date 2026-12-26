@@ -18,6 +18,7 @@ use link_layer::auth::cloud::{
 };
 use link_layer::link::QuicCarrier;
 use link_layer::link::framed::FramedKind;
+use link_layer::link::quic::RELAY_QUIC_HANDSHAKE_TIMEOUT;
 use link_layer::link::run::{
     LinkConnectorAuth, LinkConnectorRefreshReceiver, LinkConnectorRefreshRequest,
     LinkConnectorToken, LinkConnectorTokenRefresher, LinkCtx, spawn_connector,
@@ -627,6 +628,7 @@ async fn run_cloud_connection_with_details(
             &tcp_endpoint,
             stream,
             FramedKind::RelayTcp,
+            RELAY_QUIC_HANDSHAKE_TIMEOUT,
             client,
             &tcp_host,
         )

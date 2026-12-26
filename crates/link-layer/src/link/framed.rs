@@ -6,15 +6,16 @@
 //! same stand-in whichever path carries the link, so a link can start on
 //! TCP and move to UDP without noticing.
 
+use std::collections::HashMap;
 use std::io::{self, IoSliceMut};
 use std::net::{Ipv6Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use quinn::udp::RecvMeta;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::socket::{Datagrams, FramedIo, LinkSocket, Path, PathId};
 use crate::HostId;
@@ -213,7 +214,7 @@ pub struct FramedPath {
     pub id: PathId,
     pub kind: FramedKind,
     closed: watch::Receiver<bool>,
-    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    stop: Option<oneshot::Sender<()>>,
 }
 
 impl FramedPath {
@@ -226,7 +227,7 @@ impl FramedPath {
         let (queue, mut outgoing) = mpsc::channel::<Vec<u8>>(SEND_QUEUE);
         let id = socket.add_framed(Arc::new(Sender { queue, kind }));
         let (closed_tx, closed) = watch::channel(false);
-        let (stop, mut stopped) = tokio::sync::oneshot::channel();
+        let (stop, mut stopped) = oneshot::channel();
         let (reader, writer) = tokio::io::split(io);
         let mut reader = BufReader::with_capacity(STREAM_BUFFER, reader);
         let mut writer = BufWriter::with_capacity(STREAM_BUFFER, writer);
@@ -314,6 +315,64 @@ impl FramedPath {
                 connection.close(0_u32.into(), b"the byte stream ended");
             }
         }
+    }
+}
+
+/// The byte streams handed to a socket that answers connections, each a
+/// path of it waiting for the connection its far end opens.
+#[derive(Clone, Default)]
+pub struct WaitingStreams(Arc<Mutex<HashMap<PathId, WaitingStream>>>);
+
+/// A byte stream whose connection has arrived.
+pub struct WaitingStream {
+    pub kind: FramedKind,
+    connection: oneshot::Sender<quinn::Connection>,
+}
+
+impl WaitingStream {
+    /// Ties the stream to the connection that came on it.
+    pub fn carries(self, connection: quinn::Connection) {
+        let _ = self.connection.send(connection);
+    }
+}
+
+impl WaitingStreams {
+    /// Makes `io` a path of `socket`, held until the connection on it ends
+    /// or it ends first. One that carries no connection within `patience`
+    /// is closed.
+    pub fn attach<IO>(&self, socket: &Arc<LinkSocket>, io: IO, kind: FramedKind, patience: Duration)
+    where
+        IO: AsyncRead + AsyncWrite + Send + 'static,
+    {
+        let (connection, carried) = oneshot::channel();
+        // Held until the stream is listed: its first packet may arrive as
+        // soon as it is a path.
+        let mut waiting = self.lock();
+        let path = FramedPath::attach(socket, io, kind);
+        waiting.insert(path.id, WaitingStream { kind, connection });
+        drop(waiting);
+        let streams = self.clone();
+        tokio::spawn(async move {
+            let connection = tokio::select! {
+                carried = tokio::time::timeout(patience, carried) => carried.ok().and_then(Result::ok),
+                () = path.closed() => None,
+            };
+            streams.lock().remove(&path.id);
+            if let Some(connection) = connection {
+                path.carry(connection).await;
+            }
+        });
+    }
+
+    /// The stream that is `path`, for the first connection on it alone.
+    pub fn take(&self, path: PathId) -> Option<WaitingStream> {
+        self.lock().remove(&path)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<PathId, WaitingStream>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 

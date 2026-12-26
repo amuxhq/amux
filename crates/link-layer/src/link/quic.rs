@@ -659,12 +659,14 @@ impl QuicCarrier {
 
     /// Dials the far end of `io`, a byte stream made one more path of the
     /// profile's socket, so the link is on the profile's socket like a UDP
-    /// one and packets can be forwarded across it: the host's link to the
-    /// relay over TLS on TCP.
+    /// one and packets can be forwarded across it. The handshake has
+    /// `patience` to finish: a stream may still have its own far end to
+    /// reach.
     pub async fn connect_framed<IO>(
         endpoint: &LinkEndpoint,
         io: IO,
         kind: FramedKind,
+        patience: std::time::Duration,
         config: quinn::ClientConfig,
         server_name: &str,
     ) -> Result<Self, ConnectError>
@@ -675,7 +677,7 @@ impl QuicCarrier {
         let (connection, early) = tokio::select! {
             connection = async {
                 let connecting = endpoint.connect_on_framed(config, path.id, server_name)?;
-                handshake(connecting, RELAY_QUIC_HANDSHAKE_TIMEOUT).await
+                handshake(connecting, patience).await
             } => connection?,
             () = path.closed() => return Err(ConnectError::StreamEnded),
         };

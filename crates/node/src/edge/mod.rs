@@ -71,8 +71,6 @@ const DEVICE_TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 pub const LAN_PORT_FILE: &str = "lan_port";
 /// The local socket an SSH relay hands a peer's link to.
 pub const LINK_SOCKET: &str = "link.sock";
-/// How long a link handed over on the link socket has for its handshake.
-const LINK_SOCKET_HANDSHAKE: Duration = Duration::from_secs(10);
 /// Whether anything dials the link socket on this OS, so it is served:
 /// not on Windows, where SSH with a Windows machine at the far end is out
 /// of scope and `amux internal ssh-link` relays nothing in.
@@ -432,7 +430,7 @@ impl Edge {
             pairing_tx,
             DEVICE_TLS_HANDSHAKE_TIMEOUT,
         )
-        .with_link_ctx(link_ctx.clone())
+        .with_link_ctx(link_ctx)
         .refusing_while(refusing_links.clone());
 
         let mut tasks = vec![
@@ -566,10 +564,8 @@ impl Edge {
         if options.link_socket && LINK_SOCKET_DIALLED {
             tasks.push(serve_link_socket(
                 dir,
-                link_ctx,
-                identity.quic_server_config(trust.clone(), &tickets)?,
-                trust.clone(),
-                shutdown.subscribe(),
+                quic_endpoint.socket.clone(),
+                dispatcher,
             )?);
         }
 
@@ -1514,64 +1510,20 @@ pub(crate) async fn wait_for(mut shutdown: watch::Receiver<bool>) {
     let _ = shutdown.wait_for(|stop| *stop).await;
 }
 
-/// Accepts links SSH relays hand over on the profile's link socket.
+/// Takes the byte streams `amux internal ssh-link` hands over on the
+/// profile's link socket.
 fn serve_link_socket(
     dir: &Path,
-    ctx: LinkCtx,
-    server: quinn::ServerConfig,
-    trust: SharedTrustStore,
-    shutdown: watch::Receiver<bool>,
+    socket: Arc<LinkSocket>,
+    dispatcher: TunnelDispatcher,
 ) -> Result<JoinHandle<()>, EdgeError> {
     let path = dir.join(LINK_SOCKET);
     let mut listener =
         agent_dir::local_socket::LocalListener::bind(&path).map_err(EdgeError::LinkSocket)?;
-    let ctx = ctx.with_shutdown(shutdown);
     Ok(tokio::spawn(async move {
         loop {
             match listener.accept().await {
-                Ok(stream) => {
-                    let stream =
-                        match StreamEndpoint::new(stream, FramedKind::Ssh, Some(server.clone())) {
-                            Ok(stream) => stream,
-                            Err(error) => {
-                                tracing::warn!(%error, "an SSH link could not get an endpoint");
-                                continue;
-                            }
-                        };
-                    let ctx = ctx.clone();
-                    let trust = trust.clone();
-                    tokio::spawn(async move {
-                        let carrier = match tokio::time::timeout(
-                            LINK_SOCKET_HANDSHAKE,
-                            QuicCarrier::accept_over_stream(stream),
-                        )
-                        .await
-                        {
-                            Ok(Ok(carrier)) => carrier,
-                            Ok(Err(error)) => {
-                                tracing::warn!(%error, "an SSH link failed its handshake");
-                                return;
-                            }
-                            Err(_) => {
-                                tracing::warn!("an SSH link's handshake timed out");
-                                return;
-                            }
-                        };
-                        // Only a paired host's key opens a link here; the
-                        // far end of SSH is no more trusted than the LAN.
-                        // A key it does not pin is refused as revoked, as
-                        // the verifier refuses one in a full handshake.
-                        let Some(peer) = carrier.pinned_peer(&trust) else {
-                            tracing::warn!("an SSH link presented no trusted key");
-                            carrier.close(wire::LinkCloseReason::UserRevoked);
-                            return;
-                        };
-                        let ctx = ctx.with_authenticated_peer(peer);
-                        if let Err(error) = run_link(ctx, Arc::new(carrier)).await {
-                            tracing::warn!(%error, "an SSH link ended with an error");
-                        }
-                    });
-                }
+                Ok(stream) => dispatcher.take_stream(&socket, stream, FramedKind::Ssh),
                 Err(error) => {
                     tracing::warn!(%error, "accepting on the link socket failed");
                     tokio::time::sleep(crate::grpc::ACCEPT_RETRY).await;

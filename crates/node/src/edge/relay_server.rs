@@ -5,19 +5,18 @@
 //! both are paid. It reads nothing of what it forwards: the link between
 //! the two hosts is their own QUIC connection, pinned at pairing.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
 use daemon_core::payload::CarrierKind;
 use futures_util::{Stream, StreamExt, stream};
 use link_layer::auth::jwt::JwtValidator;
 use link_layer::link::accounts::Accounts;
-use link_layer::link::framed::{FramedKind, FramedPath};
+use link_layer::link::framed::{FramedKind, WaitingStreams};
 use link_layer::link::quic::{stream_carrier_kind, stream_path};
 use link_layer::link::relaying::Relaying;
 use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
-use link_layer::link::socket::{LinkSocket, Path, PathId};
+use link_layer::link::socket::{LinkSocket, Path};
 use link_layer::link::{LinkCtx, LinkEndpoint, QuicCarrier, run_link};
 use link_layer::resource_limits::{
     Admitted, HandshakeAdmission, QUIC_HANDSHAKE_RATE_LIMIT, RELAY_HANDSHAKE_CONCURRENCY,
@@ -26,7 +25,7 @@ use link_layer::routing::{Capabilities, LiveLocalHost, local_host};
 use link_layer::transport::tcp_incoming;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
@@ -199,7 +198,7 @@ impl CloudLinkServer {
         )?;
         endpoint.socket.serve_accounts();
         self.inner.relaying.forward_on(endpoint.socket.clone());
-        let streams = Streams::default();
+        let streams = WaitingStreams::default();
         let tasks = vec![
             self.accept_streams(&endpoint, incoming, streams.clone(), handshake_timeout),
             self.accept_connections(&endpoint, streams, handshake_timeout),
@@ -213,7 +212,7 @@ impl CloudLinkServer {
         &self,
         endpoint: &LinkEndpoint,
         incoming: I,
-        streams: Streams,
+        streams: WaitingStreams,
         handshake_timeout: Duration,
     ) -> JoinHandle<()>
     where
@@ -231,10 +230,7 @@ impl CloudLinkServer {
                         continue;
                     }
                 };
-                let path = FramedPath::attach(&socket, io, FramedKind::RelayTcp);
-                let (tx, rx) = oneshot::channel();
-                lock(&streams).insert(path.id, tx);
-                tokio::spawn(carry_stream(path, rx, streams.clone(), handshake_timeout));
+                streams.attach(&socket, io, FramedKind::RelayTcp, handshake_timeout);
             }
         })
     }
@@ -242,7 +238,7 @@ impl CloudLinkServer {
     fn accept_connections(
         &self,
         endpoint: &LinkEndpoint,
-        streams: Streams,
+        streams: WaitingStreams,
         handshake_timeout: Duration,
     ) -> JoinHandle<()> {
         let service = self.clone();
@@ -267,7 +263,7 @@ impl CloudLinkServer {
                 // stream; a UDP sender proves it by answering a Retry or
                 // presenting a token from an earlier connection.
                 let stream = match endpoint.socket.path_of(stand_in) {
-                    Some(Path::Framed(path)) => match lock(&streams).remove(&path) {
+                    Some(Path::Framed(path)) => match streams.take(path) {
                         Some(stream) => Some(stream),
                         None => {
                             incoming.refuse();
@@ -322,7 +318,7 @@ impl CloudLinkServer {
                     });
                     let carrier = match stream {
                         Some(stream) => {
-                            let _ = stream.send(connection.clone());
+                            stream.carries(connection.clone());
                             QuicCarrier::from_accepted_with_kind(
                                 connection,
                                 stream_carrier_kind(FramedKind::RelayTcp),
@@ -468,35 +464,6 @@ fn cloud_tls_incoming(
     stream::unfold(rx, |mut rx| async move {
         rx.recv().await.map(|item| (item, rx))
     })
-}
-
-/// The byte streams accepted and waiting for the connection on them, by
-/// their path on the relay's socket.
-type Streams = Arc<Mutex<HashMap<PathId, oneshot::Sender<quinn::Connection>>>>;
-
-/// Holds a byte stream's path until the connection on it ends, closing the
-/// connection if the stream ends first. A stream that carries no
-/// connection within the handshake timeout is closed.
-async fn carry_stream(
-    path: FramedPath,
-    connection: oneshot::Receiver<quinn::Connection>,
-    streams: Streams,
-    handshake_timeout: Duration,
-) {
-    let connection = tokio::select! {
-        connection = tokio::time::timeout(handshake_timeout, connection) => connection.ok().and_then(Result::ok),
-        () = path.closed() => None,
-    };
-    lock(&streams).remove(&path.id);
-    if let Some(connection) = connection {
-        path.carry(connection).await;
-    }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The relay serving: its one QUIC endpoint and the tasks accepting onto

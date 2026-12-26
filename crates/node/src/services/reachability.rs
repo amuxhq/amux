@@ -20,7 +20,7 @@ use futures_util::future::BoxFuture;
 use link_layer::discovery::{Discovery, DiscoveryEvent, FoundHosts};
 use link_layer::identity::DeviceIdentity;
 use link_layer::link::channels::{Flight, ForwardedDial, ResumedDial, Resuming, says_revoked};
-use link_layer::link::framed::{FramedKind, StreamEndpoint};
+use link_layer::link::framed::FramedKind;
 use link_layer::link::quic::DEVICE_SERVER_NAME;
 use link_layer::link::socket::Path;
 use link_layer::link::{ChannelError, ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier};
@@ -539,9 +539,7 @@ async fn dial_ssh(
     let Some(me) = inner.upgrade() else {
         return Err(DialFailure::Failed("the edge is stopping".to_owned()));
     };
-    let carrier = tokio::time::timeout(SSH_LINK_HANDSHAKE_TIMEOUT, ssh_carrier(&me, peer, target))
-        .await
-        .map_err(|_| DialFailure::Failed("the QUIC handshake over SSH timed out".to_owned()))??;
+    let carrier = ssh_carrier(&me, peer, target).await?;
     establish(&me, peer, carrier).await?;
     Ok(AttemptOutcome::Linked { addr: None })
 }
@@ -554,13 +552,20 @@ async fn ssh_carrier(
     let failed = |error: &dyn std::fmt::Display| DialFailure::Failed(error.to_string());
     let mut io = spawn_ssh_relay(target, peer).map_err(|error| failed(&error))?;
     let stderr = io.take_stderr();
-    let stream = StreamEndpoint::new(io, FramedKind::Ssh, None).map_err(|error| failed(&error))?;
     let config = me
         .identity
         .quic_client_config_for_peer(me.trust_store.clone(), peer)
         .map_err(|error| failed(&error))?;
-    match QuicCarrier::connect_over_stream(stream, config, DEVICE_SERVER_NAME).await {
-        Ok(carrier) => Ok(Arc::new(carrier)),
+    let dialled = QuicCarrier::connect_framed(
+        &me.endpoint,
+        io,
+        FramedKind::Ssh,
+        SSH_LINK_HANDSHAKE_TIMEOUT,
+        config,
+        DEVICE_SERVER_NAME,
+    );
+    match dialled.await {
+        Ok(carrier) => Ok(Arc::new(carrier.following(me.endpoint.socket.clone()))),
         Err(error) if error.refused_as_revoked() => Err(DialFailure::Revoked),
         // A session that ended before the handshake did, and what ssh or
         // the far end said about it, such as amux not being installed.

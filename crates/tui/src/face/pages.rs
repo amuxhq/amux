@@ -1,7 +1,7 @@
 //! The pages that are not a chat or home: a new agent, and the pages the
 //! leader reaches.
 
-use app_core::new_agent::{NewAgentAct, NewAgentView, WhyNot};
+use app_core::new_agent::{NewAgentAct, NewAgentView, RunsIn, StartPoint, WhyNot};
 use app_core::{FieldId, Page};
 use app_term::{Code, Go, Key, Setting, TermIntent};
 use ratatui::Frame as Paint;
@@ -26,6 +26,13 @@ impl Laid {
     fn spot(&mut self, from: usize, to: usize, click: Click) {
         let row = self.lines.len().saturating_sub(1);
         self.spots.push((row, (from, to), click));
+    }
+
+    /// What was laid out elsewhere, its lines put in from `first` on.
+    fn spots(&mut self, first: usize, spots: super::doc::Spots) {
+        let moved = spots.into_iter();
+        self.spots
+            .extend(moved.map(|(row, columns, click)| (first + row, columns, click)));
     }
 
     fn paint(self, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
@@ -134,11 +141,17 @@ pub(super) fn new_agent(
     .flatten()
     .flat_map(|words| text::wrap(&words, width - 2 * MARGIN))
     .collect();
+    // What it needs gives way to a list opened over the box.
+    let (needed, needed_spots, _) = match &flyover {
+        Some(_) => Default::default(),
+        None => super::sandboxes::needs(&face.screen.frame.needs, width, theme).into_parts(),
+    };
     // As in a chat: a blank, the top line and a blank above; what went
-    // wrong, the box, a blank to let it breathe and the keys below.
+    // wrong and what it needs, the box, a blank to let it breathe and the keys below.
     let box_height = body.len() + 2;
     let raised = flyover.as_ref().map_or(0, |drawn| drawn.lines.len());
-    let used = laid.lines.len() + said.len() + raised + box_height + 2;
+    let over = said.len() + needed.len() + usize::from(!needed.is_empty()) + raised;
+    let used = laid.lines.len() + over + box_height + 2;
     laid.lines.resize_with(
         height.saturating_sub(used) + laid.lines.len(),
         Line::default,
@@ -147,6 +160,12 @@ pub(super) fn new_agent(
         let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
         push(&mut line, words, theme.warning(), width);
         laid.lines.push(line);
+    }
+    if !needed.is_empty() {
+        let first = laid.lines.len();
+        laid.lines.extend(needed);
+        laid.lines.push(Line::default());
+        laid.spots(first, needed_spots);
     }
     // The flyover rises from the box's edge, over the setting it changes.
     let mut caret = None;
@@ -199,6 +218,10 @@ pub(super) fn new_agent(
         None => {
             let esc = Key::plain(Code::Esc);
             let enter = Key::plain(Code::Enter);
+            let needs = &face.screen.frame.needs;
+            let armed = !face.screen.frame.setting_keys.is_empty();
+            let flyover = face.screen.frame.flyover.as_ref();
+            let starts = flyover.is_some_and(|at| at.of == Setting::StartFrom);
             let pairs = match face
                 .screen
                 .frame
@@ -206,6 +229,17 @@ pub(super) fn new_agent(
                 .as_ref()
                 .map(|at| at.field.is_some())
             {
+                None if armed => letters(&view),
+                None if needs.on.is_some() => vec![
+                    ("enter", "press", enter),
+                    ("↑↓", "move", Key::plain(Code::Down)),
+                    ("esc", "back to the message", esc),
+                ],
+                Some(true) if starts => vec![
+                    ("enter", "pick", enter),
+                    ("↑↓", "move", Key::plain(Code::Down)),
+                    ("esc", "back", esc),
+                ],
                 Some(true) => vec![("enter", "save", enter), ("esc", "back", esc)],
                 Some(false) => vec![
                     ("enter", "pick", enter),
@@ -216,6 +250,9 @@ pub(super) fn new_agent(
                     let mut pairs = vec![("ctrl+s", "settings", Key::ctrl('s'))];
                     if view.enter.ready().is_some() {
                         pairs.insert(0, ("enter", "start", enter));
+                    }
+                    if !needs.presses().is_empty() {
+                        pairs.insert(0, ("tab", "choose", Key::plain(Code::Tab)));
                     }
                     if let Some(steps) = steps(&view) {
                         pairs.push(("shift+tab", steps, Key::plain(Code::BackTab)));
@@ -250,8 +287,8 @@ pub(super) fn new_agent(
 
 /// The box's bottom edge, in groups: its name, what runs it, where, and on
 /// which device. Each part is a click that opens its flyover; without a
-/// name the first part invites one, and the new workspace shows only while
-/// it is on.
+/// name the first part invites one, and where it runs shows only where that
+/// is not the folder itself.
 fn edge(
     view: &NewAgentView,
     width: usize,
@@ -294,22 +331,36 @@ fn edge(
             }
         }
     }
-    let folder = match &view.folder {
-        Some(folder) => text::tilde(&folder.path),
-        None => "+ Folder".to_owned(),
+    let mut place = vec![match (&view.sandbox, &view.folder) {
+        (Some(sandbox), _) => {
+            let of = sandbox.repository.clone();
+            let of = of.unwrap_or_else(|| "+ Repository".to_owned());
+            (of, setting(Setting::Repository))
+        }
+        (None, Some(folder)) => (text::tilde(&folder.path), setting(Setting::Folder)),
+        (None, None) => ("+ Folder".to_owned(), setting(Setting::Folder)),
+    }];
+    let runs_in = match view.place {
+        RunsIn::Folder => None,
+        RunsIn::NewWorktree => Some("new worktree"),
+        RunsIn::NewSandbox => Some("new sandbox"),
     };
-    let mut place = vec![(folder, setting(Setting::Folder))];
-    if let Some((true, off)) = view.worktree() {
-        let act = app_core::Act::NewAgent(view.profile.clone(), off);
-        place.push((
-            "new workspace".to_owned(),
-            Some(Click::Do(TermIntent::Act(act))),
-        ));
+    place.extend(runs_in.map(|words| (words.to_owned(), setting(Setting::Place))));
+    if let Some(from) = &view.start_from {
+        let mut rows = from.branches.iter();
+        let usual = rows.any(|row| row.chosen && row.from == StartPoint::Usual);
+        if !usual {
+            place.push((format!("from {}", from.name), setting(Setting::StartFrom)));
+        }
     }
     let mut groups = vec![vec![(name, setting(Setting::Name))]];
     groups.push(runs);
     groups.push(place);
-    if let Some(device) = view.devices.iter().find(|device| device.chosen) {
+    if let Some(sandbox) = &view.sandbox {
+        let on = sandbox.runs_on.clone();
+        let on = on.unwrap_or_else(|| "+ Runs on".to_owned());
+        groups.push(vec![(on, setting(Setting::RunsOn))]);
+    } else if let Some(device) = view.devices.iter().find(|device| device.chosen) {
         groups.push(vec![(device.name.clone(), setting(Setting::Device))]);
     }
     let span = width - 2 * MARGIN - 2;
@@ -362,6 +413,33 @@ fn edge(
     (line, spots)
 }
 
+/// The letters that name a setting, once Ctrl+S was pressed.
+fn letters(view: &NewAgentView) -> Vec<(&'static str, &'static str, Key)> {
+    let sandbox = view.sandbox.is_some();
+    let of = |sandboxes: &'static str, other: &'static str| match sandbox {
+        true => sandboxes,
+        false => other,
+    };
+    let mut letters = vec![
+        ('a', "a", "agent"),
+        ('m', "m", "model"),
+        ('e', "e", "effort"),
+        ('p', "p", "permission"),
+        ('d', "d", of("repository", "folder")),
+        ('h', "h", of("runs on", "device")),
+    ];
+    if !view.places.is_empty() {
+        letters.push(('w', "w", "runs in"));
+    }
+    if view.start_from.is_some() {
+        letters.push(('f', "f", "starts from"));
+    }
+    letters.push(('n', "n", "name"));
+    let keys = letters.into_iter();
+    keys.map(|(letter, key, words)| (key, words, Key::char(letter)))
+        .collect()
+}
+
 /// What Shift+Tab steps, as its key names it: the mode where the agent has
 /// modes and no permission to pick, otherwise the permission.
 fn steps(view: &NewAgentView) -> Option<&'static str> {
@@ -412,6 +490,11 @@ pub(super) fn leader_panel(face: &Face, paint: &mut Paint<'_>, area: Rect) {
     keys.extend([
         (app_term::SETTINGS_KEY.to_string(), "settings"),
         (app_term::USAGE_KEY.to_string(), "usage"),
+    ]);
+    if face.screen.frame.sandboxes {
+        keys.push((app_term::SANDBOXES_KEY.to_string(), "sandboxes"));
+    }
+    keys.extend([
         (app_term::REPORT_KEY.to_string(), "report a problem"),
         ("?".to_owned(), "keys"),
         ("d".to_owned(), "leave amux"),

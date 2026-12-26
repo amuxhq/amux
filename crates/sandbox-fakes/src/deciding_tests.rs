@@ -444,6 +444,35 @@ fn a_machine_that_never_takes_what_it_is_told_is_let_go() {
     assert_eq!(world.rules.created.len(), 1);
 }
 
+/// A link can outlast a short sleep. Another device that wakes the machine
+/// then, and goes away before it has said a word to it, leaves it running
+/// with nobody to stop it but the device that is still linked.
+#[test]
+fn a_machine_woken_behind_a_link_that_lasted_is_stopped_again() {
+    let mut world = World::new(crate::like_e2b());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    world.resting = true;
+    let linked = world.links_at;
+    let asleep = |world: &World| world.power() == Some(Power::Asleep);
+    world.run(&mut device, false, PATIENCE, asleep).unwrap();
+    world.links_at = linked;
+    let _ = world.run(&mut device, false, 10_000, |_| false);
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    let size = world.rules.facts().default_size;
+    let id = id.unwrap();
+    world.call(Call::Start { id, size }).unwrap();
+    let running = |world: &World| world.power() == Some(Power::Running);
+    let _ = world.run(&mut Device::default(), false, 10_000, running);
+    assert!(running(&world));
+    world.links_at = linked;
+    world
+        .run(&mut device, false, PATIENCE, asleep)
+        .expect("nobody wants it");
+}
+
 /// Where a machine cannot stop itself, a linked device does it once it has
 /// rested a while, and moves its deadline while it works.
 #[test]

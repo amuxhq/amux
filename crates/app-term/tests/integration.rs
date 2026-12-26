@@ -9,6 +9,7 @@ mod links;
 mod mouse;
 mod panes;
 mod places;
+mod sandboxes;
 mod settings_key;
 mod setup;
 mod support;

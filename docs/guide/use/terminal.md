@@ -64,6 +64,7 @@ On home:
 | `x` | Settle the agent, asking first if that would cut work short or end a conversation that can't be resumed; on a settled agent, delete it, asking first |
 | `p` | Pin or unpin the agent |
 | `h` | Your devices, and how each one is reached: `direct`, `relayed` or `ssh`, or `away` or `offline`. **Enter** pairs with one that is ready to pair, or adds a machine you reach with SSH, and `a` shows a QR code for a phone |
+| `w` | Sandboxes: what they run on, your repositories and sign-ins |
 | `u` | [Usage](usage.md): what's left of your limits, and what your agents used |
 | `,` | Settings |
 | `b` | Report a problem |
@@ -85,7 +86,8 @@ letter to change one:
 | `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
 | `d` | The folder. Your repositories come first, then folders your agents used lately. Type to narrow them, type a path (`~/…` or `/…`), or pick **Browse** to look through the device's folders. `ctrl+x` takes a folder off the list until an agent next starts there. |
 | `h` | The device, to start the agent on another of your devices |
-| `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
+| `w` | Where it runs: in this folder, in a new worktree of its repository so your checkout stays as it is, or in a sandbox. In a sandbox, `d` is its repository and `h` is what it runs on. |
+| `f` | What a new worktree or a sandbox starts from: a branch or a pull request |
 | `n` | The name, which is optional. Leave it and the agent goes by the title the agent gives the conversation. |
 
 The models and permissions on offer are whatever that agent offers on the device
@@ -112,9 +114,8 @@ amux new claude --worktree --name fix-scroll
 amux new claude --mode plan --permission acceptEdits
 ```
 
-`--worktree` is the `w` key: the agent starts in a new worktree of the
-folder's repository, on a new branch named after it, and amux says where the
-worktree is. `--permission` and `--mode` take the agent program's own
+`--worktree` starts the agent in a new worktree of the folder's repository, on
+a new branch named after it, and amux says where the worktree is. `--permission` and `--mode` take the agent program's own
 values: `--mode plan` starts it planning, and the permission is the one it
 goes back to when you approve the plan.
 

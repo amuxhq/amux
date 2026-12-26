@@ -2,6 +2,8 @@
 //! so what the daemon says of them is what the test makes it say, and what
 //! it is asked is kept for the test to look at.
 
+pub mod shown;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;

@@ -10,6 +10,7 @@ mod flyover;
 mod frame;
 mod keys;
 mod layout;
+mod needs;
 mod place;
 mod review;
 
@@ -30,8 +31,9 @@ pub use frame::{
     Answer, At, ChatAt, HelpOf, Keys, Leader, Notice, Offer, Selected, Steps, TermFrame, ToolAt,
 };
 pub use keys::{Code, Key};
+pub use needs::Needs;
 use place::Place;
-pub use place::{REPORT_KEY, SETTINGS_KEY, USAGE_KEY};
+pub use place::{REPORT_KEY, SANDBOXES_KEY, SETTINGS_KEY, USAGE_KEY};
 
 /// The terminal client's core.
 pub type TermCore = Core<Term>;
@@ -234,7 +236,10 @@ impl Shape for Term {
             | News::Previews(..) => {}
             // It lists no devices to start one from.
             News::NewAgentOn { .. } | News::NewAgentLike(_) => {}
-            News::OpenSandboxes | News::SandboxesConnected { .. } => {}
+            News::AddDevice(_) => place.devices(),
+            News::OpenSandboxes => place.page(Page::Sandboxes),
+            // A new agent runs on it by the body's doing.
+            News::SandboxesConnected { .. } => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // A chat of an account no longer in front goes back to the list.

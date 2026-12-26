@@ -25,6 +25,7 @@ pub(crate) mod layout;
 mod pages;
 mod report;
 mod review;
+mod sandboxes;
 mod select;
 mod settings;
 mod setup;
@@ -168,6 +169,8 @@ pub struct Face {
     /// The page on screen, the things on it the arrows reach, the one
     /// they are on, and where it is scrolled to.
     page: Option<PageAt>,
+    /// The page something is asked over, to go back to where it was.
+    under: Option<PageAt>,
     pub(crate) files: files::FilesFace,
     /// Where the tool beside the chat was drawn, and which it is: the wheel
     /// over it, and paging while it has the keys, scroll it.
@@ -205,6 +208,8 @@ enum PageOf {
     Devices,
     /// What a chat's agent asks, by the ask's key.
     Ask(ChatId, String),
+    /// Something asked about sandboxes, by its title.
+    Sheet(String),
     /// Setting up, over home, by its step: each starts with nothing
     /// walked to but its first field.
     Setup(Option<app_core::SetupStep>),
@@ -294,6 +299,7 @@ impl Face {
             press: None,
             said: None,
             page: None,
+            under: None,
             files: files::FilesFace::default(),
             tool_at: None,
             tool_cells: None,
@@ -604,7 +610,7 @@ impl Face {
                     _ => {}
                 }
             }
-            Keys::Page(_) | Keys::Devices | Keys::Setup => {
+            Keys::Page(_) | Keys::Devices | Keys::Setup | Keys::Sheet => {
                 if let Some(out) = self.page_key(event, key) {
                     return out;
                 }
@@ -708,12 +714,11 @@ impl Face {
                     return Some(enter.iter().cloned().map(Out::from).collect());
                 }
                 // Setting up starts in a field, where Esc still goes on
-                // or puts the step off.
+                // or puts the step off, as does something asked.
                 Code::Esc
-                    if self
-                        .page
-                        .as_ref()
-                        .is_some_and(|page| matches!(page.of, PageOf::Setup(_))) =>
+                    if self.page.as_ref().is_some_and(|page| {
+                        matches!(page.of, PageOf::Setup(_) | PageOf::Sheet(_))
+                    }) =>
                 {
                     return None;
                 }
@@ -1033,7 +1038,9 @@ impl Face {
         let frame = &self.screen.frame;
         let field = match &frame.keys {
             Keys::Field(id) if frame.leader == Leader::Off => Some(id.clone()),
-            Keys::Page(_) | Keys::Devices | Keys::Setup | Keys::Ask(_) => self.walked_field(),
+            Keys::Page(_) | Keys::Devices | Keys::Setup | Keys::Sheet | Keys::Ask(_) => {
+                self.walked_field()
+            }
             Keys::Report
                 if matches!(
                     &self.screen.pages.report,
@@ -1439,7 +1446,9 @@ impl Face {
             return out;
         }
         let setting_up = self.screen.frame.keys == Keys::Setup;
+        let asked = self.screen.pages.sandboxes_around.sheet.as_ref();
         let page = match &self.screen.frame.at {
+            _ if !setting_up && let Some(sheet) = asked => Some(PageOf::Sheet(sheet.title.clone())),
             app_term::At::Home if setting_up => {
                 let step = self
                     .screen
@@ -1504,7 +1513,16 @@ impl Face {
         let width = usize::from(area.width);
         let fresh = self.page.as_ref().map(|page| &page.of) != Some(&of);
         if fresh {
-            self.page = Some(PageAt {
+            let left = self.page.take();
+            if !matches!(of, PageOf::Sheet(_)) {
+                self.page = self.under.take().filter(|under| under.of == of);
+            } else if !left
+                .as_ref()
+                .is_some_and(|left| matches!(left.of, PageOf::Sheet(_)))
+            {
+                self.under = left;
+            }
+            self.page.get_or_insert_with(|| PageAt {
                 of: of.clone(),
                 stops: Vec::new(),
                 walk: None,
@@ -1528,7 +1546,9 @@ impl Face {
             PageOf::Page(app_core::Page::Settings) => {
                 if let Some(page) = &pages.settings {
                     let copy = self.screen.frame.copy_on_select;
-                    settings::draw(&mut doc, page, pages.account.as_ref(), &fields, copy);
+                    let sandboxes = self.screen.frame.sandboxes;
+                    let account = pages.account.as_ref();
+                    settings::draw(&mut doc, page, account, &fields, copy, sandboxes);
                 }
             }
             PageOf::Page(app_core::Page::Usage) => {
@@ -1541,7 +1561,18 @@ impl Face {
                     accounts::draw(&mut doc, view, &fields);
                 }
             }
+            PageOf::Page(app_core::Page::Sandboxes) => {
+                if let Some(page) = &pages.sandboxes {
+                    sandboxes::page(&mut doc, page);
+                }
+            }
             PageOf::Page(page) => pages::placeholder(&mut doc, *page),
+            PageOf::Sheet(_) => {
+                let profile = pages.agents.as_ref().map(|agents| &agents.profile);
+                if let Some((profile, sheet)) = profile.zip(pages.sandboxes_around.sheet.as_ref()) {
+                    sandboxes::sheet(&mut doc, profile, sheet, &fields);
+                }
+            }
             PageOf::Setup(_) => {
                 let setup = pages.setup.as_ref();
                 if let Some((setup, step)) =
@@ -1562,6 +1593,9 @@ impl Face {
             }
             PageOf::Ask(..) => {}
         }
+        let sheet = pages.sandboxes_around.sheet.as_ref();
+        let asked_for = sheet.and_then(|sheet| sheet.buttons.first());
+        let asked_for = asked_for.map(|one| one.label.clone()).unwrap_or_default();
         let page = self.page.as_mut().expect("made above");
         let stops = doc.stops();
         let was = page.walk.and_then(|at| page.stops.get(at));
@@ -1619,6 +1653,15 @@ impl Face {
                             (key, words, press)
                         })
                         .collect(),
+                    // Asked for one thing, Enter in its field does what is
+                    // drawn first.
+                    Some(doc::Stop::Field(_, Some(_))) if matches!(page.of, PageOf::Sheet(_)) => {
+                        vec![(
+                            "enter".to_owned(),
+                            asked_for.clone(),
+                            Key::plain(Code::Enter),
+                        )]
+                    }
                     Some(doc::Stop::Field(..)) => Vec::new(),
                     Some(_) => vec![(
                         "enter".to_owned(),
@@ -1637,7 +1680,11 @@ impl Face {
                     .map(|(key, words, press)| (key.as_str(), words.as_str(), *press))
                     .collect();
                 pairs.push(("↑↓", "move", Key::plain(Code::Down)));
-                let esc = if setup { "later" } else { "back" };
+                let esc = match &page.of {
+                    PageOf::Setup(_) => "later",
+                    PageOf::Sheet(_) => "close",
+                    _ => "back",
+                };
                 pairs.push(("esc", esc, Key::plain(Code::Esc)));
                 keys.line();
                 let shown: Vec<(&str, &str)> =
@@ -1705,7 +1752,8 @@ impl Face {
     }
 
     fn draw_help(&mut self, paint: &mut Paint<'_>, area: Rect) {
-        let lines = help::lines(self.leader, usize::from(area.width), self.theme);
+        let sandboxes = self.screen.frame.sandboxes;
+        let lines = help::lines(self.leader, sandboxes, usize::from(area.width), self.theme);
         self.help_scroll = self
             .help_scroll
             .min(lines.len().saturating_sub(usize::from(area.height)));

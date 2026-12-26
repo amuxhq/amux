@@ -5,7 +5,7 @@ use app_core::accounts::{
     AccountsView, DeletionFailure, LeavingQuestion, OfferFailure, SignInOfferView,
 };
 use app_core::{FieldId, Offer as Offered};
-use app_phone::{PhoneIntent, PhoneOffers, PhonePage};
+use app_phone::{PhoneIntent, PhonePage, PhoneScreen};
 use gui::el::{El, Offer, column, hosted, mark, maybe, words};
 use gui::text::span;
 use gui::window::accesskit::Role;
@@ -213,9 +213,17 @@ pub fn offered(offer_of: &SignInOfferView, app: &FromApp) -> El<Do> {
     asking(app, "account offer", content, foot)
 }
 
+/// The way to the page about sandboxes, where the app's daemon runs any.
+pub fn to_sandboxes(screen: &PhoneScreen) -> Offer<Do> {
+    match screen.pages.sandboxes_around.offered {
+        true => Offer::Ready(PhoneIntent::Open(PhonePage::Sandboxes).into()),
+        false => Offer::Hidden,
+    }
+}
+
 /// The accounts, on their sheet: switch between them, add one, and the way to
-/// what they used and to settings.
-pub fn switcher(accounts: &AccountsView, offers: &PhoneOffers, app: &FromApp) -> El<Do> {
+/// what sandboxes run on, to what they used and to settings.
+pub fn switcher(accounts: &AccountsView, screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let look = app.look;
     let named = accounts
         .accounts
@@ -238,11 +246,12 @@ pub fn switcher(accounts: &AccountsView, offers: &PhoneOffers, app: &FromApp) ->
     };
     rows.push(goes(icons::PLUS, add, ACCENT, offer(&accounts.add)));
     let usage = Offer::Ready(Do::Core(PhoneIntent::Open(PhonePage::Usage)));
-    let settings = match &offers.settings {
+    let settings = match &screen.frame.offers.settings {
         app_core::kit::Offer::Ready(go) => Offer::Ready(Do::Core(go.clone())),
         _ => Offer::Hidden,
     };
     let elsewhere = [
+        goes(icons::BOX, "Sandboxes", INK, to_sandboxes(screen)),
         goes(icons::USAGE, "Usage", INK, usage),
         goes(icons::SETTINGS, "Settings", INK, settings),
     ];

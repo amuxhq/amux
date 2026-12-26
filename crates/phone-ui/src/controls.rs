@@ -7,7 +7,9 @@ use std::time::Duration;
 use app_core::FieldId;
 use gui::brush::Drawing;
 use gui::color::Shade;
-use gui::el::{Align, El, Offer, by_hand, column, hosted, layers, mark, nothing, row, words};
+use gui::el::{
+    Align, El, Offer, by_hand, column, hosted, layers, mark, maybe, nothing, row, words,
+};
 use gui::geom::rect;
 use gui::text::span;
 use gui::window::accesskit::Role;
@@ -128,6 +130,16 @@ pub fn cross(look: &Look, name: &str, does: Offer<Do>) -> El<Do> {
 /// Buttons side by side, each as wide as the next, or one under another where
 /// one's word needs more room than that.
 pub fn buttons(look: &Look, all: Vec<El<Do>>) -> El<Do> {
+    side_by_side(look, all, false)
+}
+
+/// [`buttons`] of which the last is the one to press: at the end of the row,
+/// and on top where they stand one under another.
+pub fn answers(look: &Look, all: Vec<El<Do>>) -> El<Do> {
+    side_by_side(look, all, true)
+}
+
+fn side_by_side(look: &Look, all: Vec<El<Do>>, last_on_top: bool) -> El<Do> {
     const GAP: f32 = 10.0;
     let all: Vec<_> = all.into_iter().filter(|one| !one.is_nothing()).collect();
     if all.is_empty() {
@@ -143,7 +155,11 @@ pub fn buttons(look: &Look, all: Vec<El<Do>>) -> El<Do> {
             false => (each, each + GAP),
         };
         let (mut y, mut tall) = (0.0, 0.0_f32);
-        for one in 0..count {
+        for at in 0..count {
+            let one = match stacks && last_on_top {
+                true => count - 1 - at,
+                false => at,
+            };
             let height = room.height_at(one, wide);
             room.put(one, rect(across * one as f32, y, wide, height));
             if stacks {
@@ -200,7 +216,10 @@ pub fn switch(look: &Look, name: &str, on: bool, does: Offer<Do>) -> El<Do> {
 /// after its words on the iPhone, a box before them on Android.
 pub fn tick(look: &Look, said: &str, under: &str, on: bool, does: Offer<Do>) -> El<Do> {
     let set = |said: &str, set, ink| words(span(said.to_owned(), set, ink));
-    let what = column([set(said, look.body, INK), set(under, look.caption, MUTED)]).gap(2.0);
+    let more = maybe(Some(under).filter(|it| !it.is_empty()), |under| {
+        set(under, look.caption, MUTED)
+    });
+    let what = column([set(said, look.body, INK), more]).gap(2.0);
     match look.system {
         // The switch says both, as the box's row does.
         System::Iphone => row([

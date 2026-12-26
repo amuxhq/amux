@@ -1,11 +1,14 @@
 //! The page an agent is started from: where it is to run and as what, and its
-//! name; and the chooser of its folder, which takes the page's place while it
-//! is open. It is written to in its chat.
+//! name; and the choosers of its folder and of what it starts from, each of
+//! which takes the page's place while it is open. It is written to in its chat.
 
 mod folders;
+mod start_from;
 
 use app_core::kit::Offer as Offered;
-use app_core::new_agent::{AgentChoice, NewAgentAct, NewAgentView, Offered as Told};
+use app_core::new_agent::{
+    AgentChoice, NewAgentAct, NewAgentView, NewSandboxView, Offered as Told,
+};
 use app_core::{Act, FieldId, NewAgentPick, SettingsView};
 use app_phone::PhoneScreen;
 use gui::brush::Drawing;
@@ -20,11 +23,14 @@ use ui_parts::marks::provider_mark;
 use ui_parts::said::{device, offer};
 use ui_parts::{new_agent as says, notices, writing};
 
-use crate::controls::{Tone, button, cross};
+use crate::controls::{Tone, button, cross, tick};
 use crate::does::Do;
 use crate::fields::{Written, number};
 use crate::look::*;
-use crate::rows::{BETWEEN_PARTS, PLAIN, chevron, group, line, section, switched};
+use crate::rows::{
+    AFTER_LEAD, BETWEEN_PARTS, PLAIN, chevron, group, header, line, margin, section,
+};
+use crate::sandboxes::{notice_panel, provider_offer};
 use crate::{FromApp, HERE};
 
 /// What a choice says while none of what there is to choose is chosen.
@@ -37,6 +43,9 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     if let Some(choosing) = &view.folders {
         return folders::folders(view, choosing, app);
     }
+    if let Some(from) = view.start_from.as_ref().filter(|from| from.open) {
+        return start_from::start_from(&view.profile, from, app);
+    }
     let look = app.look;
     let [top, right, bottom, left] = app.around.clear();
     let part = |title: &str, rows: Vec<El<Do>>, note: El<Do>| {
@@ -48,17 +57,20 @@ pub fn new_agent(screen: &PhoneScreen, app: &FromApp) -> El<Do> {
     let asking = asking(view).map(|said| note(look, &said, MUTED));
     let stands = column(asking.into_iter().chain(stands).collect::<Vec<_>>());
     let stands = stands.gap(6.0).pad_xy(MARGIN, 0.0);
-    let mut place = place(look, view);
-    place.push(workspace(look, view));
+    let sandbox = maybe(view.sandbox.as_ref(), |it| sandbox_needs(look, it));
     let parts = column([
-        part("Where", place, nothing()),
+        part("Where", place(look, view), sandbox),
         part("Agent", runs_on(look, view), stands),
         group(look, PLAIN, [name(look, view)]),
     ]);
     let parts = parts
         .gap(BETWEEN_PARTS)
         .pads([top + 8.0, right, 24.0, left]);
-    let start = button(look, &start(on), Tone::First, offer(&view.start));
+    let start = match view.sandbox {
+        Some(_) => "Start in a New Sandbox".to_owned(),
+        None => start(on),
+    };
+    let start = button(look, &start, Tone::First, offer(&view.start));
     // Words kept from before, or from a start that failed.
     let held = (!view.blank).then(|| {
         let said = "What you wrote is kept for the new agent’s message box.";
@@ -79,6 +91,11 @@ pub fn written(screen: &PhoneScreen) -> Vec<Written> {
         return Vec::new();
     };
     let profile = || view.profile.clone();
+    if let Some(from) = view.start_from.as_ref().filter(|from| from.open) {
+        let field = FieldId::StartFrom(profile());
+        let hint = "Branch or pull request";
+        return vec![Written::new(field, from.search.clone(), hint)];
+    }
     match &view.folders {
         Some(choosing) => {
             let field = FieldId::NewAgentFolder(profile());
@@ -111,7 +128,7 @@ fn start(on: Option<&str>) -> String {
 
 /// What is still to come from the device.
 fn asking(view: &NewAgentView) -> Option<String> {
-    let on = on(view)?;
+    let on = on(view).filter(|_| view.sandbox.is_none())?;
     let agent = view.agents.iter().find(|it| it.chosen);
     match agent {
         None if view.agents.is_empty() => Some(format!("Asking {on} which agents it runs…")),
@@ -155,7 +172,78 @@ fn once(look: &Look, view: &NewAgentView, on: Option<&str>) -> El<Do> {
     .cross(Align::Start)
 }
 
+/// Where it runs comes first: the rest is of that.
 fn place(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
+    let places = view.places.iter();
+    let places = places
+        .map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)).more(Some(it.detail.clone())));
+    let now = view.places.iter().find(|it| it.chosen);
+    let runs_in = maybe(now, |now| {
+        chooses(look, "Runs In", None, &now.name, MUTED, places.collect())
+    });
+    let mut rows = vec![runs_in];
+    rows.extend(match &view.sandbox {
+        Some(sandbox) => of_sandbox(look, sandbox),
+        None => on_device(look, view),
+    });
+    rows.extend(view.start_from.as_ref().map(|from| {
+        opens(look, "Start From", None, &from.name, MUTED, true).press(offer(&from.turn))
+    }));
+    rows
+}
+
+/// The repository a sandbox is of, and what it runs on, where more can be
+/// connected.
+fn of_sandbox(look: &Look, sandbox: &NewSandboxView) -> Vec<El<Do>> {
+    let of = sandbox.repositories.iter();
+    let of = of.map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)));
+    let now = sandbox.repository.as_deref().unwrap_or(CHOOSE);
+    let repository = chooses(look, "Repository", None, now, MUTED, of.collect());
+    let runs_on = maybe(sandbox.runs_on.as_ref(), |now| {
+        let on = sandbox.providers.iter();
+        let mut on: Vec<_> = on
+            .map(|it| item(it.name.clone(), it.chosen, offer(&it.pick)))
+            .collect();
+        if !sandbox.offers.is_empty() {
+            on.push(Item::Line);
+        }
+        let more = sandbox.offers.iter();
+        on.extend(more.map(|it| {
+            let connect = offer(&it.connect.act);
+            item(format!("Connect {}…", it.name), false, connect).more(Some(it.about.clone()))
+        }));
+        chooses(look, "Runs On", None, now, MUTED, on)
+    });
+    vec![repository, runs_on]
+}
+
+/// What a sandbox needs before it can start, or what happens first.
+fn sandbox_needs(look: &Look, sandbox: &NewSandboxView) -> El<Do> {
+    if let Some(asks) = &sandbox.asks {
+        let offers = sandbox.offers.iter();
+        let offers = offers.map(|it| provider_offer(look, it));
+        let offers = group(look, AFTER_LEAD, offers);
+        return column([header(look, asks), offers]).gap(4.0);
+    }
+    let first = maybe(sandbox.first.as_ref(), |first| {
+        let files = first.env.iter().map(|file| {
+            let more = file.said.as_deref().unwrap_or_default();
+            let tick = tick(look, &file.path, more, file.on, offer(&file.turn));
+            line(look, nothing(), tick, nothing())
+        });
+        let files = group(look, PLAIN, files);
+        let over = maybe(first.env_words.as_ref(), |over| {
+            margin([note(look, over, MUTED)])
+        });
+        column([margin([note(look, &first.words, MUTED)]), over, files]).gap(10.0)
+    });
+    let notice = maybe(sandbox.notice.as_ref(), |notice| {
+        column([notice_panel(look, notice)]).pad_xy(FLOATS_IN, 0.0)
+    });
+    column([first, notice]).gap(10.0)
+}
+
+fn on_device(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
     if view.devices.is_empty() {
         let said = "Pair a device before starting an agent.";
         let said = words(span(said, look.detail, MUTED));
@@ -202,15 +290,6 @@ fn runs_on(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
         rows.extend(picked(look, view, agent, settings));
     }
     rows
-}
-
-fn workspace(look: &Look, view: &NewAgentView) -> El<Do> {
-    maybe(view.worktree(), |(on, turn)| {
-        let turn = Act::NewAgent(view.profile.clone(), turn);
-        let turn = Offer::Ready(turn.into());
-        let under = "A worktree of its own, made from the folder’s repository";
-        switched(look, says::WORKSPACE, Some(under), on, turn)
-    })
 }
 
 /// What the agent starts with, each a list to pick another from.

@@ -98,20 +98,6 @@ pub struct AgentChoice {
 }
 
 impl NewAgentView {
-    /// Turns a new worktree on or off, for a client with one switch for it;
-    /// absent where it can have none.
-    pub fn worktree(&self) -> Option<(bool, NewAgentAct)> {
-        let has = |at: &PlaceChoice| at.place == RunsIn::NewWorktree;
-        self.places.iter().find(|at| has(at))?;
-        let on = self.place == RunsIn::NewWorktree;
-        let other = if on {
-            RunsIn::Folder
-        } else {
-            RunsIn::NewWorktree
-        };
-        Some((on, NewAgentAct::RunIn(other)))
-    }
-
     pub fn fields(&self) -> Vec<(FieldId, Given)> {
         let profile = &self.profile;
         let mut fields = vec![

@@ -44,7 +44,7 @@ impl Device {
                 .take(PUBKEY_LEN)
                 .collect(),
             name: self.shell.name(),
-            platform: self.shell.install.platform() as i32,
+            platform: self.shell.install.platform as i32,
         }
     }
 }

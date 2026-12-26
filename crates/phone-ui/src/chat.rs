@@ -26,6 +26,7 @@ use crate::controls::{Tone, button, cross, panel};
 use crate::does::Do;
 use crate::feed::{feed, notice};
 use crate::look::*;
+use crate::sandboxes::notice_panel;
 use crate::{FromApp, HERE, OVERVIEW_TAB};
 
 /// Between what stands over the end of the rows and what is under it.
@@ -73,6 +74,7 @@ pub fn chat(screen: &PhoneScreen, id: &ChatId, keys: Option<u64>, app: &FromApp)
     let over = column([
         held(look, chat),
         notices(look, chat),
+        maybe(chat.sandbox.as_ref(), |it| notice_panel(look, it)),
         maybe(writes.then_some(()), |()| over_message(look, chat)),
     ]);
     let over = over.gap(8.0).pad_xy(FLOATS_IN, 8.0);

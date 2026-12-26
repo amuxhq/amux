@@ -118,6 +118,8 @@ enum Item<'a> {
     PairAsk(&'a app_core::devices::AskView),
     /// A pairing answer that did not pair.
     PairFailed(&'a app_core::devices::AskFailed),
+    /// What stopped working of the sandboxes.
+    Sandboxes(&'a app_term::Needs),
 }
 
 pub(super) fn draw(
@@ -292,6 +294,14 @@ pub(super) fn draw(
                 }
                 rows.push(Laid { line, spots });
             }
+            Item::Sandboxes(needs) => {
+                let (lines, spots, _) = super::sandboxes::needs(needs, width, theme).into_parts();
+                let first = rows.len();
+                rows.extend(lines.into_iter().map(Laid::plain));
+                for (row, columns, click) in spots {
+                    rows[first + row].spots.push((Some(columns), click));
+                }
+            }
             Item::Gap => blank(&mut rows),
             Item::Note(words) => {
                 let mut line = Line::default();
@@ -435,6 +445,11 @@ fn items(screen: &TermScreen) -> Vec<Item<'_>> {
     let around = &screen.pages.devices_around;
     items.extend(around.asks.iter().map(Item::PairAsk));
     items.extend(around.failed.iter().map(Item::PairFailed));
+    let needs = &screen.frame.needs;
+    if !needs.is_empty() {
+        items.push(Item::Gap);
+        items.push(Item::Sandboxes(needs));
+    }
     if let Some(setup) = &screen.pages.setup {
         let home = &setup.home;
         items.extend(home.finish.iter().map(Item::Finish));
@@ -599,8 +614,18 @@ fn hint_line(
                 ("↑↓", "move", key(Code::Down)),
             ]
         }
+        (None, None) if screen.frame.keys == Keys::Needs => {
+            vec![
+                ("enter", "press", key(Code::Enter)),
+                ("←→", "move", key(Code::Right)),
+                ("esc", "back to the list", key(Code::Esc)),
+            ]
+        }
         (None, None) => {
             let mut hints = vec![("enter", "open", key(Code::Enter))];
+            if !screen.frame.needs.presses().is_empty() {
+                hints.push(("tab", "choose", key(Code::Tab)));
+            }
             let searched = screen
                 .pages
                 .fleet

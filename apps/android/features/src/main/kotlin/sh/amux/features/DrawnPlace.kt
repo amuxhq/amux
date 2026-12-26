@@ -379,12 +379,12 @@ private fun Among(field: FieldId, all: MutableMap<FieldId, Writes>, of: Any, wri
 /** It is looked for by, or is a name: a line of its own ends no such thing. */
 private fun DrawnField.isOneLine() = secret || numberWanted || isSearch() || when (val field = field) {
     is FieldId.Ask -> field.v3 is AskField.Form
-    is FieldId.NewAgentName, is FieldId.AgentName, FieldId.AccountEmail, is FieldId.Address -> true
+    is FieldId.NewAgentName, is FieldId.AgentName, FieldId.AccountEmail, is FieldId.Address, is FieldId.SandboxCode -> true
     else -> false
 }
 
 private fun DrawnField.isSearch() = when (field) {
-    is FieldId.AgentSearch, is FieldId.FindFiles, is FieldId.FileSearch, is FieldId.NewAgentFolder, is FieldId.ReviewSearch -> true
+    is FieldId.AgentSearch, is FieldId.FindFiles, is FieldId.FileSearch, is FieldId.NewAgentFolder, is FieldId.StartFrom, is FieldId.ReviewSearch -> true
     else -> false
 }
 
@@ -393,6 +393,7 @@ private fun DrawnField.keyboard() = when {
     numberWanted -> KeyboardOptions(keyboardType = KeyboardType.Decimal)
     field is FieldId.Address -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go)
     field == FieldId.AccountEmail -> KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email)
+    field is FieldId.SandboxCode -> KeyboardOptions(autoCorrectEnabled = false)
     isSearch() -> KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search)
     isOneLine() -> KeyboardOptions.Default
     else -> KeyboardOptions(capitalization = KeyboardCapitalization.Sentences)

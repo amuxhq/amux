@@ -902,6 +902,8 @@ What to know:
 
 - The machine is Ubuntu with Docker and the common languages, and you are root. The `.env` files \
 the person gave are in place.
+- Every later sandbox gets those `.env` files as the person has them. What setup adds to one is \
+gone there, so have `.agents/resume` add what is missing, each time.
 - Only those two files leave this machine. Whatever you install or change by hand has to be in \
 them, and so has a file the repository lacks.
 - Neither may wait for something it starts: leave servers running in the background, and wait \
@@ -916,7 +918,7 @@ with your tool for questions, only for what nobody could stand in for or find ou
 
 When it works here, call the tool `check_setup` with the commands that show it: the quickest ones \
 that prove the project runs, such as its build and its tests. A fresh machine then runs setup \
-twice, resume, and your checks. End your turn after calling it: what came of that arrives as a \
+twice, puts the `.env` files back as they were given, and runs resume and your checks. End your turn after calling it: what came of that arrives as a \
 message."
     );
     if let Some(known) = known.filter(|known| !known.setup.is_empty()) {

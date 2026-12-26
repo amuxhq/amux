@@ -87,7 +87,6 @@ def run(real: Path, story: str) -> int:
     named = json.loads(real.read_text())
     certificate = named["relay_ca"]
     waits = named.get("asleep_secs", 0) + named.get("works_secs", 0)
-    # The runner's own limit is for a machine that is a folder.
     command = subprocess.run(
         [BUCK2, "run", "//crates/net-harness:integration", "--emit-shell"]
         + ["--", story if "::" in story else f"spec_sandboxes::{story}"],
@@ -96,15 +95,17 @@ def run(real: Path, story: str) -> int:
         stdout=subprocess.PIPE,
         text=True,
     ).stdout
+    # Past the runner, whose limits are for machines that are folders, and
+    # which shows what a story says only where it failed.
     words = shlex.split(command)
-    words[words.index("--slow") + 1] = str(STORY_SECS + waits)
-    words[words.index("--terminate-after") + 1] = "1"
+    words = words[: words.index("python3")] + words[words.index("--") + 1 :]
     env = os.environ | {
         "AMUX_TEST_SANDBOXES": str(real.resolve()),
         "AMUX_CLOUD_TLS_CA": certificate,
-        "AMUX_TEST_NO_RETRY": "1",
     }
-    return subprocess.run(words, cwd=REPO, env=env, check=False).returncode
+    within = STORY_SECS + waits
+    ran = subprocess.run([*words, "--nocapture"], cwd=REPO, env=env, timeout=within, check=False)
+    return ran.returncode
 
 
 def main() -> int:

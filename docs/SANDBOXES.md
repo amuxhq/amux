@@ -121,8 +121,10 @@ sandbox of it is made from that copy.
 
 **A setup goes by trials.** A trial is a fresh machine no agent was ever on.
 It clones the default branch, runs `.agents/setup` twice, since later work
-runs it again over itself, then `.agents/resume`, then the checks. If all of
-that works its disk is cleaned and kept. The first trial is of what is known:
+runs it again over itself. It then puts the `.env` files back as the person
+has them, since a later sandbox gets them so and not with what setup wrote in
+them, and runs `.agents/resume` and the checks. If all of that works its disk
+is cleaned and kept. The first trial is of what is known:
 the script the person's devices have, else the repository's own. Where there
 is none, or it does not do, a chat in a sandbox of its own works one out. Its
 agent writes the two files and calls [`check_setup`](AGENT_TOOLS.md#check_setup)

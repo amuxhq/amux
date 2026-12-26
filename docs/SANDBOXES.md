@@ -89,6 +89,14 @@ turn was lost is closed in the chat, and an answer to it is refused.
 whichever is on deletes the machine, ends the sandbox's relay tokens, and
 forgets the entry.
 
+A sandbox also goes with its last chat, whoever deletes that: the person with
+`amux rm`, or the agent that started it. The sandbox itself refuses while it
+has work that is nowhere else, unless the delete says that may be lost. It
+then says it is over, and the device that hears so marks the entry deleted. A
+device never concludes this from an empty list of chats, which a new link or a
+cleared disk also gives. Deleting a subagent, or one chat of several, leaves
+the machine alone.
+
 ## What an account needs besides
 
 Half a minute after a device starts and every hour, it lists each connected

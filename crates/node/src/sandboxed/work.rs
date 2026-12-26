@@ -38,6 +38,9 @@ impl Sandboxed {
     /// it (the [`Maker`] here).
     pub(super) async fn do_work(&self, runtime: &Arc<ProfileRuntime>) -> Result<(), String> {
         let _one = self.starting.lock().await;
+        if self.state.borrow().over {
+            return Ok(());
+        }
         let config = self.config.lock().unwrap().clone();
         let mut task = match config.work.clone() {
             Some(Work::Task(task)) => task,

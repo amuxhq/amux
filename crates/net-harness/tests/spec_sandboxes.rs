@@ -353,6 +353,10 @@ impl World {
         };
         let mut service = self.service(device).await;
         service.delete_sandbox(asked).await.unwrap();
+        self.until_nowhere().await;
+    }
+
+    async fn until_nowhere(&self) {
         self.until("the sandbox to be nowhere", || async {
             let machines = self.machines().await;
             let mut has_it = Vec::new();
@@ -636,6 +640,45 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
         .await;
     assert_eq!(changed, [1], "{there}");
     world.delete("laptop").await;
+    world.end().await;
+}
+
+/// A sandbox goes with its last chat, however that is deleted: not with one
+/// of several, and not while it has work that is nowhere else, until whoever
+/// deletes it says that may go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    let another = wire::CreateAgentRequest {
+        folder: "/".into(),
+        provider: "claude".into(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let sandbox = desk.host(world.sandbox.as_bytes());
+    let another = sandbox.agents().create(another).await.unwrap();
+    world
+        .on_machine("echo 12.40 > \"$HOME/work/shop/till.txt\"")
+        .await;
+    let another = wire::AgentRef {
+        host_id: another.host_id,
+        agent_id: another.agent_id,
+    };
+    desk.agent(&another).delete(false).await.unwrap();
+
+    let refused = desk.agent(&world.chat()).delete(false).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("1 changed file in "),
+        "{refused}"
+    );
+    world.until_says("desk", OPENED).await;
+    assert_eq!(world.machines().await.len(), 1);
+
+    desk.agent(&world.chat()).delete(true).await.unwrap();
+    drop(desk);
+    world.until_nowhere().await;
     world.end().await;
 }
 

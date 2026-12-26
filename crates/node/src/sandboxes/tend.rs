@@ -7,8 +7,8 @@ use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, to
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
-    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxTrouble,
-    SharedSandbox, WatchSandboxRequest,
+    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxState,
+    SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -62,6 +62,16 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             device.try_now();
         }
         let seen = unit.seen(&me, &sandbox, &device).await;
+        let over = |said: &Option<SandboxState>| said.as_ref().is_some_and(|said| said.over);
+        if !is_deleted && over(&unit.said.lock().unwrap()) {
+            // Its last chat was deleted there, by whoever may.
+            match me.delete_sandbox(unit.id) {
+                Ok(()) => continue,
+                Err(error) => {
+                    tracing::warn!(error = %error.message, sandbox = %unit.id, "a sandbox with no chat stays")
+                }
+            }
+        }
         if seen.linked
             && !is_deleted
             && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await

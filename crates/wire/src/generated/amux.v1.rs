@@ -8624,7 +8624,9 @@ pub struct DeleteAgentRequest {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     /// The person agreed to lose the uncommitted changes in the agent's
     /// workspace when the delete removes it. Without this, a workspace with
-    /// changes stays on disk and stops being amux's, so nothing is lost.
+    /// changes stays on disk and stops being amux's, so nothing is lost. A
+    /// sandbox goes with its last chat: while it has work that no remote has,
+    /// deleting that chat without this is refused with FAILED_PRECONDITION.
     #[prost(bool, tag = "2")]
     pub discard_changes: bool,
     /// What experiments say about the delete, each entry keyed by an experiment's
@@ -18032,6 +18034,10 @@ pub struct SandboxState {
     pub out_of_memory: bool,
     #[prost(bool, tag = "7")]
     pub disk_nearly_full: bool,
+    /// Its last chat was deleted, so there is nothing left to keep it for:
+    /// whoever hears deletes it.
+    #[prost(bool, tag = "8")]
+    pub over: bool,
 }
 impl ::prost::Name for SandboxState {
     const NAME: &'static str = "SandboxState";

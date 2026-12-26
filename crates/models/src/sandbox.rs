@@ -576,6 +576,7 @@ impl Dev {
             wanted: self.wants() || anybody && self.task,
             behind: left_at_work.then_some(heard),
             has_task: self.task,
+            waits: false,
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
             // What it is for, moving a time limit, is left out.

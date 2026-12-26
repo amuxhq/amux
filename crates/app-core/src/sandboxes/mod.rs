@@ -273,6 +273,15 @@ impl<'a> Known<'a> {
         repositories.find(|one| one.address == address)
     }
 
+    /// The device the repository's setup cannot go on without, where that is
+    /// away.
+    fn set_up_needs(self, at: &wire::SandboxRepositoryStatus) -> Option<String> {
+        let needs = Some(&at.set_up_needs_host_id).filter(|id| !id.is_empty())?;
+        let host = self.fleet.and_then(|fleet| fleet.host(needs));
+        let name = host.map(|host| host.name().to_owned());
+        Some(name.unwrap_or_else(|| "the device you started it on".to_owned()))
+    }
+
     fn kind(self, id: &[u8]) -> Option<ProviderKind> {
         ProviderKind::of(self.provider(id)?.kind())
     }

@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/agent_service.proto";
+import "amux/v1/records.proto";
 import "amux/v1/shared_values.proto";
 
 // A sandbox: a machine of its own for one piece of work, running this same
@@ -24,7 +25,7 @@ message SandboxConfig {
   repeated SharedValue values = 3;
   CloudToken cloud = 4;
   SandboxRepository repository = 5;
-  // Absent: the repository's own .agents/setup, if it has one.
+  // How the repository is set up, where that is known without looking in it.
   SetUpScript set_up = 6;
   // What to do first. Absent once it has been taken.
   oneof work {
@@ -53,6 +54,25 @@ message SandboxConfig {
   // so knows whom to trust and what to list before there is a machine. Sent
   // until the machine has taken it, and never after.
   bytes identity = 16;
+  // The setup its disk comes with. Said once, with its work.
+  SetUpUse set_up_use = 17;
+  // For SET_UP_USE_GAVE_UP: what did not work.
+  string set_up_said = 18;
+  // The device that carries the setup this sandbox takes part in. While it is
+  // away it gets a notification of what waits for it, which opens this chat.
+  bytes carried_by_host_id = 19;
+  AgentRef notice_opens = 20;
+}
+
+// What a sandbox does about its repository's setup.
+enum SetUpUse {
+  // Its disk is a copy: whatever has changed since is set up again.
+  SET_UP_USE_UNSPECIFIED = 0;
+  // The setup was given up: its agent works on a bare machine, and is told
+  // what did not work.
+  SET_UP_USE_GAVE_UP = 1;
+  // The person said to start without it.
+  SET_UP_USE_NONE = 2;
 }
 
 message SandboxRepository {
@@ -69,8 +89,47 @@ message SetUpWork {
   CreateAgentRequest agent = 1;
 }
 
-// Prove the repository's set-up script on a machine no agent has been on.
+// Prove the repository's setup script on a machine no agent has been on.
 message CheckWork {}
+
+// A script the setup's chat offers for a trial.
+message SetUpOffer {
+  // Counted from one.
+  uint32 number = 1;
+  SetUpScript script = 2;
+}
+
+// What came of a trial.
+message SetUpOutcome {
+  oneof of {
+    // It works, and its packages hash to this.
+    string passed = 1;
+    // What failed, with the end of its output.
+    string failed = 2;
+    // Nothing says how the repository is set up.
+    Empty no_script = 3;
+    // The repository could not be had.
+    string no_repository = 4;
+  }
+  // The script it tried: the repository's own may have won over the one it was
+  // given.
+  SetUpScript script = 5;
+}
+
+// What a sandbox keeps on its disk of its part in its repository's setup.
+message SetUpKept {
+  // The setup's chat, in the sandbox that has it.
+  bytes chat_agent_id = 1;
+  SetUpOffer offer = 2;
+  // The newest offer the chat was told of, and when it was last told
+  // anything.
+  uint32 answered = 3;
+  int64 told_at_ms = 4;
+  SetUpOutcome outcome = 5;
+  bool copy_is_old = 6;
+  // The boot of the machine its `.agents/resume` was last run on.
+  string resumed_on = 7;
+}
 
 // Where a sandbox is on its way to an agent at work.
 enum SandboxStep {
@@ -81,6 +140,9 @@ enum SandboxStep {
   SANDBOX_STEP_READY = 3;
   // It could not get ready; SandboxState.said has the end of the output.
   SANDBOX_STEP_FAILED = 4;
+  // Its packages have changed since its disk was set up, so that is done
+  // again.
+  SANDBOX_STEP_UPDATING = 5;
 }
 
 // What would be lost with the machine, in one folder there.
@@ -111,6 +173,15 @@ message SandboxState {
   // Something ran out of memory here since it started.
   bool out_of_memory = 6;
   bool disk_nearly_full = 7;
+  // Of the setup's chat: the newest script it offers, and that its agent has
+  // stopped with nothing offered and nothing asked.
+  SetUpOffer offer = 10;
+  bool set_up_stopped = 11;
+  // Of a setup's trial, once it is over.
+  SetUpOutcome outcome = 12;
+  // It started from the default branch, whose packages have changed since the
+  // copy it was made from.
+  bool copy_is_old = 13;
 }
 
 // One step of signing a program in, as a card a person answers.

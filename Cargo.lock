@@ -230,6 +230,7 @@ dependencies = [
  "qrcode",
  "rcgen",
  "release",
+ "sandbox-core",
  "semver",
  "serde",
  "serde_ignored",
@@ -5084,6 +5085,7 @@ name = "sandbox-guest"
 version = "0.1.0"
 dependencies = [
  "agent-dir",
+ "base64 0.22.1",
  "os",
  "prost",
  "sandbox-core",

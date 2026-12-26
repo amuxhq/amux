@@ -37,12 +37,15 @@ pub struct Push {
     /// The revision that raised it.
     pub revision: u64,
     pub name: String,
-    /// An encoded `amux.v1.Notice`; empty for a terminal's push.
+    /// An encoded `amux.v1.Notice`; empty for a push of the node's own.
     pub notice: Vec<u8>,
     /// A finished terminal command, which a push says in place of a
     /// notice: under the terminals experiment, raised by the node rather
     /// than the core.
     pub terminal: Option<TerminalFinished>,
+    /// The repository whose setup waits for the device this goes to, also
+    /// in place of a notice.
+    pub set_up_waits: Option<String>,
     pub recipients: Vec<PushRecipient>,
 }
 

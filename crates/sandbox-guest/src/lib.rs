@@ -2,5 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod disk;
 pub mod env_files;
+pub mod scripts;
 pub mod sign_ins;

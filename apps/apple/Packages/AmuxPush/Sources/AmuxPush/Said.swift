@@ -20,6 +20,9 @@ public enum Said: Codable, Hashable, Sendable {
     /// A long command in a terminal of the agent's workspace finished while
     /// nobody watched it: pushed, never on a row.
     case terminalFinished(terminal: String, command: String, exitCode: Int32?, durationMs: UInt64)
+    /// Setting a repository up waits for the device this goes to, which alone
+    /// carries it on: pushed, never on a row.
+    case setUpWaits(repository: String)
 
     private enum Tag: String, CodingKey {
         case ask = "Ask"
@@ -27,6 +30,7 @@ public enum Said: Codable, Hashable, Sendable {
         case failed = "Failed"
         case died = "Died"
         case terminalFinished = "TerminalFinished"
+        case setUpWaits = "SetUpWaits"
     }
 
     private enum AskKeys: String, CodingKey {
@@ -53,6 +57,10 @@ public enum Said: Codable, Hashable, Sendable {
         case command
         case exitCode = "exit_code"
         case durationMs = "duration_ms"
+    }
+
+    private enum SetUpWaitsKeys: String, CodingKey {
+        case repository
     }
 
     public init(from decoder: any Decoder) throws {
@@ -106,6 +114,11 @@ public enum Said: Codable, Hashable, Sendable {
                 command: try _fields.decode(String.self, forKey: .command),
                 exitCode: try _fields.decodeIfPresent(Int32.self, forKey: .exitCode),
                 durationMs: try _fields.decode(UInt64.self, forKey: .durationMs))
+        case .setUpWaits:
+            let _fields = try _container.nestedContainer(
+                keyedBy: SetUpWaitsKeys.self, forKey: .setUpWaits)
+            self = .setUpWaits(
+                repository: try _fields.decode(String.self, forKey: .repository))
         }
     }
 
@@ -141,6 +154,10 @@ public enum Said: Codable, Hashable, Sendable {
             try _fields.encode(command, forKey: .command)
             try _fields.encode(exitCode, forKey: .exitCode)
             try _fields.encode(durationMs, forKey: .durationMs)
+        case .setUpWaits(let repository):
+            var _container = encoder.container(keyedBy: Tag.self)
+            var _fields = _container.nestedContainer(keyedBy: SetUpWaitsKeys.self, forKey: .setUpWaits)
+            try _fields.encode(repository, forKey: .repository)
         }
     }
 }

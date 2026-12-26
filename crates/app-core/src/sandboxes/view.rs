@@ -301,17 +301,26 @@ impl Sandboxes {
             Some(self.button(profile, "Open Setup", open))
         };
         let (line, set_up) = match at.set_up_standing() {
-            SetUpStanding::Working => ("Being set up", open().into_iter().collect()),
-            SetUpStanding::Ready => ("Sandboxes start ready", vec![again("Set Up Again")]),
+            SetUpStanding::Working => {
+                let needs = known.set_up_needs(at);
+                let line = words::being_set_up(at.set_up_step(), needs.as_deref());
+                (line, open().into_iter().collect())
+            }
+            SetUpStanding::Ready => {
+                let script = at.set_up.as_ref();
+                let stand_ins = script.map_or(&[][..], |script| &script.stand_ins);
+                (words::starts_ready(stand_ins), vec![again("Set Up Again")])
+            }
             SetUpStanding::Failed => {
                 let open = open().into_iter();
                 (
-                    "Isn’t fully set up",
+                    "Isn’t fully set up".to_owned(),
                     open.chain([again("Set Up Again")]).collect(),
                 )
             }
             SetUpStanding::Unspecified => {
-                ("Set up with its first sandbox", vec![again("Set Up Now")])
+                let line = "Set up with its first sandbox".to_owned();
+                (line, vec![again("Set Up Now")])
             }
         };
         let find = SandboxesAct::FindEnv(address());

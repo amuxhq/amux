@@ -8,7 +8,7 @@ use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
     HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxSize, SandboxTrouble,
-    SharedSandbox, WatchSandboxRequest,
+    SetUpPart, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -61,7 +61,17 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         if wants > wanted {
             device.try_now();
         }
-        let seen = unit.seen(&me, &sandbox, &device).await;
+        let mut seen = unit.seen(&me, &sandbox, &device).await;
+        seen.waits = seen.has_task && !is_deleted && me.waits_for_set_up(&sandbox);
+        let is_old = unit
+            .said
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|said| said.copy_is_old);
+        if is_old && !is_deleted {
+            me.refresh_copy(&sandbox);
+        }
         if seen.linked
             && !is_deleted
             && let Some(chat) = me.chat_to_tell(unit.id, &sandbox).await
@@ -76,6 +86,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         let account = me.account_of(&sandbox.provider_id);
         let now = me.clock_now().max(0) as u64;
         let next = match &account {
+            Some(_) if !is_deleted && me.is_being_kept(unit.id, &sandbox) => Next::Rest,
             Some((provider, _)) => {
                 device.next(&entry(&sandbox, is_deleted), seen, &provider.facts(), now)
             }
@@ -231,6 +242,7 @@ impl Unit {
             wanted: *self.wants.borrow() > 0,
             behind,
             has_task: !sandbox.told && me.has_task_for(self.id),
+            waits: false,
             linked,
             resting: linked && said.resting,
             busy: linked && said.busy,
@@ -294,12 +306,13 @@ impl ProfileRuntime {
 
     /// What of the list a sandbox is given.
     fn given_to(&self, sandbox: &SharedSandbox) -> Vec<wire::SharedValue> {
+        let for_check = sandbox.part() == SetUpPart::Trial;
         self.shared()
-            .read(|list| sandbox_values(list, &sandbox.repository, false))
+            .read(|list| sandbox_values(list, &sandbox.repository, for_check))
     }
 
     async fn does(
-        &self,
+        self: &Arc<Self>,
         unit: &Unit,
         provider: &dyn SandboxProvider,
         mark: &str,
@@ -308,22 +321,16 @@ impl ProfileRuntime {
     ) -> Result<Done, Failed> {
         match what {
             Do::Name => {
-                let facts = provider.facts();
                 let random = uuid::Uuid::new_v4().as_fields().0;
                 let name = MachineName::new(mark, unit.id.as_bytes(), random);
-                let size = sandbox.machine.as_ref().and_then(|machine| machine.size);
-                let size = size.or_else(|| {
-                    let chosen = self.size_for(&sandbox.repository)?;
-                    let nearest = facts.nearest(Size {
-                        cpus: chosen.cpus,
-                        memory_gb: chosen.memory_gb,
-                    });
-                    Some(wire_size(nearest))
-                });
+                let copy = self.copy_to_start_from(sandbox);
+                let size = self.wire_size_at(sandbox, copy.as_ref());
+                let default = || wire_size(provider.facts().default_size);
                 let machine = SandboxMachine {
                     name: name.0,
-                    size: Some(size.unwrap_or_else(|| wire_size(facts.default_size))),
-                    ..SandboxMachine::default()
+                    size: Some(size.unwrap_or_else(default)),
+                    copy: copy.map(|copy| copy.id).unwrap_or_default(),
+                    seen: false,
                 };
                 self.change_sandbox(unit, |sandbox| sandbox.machine = Some(machine))?;
             }
@@ -334,9 +341,22 @@ impl ProfileRuntime {
             })?,
             Do::List => return Ok(Done::Listed(provider.list().await?)),
             Do::Create(asked) => {
-                provider
-                    .create(&asked.name, &asked.from, asked.size)
-                    .await?;
+                let made = provider.create(&asked.name, &asked.from, asked.size);
+                match (made.await, &asked.from) {
+                    // It starts from another then, or waits for one.
+                    (Err(ProviderError::Gone), From::Copy(copy)) => {
+                        let busy = |said: String| ProviderError::Busy {
+                            retry_after: None,
+                            said,
+                        };
+                        self.copy_is_gone(&sandbox.repository, copy)
+                            .map_err(|error| busy(error.message))?;
+                        self.change_sandbox(unit, |sandbox| sandbox.machine = None)?;
+                        let said = "what its repository's sandboxes start from is gone";
+                        return Err(busy(said.into()).into());
+                    }
+                    (made, _) => made?,
+                };
             }
             Do::Start(id, size) => provider.start(&id, size).await?,
             Do::Stop(id) => provider.stop(&id).await?,
@@ -423,7 +443,7 @@ impl ProfileRuntime {
             idle_seconds: facts.idle.as_secs() as u32,
             sent_at_ms: self.clock_now(),
             pubkey: sandbox.pubkey.clone(),
-            ..task
+            ..self.set_up_for(&sandbox, task)
         })
     }
 
@@ -525,10 +545,12 @@ mod tests {
         let unit = Unit {
             id: uuid::Uuid::from_u128(7),
             said: Mutex::default(),
+            heard: Mutex::default(),
             wants: watch::Sender::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
             resizing: Default::default(),
+            asks: Default::default(),
             moved: watch::Sender::default(),
         };
         let entry = Entry {

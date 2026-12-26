@@ -390,6 +390,7 @@ impl Rules {
                     .map(|(id, name)| SavedCopy {
                         id: id.clone(),
                         name: name.clone(),
+                        idle_since: None,
                     })
                     .collect(),
             })),
@@ -524,6 +525,7 @@ impl Rules {
                 Ok(Answer::Copy(SavedCopy {
                     id: copy,
                     name: name.clone(),
+                    idle_since: None,
                 }))
             }
             Call::DeleteCopy { id } => {

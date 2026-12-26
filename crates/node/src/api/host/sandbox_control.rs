@@ -13,7 +13,8 @@ use wire::sandbox_control_service_server::SandboxControlService;
 use wire::sign_in_program_request::Step;
 use wire::{
     ErrorCode, HoldAwakeRequest, HoldAwakeResponse, SignInProgramRequest, SignInProgramResponse,
-    SleepRequest, SleepResponse, WatchSandboxRequest, WatchSandboxResponse,
+    SleepRequest, SleepResponse, TellSetUpRequest, TellSetUpResponse, WatchSandboxRequest,
+    WatchSandboxResponse,
 };
 
 use crate::api::caller::PairedDaemon;
@@ -103,6 +104,17 @@ impl SandboxControlService for Control {
         let sandboxed = sandboxed(&runtime)?;
         sandboxed.sleep_now(&runtime).await.map_err(status)?;
         Ok(Response::new(SleepResponse {}))
+    }
+
+    async fn tell_set_up(
+        &self,
+        request: Request<TellSetUpRequest>,
+    ) -> Result<Response<TellSetUpResponse>, Status> {
+        let runtime = self.controlled(&request)?;
+        let sandboxed = sandboxed(&runtime)?;
+        let told = sandboxed.tell_set_up(&runtime, request.into_inner());
+        told.await.map_err(status)?;
+        Ok(Response::new(TellSetUpResponse {}))
     }
 
     async fn sign_in_program(

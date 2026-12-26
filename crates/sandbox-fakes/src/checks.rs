@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use sandbox_core::provider::{
     CopyName, CopyRef, From, Machine, MachineName, MachineRef, Power, ProviderError, RunOutput,
+    SavedCopy,
 };
 use sandbox_providers::SandboxProvider;
 
@@ -562,17 +563,29 @@ impl Walk<'_> {
         )?;
         let saved = saved.map_err(|_| Over)?;
         let listed = self.patient(|| provider.list()).await;
+        let is_saved = |copy: &SavedCopy| (&copy.id, &copy.name) == (&saved.id, &saved.name);
         let _ = self.say(
             "the copy is listed as one, and not as a machine",
             match listed {
                 Ok(listing) => is(
-                    listing.copies.contains(&saved)
+                    listing.copies.iter().any(is_saved)
                         && !listing
                             .machines
                             .iter()
                             .any(|machine| machine.name.0 == copy.0),
                     || format!("{listing:?}"),
                 ),
+                Err(error) => Err(error.to_string()),
+            },
+        );
+        let deleted = self.patient(|| provider.delete(id)).await;
+        let listed = self.patient(|| provider.list()).await;
+        let _ = self.say(
+            "deleting the machine it was saved from leaves the copy",
+            match deleted.and(listed) {
+                Ok(listing) => is(listing.copies.iter().any(is_saved), || {
+                    format!("{listing:?}")
+                }),
                 Err(error) => Err(error.to_string()),
             },
         );

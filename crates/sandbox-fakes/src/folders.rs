@@ -299,6 +299,8 @@ impl Shared {
             .env("CLAUDE_CONFIG_DIR", folder.join("home/.claude"))
             .env("AMUX_TEST_BOOT_ID", format!("{}-{boot}", id.0))
             .env("PRETEND_MACHINE", &folder)
+            // What cleaning a disk searches the whole of.
+            .env("AMUX_TEST_DISK", &folder)
             .env_remove("AMUX_LOG")
             .env_remove("RUST_LOG")
             .envs(self.inside.environment.iter().cloned())

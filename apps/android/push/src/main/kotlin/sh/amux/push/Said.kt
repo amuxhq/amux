@@ -59,6 +59,13 @@ sealed interface Said {
         val exitCode: Int? = null,
         val durationMs: Long,
     ) : Said
+    /**
+     * Setting a repository up waits for the device this goes to, which alone
+     * carries it on: pushed, never on a row.
+     */
+    data class SetUpWaits(
+        val repository: String,
+    ) : Said
 }
 
 object SaidSerializer : KSerializer<Said> {
@@ -147,6 +154,17 @@ object SaidSerializer : KSerializer<Said> {
                     durationMs = json.decodeFromJsonElement(serializer<Long>(), field("duration_ms")),
                 )
             }
+            "SetUpWaits" -> {
+                val fields = payload as? JsonObject
+                    ?: throw SerializationException("Said.SetUpWaits payload must be an object")
+                Said.SetUpWaits(
+                    repository = json.decodeFromJsonElement(
+                        serializer<String>(),
+                        fields["repository"]
+                            ?: throw SerializationException("Said.SetUpWaits missing field repository"),
+                    ),
+                )
+            }
             else -> throw SerializationException("unknown Said variant $tag")
         }
     }
@@ -197,6 +215,13 @@ object SaidSerializer : KSerializer<Said> {
                         put("command", json.encodeToJsonElement(serializer<String>(), value.command))
                         put("exit_code", value.exitCode?.let { JsonPrimitive(it) } ?: JsonNull)
                         put("duration_ms", json.encodeToJsonElement(serializer<Long>(), value.durationMs))
+                    },
+                ),
+            )
+            is Said.SetUpWaits -> JsonObject(
+                mapOf(
+                    "SetUpWaits" to buildJsonObject {
+                        put("repository", json.encodeToJsonElement(serializer<String>(), value.repository))
                     },
                 ),
             )

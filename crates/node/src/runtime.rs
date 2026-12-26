@@ -163,6 +163,9 @@ pub struct Launch {
     /// How long a terminal's command must have run for its end, with nobody
     /// watching, to be pushed to the person's phones.
     pub terminal_push_after_ms: u64,
+    /// This is the sandbox whose chat works out how its repository is set up:
+    /// its agent may have that checked.
+    pub sets_up: bool,
 }
 
 /// The bytes of stored rows a profile keeps for the agents this host runs;
@@ -210,6 +213,7 @@ impl Default for Launch {
             experiments: settings::experiments::Enabled::none(),
             wt_home: None,
             terminal_push_after_ms: crate::terminals::PUSH_AFTER_MS,
+            sets_up: false,
         }
     }
 }

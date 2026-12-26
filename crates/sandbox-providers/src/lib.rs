@@ -45,7 +45,8 @@ pub trait SandboxProvider: Send + Sync {
     /// Answers once that is under way.
     async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError>;
 
-    /// Deletes a machine, in whatever state. One already gone is success.
+    /// Deletes a machine, in whatever state. One already gone is success, and
+    /// so is one that has become a copy ([`Self::save_copy`]), which is left.
     async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError>;
 
     /// Moves the time the provider stops the machine at to `from_now`.
@@ -63,10 +64,13 @@ pub trait SandboxProvider: Send + Sync {
     ) -> Result<RunOutput, ProviderError>;
 
     /// Saves the machine's disk as `name`. The machine may be stopped by it,
-    /// and may be what the copy is kept in: it is not used again.
+    /// and may be what the copy is kept in: it is not used again. Where
+    /// disks left alone are cleared ([`Facts::touch_every`]) it always is, and
+    /// the copy's id is a machine's, which starts and stops as others do.
     async fn save_copy(&self, id: &MachineRef, name: &CopyName)
     -> Result<SavedCopy, ProviderError>;
 
-    /// Deletes a copy. One already gone is success.
+    /// Deletes a copy. One already gone is success; one that cannot go while
+    /// a machine made from it is there is `Busy`.
     async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError>;
 }

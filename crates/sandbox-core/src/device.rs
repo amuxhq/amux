@@ -99,6 +99,9 @@ pub struct Seen {
     pub behind: Option<Heard>,
     /// It was started on this device, which has what it is to be handed.
     pub has_task: bool,
+    /// Its repository is being set up, and it starts from what comes of that
+    /// ([`crate::setup::start`]).
+    pub waits: bool,
     /// There is a link to it.
     pub linked: bool,
     /// It says it has nothing to do and may be stopped.
@@ -292,7 +295,7 @@ impl Device {
         // the list would keep whichever was written last.
         let wanted = match entry.told {
             true => self.wants(&seen),
-            false => seen.has_task,
+            false => seen.has_task && !seen.waits,
         };
         // One that was started is told what it is whatever becomes of the
         // want: until it knows, it does not know to sleep either.

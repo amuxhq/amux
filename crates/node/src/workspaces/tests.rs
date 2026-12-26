@@ -7,7 +7,7 @@ use std::process::Command;
 use daemon_core::workspaces::{Key, Kind, PlanRefusal, Removal, StartFrom};
 use uuid::Uuid;
 
-use super::Workspaces;
+use super::{Tidy, Workspaces};
 
 const HOST: Uuid = Uuid::from_u128(0x1111_2222_3333_4444_5555_6666_7777_8888);
 const OTHER: Uuid = Uuid::from_u128(0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0000);
@@ -339,6 +339,261 @@ fn a_clean_worktree_goes_with_its_empty_branch_and_a_dirty_one_stays_nobodys() {
     assert_eq!(backends.delete(&empty, false), Removal::Removed);
 }
 
+/// A worktree with nothing unsaved goes and comes back as it was: on its
+/// branch, at its commit, and still this host's. Its branch stays with
+/// commits of its own, pushed or not, and is put back without.
+#[test]
+fn a_tidied_worktree_comes_back_on_its_branch_at_its_commit() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    for (name, commits) in [("untouched", false), ("worked", true)] {
+        let planned = backends.plan(&repo, name, &StartFrom::Checkout).unwrap();
+        backends.make(&planned.workspace, &planned.plan).unwrap();
+        let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+        if commits {
+            std::fs::write(path.join("fix"), "").unwrap();
+            run_git(path, &["add", "fix"]);
+            run_git(path, &["commit", "-q", "-m", "fix"]);
+        }
+        let head = run_git(path, &["rev-parse", "HEAD"]);
+        let tidied = backends.inspect(workspace).unwrap();
+        assert_eq!((&tidied.branch[..], &tidied.head), (name, &head));
+
+        assert_eq!(backends.tidy(workspace), Tidy::Gone);
+        assert!(!path.exists());
+        let kept = run_git(&repo, &["branch", "--list", name]);
+        assert_eq!(!kept.is_empty(), commits);
+        // The repository moves on meanwhile.
+        run_git(&repo, &["commit", "-q", "--allow-empty", "-m", "later"]);
+
+        backends.remake(workspace, &tidied).unwrap();
+        assert_eq!(run_git(path, &["branch", "--show-current"]), name);
+        assert_eq!(run_git(path, &["rev-parse", "HEAD"]), head);
+        assert!(backends.resolve(&workspace.id).made_here);
+        assert_eq!(backends.inspect(workspace), Some(tidied));
+    }
+}
+
+/// What has no home but the worktree keeps it, and it stays this host's, to
+/// go once that is saved.
+#[test]
+fn a_worktree_with_anything_unsaved_is_not_tidied_away() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    let planned = backends.plan(&repo, "fix", &StartFrom::Checkout).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+    let stays = |why: &str| {
+        assert_eq!(backends.inspect(workspace), None, "{why}");
+        assert!(backends.resolve(&workspace.id).made_here, "{why}");
+    };
+
+    std::fs::write(path.join("draft"), "").unwrap();
+    stays("an untracked file");
+    // Saved after it was looked at: the removal looks again.
+    assert_eq!(backends.tidy(workspace), Tidy::Kept);
+    assert!(path.join("draft").exists());
+    stays("an untracked file, still");
+    std::fs::remove_file(path.join("draft")).unwrap();
+    std::fs::write(path.join("README"), "changed\n").unwrap();
+    stays("a change");
+    run_git(path, &["checkout", "-q", "README"]);
+    // As in the middle of a rebase: its commits are on no branch.
+    run_git(path, &["checkout", "-q", "--detach"]);
+    run_git(path, &["commit", "-q", "--allow-empty", "-m", "loose"]);
+    stays("commits on no branch");
+    run_git(path, &["checkout", "-q", "fix"]);
+
+    // Another host's, or a person's, is never this one's to tidy.
+    assert_eq!(place.backends(OTHER).inspect(workspace), None);
+    assert_eq!(place.backends(OTHER).tidy(workspace), Tidy::Kept);
+    assert!(backends.inspect(workspace).is_some());
+
+    // Its branch in use elsewhere, it cannot come back, and says where.
+    let tidied = backends.inspect(workspace).unwrap();
+    std::fs::write(path.join("fix"), "").unwrap();
+    run_git(path, &["add", "fix"]);
+    run_git(path, &["commit", "-q", "-m", "fix"]);
+    assert_eq!(backends.tidy(workspace), Tidy::Gone);
+    run_git(&repo, &["switch", "-q", "fix"]);
+    let refused = backends.remake(workspace, &tidied).unwrap_err();
+    assert!(refused.contains("shop"), "{refused}");
+    assert!(!path.exists());
+}
+
+/// An ignored file goes with a worktree only if a build makes it again, the
+/// main checkout has it too, or it was there when the worktree was set up.
+#[test]
+fn an_ignored_file_that_is_nowhere_else_keeps_its_worktree() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    std::fs::write(
+        repo.join(".gitignore"),
+        "notes/\n.env\ntarget/\nnode_modules/\n",
+    )
+    .unwrap();
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore"]);
+    std::fs::write(repo.join(".env"), "KEY=main\n").unwrap();
+    // What another worktree's agent wrote well before this one was made.
+    let elsewhere = place.root.join("elsewhere");
+    std::fs::create_dir_all(elsewhere.join("drafts")).unwrap();
+    std::fs::write(elsewhere.join("drafts/plan.md"), "plan\n").unwrap();
+    let planned = backends.plan(&repo, "fix", &StartFrom::Checkout).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+    let write = |name: &str, text: &str| {
+        let file = path.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let keeps = |why: &str| {
+        assert_eq!(backends.inspect(workspace), None, "{why}");
+        assert_eq!(backends.tidy(workspace), Tidy::Kept, "{why}");
+        assert!(backends.resolve(&workspace.id).made_here, "{why}");
+    };
+
+    write("target/debug/shop", "built");
+    write("web/node_modules/left-pad/index.js", "pad");
+    write(".env", "KEY=main\n");
+    assert!(backends.inspect(workspace).is_some());
+
+    write("notes/rehearse.sh", "echo\n");
+    keeps("a script in a notes folder");
+    std::fs::remove_dir_all(path.join("notes")).unwrap();
+    assert!(backends.inspect(workspace).is_some());
+
+    write(".env", "KEY=mine\n");
+    keeps("an edited .env");
+    write(".env", "KEY=main\n");
+
+    // Its files say nothing of when they came.
+    std::fs::rename(&elsewhere, path.join("notes")).unwrap();
+    keeps("a folder moved in");
+    std::fs::remove_dir_all(path.join("notes")).unwrap();
+
+    assert_eq!(backends.tidy(workspace), Tidy::Gone);
+    assert!(!path.exists());
+}
+
+/// What the daemon asks of a folder whose worktree was being removed or
+/// made again when the daemon before ended.
+fn interrupted_there(backends: &Workspaces, folder: &str) -> bool {
+    let job = daemon_core::workspaces::WorkspaceJob::Resolve {
+        folder: folder.to_owned(),
+        interrupted: true,
+    };
+    match super::run(backends, job) {
+        daemon_core::workspaces::WorkspaceDone::Resolved { exists, .. } => exists,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Half a worktree is not taken for one, and is made whole again. Nothing
+/// a person wrote in it since is lost, and nothing a person put where a
+/// worktree had gone is touched.
+#[test]
+fn a_worktree_left_half_there_is_made_whole() {
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    std::fs::write(repo.join("till"), "till\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-q", "-m", "till"]);
+    let planned = backends.plan(&repo, "fix", &StartFrom::Checkout).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+    let folder = &workspace.id;
+    let aside = PathBuf::from(format!("{folder}.interrupted-1"));
+    let tidied = backends.inspect(workspace).unwrap();
+    assert!(interrupted_there(&backends, folder), "still all there");
+    let whole = |why: &str| {
+        assert!(!interrupted_there(&backends, folder), "{why}");
+        backends.remake(workspace, &tidied).unwrap();
+        assert!(interrupted_there(&backends, folder), "{why}");
+        assert_eq!(run_git(path, &["status", "--porcelain"]), "", "{why}");
+        assert_eq!(run_git(path, &["branch", "--show-current"]), "fix");
+    };
+
+    // A removal that stopped before it reached git's own files, and after.
+    std::fs::create_dir_all(path.join("target")).unwrap();
+    std::fs::write(path.join("target/shop"), "built").unwrap();
+    std::fs::remove_file(path.join("till")).unwrap();
+    whole("part of the checkout is gone");
+    std::fs::remove_file(path.join(".git")).unwrap();
+    std::fs::remove_file(path.join("README")).unwrap();
+    whole("its link to the repository is gone");
+    std::fs::remove_dir_all(path).unwrap();
+    whole("only git still counts it");
+
+    // A making that stopped before it had checked everything out.
+    let halfway = || {
+        std::fs::remove_dir_all(path).unwrap();
+        run_git(&repo, &["worktree", "prune"]);
+        run_git(
+            &repo,
+            &["worktree", "add", "-q", "--no-checkout", folder, "fix"],
+        );
+        run_git(&repo, &["worktree", "lock", folder]);
+        std::fs::write(path.join("README"), "shop\n").unwrap();
+    };
+    halfway();
+    whole("half checked out");
+    assert!(!aside.exists(), "nothing was worth keeping");
+
+    halfway();
+    std::fs::write(path.join("draft"), "mine\n").unwrap();
+    whole("half checked out, and written in");
+    assert!(!path.join("draft").exists());
+    let draft = std::fs::read_to_string(aside.join("draft")).unwrap();
+    assert_eq!(draft, "mine\n");
+
+    let gone = store::TidiedWorktree {
+        interrupted: false,
+        ..tidied.clone()
+    };
+    let refused = backends.remake(workspace, &gone).unwrap_err();
+    assert!(refused.contains("already exists"), "{refused}");
+    assert!(path.join("till").exists());
+}
+
+/// A removal that cannot finish, as when a container left files that are
+/// root's in a build folder, leaves no workspace, and what is left does not
+/// stop the worktree from coming back.
+#[cfg(unix)]
+#[test]
+fn a_worktree_that_only_partly_goes_comes_back_whole() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = Place::new();
+    let backends = place.backends(HOST);
+    let repo = place.repo();
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    run_git(&repo, &["add", ".gitignore"]);
+    run_git(&repo, &["commit", "-q", "-m", "ignore"]);
+    let planned = backends.plan(&repo, "fix", &StartFrom::Checkout).unwrap();
+    backends.make(&planned.workspace, &planned.plan).unwrap();
+    let (workspace, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+    let held = path.join("target/held");
+    std::fs::create_dir_all(&held).unwrap();
+    std::fs::write(held.join("shop"), "built").unwrap();
+    let mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let tidied = backends.inspect(workspace).unwrap();
+    mode(&held, 0o555);
+
+    assert_eq!(backends.tidy(workspace), Tidy::Part);
+    assert!(held.join("shop").exists());
+    backends.remake(workspace, &tidied).unwrap();
+    assert!(interrupted_there(&backends, &workspace.id));
+    let aside = PathBuf::from(format!("{}.interrupted-1", workspace.id));
+    mode(&aside.join("target/held"), 0o755);
+}
+
 #[test]
 fn untracked_files_count_as_changes_whatever_the_repository_shows() {
     let place = Place::new();
@@ -624,6 +879,104 @@ stop = "echo stopped >> .wt/ran"
         backends.make(&child.workspace, &child.plan).unwrap();
         assert!(Path::new(&child.workspace.id).join("feature").exists());
         wait_for(&child.workspace, "created");
+    }
+
+    /// A wt tree goes unless it is held or has something unsaved, and comes
+    /// back with its environment and its hooks run.
+    #[test]
+    fn a_tidied_tree_is_set_up_again_where_it_was() {
+        let place = Place::new();
+        configured(&place);
+        let backends = place.backends(HOST);
+        let planned = backends
+            .plan(&place.repo(), "fix", &StartFrom::Checkout)
+            .unwrap();
+        backends.make(&planned.workspace, &planned.plan).unwrap();
+        let tree = &planned.workspace;
+        wait_for(tree, "created");
+        let tidied = backends.inspect(tree).unwrap();
+        assert!(tidied.by_wt);
+
+        // As a person's `wt shell` holds it.
+        let wt = ::wt::Wt::with_home(place.wt_home()).unwrap();
+        let held = wt.find(None, Path::new(&tree.id)).unwrap();
+        let hold = held.try_hold().unwrap().unwrap();
+        assert_eq!(backends.tidy(tree), Tidy::Kept);
+        assert!(backends.resolve(&tree.id).made_here, "still this host's");
+        drop(hold);
+
+        assert_eq!(backends.tidy(tree), Tidy::Gone);
+        assert!(!Path::new(&tree.id).exists());
+        backends.remake(tree, &tidied).unwrap();
+        wait_for(tree, "created");
+        assert!(backends.resolve(&tree.id).made_here);
+        assert_eq!(
+            run_git(Path::new(&tree.id), &["branch", "--show-current"]),
+            planned.plan.branch
+        );
+        let env = backends.environment(tree).unwrap().unwrap();
+        assert_eq!(env.vars["SHOP_MODE"], "tree-fix");
+        assert_eq!(backends.inspect(tree), Some(tidied));
+    }
+
+    /// What setting a tree up put there is not work: its copied files, the
+    /// files wt writes and what the create hook made. Written to since, it
+    /// is. A removal that stopped halfway leaves a tree that can be made
+    /// again, whatever wt still says of it.
+    #[test]
+    fn what_a_trees_set_up_made_goes_with_it_until_it_is_written_to() {
+        let place = Place::new();
+        configured(&place);
+        let repo = place.repo();
+        let config = r#"
+[[copy]]
+from = "seed.db"
+to = "data/copied.db"
+
+[files."wt.env"]
+content = "NAME={{name}}"
+
+[lifecycle]
+create = "mkdir made && echo made > made/cert; sleep 0.3"
+"#;
+        std::fs::write(repo.join(".wt.toml"), config).unwrap();
+        std::fs::write(repo.join(".gitignore"), "made/\ndata/\nseed.db\n").unwrap();
+        std::fs::write(repo.join("seed.db"), "seed").unwrap();
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-q", "-m", "set-up"]);
+        run_git(&repo, &["push", "-q", "origin", "main"]);
+        let backends = place.backends(HOST);
+        let planned = backends.plan(&repo, "fix", &StartFrom::Checkout).unwrap();
+        backends.make(&planned.workspace, &planned.plan).unwrap();
+        let (tree, path) = (&planned.workspace, Path::new(&planned.workspace.id));
+        let set_up = || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                let made = path.join("made/cert").exists();
+                match backends.inspect(tree) {
+                    Some(tidied) if made => return tidied,
+                    _ => assert!(std::time::Instant::now() < deadline, "never set up"),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        let tidied = set_up();
+        assert!(path.join("data/copied.db").exists());
+        assert!(path.join("wt.env").exists());
+
+        std::fs::write(path.join("made/cert"), "mine").unwrap();
+        assert_eq!(backends.tidy(tree), Tidy::Kept);
+        assert_eq!(std::fs::read(path.join("made/cert")).unwrap(), b"mine");
+        std::fs::remove_dir_all(path.join("made")).unwrap();
+
+        std::fs::remove_file(path.join("README")).unwrap();
+        assert!(!interrupted_there(&backends, &tree.id));
+        backends.remake(tree, &tidied).unwrap();
+        assert_eq!(set_up(), tidied);
+        std::fs::remove_dir_all(path).unwrap();
+        backends.remake(tree, &tidied).unwrap();
+        assert_eq!(set_up(), tidied);
+        assert_eq!(backends.tidy(tree), Tidy::Gone);
     }
 
     #[test]

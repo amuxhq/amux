@@ -69,6 +69,8 @@ macro_rules! with_calls {
             Ask Host HostService get_activity GetActivity(wire::GetActivityRequest) -> wire::GetActivityResponse;
             Change Host HostService pin_folder PinFolder(wire::PinFolderRequest) -> wire::PinFolderResponse;
             Change Host HostService remove_folder RemoveFolder(wire::RemoveFolderRequest) -> wire::RemoveFolderResponse;
+            Ask Host HostService get_settled_worktrees GetSettledWorktrees(wire::GetSettledWorktreesRequest) -> wire::GetSettledWorktreesResponse;
+            Change Host HostService answer_settled_worktrees AnswerSettledWorktrees(wire::AnswerSettledWorktreesRequest) -> wire::AnswerSettledWorktreesResponse;
             Change Host HostService refresh_limits RefreshLimits(wire::RefreshLimitsRequest) -> wire::RefreshLimitsResponse;
             Change Host HostService redeem_reset RedeemReset(wire::RedeemResetRequest) -> wire::RedeemResetResponse;
 

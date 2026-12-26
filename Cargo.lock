@@ -3186,6 +3186,9 @@ dependencies = [
  "rcgen",
  "release",
  "rustls",
+ "sandbox-core",
+ "sandbox-fakes",
+ "sandbox-providers",
  "serde",
  "serde_json",
  "settings",
@@ -5064,6 +5067,7 @@ dependencies = [
  "async-trait",
  "sandbox-core",
  "sandbox-providers",
+ "tokio",
 ]
 
 [[package]]
@@ -5505,6 +5509,7 @@ version = "0.1.0"
 dependencies = [
  "prost",
  "rusqlite",
+ "serde",
  "source-tree",
  "store",
  "tempfile",

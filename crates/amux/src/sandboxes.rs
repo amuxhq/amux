@@ -94,7 +94,9 @@ fn choose(what: &str, suggested: u64, free: u64, ask: bool) -> Result<u64> {
     std::io::stdin().lock().read_line(&mut typed)?;
     match typed.trim() {
         "" => Ok(suggested),
-        typed => typed.parse().with_context(|| format!("{typed:?} isn't a number of GB")),
+        typed => typed
+            .parse()
+            .with_context(|| format!("{typed:?} isn't a number of GB")),
     }
 }
 

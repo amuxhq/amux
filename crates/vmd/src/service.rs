@@ -56,7 +56,9 @@ impl Config {
     }
 
     pub fn read(root: &Path) -> Result<Self> {
-        Ok(serde_json::from_slice(&fs::read(root.join("config.json"))?)?)
+        Ok(serde_json::from_slice(&fs::read(
+            root.join("config.json"),
+        )?)?)
     }
 
     /// Gives sandboxes other limits, making the room for them now.
@@ -603,9 +605,7 @@ impl Service {
                 anyhow!(problem)
             }));
         }
-        Ok(guest::run(
-            &held.machine.file("vsock"),
-            script, input)?)
+        Ok(guest::run(&held.machine.file("vsock"), script, input)?)
     }
 
     pub fn save_copy(&self, name: &str, copy: &str) -> Done<()> {

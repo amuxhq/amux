@@ -97,7 +97,7 @@ pub struct Daemon {
     notifications: Notifications,
     blobs: Blobs,
     deliveries: Deliveries,
-    /// The workspaces experiment's lifecycle, idle when it is off.
+    /// Where each of this host's agents works, and which worktrees it made.
     workspaces: workspaces::WorkspaceState,
     timers: Timers,
     pending: Pending,
@@ -222,6 +222,7 @@ impl Daemon {
                 self.pairing_call_closed(call, out);
                 self.publish_pairing(out);
                 self.message_cancelled(call, out);
+                self.worktree_offer_cancelled(call);
             }
             Input::AnswerLagged { call } => self.lagged(call, out),
             Input::JobDone { job, result } if self.is_checkpoint(job) => {
@@ -250,6 +251,7 @@ impl Daemon {
             Input::Adopted { agent } => self.adopted(agent, out),
             Input::Exiting { agent } => self.exiting(agent),
             Input::Stopping => self.daemon_stopping(),
+            Input::Generation(generation) => self.generation_raised(generation, out),
             Input::Retain(retain) => self.retain(retain, out),
             Input::Swept => {
                 self.swept(out);
@@ -281,6 +283,7 @@ impl Daemon {
                 self.deliveries_due();
                 self.introductions_due();
             }
+            Input::Timer { id: TimerId::Tidy } => self.tidy_due(out),
             Input::Timer {
                 id: TimerId::Checkpoint,
             } => self.take_checkpoint(out),

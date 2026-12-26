@@ -468,6 +468,7 @@ The runtime's interface is `store::Sqlite`, in
 | `known_devices`, `put_known_device`, `remove_known_device` | The unpaired hosts a person has looked at or ignores |
 | `introductions`, `put_introduction`, `remove_introduction` | What paired hosts are still to be told of each other |
 | `draft`, `put_draft`, `delete_draft`, `drafted` | The unsent draft for an agent, as the client encoded it, and the agents that have one |
+| `put_tidied_worktree`, `remove_tidied_worktree`, `tidied_worktrees`, `worktree_offer`, `put_worktree_offer` | What makes each worktree removed after its chats were settled again, and where the offer to clear the older ones stands ([tidying](WORKSPACES.md#tidying)) |
 | `record_recent_directory`, `remove_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept, and those their person took off the list |
 | `put_delivery`, `deliveries`, `remove_delivery` | Completion reports a child owes its parent on another host |
 | `turn` | One turn's row |
@@ -595,6 +596,8 @@ The rest:
 | `known_devices` | One row per host this profile is not paired with that its person has looked at on the device list or ignores: the name and platform it last gave, and `ignored`. A host with no row is new to the list. |
 | `introductions` | One row per paired host to be told of another: who is told, who it is about, whether to pair with it or forget it, and what it answered while the other half waits ([introductions](PROTOCOL.md#introductions)). Gone once both halves are told, or undone. |
 | `drafts` | This machine's clients' unsent draft per agent, an encoded `amux.v1.Draft`. Deleted when it is emptied and when the agent goes. |
+| `tidied_worktrees` | The worktrees removed after their chats were settled, each by its path with its repository, branch and commit, and whether part of it may still be there, until it is made again or its last agent is deleted |
+| `worktree_offer` | One row: when this host began removing settled worktrees, and whether its person has said what becomes of those settled before |
 | `recent_directories` | The directories agents were started in, with when each was last used: the 200 newest are kept, and a directory stays after the agents that ran there are deleted. One its person took off the list is kept, marked `removed`, until an agent starts there again, so the same folder found in Claude Code's and Codex's own sessions stays off too. |
 | `reviews`, `review_snapshots`, `review_bases`, `review_rounds`, `review_comments`, `review_read_files` | Each own agent's one review ([reviews](REVIEWS.md)): the base it began with; the snapshots it keeps, with the base commit each is compared against and every other base each has been shown against; the rounds sent; every comment with its anchor, snippet, round and revision; and the files marked read, each with the content it was read at. Written and read in [`reviews.rs`](../crates/store/src/reviews.rs), and gone with the agent. |
 | `accounts` | The provider accounts this host knows: who each is and its limits as last stated, window by window, with `current` on the one the provider is signed in to here. |

@@ -95,6 +95,16 @@ impl Installation {
         }
     }
 
+    /// Tells this machine, a sandbox, how it should be now: the key it is
+    /// pinned under.
+    pub async fn apply_sandbox(&self, config: wire::SandboxConfig) -> Result<Vec<u8>, RpcError> {
+        let request = wire::ApplySandboxRequest {
+            config: Some(config),
+        };
+        let applied = self.stub().apply_sandbox(request).await?;
+        Ok(applied.into_inner().pubkey)
+    }
+
     pub async fn get_installation(&self) -> Result<wire::Installation, RpcError> {
         let request = wire::GetInstallationRequest {};
         held(

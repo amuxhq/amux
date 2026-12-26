@@ -78,10 +78,14 @@ async fn a_signed_out_mac_gives_a_stranger_and_a_sandbox_nothing() {
     mac.runtime.shared().set("sign-in/claude", token).unwrap();
     mac.edge.trust(&stranger.edge).await.unwrap();
     stranger.edge.trust(&mac.edge).await.unwrap();
-    let (id, key) = (sandbox.runtime.host(), sandbox.edge.public_key().to_vec());
+    let said = wire::SharedDevice {
+        name: "sandbox".into(),
+        pubkey: sandbox.edge.public_key().to_vec(),
+        ..wire::SharedDevice::default()
+    };
     let role = Role::Sandbox { started_for: None };
     mac.edge
-        .assign(id, key, "sandbox".into(), role)
+        .assign(sandbox.runtime.host(), said, role)
         .await
         .unwrap();
     sandbox.edge.trust(&mac.edge).await.unwrap();

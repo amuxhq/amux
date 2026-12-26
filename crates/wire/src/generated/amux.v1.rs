@@ -27,6 +27,9 @@ pub enum ErrorReason {
     /// PERMISSION_DENIED: macOS does for Desktop, Documents, Downloads and
     /// other disks. It may be asking there now.
     SystemPermission = 5,
+    /// The host asked is a sandbox that is asleep, or going to sleep, on code
+    /// UNAVAILABLE: nothing was done. Asked again once it is awake, it answers.
+    Asleep = 6,
 }
 impl ErrorReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -41,6 +44,7 @@ impl ErrorReason {
             Self::VersionMismatch => "ERROR_REASON_VERSION_MISMATCH",
             Self::Refused => "ERROR_REASON_REFUSED",
             Self::SystemPermission => "ERROR_REASON_SYSTEM_PERMISSION",
+            Self::Asleep => "ERROR_REASON_ASLEEP",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -52,6 +56,7 @@ impl ErrorReason {
             "ERROR_REASON_VERSION_MISMATCH" => Some(Self::VersionMismatch),
             "ERROR_REASON_REFUSED" => Some(Self::Refused),
             "ERROR_REASON_SYSTEM_PERMISSION" => Some(Self::SystemPermission),
+            "ERROR_REASON_ASLEEP" => Some(Self::Asleep),
             _ => None,
         }
     }
@@ -9930,6 +9935,84 @@ impl ::prost::Name for RemoveFolderResponse {
         "type.googleapis.com/amux.v1.RemoveFolderResponse".into()
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetSettledWorktreesRequest {}
+impl ::prost::Name for GetSettledWorktreesRequest {
+    const NAME: &'static str = "GetSettledWorktreesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GetSettledWorktreesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GetSettledWorktreesRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GetSettledWorktreesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub worktrees: ::prost::alloc::vec::Vec<SettledWorktree>,
+}
+impl ::prost::Name for GetSettledWorktreesResponse {
+    const NAME: &'static str = "GetSettledWorktreesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.GetSettledWorktreesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.GetSettledWorktreesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettledWorktree {
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub branch: ::prost::alloc::string::String,
+    /// What its files take on disk.
+    #[prost(uint64, tag = "3")]
+    pub bytes: u64,
+}
+impl ::prost::Name for SettledWorktree {
+    const NAME: &'static str = "SettledWorktree";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SettledWorktree".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SettledWorktree".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerSettledWorktreesRequest {
+    /// Remove them, in the background, as any settled worktree is: each stays
+    /// if something in it is unsaved by then, and comes back when one of its
+    /// chats is written to. False leaves them until their chats are settled
+    /// again or deleted.
+    #[prost(bool, tag = "1")]
+    pub clear: bool,
+}
+impl ::prost::Name for AnswerSettledWorktreesRequest {
+    const NAME: &'static str = "AnswerSettledWorktreesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AnswerSettledWorktreesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AnswerSettledWorktreesRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerSettledWorktreesResponse {}
+impl ::prost::Name for AnswerSettledWorktreesResponse {
+    const NAME: &'static str = "AnswerSettledWorktreesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.AnswerSettledWorktreesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.AnswerSettledWorktreesResponse".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -10211,6 +10294,62 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "RemoveFolder"));
             self.inner.unary(req, path, codec).await
         }
+        /// The worktrees amux made here whose chats were all settled before this
+        /// host began removing such worktrees by itself, and that hold nothing
+        /// unsaved: what it offers, once, to clear. Empty once the offer was
+        /// answered. It measures each, so it may take some seconds. A person's to
+        /// ask, refused to an agent.
+        pub async fn get_settled_worktrees(
+            &mut self,
+            request: impl tonic::IntoRequest<super::GetSettledWorktreesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetSettledWorktreesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/GetSettledWorktrees",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "GetSettledWorktrees"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Answers that offer for good. A person's act, refused to an agent.
+        pub async fn answer_settled_worktrees(
+            &mut self,
+            request: impl tonic::IntoRequest<super::AnswerSettledWorktreesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AnswerSettledWorktreesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/AnswerSettledWorktrees",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new("amux.v1.HostService", "AnswerSettledWorktrees"),
+                );
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -10287,6 +10426,26 @@ pub mod host_service_server {
             request: tonic::Request<super::RemoveFolderRequest>,
         ) -> std::result::Result<
             tonic::Response<super::RemoveFolderResponse>,
+            tonic::Status,
+        >;
+        /// The worktrees amux made here whose chats were all settled before this
+        /// host began removing such worktrees by itself, and that hold nothing
+        /// unsaved: what it offers, once, to clear. Empty once the offer was
+        /// answered. It measures each, so it may take some seconds. A person's to
+        /// ask, refused to an agent.
+        async fn get_settled_worktrees(
+            &self,
+            request: tonic::Request<super::GetSettledWorktreesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetSettledWorktreesResponse>,
+            tonic::Status,
+        >;
+        /// Answers that offer for good. A person's act, refused to an agent.
+        async fn answer_settled_worktrees(
+            &self,
+            request: tonic::Request<super::AnswerSettledWorktreesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::AnswerSettledWorktreesResponse>,
             tonic::Status,
         >;
     }
@@ -10621,6 +10780,101 @@ pub mod host_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = RemoveFolderSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/GetSettledWorktrees" => {
+                    #[allow(non_camel_case_types)]
+                    struct GetSettledWorktreesSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::GetSettledWorktreesRequest>
+                    for GetSettledWorktreesSvc<T> {
+                        type Response = super::GetSettledWorktreesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::GetSettledWorktreesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::get_settled_worktrees(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GetSettledWorktreesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/AnswerSettledWorktrees" => {
+                    #[allow(non_camel_case_types)]
+                    struct AnswerSettledWorktreesSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::AnswerSettledWorktreesRequest>
+                    for AnswerSettledWorktreesSvc<T> {
+                        type Response = super::AnswerSettledWorktreesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::AnswerSettledWorktreesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::answer_settled_worktrees(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AnswerSettledWorktreesSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -17628,6 +17882,11 @@ pub struct SandboxConfig {
     /// it sleeps.
     #[prost(int64, tag = "13")]
     pub sent_at_ms: i64,
+    /// The key the machine answered under before; empty until it has. A disk
+    /// without it is not this sandbox's, whatever the provider says, and is
+    /// left as it is: a machine may answer before its disk is back.
+    #[prost(bytes = "vec", tag = "14")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8, 9")]
     pub work: ::core::option::Option<sandbox_config::Work>,
@@ -24462,6 +24721,37 @@ impl ::prost::Name for AnswerSignInResponse {
         "type.googleapis.com/amux.v1.AnswerSignInResponse".into()
     }
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ApplySandboxRequest {
+    #[prost(message, optional, tag = "1")]
+    pub config: ::core::option::Option<SandboxConfig>,
+}
+impl ::prost::Name for ApplySandboxRequest {
+    const NAME: &'static str = "ApplySandboxRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ApplySandboxRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ApplySandboxRequest".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ApplySandboxResponse {
+    /// The key devices pin this sandbox under.
+    #[prost(bytes = "vec", tag = "1")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for ApplySandboxResponse {
+    const NAME: &'static str = "ApplySandboxResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ApplySandboxResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ApplySandboxResponse".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum OnboardingStepId {
@@ -25125,6 +25415,34 @@ pub mod installation_service_client {
                 .insert(GrpcMethod::new("amux.v1.InstallationService", "WebSignInLink"));
             self.inner.unary(req, path, codec).await
         }
+        /// On a sandbox: how it should be now, from `amux internal sandbox apply`,
+        /// which runs at its first start and after every wake. Refused with
+        /// UNAVAILABLE while it is going to sleep, and with FAILED_PRECONDITION by
+        /// a daemon that is not that sandbox.
+        pub async fn apply_sandbox(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ApplySandboxRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ApplySandboxResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.InstallationService/ApplySandbox",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.InstallationService", "ApplySandbox"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -25305,6 +25623,17 @@ pub mod installation_service_server {
             request: tonic::Request<super::WebSignInLinkRequest>,
         ) -> std::result::Result<
             tonic::Response<super::WebSignInLinkResponse>,
+            tonic::Status,
+        >;
+        /// On a sandbox: how it should be now, from `amux internal sandbox apply`,
+        /// which runs at its first start and after every wake. Refused with
+        /// UNAVAILABLE while it is going to sleep, and with FAILED_PRECONDITION by
+        /// a daemon that is not that sandbox.
+        async fn apply_sandbox(
+            &self,
+            request: tonic::Request<super::ApplySandboxRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ApplySandboxResponse>,
             tonic::Status,
         >;
     }
@@ -26172,6 +26501,52 @@ pub mod installation_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = WebSignInLinkSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.InstallationService/ApplySandbox" => {
+                    #[allow(non_camel_case_types)]
+                    struct ApplySandboxSvc<T: InstallationService>(pub Arc<T>);
+                    impl<
+                        T: InstallationService,
+                    > tonic::server::UnaryService<super::ApplySandboxRequest>
+                    for ApplySandboxSvc<T> {
+                        type Response = super::ApplySandboxResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ApplySandboxRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as InstallationService>::apply_sandbox(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ApplySandboxSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

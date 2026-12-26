@@ -1558,13 +1558,12 @@ for an agent here and for one of a paired host.
   provider forks.
 - `SendMessage`'s sender is the caller, and an agent may message any agent.
 - Every other call naming an agent (`SendInput`, `SetFiling`, `RenameAgent`,
-  `ResumeAgent`, `DeleteAgent`, `PutBlob`, `GetChanges`, and the workspaces
-  experiment's `PreviewDelete`)
+  `ResumeAgent`, `DeleteAgent`, `PutBlob`, `GetChanges` and `PreviewDelete`)
   the owner answers only for one of the caller's own direct children,
   refused with `PERMISSION_DENIED` otherwise, and the node lets an
   agent read only its own children's conversations, files and drafts. `SetFiling`
   for an agent only closes: pinning and filing open are the person's, and so
-  are `MarkSeen`, `PinFolder` and `RemoveFolder`. An agent reaches any other agent by messaging it.
+  are `MarkSeen`, `PinFolder`, `RemoveFolder` and the offer of settled worktrees. An agent reaches any other agent by messaging it.
 - A review's calls (`OpenReview`, `GetReviewFiles`, `EditReview`) and every
   `FileService` call refuse an agent with `PERMISSION_DENIED`, even for its own
   children: a review is a person's, and an agent reads what it is sent; and an

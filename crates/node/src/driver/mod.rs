@@ -1543,6 +1543,17 @@ impl CoreThread {
                 }
                 Ok(false) => WorkspaceJob::TakeClaim { workspace },
             },
+            // A terminal open there is somebody still at work in it.
+            WorkspaceJob::Inspect { workspace }
+                if runtime
+                    .terminals_started()
+                    .is_some_and(|terminals| terminals.any_under(&workspace.id)) =>
+            {
+                let tidied = None;
+                return self
+                    .again
+                    .push_back(done(WorkspaceDone::Inspected { workspace, tidied }));
+            }
             job => job,
         };
         let inputs = self.inputs.clone();
@@ -1574,6 +1585,7 @@ impl CoreThread {
         match work {
             ShellWork::Wrote => runtime.wrote(),
             ShellWork::RecentDirectory => runtime.refresh_folders(),
+            ShellWork::Behind { generation } => runtime.behind(generation),
             ShellWork::Sourcing { agent, open } => runtime.sourcing(agent, open),
             ShellWork::Hosts { entries } => runtime.hosts_published(entries),
             ShellWork::ReplicaDropped { agent } => runtime.replica_dropped(&agent),

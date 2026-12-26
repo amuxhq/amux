@@ -29,6 +29,7 @@ use super::caller::{
 use crate::carry::Carrier;
 use crate::grpc::{status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
+use crate::sandboxed::InUse;
 use crate::{AgentId, HostId};
 
 /// A way into this node's services. Each is served its own set of them,
@@ -201,8 +202,38 @@ impl Service<http::Request<Body>> for Settle {
             {
                 return Ok(refusal.into_http());
             }
+            // Held until the call is answered.
+            let _in_use = match in_use(&runtime, entry, &request) {
+                Ok(in_use) => in_use,
+                Err(refusal) => return Ok(status(refusal).into_http()),
+            };
             inner.oneshot(request).await
         })
+    }
+}
+
+/// Keeps a sandbox up for a device's call to its agents or terminals, or
+/// refuses the call because it is going to sleep. What a device asks by
+/// itself, with nobody using anything, does neither.
+fn in_use(
+    runtime: &Weak<ProfileRuntime>,
+    entry: Entry,
+    request: &http::Request<Body>,
+) -> Result<Option<InUse>, wire::Error> {
+    const BY_ITSELF: [&str; 2] = [
+        "/amux.v1.AgentService/MarkSeen",
+        "/amux.v1.TerminalService/FollowTerminals",
+    ];
+    let path = request.uri().path();
+    let used = (path.starts_with("/amux.v1.AgentService/")
+        || path.starts_with("/amux.v1.TerminalService/"))
+        && !BY_ITSELF.contains(&path);
+    match runtime.upgrade() {
+        Some(runtime) if entry == Entry::Link && used => runtime
+            .sandboxed()
+            .map(|sandboxed| sandboxed.enter())
+            .transpose(),
+        _ => Ok(None),
     }
 }
 

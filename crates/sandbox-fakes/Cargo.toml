@@ -10,6 +10,7 @@ publish = false
 async-trait = { workspace = true }
 sandbox-core = { workspace = true }
 sandbox-providers = { workspace = true }
+tokio = { workspace = true }
 
 [lints]
 workspace = true

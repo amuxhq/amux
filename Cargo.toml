@@ -187,8 +187,8 @@ redaction = { path = "crates/redaction" }
 replay-support = { path = "crates/replay-support" }
 
 # Shared
-# wt's library makes, holds, starts and stops the wt trees of the workspaces
-# experiment. From git until wt publishes a release with holds, owners and
+# wt's library makes, holds, starts and stops the wt trees agents
+# run in. From git until wt publishes a release with holds, owners and
 # planning (0.6.0); deny.toml allows this source alone beside rustls.
 wt = { git = "https://github.com/jordanwebster/wt", tag = "v0.6.3" }
 portable-pty = "0.9"

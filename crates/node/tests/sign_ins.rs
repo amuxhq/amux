@@ -223,11 +223,16 @@ async fn a_phone_signs_in_on_a_sandbox_it_controls() {
     };
     let refused = begin("github").await.err().unwrap();
     assert_eq!(refused.code(), tonic::Code::PermissionDenied);
-    let (id, key) = (phone.runtime.host(), phone.edge.public_key().to_vec());
-    let controller = sandbox
+    let said = wire::SharedDevice {
+        name: "phone".into(),
+        pubkey: phone.edge.public_key().to_vec(),
+        ..wire::SharedDevice::default()
+    };
+    sandbox
         .edge
-        .assign(id, key, "phone".into(), Role::Controller);
-    controller.await.unwrap();
+        .assign(phone.runtime.host(), said, Role::Controller)
+        .await
+        .unwrap();
 
     let mut waiting = Vec::new();
     for (program, url) in [

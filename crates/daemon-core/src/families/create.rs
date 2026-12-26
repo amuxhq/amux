@@ -113,6 +113,12 @@ impl Daemon {
                 return self.finish(agent, Err(Refusal::Worktree(error)), out);
             }
         };
+        // A worktree tidied away is still its chats': it comes back to its
+        // path when one of them is written to.
+        if self.workspaces().core().view(&planned.workspace).is_some() {
+            let why = format!("{} belongs to another chat", planned.workspace.id);
+            return self.plan_again(agent, create, name, taken, why, out);
+        }
         // Judged again as the row is written, since the parent may have
         // ended, and another create taken the name, while this one planned.
         if let Err(refusal) = self.parent_gate(&create) {

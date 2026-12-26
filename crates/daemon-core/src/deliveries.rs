@@ -63,7 +63,7 @@ use crate::peers::Waiting;
 use crate::{Daemon, codec};
 
 /// How long a message waits for its recipient's process to be connected,
-/// unless the process is still starting under the workspaces experiment.
+/// unless the process is still starting or its workspace still being made.
 pub const CONNECT_PATIENCE_MS: u64 = 5_000;
 /// How long an accepted message waits for the step that says so to commit.
 pub const ACCEPT_PATIENCE_MS: u64 = 60_000;

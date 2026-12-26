@@ -30,6 +30,9 @@ pub enum TimerId {
     /// What moved on the provider accounts since the host's entry last said
     /// them goes on it.
     Accounts,
+    /// A settled worktree's hour is up, or one that was kept is looked at
+    /// again.
+    Tidy,
     /// Something was committed since the last checkpoint: take the next.
     Checkpoint,
     /// Refresh the credential the relay link presents.

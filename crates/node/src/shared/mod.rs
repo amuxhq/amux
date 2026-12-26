@@ -24,7 +24,7 @@ pub mod env_files;
 pub mod providers;
 pub mod sandboxes;
 pub mod sign_ins;
-mod sync;
+pub(crate) mod sync;
 
 /// The file, in the profile's directory.
 pub const SHARED: &str = "shared.sqlite";

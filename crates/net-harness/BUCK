@@ -9,6 +9,8 @@ TEST_DEPS = [
     "//crates/app-driver:app-driver",
     "//crates/app-phone:app-phone",
     "//crates/interpret:interpret",
+    "//crates/sandbox-core:sandbox-core",
+    "//crates/sandbox-providers:sandbox-providers",
     "//crates/ui-state:ui-state",
     "//crates/ui-format:ui-format",
 ]

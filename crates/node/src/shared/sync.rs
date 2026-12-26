@@ -53,7 +53,7 @@ fn read_stamp(stamp: Option<wire::Stamp>) -> Option<Stamp> {
     })
 }
 
-pub(super) fn shared_value(name: String, entry: Entry) -> SharedValue {
+pub(crate) fn shared_value(name: String, entry: Entry) -> SharedValue {
     SharedValue {
         name,
         stamp: Some(wire_stamp(entry.stamp)),
@@ -61,7 +61,7 @@ pub(super) fn shared_value(name: String, entry: Entry) -> SharedValue {
     }
 }
 
-fn read_entry(entry: SharedValue) -> Option<(String, Entry)> {
+pub(crate) fn read_entry(entry: SharedValue) -> Option<(String, Entry)> {
     let stamp = read_stamp(entry.stamp)?;
     let value = entry.value;
     Some((entry.name, Entry { stamp, value }))

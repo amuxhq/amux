@@ -1,6 +1,6 @@
 //! What GitHub says a repository has: its default branch, its branches with
 //! those worked on last known, and its open pull requests. Everything a
-//! public repository has is read without a sign-in.
+//! public repository has is read without a sign-in. And whose a sign-in is.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -106,6 +106,13 @@ struct Pull {
 
 #[derive(Deserialize)]
 struct User {
+    login: String,
+}
+
+/// Whose a sign-in is.
+#[derive(Deserialize)]
+struct Account {
+    id: u64,
     login: String,
 }
 
@@ -302,6 +309,21 @@ impl Asking {
             Ok(Err(_)) | Err(_) => Extras::new(),
         }
     }
+}
+
+/// The name of the account `token` is a sign-in of, and the address GitHub
+/// gives it to commit with: it takes no mail and shows nobody the person's
+/// own, and what is committed with it is the account's on GitHub.
+pub(super) async fn committer(api: &str, token: String) -> Option<(String, String)> {
+    let client = tls::https().user_agent("amux").timeout(WITHIN).build();
+    let asking = Asking {
+        client: client.ok()?,
+        api: api.parse().ok()?,
+        token: Some(token),
+    };
+    let Account { id, login } = asking.get(&["user"], &[]).await.ok()?;
+    let email = format!("{id}+{login}@users.noreply.github.com");
+    Some((login, email))
 }
 
 /// Reads `repository` from the GitHub API at `api`, signed in with `token`

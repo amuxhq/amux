@@ -26,7 +26,7 @@ use crate::pick::{Ends, Picked, Pressed, follow};
 use crate::sideways::Sideways;
 use crate::swipe::Swipe;
 use crate::text::Paragraph;
-use crate::touch::{Finger, Lit, SlotCoast};
+use crate::touch::{Finger, Lit, SlotCoast, aside_of};
 use crate::typed::Typed;
 use crate::window::{
     Around, Ask, Bounce, Button, Cursor, Drag, Edit, FieldNow, Input, Key, KeyPress, Keyboard,
@@ -3315,12 +3315,18 @@ impl<A: 'static> Geometry<A> {
                 let mut covers = covers.iter();
                 covers.any(|&cover| !self.within(cover).any(|up| up == index))
             };
-            if takes && !covered() {
-                match &place.node.is {
+            let what = match takes {
+                true => Some(index),
+                false => self.slides_in(index, by),
+            };
+            if let Some(what) = what
+                && !covered()
+            {
+                match &self.places[what].node.is {
                     Is::List(roll) if !roll.borrow().moves() => {
-                        still.get_or_insert(index);
+                        still.get_or_insert(what);
                     }
-                    _ => return Some(place),
+                    _ => return Some(&self.places[what]),
                 }
             }
             if place.node.style.fill.is_some() && !place.node.style.unfelt {
@@ -3328,5 +3334,16 @@ impl<A: 'static> Geometry<A> {
             }
         }
         still.map(|index| &self.places[index])
+    }
+
+    /// What in a card that slides whole goes sideways by this.
+    fn slides_in(&self, card: usize, by: Point) -> Option<usize> {
+        if !self.places[card].node.style.slides_whole || by.x.abs() <= by.y.abs() {
+            return None;
+        }
+        (card + 1..self.places.len()).find(|&it| {
+            let goes = || aside_of(&self.places[it].node).is_some_and(|it| it.borrow().takes(by));
+            self.live[it] && self.within(it).any(|up| up == card) && goes()
+        })
     }
 }

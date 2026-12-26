@@ -831,6 +831,7 @@ fn well(what: El<Do>) -> El<Do> {
         .fill(SUNKEN)
         .round(CONTROL)
         .clip()
+        .slides_whole()
 }
 
 /// An answer that lasts, as what it allows and how far that reaches.

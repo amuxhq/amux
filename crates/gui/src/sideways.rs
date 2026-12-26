@@ -53,10 +53,15 @@ impl Sideways {
         [self.gone, self.most - self.gone]
     }
 
+    /// Whether it has anywhere to go.
+    pub fn moves(&self) -> bool {
+        self.most > 0.0
+    }
+
     /// Whether a move of the wheel or of fingers is for it: one that goes
     /// more down than sideways is for what is around it.
     pub fn takes(&self, by: Point) -> bool {
-        self.most > 0.0 && by.x.abs() > by.y.abs()
+        self.moves() && by.x.abs() > by.y.abs()
     }
 
     /// Goes on to the right, and says whether that moved it.

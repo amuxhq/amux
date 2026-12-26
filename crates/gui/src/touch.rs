@@ -117,6 +117,15 @@ impl Fingers {
 /// cannot go past the edge of a screen, as a pointer goes past a window's.
 pub(crate) const EDGE: f32 = 40.0;
 
+/// How much of each side of a screen is the system's to swipe from, whatever is
+/// there. UIKit does not say how much of it that is; it is about this.
+const SIDE: f32 = 20.0;
+
+/// After resting on words this long a finger that goes sideways selects them.
+/// Whoever starts to drag a moment before the word is taken means the words: a
+/// swipe goes at once.
+const HESITATES: Duration = Duration::from_millis(250);
+
 /// How long something a quick tap pressed is lit: it would otherwise never
 /// have been. Android's PRESSED_STATE_DURATION is 64 ms, which is no more
 /// than a flicker where the screen is drawn 60 times a second.
@@ -297,7 +306,7 @@ fn takes_holds<A: 'static>(node: &Node<A>) -> bool {
 }
 
 /// What of an element goes sideways.
-fn aside_of<A>(node: &Node<A>) -> Option<Rc<RefCell<Sideways>>> {
+pub(crate) fn aside_of<A>(node: &Node<A>) -> Option<Rc<RefCell<Sideways>>> {
     match &node.is {
         Is::Sideways(aside) => Some(aside.clone()),
         Is::Slot(kept) => kept.borrow().goes_aside().map(|aside| aside.0),
@@ -559,8 +568,9 @@ impl<A: Clone + 'static> Ui<A> {
         }
     }
 
-    /// Takes an end of what is selected, where the finger is on its handle.
-    fn take_handle(&mut self, at: Point) -> Option<Does<A>> {
+    /// The end of what is selected whose handle a finger here is on, and
+    /// whether that is the last.
+    fn handle_at(&mut self, at: Point) -> Option<(Rect, bool)> {
         let ends = self.pick_ends()?;
         let phone = self.around.phone.fingers;
         let least = self.ways().least;
@@ -574,16 +584,22 @@ impl<A: Clone + 'static> Ui<A> {
         let carets = ends.carets.into_iter().enumerate();
         let near = carets.filter_map(|it| Some((far(&it)?, it)));
         let (_, (which, caret)) = near.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        Some((caret, which == 1))
+    }
+
+    /// Takes an end of what is selected, where the finger is on its handle.
+    fn take_handle(&mut self, at: Point) -> Option<Does<A>> {
+        let (caret, last) = self.handle_at(at)?;
         let grip = at - caret.centre();
         if let Some((kept, _)) = self.kept_ends().filter(|_| self.picked.is_none()) {
             let node = self.geometry.places[kept].node.clone();
             if let Is::Slot(kept) = &node.is {
-                kept.borrow_mut().take_end(which == 1);
+                kept.borrow_mut().take_end(last);
             }
             self.dirty = true;
             return Some(Does::HasEnd(node, grip));
         }
-        self.pick_up(which == 1);
+        self.pick_up(last);
         Some(Does::Picks(grip))
     }
 
@@ -666,7 +682,20 @@ impl<A: Clone + 'static> Ui<A> {
         if let Does::Waits(on) = &finger.does {
             let gone = at - finger.from;
             if gone.x.hypot(gone.y) >= self.ways().strays {
-                match self.strays(on, finger.from, gone) {
+                let does = self.strays(on, finger.from, gone);
+                let is_free = matches!(does, None | Some(Does::Scrolls { down: true, .. }));
+                if is_free
+                    && gone.x.abs() > gone.y.abs()
+                    && self.hesitated(&finger, when)
+                    && self.pick_word(finger.from)
+                {
+                    self.let_be();
+                    self.put_back();
+                    finger.does = Does::Picks(Point::default());
+                    self.finger = Some(finger);
+                    return self.pick_on();
+                }
+                match does {
                     Some(does) => {
                         self.let_be();
                         match &does {
@@ -732,6 +761,14 @@ impl<A: Clone + 'static> Ui<A> {
             Does::Waits(_) => {}
         }
         self.finger = Some(finger);
+    }
+
+    /// Whether a finger was on words for so long that it is not swiping.
+    fn hesitated(&self, finger: &Finger<A>, now: Time) -> bool {
+        let rests = self.ways().rests;
+        let landed = finger.rests.map(|due| due.saturating_sub(rests));
+        landed.is_some_and(|landed| now.saturating_sub(landed) >= HESITATES)
+            && self.has_words(finger.from)
     }
 
     /// What a finger that has gone so far from where it came down is for; none
@@ -1129,42 +1166,68 @@ impl<A: Clone + 'static> Ui<A> {
 
     /// Whether what is here goes to its left and to its right under a finger.
     /// One that has taken something is that thing's both ways until it lifts.
-    pub(crate) fn goes_sideways(&self, at: Point) -> [bool; 2] {
-        let taken = self
-            .finger
-            .as_ref()
-            .is_some_and(|finger| match finger.does {
-                // It may stray, and which way it goes then is still open.
-                Does::Waits(_) | Does::Scrolls { down: true, .. } => false,
-                Does::Scrolls { down: false, .. }
-                | Does::Swipes(_)
-                | Does::Pulls(..)
-                | Does::Picks(_)
-                | Does::HasEnd(..)
-                | Does::Holds(_)
-                | Does::Draws(_)
-                | Does::Repeats(_) => true,
-            });
-        if taken {
+    /// So is what scrolls sideways, even at its ends: one swipe more than
+    /// there was to see should not take the page away. The page is left from
+    /// the screen's edge then, or from beside it. And so are the lines of what
+    /// is selected: a finger there that is on no handle just missed one.
+    ///
+    /// A system may ask before it has said that a finger came down, so what
+    /// one would take here counts as taken.
+    pub(crate) fn goes_sideways(&mut self, at: Point) -> [bool; 2] {
+        let has_handle = self.finger.is_none() && self.handle_at(at).is_some();
+        let least = self.ways().least;
+        let picked = self.pick_ends().is_some_and(|ends| {
+            let [first, last] = ends.carets;
+            (first.y - least..last.bottom() + least).contains(&at.y) && ends.shows.holds(at)
+        });
+        let hesitates = |finger: &Finger<A>| {
+            matches!(finger.does, Does::Waits(_)) && self.hesitated(finger, self.now)
+        };
+        let hesitates = self.finger.as_ref().is_some_and(hesitates);
+        let does = self.finger.as_ref().map(|finger| &finger.does);
+        let taken = does.is_some_and(|does| match does {
+            // It may stray, and which way it goes then is still open.
+            Does::Waits(_) | Does::Scrolls { .. } => false,
+            Does::Swipes(_)
+            | Does::Pulls(..)
+            | Does::Picks(_)
+            | Does::HasEnd(..)
+            | Does::Holds(_)
+            | Does::Draws(_)
+            | Does::Repeats(_) => true,
+        });
+        let geometry = &self.geometry;
+        let hit = geometry.hit(at, least);
+        let hit = hit.map(|it| &geometry.places[it].node);
+        let drags = |node: &Rc<Node<A>>| node.says.drags.is_some() || takes_drags(node);
+        if taken || has_handle || hit.is_some_and(drags) {
             return [true; 2];
         }
-        let geometry = &self.geometry;
-        let hit = geometry.hit(at, self.ways().least);
+        let width = self.around.width as f32 / self.around.scale;
+        let inner = [at.x > SIDE, at.x < width - SIDE];
+        if picked || hesitates || matches!(does, Some(Does::Scrolls { down: false, .. })) {
+            return inner;
+        }
         // Something within a row that goes sideways has the finger first.
         let of_row = [point(1.0, 0.0), point(-1.0, 0.0)].map(|by| {
             let place = geometry.scrolled(at, by);
             matches!(place.map(|place| &place.node.is), Some(Is::Swiped(_)))
         });
-        if of_row != [false; 2] {
-            return of_row;
-        }
-        let hit = hit.map(|it| &geometry.places[it].node);
-        if hit.is_some_and(|node| node.says.drags.is_some() || takes_drags(node)) {
-            return [true; 2];
-        }
-        let place = geometry.scrolled(at, point(1.0, 0.0));
-        let room = place.and_then(|place| Some(aside_of(&place.node)?.borrow().room()));
-        room.unwrap_or_default().map(|room| room > 0.5)
+        let goes = if of_row != [false; 2] {
+            of_row
+        } else if let Some(place) = geometry.scrolled(at, point(1.0, 0.0))
+            && let Some(aside) = aside_of(&place.node)
+        {
+            // As wide as the screen there is nothing beside it to swipe on, so
+            // it gives way where it ends: a file's lines.
+            match place.at.width < width {
+                true => [true; 2],
+                false => aside.borrow().room().map(|room| room > 0.5),
+            }
+        } else {
+            [false; 2]
+        };
+        [goes[0] && inner[0], goes[1] && inner[1]]
     }
 
     /// In pixels, as a list counts. Below zero is what was pulled past its

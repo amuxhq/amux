@@ -228,6 +228,10 @@ impl Scroll {
         // on the page without taking them from it.
         let pan = made.panGestureRecognizer();
         pan.setCancelsTouchesInView(false);
+        // It would hold a finger that goes sideways back for 150 ms, which is
+        // all of a quick flick. The page waits by itself before it lights up
+        // what a finger may only scroll past.
+        made.setDelaysContentTouches(false);
         page.addGestureRecognizer(&pan);
         made
     }

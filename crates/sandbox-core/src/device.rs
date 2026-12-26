@@ -39,26 +39,21 @@ const FIRST_WAIT: Ms = 2_000;
 const LONGEST_WAIT: Ms = 60_000;
 
 /// What is run on a machine for [`Do::Tell`], with its config on standard
-/// input. Its last line is the machine's key, in hex.
+/// input.
 pub const APPLY: &str = "command -v amux >/dev/null \\
   || curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
 exec amux internal sandbox apply";
 
-/// The key a machine answered [`APPLY`] with, or why it is to be asked
-/// again.
-pub fn told(ran: &RunOutput) -> Result<Vec<u8>, ProviderError> {
-    let last = |said: &[u8]| -> String {
-        let said = String::from_utf8_lossy(said);
-        said.trim().lines().last().unwrap_or_default().to_owned()
-    };
-    let key = last(&ran.stdout);
-    let key = (0..key.len() / 2)
-        .map(|at| u8::from_str_radix(key.get(2 * at..2 * at + 2)?, 16).ok())
-        .collect::<Option<Vec<u8>>>()
-        .filter(|key| !key.is_empty() && ran.exit_code == 0);
-    key.ok_or_else(|| ProviderError::Busy {
+/// Whether [`APPLY`] worked, or why the machine is to be told again.
+pub fn told(ran: &RunOutput) -> Result<(), ProviderError> {
+    if ran.exit_code == 0 {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&ran.stderr);
+    let last = said.trim().lines().last();
+    Err(ProviderError::Busy {
         retry_after: None,
-        said: last(&ran.stderr),
+        said: last.unwrap_or("it could not be set up").to_owned(),
     })
 }
 
@@ -158,6 +153,8 @@ pub struct Device {
     wait: Ms,
     /// This device started it, or has news for it, and has not told it yet.
     owes: bool,
+    /// This device had it started, and it has not been told since.
+    started: bool,
     /// When it was last told, since it last came up.
     told_at: Option<Ms>,
     /// Since when it has been told and not taken it.
@@ -230,8 +227,11 @@ impl Device {
     }
 
     fn decide(&self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {
+        // One that was started is told what it is whatever becomes of the
+        // want: until it knows, it does not know to sleep either.
+        let wanted = seen.wanted || self.started;
         let Some(asked) = &entry.asked else {
-            return match (entry.deleted, seen.wanted) {
+            return match (entry.deleted, wanted) {
                 (true, _) => Next::Do(Do::Forget),
                 (false, true) => Next::Do(Do::Name),
                 (false, false) => Next::Rest,
@@ -247,7 +247,7 @@ impl Device {
         if seen.linked && !seen.resting {
             return self.look_after(seen, facts, now);
         }
-        if !seen.wanted {
+        if !wanted {
             // One that cannot stop itself is stopped from here.
             let stops = seen.linked && seen.resting && facts.sleeps_itself.is_none();
             return match (&self.view, stops) {
@@ -329,6 +329,7 @@ impl Device {
                 self.came_up();
                 self.restarting = false;
                 self.owes = true;
+                self.started = true;
                 self.deadline_at = facts.deadline.map(|ahead| now + ahead.as_millis() as Ms);
             }
             (Do::Stop(_), _) => {
@@ -342,6 +343,7 @@ impl Device {
             }
             (Do::Tell { .. }, _) => {
                 self.owes = false;
+                self.started = false;
                 self.told_at = Some(now);
                 self.untold_since = None;
                 self.not_before = now + LOOK;
@@ -428,6 +430,7 @@ impl Device {
 
     fn went_down(&mut self) {
         self.told_at = None;
+        self.started = false;
         self.untold_since = None;
         self.up_at = None;
         self.has_linked = false;

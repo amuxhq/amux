@@ -151,11 +151,7 @@ impl InstallationService for FrontDoor {
             .apply(&runtime, config)
             .await
             .map_err(crate::grpc::status)?;
-        let edge = runtime.edge();
-        let pubkey = edge.map(|edge| edge.public_key().to_vec());
-        Ok(Response::new(ApplySandboxResponse {
-            pubkey: pubkey.unwrap_or_default(),
-        }))
+        Ok(Response::new(ApplySandboxResponse {}))
     }
 
     async fn get_settings(

@@ -149,7 +149,9 @@ pub mod harness {
     pub use agent_dir::SystemClock;
     pub use link_layer::auth::claims::Tier;
     pub use link_layer::discovery::{Advertisement, Discovery, DiscoveryEvent, ScriptedDiscovery};
-    pub use link_layer::identity::{device_key_path, load_or_create_device_identity_in};
+    pub use link_layer::identity::{
+        DeviceIdentity, device_key_path, load_or_create_device_identity_in,
+    };
     pub use link_layer::link::ByteStream;
     pub use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
     pub use link_layer::routing::LiveRoute;

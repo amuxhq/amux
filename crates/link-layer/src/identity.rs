@@ -113,6 +113,15 @@ impl DeviceIdentity {
         Self::from_parts(host_id, generate_device_key()?)
     }
 
+    /// A new device key for a host that is not there yet: the secret, as
+    /// [`install_device_key`] takes it there, and the key it answers under.
+    pub fn new_key() -> Result<(Vec<u8>, Vec<u8>), IdentityError> {
+        let secret = generate_device_key()?;
+        let public = parse_device_key(&secret)?;
+        let public = public.public_key().as_ref().to_vec();
+        Ok((secret, public))
+    }
+
     fn from_parts(host_id: HostId, private_key_pkcs8: Vec<u8>) -> Result<Self, IdentityError> {
         let key_pair = parse_device_key(&private_key_pkcs8)?;
         Ok(Self {
@@ -586,6 +595,18 @@ pub fn load_or_create_device_identity_in(
     }
     let private_key_pkcs8 = load_or_create_device_key(&key_path)?;
     DeviceIdentity::from_parts(host_id, private_key_pkcs8)
+}
+
+/// Keeps `secret` as the device key in `data_dir`, unless there is one.
+pub fn install_device_key(data_dir: &Path, secret: &[u8]) -> Result<(), IdentityError> {
+    parse_device_key(secret)?;
+    ensure_data_dir(data_dir)?;
+    match create_private_file(&device_key_path(data_dir), secret) {
+        Err(IdentityError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(())
+        }
+        done => done,
+    }
 }
 
 fn load_or_create_device_key(path: &Path) -> Result<Vec<u8>, IdentityError> {

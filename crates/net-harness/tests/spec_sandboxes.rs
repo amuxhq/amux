@@ -70,7 +70,7 @@ async fn tell(
     provider: &Folders,
     machine: &MachineRef,
     config: &wire::SandboxConfig,
-) -> Result<Vec<u8>, ProviderError> {
+) -> Result<(), ProviderError> {
     use prost::Message as _;
     let ran = provider
         .run(machine, APPLY, &config.encode_to_vec())
@@ -140,8 +140,11 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
     let name = MachineName::new("abc123", id.as_bytes(), 1);
     let size = provider.facts().default_size;
     let machine = provider.create(&name, &From::Base, size).await.unwrap().id;
-    let pubkey = tell(&provider, &machine, &config).await.unwrap();
-    config.pubkey = pubkey.clone();
+    let (identity, pubkey) = node::harness::DeviceIdentity::new_key().unwrap();
+    config.pubkey.clone_from(&pubkey);
+    config.identity = identity;
+    tell(&provider, &machine, &config).await.unwrap();
+    config.identity.clear();
     let sandbox = wire::SharedDevice {
         name: "sandbox".into(),
         pubkey,
@@ -192,10 +195,7 @@ async fn a_sandbox_does_its_task_sleeps_and_wakes_with_no_memory_and_its_copies_
     assert!(refused.is_err(), "a machine without its disk was set up");
     assert!(!stock.exists(), "something was made on it");
     until_power(&provider, Power::Running).await;
-    assert_eq!(
-        tell(&provider, &machine, &config).await.as_ref(),
-        Ok(&config.pubkey)
-    );
+    tell(&provider, &machine, &config).await.unwrap();
     until("the desk to reach it again", || async {
         match desk.via(id).await {
             LiveRoute::Relay => Ok(()),

@@ -17,6 +17,7 @@ use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnReal, Real};
 use support::*;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
@@ -87,6 +88,40 @@ fn forgetful() -> Traits {
         runs_early: true,
         ..quick
     }
+}
+
+/// Starts what answers in GitHub's place, and says where it is. It knows one
+/// account, by its token, and nothing else.
+async fn github() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        // More than any story asks.
+        for _ in 0..100 {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let mut asked = Vec::new();
+            while !asked.ends_with(b"\r\n\r\n") && asked.len() < 1 << 16 {
+                if stream.read_buf(&mut asked).await.unwrap_or(0) == 0 {
+                    break;
+                }
+            }
+            let asked = String::from_utf8_lossy(&asked).to_lowercase();
+            let known = format!("authorization: bearer {NEW_GITHUB_TOKEN}\r\n");
+            let (status, body) =
+                match asked.starts_with("get /user ") && asked.contains(&known.to_lowercase()) {
+                    true => ("200 OK", r#"{"login":"ada-shops","id":4217,"name":"Ada"}"#),
+                    false => ("404 Not Found", "{}"),
+                };
+            let length = body.len();
+            let answer = format!(
+                "HTTP/1.1 {status}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+            );
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    at
 }
 
 type Slot = Arc<Mutex<Option<Arc<dyn SandboxProvider>>>>;
@@ -215,11 +250,18 @@ impl World {
             }
             topology = topology.host_decl(device);
         }
+        let github = match &real {
+            None => Some(github().await),
+            Some(_) => None,
+        };
         let options = NetOptions {
             clock: ClockMode::Wall,
             launch: Some(Arc::new(move |name, launch| {
                 launch.accounts = accounts.clone();
                 launch.runs_programs = name != PHONE;
+                if let Some(github) = &github {
+                    launch.github_api.clone_from(github);
+                }
             })),
             ..NetOptions::default()
         };
@@ -1334,6 +1376,29 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
         })
         .await
         .unwrap();
+    world.end().await;
+}
+
+/// A phone has no Git that says whose commits are, so in a sandbox it starts
+/// they are by the GitHub account its person's sandboxes are signed in with.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_in_a_sandbox_a_phone_started_is_by_its_persons_github_account() {
+    let world = World::new(&[PHONE], quick(), two_turns()).await;
+    let sign_in = wire::SharedSignIn {
+        secret: NEW_GITHUB_TOKEN.into(),
+        ..wire::SharedSignIn::default()
+    };
+    let phone = world.net.runtime(PHONE).unwrap();
+    let kept = phone
+        .shared()
+        .set("sign-in/github", sign_in.encode_to_vec());
+    kept.unwrap();
+    drop(phone);
+    world.start(PHONE).await;
+    world.until_says(PHONE, OPENED).await;
+    let commits = "git commit --quiet --allow-empty -m Dust && git log -1 --format='%an <%ae>'";
+    let by = world.on_machine(&format!("{IN_SHOP}; {commits}")).await;
+    assert_eq!(by, "ada-shops <4217+ada-shops@users.noreply.github.com>\n");
     world.end().await;
 }
 

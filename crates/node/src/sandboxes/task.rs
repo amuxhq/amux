@@ -163,7 +163,11 @@ impl ProfileRuntime {
             .as_ref()
             .and_then(|starter| starter.agent.as_ref());
         let waits = waits.map(|agent| agent.incarnation);
-        let (git_name, git_email) = git_person().await;
+        // A phone has no Git to ask.
+        let (git_name, git_email) = match self.launch().runs_programs {
+            true => git_person().await,
+            false => Default::default(),
+        };
         let repository = (!sandbox.repository.is_empty()).then(|| SandboxRepository {
             address: sandbox.repository.clone(),
             start_from: sandbox.start_from.clone(),
@@ -307,6 +311,27 @@ impl ProfileRuntime {
     /// What the sandbox `id`, started here, is still to be handed.
     pub(super) fn task_for(&self, id: HostId) -> Option<SandboxConfig> {
         SandboxConfig::decode(&*std::fs::read(self.task_path(id)).ok()?).ok()
+    }
+
+    /// Has the commits made in a sandbox be by its person's GitHub account
+    /// where the device that started it could not say who they are by. Asked
+    /// as the task is handed over, so that the chat opens without waiting for
+    /// GitHub; without an answer Git makes a name up from the machine's.
+    pub(super) async fn say_who_commits(&self, repository: &mut SandboxRepository) {
+        if !repository.git_name.is_empty() && !repository.git_email.is_empty() {
+            return;
+        }
+        let Some((name, email)) = self.github_committer().await else {
+            return;
+        };
+        for (known, github) in [
+            (&mut repository.git_name, name),
+            (&mut repository.git_email, email),
+        ] {
+            if known.is_empty() {
+                *known = github;
+            }
+        }
     }
 
     /// The sandbox `id` has its task, or never will.

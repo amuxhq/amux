@@ -856,7 +856,9 @@ async fn a_real_claude_sets_a_repository_up() {
             }
             // Its agent hears of one that does not work, and has another turn.
             let telling = run.tells && run.standing() == wire::SetUpStanding::Failed;
-            if phase == Some(wire::Phase::Idle) && !copying && !telling {
+            // One that asks its person about the task is done with the setup.
+            let done = [Some(wire::Phase::Idle), Some(wire::Phase::NeedsYou)].contains(&phase);
+            if done && !copying && !telling {
                 break;
             }
             if tokio::time::Instant::now() > most {

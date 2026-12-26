@@ -9,7 +9,7 @@ name=$1
 # A sandbox's first start on a new server waits for this download.
 limit=$((2 * 1000 * 1000 * 1000))
 
-docker build --quiet --tag "$name" .
+docker buildx build --quiet --load --tag "$name" .
 docker run --rm --volume "$PWD/check.sh:/check.sh:ro" "$name" bash /check.sh
 size=$(docker save "$name" | zstd -9 -T0 | wc -c)
 echo "$name: $((size / 1000000)) MB compressed"

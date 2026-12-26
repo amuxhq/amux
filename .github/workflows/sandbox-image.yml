@@ -1,0 +1,47 @@
+name: Sandbox image
+
+# Builds the image sandboxes start from and checks it, by hand, when
+# something in sandbox/ or what it installs should move. Publishing is its
+# own choice in the dialog. A published version never changes: amux names the
+# one it uses by digest, in sandbox/image.txt, and the last step prints the
+# line to put there.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it to ghcr.io
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/sandbox:${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner's own builder can't compress with zstd. One builder for
+      # both means what is pushed is what was checked.
+      - run: docker buildx create --use --driver docker-container
+      - name: Build and check
+        if: ${{ !inputs.publish }}
+        run: sandbox/build.sh "$IMAGE"
+      - name: Build, check and publish
+        if: ${{ inputs.publish }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          sandbox/build.sh "$IMAGE" --push
+          digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{.Manifest.Digest}}')
+          echo "sandbox/image.txt: \`${IMAGE%:*}@$digest\`" >> "$GITHUB_STEP_SUMMARY"

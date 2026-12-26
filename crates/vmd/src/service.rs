@@ -34,9 +34,10 @@ pub struct Config {
     pub memory_mib: u64,
     /// What sandboxes may take on disk, as the person said it.
     pub disk_bytes: u64,
-    /// What stays free where the machines are, which comes to the same and
-    /// is what is checked: clones share blocks, so adding up files would
-    /// count them many times.
+    /// What was free beyond that where the machines are, and stays free:
+    /// none in a filesystem of their own. What is free is what is checked,
+    /// because clones share blocks and adding up files would count them many
+    /// times.
     pub leave_free: u64,
     pub network: [u8; 2],
     /// The sandbox image, by a name that never changes what it means.
@@ -46,6 +47,14 @@ pub struct Config {
 }
 
 impl Config {
+    fn limits(&self) -> Limits {
+        Limits {
+            memory_mib: self.memory_mib,
+            disk_bytes: self.disk_bytes,
+            leave_free: self.leave_free,
+        }
+    }
+
     pub fn read(root: &Path) -> Result<Self> {
         Ok(serde_json::from_slice(&fs::read(
             root.join("config.json"),
@@ -327,10 +336,7 @@ impl Service {
     /// that takes only memory files nobody has woken for a day.
     fn admit(&self, except: &str, size: Size) -> Done<()> {
         let config = self.config();
-        let limits = Limits {
-            memory_mib: config.memory_mib,
-            leave_free: config.leave_free,
-        };
+        let limits = config.limits();
         let others: Vec<_> = {
             let machines = lock(&self.machines);
             let others = machines.values().filter(|held| held.machine.name != except);
@@ -378,6 +384,28 @@ impl Service {
                 config.disk_bytes >> 30
             ))),
         }
+    }
+
+    /// Puts every machine to sleep when the disk is about to run out. None
+    /// wakes again until something is deleted.
+    pub fn keep_room(self: &Arc<Self>) -> Result<()> {
+        let awake: Vec<_> = {
+            let machines = lock(&self.machines);
+            let awake = machines.values().filter(|held| {
+                lock(&held.work).want == Want::Awake && held.machine.place.is_alive()
+            });
+            awake.cloned().collect()
+        };
+        let sizes = awake.iter().map(|held| lock(&held.made).size.memory_mib);
+        let mib = sizes.map(u64::from).sum();
+        if !vm_core::is_running_out(self.config().limits(), mib, self.free()?) {
+            return Ok(());
+        }
+        for held in &awake {
+            tracing::warn!(machine = held.machine.name, "asleep: the disk is full");
+            self.carry(held, Want::Asleep);
+        }
+        Ok(())
     }
 
     /// Brings a machine to `want` on a thread of its own, from here on: a

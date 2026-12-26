@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use wire::{
-    ErrorCode, PreviewDeleteSandboxResponse, SandboxTrouble, SleepRequest, UnpushedWork,
-    WatchSandboxRequest,
+    ErrorCode, PreviewDeleteSandboxResponse, SandboxPower, SandboxTrouble, SleepRequest,
+    UnpushedWork, WatchSandboxRequest,
 };
 
 use super::{Runtime, Standing, Unit, awake};
@@ -29,8 +29,22 @@ impl ProfileRuntime {
     /// Puts the sandbox to sleep, if it is up and nothing is at work there.
     pub(crate) async fn sleep_now(&self, id: HostId) -> Result<(), wire::Error> {
         let unit = self.sandbox_unit(id)?;
-        if !unit.standing().borrow().up {
-            return Ok(());
+        let rests = unit
+            .said
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|said| said.resting);
+        // Asked of the link, as how it stands is only found out again once
+        // the provider has answered what it was asked last.
+        if !self.is_linked(id) || rests {
+            return match unit.standing().borrow().power {
+                SandboxPower::Starting => Err(wire_error(
+                    ErrorCode::FailedPrecondition,
+                    "the sandbox is only just starting",
+                )),
+                _ => Ok(()),
+            };
         }
         let channel = self.reach(id).await;
         let channel = channel.map_err(|why| why.error(&self.host_name(id)))?;

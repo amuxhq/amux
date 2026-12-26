@@ -292,6 +292,7 @@ fn connecting(screens: &Screens) {
     at.show(screens, "sandboxes.connect");
     let key = FieldId::SandboxKey(at.window.profile());
     at.window.app.type_into(&key, "boat_not_a_key");
+    at.show(screens, "sandboxes.connect-typed");
     at.choose_in_sheet("Connect");
     at.show(screens, "sandboxes.connect-refused");
 }

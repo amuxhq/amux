@@ -317,6 +317,8 @@ pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Wh
         let line = line_field(("sandbox", secret), &field.given, SMALL_CODE, typed)
             .placeholder(&field.label)
             .on(Key::Enter, enter);
+        // Whoever looks over a shoulder is not to read it.
+        let line = if secret { line.secret() } else { line };
         boxed(
             line,
             &field.label,

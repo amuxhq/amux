@@ -513,6 +513,12 @@
       "why": "Not drawn by the phones and the terminal yet."
     },
     {
+      "name": "sandboxes.connect-typed",
+      "shows": "The same with a key written, which does not show.",
+      "clients": ["desktop"],
+      "why": "Not drawn by the phones and the terminal yet."
+    },
+    {
       "name": "sandboxes.connect-refused",
       "shows": "The provider refused the key.",
       "clients": ["desktop"],

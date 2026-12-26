@@ -29,9 +29,15 @@ const UNIT: &str = "/etc/systemd/system/amux-vmd.service";
 /// The networks machines may be given, the first that is free here.
 const NETWORKS: [[u8; 2]; 4] = [[10, 213], [10, 147], [172, 29], [10, 61]];
 
-/// The names of the sandboxes on this server.
+/// The names of the sandboxes on this server. Those on a pool that isn't
+/// mounted, its service being off, are there all the same.
 pub fn sandboxes() -> Result<Vec<String>> {
-    let machines = Path::new(ROOT).join("store/machines");
+    sandboxes_in(Path::new(ROOT))
+}
+
+fn sandboxes_in(root: &Path) -> Result<Vec<String>> {
+    mount_pool(root)?;
+    let machines = root.join("store/machines");
     if !machines.exists() {
         return Ok(Vec::new());
     }
@@ -588,6 +594,18 @@ pub fn make_pool(root: &Path, bytes: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One that can't be mounted isn't one with nothing on it.
+    #[test]
+    fn sandboxes_that_cannot_be_looked_for_are_not_none() {
+        let root = std::env::temp_dir().join(format!("vmd-pool-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        assert!(sandboxes_in(&root).unwrap().is_empty());
+        fs::write(root.join("pool"), "torn").unwrap();
+        let found = sandboxes_in(&root);
+        clear(&root).unwrap();
+        found.unwrap_err();
+    }
 
     #[test]
     fn a_network_in_use_is_passed_over() {

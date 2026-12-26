@@ -112,6 +112,26 @@ impl Machine {
         )?)
     }
 
+    /// Has it start with what `made` says from now on. Its memory is of the
+    /// size it had, and goes first: cut off in between, it starts from its
+    /// disk at that size, and is asked again.
+    pub fn resize(&self, made: &Made) -> Result<()> {
+        self.drop_memory()?;
+        self.write_made(made)
+    }
+
+    /// Has it start from its disk next. Its memory goes whole or not at all.
+    pub fn drop_memory(&self) -> Result<()> {
+        let old = self.file("memory.old");
+        clear(&old)?;
+        match fs::rename(self.file("memory"), &old) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            moved => moved?,
+        }
+        sync_dir(&self.dir)?;
+        Ok(clear(&old)?)
+    }
+
     pub fn file(&self, name: &str) -> PathBuf {
         self.dir.join(name)
     }
@@ -221,13 +241,7 @@ impl Machine {
                 fs::remove_file(&before)?;
                 sync_dir(&self.dir)?;
             }
-            Step::DropMemory => {
-                let old = self.file("memory.old");
-                clear(&old)?;
-                fs::rename(&memory, &old)?;
-                sync_dir(&self.dir)?;
-                clear(&old)?;
-            }
+            Step::DropMemory => self.drop_memory()?,
             Step::Boot => {
                 let own = self.file("tools");
                 // A server that has only just started may still be looking for
@@ -451,5 +465,52 @@ pub fn drive(
             }
             Err(error) => return Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever stops a change of size, the memory of the old one is never
+    /// there with the new one written down: it would wake with more than is
+    /// counted.
+    #[test]
+    fn a_change_of_size_cut_off_leaves_no_memory_of_another() {
+        let dir = std::env::temp_dir().join(format!("vmd-size-{}", std::process::id()));
+        clear(&dir).unwrap();
+        fs::create_dir_all(dir.join("memory")).unwrap();
+        let machine = Machine {
+            name: "one".into(),
+            dir: dir.clone(),
+            place: Place {
+                network: [10, 213],
+                number: 0,
+            },
+        };
+        let size = |memory_mib| Size {
+            cpus: 2,
+            memory_mib,
+        };
+        let mut made = Made {
+            number: 0,
+            copy: None,
+            asked: size(8192),
+            size: size(4096),
+            at_ms: 0,
+            links_to: None,
+        };
+        // It can't be written over a folder.
+        fs::create_dir_all(dir.join("made.json/in-the-way")).unwrap();
+        assert_eq!(machine.memory(), Memory::Ready);
+        machine.resize(&made).unwrap_err();
+        assert_eq!(machine.memory(), Memory::None);
+
+        clear(&dir.join("made.json")).unwrap();
+        made.size = size(2048);
+        machine.resize(&made).unwrap();
+        let written = fs::read(dir.join("made.json")).unwrap();
+        assert_eq!(serde_json::from_slice::<Made>(&written).unwrap(), made);
+        clear(&dir).unwrap();
     }
 }

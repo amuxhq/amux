@@ -20,6 +20,7 @@ use support::ground::{Ground, OnReal, Real};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
+use wire::connect_sandbox_provider_request::Step as Connect;
 use wire::program_sign_in_card::State as Card;
 use wire::sandbox_service_client::SandboxServiceClient;
 use wire::sign_in_for_sandboxes_request::Step as SignInStep;
@@ -320,7 +321,8 @@ impl World {
         let account = wire::SharedSandboxProvider {
             kind: wire::SandboxProviderKind::Boat as i32,
             key: "key".into(),
-            label: "ada".into(),
+            // As the pretend provider names it.
+            label: "pretend".into(),
             mark: ground.mark(),
             server_host_id,
         };
@@ -817,6 +819,72 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     world.end().await;
 }
 
+/// On an account that does not pay, nothing would reach a machine at a
+/// provider's: none is made, however long a task waits, and it is once the
+/// account pays.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_machine_is_made_until_the_account_pays() {
+    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let free = net_harness::TierDecl::Free;
+    world.net.set_tier("ada", free).await.unwrap();
+    world.start("desk").await;
+    let mut service = world.service("desk").await;
+    let asked = wire::SubscribeSandboxesRequest {};
+    let said = service.subscribe_sandboxes(asked).await.unwrap();
+    until_said(&mut said.into_inner(), "that it needs Pro", |said| {
+        let sandbox = said.sandboxes.first()?;
+        (sandbox.trouble() == wire::SandboxTrouble::NeedsPro).then_some(())
+    })
+    .await;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(world.machines().await, []);
+    }
+
+    let pro = net_harness::TierDecl::Pro;
+    world.net.set_tier("ada", pro).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
+/// A sandbox stays when its account is disconnected, and cannot be used until
+/// that is connected again. It is the same one then, with its chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_is_there_again_once_its_account_is_connected_again() {
+    let world = World::new(&["desk"], quick(), many_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", "Reply 1.").await;
+    world.until_power(Power::Asleep).await;
+    let before = world.machines().await;
+    let mut service = world.service("desk").await;
+    let disconnect = wire::DisconnectSandboxProviderRequest {
+        provider_id: world.account.as_bytes().to_vec(),
+    };
+    service
+        .disconnect_sandbox_provider(disconnect)
+        .await
+        .unwrap();
+    let refused = world.send("desk", "Again.").await.unwrap_err();
+    assert!(
+        refused.to_string().contains("no longer connected"),
+        "{refused}"
+    );
+    assert_eq!(world.machines().await, before);
+
+    let steps = [
+        Connect::Kind(wire::SandboxProviderKind::Boat as i32),
+        Connect::Key("another-key".into()),
+    ]
+    .map(|step| wire::ConnectSandboxProviderRequest { step: Some(step) });
+    let events = service.connect_sandbox_provider(futures_util::stream::iter(steps));
+    let mut events = events.await.unwrap().into_inner();
+    while events.message().await.unwrap().is_some() {}
+    world.send("desk", "Again.").await.unwrap();
+    world.until_turns("desk", 2).await;
+    assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
 /// Work that is about no repository is done in the machine's home.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_with_no_repository_is_done_in_the_home_folder() {
@@ -1093,6 +1161,122 @@ async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
     world.end().await;
 }
 
+/// A chat another device starts while the last one is being deleted is never
+/// taken with the machine: it is refused, as the sandbox is ending. Here Git
+/// takes as long as the other device needs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_started_as_the_last_is_deleted_is_refused() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    for device in ["desk", "laptop"] {
+        world.until_says(device, OPENED).await;
+    }
+    let slow = "printf '#!/bin/sh\ntouch ~/looking\nfor i in $(seq 200); do \
+        test -e ~/go && break; sleep 0.1; done\nexit 1\n' > ~/slow && chmod +x ~/slow";
+    world
+        .on_machine(&format!(
+            "{slow} && {IN_SHOP} && git config core.fsmonitor ~/slow"
+        ))
+        .await;
+    let desk = world.net.person("desk").await.unwrap();
+    let laptop = world.net.person("laptop").await.unwrap();
+    let (chat, last) = (world.chat(), desk.clone());
+    let deleting = tokio::spawn(async move { last.agent(&chat).delete(true).await });
+    let looks = world.until("Git to be asked", || async {
+        let said = world.on_machine("ls ~").await;
+        said.contains("looking").then_some(()).ok_or(said)
+    });
+    looks.await.unwrap();
+
+    let sandbox = world.sandbox;
+    let mut starting = tokio::spawn(async move {
+        let another = wire::CreateAgentRequest {
+            folder: "/".into(),
+            provider: "claude".into(),
+            ..wire::CreateAgentRequest::default()
+        };
+        let sandbox = laptop.host(sandbox.as_bytes());
+        sandbox.agents().create(another).await
+    });
+    let early = tokio::time::timeout(Duration::from_secs(3), &mut starting).await;
+    assert!(early.is_err(), "it was started: {early:?}");
+    world.on_machine("touch ~/go").await;
+    deleting.await.unwrap().unwrap();
+    let refused = starting.await.unwrap().unwrap_err().to_string();
+    assert!(refused.contains("last chat was deleted"), "{refused}");
+    drop(desk);
+    world.until_nowhere().await;
+    world.end().await;
+}
+
+/// Two chats deleted at once, each by its own device, leave no machine with
+/// none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_goes_when_its_last_two_chats_are_deleted_at_once() {
+    let world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("laptop", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    let laptop = world.net.person("laptop").await.unwrap();
+    let another = wire::CreateAgentRequest {
+        folder: "/".into(),
+        provider: "claude".into(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let sandbox = desk.host(world.sandbox.as_bytes());
+    let another = sandbox.agents().create(another).await.unwrap();
+    let another = wire::AgentRef {
+        host_id: another.host_id,
+        agent_id: another.agent_id,
+    };
+    let chat = world.chat();
+    let (one, other) = (desk.agent(&chat), laptop.agent(&another));
+    let (one, other) = tokio::join!(one.delete(true), other.delete(true));
+    one.unwrap();
+    other.unwrap();
+    world.until_nowhere().await;
+    world.end().await;
+}
+
+/// What the first chat left in the repository is asked about when the last
+/// one goes, wherever that one works, and so is a clone an agent made
+/// somewhere of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_is_not_deleted_over_work_of_a_chat_that_went_before() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    let another = wire::CreateAgentRequest {
+        folder: "/".into(),
+        provider: "claude".into(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let sandbox = desk.host(world.sandbox.as_bytes());
+    let another = sandbox.agents().create(another).await.unwrap();
+    let another = wire::AgentRef {
+        host_id: another.host_id,
+        agent_id: another.agent_id,
+    };
+    let own = "git init -q ~/notes && echo 1 > ~/notes/a && echo 2 > ~/notes/b";
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt && {own}"))
+        .await;
+    desk.agent(&world.chat()).delete(false).await.unwrap();
+
+    let refused = desk.agent(&another).delete(false).await.unwrap_err();
+    let refused = refused.to_string();
+    for left in ["1 changed file in ", "2 changed files in "] {
+        assert!(refused.contains(left), "{refused}");
+    }
+    assert_eq!(world.machines().await.len(), 1);
+
+    desk.agent(&another).delete(true).await.unwrap();
+    drop(desk);
+    world.until_nowhere().await;
+    world.end().await;
+}
+
 /// Each of two devices has what the sandbox has after every sleep, whichever
 /// of them woke it.
 #[tokio::test(flavor = "multi_thread")]
@@ -1199,7 +1383,7 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     };
     let facts = folders.facts();
     assert_eq!(account.provider_id, world.account.as_bytes());
-    assert_eq!((&*account.label, account.trouble), ("ada", 0));
+    assert_eq!((&*account.label, account.trouble), ("pretend", 0));
     assert_eq!(account.sizes.len(), facts.sizes.len());
     assert_eq!(account.resizes, facts.resizes);
     assert_eq!(first.sandboxes, []);

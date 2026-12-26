@@ -191,7 +191,8 @@ pub struct Device {
     used: bool,
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
-    /// It did not take what it was told for so long that it is let go.
+    /// It did not take what it was told for so long that it is let go, or
+    /// there is nothing to tell it that would have it linked.
     given_up: bool,
     /// When it was first seen running, since it last came up.
     up_at: Option<Ms>,
@@ -224,8 +225,8 @@ impl Device {
         self.trouble.as_ref()
     }
 
-    /// It never took what it was told, and is stopped and left until
-    /// [`Self::try_now`].
+    /// It never took what it was told, or was refused what it links with, and
+    /// is stopped and left until [`Self::try_now`].
     pub fn given_up(&self) -> bool {
         self.given_up
     }
@@ -255,8 +256,12 @@ impl Device {
     }
 
     /// The person asked for it again, or changed something at the provider:
-    /// what waited is tried now.
+    /// what waited is tried now, and what stood in the way may no longer.
     pub fn try_now(&mut self) {
+        // Nothing done here finds a machine that is gone.
+        if self.trouble != Some(ProviderError::Gone) {
+            self.trouble = None;
+        }
         self.not_before = 0;
         self.wait = 0;
         self.given_up = false;
@@ -361,6 +366,7 @@ impl Device {
         if self.given_up {
             return match &self.view {
                 View::Unknown => Next::Do(Do::List),
+                View::There(_, Power::Starting) => Next::Do(Do::List),
                 View::There(id, Power::Running) => Next::Do(Do::Stop(id.clone())),
                 _ => Next::Rest,
             };
@@ -522,6 +528,16 @@ impl Device {
         }
         self.not_before = now + self.wait;
         self.trouble = Some(error);
+    }
+
+    /// What it links with was refused, and is until its person does something
+    /// about their account. A machine up meanwhile would be paid for and
+    /// reached by nobody.
+    pub fn refused(&mut self, error: ProviderError, now: Ms) {
+        self.failed(error, now);
+        self.given_up = true;
+        self.wait = 0;
+        self.not_before = now;
     }
 
     fn listed(&mut self, entry: &Entry, listing: &Listing, now: Ms) {

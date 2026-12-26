@@ -130,9 +130,21 @@ impl AgentService for Agents {
         let request = request.into_inner();
         let runtime = self.runtime()?;
         let prompt = request.initial_prompt.clone();
-        let created = crate::create::create(&*runtime, &caller, request)
-            .await
-            .map_err(status)?;
+        let created = match runtime.sandboxed().cloned() {
+            None => crate::create::create(&*runtime, &caller, request).await,
+            // Finished whether or not the caller stays, so that what it
+            // starts is counted.
+            Some(sandboxed) => {
+                let (runtime, caller) = (runtime.clone(), caller.clone());
+                let creating = tokio::spawn(async move {
+                    let create = crate::create::create(&*runtime, &caller, request);
+                    sandboxed.begin(create).await
+                });
+                let created = creating.await;
+                created.map_err(|error| Status::internal(error.to_string()))?
+            }
+        };
+        let created = created.map_err(status)?;
         let kind = telemetry::kind(created.kind(), &created.provider);
         let first = first_prompt(kind, prompt.as_ref());
         if let Some(kind) = kind {
@@ -234,13 +246,9 @@ impl AgentService for Agents {
         // Finished whether or not the caller stays, as the delete is: the
         // sandbox would be left with nothing in it.
         let deleting = tokio::spawn(async move {
-            let (agent, discard) = (&request.agent_id, request.discard_changes);
-            let last = sandboxed.goes_with(&runtime, agent, discard).await?;
-            let deleted = own_agents::delete(&*runtime, &caller, request).await?;
-            if last {
-                sandboxed.mark_over();
-            }
-            Ok(deleted)
+            let (agent, discard) = (request.agent_id.clone(), request.discard_changes);
+            let delete = own_agents::delete(&*runtime, &caller, request);
+            sandboxed.end(&runtime, &agent, discard, delete).await
         });
         let deleted = deleting.await;
         let deleted = deleted.map_err(|error| Status::internal(error.to_string()))?;

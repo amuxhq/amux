@@ -423,7 +423,7 @@ impl Service {
                         continue;
                     };
                     if held.machine.asleep_with().is_some() {
-                        clear(&held.machine.file("memory"))?;
+                        held.machine.drop_memory()?;
                     }
                 }
                 Ok(())
@@ -637,17 +637,19 @@ impl Service {
         Ok(())
     }
 
-    /// Changes what a sleeping machine starts with. Its memory is of the
-    /// old size, so it starts from its disk.
+    /// Changes what a sleeping machine starts with, from its disk.
     fn resize(&self, held: &Held, size: Size) -> Result<()> {
         let _turn = lock(&held.turn);
         let mut made = lock(&held.made);
         if made.size == size || held.machine.place.is_alive() {
             return Ok(());
         }
-        made.size = size;
-        held.machine.write_made(&made)?;
-        clear(&held.machine.file("memory"))?;
+        let new = Made {
+            size,
+            ..made.clone()
+        };
+        held.machine.resize(&new)?;
+        *made = new;
         Ok(())
     }
 

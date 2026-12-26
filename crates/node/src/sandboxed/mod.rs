@@ -11,6 +11,8 @@
 //! it was, and nothing of it is in the store or the core, which reports
 //! carry copies of.
 
+use std::collections::BTreeSet;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -223,20 +225,29 @@ fn is_online(runtime: &ProfileRuntime, host: &[u8]) -> bool {
         .is_some_and(|entry| matches!(entry.reach(), Some(wire::trusted::Reach::Online(_))))
 }
 
-/// In the root, once the sandbox's last chat was deleted.
+/// In the root, where on the machine there may be work.
+const TREES: &str = "trees";
+/// In the root, from just before the sandbox's last chat is deleted. With a
+/// chat there it says nothing: that deletion was cut off, or failed.
 const IS_OVER: &str = "over";
 
-/// Whether `agent` is the only chat of `own` among `rows`, each an agent and
-/// its parent. One started by another agent here is that chat's, not a chat.
+/// The chats of `own` among `rows`, each an agent and its parent. One started
+/// by another agent here is that chat's, not a chat.
+fn chats<'a>(
+    rows: impl Iterator<Item = (&'a AgentKey, Option<&'a AgentKey>)>,
+    own: &[u8],
+) -> impl Iterator<Item = &'a [u8]> {
+    rows.filter(move |(row, parent)| row.host == own && parent.is_none_or(|of| of.host != own))
+        .map(|(row, _)| row.agent.as_slice())
+}
+
+/// Whether `agent` is the only chat of `own` among `rows`.
 fn is_last<'a>(
     rows: impl Iterator<Item = (&'a AgentKey, Option<&'a AgentKey>)>,
     own: &[u8],
     agent: &[u8],
 ) -> bool {
-    let mut chats = rows
-        .filter(|(row, parent)| row.host == own && parent.is_none_or(|of| of.host != own))
-        .map(|(row, _)| row.agent.as_slice());
-    chats.next() == Some(agent) && chats.next().is_none()
+    chats(rows, own).eq([agent])
 }
 
 /// `unpushed` as a person reads it.
@@ -255,6 +266,7 @@ fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
         ]
         .into_iter()
         .flatten()
+        .chain((!work.unknown.is_empty()).then(|| "what Git could not read".to_owned()))
         .collect();
         format!("{} in {}", parts.join(", "), work.folder)
     });
@@ -280,9 +292,12 @@ pub(crate) struct Sandboxed {
     part: Mutex<SetUpKept>,
     /// The repository is being set up here, on a clean machine.
     trying: AtomicBool,
+    trees: Arc<Mutex<BTreeSet<PathBuf>>>,
     state: watch::Sender<SandboxState>,
     /// One telling at a time.
     applying: tokio::sync::Mutex<()>,
+    /// Held shared to start an agent, and alone to delete one.
+    chats: Arc<tokio::sync::RwLock<()>>,
     /// One start of its agent at a time.
     starting: tokio::sync::Mutex<()>,
     signing: Mutex<Option<sign_in::Signing>>,
@@ -314,6 +329,11 @@ impl Sandboxed {
         let part = setup::kept(root)?;
         let mut state = SandboxState::default();
         setup::says(&part, &mut state);
+        let trees = match std::fs::read(root.join(TREES)) {
+            Ok(trees) => serde_json::from_slice(&trees)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
+            Err(error) => return Err(error),
+        };
         Ok(kept(root)?.map(|config| {
             Arc::new(Self {
                 root: root.to_owned(),
@@ -322,11 +342,10 @@ impl Sandboxed {
                 now: Mutex::default(),
                 part: Mutex::new(part),
                 trying: AtomicBool::new(false),
-                state: watch::Sender::new(SandboxState {
-                    over: root.join(IS_OVER).exists(),
-                    ..state
-                }),
+                trees: Arc::new(Mutex::new(trees)),
+                state: watch::Sender::new(state),
                 applying: tokio::sync::Mutex::new(()),
+                chats: Arc::default(),
                 starting: tokio::sync::Mutex::new(()),
                 signing: Mutex::default(),
             })
@@ -370,10 +389,64 @@ impl Sandboxed {
         Ok(())
     }
 
+    /// Starts an agent here by `create`, unless the last chat was deleted and
+    /// the machine is about to go. None is deleted meanwhile.
+    pub(crate) async fn begin<T>(
+        &self,
+        create: impl Future<Output = Result<T, wire::Error>>,
+    ) -> Result<T, wire::Error> {
+        let _begins = self.chats.read().await;
+        if self.state.borrow().over {
+            let message = "the sandbox's last chat was deleted, and the sandbox goes with it";
+            return Err(wire::Error::new(ErrorCode::FailedPrecondition, message));
+        }
+        create.await
+    }
+
+    /// Deletes `agent` by `delete`, and ends the sandbox with its last chat.
+    /// One at a time, and nothing is started meanwhile: what is counted and
+    /// found here is still so when the chat is gone.
+    pub(crate) async fn end<T>(
+        &self,
+        runtime: &ProfileRuntime,
+        agent: &[u8],
+        discard: bool,
+        delete: impl Future<Output = Result<T, wire::Error>>,
+    ) -> Result<T, wire::Error> {
+        let _alone = self.chats.write().await;
+        let last = self.goes_with(runtime, agent, discard).await?;
+        if last && let Err(error) = os::fs::write_durably(&self.root.join(IS_OVER), &[]) {
+            tracing::warn!(%error, "that the last chat goes is not kept");
+        }
+        let deleted = delete.await?;
+        if last {
+            self.state.send_modify(|state| state.over = true);
+        }
+        Ok(deleted)
+    }
+
+    /// Whether an earlier run deleted the last chat, and may have stopped
+    /// before it could say so. Before anything else is started here.
+    async fn hears_whether_it_is_over(&self, runtime: &ProfileRuntime) {
+        let marked = self.root.join(IS_OVER);
+        if !marked.exists() {
+            return;
+        }
+        let own = runtime.host().as_bytes().to_vec();
+        let rows = runtime.read_store(|store| store.agents()).await;
+        let Ok(Ok(rows)) = rows else { return };
+        let rows = rows.iter().map(|row| (&row.agent, row.parent.as_ref()));
+        if chats(rows, &own).next().is_none() {
+            self.state.send_modify(|state| state.over = true);
+        } else if let Err(error) = std::fs::remove_file(&marked) {
+            tracing::warn!(%error, "a deletion that was cut off stays noted");
+        }
+    }
+
     /// Whether the sandbox goes with `agent`, its last chat: a subagent of
     /// its own, or one chat of several, leaves it as it is. Refused while it
     /// has work that is nowhere else, unless that may be lost.
-    pub(crate) async fn goes_with(
+    async fn goes_with(
         &self,
         runtime: &ProfileRuntime,
         agent: &[u8],
@@ -385,6 +458,9 @@ impl Sandboxed {
         let rows = rows.map_err(failed("reading its chats"))?;
         let rows = rows.iter().map(|row| (&row.agent, row.parent.as_ref()));
         if !is_last(rows, &own, agent) {
+            // Before its row goes, and where it worked with that.
+            let trees = self.trees(runtime).await;
+            trees.map_err(failed("keeping where it worked"))?;
             return Ok(false);
         }
         self.find_unpushed(runtime).await;
@@ -400,14 +476,6 @@ impl Sandboxed {
                 in_words(&unpushed)
             ),
         ))
-    }
-
-    /// Its last chat was deleted. Kept, for a device that hears only later.
-    pub(crate) fn mark_over(&self) {
-        if let Err(error) = std::fs::write(self.root.join(IS_OVER), []) {
-            tracing::warn!(%error, "that the last chat is gone was not kept");
-        }
-        self.state.send_modify(|state| state.over = true);
     }
 
     /// Makes this sandbox what `given` says it should be now.
@@ -510,7 +578,11 @@ impl Sandboxed {
     pub(crate) fn start(self: &Arc<Self>, runtime: &Arc<ProfileRuntime>) -> JoinHandle<()> {
         let sandboxed = self.clone();
         let (at_first, runtime) = (runtime.clone(), Arc::downgrade(runtime));
+        // Nothing has been started or deleted yet.
+        let alone = self.chats.clone().try_write_owned();
         tokio::spawn(async move {
+            sandboxed.hears_whether_it_is_over(&at_first).await;
+            drop(alone);
             // Before its agent starts, which may write to its person at once.
             let telling = sandboxed.applying.lock().await;
             let config = sandboxed.config.lock().unwrap().clone();
@@ -718,31 +790,47 @@ impl Sandboxed {
 
     /// Looks for what would be lost with the machine, for whoever watches.
     pub(crate) async fn find_unpushed(&self, runtime: &ProfileRuntime) {
-        let own = runtime.host().as_bytes().to_vec();
-        let Ok(Ok(agents)) = runtime.read_store(|store| store.agents()).await else {
-            return;
+        let found = match self.trees(runtime).await {
+            Ok(trees) => blocking(move || Ok(work::unpushed(&trees))).await,
+            Err(error) => Err(error),
         };
-        let folders: std::collections::BTreeSet<PathBuf> = agents
-            .into_iter()
-            .filter(|agent| agent.agent.host == own)
-            .map(|agent| PathBuf::from(agent.folder))
-            .collect();
-        let found = blocking(move || {
-            let trees: std::collections::BTreeSet<PathBuf> = folders
-                .iter()
-                .filter_map(|folder| crate::workspaces::toplevel(folder))
-                .collect();
-            Ok(trees
-                .iter()
-                .filter_map(|tree| work::unpushed(tree))
-                .collect())
+        // Not known is not nothing.
+        let found = found.unwrap_or_else(|error| {
+            vec![wire::UnpushedWork {
+                unknown: error.to_string(),
+                ..wire::UnpushedWork::default()
+            }]
         });
-        let found: Vec<wire::UnpushedWork> = found.await.unwrap_or_default();
         self.state.send_if_modified(|state| {
             let changed = state.unpushed != found;
             state.unpushed = found;
             changed
         });
+    }
+
+    /// Where on the machine there may be work. A chat's folder is kept after
+    /// the chat: deleting it leaves the folder as it is.
+    async fn trees(&self, runtime: &ProfileRuntime) -> std::io::Result<BTreeSet<PathBuf>> {
+        let own = runtime.host().as_bytes().to_vec();
+        let agents = runtime.read_store(|store| store.agents()).await;
+        let agents = agents.map_err(std::io::Error::other)?;
+        let folders: Vec<PathBuf> = agents
+            .map_err(std::io::Error::other)?
+            .into_iter()
+            .filter(|agent| agent.agent.host == own)
+            .map(|agent| PathBuf::from(agent.folder))
+            .collect();
+        let (kept, file) = (self.trees.clone(), self.root.join(TREES));
+        blocking(move || {
+            let mut kept = kept.lock().unwrap();
+            let trees = work::trees(&folders, &kept);
+            if *kept != trees {
+                os::fs::write_durably(&file, &serde_json::to_vec(&trees)?)?;
+                kept.clone_from(&trees);
+            }
+            Ok(trees)
+        })
+        .await
     }
 
     fn at_step(&self, step: SandboxStep, said: String) {

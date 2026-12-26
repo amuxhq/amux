@@ -3167,6 +3167,7 @@ dependencies = [
  "app-core",
  "app-driver",
  "app-phone",
+ "async-trait",
  "bytes",
  "client",
  "daemon-core",

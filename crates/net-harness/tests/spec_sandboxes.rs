@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use net_harness::{
-    ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, PATIENCE, Topology, prompt, until,
+    ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
 use sandbox_core::provider::{Facts, Machine, Power};
-use sandbox_fakes::folders::Folders;
-use sandbox_fakes::rules::{Fault, Traits, Verb};
+use sandbox_fakes::rules::Traits;
 use sandbox_providers::SandboxProvider;
+use support::ground::{Ground, OnBoat, Real};
 use support::*;
 use uuid::Uuid;
 use wire::sandbox_service_client::SandboxServiceClient;
@@ -20,6 +20,8 @@ use wire::sandbox_service_client::SandboxServiceClient;
 use crate::support;
 
 const SHOP: &str = "example.com/acme/shop";
+/// A machine of its own has its work at the root, a folder in its home.
+const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 const OPENED: &str = "The shop is open.";
 
 /// A device on a network of its own, signed in, whose script is what the
@@ -67,12 +69,39 @@ fn forgetful() -> Traits {
     }
 }
 
-type Slot = Arc<Mutex<Option<Arc<Folders>>>>;
+type Slot = Arc<Mutex<Option<Arc<dyn SandboxProvider>>>>;
+
+/// How long a real machine has nothing to do before it sleeps.
+const REAL_IDLE: Duration = Duration::from_secs(20);
+
+/// Signs `device` in to an account service on the internet, and waits for
+/// its relay.
+async fn sign_in(net: &Net, device: &str, real: &Real) {
+    let asked = wire::BindProfileRequest {
+        profile_id: Some(profile(net, device)),
+        cloud_url: real.cloud_url.clone(),
+        session_token: real.session_token.clone(),
+        adopt_non_pristine: true,
+    };
+    door(net, device).await.bind_profile(asked).await.unwrap();
+    until_within(
+        "the relay on the internet",
+        Duration::from_secs(60),
+        || async {
+            let relay = edge(net, device).relay();
+            matches!(relay, Some(node::Relay::Connected { .. }))
+                .then_some(())
+                .ok_or_else(|| format!("{relay:?}"))
+        },
+    )
+    .await
+    .unwrap();
+}
 
 /// Some of a person's devices, a provider they are connected to, and one
 /// task's sandbox.
 struct World {
-    provider: Arc<Folders>,
+    ground: Ground,
     ends: Ends,
     net: Net,
     sandbox: Uuid,
@@ -81,7 +110,7 @@ struct World {
 
 /// Ends the provider's machines however a story ends: the devices hold the
 /// provider too.
-struct Ends(Arc<Folders>);
+struct Ends(Ground);
 
 impl Drop for Ends {
     fn drop(&mut self) {
@@ -92,15 +121,23 @@ impl Drop for Ends {
 impl World {
     /// The first of `devices` is connected to the provider, and shares it.
     async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
+        let real = Real::asked_for();
         let slot = Slot::default();
         let open = slot.clone();
-        let accounts = node::shared::providers::Accounts::new(move |_, _| {
-            let provider = open.lock().unwrap().clone()?;
-            Some(provider as Arc<dyn SandboxProvider>)
-        });
-        let mut topology = Topology::new().relay(&["ada"]);
+        let accounts =
+            node::shared::providers::Accounts::new(move |_, _| open.lock().unwrap().clone());
+        let mut topology = Topology::new();
+        if real.is_none() {
+            topology = topology.relay(&["ada"]);
+        }
         for name in devices {
-            topology = topology.host_decl(device(name, steps.clone()));
+            let mut device = device(name, steps.clone());
+            if let Some(real) = &real {
+                (device.account, device.router) = (None, None);
+                let trusted = std::env::var_os("AMUX_CLOUD_TLS_CA");
+                assert_eq!(trusted, Some(real.relay_ca.clone().into_os_string()));
+            }
+            topology = topology.host_decl(device);
         }
         let options = NetOptions {
             clock: ClockMode::Wall,
@@ -110,6 +147,11 @@ impl World {
             ..NetOptions::default()
         };
         let mut net = Net::start_with(topology, options).await.unwrap();
+        if let Some(real) = &real {
+            for name in devices {
+                sign_in(&net, name, real).await;
+            }
+        }
         for other in &devices[1..] {
             for (one, other) in [(devices[0], *other), (*other, devices[0])] {
                 net.trust(one, other).await.unwrap();
@@ -117,21 +159,36 @@ impl World {
                 runtime.say_yours(host_id(&net, other), true).unwrap();
             }
         }
-        net.repository(
-            "acme/shop",
-            &[
-                (".agents/setup", "echo ready > node_modules\n"),
-                (".gitignore", "node_modules\n"),
-            ],
-        )
-        .unwrap();
-        let provider = Arc::new(net.pretend_provider(devices[0], traits).unwrap());
-        *slot.lock().unwrap() = Some(provider.clone());
+        let mut mark = "abc123".to_owned();
+        let ground = match &real {
+            None => {
+                net.repository(
+                    "acme/shop",
+                    &[
+                        (".agents/setup", "echo ready > node_modules\n"),
+                        (".gitignore", "node_modules\n"),
+                    ],
+                )
+                .unwrap();
+                Ground::Pretend(Arc::new(net.pretend_provider(devices[0], traits).unwrap()))
+            }
+            Some(real) => {
+                let script = Script {
+                    steps,
+                    ..Script::default()
+                };
+                let forgets = traits.facts.memory.is_some();
+                let boat = OnBoat::new(real, script, REAL_IDLE, forgets);
+                mark.clone_from(&boat.mark);
+                Ground::Boat(Arc::new(boat))
+            }
+        };
+        *slot.lock().unwrap() = Some(ground.provider());
         let account = wire::SharedSandboxProvider {
             kind: wire::SandboxProviderKind::Boat as i32,
             key: "key".into(),
             label: "ada".into(),
-            mark: "abc123".into(),
+            mark,
             ..wire::SharedSandboxProvider::default()
         };
         let name = format!("sandbox-provider/{}", Uuid::new_v4());
@@ -141,12 +198,28 @@ impl World {
             .set(&name, account.encode_to_vec())
             .unwrap();
         Self {
-            ends: Ends(provider.clone()),
-            provider,
+            ends: Ends(ground.clone()),
+            ground,
             net,
             sandbox: Uuid::new_v4(),
             agent: Uuid::new_v4(),
         }
+    }
+
+    /// Waits for as long as the machines may take.
+    async fn until<T, E, F>(&self, what: &str, probe: impl FnMut() -> F) -> Result<T, Stuck>
+    where
+        F: Future<Output = Result<T, E>>,
+        E: std::fmt::Display,
+    {
+        until_within(what, self.ground.patience(), probe).await
+    }
+
+    /// What `script` prints, run on the machine as its owner.
+    async fn on_machine(&self, script: &str) -> String {
+        let machine = self.machines().await.remove(0);
+        let ran = self.ground.provider().run(&machine.id, script, b"").await;
+        String::from_utf8(ran.unwrap().stdout).unwrap()
     }
 
     async fn service(&self, device: &str) -> SandboxServiceClient<client::Conn> {
@@ -188,13 +261,13 @@ impl World {
         let chat = person.agent(&self.chat());
         // It is held for as long as the sandbox takes, so the story says how
         // long that may be.
-        let sent = tokio::time::timeout(PATIENCE, chat.send_input(input)).await;
+        let sent = tokio::time::timeout(self.ground.patience(), chat.send_input(input)).await;
         sent.expect("the message is held no longer").map(drop)
     }
 
     async fn observe(&self, device: &str) -> Observer {
         // Another device hears of it once it has linked.
-        until("the chat to be there", || async {
+        self.until("the chat to be there", || async {
             let observed = self.net.observe_id(device, "the agent", self.agent, 50);
             observed.await
         })
@@ -205,17 +278,17 @@ impl World {
     /// The chat on `device` to where it has `text` in it.
     async fn until_says(&self, device: &str, text: &str) {
         let mut chat = self.observe(device).await;
-        chat.observe_until(|events| says(events, text), PATIENCE)
+        chat.observe_until(|events| says(events, text), self.ground.patience())
             .await
             .unwrap();
     }
 
     async fn machines(&self) -> Vec<Machine> {
-        self.provider.list().await.unwrap().machines
+        self.ground.provider().list().await.unwrap().machines
     }
 
     async fn until_power(&self, wanted: Power) {
-        until(&format!("the machine to be {wanted:?}"), || async {
+        self.until(&format!("the machine to be {wanted:?}"), || async {
             match self.machines().await.first() {
                 Some(machine) if machine.power == wanted => Ok(()),
                 other => Err(format!("{other:?}")),
@@ -225,20 +298,20 @@ impl World {
         .unwrap();
     }
 
-    /// How often `device` threw away what it had of the sandbox.
-    async fn generation(&self, device: &str) -> Option<u64> {
+    /// How often `device` threw away what it had of the sandbox, once it has
+    /// anything.
+    async fn generation(&self, device: &str) -> u64 {
         let host = self.sandbox;
-        let runtime = self.net.runtime(device).unwrap();
-        runtime
-            .read_store(move |store| store.host_generation(host.as_bytes()).unwrap())
-            .await
-            .unwrap()
-    }
-
-    /// The repository's folder on the machine.
-    async fn shop(&self) -> std::path::PathBuf {
-        let machine = self.machines().await.remove(0);
-        self.provider.folder(&machine.id).join("home/work/shop")
+        self.until("the sandbox's generation", || async {
+            let runtime = self.net.runtime(device).unwrap();
+            runtime
+                .read_store(move |store| store.host_generation(host.as_bytes()).unwrap())
+                .await
+                .unwrap()
+                .ok_or("none yet")
+        })
+        .await
+        .unwrap()
     }
 
     /// What `device` has of the sandbox in the shared list.
@@ -267,7 +340,7 @@ impl World {
         };
         let mut service = self.service(device).await;
         service.delete_sandbox(asked).await.unwrap();
-        until("the sandbox to be nowhere", || async {
+        self.until("the sandbox to be nowhere", || async {
             let machines = self.machines().await;
             let mut has_it = Vec::new();
             for device in self.net.host_names() {
@@ -301,7 +374,7 @@ impl World {
         };
         let mut chat = self.observe(device).await;
         let events = chat
-            .observe_until(|events| open(events).is_some(), PATIENCE)
+            .observe_until(|events| open(events).is_some(), self.ground.patience())
             .await
             .unwrap();
         open(events).unwrap()
@@ -344,7 +417,9 @@ impl World {
             ids.len() >= wanted
         };
         let mut chat = self.observe(device).await;
-        chat.observe_until(ended, PATIENCE).await.unwrap();
+        chat.observe_until(ended, self.ground.patience())
+            .await
+            .unwrap();
     }
 
     async fn end(self) {
@@ -393,10 +468,9 @@ async fn a_sandbox_that_forgets_and_wakes_before_its_disk_does_keeps_its_chat() 
     let world = World::new(&["desk"], forgetful(), two_turns()).await;
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
-    let shop = world.shop().await;
-    assert!(shop.join("node_modules").exists(), "it was not set up");
-    let branch = std::fs::read_to_string(shop.join(".git/HEAD")).unwrap();
-    assert_eq!(branch, "ref: refs/heads/open-the-shop\n");
+    let look = format!("{IN_SHOP} && cat node_modules .git/HEAD");
+    let set_up = world.on_machine(&look).await;
+    assert_eq!(set_up, "ready\nref: refs/heads/open-the-shop\n");
     let generation = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
     world.send("desk", "Close it.").await.unwrap();
@@ -410,15 +484,16 @@ async fn a_sandbox_that_forgets_and_wakes_before_its_disk_does_keeps_its_chat() 
 async fn a_task_is_done_with_every_device_off() {
     let mut world = World::new(&["desk"], quick(), two_turns()).await;
     world.start("desk").await;
-    until("the sandbox to have its task", || async {
-        world
-            .shared("desk")
-            .is_some_and(|shared| shared.told)
-            .then_some(())
-            .ok_or("not told")
-    })
-    .await
-    .unwrap();
+    world
+        .until("the sandbox to have its task", || async {
+            world
+                .shared("desk")
+                .is_some_and(|shared| shared.told)
+                .then_some(())
+                .ok_or("not told")
+        })
+        .await
+        .unwrap();
     world.net.stop_daemon("desk").await.unwrap();
     world.until_power(Power::Asleep).await;
     world.net.restart_daemon("desk").await.unwrap();
@@ -433,10 +508,14 @@ async fn a_message_sent_as_it_falls_asleep_is_answered() {
     let world = World::new(&["desk"], quick(), many_turns()).await;
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
-    for round in 2..=9 {
-        // Two seconds with nothing to do, up to one more until it looks, and
-        // under one to stop.
-        tokio::time::sleep(Duration::from_millis(1_900 + 200 * round)).await;
+    // Two seconds with nothing to do, up to one more until it looks, and
+    // under one to stop. A real one takes about ten to stop.
+    let (rounds, from, apart) = match world.ground.is_real() {
+        false => (9, Duration::from_millis(2_300), Duration::from_millis(200)),
+        true => (5, REAL_IDLE, Duration::from_secs(4)),
+    };
+    for round in 2..=rounds {
+        tokio::time::sleep(from + apart * (round - 2)).await;
         world.send("desk", "Again.").await.unwrap();
         world.until_says("desk", &format!("Reply {round}.")).await;
     }
@@ -447,10 +526,7 @@ async fn a_message_sent_as_it_falls_asleep_is_answered() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_create_whose_answer_is_lost_makes_one_machine() {
     let world = World::new(&["desk"], quick(), two_turns()).await;
-    world
-        .provider
-        .rules()
-        .go_wrong(Verb::Create, Fault::AnswerLost);
+    world.ground.lose_next_create();
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
     assert_eq!(world.machines().await.len(), 1);
@@ -466,7 +542,7 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     world.until_says("desk", OPENED).await;
     world.until_power(Power::Asleep).await;
     let machine = world.machines().await.remove(0);
-    world.provider.vanish(&machine.id);
+    world.ground.vanish(&machine.id).await;
     let refused = world.send("desk", "Close it.").await.unwrap_err();
     assert!(
         refused.to_string().contains("no longer has it"),
@@ -492,8 +568,8 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
     let nothing = world.preview_delete("desk").await;
     assert_eq!(nothing, wire::PreviewDeleteSandboxResponse::default());
 
-    let shop = world.shop().await;
-    std::fs::write(shop.join("till.txt"), "12.40").unwrap();
+    // Asking woke it.
+    world.on_machine("echo 12.40 > ~/work/shop/till.txt").await;
     world.until_power(Power::Asleep).await;
     let preview = world.preview_delete("laptop").await;
     assert_eq!(preview.unreachable, None);
@@ -596,34 +672,42 @@ async fn a_question_lost_with_its_memory_is_closed_and_the_agent_carries_on() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_on_an_older_disk_has_its_devices_start_over() {
     let world = World::new(&["desk"], forgetful(), many_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        // No real provider puts one back when asked.
+        return world.end().await;
+    };
     world.start("desk").await;
     world.until_says("desk", "Reply 1.").await;
     world.until_power(Power::Asleep).await;
     let machine = world.machines().await.remove(0).id;
-    let older = world.provider.keep_disk(&machine);
+    let older = folders.keep_disk(&machine);
     world.send("desk", "Sweep the floor.").await.unwrap();
     world.until_turns("desk", 2).await;
     world.until_says("desk", "Sweep the floor.").await;
-    let before = world.generation("desk").await.unwrap();
+    let before = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
-    world.provider.put_back(&machine, &older);
+    folders.put_back(&machine, &older);
     world.send("desk", "Lock the door.").await.unwrap();
-    until("the desk to have what the sandbox has", || async {
-        let after = world.generation("desk").await.unwrap_or_default();
-        let mut chat = world.observe("desk").await;
-        let caught_up = net_harness::observe::caught_up;
-        let events = chat.observe_until(caught_up, PATIENCE).await.unwrap();
-        let has = [
-            says(events, "Open the shop."),
-            says(events, "Sweep the floor."),
-            says(events, "Lock the door."),
-        ];
-        (after > before && has == [true, false, true])
-            .then_some(())
-            .ok_or(format!("{before}, then {after}, {has:?}"))
-    })
-    .await
-    .unwrap();
+    world
+        .until("the desk to have what the sandbox has", || async {
+            let after = world.generation("desk").await;
+            let mut chat = world.observe("desk").await;
+            let caught_up = net_harness::observe::caught_up;
+            let events = chat
+                .observe_until(caught_up, world.ground.patience())
+                .await
+                .unwrap();
+            let has = [
+                says(events, "Open the shop."),
+                says(events, "Sweep the floor."),
+                says(events, "Lock the door."),
+            ];
+            (after > before && has == [true, false, true])
+                .then_some(())
+                .ok_or(format!("{before}, then {after}, {has:?}"))
+        })
+        .await
+        .unwrap();
     world.end().await;
 }
 
@@ -650,13 +734,12 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
     drop(desk);
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
-    let machine = world.machines().await.remove(0).id;
-    let seen = world.provider.folder(&machine).join("home/seen");
-    until("the agent to have looked", || async {
-        let seen = std::fs::read_to_string(&seen).unwrap_or_default();
-        (seen == "sk-ant-oat01-pretend\n").then_some(()).ok_or(seen)
-    })
-    .await
-    .unwrap();
+    world
+        .until("the agent to have looked", || async {
+            let seen = world.on_machine("cat ~/seen").await;
+            (seen == "sk-ant-oat01-pretend\n").then_some(()).ok_or(seen)
+        })
+        .await
+        .unwrap();
     world.end().await;
 }

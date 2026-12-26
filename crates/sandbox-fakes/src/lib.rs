@@ -44,6 +44,8 @@ pub fn like_boat() -> rules::Traits {
         },
         stopping: Duration::from_secs(20),
         memory: Some(Duration::from_secs(10 * 60)),
+        starting: Duration::from_secs(10),
+        runs_early: false,
         most_awake: 10,
     }
 }
@@ -63,6 +65,8 @@ pub fn like_e2b() -> rules::Traits {
         },
         stopping: Duration::from_millis(400),
         memory: None,
+        starting: Duration::ZERO,
+        runs_early: false,
         most_awake: 20,
     }
 }

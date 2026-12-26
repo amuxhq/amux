@@ -28,6 +28,10 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     let given = node::sandboxed::read(&input).context("reading the config on standard input")?;
     let id = node::HostId::from_slice(&given.sandbox_id).context("the config names no sandbox")?;
 
+    if !node::sandboxed::is_here(&config.root, &given)? {
+        bail!("the machine is up without this sandbox's disk");
+    }
+
     set_clock(given.sent_at_ms);
     let held = node::sandboxed::kept(&config.root)?;
     if held.is_some_and(|held| held.sandbox_id != given.sandbox_id) {

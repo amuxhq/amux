@@ -17633,6 +17633,11 @@ pub struct SandboxConfig {
     /// it sleeps.
     #[prost(int64, tag = "13")]
     pub sent_at_ms: i64,
+    /// The key the machine answered under before; empty until it has. A disk
+    /// without it is not this sandbox's, whatever the provider says, and is
+    /// left as it is: a machine may answer before its disk is back.
+    #[prost(bytes = "vec", tag = "14")]
+    pub pubkey: ::prost::alloc::vec::Vec<u8>,
     /// What to do first. Absent once it has been taken.
     #[prost(oneof = "sandbox_config::Work", tags = "7, 8, 9")]
     pub work: ::core::option::Option<sandbox_config::Work>,

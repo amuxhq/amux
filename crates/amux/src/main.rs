@@ -22,6 +22,7 @@ mod panics;
 mod profiles;
 mod relaunch;
 mod relay;
+mod sandbox;
 mod server;
 mod setup;
 mod ssh_add;
@@ -357,6 +358,12 @@ enum ConfigCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum InSandbox {
+    /// Make this machine what the config on standard input says.
+    Apply,
+}
+
+#[derive(Debug, Subcommand)]
 enum Internal {
     /// Host one agent: the directory holds its lock, specs and sockets.
     Agent { dir: PathBuf },
@@ -434,6 +441,11 @@ enum Internal {
     },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
+    /// On a sandbox, for the device that runs it.
+    Sandbox {
+        #[command(subcommand)]
+        command: InSandbox,
+    },
     /// Host one terminal: the directory holds its spec, lock and socket.
     Terminal { dir: PathBuf },
     /// The far end of adding this machine over SSH, over stdin and stdout.
@@ -764,6 +776,12 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 })
                 .await
             }
+            Command::Internal {
+                command:
+                    Internal::Sandbox {
+                        command: InSandbox::Apply,
+                    },
+            } => sandbox::apply(&config, config_path.as_deref()).await,
             #[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
             Command::Internal {
                 command: Internal::SshAdd { installed },

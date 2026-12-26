@@ -60,6 +60,8 @@ pub enum StartError {
     Lock(#[from] LockError),
     #[error("reading the boot id: {0}")]
     BootId(io::Error),
+    #[error("what this sandbox was told: {0}")]
+    Sandbox(io::Error),
     #[error("the generation file: {0}")]
     Generation(io::Error),
     #[error("the profiles directory: {0}")]
@@ -155,6 +157,16 @@ impl Installation {
     /// started with.
     pub(crate) fn running_experiments(&self) -> &settings::experiments::InEffect {
         &self.started
+    }
+
+    /// The profile that is this sandbox, on a machine that is one.
+    pub(crate) fn sandbox(
+        &self,
+    ) -> Option<(Arc<ProfileRuntime>, Arc<crate::sandboxed::Sandboxed>)> {
+        self.hosted.lock().unwrap().values().find_map(|hosted| {
+            let sandboxed = hosted.runtime.sandboxed()?.clone();
+            Some((hosted.runtime.clone(), sandboxed))
+        })
     }
 
     /// Whether no profile has work under way that a restart waits for.
@@ -380,7 +392,14 @@ impl Installation {
             })?;
         let shared = crate::shared::Shared::open(&dir, host, self.clock.clone())
             .map_err(|error| StartError::Shared { profile, error })?;
-        let launch = self.launch.lock().unwrap().clone();
+        let mut launch = self.launch.lock().unwrap().clone();
+        let sandboxed = crate::sandboxed::Sandboxed::open(&self.data_dir, self.clock.clone())
+            .map_err(StartError::Sandbox)?
+            .filter(|sandboxed| sandboxed.id() == Some(host));
+        if sandboxed.is_some() {
+            // The machine sleeps, whole, so its agents need not.
+            launch.agent.suspend_after = settings::SuspendAfter::OFF;
+        }
         let workspaces = std::sync::Arc::new(crate::workspaces::Workspaces::new(
             profile,
             self.data_dir.join(crate::workspaces::WORKTREES),
@@ -393,6 +412,7 @@ impl Installation {
             dir,
             store,
             shared: Arc::new(shared),
+            sandboxed,
             launch,
             clock: self.clock.clone(),
             push: self.push.clone(),
@@ -447,7 +467,12 @@ impl Installation {
         entry: ProfileEntry,
     ) -> Result<(), StartError> {
         runtime.start_background();
-        let options = self.edge.lock().unwrap().clone();
+        let mut options = self.edge.lock().unwrap().clone();
+        if runtime.sandboxed().is_some() {
+            // Its person's devices were given to it, and nobody else on its
+            // provider's network is to find it.
+            options.discovery = None;
+        }
         let edge = runtime
             .start_edge(&options)
             .await

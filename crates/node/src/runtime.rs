@@ -536,6 +536,7 @@ pub struct ProfileRuntime {
     /// stop and remove them, and the worktrees made without the
     /// workspaces experiment.
     workspaces: Arc<crate::workspaces::Workspaces>,
+    sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
@@ -794,6 +795,8 @@ pub struct Profile {
     /// The workspaces agents run in, and what makes the worktree an agent
     /// asked to start in a new one starts in.
     pub(crate) workspaces: Arc<crate::workspaces::Workspaces>,
+    /// What this machine was told, when it is a sandbox.
+    pub(crate) sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
     /// The installation's onboarding state.
     pub(crate) onboarding: Arc<crate::onboarding::Onboarding>,
     /// Where a person's model and effort picks are kept.
@@ -822,6 +825,7 @@ impl ProfileRuntime {
             analytics,
             reporting,
             workspaces,
+            sandboxed,
             onboarding,
             remember_pick,
             pins,
@@ -874,6 +878,7 @@ impl ProfileRuntime {
             reporting,
             shared,
             workspaces,
+            sandboxed,
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
             terminals: std::sync::OnceLock::new(),
@@ -960,6 +965,16 @@ impl ProfileRuntime {
     /// The profile's host id, the one its peers know it by: its own id.
     pub fn host(&self) -> Uuid {
         self.profile
+    }
+
+    /// This machine as a sandbox, when it is one.
+    pub(crate) fn sandboxed(&self) -> Option<&Arc<crate::sandboxed::Sandboxed>> {
+        self.sandboxed.as_ref()
+    }
+
+    /// Records that this run ended cleanly, or that it goes on.
+    pub(crate) async fn mark_clean(&self, clean: bool) -> std::io::Result<()> {
+        self.generation.mark(clean).await
     }
 
     /// The installation's generation now.
@@ -1622,8 +1637,12 @@ impl ProfileRuntime {
     /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
-        let (sharing, renewing) = (self.start_sharing(), self.start_renewing());
-        let started = [retention, sharing, renewing];
+        // A sandbox is told what it may have of the list its person's devices
+        // share, so it shares and renews nothing.
+        let started = match (&self.sandboxed, self.me.upgrade()) {
+            (Some(sandboxed), Some(me)) => vec![retention, sandboxed.start(&me)],
+            _ => vec![retention, self.start_sharing(), self.start_renewing()],
+        };
         self.background.lock().unwrap().extend(started);
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();

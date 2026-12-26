@@ -150,5 +150,10 @@ impl Record {
 
 /// This boot of the machine: changes at every reboot and at nothing else.
 pub fn boot_id() -> io::Result<String> {
+    // A pretend machine is a folder on this one, and boots when it says so.
+    #[cfg(any(test, feature = "testing"))]
+    if let Ok(told) = std::env::var("AMUX_TEST_BOOT_ID") {
+        return Ok(told);
+    }
     link_layer::platform::boot_id()
 }

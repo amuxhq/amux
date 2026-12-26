@@ -22,7 +22,7 @@ use crate::{Clock, HostId};
 pub mod devices;
 pub mod sandboxes;
 pub mod sign_ins;
-mod sync;
+pub(crate) mod sync;
 
 /// The file, in the profile's directory.
 pub const SHARED: &str = "shared.sqlite";

@@ -1,0 +1,69 @@
+//! `amux internal sandbox apply`: tells this machine how it should be, as a
+//! sandbox. A device runs it through the machine's provider, at the first
+//! start and after every wake, with a `SandboxConfig` on its input. Its last
+//! line is the key devices pin the machine under, in hex.
+
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context as _, Result, bail};
+use settings::InstallationConfig;
+use tokio::io::AsyncReadExt as _;
+
+use crate::{connect, server};
+
+/// The most a config may be. Anything larger goes over the link.
+const MOST: u64 = 4 << 20;
+/// How far the clock may be off and be left alone: it stands still while a
+/// machine sleeps.
+const CLOCK_OFF: i64 = 2_000;
+
+pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<()> {
+    let mut input = Vec::new();
+    let mut stdin = tokio::io::stdin().take(MOST + 1);
+    stdin.read_to_end(&mut input).await?;
+    if input.len() as u64 > MOST {
+        bail!("the config is over {MOST} bytes");
+    }
+    let given = node::sandboxed::read(&input).context("reading the config on standard input")?;
+    let id = node::HostId::from_slice(&given.sandbox_id).context("the config names no sandbox")?;
+
+    set_clock(given.sent_at_ms);
+    let held = node::sandboxed::kept(&config.root)?;
+    if held.is_some_and(|held| held.sandbox_id != given.sandbox_id) {
+        // The disk is a copy of another sandbox's. Nothing of who that was
+        // may answer for this one.
+        server::stop(config).await?;
+        node::sandboxed::forget(&config.root)
+            .with_context(|| format!("clearing {}", config.root.display()))?;
+    }
+    node::sandboxed::make(&config.root, id, &given)
+        .with_context(|| format!("making the sandbox in {}", config.root.display()))?;
+    server::start(config, named).await?;
+    let door = connect::front_door_now(config)
+        .await
+        .context("amux started and then did not answer")?;
+    let pubkey = door.apply_sandbox(given).await?;
+    let hex: String = pubkey.iter().map(|byte| format!("{byte:02x}")).collect();
+    println!("{hex}");
+    Ok(())
+}
+
+/// Sets this machine's clock to the sender's, where it is well off and this
+/// user may.
+fn set_clock(sent_at_ms: i64) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO)
+        .as_millis() as i64;
+    if !cfg!(target_os = "linux") || sent_at_ms - now < CLOCK_OFF {
+        return;
+    }
+    let to = format!("@{}.{:03}", sent_at_ms / 1000, sent_at_ms % 1000);
+    let set = std::process::Command::new("date")
+        .args(["--utc", "--set", &to])
+        .output();
+    if !set.is_ok_and(|set| set.status.success()) {
+        eprintln!("the clock is behind and could not be set");
+    }
+}

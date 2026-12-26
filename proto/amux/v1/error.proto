@@ -28,4 +28,7 @@ enum ErrorReason {
   // PERMISSION_DENIED: macOS does for Desktop, Documents, Downloads and
   // other disks. It may be asking there now.
   ERROR_REASON_SYSTEM_PERMISSION = 5;
+  // The host asked is a sandbox that is asleep, or going to sleep, on code
+  // UNAVAILABLE: nothing was done. Asked again once it is awake, it answers.
+  ERROR_REASON_ASLEEP = 6;
 }

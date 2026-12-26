@@ -6,6 +6,7 @@
 
 #[cfg(test)]
 mod deciding_tests;
+pub mod folders;
 pub mod rules;
 
 use std::time::Duration;
@@ -17,8 +18,8 @@ pub fn like_boat() -> rules::Traits {
     rules::Traits {
         facts: Facts {
             deadline: Some(Duration::from_secs(2 * 60 * 60)),
-            sleeps_itself: Some("pretend-provider sleep".into()),
-            stays_awake: Some("pretend-provider stay-awake".into()),
+            sleeps_itself: Some(folders::SLEEP.into()),
+            stays_awake: Some(folders::STAY_AWAKE.into()),
             idle: Duration::from_secs(2 * 60),
             touch_every: Some(Duration::from_secs(10 * 24 * 60 * 60)),
             default_size: Size {

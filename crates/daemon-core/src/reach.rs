@@ -33,7 +33,7 @@ use crate::ids::{AttemptId, HostId, LinkId, TimerId};
 use crate::io::Output;
 use crate::payload::{CarrierKind, ForwardRefusal, PeerAddress, PeerRequest, Source};
 use crate::presence::Route;
-use crate::trust::TrustChange;
+use crate::trust::{Role, TrustChange};
 
 /// How long an attempt has to bring a link up: as long as a link's hello
 /// may take once its connection is up, so a slow host is not given up on
@@ -556,12 +556,22 @@ impl Daemon {
     /// had out to it, retrying while it was gone, is dropped: it reached
     /// nothing through the peer, where the host was not, and its next
     /// retransmit there would cross the newcomer's dial.
+    ///
+    /// A sandbox dials none of the devices that control it, which would
+    /// refuse its calls, so nothing holds this host's own dial back: the
+    /// route the peer's word adds has it dialled.
     pub(crate) fn expect_arrival(&mut self, host: HostId, out: &mut Vec<Output>) {
         if !self.wanted(host) {
             return;
         }
         self.abandon(host, out);
-        self.expect_link(host, out);
+        let role = self.trust().role(Uuid::from_bytes(host.0));
+        if !matches!(role, Some(Role::Sandbox { .. })) {
+            return self.expect_link(host, out);
+        }
+        self.cancel(TimerId::Retry(host), out);
+        let reaching = self.routing.reach.hosts.entry(host).or_default();
+        reaching.pause = None;
     }
 
     /// A peer's list of who is there names `hosts`. Each hears from the

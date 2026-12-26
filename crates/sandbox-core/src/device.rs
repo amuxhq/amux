@@ -31,6 +31,12 @@ const RESTART: Ms = 3 * 60_000;
 const FIRST_WAIT: Ms = 2_000;
 const LONGEST_WAIT: Ms = 60_000;
 
+/// What is run on a machine for [`Do::Tell`], with its config on standard
+/// input. Its last line is the machine's key, in hex.
+pub const APPLY: &str = "command -v amux >/dev/null \\
+  || curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
+exec amux internal sandbox apply";
+
 /// What was asked of the provider for this sandbox.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Asked {

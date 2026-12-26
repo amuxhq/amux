@@ -775,6 +775,7 @@ mod faults;
 mod helpers;
 mod hosts;
 mod observation;
+mod sandboxes;
 mod setup;
 #[cfg(test)]
 mod teardown_tests;

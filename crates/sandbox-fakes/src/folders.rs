@@ -1,0 +1,458 @@
+//! Pretend machines that are real daemons: each a folder with a home and a
+//! config of its own, running the amux under test and whatever that starts.
+//!
+//! A machine's processes are those whose command line names its folder, and
+//! their children: the daemon has its config there and each agent its
+//! directory. Asleep they are stopped where they are, and with their memory
+//! gone they are killed, which is what a power cut is to them: what was not
+//! written is lost.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use sandbox_core::provider::{
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
+    ProviderError, RunOutput, SavedCopy, Size,
+};
+use sandbox_providers::SandboxProvider;
+
+use crate::rules::{Answer, Call, Effect, Rules, Traits};
+
+/// The command a machine puts itself to sleep with, and the one it keeps
+/// itself up with. Each leaves a mark in the machine's folder, which its
+/// keeper finds.
+pub const SLEEP: &str = "touch \"$PRETEND_MACHINE/sleep\"";
+pub const STAY_AWAKE: &str = "echo >> \"$PRETEND_MACHINE/stayed\"";
+/// How often a keeper looks for what happens by itself.
+const LOOK: Duration = Duration::from_millis(50);
+/// How long a command run on a machine has.
+const RUN_WITHIN: Duration = Duration::from_secs(100);
+
+/// What every machine is made with.
+#[derive(Clone, Debug)]
+pub struct Inside {
+    /// The amux under test.
+    pub amux: PathBuf,
+    /// Put first on the machine's PATH: its agents' programs.
+    pub programs: PathBuf,
+    /// Set for everything the machine runs.
+    pub environment: Vec<(String, String)>,
+}
+
+/// The pretend provider, keeping its machines under one folder. All of them
+/// end with it.
+pub struct Folders {
+    shared: Arc<Shared>,
+    watching: Option<std::thread::JoinHandle<()>>,
+}
+
+struct Shared {
+    root: PathBuf,
+    inside: Inside,
+    from: Instant,
+    rules: Mutex<Rules>,
+    /// Which boot each machine is on.
+    boots: Mutex<BTreeMap<MachineRef, u32>>,
+    ended: std::sync::atomic::AtomicBool,
+}
+
+impl Folders {
+    /// `root` is short: a socket's path has little room on a Mac.
+    pub fn new(root: PathBuf, traits: Traits, inside: Inside) -> io::Result<Self> {
+        std::fs::create_dir_all(&root)?;
+        let shared = Arc::new(Shared {
+            root: root.canonicalize()?,
+            inside,
+            from: Instant::now(),
+            rules: Mutex::new(Rules::new(traits)),
+            boots: Mutex::default(),
+            ended: false.into(),
+        });
+        let watched = shared.clone();
+        let watching = std::thread::spawn(move || {
+            while !watched.ended.load(std::sync::atomic::Ordering::Relaxed) {
+                watched.look();
+                std::thread::sleep(LOOK);
+            }
+        });
+        Ok(Self {
+            shared,
+            watching: Some(watching),
+        })
+    }
+
+    /// The rules, to have something go wrong or to ask what was made.
+    pub fn rules(&self) -> MutexGuard<'_, Rules> {
+        self.shared.rules.lock().unwrap()
+    }
+
+    /// A machine's folder.
+    pub fn folder(&self, id: &MachineRef) -> PathBuf {
+        self.shared.folder(id)
+    }
+
+    /// Takes a machine away, as somebody in the provider's console does.
+    pub fn vanish(&self, id: &MachineRef) {
+        let mut rules = self.rules();
+        let effects = rules.vanish(id);
+        self.shared.carry_out(effects);
+    }
+
+    /// Puts a sleeping machine's disk back to what it was when `copy` was
+    /// taken of it with [`Folders::keep_disk`].
+    pub fn put_back(&self, id: &MachineRef, disk: &Path) {
+        let _rules = self.rules();
+        let folder = self.shared.folder(id);
+        self.shared.signal(&folder, "KILL");
+        std::fs::remove_dir_all(&folder).expect("the machine's folder goes");
+        copy(disk, &folder).expect("the disk is put back");
+    }
+
+    /// The machine's disk as it is, kept beside the machines.
+    pub fn keep_disk(&self, id: &MachineRef) -> PathBuf {
+        let kept = self.shared.root.join(format!("kept-{}", id.0));
+        copy(&self.shared.folder(id), &kept).expect("the disk is kept");
+        kept
+    }
+}
+
+impl Drop for Folders {
+    fn drop(&mut self) {
+        let ended = &self.shared.ended;
+        ended.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(watching) = self.watching.take() {
+            let _ = watching.join();
+        }
+        self.shared.signal(&self.shared.root, "KILL");
+        if std::thread::panicking() {
+            self.shared.say_logs();
+        }
+        let _ = std::fs::remove_dir_all(&self.shared.root);
+    }
+}
+
+impl Shared {
+    fn folder(&self, id: &MachineRef) -> PathBuf {
+        self.root.join(&id.0)
+    }
+
+    /// Prints the end of what each machine's daemon logged, for a story that
+    /// failed.
+    fn say_logs(&self) {
+        const MOST: usize = 12_000;
+        for id in self.boots.lock().unwrap().keys() {
+            let log = self.folder(id).join("root/daemon.log");
+            let log = std::fs::read_to_string(log).unwrap_or_default();
+            let from = log.ceil_char_boundary(log.len().saturating_sub(MOST));
+            eprintln!("---- {} ----\n{}", id.0, &log[from..]);
+        }
+    }
+
+    /// Does what has fallen due, and puts to sleep what asked to be.
+    fn look(&self) {
+        let mut rules = self.rules.lock().unwrap();
+        let now = self.from.elapsed();
+        let passed = rules.pass(now);
+        self.carry_out(passed);
+        let ids: Vec<MachineRef> = self.boots.lock().unwrap().keys().cloned().collect();
+        for id in ids {
+            if std::fs::remove_file(self.folder(&id).join("sleep")).is_ok() {
+                let (_, effects) = rules.ask(now, &Call::Stop { id });
+                self.carry_out(effects);
+            }
+        }
+    }
+
+    /// Asks the rules, and does what they say before anything else is asked.
+    fn ask(&self, call: &Call) -> Result<Answer, ProviderError> {
+        let mut rules = self.rules.lock().unwrap();
+        let (answer, effects) = rules.ask(self.from.elapsed(), call);
+        self.carry_out(effects);
+        answer
+    }
+
+    fn carry_out(&self, effects: Vec<Effect>) {
+        for effect in effects {
+            let done = match &effect {
+                Effect::Make { id, from: None } => self.make(&self.folder(id)),
+                Effect::Make {
+                    id,
+                    from: Some(from),
+                } => copy(&self.root.join(&from.0), &self.folder(id)),
+                Effect::Freeze { id } => {
+                    self.signal(&self.folder(id), "STOP");
+                    Ok(())
+                }
+                Effect::Thaw { id } => {
+                    self.signal(&self.folder(id), "CONT");
+                    Ok(())
+                }
+                Effect::Kill { id } => {
+                    self.signal(&self.folder(id), "KILL");
+                    Ok(())
+                }
+                Effect::Boot { id, boot } => {
+                    self.boots.lock().unwrap().insert(id.clone(), *boot);
+                    Ok(())
+                }
+                Effect::Erase { id } => {
+                    self.boots.lock().unwrap().remove(id);
+                    std::fs::remove_dir_all(self.folder(id))
+                }
+                Effect::Copy { id, copy: to } => copy(&self.folder(id), &self.root.join(&to.0)),
+                Effect::EraseCopy { copy } => std::fs::remove_dir_all(self.root.join(&copy.0)),
+            };
+            if let Err(error) = done {
+                panic!("the pretend provider could not {effect:?}: {error}");
+            }
+        }
+    }
+
+    fn make(&self, folder: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(folder.join("home"))?;
+        Ok(())
+    }
+
+    /// The machine's own config: written again before anything is run, for
+    /// a disk copied from another machine's.
+    fn write_config(&self, folder: &Path) -> io::Result<()> {
+        let root = folder.join("root");
+        let config = format!(
+            "root = {:?}\nhost_name = \"sandbox\"\nsupervisor = false\nupdates = \"manual\"\n\
+             keep_awake = false\ntelemetry = false\n[agent]\ngrace_secs = 20\ndrain_secs = 5\n",
+            root.display().to_string(),
+        );
+        std::fs::write(folder.join("config.toml"), config)
+    }
+
+    /// Sends every process of the machines in `folder` a signal.
+    fn signal(&self, folder: &Path, signal: &str) {
+        let pids = processes(folder);
+        if pids.is_empty() {
+            return;
+        }
+        let _ = Command::new("kill")
+            .arg(format!("-{signal}"))
+            .args(pids.iter().map(u32::to_string))
+            .stderr(Stdio::null())
+            .status();
+    }
+
+    fn run(&self, id: &MachineRef, script: &str, input: &[u8]) -> io::Result<RunOutput> {
+        let folder = self.folder(id);
+        self.write_config(&folder)?;
+        let boot = self.boots.lock().unwrap().get(id).copied().unwrap_or(1);
+        let path = std::env::join_paths(
+            [self.inside.programs.clone()]
+                .into_iter()
+                .chain(self.inside.amux.parent().map(Path::to_owned))
+                .chain(std::env::split_paths(
+                    &std::env::var_os("PATH").unwrap_or_default(),
+                )),
+        )
+        .map_err(io::Error::other)?;
+        let mut child = Command::new("sh")
+            // Named, so the shell is one of the machine's processes.
+            .args(["-c", script])
+            .arg(&folder)
+            .current_dir(folder.join("home"))
+            .env("HOME", folder.join("home"))
+            .env("PATH", path)
+            .env("AMUX_CONFIG", folder.join("config.toml"))
+            .env("AMUX_TEST_BOOT_ID", format!("{}-{boot}", id.0))
+            .env("PRETEND_MACHINE", &folder)
+            .env_remove("AMUX_LOG")
+            .env_remove("RUST_LOG")
+            .envs(self.inside.environment.iter().cloned())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stdin = child.stdin.take().expect("a pipe");
+        // A script that reads nothing is no error of the caller's.
+        let _ = stdin.write_all(input);
+        drop(stdin);
+        let until = Instant::now() + RUN_WITHIN;
+        while child.try_wait()?.is_none() {
+            if Instant::now() > until {
+                let _ = child.kill();
+                return Err(io::Error::from(io::ErrorKind::TimedOut));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let ran = child.wait_with_output()?;
+        Ok(RunOutput {
+            exit_code: ran.status.code().unwrap_or(-1),
+            stdout: ran.stdout,
+            stderr: ran.stderr,
+        })
+    }
+}
+
+/// The processes whose command names `folder`, and all their children.
+fn processes(folder: &Path) -> BTreeSet<u32> {
+    let listed = Command::new("ps")
+        .args(["-axww", "-o", "pid=,ppid=,command="])
+        .output()
+        .map(|listed| String::from_utf8_lossy(&listed.stdout).into_owned())
+        .unwrap_or_default();
+    let named = folder.display().to_string();
+    let mut found = BTreeSet::new();
+    let mut parents = Vec::new();
+    for line in listed.lines() {
+        let mut words = line.split_whitespace();
+        let (Some(pid), Some(parent)) = (
+            words.next().and_then(|pid| pid.parse::<u32>().ok()),
+            words.next().and_then(|pid| pid.parse::<u32>().ok()),
+        ) else {
+            continue;
+        };
+        // Whole, or a machine called m1 would take m10's for its own.
+        let its = line.split(&named).skip(1).any(|rest| {
+            !rest.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '-')
+        });
+        if its && pid != std::process::id() {
+            found.insert(pid);
+        }
+        parents.push((pid, parent));
+    }
+    // Each round finds the children of those found before; no tree is
+    // deeper than there are processes.
+    for _ in 0..parents.len() {
+        let before = found.len();
+        for (pid, parent) in &parents {
+            if found.contains(parent) {
+                found.insert(*pid);
+            }
+        }
+        if found.len() == before {
+            break;
+        }
+    }
+    found
+}
+
+/// Copies a machine's folder whole. The sockets in it are left behind, as
+/// what answers on them is.
+fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (kind, into) = (entry.file_type()?, to.join(entry.file_name()));
+        if kind.is_dir() {
+            copy(&entry.path(), &into)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &into)?;
+        } else if kind.is_symlink() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &into)?;
+        }
+    }
+    Ok(())
+}
+
+fn not_what_was_asked(answer: &Answer) -> ! {
+    unreachable!("the pretend provider answered {answer:?}")
+}
+
+#[async_trait]
+impl SandboxProvider for Folders {
+    fn facts(&self) -> Facts {
+        self.rules().facts().clone()
+    }
+
+    async fn check(&self) -> Result<Account, ProviderError> {
+        self.shared.ask(&Call::List)?;
+        Ok(Account {
+            label: "pretend".into(),
+        })
+    }
+
+    async fn list(&self) -> Result<Listing, ProviderError> {
+        match self.shared.ask(&Call::List)? {
+            Answer::Listing(listing) => Ok(listing),
+            other => not_what_was_asked(&other),
+        }
+    }
+
+    async fn create(
+        &self,
+        name: &MachineName,
+        from: &From,
+        size: Size,
+    ) -> Result<Machine, ProviderError> {
+        let call = Call::Create {
+            name: name.clone(),
+            from: from.clone(),
+            size,
+        };
+        match self.shared.ask(&call)? {
+            Answer::Machine(machine) => Ok(machine),
+            other => not_what_was_asked(&other),
+        }
+    }
+
+    async fn start(&self, id: &MachineRef, size: Size) -> Result<(), ProviderError> {
+        let id = id.clone();
+        self.shared.ask(&Call::Start { id, size }).map(drop)
+    }
+
+    async fn stop(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        self.shared.ask(&Call::Stop { id: id.clone() }).map(drop)
+    }
+
+    async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {
+        self.shared.ask(&Call::Delete { id: id.clone() }).map(drop)
+    }
+
+    async fn set_deadline(&self, id: &MachineRef, from_now: Duration) -> Result<(), ProviderError> {
+        let id = id.clone();
+        let call = Call::SetDeadline { id, from_now };
+        self.shared.ask(&call).map(drop)
+    }
+
+    async fn run(
+        &self,
+        id: &MachineRef,
+        script: &str,
+        input: &[u8],
+    ) -> Result<RunOutput, ProviderError> {
+        self.shared.ask(&Call::Run { id: id.clone() })?;
+        let (shared, id) = (self.shared.clone(), id.clone());
+        let (script, input) = (script.to_owned(), input.to_owned());
+        let (done, answer) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(shared.run(&id, &script, &input));
+        });
+        match answer.await {
+            Ok(Ok(ran)) => Ok(ran),
+            Ok(Err(error)) => Err(ProviderError::Busy {
+                retry_after: None,
+                said: error.to_string(),
+            }),
+            Err(_) => Err(ProviderError::Gone),
+        }
+    }
+
+    async fn save_copy(
+        &self,
+        id: &MachineRef,
+        name: &CopyName,
+    ) -> Result<SavedCopy, ProviderError> {
+        let (id, name) = (id.clone(), name.clone());
+        match self.shared.ask(&Call::SaveCopy { id, name })? {
+            Answer::Copy(copy) => Ok(copy),
+            other => not_what_was_asked(&other),
+        }
+    }
+
+    async fn delete_copy(&self, copy: &CopyRef) -> Result<(), ProviderError> {
+        let id = copy.clone();
+        self.shared.ask(&Call::DeleteCopy { id }).map(drop)
+    }
+}

@@ -92,7 +92,8 @@ enum SandboxProviderKind {
 message SharedSandboxProvider {
   SandboxProviderKind kind = 1;
   // What opens the account. Empty for the person's own server, which answers
-  // a paired device.
+  // a paired device, and for an account that was disconnected: the rest is
+  // kept for when it is connected again, as its machines are still there.
   string key = 2;
   // The account as the provider names it, or the server's name.
   string label = 3;

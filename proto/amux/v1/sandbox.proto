@@ -131,9 +131,13 @@ message UnpushedWork {
   uint32 stashes = 3;
   // Commits on local branches that no remote has, by branch.
   repeated UnpushedBranch branches = 4;
+  // Git could not say what is there, and why: there may be more than the
+  // rest of this says.
+  string unknown = 5;
 }
 
 message UnpushedBranch {
+  // Empty for commits checked out on no branch.
   string name = 1;
   uint32 commits = 2;
 }

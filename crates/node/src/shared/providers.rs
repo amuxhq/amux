@@ -88,13 +88,25 @@ pub fn key_page(kind: Kind) -> Option<&'static str> {
 /// devices is none, though it still holds what is on it: it is one again once
 /// it is theirs again.
 pub fn connected(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandboxProvider)> {
-    let held = list.under(PROVIDER).filter_map(|(id, _, value)| {
-        Some((id.parse().ok()?, SharedSandboxProvider::decode(value).ok()?))
-    });
-    held.filter(|(_, held)| {
+    known(list).filter(|(_, held)| {
+        if is_disconnected(held) {
+            return false;
+        }
         let said = HostId::from_slice(&held.server_host_id).map(|server| standing(list, server));
         !matches!(said, Ok(Some(Standing::Removed | Standing::NotYours)))
     })
+}
+
+/// Those, and what else sandboxes ran on that the person may connect again.
+fn known(list: &List) -> impl Iterator<Item = (uuid::Uuid, SharedSandboxProvider)> {
+    list.under(PROVIDER).filter_map(|(id, _, value)| {
+        Some((id.parse().ok()?, SharedSandboxProvider::decode(value).ok()?))
+    })
+}
+
+/// Its sandboxes are still there, and nothing here opens it.
+pub(super) fn is_disconnected(account: &SharedSandboxProvider) -> bool {
+    account.kind() != Kind::Server && account.key.is_empty()
 }
 
 /// A mark for a person's machines at a provider, as in
@@ -179,17 +191,20 @@ impl ProfileRuntime {
         }))
     }
 
-    /// Forgets the account `id` on every device. Its key still works: only
-    /// its person can end that, at the provider.
+    /// Forgets the key of the account `id` on every device. What its machines
+    /// are known by stays, so that they are its sandboxes again once it is
+    /// connected again. The key still works: only its person can end that, at
+    /// the provider.
     pub(crate) fn disconnect_account(&self, id: &[u8]) -> Result<(), wire::Error> {
-        let known = uuid::Uuid::from_slice(id).ok().filter(|id| {
-            self.shared().read(|list| {
-                connected(list).any(|(known, held)| known == *id && held.kind() != Kind::Server)
-            })
+        let held = self.shared().read(|list| {
+            connected(list)
+                .find(|(known, held)| known.as_bytes() == id && held.kind() != Kind::Server)
         });
-        let id = known.ok_or_else(|| wire_error(ErrorCode::NotFound, "no such account"))?;
+        let held = held.ok_or_else(|| wire_error(ErrorCode::NotFound, "no such account"))?;
+        let (id, mut account) = held;
+        account.key.clear();
         self.shared()
-            .delete(&format!("{PROVIDER}{id}"))
+            .set(&format!("{PROVIDER}{id}"), account.encode_to_vec())
             .map_err(|error| error.to_wire())?;
         Ok(())
     }
@@ -214,15 +229,15 @@ async fn checked(
     keep(shared, account).map_err(|error| error.to_string())
 }
 
-/// Keeps an account. One already connected keeps its id and its mark, which
-/// its machines are named by, and takes the new key.
+/// Keeps an account. One connected already, or before, keeps its id and its
+/// mark, which its machines are named by, and takes the new key.
 fn keep(shared: &Shared, account: SharedSandboxProvider) -> Result<uuid::Uuid, SharedError> {
     let same = |held: &SharedSandboxProvider| {
         held.kind == account.kind
             && (held.key == account.key
                 || (held.label == account.label && !account.label.is_empty()))
     };
-    let held = shared.read(|list| connected(list).find(|(_, held)| same(held)));
+    let held = shared.read(|list| known(list).find(|(_, held)| same(held)));
     let (id, mark) = match held {
         Some((id, held)) => (id, held.mark),
         None => (uuid::Uuid::new_v4(), mark()),

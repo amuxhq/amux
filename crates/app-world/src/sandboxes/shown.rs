@@ -202,6 +202,7 @@ impl Sandboxes {
                 name: "cart-totals".to_owned(),
                 commits: 2,
             }],
+            ..Default::default()
         };
         let holds = wire::PreviewDeleteSandboxResponse {
             unpushed: vec![shop],

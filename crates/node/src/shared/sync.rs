@@ -229,36 +229,28 @@ impl ProfileRuntime {
         else {
             return;
         };
-        let name = device_name(self.host());
-        let held = self.shared.read(|list| {
-            list.get(&name)
-                .and_then(|value| SharedDevice::decode(value).ok())
+        self.describe(|device| {
+            device.platform = own.platform;
+            device.name = own.name;
+            device.pubkey = edge.public_key().to_vec();
         });
-        let device = SharedDevice {
-            platform: own.platform,
-            name: own.name,
-            pubkey: edge.public_key().to_vec(),
-            push_key: held.and_then(|held| held.push_key),
-        };
-        self.describe(&name, &device);
     }
 
     /// Whether this device wants pushes, and the key they are sealed to.
     pub(crate) fn describe_push_key(&self, push_key: Option<Vec<u8>>) {
-        let name = device_name(self.host());
-        let held = self.shared.read(|list| {
-            list.get(&name)
-                .and_then(|value| SharedDevice::decode(value).ok())
-        });
-        let device = SharedDevice {
-            push_key,
-            ..held.unwrap_or_default()
-        };
-        self.describe(&name, &device);
+        self.describe(|device| device.push_key = push_key);
     }
 
-    fn describe(&self, name: &str, device: &SharedDevice) {
-        if let Err(error) = self.shared.set(name, device.encode_to_vec()) {
+    /// Changes this device's own entry. What it is and its push key are
+    /// written as each is known, and neither may lose the other.
+    fn describe(&self, change: impl FnOnce(&mut SharedDevice)) {
+        let written = self.shared.revise(&device_name(self.host()), |held| {
+            let held = held.and_then(|held| SharedDevice::decode(held).ok());
+            let mut device = held.unwrap_or_default();
+            change(&mut device);
+            device.encode_to_vec()
+        });
+        if let Err(error) = written {
             tracing::warn!(%error, "this device's own description was not kept");
         }
     }

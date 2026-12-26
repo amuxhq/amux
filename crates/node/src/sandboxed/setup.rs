@@ -28,7 +28,7 @@ use super::instructions::{self, Stands};
 use super::work::{self, checkout, work_folder};
 use super::{Sandboxed, memory};
 use crate::runtime::ProfileRuntime;
-use crate::shared::sandboxes::{has_no, no_name, script};
+use crate::shared::sandboxes::{has_no, said_no, script};
 
 /// The file, in the installation's root.
 pub(super) const KEPT: &str = "set-up-part";
@@ -332,10 +332,6 @@ impl Sandboxed {
         }
         let saved = self.saved();
         let list = super::list(&self.config.lock().unwrap());
-        let refused = |script| {
-            list.get(&no_name(&address, &scripts::hash(script)))
-                .is_some()
-        };
         let script = (!wrote.setup.trim().is_empty()).then_some(wrote);
         match &script {
             Some(script) if saved.as_ref().and_then(|it| it.script.as_ref()) == Some(script) => {
@@ -343,7 +339,7 @@ impl Sandboxed {
                     "Nothing changed: new sandboxes already start from exactly this.".into(),
                 );
             }
-            Some(script) if refused(script) => {
+            Some(script) if said_no(&list, &address, script) => {
                 return Ok(
                     "Your person already said no to exactly this. Carry on without it.".into(),
                 );

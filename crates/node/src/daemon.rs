@@ -485,6 +485,12 @@ impl Installation {
                 profile: entry.id,
                 error,
             })?;
+        // Its agent writes to its person's devices, so it starts with a way
+        // to them.
+        if let Some(sandboxed) = runtime.sandboxed() {
+            let started = sandboxed.start(&runtime);
+            runtime.background.lock().unwrap().push(started);
+        }
         let observer = {
             let installation = Arc::downgrade(self);
             let mut relay = edge.subscribe_relay();

@@ -354,7 +354,7 @@ pub async fn fills(memory_mib: u32) -> Result<()> {
 /// at a time.
 pub async fn many(count: usize, memory_mib: u32) -> Result<()> {
     let names: Vec<_> = (0..count).map(|n| format!("many-{n}")).collect();
-    let fill = "head -c 150M /dev/urandom > /run/noise; md5sum < /run/noise > /run/noise.sum; \
+    let fill = "set -e; head -c 70M /dev/urandom > /run/noise; md5sum < /run/noise > /run/noise.sum; \
                 cat /proc/sys/kernel/random/boot_id";
     let check = "cat /proc/sys/kernel/random/boot_id; md5sum < /run/noise | cmp - /run/noise.sum";
     let mut boots = Vec::new();

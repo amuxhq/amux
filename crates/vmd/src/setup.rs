@@ -146,7 +146,10 @@ pub struct Choices {
 pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     let root = Path::new(ROOT);
     said("Installing what it needs");
-    install_programs()?;
+    fs::create_dir_all(root)?;
+    set_mode(root, 0o711)?;
+    let clones = can_clone(root)?;
+    install_programs(clones)?;
     if command("id", &["-u", VM_USER]).is_err() {
         let shell = if Path::new("/usr/sbin/nologin").exists() {
             "/usr/sbin/nologin"
@@ -171,11 +174,9 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     fetch_firecracker().await?;
     let _ = command("restorecon", &["-R", PROGRAMS]);
 
-    fs::create_dir_all(root)?;
-    set_mode(root, 0o711)?;
     if !root.join("config.json").exists() {
         said("Setting room aside");
-        let leave_free = if can_clone(root)? {
+        let leave_free = if clones {
             fs::create_dir_all(root.join("store"))?;
             free_space(root)?.saturating_sub(choices.disk_bytes)
         } else {
@@ -267,7 +268,8 @@ pub fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 }
 
 /// Installs the few programs this runs that a small system may be without.
-fn install_programs() -> Result<()> {
+/// XFS is only for a server whose own filesystem can't clone files.
+fn install_programs(clones: bool) -> Result<()> {
     let needed = [
         ("ip", "iproute2", "iproute"),
         ("nft", "nftables", "nftables"),
@@ -278,6 +280,7 @@ fn install_programs() -> Result<()> {
     ];
     let missing: Vec<_> = needed
         .iter()
+        .filter(|(program, ..)| !(clones && *program == "mkfs.xfs"))
         .filter(|(program, ..)| command("sh", &["-c", &format!("command -v {program}")]).is_err())
         .collect();
     if missing.is_empty() {
@@ -301,7 +304,14 @@ fn install_programs() -> Result<()> {
         let names: Vec<_> = common().collect();
         bail!("Install these, then run this again: {}", names.join(", "));
     };
-    command(program, &[start, &names].concat())?;
+    let installed = command(program, &[start, &names].concat());
+    if program == "pacman" {
+        // Fetching only a new list and then one package is what Arch asks
+        // people never to do.
+        installed.context("Update this system with pacman -Syu, then run this again")?;
+    } else {
+        installed?;
+    }
     Ok(())
 }
 

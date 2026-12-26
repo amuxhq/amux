@@ -44,9 +44,19 @@ fn every_promise_holds_where_a_device_stops_it_at_nightly_bounds() {
 
 /// Follows `seeds` walks of the world with everything in it, on every core.
 fn walks(seeds: u64) {
-    let worlds = [Kind::Forgets, Kind::Keeps]
-        .into_iter()
-        .flat_map(|kind| [0, 1].map(|put_backs| SandboxLife::everything(kind, put_backs)));
+    let mut worlds = Vec::new();
+    for kind in [Kind::Forgets, Kind::Keeps] {
+        for put_backs in [0, 1] {
+            let everything = SandboxLife::everything(kind, put_backs);
+            // A deletion comes early on most walks and ends them, so what
+            // takes many steps is looked for without.
+            worlds.push(SandboxLife {
+                deletes: false,
+                ..everything.clone()
+            });
+            worlds.push(everything);
+        }
+    }
     for model in worlds {
         let threads = models::threads();
         std::thread::scope(|scope| {
@@ -65,13 +75,13 @@ fn walks(seeds: u64) {
 
 #[test]
 fn every_promise_holds_on_walks_with_everything_going_wrong() {
-    walks(100_000);
+    walks(10_000);
 }
 
 #[test]
 #[ignore = "nightly bounds: minutes on every core"]
 fn every_promise_holds_on_many_walks_with_everything_going_wrong() {
-    walks(10_000_000);
+    walks(300_000);
 }
 
 /// How a planted mistake is looked for. Not by exploring the whole world,

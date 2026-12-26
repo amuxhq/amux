@@ -462,14 +462,16 @@ wherever it begins. While the world is explored the clock stands still and a
 wait may be over at any moment; a long while passes only as an action of
 its own, a bounded number of times.
 
-One order of events is left out, because the code is known to get it wrong
-and is left so. The provider puts back an older disk. The device that links
-first wakes the sandbox and works in it until the chat is as long again as
-the other device's copy, which still holds what the disk lost. That device
-then links, asks for what follows its last item, and is taken to be up to
-date, so it goes on showing messages the sandbox no longer has. It takes one
-message that the disk loses and another after it, so a world with a put-back
-has a single message beside the one the sandbox was started with.
+One thing is left out, because the code is known to get it wrong and is left
+so. The provider puts back an older disk, and nothing in the sandbox tells
+it so. If it then comes to the same generation as before, and writes as much
+as it lost, before a device that has a copy of what was lost links to it,
+that device asks for what follows its last item and is taken to be up to
+date. It goes on showing messages the sandbox no longer has, and if the last
+of them is one the agent never answered, it takes the agent to be at work
+and starts the sandbox again whenever it sleeps. In the model such a device
+notices, so that everything else after a put-back disk is still judged; in
+the code it does not.
 
 Each mistake in `Plant` puts back a bug the design is meant to rule out, and
 a test shows that the model finds it. The properties are in

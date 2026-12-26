@@ -766,7 +766,7 @@ impl SandboxLife {
 
     /// The worlds explored whole by hand: each thing that can go wrong, with
     /// a message on its way or a person who deletes the chat or removes a
-    /// device.
+    /// device. Each is of 0.1 to 1.6 million states.
     pub fn ci(kind: Kind) -> Vec<Self> {
         let quiet = Self::quiet(kind);
         let message = Self {
@@ -788,6 +788,11 @@ impl SandboxLife {
             },
             Self {
                 removes: true,
+                ..message.clone()
+            },
+            Self {
+                cuts: 1,
+                asleep: true,
                 ..message
             },
             Self {
@@ -815,6 +820,10 @@ impl SandboxLife {
             messages: 1,
             ..quiet.clone()
         };
+        let asleep = Self {
+            asleep: true,
+            ..message.clone()
+        };
         vec![
             Self {
                 cuts: 1,
@@ -823,6 +832,26 @@ impl SandboxLife {
             Self {
                 limits: 1,
                 ..message
+            },
+            Self {
+                offs: 1,
+                ..asleep.clone()
+            },
+            Self {
+                lost: 1,
+                ..asleep.clone()
+            },
+            Self {
+                limits: 1,
+                ..asleep.clone()
+            },
+            Self {
+                put_backs: 1,
+                ..asleep.clone()
+            },
+            Self {
+                messages: 2,
+                ..asleep
             },
             Self {
                 deletes: true,
@@ -838,15 +867,9 @@ impl SandboxLife {
     }
 
     /// Everything at once, which is for walking: far too much to explore.
-    ///
-    /// A put-back comes with one message only. With two there is an order
-    /// the code is known to get wrong, and leaves so: the disk goes back,
-    /// the device that is linked first writes until the chat is as long as
-    /// the other device's copy, and that copy, which holds what the sandbox
-    /// lost, then goes no further than the sandbox and is taken for right.
     pub fn everything(kind: Kind, put_backs: u8) -> Self {
         Self {
-            messages: if put_backs > 0 { 1 } else { 3 },
+            messages: 3,
             types: 2,
             deletes: true,
             removes: true,
@@ -1317,7 +1340,11 @@ impl SandboxLife {
         }
         let said = Self::said(s, at);
         let State {
-            vms, devices, seen, ..
+            vms,
+            devices,
+            seen,
+            counts,
+            ..
         } = s;
         let (vm, dev) = (&mut vms[at], &mut devices[device]);
         let trusts = vm.disk.known && !removed(&vm.disk.list, device);
@@ -1345,6 +1372,19 @@ impl SandboxLife {
                     chat: vm.disk.chat.clone(),
                 };
             }
+        } else if counts.put_backs > 0
+            && dev.copy.generation == generation
+            && !vm.disk.chat.starts_with(&dev.copy.chat)
+        {
+            // Left out, as the code gets it wrong: an older disk was put
+            // back, and since then the sandbox came to the generation the
+            // copy is of and wrote as much as the copy holds. The device
+            // takes its copy for right, and keeps what the sandbox lost.
+            // Here it notices, so that all else after a put-back is judged.
+            dev.copy = Copied {
+                generation,
+                chat: vm.disk.chat.clone(),
+            };
         } else if dev.copy.generation == generation {
             let from = dev.copy.chat.len();
             dev.copy.chat.extend_from_slice(&vm.disk.chat[from..]);
@@ -1510,10 +1550,11 @@ impl SandboxLife {
         mut known: impl FnMut(&State, &Waited) -> Option<End>,
     ) -> End {
         let mut s = from.clone();
-        // What may still happen and what has does not matter from here.
+        // Of what has happened, only what bears on what comes next matters.
         s.counts = Counts {
             names: s.counts.names,
             made: s.counts.made,
+            put_backs: s.counts.put_backs,
             ..Counts::default()
         };
         if removed(&s.devices[0].list, 1) {
@@ -2174,7 +2215,10 @@ impl Machine for SandboxLife {
             }),
             Property::sometimes(
                 "a machine asked for twice is found by its name",
-                |model, s: &State| model.lost == 0 || s.seen.just.found_by_name,
+                |model, s: &State| {
+                    // One that begins asleep has its machine already.
+                    model.lost == 0 || model.asleep || s.seen.just.found_by_name
+                },
             ),
             Property::sometimes(
                 "a machine its device could not delete is tidied away",

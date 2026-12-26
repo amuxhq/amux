@@ -193,7 +193,9 @@ it is and in base64. If one is found the script has failed, and its agent is
 told which secret and where. A script that has one written in it is not even
 proposed. It does not see inside compressed files or freed
 blocks. An ordinary setting in a `.env` file, such as `PORT=3000`, is not
-taken for a secret.
+taken for a secret. A file of another form is looked for whole, and by the
+parts of it that a machine made: by its every line, `adapter: postgresql` would
+have every disk refused.
 
 **A shared file never goes over one in Git.** The sandbox leaves a file its
 branch has as the branch has it, since an ordinary commit would publish the

@@ -63,11 +63,16 @@ fn cannot(said: impl Into<String>) -> wire::Error {
 }
 
 /// Every secret this sandbox was given, but for what its repository has in it
-/// for anybody to read.
+/// for anybody to read. A file the branch has in Git was never put here.
 pub(super) fn secrets(config: &SandboxConfig, folder: &Path) -> Vec<Secret> {
     let repository = config.repository.as_ref();
     let address = repository.map_or("", |repository| &repository.address);
-    let mut secrets = disk::secrets(&config.values, address, |value| scripts::has(folder, value));
+    let mut secrets = disk::secrets(
+        &config.values,
+        address,
+        |path| scripts::is_tracked(folder, path),
+        |value| scripts::has(folder, value),
+    );
     if let Some(cloud) = &config.cloud {
         secrets.push(Secret {
             name: "the sandbox's own sign-in".into(),

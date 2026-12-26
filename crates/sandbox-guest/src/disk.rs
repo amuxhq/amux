@@ -1,6 +1,6 @@
 //! Looking through a whole disk for what may not be on it.
 //!
-//! A repository's setup runs with its person's GitHub sign-in and `.env`
+//! A repository's setup runs with its person's GitHub sign-in and shared
 //! files in place, and the disk it leaves is kept for later sandboxes. What
 //! amux put there amux takes away; this finds what the setup itself wrote of
 //! it somewhere else, in an `.npmrc` or a container's settings, say.
@@ -40,13 +40,15 @@ pub struct Found {
     pub at: PathBuf,
 }
 
-/// Every secret in what a sandbox was given for `repository`. A `.env` file
-/// holds ordinary settings too, which are on any disk: those that
-/// `is_public`, which the repository itself says, are left out, and so are
-/// those nobody could tell from ordinary words.
+/// Every secret in what a sandbox was given for `repository`, but for the
+/// files `is_absent` says were never put there. A file holds ordinary settings
+/// too, which are on any disk: those that `is_public`, which the repository
+/// itself says, are left out, and so are those nobody could tell from ordinary
+/// words.
 pub fn secrets(
     values: &[SharedValue],
     repository: &str,
+    is_absent: impl Fn(&str) -> bool,
     is_public: impl Fn(&str) -> bool,
 ) -> Vec<Secret> {
     let mut secrets = Vec::new();
@@ -68,18 +70,40 @@ pub fn secrets(
             }));
         }
         if let Some(path) = value.name.strip_prefix(&file_name(repository, ""))
+            && !is_absent(path)
             && let Ok(file) = SharedFile::decode(held)
         {
             let text = String::from_utf8_lossy(&file.contents);
-            for (variable, value) in settings(&text) {
-                for part in telling(&variable, &value) {
-                    if !is_public(part) {
-                        secrets.push(Secret {
-                            name: format!("`{variable}` of `{path}`"),
-                            value: part.as_bytes().to_vec(),
-                        });
-                    }
+            let mut found = |name: String, value: &str| {
+                if !is_public(value) {
+                    let value = value.as_bytes().to_vec();
+                    secrets.push(Secret { name, value });
                 }
+            };
+            let (settings, is_all) = settings(&text);
+            for (variable, value) in settings {
+                for part in telling(&variable, &value) {
+                    found(format!("`{variable}` of `{path}`"), part);
+                }
+            }
+            if is_all {
+                continue;
+            }
+            let whole = file.contents.trim_ascii();
+            for part in made(&text) {
+                // The one key of a file that is nothing else is that file.
+                if part != text.trim().trim_end_matches('=') {
+                    found(format!("part of `{path}`"), part);
+                }
+            }
+            // A key may be no text at all. Git is asked of one line at a time.
+            let line = std::str::from_utf8(whole).ok();
+            let line = line.filter(|text| !text.contains('\n'));
+            if !line.is_some_and(&is_public) {
+                secrets.push(Secret {
+                    name: format!("`{path}`"),
+                    value: whole.to_vec(),
+                });
             }
         }
     }
@@ -87,15 +111,25 @@ pub fn secrets(
     secrets
 }
 
-/// The variables a `.env` file sets. A value in quotes may go over several
-/// lines.
-fn settings(text: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
+/// The variables a file like `.env` sets, and whether that is all there is in
+/// it. A value in quotes may go over several lines.
+fn settings(text: &str) -> (Vec<(String, String)>, bool) {
+    let (mut found, mut is_all) = (Vec::new(), true);
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
         let line = line.trim();
         let line = line.strip_prefix("export ").unwrap_or(line);
-        let Some((name, value)) = line.split_once('=').filter(|_| !line.starts_with('#')) else {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let setting = line.split_once('=').filter(|(name, value)| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
+            // A key in base64 may end in some of these.
+            let is_key = value.trim_matches('=').is_empty() && is_random(name.trim());
+            !name.trim().is_empty() && name.trim().chars().all(plain) && !is_key
+        });
+        let Some((name, value)) = setting else {
+            is_all = false;
             continue;
         };
         let value = value.trim();
@@ -114,7 +148,7 @@ fn settings(text: &str) -> Vec<(String, String)> {
         };
         found.push((name.trim().to_owned(), value));
     }
-    found
+    (found, is_all)
 }
 
 /// The parts of a setting's value that would give something away wherever
@@ -172,6 +206,22 @@ fn telling<'a>(name: &str, value: &'a str) -> Vec<&'a str> {
         .map(|(part, _)| part)
         .filter(|part| !says_so || *part != value)
         .chain(whole)
+        .collect()
+}
+
+/// The parts of a file of any form that look made by a machine. Not its every
+/// line: `adapter: postgresql` is on any disk.
+fn made(text: &str) -> Vec<&str> {
+    let words = text.split(|c: char| c.is_whitespace() || "\"'`,;<>".contains(c));
+    words
+        .flat_map(|word| word.split("\\n"))
+        .flat_map(|word| match word.contains("://") {
+            true => telling("", word),
+            false => {
+                let parts = word.split([':', '=']);
+                parts.filter(|part| is_random(part)).collect()
+            }
+        })
         .collect()
 }
 
@@ -435,15 +485,19 @@ mod tests {
         assert_eq!(found, expected);
     }
 
-    fn env_file(path: &str, text: &str) -> SharedValue {
+    fn found_in(path: &str, contents: &[u8]) -> Vec<Secret> {
         let file = SharedFile {
-            contents: text.as_bytes().to_vec(),
+            contents: contents.to_vec(),
         };
-        SharedValue {
+        let value = SharedValue {
             name: format!("file/github.com/acme/shop//{path}"),
             stamp: None,
             value: Some(file.encode_to_vec()),
-        }
+        };
+        let is_absent = |path: &str| path == "in-git.json";
+        secrets(&[value], "github.com/acme/shop", is_absent, |value| {
+            value == "in-the-example-file"
+        })
     }
 
     /// Ordinary settings are on any disk, and a copy kept only where none of
@@ -469,9 +523,7 @@ SIGNING="-----BEGIN KEY-----
 MIIEvQIBADANBgkqhkiG9w0BAQEF
 -----END KEY-----"
 "#;
-        let found = secrets(&[env_file(".env", text)], "github.com/acme/shop", |value| {
-            value == "in-the-example-file"
-        });
+        let found = found_in(".env", text.as_bytes());
         let found: Vec<(String, String)> = found
             .into_iter()
             .map(|secret| (secret.name, String::from_utf8(secret.value).unwrap()))
@@ -487,6 +539,68 @@ MIIEvQIBADANBgkqhkiG9w0BAQEF
         ]
         .map(|(name, value)| (format!("`{name}` of `.env`"), value.to_owned()));
         assert_eq!(found, expected);
+    }
+
+    /// Such a file is looked for whole, and by what in it a machine made. A
+    /// line that is on any disk would have every disk refused.
+    #[test]
+    fn what_is_secret_in_a_file_of_another_form_is_what_a_machine_made() {
+        let of = |path: &str, contents: &str| {
+            let found = found_in(path, contents.as_bytes()).into_iter();
+            found
+                .map(|secret| {
+                    let value = String::from_utf8(secret.value).unwrap();
+                    (secret.name, value)
+                })
+                .collect::<Vec<_>>()
+        };
+        let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+
+        let key = "0123456789abcdef0123456789abcdef";
+        let of_key = [pair("`config/master.key`", key)];
+        assert_eq!(of("config/master.key", &format!("{key}\n")), of_key);
+        // In base64 it can look like a setting with nothing in it.
+        let padded = "c2VjcmV0MTIzNDU2Nzg5MA==";
+        assert_eq!(of("a.key", padded), [pair("`a.key`", padded)]);
+        assert_eq!(of("a.key", "in-the-example-file"), []);
+
+        let ordinary = "default:\n  adapter: postgresql\n  encoding: unicode\n  pool: 5";
+        assert_eq!(
+            of("config/database.yml", &format!("{ordinary}\n")),
+            [pair("`config/database.yml`", ordinary)]
+        );
+        assert_eq!(of("in-git.json", ordinary), []);
+
+        let account = r#"{
+  "type": "service_account",
+  "id": "0a1b2c3d4e5f60718293",
+  "private_key": "-----BEGIN KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n-----END KEY-----\n",
+  "db": "postgres://shop:hunter2hunter2@db.example.com/shop"
+}"#;
+        assert_eq!(
+            of("account.json", account),
+            [
+                pair("part of `account.json`", "0a1b2c3d4e5f60718293"),
+                pair("part of `account.json`", "MIIEvQIBADANBgkqhkiG9w0BAQEF"),
+                pair("part of `account.json`", "hunter2hunter2"),
+                pair("`account.json`", account),
+            ]
+        );
+
+        // What is a setting is read as one all the same.
+        let odd = "DB_PASSWORD=red fox over hill\nsource .env.shared";
+        assert_eq!(
+            of(".env", odd),
+            [
+                pair("`DB_PASSWORD` of `.env`", "red fox over hill"),
+                pair("`.env`", odd),
+            ]
+        );
+
+        let bytes = [0xff, 0x00, 0x0a, 0x9c, 0x31, 0x07, 0xd2, 0x55, 0x80, 0x42];
+        let found = found_in("shop.p12", &bytes);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].value, bytes);
     }
 
     #[test]

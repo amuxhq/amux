@@ -548,6 +548,52 @@ async fn no_disk_is_kept_with_a_secret_on_it() {
     story.world.end().await;
 }
 
+/// Files that are not settings reach every sandbox. A setup that leaves a copy
+/// of a key from one has its disk refused; what an ordinary one says, which is
+/// on any disk, refuses none.
+#[tokio::test(flavor = "multi_thread")]
+async fn other_files_reach_a_sandbox_and_a_key_from_one_is_on_no_kept_disk() {
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+    const PLAIN: &str = "development:\n  adapter: postgresql\n  encoding: unicode\n";
+    const FILES: [(&str, &str); 3] = [
+        ("config/master.key", KEY),
+        (".dev.vars", "API=http://localhost:8787\n"),
+        ("config/database.yml", PLAIN),
+    ];
+    let ignored = "node_modules*\nconfig/master.key\n.dev.vars\nconfig/database.yml\n";
+    let mut story = Story::new(&[(".gitignore", ignored)]).await;
+    for (path, contents) in FILES {
+        share_file(&story.world, SHOP, path, contents);
+    }
+    let leaks = format!("{WORKS}; cp config/master.key node_modules.key");
+    let plain = format!("{WORKS}; echo \"  adapter: postgresql\" > node_modules.yml");
+    let steps = [
+        [proposes(&leaks), says_and_ends(OPENED)],
+        [proposes(&plain), says_and_ends("Mended.")],
+    ];
+    story.start(steps.concat().concat()).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    let says = "`config/master.key` is in";
+    story.world.until_says("desk", says).await;
+    story.until_asked(0, 2).await;
+    story.answer(0, 2, SetUpAnswer::Use).await;
+    let copy = MachineRef(story.until_copied("").await);
+    let disk = story.folders().folder(&copy);
+    assert!(disk.join("home/work/shop/node_modules.yml").exists());
+    assert_eq!(having(&disk, KEY), Vec::<PathBuf>::new());
+
+    story.start(opens()).await;
+    story.until_task_opens(1).await;
+    for task in 0..2 {
+        for (path, contents) in FILES {
+            let found = story.in_task(task, &format!("cat {path}")).await;
+            assert_eq!(found, contents, "{path}");
+        }
+    }
+    story.world.end().await;
+}
+
 /// A file the branch has in Git stays as the branch has it, and its person is
 /// told: over it, their own values would go out with the next commit. One
 /// shared for a repository inside this one's address is not this one's.

@@ -62,7 +62,12 @@ pub fn check() -> Result<Found> {
         bail!("Sandboxes need an x86-64 server for now.");
     }
     if command("id", &["-u"])?.trim() != "0" {
-        bail!("This needs root. Run it again with sudo.");
+        // Spelled out, because root doesn't look where amux is installed.
+        let amux = std::env::current_exe()?;
+        bail!(
+            "This needs root. Run: sudo {} setup sandboxes",
+            amux.display()
+        );
     }
     if !Path::new("/run/systemd/system").exists() {
         bail!("Sandboxes need a server that runs systemd.");

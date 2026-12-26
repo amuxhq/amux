@@ -580,7 +580,9 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
     assert_eq!(nothing, wire::PreviewDeleteSandboxResponse::default());
 
     // Asking woke it.
-    world.on_machine("echo 12.40 > ~/work/shop/till.txt").await;
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+        .await;
     world.until_power(Power::Asleep).await;
     let preview = world.preview_delete("laptop").await;
     assert_eq!(preview.unreachable, None);

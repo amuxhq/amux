@@ -107,3 +107,28 @@ the service at random; `cuts` kills everything at once; `many` keeps many
 asleep; `fills` has one machine fill the disk beside a busy one. In
 `crates/node`, `sandbox_accounts::a_servers_machines_are_used_over_the_link_to_it`
 is ignored elsewhere and goes the whole way a device does.
+
+The checks and stories every provider is held to run against a server too
+([Trying it for real](SANDBOXES.md#trying-it-for-real)). They ask `vmd`
+directly, so bring its socket to this computer, as the account that ran
+`amux setup sandboxes`, which is the only one that may open it:
+
+```sh
+ssh -N -L /tmp/vmd.sock:/run/amux-vmd.sock <server>
+```
+
+Give that path as the provider's key, on a line `server: /tmp/vmd.sock` in the
+file of keys. Then:
+
+```sh
+just live sandboxes server <file of keys>
+```
+
+For the stories, `"provider"` is `server` in the file that names what they
+need. Allow sandboxes at least 5 GB of memory. Run
+`amux setup sandboxes` again with the amux being tried first: `vmd` is part of
+what is tested, and the pack only changes what runs inside the machines.
+
+A build that isn't a release has no image in `sandbox/image.txt`. Build one
+with `sandbox/build.sh`, push it to a registry the server reaches, and name it
+with `amux setup sandboxes --image`.

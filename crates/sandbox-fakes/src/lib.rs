@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod checks;
 #[cfg(test)]
 mod deciding_tests;
 pub mod folders;

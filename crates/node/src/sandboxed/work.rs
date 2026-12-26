@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
-use sandbox_guest::{env_files, sign_ins};
+use sandbox_guest::{env_files, programs, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
 use wire::{
@@ -83,6 +83,10 @@ impl Sandboxed {
             .map_err(|error| error.message)?;
         if config.repository.is_none() {
             self.is_done()?;
+            let ready = os::task::aside(move || programs::ready_for_agent(&config)).await;
+            if let Ok(Err(why)) = ready {
+                self.at_step(SandboxStep::Failed, why);
+            }
         }
         Ok(())
     }
@@ -169,7 +173,9 @@ impl Maker for Sandboxed {
     }
 
     fn make(&self, _: &Key, plan: &Plan) -> Result<(), String> {
-        let made = self.check_out_and_set_up(&plan.branch, &plan.from);
+        let config = self.config.lock().unwrap().clone();
+        let made = programs::ready_for_agent(&config)
+            .and_then(|()| self.check_out_and_set_up(&plan.branch, &plan.from));
         if let Err(why) = &made {
             tracing::warn!(why, "the sandbox could not get ready");
             self.at_step(SandboxStep::Failed, why.clone());

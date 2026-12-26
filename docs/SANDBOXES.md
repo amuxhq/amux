@@ -99,6 +99,13 @@ device never concludes this from an empty list of chats, which a new link or a
 cleared disk also gives. Deleting a subagent, or one chat of several, leaves
 the machine alone.
 
+**Programs.** A machine may come without Claude or Codex, so
+`amux internal sandbox apply` installs what the sandbox is to have before it
+starts the daemon. Until the daemon links, every device shows the chat as
+starting. It looks again after each wake, as a provider may put its own
+version back, and a Codex of ours will not sign the person out. An install
+that failed is tried once more behind the chat, which then says why.
+
 **Signing in from a phone.** A phone runs no programs, so it makes a sandbox
 that has no chat, isn't listed and gets no sign-ins, has Claude, Codex or
 GitHub sign in there, and deletes it. To answer, the person opens a page in

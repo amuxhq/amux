@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result, bail};
 use settings::InstallationConfig;
 use tokio::io::AsyncReadExt as _;
+use wire::sandbox_config::Work;
 
 use crate::{connect, server};
 
@@ -42,6 +43,16 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     }
     node::sandboxed::make(&config.root, id, &given)
         .with_context(|| format!("making the sandbox in {}", config.root.display()))?;
+    let missing = node::sandboxed::install_programs(&given);
+    if let (Some(why), Some(Work::Check(_))) = (missing.first(), &given.work) {
+        // Others would start from its disk: the machine is no good, whatever
+        // the script it is to try.
+        bail!("{why}");
+    }
+    // Any other is tried again with the chat there, which then says why.
+    for why in missing {
+        eprintln!("{why}");
+    }
     server::start(config, named).await?;
     let door = connect::front_door_now(config)
         .await

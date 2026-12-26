@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use futures_util::StreamExt as _;
+use sandbox_guest::programs;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use wire::SignInProgramResponse;
@@ -86,11 +87,23 @@ impl Sandboxed {
         let awake = self.enter()?;
         let (typed, mut taken) = mpsc::channel(4);
         let answers = futures_util::stream::poll_fn(move |cx| taken.poll_recv(cx));
-        let mut steps = Box::pin(runtime.run_sign_in(program, From::New, answers.boxed()));
         let (said, card) = watch::channel(None);
+        let (runtime, of) = (runtime.me(), program.to_owned());
         tokio::spawn(async move {
             let _awake = awake;
             let saying = async {
+                let program = of.clone();
+                let ready = os::task::aside(move || programs::ready(&program)).await;
+                if let Ok(Err(why)) = ready {
+                    said.send_replace(Some(failed(why)));
+                    return;
+                }
+                let Some(runtime) = runtime.upgrade() else {
+                    return;
+                };
+                let steps = runtime.run_sign_in(&of, From::New, answers.boxed());
+                drop(runtime);
+                let mut steps = std::pin::pin!(steps);
                 while let Some(step) = steps.next().await {
                     said.send_replace(Some(step));
                 }

@@ -22,6 +22,7 @@ use link_layer::identity;
 use link_layer::trust::Role;
 use prost::Message as _;
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
+use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
 use shared_values::List;
 use store::AgentKey;
@@ -111,6 +112,13 @@ fn keep(root: &Path, config: &SandboxConfig) -> std::io::Result<()> {
         ..config.clone()
     };
     os::fs::write_durably(&root.join(SANDBOX), &kept.encode_to_vec())
+}
+
+/// Installs the programs that a sandbox told `config` lacks here, before its
+/// daemon starts: until that links, every device shows the chat as starting.
+/// Answers what could not be.
+pub fn install_programs(config: &SandboxConfig) -> Vec<String> {
+    programs::install_wanted(config)
 }
 
 /// A config as a device sends it.

@@ -454,7 +454,8 @@ CREATE TABLE tidied_worktrees (
   by_wt      INTEGER NOT NULL,             -- 1 a wt tree, 0 a git worktree
   repository TEXT    NOT NULL,             -- the main checkout it belongs to
   branch     TEXT    NOT NULL,             -- the branch it had checked out
-  head       TEXT    NOT NULL              -- the commit that branch was at
+  head       TEXT    NOT NULL,             -- the commit that branch was at
+  interrupted INTEGER NOT NULL             -- 1 while it is removed or made again, when part of it may be there
 ) STRICT;
 CREATE TABLE worktree_offer (
   id                INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),

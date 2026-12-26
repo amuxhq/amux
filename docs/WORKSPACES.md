@@ -209,8 +209,8 @@ An hour after the last member of a workspace this host made is settled, the
 workspace is removed if nothing in it would be lost. Its chats stay, and
 writing to any of them makes it again at the same path, on the same branch,
 before that agent's process starts, so the provider finds its conversation
-under the folder it filed it by. What is lost is what git ignores, build
-output above all.
+under the folder it filed it by. What is lost is what is made again without
+it, build output above all.
 
 - **Settled means every member.** One agent not settled keeps it, a child
   included, and settling one again starts the hour again. A subagent is
@@ -219,7 +219,8 @@ output above all.
   parent has not merged, stays.
 - **What keeps it:** a changed or untracked file, by the check a
   [delete](#deleting) makes; no branch checked out, as in the middle of a
-  rebase, since the commits may be on none; a submodule's own repository,
+  rebase, since the commits may be on none; an [ignored file that is
+  work](#ignored-files); a submodule's own repository,
   which lives inside the worktree's; an open terminal in it; and anything
   that holds a wt tree. It stays this host's, and is looked at again an hour
   later and at each start. Commits not pushed do not keep it: its branch
@@ -227,10 +228,19 @@ output above all.
   rule a delete follows.
 - **What makes it again** is written to the store
   (`tidied_worktrees`: the path, the repository, the branch and its commit)
-  before the removal. A daemon that ends between the two finds the folder
-  still there, and forgets the note. Later ones find the folder gone and the
+  before the removal. Later daemons find the folder gone and the
   note, and know its agents are to be given it again. The note goes when the
   worktree is back or its last agent is deleted.
+- **A daemon that ends while removing one or making it again** may leave half
+  of it. The note says when either was under way (`interrupted`), and also
+  when part of a worktree would not be removed. The next daemon then takes
+  what is there for the workspace only if it is this host's, was set up to
+  the end and has every file of its commit. Otherwise its agents are to be
+  given it again, and making it first clears the path: what is there is
+  removed if it is only part of the commit and ignored files that are not
+  work, and is otherwise renamed `<path>.interrupted-1`, for the person to
+  look through. Without that note, a folder at the path was put there by
+  hand and is never touched.
 - **Making it again** checks the branch out, putting it back at its commit
   first if it went. Nothing is fetched. A wt tree gets its inputs and its
   create hook again, as a new one does. When it cannot be made, most often
@@ -238,6 +248,29 @@ output above all.
   `EXIT_CAUSE_COULD_NOT_START` saying why, and the next message tries again.
 - **An agent that wakes as its workspace is being removed** waits for the
   answer, and then for the workspace to be made again if it went.
+
+### Ignored files
+
+People keep notes, scripts and keys in ignored folders, and to git such a
+worktree is clean. So an ignored file keeps its worktree unless one of these
+says it is not work ([`ignored.rs`](../crates/node/src/workspaces/ignored.rs)):
+
+- it is in a folder that builds and tools make again, such as `target`,
+  `node_modules` or `.venv`, from one short list;
+- it was there when the worktree was set up, which for a wt tree ends with
+  its create hook;
+- the main checkout has the same file with the same contents.
+
+Whatever cannot be told counts as work: a file whose age is not known, a
+folder moved in whole, a tree whose set-up never finished. An agent launches
+while a wt tree's create hook still runs, and nothing tells what the two
+write apart, so an ignored file an agent wrote in that time and never again
+goes with the tree.
+
+A person who deletes a chat is not held to this: the delete warns of changes,
+and takes ignored files as it always did.
+
+### Worktrees from before
 
 Worktrees whose chats were already settled when a host first ran a build that
 tidies are left alone until the person says otherwise.

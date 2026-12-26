@@ -2001,15 +2001,17 @@ impl Rows<'_> {
     pub(crate) fn put_tidied_worktree(&self, tidied: &TidiedWorktree) -> Result<(), StoreError> {
         self.conn
             .prepare_cached(
-                "INSERT OR REPLACE INTO tidied_worktrees (path, by_wt, repository, branch, head) \
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO tidied_worktrees \
+                 (path, by_wt, repository, branch, head, interrupted) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?
             .execute(params![
                 tidied.path,
                 tidied.by_wt,
                 tidied.repository,
                 tidied.branch,
-                tidied.head
+                tidied.head,
+                tidied.interrupted
             ])?;
         Ok(())
     }
@@ -2025,7 +2027,8 @@ impl Rows<'_> {
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT path, by_wt, repository, branch, head FROM tidied_worktrees ORDER BY path",
+                "SELECT path, by_wt, repository, branch, head, interrupted FROM tidied_worktrees \
+                 ORDER BY path",
             )?
             .query_map([], |row| {
                 Ok(TidiedWorktree {
@@ -2034,6 +2037,7 @@ impl Rows<'_> {
                     repository: row.get(2)?,
                     branch: row.get(3)?,
                     head: row.get(4)?,
+                    interrupted: row.get(5)?,
                 })
             })?
             .collect::<Result<_, _>>()?)

@@ -10,6 +10,7 @@
 //! starting and stopping one do nothing.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
@@ -18,8 +19,8 @@ use store::TidiedWorktree;
 use uuid::Uuid;
 
 use super::{
-    Environment, Holder, Maker, branch_of, canonical_beyond, clean, commit, delete_if_empty, git,
-    inspect, main_of, refused, restore_branch, start_commit,
+    Environment, Holder, Maker, Tidy, branch_of, broken, canonical_beyond, clean, commit,
+    delete_if_empty, git, inspect, main_of, marked_at, refused, restore_branch, start_commit,
 };
 
 /// Where the installation keeps the worktrees it makes, by repository then
@@ -27,7 +28,7 @@ use super::{
 pub const WORKTREES: &str = "worktrees";
 
 /// The marker in a worktree's private git directory naming the host that
-/// made it.
+/// made it. Written last, and once: its time is when the worktree was ready.
 pub const OWNER_MARKER: &str = "amux-owner";
 
 /// The worktrees of one host, under the installation's folder.
@@ -124,8 +125,9 @@ impl GitBackend {
     }
 
     /// Removes a worktree this host made, and its branch when that has no
-    /// commits of its own; one with changes only when `discard` is given.
-    fn remove(&self, workspace: &Key, discard: bool) -> Took {
+    /// commits of its own, unless `keeps` says something in it is not to be
+    /// lost.
+    fn remove(&self, workspace: &Key, keeps: &dyn Fn(&Path) -> bool) -> Took {
         let path = Path::new(&workspace.id);
         if !path.is_dir() {
             return Took::Gone;
@@ -137,12 +139,12 @@ impl GitBackend {
             return Took::Failed;
         }
         let branch = branch_of(path);
-        if !discard && !clean(path) {
+        if keeps(path) {
             return Took::Unsaved(git_dir);
         }
         let path_text = path.to_string_lossy();
-        // Clean but for ignored files, such as build output, or changes the
-        // delete agreed to lose: forcing loses nothing else.
+        // Whoever asked has agreed to lose what is there: forcing loses
+        // nothing else.
         let remove = || git(&main, &["worktree", "remove", "--force", &path_text]);
         let mut removed = remove();
         // Windows will not remove a file some process still has open, as a
@@ -150,8 +152,8 @@ impl GitBackend {
         // still reading there. Held in the worktree's own git directory,
         // what git reads to find the worktree, git removes nothing and
         // fails with both left: it is asked again while both are there,
-        // pausing longer each time, for as long as a removal waits. Without
-        // consent to discard, each try is checked clean again first: a
+        // pausing longer each time, for as long as a removal waits. Each
+        // try first looks again for what is not to be lost: a
         // change saved meanwhile keeps the worktree, as one saved before
         // would have. Held in the checkout, git removes what it can and the
         // git directory, and fails with the folder left: what is left is
@@ -164,7 +166,7 @@ impl GitBackend {
         {
             std::thread::sleep(pause.min(patience.saturating_sub(started.elapsed())));
             pause = (pause * 2).min(std::time::Duration::from_millis(500));
-            if !discard && !clean(path) {
+            if keeps(path) {
                 return Took::Unsaved(git_dir);
             }
             removed = remove();
@@ -178,7 +180,11 @@ impl GitBackend {
         }
         if let Err(error) = removed {
             tracing::warn!(id = %workspace.id, %error, "removing a worktree failed");
-            return Took::Failed;
+            return if broken(path) {
+                Took::Part
+            } else {
+                Took::Failed
+            };
         }
         if let Some(branch) = branch
             && let Err(error) = delete_if_empty(&main, &branch)
@@ -197,6 +203,8 @@ enum Took {
     Unsaved(PathBuf),
     /// It is not this host's, or could not be removed.
     Failed,
+    /// Some of it was removed and the rest could not be.
+    Part,
 }
 
 impl Maker for GitBackend {
@@ -280,7 +288,7 @@ impl Maker for GitBackend {
     }
 
     fn delete(&self, workspace: &Key, discard: bool) -> Removal {
-        match self.remove(workspace, discard) {
+        match self.remove(workspace, &|path| !discard && !clean(path)) {
             Took::Gone => Removal::Removed,
             Took::Unsaved(git_dir) => {
                 // Left on disk for the person, and no longer this host's.
@@ -289,7 +297,7 @@ impl Maker for GitBackend {
                 }
                 Removal::Kept
             }
-            Took::Failed => Removal::Kept,
+            Took::Failed | Took::Part => Removal::Kept,
         }
     }
 
@@ -298,11 +306,21 @@ impl Maker for GitBackend {
         if !self.ours(&Self::git_dir(path)?) {
             return None;
         }
-        inspect(path, false)
+        inspect(path, false, self.set_up(workspace))
     }
 
-    fn tidy(&self, workspace: &Key) -> bool {
-        matches!(self.remove(workspace, false), Took::Gone)
+    fn tidy(&self, workspace: &Key) -> Tidy {
+        match self.remove(workspace, &|_| self.inspect(workspace).is_none()) {
+            Took::Gone => Tidy::Gone,
+            Took::Unsaved(_) | Took::Failed => Tidy::Kept,
+            Took::Part => Tidy::Part,
+        }
+    }
+
+    fn set_up(&self, workspace: &Key) -> Option<SystemTime> {
+        let path = Path::new(&workspace.id);
+        self.ours(&git_facts::private_dir(path)?)
+            .then(|| marked_at(path, OWNER_MARKER))?
     }
 
     fn remake(&self, workspace: &Key, tidied: &TidiedWorktree) -> Result<(), String> {

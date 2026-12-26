@@ -540,6 +540,19 @@ async fn a_settled_worktree_goes_and_comes_back_when_its_agent_is_written_to() {
     daemon.shutdown().await.unwrap();
     assert!(branches(&repo).contains(&"fix".to_owned()));
 
+    // As if the next daemon was killed while it made the worktree again.
+    let mut store = install.store();
+    let mut tidied = store.tidied_worktrees().unwrap().remove(0);
+    assert!(!tidied.interrupted);
+    tidied.interrupted = true;
+    store.put_tidied_worktree(&tidied).unwrap();
+    drop(store);
+    let half = tree.to_string_lossy();
+    git(
+        &repo,
+        &["worktree", "add", "-q", "--no-checkout", &half, "fix"],
+    );
+
     let daemon = install.start("boot-1", launch(&install)).await;
     let runtime = support::runtime(&daemon, &install);
     let resumed = runtime.resume(id_of(&agent), None).await.unwrap();
@@ -548,6 +561,7 @@ async fn a_settled_worktree_goes_and_comes_back_when_its_agent_is_written_to() {
     running(&runtime, &agent).await;
     assert_eq!(git(&tree, &["branch", "--show-current"]), "fix");
     assert_eq!(git(&tree, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&tree, &["status", "--porcelain"]), "", "all of it");
 
     // It is this host's as before: it goes with its last agent.
     kill_all(&runtime).await;

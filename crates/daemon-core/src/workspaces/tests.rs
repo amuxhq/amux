@@ -647,10 +647,12 @@ fn a_restarted_daemon_resolves_its_agents_running_first_then_sweeps_what_it_made
         jobs,
         vec![
             WorkspaceJob::Resolve {
-                folder: tree.id.clone()
+                folder: tree.id.clone(),
+                interrupted: false,
             },
             WorkspaceJob::Resolve {
-                folder: "/src/notes".into()
+                folder: "/src/notes".into(),
+                interrupted: false,
             },
             WorkspaceJob::Owned,
         ],
@@ -883,6 +885,7 @@ fn tidied_fix() -> TidiedWorktree {
         repository: "/src/shop".into(),
         branch: "fix".into(),
         head: "c0ffee".into(),
+        interrupted: true,
     }
 }
 
@@ -921,14 +924,18 @@ impl Rig {
         (rig, out)
     }
 
-    /// A daemon started at `now` that has yet to hear what is on disk.
-    fn looking_for_worktree(store: Sqlite, now: u64) -> (Self, [JobId; 2]) {
+    fn unstarted(store: Sqlite) -> Self {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let mut rig = Rig {
+        Rig {
             daemon: daemon(store, &dir),
             next_call: 0,
             _dir: dir,
-        };
+        }
+    }
+
+    /// A daemon started at `now` that has yet to hear what is on disk.
+    fn looking_for_worktree(store: Sqlite, now: u64) -> (Self, [JobId; 2]) {
+        let mut rig = Self::unstarted(store);
         rig.at(now);
         let out = rig.step(Input::Swept);
         let (resolve, _) = rig.job(&out, |job| matches!(job, WorkspaceJob::Resolve { .. }));
@@ -995,7 +1002,12 @@ impl Rig {
             WorkspaceDone::Tidied {
                 workspace: fix(),
                 removed: true,
+                rest: false,
             },
+        );
+        assert!(
+            !self.daemon.store.tidied_worktrees().unwrap()[0].interrupted,
+            "all of it went"
         );
     }
 
@@ -1083,7 +1095,10 @@ fn a_worktree_goes_an_hour_after_its_last_agent_is_settled_and_comes_back_when_o
     let out = rig.written_to(LEAD);
     let remake = WorkspaceJob::Remake {
         workspace: fix(),
-        tidied: tidied_fix(),
+        tidied: TidiedWorktree {
+            interrupted: false,
+            ..tidied_fix()
+        },
     };
     assert_eq!(tidying(&out), vec![remake.clone()]);
     assert!(spawned(&out, LEAD).is_none(), "not before it is there");
@@ -1132,6 +1147,70 @@ fn a_restarted_daemon_knows_a_worktree_it_tidied_away() {
         vec![WorkspaceJob::Inspect { workspace: fix() }]
     );
     assert!(rig.daemon.store.tidied_worktrees().unwrap().is_empty());
+}
+
+/// Half a worktree, as a daemon killed while removing one or making one
+/// again leaves it, is made again before an agent launches there; what a
+/// person put where a worktree had gone is theirs.
+#[test]
+fn half_a_worktree_is_no_workspace_until_it_is_made_again() {
+    let rows = [finished(LEAD, Some(1_000))];
+    for interrupted in [true, false] {
+        let mut store = tidying_store(&rows);
+        store
+            .put_tidied_worktree(&TidiedWorktree {
+                interrupted,
+                ..tidied_fix()
+            })
+            .unwrap();
+        let mut rig = Rig::unstarted(store);
+        rig.at(9 * HOUR);
+        let out = rig.step(Input::Swept);
+        rig.job(&out, |job| {
+            *job == WorkspaceJob::Resolve {
+                folder: FIX.into(),
+                interrupted,
+            }
+        });
+    }
+
+    let mut store = tidying_store(&rows);
+    store.put_tidied_worktree(&tidied_fix()).unwrap();
+    let (mut rig, _) = Rig::over_worktree(store, 9 * HOUR, false);
+    let out = rig.written_to(LEAD);
+    assert!(spawned(&out, LEAD).is_none());
+    let (_, job) = rig.job(&out, |job| matches!(job, WorkspaceJob::Remake { .. }));
+    let WorkspaceJob::Remake { tidied, .. } = job else {
+        unreachable!()
+    };
+    assert!(tidied.interrupted, "what is there is in the way");
+
+    // One that had gone is made again from nothing, which a daemon ending
+    // now would leave half done.
+    let mut store = tidying_store(&rows);
+    let gone = TidiedWorktree {
+        interrupted: false,
+        ..tidied_fix()
+    };
+    store.put_tidied_worktree(&gone).unwrap();
+    let (mut rig, _) = Rig::over_worktree(store, 9 * HOUR, false);
+    let out = rig.written_to(LEAD);
+    let (job, _) = rig.job(&out, |job| {
+        *job == WorkspaceJob::Remake {
+            workspace: fix(),
+            tidied: gone.clone(),
+        }
+    });
+    let kept = |rig: &Rig| rig.daemon.store.tidied_worktrees().unwrap();
+    assert_eq!(kept(&rig), vec![tidied_fix()]);
+    rig.done(
+        job,
+        WorkspaceDone::Made {
+            workspace: fix(),
+            result: Err("the disk is full".into()),
+        },
+    );
+    assert_eq!(kept(&rig), vec![gone]);
 }
 
 fn offered(out: &[Output]) -> Option<Vec<Key>> {

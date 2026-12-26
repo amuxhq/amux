@@ -125,6 +125,9 @@ pub struct TidiedWorktree {
     pub branch: String,
     /// The commit that branch was at, should the branch be gone.
     pub head: String,
+    /// It is being removed or made again, or that was cut short: what is at
+    /// its path may be part of it. Otherwise nothing of it is there.
+    pub interrupted: bool,
 }
 
 /// Where the offer to clear the worktrees whose chats were settled before

@@ -441,6 +441,7 @@ fn tidied_worktrees_and_the_offer_are_read_back() {
         repository: "/src/shop".into(),
         branch: "fix".into(),
         head: "c0ffee".into(),
+        interrupted: by_wt,
     };
     store
         .put_tidied_worktree(&tidied("/trees/b", true))
@@ -1140,6 +1141,7 @@ fn a_redacted_copy_names_no_worktree_that_was_removed() {
         repository: repository.into(),
         branch: branch.into(),
         head: head.into(),
+        interrupted: false,
     };
     store
         .put_tidied_worktree(&tidied("/secret", "/shop", "fix", "c0ffee"))

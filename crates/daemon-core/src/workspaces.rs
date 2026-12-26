@@ -88,8 +88,10 @@ pub enum WorkspaceJob {
         workspace: Key,
         tidied: TidiedWorktree,
     },
-    /// Resolve `folder` to its workspace.
-    Resolve { folder: String },
+    /// Resolve `folder` to its workspace. `interrupted`: its worktree was
+    /// being removed or made again when the daemon before ended, so what is
+    /// there counts only if it is whole.
+    Resolve { folder: String, interrupted: bool },
     /// List the workspaces this host made, as they say on disk.
     Owned,
     /// Make the workspace by its plan.
@@ -116,7 +118,8 @@ pub enum WorkspaceDone {
     Resolved {
         folder: String,
         resolved: Resolved,
-        /// The folder is there.
+        /// The folder is there, and not as part of a worktree that was
+        /// interrupted.
         exists: bool,
     },
     Inspected {
@@ -126,6 +129,8 @@ pub enum WorkspaceDone {
     Tidied {
         workspace: Key,
         removed: bool,
+        /// Part of it would not go, and is still there.
+        rest: bool,
     },
     Owned(Vec<Key>),
     Made {
@@ -316,6 +321,7 @@ impl Daemon {
             }
             Wants::Remake { workspace } => match self.tidied(&workspace.id) {
                 Some(tidied) => {
+                    self.note_tidied(&tidied, true);
                     self.workspace_job(WorkspaceJob::Remake { workspace, tidied }, out);
                 }
                 None => {
@@ -546,7 +552,14 @@ impl Daemon {
             .partition(|folder| folders[folder].iter().any(|agent| running.contains(agent)));
         awake.append(&mut asleep);
         for folder in awake {
-            self.workspace_job(WorkspaceJob::Resolve { folder }, out);
+            let interrupted = self
+                .tidied(&folder)
+                .is_some_and(|tidied| tidied.interrupted);
+            let resolve = WorkspaceJob::Resolve {
+                folder,
+                interrupted,
+            };
+            self.workspace_job(resolve, out);
         }
         self.workspace_job(WorkspaceJob::Owned, out);
         self.workspaces.start = Start::Resolving {
@@ -726,9 +739,24 @@ impl Daemon {
         latest
     }
 
-    fn tidied_away(&mut self, workspace: Key, removed: bool, out: &mut Vec<Output>) {
+    /// Keeps whether part of the worktree may be at its path, so that a
+    /// daemon starting later tells what an interruption left there from what
+    /// a person put there.
+    fn note_tidied(&mut self, tidied: &TidiedWorktree, interrupted: bool) {
+        let tidied = TidiedWorktree {
+            interrupted,
+            ..tidied.clone()
+        };
+        if let Err(error) = self.store.put_tidied_worktree(&tidied) {
+            tracing::warn!(path = %tidied.path, %error, "noting where a worktree stands failed");
+        }
+    }
+
+    fn tidied_away(&mut self, workspace: Key, removed: bool, rest: bool, out: &mut Vec<Output>) {
         if !removed {
             self.forget_tidied(&workspace.id);
+        } else if let Some(tidied) = self.tidied(&workspace.id) {
+            self.note_tidied(&tidied, rest);
         }
         self.feed(Core::Tidied { workspace, removed }, None, out);
     }
@@ -868,14 +896,16 @@ impl Daemon {
                     }
                     Some(Err(error)) => {
                         tracing::warn!(id = %workspace.id, %error, "remembering a worktree failed");
-                        self.tidied_away(workspace, false, out);
+                        self.tidied_away(workspace, false, false, out);
                     }
-                    None => self.tidied_away(workspace, false, out),
+                    None => self.tidied_away(workspace, false, false, out),
                 }
             }
-            WorkspaceDone::Tidied { workspace, removed } => {
-                self.tidied_away(workspace, removed, out)
-            }
+            WorkspaceDone::Tidied {
+                workspace,
+                removed,
+                rest,
+            } => self.tidied_away(workspace, removed, rest, out),
             WorkspaceDone::Owned(owned) => {
                 if let Start::Resolving { owned: listed, .. } = &mut self.workspaces.start {
                     *listed = Some(owned);
@@ -883,8 +913,10 @@ impl Daemon {
                 self.start_done(out);
             }
             WorkspaceDone::Made { workspace, result } => {
-                if result.is_ok() {
-                    self.forget_tidied(&workspace.id);
+                match self.tidied(&workspace.id) {
+                    Some(tidied) if result.is_err() => self.note_tidied(&tidied, false),
+                    Some(tidied) => self.forget_tidied(&tidied.path),
+                    None => {}
                 }
                 self.feed(Core::Made { workspace, result }, None, out);
             }

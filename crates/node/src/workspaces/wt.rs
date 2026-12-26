@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use daemon_core::workspaces::{
     Key, Kind, Plan, PlanRefusal, Planned, Removal, Resolved, StartFrom,
@@ -22,9 +23,15 @@ use store::TidiedWorktree;
 use uuid::Uuid;
 
 use super::{
-    Environment, Holder, Maker, branch_start, canonical_beyond, delete_if_empty, inspect, refused,
-    restore_branch, start_commit,
+    Environment, Holder, Maker, Tidy, branch_start, broken, canonical_beyond, delete_if_empty,
+    inspect, marked_at, refused, restore_branch, start_commit,
 };
+
+/// The file in a tree's private git directory written when amux had set the
+/// tree up, and again when its create hook ended: what was there by then is
+/// not a person's work. wt's own record of the hook is written again
+/// whenever somebody runs the hook, and so says less.
+const SET_UP: &str = "amux-set-up";
 
 /// The wt trees of one host.
 pub struct WtBackend {
@@ -123,11 +130,28 @@ fn set_up(
     }
     let tree = created.tree;
     tree.copy_inputs()?;
+    // The files wt writes into the tree, which it otherwise would as the
+    // first agent launches, when they would pass for somebody's. What is
+    // wrong with them is said then.
+    let _ = tree.env();
     // The create hook builds on in the background; wt keeps a start, a stop
     // or a removal behind it.
-    if let Some(mut child) = tree.spawn_create()? {
+    let creating = tree.spawn_create()?;
+    let mark = git_facts::private_dir(&tree.root)
+        .ok_or_else(|| ::wt::Error::Conflict("the tree has no git directory".into()))?
+        .join(SET_UP);
+    let is_set_up = move || {
+        std::fs::write(&mark, "").map_err(|error| {
+            ::wt::Error::Conflict(format!("noting that the tree is set up: {error}"))
+        })
+    };
+    is_set_up()?;
+    if let Some(mut child) = creating {
         std::thread::spawn(move || {
             let _ = child.wait();
+            // Gone already, or not to be written: its files then count as
+            // somebody's, and keep the tree.
+            let _ = is_set_up();
         });
     }
     Ok(())
@@ -253,23 +277,39 @@ impl Maker for WtBackend {
         if tree.owner().as_deref() != Some(self.owner.as_str()) {
             return None;
         }
-        inspect(Path::new(&workspace.id), true)
+        inspect(Path::new(&workspace.id), true, self.set_up(workspace))
     }
 
-    fn tidy(&self, workspace: &Key) -> bool {
+    fn tidy(&self, workspace: &Key) -> Tidy {
         let (Ok(wt), Ok(tree)) = (self.open(), self.tree(workspace)) else {
-            return false;
+            return Tidy::Kept;
         };
-        if tree.owner().as_deref() != Some(self.owner.as_str()) {
-            return false;
+        // wt looks again for changes just before the tree goes, but takes
+        // ignored files whatever they are.
+        if self.inspect(workspace).is_none() {
+            return Tidy::Kept;
         }
         match self.remove(&wt, &tree, false) {
-            Ok(()) => true,
-            Err(error) => {
+            Ok(()) => Tidy::Gone,
+            Err(error @ (::wt::Error::Held(_) | ::wt::Error::Conflict(_))) => {
                 tracing::info!(id = %workspace.id, %error, "keeping a settled wt tree");
-                false
+                Tidy::Kept
+            }
+            Err(error) => {
+                tracing::warn!(id = %workspace.id, %error, "removing a settled wt tree failed");
+                if broken(&tree.root) {
+                    Tidy::Part
+                } else {
+                    Tidy::Kept
+                }
             }
         }
+    }
+
+    fn set_up(&self, workspace: &Key) -> Option<SystemTime> {
+        let tree = self.tree(workspace).ok()?;
+        (tree.owner().as_deref() == Some(self.owner.as_str()))
+            .then(|| marked_at(&tree.root, SET_UP))?
     }
 
     fn remake(&self, workspace: &Key, tidied: &TidiedWorktree) -> Result<(), String> {
@@ -277,6 +317,13 @@ impl Maker for WtBackend {
         restore_branch(repository, tidied)?;
         let made = (|| {
             let wt = self.open()?;
+            // A removal cut short may have left wt's record of a tree that
+            // is gone from the disk.
+            for tree in wt.list()? {
+                if canonical_beyond(&tree.root).to_string_lossy() == workspace.id {
+                    wt.remove(&tree, ::wt::Remove::default())?;
+                }
+            }
             let name = Path::new(&workspace.id)
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())

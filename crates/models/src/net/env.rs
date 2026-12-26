@@ -3184,7 +3184,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
     };
     Some(match job {
         WorkspaceJob::Owned => JobResult::Workspace(WorkspaceDone::Owned(Vec::new())),
-        WorkspaceJob::Resolve { folder } => JobResult::Workspace(WorkspaceDone::Resolved {
+        WorkspaceJob::Resolve { folder, .. } => JobResult::Workspace(WorkspaceDone::Resolved {
             resolved: Resolved {
                 workspace: Key {
                     kind: Kind::Folder,
@@ -3218,6 +3218,7 @@ pub(crate) fn workspace_done(job: daemon_core::workspaces::WorkspaceJob) -> Opti
         WorkspaceJob::Tidy { workspace } => JobResult::Workspace(WorkspaceDone::Tidied {
             workspace,
             removed: false,
+            rest: false,
         }),
         WorkspaceJob::Remake { workspace, .. } => JobResult::Workspace(WorkspaceDone::Made {
             workspace,

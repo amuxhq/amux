@@ -1,0 +1,268 @@
+//! What a person gives sandboxes besides sign-ins: the account they run on,
+//! by a pasted key, and a repository's `.env` files.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use node::Launch;
+use node::shared::env_files::env_paths;
+use node::shared::providers::{Accounts, connected};
+use sandbox_core::provider::{
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
+    ProviderError, RunOutput, SavedCopy, Size,
+};
+use sandbox_providers::SandboxProvider;
+use support::synthetic::quiet_launch;
+use support::*;
+use tokio::sync::mpsc;
+use wire::connect_sandbox_provider_request::Step;
+use wire::connect_sandbox_provider_response::Event;
+use wire::{
+    ConnectSandboxProviderRequest, DisconnectSandboxProviderRequest, FindEnvFilesRequest,
+    SandboxProviderKind as Kind, SetEnvFileRequest, ShareEnvFilesRequest,
+};
+
+use crate::peer_server::Pair;
+use crate::support;
+
+/// An account opened with a key, which here says whether it is a good one.
+struct Pretend(String);
+
+#[async_trait::async_trait]
+impl SandboxProvider for Pretend {
+    async fn check(&self) -> Result<Account, ProviderError> {
+        match self.0.strip_prefix("good-") {
+            Some(_) => Ok(Account {
+                label: "acme".into(),
+            }),
+            None => Err(ProviderError::SignIn {
+                said: "api key expired".into(),
+            }),
+        }
+    }
+    fn facts(&self) -> Facts {
+        unreachable!()
+    }
+    async fn list(&self) -> Result<Listing, ProviderError> {
+        unreachable!()
+    }
+    async fn create(&self, _: &MachineName, _: &From, _: Size) -> Result<Machine, ProviderError> {
+        unreachable!()
+    }
+    async fn start(&self, _: &MachineRef, _: Size) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+    async fn stop(&self, _: &MachineRef) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+    async fn delete(&self, _: &MachineRef) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+    async fn set_deadline(&self, _: &MachineRef, _: Duration) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+    async fn run(&self, _: &MachineRef, _: &str, _: &[u8]) -> Result<RunOutput, ProviderError> {
+        unreachable!()
+    }
+    async fn save_copy(&self, _: &MachineRef, _: &CopyName) -> Result<SavedCopy, ProviderError> {
+        unreachable!()
+    }
+    async fn delete_copy(&self, _: &CopyRef) -> Result<(), ProviderError> {
+        unreachable!()
+    }
+}
+
+/// A key the provider refuses is said to be, in its words, and another is
+/// taken. An account connected again keeps its id and the mark its machines
+/// are named by, with the new key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pasted_key_connects_an_account_once() {
+    let install = Install::new();
+    let launch = Launch {
+        accounts: Accounts::new(|_, key| Some(Arc::new(Pretend(key.to_owned())))),
+        ..quiet_launch()
+    };
+    let daemon = node::start(install.serving("boot-1", launch), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let held = || {
+        runtime
+            .shared()
+            .read(|list| connected(list).collect::<Vec<_>>())
+    };
+
+    let mut ids = Vec::new();
+    for key in ["good-1", "good-2"] {
+        let (steps, mut asked) = mpsc::channel(4);
+        let step = |step| ConnectSandboxProviderRequest { step: Some(step) };
+        steps.try_send(step(Step::Kind(Kind::E2b as i32))).unwrap();
+        let asked = futures_util::stream::poll_fn(move |cx| asked.poll_recv(cx));
+        let mut events = service
+            .connect_sandbox_provider(asked)
+            .await
+            .unwrap()
+            .into_inner();
+        let mut next = async || events.message().await.unwrap().unwrap().event.unwrap();
+        let page = "https://console.e2b.dev/?tab=keys".to_owned();
+        assert_eq!(next().await, Event::KeyPage(page));
+        steps.send(step(Step::Key("old".into()))).await.unwrap();
+        assert_eq!(next().await, Event::Refused("api key expired".into()));
+        steps
+            .send(step(Step::Key(format!(" {key}\n"))))
+            .await
+            .unwrap();
+        match next().await {
+            Event::ProviderId(id) => ids.push(id),
+            other => panic!("{other:?}"),
+        }
+        let held = held();
+        let [(_, account)] = &held[..] else {
+            panic!("{} accounts", held.len())
+        };
+        assert_eq!((account.kind(), account.key.as_str()), (Kind::E2b, key));
+        assert_eq!((account.label.as_str(), account.mark.len()), ("acme", 6));
+        ids.push(account.mark.clone().into_bytes());
+    }
+    assert_eq!(ids[..2], ids[2..]);
+
+    let forget = |id: &[u8]| DisconnectSandboxProviderRequest {
+        provider_id: id.to_vec(),
+    };
+    service
+        .disconnect_sandbox_provider(forget(&ids[0]))
+        .await
+        .unwrap();
+    assert!(held().is_empty());
+    let gone = service.disconnect_sandbox_provider(forget(&ids[0])).await;
+    assert_eq!(gone.unwrap_err().code(), tonic::Code::NotFound);
+    drop((service, runtime));
+    daemon.shutdown().await.unwrap();
+}
+
+/// A server is connected by the paired host it is, which answers for itself
+/// over the link: one that holds no machines says so, and one that isn't
+/// paired is said to be out of reach.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_answers_for_itself_when_it_is_connected() {
+    let pair = Pair::new().await;
+    let laptop = &pair.laptop_runtime;
+    let mut service = wire::sandbox_service_client(addressed(laptop, "amux.local").await);
+    let stranger = node::HostId::from_u128(7);
+    for (host, says) in [
+        (pair.desk_runtime.host(), "aren't turned on"),
+        (stranger, "cannot be reached"),
+    ] {
+        let step = Step::ServerHostId(host.as_bytes().to_vec());
+        let asked = ConnectSandboxProviderRequest { step: Some(step) };
+        let events = service
+            .connect_sandbox_provider(futures_util::stream::iter([asked]))
+            .await;
+        let event = events.unwrap().into_inner().message().await.unwrap();
+        match event.unwrap().event.unwrap() {
+            Event::Refused(said) => assert!(said.contains(says), "{said}"),
+            other => panic!("{other:?}"),
+        }
+    }
+    let held = laptop.shared().read(|list| connected(list).count());
+    assert_eq!(held, 0);
+}
+
+fn git(at: &Path, args: &[&str]) {
+    let ran = std::process::Command::new("git")
+        .arg("-C")
+        .arg(at)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{args:?}");
+}
+
+/// The files a checkout has and Git does not are offered by name, one for
+/// production not picked and none from an ignored folder of packages; those
+/// the person picks are kept for the repository's sandboxes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_checkouts_env_files_are_offered_and_the_picked_ones_kept() {
+    let install = Install::new();
+    let shop = install.path("shop");
+    let write = |path: &str, text: &str| {
+        let at = shop.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    };
+    write(".gitignore", ".env*\n!.env.example\nnode_modules/\n");
+    for path in [".env", ".env.production", ".env.example", "web/.env.local"] {
+        write(path, "A=1");
+    }
+    write("node_modules/dep/.env", "B=1");
+    git(&shop, &["init", "-q"]);
+    git(
+        &shop,
+        &["remote", "add", "origin", "git@github.com:acme/shop.git"],
+    );
+    let launch = Launch {
+        repositories: vec![shop.clone()],
+        ..quiet_launch()
+    };
+    let daemon = node::start(install.serving("boot-1", launch), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let repository = "github.com/acme/shop".to_owned();
+    let mut find = async || {
+        let repository = repository.clone();
+        let found = service.find_env_files(FindEnvFilesRequest { repository });
+        let files = found.await.unwrap().into_inner().files;
+        files
+            .into_iter()
+            .map(|file| (file.path, file.picked))
+            .collect::<Vec<_>>()
+    };
+    // The host looks its folders over in the background as it starts.
+    let found = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let found = find().await;
+            if !found.is_empty() {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the checkout found");
+    let expected = [
+        (".env", true),
+        (".env.production", false),
+        ("web/.env.local", true),
+    ];
+    assert_eq!(
+        found,
+        expected.map(|(path, picked)| (path.to_owned(), picked))
+    );
+
+    let kept = || runtime.shared().read(|list| env_paths(list, &repository));
+    let share = |paths: &[&str]| ShareEnvFilesRequest {
+        repository: repository.clone(),
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+    };
+    let outside = service.share_env_files(share(&[".env", "../.env"])).await;
+    assert_eq!(outside.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert!(kept().is_empty());
+    service
+        .share_env_files(share(&[".env", "web/.env.local"]))
+        .await
+        .unwrap();
+    assert_eq!(kept(), [".env", "web/.env.local"]);
+    let forget = SetEnvFileRequest {
+        repository: repository.clone(),
+        path: ".env".into(),
+        contents: None,
+    };
+    service.set_env_file(forget).await.unwrap();
+    assert_eq!(kept(), ["web/.env.local"]);
+    drop((service, runtime));
+    daemon.shutdown().await.unwrap();
+}

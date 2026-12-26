@@ -15,12 +15,16 @@ mod host {
     pub(super) mod files;
     pub(super) mod offers;
     pub(super) mod reviews;
+    pub(super) mod sandbox_control;
+    pub(super) mod sandboxes;
     pub(super) mod terminals;
     pub(super) mod tunnels;
 }
 mod local;
 #[cfg(unix)]
 mod machines;
+#[cfg(unix)]
+pub(crate) use machines::machines_here;
 mod peer;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod testing;
@@ -42,6 +46,7 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     let mut routes = RoutesBuilder::default();
     if entry != Entry::Link {
         local::mount(&mut routes, runtime, entry);
+        host::sandboxes::mount(&mut routes, runtime);
     }
     host::agents::mount(&mut routes, runtime, entry);
     host::offers::mount(&mut routes, runtime, entry);
@@ -51,6 +56,7 @@ pub(crate) fn routes(runtime: &Weak<ProfileRuntime>, entry: Entry) -> RoutesBuil
     host::tunnels::mount(&mut routes, runtime, entry);
     if entry == Entry::Link {
         peer::mount(&mut routes, runtime);
+        host::sandbox_control::mount(&mut routes, runtime);
         #[cfg(unix)]
         machines::mount(&mut routes);
     }

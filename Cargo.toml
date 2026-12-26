@@ -70,6 +70,7 @@ members = [
     "crates/settings",
     "crates/shared-values",
     "crates/shot",
+    "crates/sign-ins",
     "crates/socket-core",
     "crates/source-tree",
     "crates/store",
@@ -148,6 +149,7 @@ interpret = { path = "crates/interpret" }
 journal = { path = "crates/journal" }
 models = { path = "crates/models" }
 shared-values = { path = "crates/shared-values" }
+sign-ins = { path = "crates/sign-ins" }
 store = { path = "crates/store" }
 wire = { path = "crates/wire", default-features = false }
 settings = { path = "crates/settings" }

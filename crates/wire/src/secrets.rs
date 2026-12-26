@@ -10,3 +10,25 @@ impl std::fmt::Debug for crate::SharedValue {
             .finish()
     }
 }
+
+/// Messages whose secret is most of what they say print as their names.
+macro_rules! named_only {
+    ($($message:ident),* $(,)?) => {$(
+        impl std::fmt::Debug for crate::$message {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.debug_struct(stringify!($message)).finish_non_exhaustive()
+            }
+        }
+    )*};
+}
+
+named_only!(
+    SharedSignIn,
+    SharedSandboxProvider,
+    SharedEnvFile,
+    CloudToken,
+    ConnectSandboxProviderRequest,
+    SetEnvFileRequest,
+    SignInForSandboxesRequest,
+    SignInProgramRequest,
+);

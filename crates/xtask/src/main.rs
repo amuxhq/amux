@@ -225,7 +225,17 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // rows by value, so the checkout's room is taken only when there is one.
     config.boxed(".amux.v1.Git.checkout");
     // Secrets: wire prints each without its value.
-    config.skip_debug([".amux.v1.SharedValue"]);
+    config.skip_debug([
+        ".amux.v1.SharedValue",
+        ".amux.v1.SharedSignIn",
+        ".amux.v1.SharedSandboxProvider",
+        ".amux.v1.SharedEnvFile",
+        ".amux.v1.CloudToken",
+        ".amux.v1.ConnectSandboxProviderRequest",
+        ".amux.v1.SetEnvFileRequest",
+        ".amux.v1.SignInForSandboxesRequest",
+        ".amux.v1.SignInProgramRequest",
+    ]);
     // Maps that appear in core checkpoints/rings encode in key order, so a
     // message with one encodes to the same bytes every time.
     config.btree_map([

@@ -30,7 +30,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 pub(crate) use account::Account;
-use account::Binding;
 pub use cloud::UDP_BLOCKED_MEMORY;
 use futures_util::stream;
 use link_layer::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
@@ -55,6 +54,7 @@ use tokio::task::JoinHandle;
 
 use self::cloud::{CloudLink, CloudTransport, establish_cloud_link};
 use self::status::RuntimeStatus;
+use crate::account_service::{CloudServiceId, SandboxTokenError};
 use crate::connection::ConnectionManager;
 use crate::daemon::stop_step;
 use crate::driver::CoreLinks;
@@ -93,6 +93,9 @@ pub struct EdgeOptions {
     pub host_name: String,
     /// Whether this host runs agents: a phone runs none.
     pub runs_agents: bool,
+    /// Whether this is a server, with nobody at it to answer a question: a
+    /// Linux computer, as far as amux can tell.
+    pub server: bool,
     /// Listen for direct links on the LAN.
     pub lan: Option<LanOptions>,
     /// Advertise and browse the local network. Each profile gets its own
@@ -197,6 +200,7 @@ impl Default for EdgeOptions {
             host_name: "amux".to_owned(),
             // A phone says it runs none.
             runs_agents: true,
+            server: wire::Platform::here() == wire::Platform::Linux,
             lan: None,
             discovery: None,
             discovery_scope: String::new(),
@@ -306,6 +310,8 @@ pub enum EdgeError {
 /// One profile's network edge.
 pub struct Edge {
     dir: PathBuf,
+    /// Nobody is at this device to answer a question.
+    server: bool,
     identity: DeviceIdentity,
     trust: SharedTrustStore,
     /// The session tickets this profile issues, kept across restarts.
@@ -579,6 +585,7 @@ impl Edge {
             discovery,
             advert: Arc::new(Mutex::new(advert)),
             sign_in_offers: sign_in_offers::SignInOffers::new(account.clone()),
+            server: options.server,
             sign_in_client: options.sign_in_client.clone(),
             found,
             scope: options.discovery_scope.clone(),
@@ -767,6 +774,12 @@ impl Edge {
         device.then_some((entry.on_account, entry.platform))
     }
 
+    /// Whether nobody is at this device to say whose it is: a server signed
+    /// in to no account.
+    pub(crate) fn unattended(&self) -> bool {
+        self.server && !self.account.wants_cloud()
+    }
+
     /// How new calls to a host go now.
     pub async fn via(&self, host: HostId) -> LiveRoute {
         self.connections.via_for(host).await
@@ -945,16 +958,52 @@ impl Edge {
             .is_some_and(|until| (self.clock.now_ms().max(0) as u64) < until)
     }
 
-    /// The profile's standing with its cloud account.
+    /// The profile's standing with its cloud account. A sandbox with its
+    /// token reads as signed in: it is on the account's relay.
     pub fn cloud(&self) -> Cloud {
-        match self.account.binding() {
-            Binding::Unbound => Cloud::Unbound,
-            Binding::SignedOut => Cloud::SignedOut,
-            // Signed in with no link running yet: one is about to start.
-            Binding::SignedIn => {
-                Cloud::SignedIn(self.status.current().unwrap_or(Relay::Connecting))
-            }
+        if self.account.wants_cloud() {
+            // With no link running yet, one is about to start.
+            return Cloud::SignedIn(self.status.current().unwrap_or(Relay::Connecting));
         }
+        match self.account.record() {
+            None => Cloud::Unbound,
+            Some(_) => Cloud::SignedOut,
+        }
+    }
+
+    /// A new token for the sandbox `sandbox`, on this profile's account: for
+    /// its first start, and for one whose token no longer gets it onto the
+    /// relay. Any it has already stay good.
+    pub async fn new_sandbox_token(
+        &self,
+        sandbox: HostId,
+    ) -> Result<wire::CloudToken, SandboxTokenError> {
+        self.account.make_sandbox_token(sandbox).await
+    }
+
+    /// Ends every token the sandbox `sandbox` has.
+    pub async fn end_sandbox_tokens(&self, sandbox: HostId) -> Result<(), SandboxTokenError> {
+        self.account.end_sandbox_tokens(sandbox).await
+    }
+
+    /// Uses the token this sandbox was given for the relay and for pushes,
+    /// from now until the daemon stops. Told again of the one it has, it
+    /// tries the relay once more if it was refused there; told of another,
+    /// it links afresh with that.
+    pub async fn use_cloud_token(&self, given: &wire::CloudToken) -> std::io::Result<()> {
+        let service =
+            CloudServiceId::canonicalize(&given.service).map_err(std::io::Error::other)?;
+        let had = self.account.wants_cloud();
+        if self
+            .account
+            .take_sandbox_token(service, given.token.clone())
+            && had
+        {
+            self.stop_cloud().await;
+            self.account.forget_relay_token()?;
+        }
+        self.start_cloud().await;
+        Ok(())
     }
 
     /// What the relay link is doing, none while no link runs.
@@ -1018,18 +1067,19 @@ impl Edge {
         ))
     }
 
-    /// Who a push goes through: none for a profile that is not signed in.
+    /// Who a push goes through: none for a profile that is not signed in and
+    /// is no sandbox with a token.
     pub(crate) fn push_cloud(&self) -> Option<crate::outbox::PushCloud> {
-        let (url, session_token) = self.account_session()?;
-        Some(crate::outbox::PushCloud { url, session_token })
+        let (service, token) = self.account.bearer()?;
+        Some(crate::outbox::PushCloud {
+            url: service.as_str().to_owned(),
+            token,
+        })
     }
 
     /// Starts the cloud link if the profile is signed in and none runs.
     pub(crate) async fn start_cloud(&self) {
-        if !self.account.wants_cloud() {
-            return;
-        }
-        let Some(cloud_url) = self.account.service() else {
+        let Some((cloud_url, _)) = self.account.bearer() else {
             return;
         };
         let cloud_url = cloud_url.as_str().to_owned();

@@ -5,6 +5,11 @@
 //! Its absence is an unbound profile; a binding without a session token is a
 //! profile that signed out but stays tied to its account. Signing in or out
 //! also forgets the relay token the profile keeps beside it.
+//!
+//! A sandbox's profile is never bound: its agent could read a session token
+//! and act as the person. It is given a token of its own instead, which the
+//! account service takes for the relay and for pushes alone, and which is
+//! kept here in memory: whoever starts the sandbox's daemon has it on disk.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,7 +19,9 @@ use link_layer::identity::atomic_replace_private;
 use serde::{Deserialize, Serialize};
 
 use crate::HostId;
-use crate::account_service::{AccountError, AccountService, CloudServiceId, UserInfo};
+use crate::account_service::{
+    self, AccountError, AccountService, CloudServiceId, SandboxTokenError, UserInfo,
+};
 use crate::grpc::wire_error;
 
 pub const ACCOUNT_FILE: &str = "account";
@@ -88,6 +95,8 @@ pub enum Binding {
 pub struct Account {
     path: PathBuf,
     record: Mutex<Option<AccountRecord>>,
+    /// What a sandbox holds in place of a session.
+    sandbox: Mutex<Option<(CloudServiceId, String)>>,
     /// Serializes writes to the account file (bind, sign-out, profile sync).
     changes: tokio::sync::Mutex<()>,
     /// Called after each change to the record: this host's own entry says
@@ -111,6 +120,7 @@ impl Account {
         Ok(Arc::new(Self {
             path,
             record: Mutex::new(record),
+            sandbox: Mutex::new(None),
             changes: tokio::sync::Mutex::new(()),
             changed: std::sync::OnceLock::new(),
             revision: tokio::sync::watch::Sender::new(0),
@@ -138,9 +148,58 @@ impl Account {
         }
     }
 
-    /// Whether the cloud link should run: bound and signed in.
+    /// Whether the cloud link should run: bound and signed in, or a sandbox
+    /// with its token.
     pub fn wants_cloud(&self) -> bool {
-        self.binding() == Binding::SignedIn
+        self.bearer().is_some()
+    }
+
+    /// The account service that gives this profile relay credentials and
+    /// takes its pushes, and what it presents there.
+    pub fn bearer(&self) -> Option<(CloudServiceId, String)> {
+        let sandbox = self.sandbox.lock().unwrap().clone();
+        sandbox.or_else(|| self.login())
+    }
+
+    /// Takes the token this sandbox was given; whether it is another than
+    /// the one it had.
+    pub(crate) fn take_sandbox_token(&self, service: CloudServiceId, token: String) -> bool {
+        let given = Some((service, token));
+        let mut held = self.sandbox.lock().unwrap();
+        if *held == given {
+            return false;
+        }
+        *held = given;
+        drop(held);
+        if let Some(changed) = self.changed.get() {
+            changed();
+        }
+        self.moved();
+        true
+    }
+
+    /// A new token for the sandbox `sandbox`, made on this profile's
+    /// account. Any it has already stay good.
+    pub(crate) async fn make_sandbox_token(
+        &self,
+        sandbox: HostId,
+    ) -> Result<wire::CloudToken, SandboxTokenError> {
+        let (service, session) = self.login().ok_or(SandboxTokenError::SignedOut)?;
+        let token =
+            account_service::make_sandbox_token(service.as_str(), &session, sandbox).await?;
+        Ok(wire::CloudToken {
+            service: service.as_str().to_owned(),
+            token,
+        })
+    }
+
+    /// Ends every token the sandbox `sandbox` has.
+    pub(crate) async fn end_sandbox_tokens(
+        &self,
+        sandbox: HostId,
+    ) -> Result<(), SandboxTokenError> {
+        let (service, session) = self.login().ok_or(SandboxTokenError::SignedOut)?;
+        account_service::end_sandbox_tokens(service.as_str(), &session, sandbox).await
     }
 
     pub fn service(&self) -> Option<CloudServiceId> {
@@ -263,7 +322,7 @@ impl Account {
 
     /// A relay token belongs to the login that fetched it: signing in or
     /// out forgets it before the record changes.
-    fn forget_relay_token(&self) -> io::Result<()> {
+    pub(crate) fn forget_relay_token(&self) -> io::Result<()> {
         match self.path.parent() {
             Some(profile) => super::token::forget_token(profile),
             None => Ok(()),
@@ -435,6 +494,26 @@ mod tests {
         let opened = Account::open(dir.path()).unwrap();
         assert_eq!(opened.record().unwrap().subject, "subject");
         assert_eq!(opened.binding(), Binding::SignedIn);
+    }
+
+    /// The relay and pushes get a sandbox's token. What asks for a session
+    /// (reports, usage events, tickets for other devices) finds none, and
+    /// the profile is bound to nobody.
+    #[test]
+    fn a_sandboxs_token_is_a_bearer_and_never_a_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let account = Account::open(dir.path()).unwrap();
+        assert!(!account.wants_cloud());
+        let service = CloudServiceId::canonicalize("https://amux.sh").unwrap();
+
+        assert!(account.take_sandbox_token(service.clone(), "amuxsbx_1".into()));
+        assert!(!account.take_sandbox_token(service.clone(), "amuxsbx_1".into()));
+
+        assert_eq!(account.bearer(), Some((service, "amuxsbx_1".to_owned())));
+        assert!(account.wants_cloud());
+        assert_eq!(account.session_token(), None);
+        assert_eq!(account.binding(), Binding::Unbound);
+        assert!(!dir.path().join(ACCOUNT_FILE).exists());
     }
 
     #[tokio::test]

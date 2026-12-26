@@ -407,6 +407,21 @@ enum Internal {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Sign Claude, Codex or GitHub in for sandboxes, or read the sign-in
+    /// this computer has: cards out, answers in, for the daemon.
+    SignIn {
+        /// claude, codex or github.
+        program: String,
+        /// How the program is started.
+        #[arg(long)]
+        command: String,
+        /// Only what this computer has; ask its person nothing.
+        #[arg(long, conflicts_with = "only_new")]
+        only_held: bool,
+        /// Only a new one: what this computer has is a sandbox's share.
+        #[arg(long)]
+        only_new: bool,
+    },
     /// List the chats a person had with a provider outside amux, and write
     /// them to a file.
     Chats {
@@ -520,6 +535,22 @@ fn main() -> ExitCode {
             ExitCode::from(
                 agent::catalogue::redeem(&provider, &command, &reset, &out).clamp(0, 255) as u8,
             )
+        }
+        Command::Internal {
+            command:
+                Internal::SignIn {
+                    program,
+                    command,
+                    only_held,
+                    only_new,
+                },
+        } => {
+            let from = match (only_held, only_new) {
+                (true, _) => agent::sign_in::From::Held,
+                (_, true) => agent::sign_in::From::New,
+                _ => agent::sign_in::From::Either,
+            };
+            ExitCode::from(agent::sign_in::main(&program, &command, from).clamp(0, 255) as u8)
         }
         Command::Internal {
             command:

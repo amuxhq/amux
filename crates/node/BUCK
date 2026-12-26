@@ -21,6 +21,8 @@ INTEGRATION_TEST_DEPS = [
     "//crates/replay-support:replay-support",
     "//crates/app-core:app-core",
     "//crates/ui-format:ui-format",
+    "//third-party/rust:prost-types",
+    "//third-party/rust:tonic-prost",
 ]
 
 amux_rust_library(

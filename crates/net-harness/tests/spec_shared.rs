@@ -35,6 +35,11 @@ fn say_yours(net: &Net, host: &str, other: &str, yours: bool) {
     runtime.say_yours(host_id(net, other), yours).unwrap();
 }
 
+fn both_yours(net: &Net, one: &str, other: &str) {
+    say_yours(net, one, other, true);
+    say_yours(net, other, one, true);
+}
+
 async fn until_holds(net: &Net, host: &str, name: &str, value: Option<&str>) {
     until(&format!("{host} to hold {name} as {value:?}"), || async {
         let held = get(net, host, name);
@@ -46,9 +51,9 @@ async fn until_holds(net: &Net, host: &str, name: &str, value: Option<&str>) {
     .unwrap();
 }
 
-/// A server nobody is signed in on is given the list once its person says,
-/// on their Mac, that it is theirs, and gives what it has; a change or a
-/// deletion made while it was off reaches it when it is back.
+/// Nothing crosses before the person said the two devices are theirs, and
+/// then both have everything; a change or a deletion made while one was off
+/// reaches it when it is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_devices_agree_once_their_person_says_both_are_theirs() {
     let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
@@ -59,6 +64,7 @@ async fn two_devices_agree_once_their_person_says_both_are_theirs() {
     drop(asked);
 
     // Not said to be theirs, it hears nothing, however it asks.
+    say_yours(&net, "nova", "mac", true);
     say_yours(&net, "mac", "nova", false);
     set(&net, "mac", "sign-in/claude", "token");
     set(&net, "nova", "env/shop/.env", "A=1");
@@ -108,8 +114,8 @@ async fn a_lost_device_is_forgotten_by_all_and_what_it_had_is_said() {
         .link("mac", "nova")
         .link("nova", "phone");
     let mut net = Net::start(topology).await.unwrap();
-    say_yours(&net, "nova", "phone", true);
-    say_yours(&net, "mac", "nova", true);
+    both_yours(&net, "nova", "phone");
+    both_yours(&net, "mac", "nova");
     set(&net, "phone", "sign-in/claude", "token");
     until_holds(&net, "mac", "sign-in/claude", Some("token")).await;
     let phone = host_id(&net, "phone");
@@ -152,7 +158,7 @@ async fn a_lost_device_is_forgotten_by_all_and_what_it_had_is_said() {
     assert!(devices().iter().all(|(id, _)| *id != phone));
 
     net.trust("nova", "phone").await.unwrap();
-    say_yours(&net, "nova", "phone", true);
+    both_yours(&net, "nova", "phone");
     set(&net, "nova", "sign-in/github", "after");
     until_holds(&net, "mac", "sign-in/github", Some("after")).await;
     assert!(nova.is_trusted(phone), "paired again, it is unpaired again");
@@ -190,7 +196,7 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
     ];
     let topology = Topology::new().host("mac").host("nova").link("mac", "nova");
     let net = Net::start(topology).await.unwrap();
-    say_yours(&net, "mac", "nova", true);
+    both_yours(&net, "mac", "nova");
     set(&net, "mac", "sandbox-provider/one", PLANTED[0]);
     set(&net, "nova", "sign-in/claude", PLANTED[1]);
     set(&net, "nova", "env/shop/.env", PLANTED[2]);

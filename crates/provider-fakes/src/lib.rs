@@ -26,6 +26,7 @@ pub mod mcp;
 pub mod playback;
 pub mod script;
 pub mod shape;
+pub mod sign_in;
 
 pub use conformance::{Drift, conformance};
 /// Filesystem faults a test injects, one call on every OS: the `os`

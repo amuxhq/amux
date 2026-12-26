@@ -53,6 +53,14 @@ fn read_stamp(stamp: Option<wire::Stamp>) -> Option<Stamp> {
     })
 }
 
+pub(super) fn shared_value(name: String, entry: Entry) -> SharedValue {
+    SharedValue {
+        name,
+        stamp: Some(wire_stamp(entry.stamp)),
+        value: entry.value,
+    }
+}
+
 fn read_entry(entry: SharedValue) -> Option<(String, Entry)> {
     let stamp = read_stamp(entry.stamp)?;
     let value = entry.value;
@@ -76,7 +84,8 @@ impl ProfileRuntime {
         &self.shared
     }
 
-    /// Whether the paired `host` is given the list.
+    /// Whether the paired `host` is given the list. Never a sandbox, or a
+    /// device that controls this one as a sandbox, whatever was said of it.
     pub fn sharing_with(&self, host: HostId) -> Sharing {
         let paired = self.edge().and_then(|edge| edge.on_account(host));
         let Some((on_account, platform)) = paired else {
@@ -84,6 +93,16 @@ impl ProfileRuntime {
         };
         let said = self.shared.read(|list| standing(list, host));
         sharing(said, on_account, platform)
+    }
+
+    /// The paired devices the person has still to say are theirs or not.
+    pub fn devices_to_ask_about(&self) -> Vec<HostId> {
+        let paired = self.edge().map(|edge| edge.trusted()).unwrap_or_default();
+        paired
+            .into_iter()
+            .map(|(host, ..)| host)
+            .filter(|host| self.sharing_with(*host) == Sharing::Ask)
+            .collect()
     }
 
     /// The person said whether `host` is theirs.
@@ -284,24 +303,20 @@ impl ProfileRuntime {
             sending,
             |mut sending| async move {
                 let (name, entry) = sending.next().await?;
-                let value = SharedValue {
-                    name,
-                    stamp: Some(wire_stamp(entry.stamp)),
-                    value: entry.value,
-                };
-                let response = SyncSharedResponse { value: Some(value) };
+                let value = Some(shared_value(name, entry));
+                let response = SyncSharedResponse { value };
                 Some((Ok(response), sending))
             },
         ))
     }
 
-    /// A server with no account has nobody at it to say whose it is, so a
-    /// paired device that follows its list, which it does only once its
-    /// person said the server is theirs, is believed. A device signed in to
-    /// an account has a person, and believes only them and the account.
+    /// A server signed in to no account has nobody at it to say whose it is,
+    /// so a paired device that follows its list, which it does only once its
+    /// person said the server is theirs, is believed. Any other device has a
+    /// person at it, and believes only them and the account.
     fn take_word_of(&self, from: HostId) {
-        let signed_in = self.edge().is_some_and(|edge| edge.account().wants_cloud());
-        if !signed_in
+        let unattended = self.edge().is_some_and(|edge| edge.unattended());
+        if unattended
             && self.sharing_with(from) == Sharing::Ask
             && let Err(error) = self.say_yours(from, true)
         {

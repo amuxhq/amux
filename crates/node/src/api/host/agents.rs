@@ -34,7 +34,7 @@ use wire::{
 };
 
 use crate::api::Entry;
-use crate::api::caller::{At, Caller, for_a_caller};
+use crate::api::caller::{At, Caller, OnlyAbout, for_a_caller};
 use crate::changes::own_agent;
 use crate::grpc::{status, upgrade, wire_error};
 use crate::own_agents;
@@ -260,6 +260,7 @@ impl AgentService for Agents {
         request: Request<SendMessageRequest>,
     ) -> Result<Response<SendMessageResponse>, Status> {
         let caller = Caller::of(&request)?;
+        OnlyAbout::check(&request, &request.get_ref().agent_id)?;
         let request = request.into_inner();
         if request.id.len() != SEND_ID_LEN {
             return Err(status(wire_error(

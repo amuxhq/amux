@@ -40,6 +40,8 @@ method_enum! {
         "model/list" => ModelList(ModelListParams),
         "skills/list" => SkillsList(SkillsListParams),
         "account/read" => AccountRead(AccountReadParams),
+        "account/login/start" => AccountLoginStart(AccountLoginStartParams),
+        "getAuthStatus" => GetAuthStatus(GetAuthStatusParams),
         "account/rateLimits/read" => AccountRateLimitsRead(AccountRateLimitsReadParams),
         "account/rateLimitResetCredit/consume" => ResetCreditConsume(ResetCreditConsumeParams),
         "config/read" => ConfigRead(ConfigReadParams),
@@ -412,6 +414,28 @@ pub struct SkillsListParams {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountReadParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<bool>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// Starts a sign-in with a code typed on OpenAI's own page
+/// (`chatgptDeviceCode`), which needs no browser beside Codex.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AccountLoginStartParams {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// Asks what Codex is signed in with, which `account/read` does not say.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetAuthStatusParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_token: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<bool>,
     #[serde(flatten)]

@@ -31,6 +31,17 @@ impl MachineName {
             .and_then(|rest| rest.strip_prefix(mark))
             .is_some_and(|rest| rest.starts_with('-'))
     }
+
+    /// The sandbox the name says it is for.
+    pub fn sandbox(&self) -> Option<[u8; 16]> {
+        let mut parts = self.0.strip_prefix(NAME_PREFIX)?.rsplit('-');
+        let hex = parts.nth(1).filter(|hex| hex.len() == 32)?;
+        let mut id = [0; 16];
+        for (at, byte) in id.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(hex.get(at * 2..at * 2 + 2)?, 16).ok()?;
+        }
+        Some(id)
+    }
 }
 
 impl fmt::Display for MachineName {
@@ -119,15 +130,18 @@ pub struct RunOutput {
     pub stderr: Vec<u8>,
 }
 
-/// Why a provider did not do what it was asked: four, because there are four
-/// things to do about it. `said` is in the provider's own words.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Why a provider did not do what it was asked: one for each thing there is
+/// to do about it. `said` is in the provider's own words.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ProviderError {
     /// It no longer takes the key: the person connects it again.
     SignIn { said: String },
-    /// The plan, the credit or a limit refuses it: the person changes
-    /// something there, or sleeps another.
+    /// The plan, the credit or a spending limit refuses it: the person
+    /// changes something there.
     Plan { said: String },
+    /// As many machines are awake as may be, or as fit: it can be done once
+    /// another sleeps.
+    TooManyAwake { said: String },
     /// Wait and ask again. Also anything not understood.
     Busy {
         retry_after: Option<Duration>,
@@ -142,6 +156,7 @@ impl fmt::Display for ProviderError {
         match self {
             ProviderError::SignIn { said }
             | ProviderError::Plan { said }
+            | ProviderError::TooManyAwake { said }
             | ProviderError::Busy { said, .. } => f.write_str(said),
             ProviderError::Gone => f.write_str("the provider no longer has it"),
         }

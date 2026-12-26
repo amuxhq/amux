@@ -352,9 +352,10 @@ Linux server, and any device off the account, is asked about once, on the
 device that would give it; the answer is itself on the list
 (`standing/<host id>`), so one answer does for all. A device that is given
 nothing hears nothing: its call stays open and silent, and it is sent the list
-if the answer changes. A server signed in to no account has nobody at it to
-ask, so it believes a paired device that follows its list. A sandbox is never
-given the list, only the few values it needs.
+if the answer changes. A Linux server signed in to no account has nobody at
+it to ask, so it believes a paired device that follows its list; any other
+device waits for its own person. A sandbox is never given the list, only the
+few values it needs.
 
 **Losing a device.** Unpairing one with `others_too`, when it was given the
 list, also marks it removed there. Every other device unpairs it as it hears,
@@ -362,6 +363,24 @@ one it alone was paired with included, and no sandbox lists it as a device
 that controls it. The answer names every secret the device had that has not
 been replaced since: nothing takes back what it already holds. Pairing with it
 again clears the mark.
+
+**What a person puts in it** goes through `SandboxService`, each a call only a
+person makes. `SignInForSandboxes` signs Claude, Codex or GitHub in: a
+computer runs the vendor's own program in the `amux internal sign-in` helper
+and gives what it is signed in with already; a phone has a sandbox run it
+(`SandboxControlService.SignInProgram`), and the sandbox keeps nothing. Each
+step is a card: a page to open, a code to type there, or a box to paste into.
+What may be kept of each sign-in, and why no more, is in
+[`sign-ins`](../crates/sign-ins/README.md). `ConnectSandboxProvider` takes a
+key pasted from the provider's own page and asks the provider whose it is
+before keeping it. `FindEnvFiles` names the `.env` files a checkout has that
+Git does not, one for production not picked, and `ShareEnvFiles` reads those
+the person picked.
+
+**What a sandbox is given of it** is decided in one place,
+`node::shared::sandboxes::sandbox_values`: the devices that control it, the
+sign-ins, and its own repository's `.env` files. Never a provider key: an
+agent can read all its sandbox holds.
 
 ### Over SSH
 

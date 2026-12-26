@@ -97,6 +97,8 @@ pub struct Launch {
     /// the daemon names them, so a test never meets the agents installed
     /// on the machine it runs on.
     pub agents: Vec<crate::agents::AgentProgram>,
+    /// How the accounts sandboxes run on are opened.
+    pub accounts: crate::shared::providers::Accounts,
     /// Environment additions for every provider child.
     pub provider_env: HashMap<String, String>,
     pub agent: settings::AgentSettings,
@@ -184,6 +186,7 @@ impl Default for Launch {
             claude_command: wire::agents::claude().command.to_owned(),
             codex_command: wire::agents::codex().command.to_owned(),
             agents: Vec::new(),
+            accounts: Default::default(),
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
             core: daemon_core::Settings::default(),
@@ -1606,8 +1609,9 @@ impl ProfileRuntime {
     /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
-        let sharing = self.start_sharing();
-        self.background.lock().unwrap().extend([retention, sharing]);
+        let (sharing, renewing) = (self.start_sharing(), self.start_renewing());
+        let started = [retention, sharing, renewing];
+        self.background.lock().unwrap().extend(started);
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();
             self.background.lock().unwrap().push(check_ins);

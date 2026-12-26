@@ -53,7 +53,8 @@ fn error(status: Status) -> ProviderError {
         Code::FailedPrecondition | Code::InvalidArgument | Code::Unimplemented => {
             ProviderError::Plan { said }
         }
-        // Another has to sleep, and anything else passes too.
+        Code::Unauthenticated => ProviderError::SignIn { said },
+        Code::ResourceExhausted => ProviderError::TooManyAwake { said },
         _ => ProviderError::Busy {
             retry_after: None,
             said,

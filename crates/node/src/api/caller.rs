@@ -314,6 +314,24 @@ where
     }
 }
 
+/// The one agent a sandbox's call may be about, which the link's layer puts
+/// in the request of every call of a sandbox's it lets through.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OnlyAbout(pub(crate) AgentId);
+
+impl OnlyAbout {
+    /// Lets `request` through for `agent`, unless its host may only ask
+    /// about another.
+    pub(crate) fn check<T>(request: &Request<T>, agent: &[u8]) -> Result<(), Status> {
+        match request.extensions().get::<OnlyAbout>() {
+            Some(OnlyAbout(only)) if only.as_bytes() != agent => Err(refused(
+                "a sandbox may only reach the agent that started it",
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Why the entry's layer could not settle a `T` for a call: the refusal the
 /// service that needs one answers with. The layer settles what it can and
 /// refuses nothing itself, so a call to a service no entry mounts is still

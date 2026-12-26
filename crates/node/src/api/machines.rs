@@ -25,9 +25,14 @@ use super::caller::PairedDaemon;
 
 /// Mounts MachineService, which only links serve.
 pub(in crate::api) fn mount(routes: &mut RoutesBuilder) {
-    routes.add_service(Machines {
-        socket: Arc::from(Path::new(vm_core::SOCKET)),
-    });
+    routes.add_service(Machines::here());
+}
+
+/// Asks this host's own service, for what this daemon does itself.
+pub(crate) async fn machines_here(
+    request: http::Request<Body>,
+) -> Result<http::Response<Body>, Status> {
+    Machines::here().ask(request).await
 }
 
 #[derive(Clone)]
@@ -40,8 +45,18 @@ impl NamedService for Machines {
 }
 
 impl Machines {
+    fn here() -> Self {
+        Machines {
+            socket: Arc::from(Path::new(vm_core::SOCKET)),
+        }
+    }
+
     async fn pass(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         PairedDaemon::settled(request.extensions())?;
+        self.ask(request).await
+    }
+
+    async fn ask(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         if !self.socket.exists() {
             return Err(Status::failed_precondition(
                 "Sandboxes aren't turned on for this server.",

@@ -1,11 +1,12 @@
 //! What of the list a sandbox is given.
 
 use prost::Message as _;
+use sandbox_guest::scripts::hash;
 use shared_values::{Entry, List};
 use sign_ins::GITHUB;
 use wire::{
-    SharedRepository, SharedSandbox, SharedSetUp, SharedSetUpAnswered, SharedSetUpProposal,
-    SharedSetUpScript, SharedValue,
+    SetUpScript, SharedRepository, SharedSandbox, SharedSetUp, SharedSetUpAnswered,
+    SharedSetUpProposal, SharedSetUpScript, SharedValue,
 };
 
 use super::devices::{DEVICE, STANDING};
@@ -86,6 +87,11 @@ pub fn script(list: &List, address: &str) -> Option<SharedSetUpScript> {
 /// The name a no to the script with `hash` is kept under.
 pub fn no_name(address: &str, hash: &str) -> String {
     format!("{NO}{address}/{hash}")
+}
+
+/// Whether a person said no to exactly `script`.
+pub fn said_no(list: &List, address: &str, script: &SetUpScript) -> bool {
+    list.get(&no_name(address, &hash(script))).is_some()
 }
 
 /// Whether a person said no to any script of the repository at `address`.

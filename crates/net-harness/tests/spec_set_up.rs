@@ -383,8 +383,12 @@ async fn a_no_is_remembered_for_exactly_what_was_proposed() {
     story.world.send("desk", "And again.").await.unwrap();
     story.world.until_says("desk", "Once more.").await;
     story.world.send("desk", "Something else.").await.unwrap();
-    let asked = story.until_asked(0, 2).await;
-    let script = asked.proposal.unwrap().script.unwrap();
+    // The same script proposed before the sandbox heard the no has a number
+    // of its own, and is not asked about.
+    let asked = story.until_is_said(0, "another to be proposed", |one, _| {
+        one.proposal.clone().filter(|it| it.number > 1)
+    });
+    let script = asked.await.script.unwrap();
     assert_eq!(script.setup.trim(), "echo set > node_modules");
     assert_eq!(
         (story.saved(), story.known()),

@@ -364,7 +364,9 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
     if !folder.join(".git").exists() {
         return Ok(());
     }
-    env_files::apply(&places(root), &config.values, &repository.address, &folder)
+    let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
+    let (places, address) = (places(root), &repository.address);
+    env_files::apply(&places, &config.values, address, &folder, is_tracked)
         .map_err(|error| format!("putting its .env files in place: {error}"))?;
     for path in env_files::env_paths(&config.values, &repository.address) {
         scripts::leave_out(&folder, path)

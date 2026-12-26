@@ -54,11 +54,11 @@ A promise the protocol makes is a property: a sentence a person would argue over
 state that says whether it holds. The properties live in [`crates/models`](../crates/models/README.md), one
 machine per slice of the protocol (the single daemon under crashes and power loss, replication between an origin
 and a replica, presence and routing, families and deliveries, an agent's lifecycle, the supervisor's update, the
-client model, and the composed net of several daemons and their agents; a lamp and its switch test the checker
-itself). A machine holds real state, calls the real cores, store and session model on small instances, and lists
-the faults its environment may inject. A checker explores every state the machine reaches within its bounds and judges every
-property in each: an always must hold everywhere, a sometimes must be reached, an eventually must hold on every
-path that ends. A failure prints a path to the state that broke it.
+client model, a sandbox's life, and the composed net of several daemons and their agents; a lamp and its switch
+test the checker itself). A machine holds real state, calls the real cores, store and session model on small
+instances, and lists the faults its environment may inject. A checker explores every state the machine reaches
+within its bounds and judges every property in each: an always must hold everywhere, a sometimes must be
+reached, an eventually must hold on every path that ends. A failure prints a path to the state that broke it.
 
 ```sh
 just test-crate models                     # every machine at its CI bounds

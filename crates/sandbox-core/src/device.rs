@@ -293,11 +293,10 @@ impl Device {
             if now < since + RESTED {
                 return Next::Wait(since + RESTED);
             }
-            return match &self.view {
-                View::Unknown => Next::Do(Do::List),
-                View::There(id, Power::Running) => Next::Do(Do::Stop(id.clone())),
-                _ => Next::Rest,
-            };
+            return Next::Do(match &self.view {
+                View::There(id, Power::Running) => Do::Stop(id.clone()),
+                _ => Do::List,
+            });
         }
         match &self.view {
             View::Unknown => Next::Do(Do::List),
@@ -368,7 +367,14 @@ impl Device {
             self.trouble = None;
         }
         match (what, done) {
-            (Do::List, Done::Listed(listing)) => self.listed(entry, &listing, now),
+            (Do::List, Done::Listed(listing)) => {
+                self.listed(entry, &listing, now);
+                // A link can outlast a short sleep, and another device may
+                // wake it in that time: it is looked at again.
+                if self.power() != Some(Power::Running) {
+                    self.rests = self.rests.map(|_| now);
+                }
+            }
             (Do::Create(_) | Do::Start(..), _) => {
                 self.came_up();
                 self.restarting = false;

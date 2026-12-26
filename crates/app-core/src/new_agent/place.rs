@@ -184,6 +184,11 @@ impl Points {
         self.came.as_ref()?.as_ref().ok()
     }
 
+    /// Whether they are waited for still.
+    fn looking(&self) -> bool {
+        self.asked.is_some() && !self.late
+    }
+
     /// Asks again whenever it is of something else.
     fn settle(&mut self, profile: &ProfileId, of: Option<(Vec<u8>, Of)>, cx: &mut Cx<'_>) {
         if self.of != of {
@@ -288,14 +293,20 @@ impl NewAgent {
         picked.or_else(first).cloned()
     }
 
-    /// The pull request chosen, when its code was written outside.
-    fn outside_pull(&self) -> Option<u32> {
+    /// The pull request chosen and not yet allowed, with what there is to
+    /// say of it, unless its code is known to have been written inside.
+    fn outside_pull(&self) -> Option<(u32, String)> {
         let StartPoint::PullRequest(number) = self.page.from else {
             return None;
         };
-        let mut listed = self.points.found()?.pull_requests.iter();
-        listed.find(|at| at.number == number && at.from_outside)?;
-        Some(number)
+        let listed = self.points.found().into_iter();
+        let mut listed = listed.flat_map(|found| &found.pull_requests);
+        let says = match listed.find(|at| at.number == number) {
+            Some(at) if !at.from_outside => return None,
+            Some(_) => words::from_outside(number),
+            None => words::from_nobody_known(number),
+        };
+        (self.page.allowed != Some(number)).then_some((number, says))
     }
 
     /// Whether a sandbox can be started as the page stands.
@@ -317,8 +328,8 @@ impl NewAgent {
             return Err(Why::ProviderInTrouble);
         }
         match self.outside_pull() {
-            Some(number) if self.page.allowed != Some(number) => Err(Why::NotConfirmed),
-            _ => Ok(()),
+            Some(_) => Err(Why::NotConfirmed),
+            None => Ok(()),
         }
     }
 
@@ -413,6 +424,8 @@ impl NewAgent {
 
     pub(super) fn start_from(&mut self, from: StartPoint) {
         self.page.from = from;
+        // A number is another pull request in another repository.
+        self.page.allowed = None;
         self.page.why = None;
         self.close_start_from();
     }
@@ -609,7 +622,7 @@ impl NewAgent {
             .came
             .as_ref()
             .and_then(|came| came.as_ref().err());
-        let looking = self.points.asked.is_some() && !self.points.late;
+        let looking = self.points.looking();
         let said = match failed {
             Some(_) => Some("Type a branch, or a pull request’s number.".to_owned()),
             None if self.points.late => {
@@ -670,10 +683,10 @@ impl NewAgent {
             }
             .to_owned()
         };
-        let outside = self.outside_pull();
-        let outside = outside.filter(|number| self.page.allowed != Some(*number));
-        let asks = outside.map(|number| SandboxNotice {
-            title: words::from_outside(number),
+        // Who wrote it may still be on its way.
+        let outside = self.outside_pull().filter(|_| !self.points.looking());
+        let asks = outside.map(|(number, title)| SandboxNotice {
+            title,
             detail: None,
             waits: false,
             buttons: vec![

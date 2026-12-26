@@ -549,6 +549,44 @@ fn a_pull_request_from_outside_is_asked_about_before_its_code_runs() {
     assert_eq!(at, Some(wire::start_from::At::PullRequest(490)));
 }
 
+/// A closed one, or any where pull requests cannot be listed: that nothing is
+/// known of it is no reason to run it unasked.
+#[test]
+fn a_pull_request_nothing_is_known_of_is_asked_about_too() {
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.start_points.insert(SHOP.into(), start_points());
+    });
+    let at = desk.laptop;
+    let held = desk.w.hold_request(&desk.app, Kind::ListStartPoints, at);
+    desk.new_sandbox();
+    desk.write("have a look");
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(7)));
+    // Who wrote it is on its way: nothing is asked, and nothing starts.
+    assert_eq!(desk.its_sandbox().notice, None);
+    assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotConfirmed));
+    desk.w.advance(9_000);
+    assert_eq!(desk.new_page().start, Offer::Disabled(Why::NotConfirmed));
+    let asks = desk.its_sandbox().notice.clone().expect("it asks");
+    assert_eq!(
+        asks.title,
+        "amux can’t tell who wrote #7. Its code runs beside your sign-ins."
+    );
+    desk.choose(&asks.buttons, "Use It");
+    desk.w.lose(held);
+    // Said of this one: the seventh of another repository is somebody else's.
+    let other = "github.com/acme/other".to_owned();
+    desk.new_does(NewAgentAct::Repository(other));
+    desk.new_does(NewAgentAct::Repository(SHOP.to_owned()));
+    desk.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(7)));
+    desk.w.advance(9_000);
+    let asks = desk.its_sandbox().notice.clone().expect("it asks again");
+    desk.choose(&asks.buttons, "Use It");
+    desk.start();
+    let at = desk.task().start_from.and_then(|from| from.at);
+    assert_eq!(at, Some(wire::start_from::At::PullRequest(7)));
+}
+
 #[test]
 fn a_branch_can_be_typed_where_none_are_listed() {
     let mut desk = desk();

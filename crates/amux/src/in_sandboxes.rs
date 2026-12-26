@@ -275,13 +275,11 @@ async fn check(
         }
         At::PullRequest(number) => {
             let mut pulls = listed.iter().flat_map(|listed| &listed.pull_requests);
-            let asks = match pulls.find(|at| at.number == *number) {
-                Some(at) if !at.from_outside => return Ok(()),
-                Some(_) => once::from_outside(*number),
-                None => format!(
-                    "amux can't tell who wrote #{number}. Its code runs beside your sign-ins."
-                ),
-            };
+            let listed = pulls.find(|at| at.number == *number);
+            if listed.is_some_and(|at| !at.from_outside) {
+                return Ok(());
+            }
+            let asks = once::from_outside(*number, listed.is_some());
             if !Typed::new().yes(&format!("{asks} Start it?")).await? {
                 bail!("not started");
             }

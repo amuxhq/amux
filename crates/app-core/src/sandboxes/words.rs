@@ -258,6 +258,11 @@ pub(crate) fn from_outside(number: u32) -> String {
     )
 }
 
+/// Of a pull request that is not among those the repository was seen to have.
+pub(crate) fn from_nobody_known(number: u32) -> String {
+    format!("amux can’t tell who wrote #{number}. Its code runs beside your sign-ins.")
+}
+
 /// A size as it is picked: "8 GB, 4 CPUs".
 pub(super) fn size(size: &SandboxSize) -> String {
     let cpus = match size.cpus {

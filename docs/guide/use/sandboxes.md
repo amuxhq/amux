@@ -121,7 +121,7 @@ To keep the risk small:
   production unticked.
 - Read a pull request from someone you don't know before you start a sandbox
   from it. amux asks first when it was written by someone who can't push to
-  the repository.
+  the repository, or when it can't tell who wrote it.
 
 Your boat key never goes into a sandbox. It's kept on your own devices, which
 share it with each other directly, and so are the sign-ins and `.env` files.

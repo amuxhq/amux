@@ -5068,9 +5068,14 @@ dependencies = [
 name = "sandbox-guest"
 version = "0.1.0"
 dependencies = [
+ "agent-dir",
+ "os",
+ "prost",
  "sandbox-core",
+ "serde_json",
  "shared-values",
  "sign-ins",
+ "tempfile",
  "wire",
 ]
 

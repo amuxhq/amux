@@ -7,10 +7,17 @@ description = "What runs only inside a sandbox"
 publish = false
 
 [dependencies]
+agent-dir = { workspace = true }
+os = { workspace = true }
+prost = { workspace = true }
 sandbox-core = { workspace = true }
+serde_json = { workspace = true }
 shared-values = { workspace = true }
 sign-ins = { workspace = true }
 wire = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

@@ -1476,14 +1476,20 @@ CRATES = {
     "sandbox-guest": {
         "version": "0.1.0",
         "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/os:os",
             "//crates/sandbox-core:sandbox-core",
             "//crates/shared-values:shared-values",
             "//crates/sign-ins:sign-ins",
-            "//crates/wire:wire"
+            "//crates/wire:wire",
+            "//third-party/rust:prost",
+            "//third-party/rust:serde_json"
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
     },
     "sandbox-providers": {
         "version": "0.1.0",

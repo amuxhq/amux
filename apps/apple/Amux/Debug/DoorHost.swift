@@ -532,6 +532,7 @@ final class DoorHost {
                 }
             case .deviceFiles: return "folder"
             case .settled: return "settled"
+            case .sandboxes: return "sandboxes"
             case .settings: return "settings"
             case .usage, .usageAccount: return "usage"
             case .newAgent: return "new-agent"

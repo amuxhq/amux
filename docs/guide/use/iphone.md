@@ -60,9 +60,11 @@ Code or Codex). Type part of a name to find one or a path to go straight there,
 or tap **Browse** to go through the device's folders. Touch and hold a folder
 to keep it among that device's repositories, or to take it out of them or of the
 recent ones; it comes back there the next time an agent starts in it. Then pick the
-agent, its model, effort and permission. Turn on **New workspace** to give the
-agent a worktree of its own, made from the folder's repository, so it can work
-without touching your checkout. The device says which agents are signed in there,
+agent, its model, effort and permission. **Runs In** says where in the folder
+it works: **This Folder** is your checkout itself, and **New Worktree** gives the
+agent its own copy of the repository, so it can work without touching your
+checkout. **Start From** picks the branch or pull request a new worktree starts
+from. The device says which agents are signed in there,
 and the app tells you before you start one that isn't. The agent's
 chat opens as soon as you start it, with the keyboard up for your first message.
 

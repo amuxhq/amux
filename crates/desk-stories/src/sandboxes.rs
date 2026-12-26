@@ -7,84 +7,19 @@ use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
 use app_core::sandboxes::{ProviderKind, SandboxButton, SandboxesAct};
 use app_core::{Act, FieldId, Page};
 use app_desk::DeskIntent;
+use app_world::shown::{self, SHOP, SITE};
 use app_world::{Machine, Sandboxes, World};
 use ui_state::AgentKey;
-use wire::{ByteKey, SandboxPower, SandboxSize, SandboxStatus, SandboxTrouble};
+use wire::{ByteKey, SandboxStatus, SandboxTrouble};
 
 use crate::desk::{Scene, Screens};
 use crate::fleet::{MAC, Window, finishes, repositories, titled};
-
-const SHOP: &str = "github.com/acme/shop";
-const SITE: &str = "github.com/acme/website";
 
 /// A Mac whose sandboxes run on boat, and one of them.
 struct Boxed {
     window: Window,
     mac: Machine,
     sandbox: Machine,
-}
-
-fn size(memory_gb: u32, cpus: u32) -> SandboxSize {
-    SandboxSize { cpus, memory_gb }
-}
-
-fn signed_in(program: &str, works: bool) -> wire::ProgramSignInStatus {
-    wire::ProgramSignInStatus {
-        program: program.to_owned(),
-        works,
-        ..Default::default()
-    }
-}
-
-fn repository(address: &str, standing: wire::SetUpStanding) -> wire::SandboxRepositoryStatus {
-    wire::SandboxRepositoryStatus {
-        address: address.to_owned(),
-        set_up_standing: standing as i32,
-        ..Default::default()
-    }
-}
-
-/// Boat is connected, every program is signed in, and both repositories are
-/// set up.
-fn all_well(at: &mut Sandboxes) {
-    at.on = true;
-    at.said.providers = vec![wire::SandboxProviderStatus {
-        provider_id: b"boat".to_vec(),
-        kind: wire::SandboxProviderKind::Boat as i32,
-        label: "ada@example.com".to_owned(),
-        sizes: vec![size(8, 4), size(16, 8), size(32, 16)],
-        default_size: Some(size(8, 4)),
-        resizes: true,
-        ..Default::default()
-    }];
-    at.said.sign_ins = ["claude", "codex", "github"]
-        .map(|program| signed_in(program, true))
-        .into();
-    let ready = wire::SetUpStanding::Ready;
-    at.said.repositories = vec![repository(SHOP, ready), repository(SITE, ready)];
-    let pull = |number, title: &str, branch: &str, from_outside| wire::StartPullRequest {
-        number,
-        title: title.to_owned(),
-        branch: branch.to_owned(),
-        from_outside,
-        comments: 2,
-        checks_failing: number == 482,
-    };
-    let branch = |name: &str, unpushed_commits| wire::StartBranch {
-        name: name.to_owned(),
-        checked_out: unpushed_commits > 0,
-        unpushed_commits,
-    };
-    let from = wire::ListStartPointsResponse {
-        default_branch: "main".to_owned(),
-        branches: vec![branch("rails-8-1", 3), branch("checkout-copy", 0)],
-        pull_requests: vec![
-            pull(482, "Round the cart totals once", "cart-totals", false),
-            pull(490, "Add a dark theme", "dark-theme", true),
-        ],
-        no_pull_requests: None,
-    };
-    at.start_points.insert(SHOP.to_owned(), from);
 }
 
 fn boxed(change: impl FnOnce(&mut Sandboxes)) -> Boxed {
@@ -191,14 +126,7 @@ impl Boxed {
 
     /// What its daemon says of the sandbox from now on.
     fn sandbox_is(&mut self, change: impl FnOnce(&mut SandboxStatus)) {
-        let mut said = SandboxStatus {
-            sandbox_id: self.sandbox.host_id(),
-            provider_id: b"boat".to_vec(),
-            repository: SHOP.to_owned(),
-            power: SandboxPower::Awake as i32,
-            size: Some(size(8, 4)),
-            ..Default::default()
-        };
+        let mut said = shown::one(self.sandbox.host_id());
         change(&mut said);
         self.says(|at| at.said.sandboxes = vec![said]);
     }
@@ -225,26 +153,7 @@ pub const SCENES: &[Scene] = &[
 /// Two repositories, one with a file of secrets, sandboxes awake and
 /// asleep, and Codex signed out there.
 fn the_page(screens: &Screens) {
-    let mut at = boxed(all_well);
-    let ids = [(SHOP, true), (SHOP, false), (SHOP, false), (SITE, false)];
-    at.says(|it| {
-        it.said.sign_ins[1].works = false;
-        it.said.repositories[0].env_paths = vec![".env".to_owned()];
-        it.said.repositories[1].set_up_standing = wire::SetUpStanding::Failed as i32;
-        let each = ids.into_iter().zip(0u8..);
-        let each = each.map(|((repository, awake), n)| SandboxStatus {
-            sandbox_id: vec![n; 32],
-            provider_id: b"boat".to_vec(),
-            repository: repository.to_owned(),
-            power: match awake {
-                true => SandboxPower::Awake as i32,
-                false => SandboxPower::Asleep as i32,
-            },
-            size: Some(size(8, 4)),
-            ..Default::default()
-        });
-        it.said.sandboxes = each.collect();
-    });
+    let mut at = boxed(Sandboxes::in_use);
     at.show(screens, "sandboxes.notice");
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.page");
@@ -265,17 +174,10 @@ fn nothing_connected(screens: &Screens) {
 
 /// A device nobody has said is theirs, and machines from another setup.
 fn left_over(screens: &Screens) {
-    let mut at = boxed(all_well);
+    let mut at = boxed(Sandboxes::all_well);
     let studio = at.window.w.machine("studio");
     at.window.w.pair(at.mac, studio);
-    at.says(|it| {
-        let machine = |name: &str| wire::UnknownMachine {
-            provider_id: b"boat".to_vec(),
-            name: name.to_owned(),
-        };
-        it.said.unknown_machines = vec![machine("amux-1f"), machine("amux-2c")];
-        it.said.ask_about_host_ids = vec![studio.host_id()];
-    });
+    at.says(|it| it.left_over(studio.host_id()));
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.show(screens, "sandboxes.left-over");
 }
@@ -283,7 +185,7 @@ fn left_over(screens: &Screens) {
 /// Boat is connected from the New Agent page, with a key it does not take.
 fn connecting(screens: &Screens) {
     let mut at = boxed(|at| {
-        all_well(at);
+        at.all_well();
         at.said.providers.clear();
     });
     at.new_sandbox("Round the cart totals once, at the end.");
@@ -300,7 +202,7 @@ fn connecting(screens: &Screens) {
 /// A server of the person's own: how to come by one, and one that runs none
 /// yet.
 fn a_server(screens: &Screens) {
-    let mut at = boxed(all_well);
+    let mut at = boxed(Sandboxes::all_well);
     at.window.go(DeskIntent::OpenPage(Page::Sandboxes));
     at.does(SandboxesAct::AskServer);
     at.show(screens, "sandboxes.server-first");
@@ -313,20 +215,7 @@ fn a_server(screens: &Screens) {
 }
 
 fn signing_in(screens: &Screens) {
-    let mut at = boxed(|at| {
-        all_well(at);
-        at.said.sign_ins.remove(1);
-        let page = |url: &str, code: &str, wants_answer| wire::ProgramSignInPage {
-            url: url.to_owned(),
-            code: code.to_owned(),
-            wants_answer,
-            said: String::new(),
-        };
-        let claude = page("https://claude.ai/oauth", "", true);
-        let github = page("https://github.com/login/device", "4F2A-91C7", false);
-        at.sign_ins.insert("claude".to_owned(), vec![claude]);
-        at.sign_ins.insert("github".to_owned(), vec![github]);
-    });
+    let mut at = boxed(Sandboxes::signs_in);
     at.new_sandbox("Round the cart totals once, at the end.");
     at.show(screens, "sandboxes.new-signed-out");
     at.does(SandboxesAct::SignIn("claude".to_owned()));
@@ -337,7 +226,7 @@ fn signing_in(screens: &Screens) {
 }
 
 fn starting_one(screens: &Screens) {
-    let mut at = boxed(all_well);
+    let mut at = boxed(Sandboxes::all_well);
     at.new_sandbox("Round the cart totals once, at the end.");
     at.show(screens, "sandboxes.new");
     let page = at.window.app.screen().pages.new_agent.as_ref();
@@ -351,25 +240,13 @@ fn starting_one(screens: &Screens) {
 
 /// The first sandbox of a repository, which has files git leaves out.
 fn the_first(screens: &Screens) {
-    let mut at = boxed(|at| {
-        all_well(at);
-        at.said.repositories.clear();
-        let file = |path: &str, picked| wire::FoundEnvFile {
-            path: path.to_owned(),
-            picked,
-        };
-        let found = wire::FindEnvFilesResponse {
-            files: vec![file(".env", true), file(".env.production", false)],
-            has_script: false,
-        };
-        at.env.insert(SHOP.to_owned(), found);
-    });
+    let mut at = boxed(Sandboxes::first);
     at.new_sandbox("Round the cart totals once, at the end.");
     at.show(screens, "sandboxes.new-first");
 }
 
 fn in_its_chat(screens: &Screens) {
-    let mut at = boxed(all_well);
+    let mut at = boxed(Sandboxes::all_well);
     at.in_chat();
     at.in_trouble(SandboxTrouble::OutOfMemory);
     at.show(screens, "sandboxes.chat-memory");
@@ -383,25 +260,10 @@ fn in_its_chat(screens: &Screens) {
 
 /// With work in it that is nowhere else.
 fn deleting(screens: &Screens) {
-    let mut at = boxed(all_well);
+    let mut at = boxed(Sandboxes::all_well);
     let agent = at.in_chat();
     at.sandbox_is(|_| {});
-    at.says(|it| {
-        let shop = wire::UnpushedWork {
-            folder: "/work/shop".to_owned(),
-            changed_files: 3,
-            stashes: 0,
-            branches: vec![wire::UnpushedBranch {
-                name: "cart-totals".to_owned(),
-                commits: 2,
-            }],
-        };
-        let holds = wire::PreviewDeleteSandboxResponse {
-            unpushed: vec![shop],
-            unreachable: None,
-        };
-        it.holds.insert(agent.host.clone(), holds);
-    });
+    at.says(|it| it.holds_work(agent.host.clone()));
     let profile = at.window.profile();
     for act in [FleetAct::Settle(agent.clone()), FleetAct::Delete(agent)] {
         at.window.go(Act::Fleet(profile.clone(), act));
@@ -411,20 +273,12 @@ fn deleting(screens: &Screens) {
 
 /// A laptop unpaired everywhere because it was lost, and what it had.
 fn a_lost_device(screens: &Screens) {
-    let mut at = boxed(all_well);
+    let mut at = boxed(Sandboxes::all_well);
     let laptop = at.window.w.machine("laptop");
     let studio = at.window.w.machine("studio");
     at.window.w.pair(at.mac, laptop);
     at.window.w.pair(at.mac, studio);
-    at.says(|it| {
-        let boat = b"boat".map(|byte| format!("{byte:02x}")).concat();
-        it.to_replace = vec![
-            "sign-in/claude".to_owned(),
-            "sign-in/github".to_owned(),
-            format!("sandbox-provider/{boat}"),
-            format!("env/{SHOP}/.env"),
-        ];
-    });
+    at.says(Sandboxes::had_everything);
     at.window.go(DeskIntent::OpenPage(Page::Devices));
     let profile = at.window.profile();
     let id = ByteKey(laptop.host_id());

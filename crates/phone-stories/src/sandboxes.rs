@@ -1,0 +1,272 @@
+//! Agents that run in a sandbox, started and looked after from a phone whose
+//! one device is a Mac.
+
+use app_core::devices::DevicesAct;
+use app_core::fleet::FleetAct;
+use app_core::new_agent::{NewAgentAct, RunsIn, StartPoint};
+use app_core::sandboxes::{ProviderKind, SandboxesAct};
+use app_core::{Act, AgentKey, FieldId};
+use app_phone::{PhoneConfig, PhoneIntent, PhonePage, Tab};
+use app_world::shown::{self, SHOP, SITE};
+use app_world::{Machine, Sandboxes, World};
+use wire::{ByteKey, SandboxStatus, SandboxTrouble};
+
+use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens, finishes, repositories, titled};
+
+pub const SCENES: &[Scene] = &[
+    the_page,
+    nothing_connected,
+    left_over,
+    connecting,
+    a_server,
+    signing_in,
+    starting_one,
+    the_first,
+    in_its_chat,
+    deleting,
+    a_lost_device,
+];
+
+struct Boxed {
+    p: Pocket,
+    sandbox: Machine,
+}
+
+fn boxed(change: impl FnOnce(&mut Sandboxes)) -> Boxed {
+    let mut w = World::new(1);
+    let phone = w.phone(PHONE);
+    let mac = w.machine(MAC);
+    let sandbox = w.machine("boat");
+    phone.sign_in(ADA);
+    w.pair(phone, mac);
+    w.pair(phone, sandbox);
+    repositories(mac, &["src/shop", "src/website"]);
+    repositories(sandbox, &["work/shop"]);
+    let checked_out = [
+        (mac, "src/shop", SHOP),
+        (mac, "src/website", SITE),
+        (sandbox, "work/shop", SHOP),
+    ];
+    for (at, folder, address) in checked_out {
+        let url = format!("https://{address}.git");
+        at.git(folder, &["remote", "add", "origin", &url]);
+    }
+    let copy = titled(mac, "claude", "src/website", "Rewrite the pricing page");
+    finishes(mac, &copy, "Rewrite the pricing page.", "It’s rewritten.");
+    let cart = titled(mac, "codex", "src/shop", "Speed up the cart tests");
+    finishes(
+        mac,
+        &cart,
+        "Make the cart tests faster.",
+        "They take 4 seconds.",
+    );
+    phone.sandboxes(change);
+    phone.has_as_a_sandbox(sandbox, false);
+    let p = Pocket::at(w, phone, PhoneConfig::android());
+    Boxed { p, sandbox }
+}
+
+impl Boxed {
+    fn does(&mut self, act: SandboxesAct) {
+        let profile = self.p.profile();
+        self.p.go(Act::Sandboxes(profile, act));
+    }
+
+    fn says(&mut self, change: impl FnOnce(&mut Sandboxes)) {
+        self.p.phone.sandboxes(change);
+        self.p.w.settle();
+    }
+
+    fn show(&mut self, screens: &Screens, name: &str) {
+        self.p.write(screens, name);
+    }
+
+    fn new_does(&mut self, act: NewAgentAct) {
+        let profile = self.p.profile();
+        self.p.go(Act::NewAgent(profile, act));
+    }
+
+    /// The New Agent page with a sandbox of `shop` chosen.
+    fn new_sandbox(&mut self) {
+        self.p.go(PhoneIntent::Open(PhonePage::NewAgent));
+        self.new_does(NewAgentAct::RunIn(RunsIn::NewSandbox));
+        self.new_does(NewAgentAct::Repository(SHOP.to_owned()));
+    }
+
+    /// The agent in the sandbox, at work on `shop`, with its chat open.
+    fn in_chat(&mut self) -> AgentKey {
+        let agent = titled(self.sandbox, "claude", "work/shop", "Fix the cart totals");
+        finishes(
+            self.sandbox,
+            &agent,
+            "The totals in the cart are off by a cent. Find out why and fix it.",
+            "Each line was rounded before the sum. Now only the sum is, and the tests cover carts \
+             of up to fifty lines.",
+        );
+        self.p.w.settle();
+        let chat = self.p.phone.chat(&agent);
+        self.p.go(PhoneIntent::Open(PhonePage::Chat(chat)));
+        agent
+    }
+
+    /// What its daemon says of the sandbox from now on.
+    fn sandbox_is(&mut self, change: impl FnOnce(&mut SandboxStatus)) {
+        let mut said = shown::one(self.sandbox.host_id());
+        change(&mut said);
+        self.says(|at| at.said.sandboxes = vec![said]);
+    }
+
+    fn in_trouble(&mut self, trouble: SandboxTrouble) {
+        self.sandbox_is(|at| at.trouble = trouble as i32);
+    }
+}
+
+fn the_page(screens: &Screens) {
+    let mut at = boxed(Sandboxes::in_use);
+    at.show(screens, "sandboxes.notice");
+    at.p.go(PhoneIntent::Accounts);
+    at.show(screens, "sandboxes.the-way-there");
+    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+    at.show(screens, "sandboxes.page");
+    let page = at.p.app.screen().pages.sandboxes.as_ref();
+    let disconnect = page.expect("the page is open").providers[0]
+        .disconnect
+        .act
+        .clone();
+    at.p.press(&disconnect);
+    at.show(screens, "sandboxes.disconnect");
+}
+
+fn nothing_connected(screens: &Screens) {
+    let mut at = boxed(|at| at.on = true);
+    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+    at.show(screens, "sandboxes.none");
+}
+
+/// A device nobody has said is theirs, and machines from another setup.
+fn left_over(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let studio = at.p.w.machine("studio");
+    at.p.w.pair(at.p.phone, studio);
+    at.says(|it| it.left_over(studio.host_id()));
+    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+    at.show(screens, "sandboxes.left-over");
+}
+
+/// Boat is connected from the New Agent page, with a key it does not take.
+fn connecting(screens: &Screens) {
+    let mut at = boxed(|at| {
+        at.all_well();
+        at.said.providers.clear();
+    });
+    at.new_sandbox();
+    at.show(screens, "sandboxes.new-connect");
+    at.does(SandboxesAct::Connect(ProviderKind::Boat));
+    at.show(screens, "sandboxes.connect");
+    let key = FieldId::SandboxKey(at.p.profile());
+    at.p.app.type_into(&key, "boat_not_a_key");
+    at.show(screens, "sandboxes.connect-typed");
+    at.does(SandboxesAct::SendKey);
+    at.show(screens, "sandboxes.connect-refused");
+}
+
+/// A server of the person's own: how to come by one, and one that runs none
+/// yet.
+fn a_server(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+    at.does(SandboxesAct::AskServer);
+    at.show(screens, "sandboxes.server-first");
+    at.does(SandboxesAct::PutAwaySheet);
+    let server = at.p.w.server("vps");
+    at.p.w.pair(at.p.phone, server);
+    let refuses = "vps isn’t set up for sandboxes.".to_owned();
+    at.says(|it| it.refuses = Some(refuses));
+    at.does(SandboxesAct::ConnectServer(ByteKey(server.host_id())));
+    at.show(screens, "sandboxes.server");
+}
+
+fn signing_in(screens: &Screens) {
+    let mut at = boxed(Sandboxes::signs_in);
+    at.new_sandbox();
+    let page = at.p.app.screen().pages.new_agent.as_ref();
+    let mut agents = page.expect("New Agent is open").agents.iter();
+    let codex = agents.find(|agent| agent.name == "Codex");
+    let pick = codex.expect("Codex is offered").pick.clone();
+    at.p.press(&pick);
+    at.show(screens, "sandboxes.new-signed-out");
+    at.does(SandboxesAct::SignIn("claude".to_owned()));
+    at.show(screens, "sandboxes.sign-in");
+    at.does(SandboxesAct::PutAwaySheet);
+    at.does(SandboxesAct::SignIn("github".to_owned()));
+    at.show(screens, "sandboxes.sign-in-code");
+}
+
+fn starting_one(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    at.new_sandbox();
+    at.show(screens, "sandboxes.new");
+    let page = at.p.app.screen().pages.new_agent.as_ref();
+    let from = page.and_then(|page| page.start_from.as_ref());
+    let turn = from.expect("there is a list").turn.clone();
+    at.p.press(&turn);
+    at.show(screens, "sandboxes.new-from");
+    at.new_does(NewAgentAct::StartFrom(StartPoint::PullRequest(490)));
+    at.show(screens, "sandboxes.new-from-outside");
+}
+
+/// The first sandbox of a repository. A phone has no checkout of it, and so
+/// none of the files git leaves out.
+fn the_first(screens: &Screens) {
+    let mut at = boxed(|at| {
+        at.first();
+        at.env.clear();
+    });
+    at.new_sandbox();
+    at.show(screens, "sandboxes.new-first");
+}
+
+fn in_its_chat(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    at.in_chat();
+    at.in_trouble(SandboxTrouble::OutOfMemory);
+    at.show(screens, "sandboxes.chat-memory");
+    at.in_trouble(SandboxTrouble::TooManyAwake);
+    at.show(screens, "sandboxes.chat-waits");
+    at.in_trouble(SandboxTrouble::NeverAnswered);
+    at.show(screens, "sandboxes.chat-never-answered");
+    at.in_trouble(SandboxTrouble::NeedsPro);
+    at.show(screens, "sandboxes.chat-pro");
+}
+
+/// With work in it that is nowhere else. The question itself is the
+/// system's to draw.
+fn deleting(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let agent = at.in_chat();
+    at.sandbox_is(|_| {});
+    at.says(|it| it.holds_work(agent.host.clone()));
+    let profile = at.p.profile();
+    for act in [FleetAct::Settle(agent.clone()), FleetAct::Delete(agent)] {
+        at.p.go(Act::Fleet(profile.clone(), act));
+    }
+    at.show(screens, "sandboxes.delete");
+}
+
+/// A laptop unpaired everywhere because it was lost, and what it had.
+fn a_lost_device(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    let laptop = at.p.w.machine("laptop");
+    at.p.w.pair(at.p.phone, laptop);
+    at.says(Sandboxes::had_everything);
+    at.p.go(PhoneIntent::Tab(Tab::Devices));
+    let profile = at.p.profile();
+    let id = ByteKey(laptop.host_id());
+    at.p.go(Act::Devices(profile, DevicesAct::Unpair(id)));
+    at.show(screens, "sandboxes.lost");
+    let list = at.p.app.screen().pages.devices.as_ref();
+    let asked = list.and_then(|list| list.unpair.as_ref());
+    let unpair = asked.expect("it is asked about").unpair.clone();
+    at.p.press(&unpair);
+    at.show(screens, "sandboxes.replace");
+}

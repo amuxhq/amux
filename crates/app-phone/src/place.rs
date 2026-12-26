@@ -214,6 +214,7 @@ impl Place {
             PhonePage::Message(_)
             | PhonePage::Tool(..)
             | PhonePage::Settled
+            | PhonePage::Sandboxes
             | PhonePage::Usage
             | PhonePage::UsageAccount => self.push(Tab::Agents, page),
             PhonePage::Pro => self.push(self.tab, page),
@@ -849,6 +850,7 @@ impl Place {
 fn page_of(page: &PhonePage) -> Option<Page> {
     match page {
         PhonePage::Settled => Some(Page::Fleet),
+        PhonePage::Sandboxes => Some(Page::Sandboxes),
         PhonePage::Usage | PhonePage::UsageAccount => Some(Page::Usage),
         PhonePage::Pro => Some(Page::Pro),
         PhonePage::NewAgent => Some(Page::NewAgent),

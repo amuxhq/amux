@@ -44,6 +44,15 @@ pub fn margin(what: impl IntoIterator<Item = El<Do>>) -> El<Do> {
 /// Rows one under another with a line between them, which starts `from` in,
 /// where their words do.
 pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let rows = ruled(look, from, rows);
+    match rows.is_nothing() {
+        true => rows,
+        false => column([rows]).pad_xy(MARGIN, 0.0),
+    }
+}
+
+/// [`group`], in what has the page's margin already.
+pub fn ruled(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> El<Do> {
     let rows: Vec<_> = rows.into_iter().filter(|one| !one.is_nothing()).collect();
     if rows.is_empty() {
         return nothing();
@@ -56,7 +65,7 @@ pub fn group(look: &Look, from: f32, rows: impl IntoIterator<Item = El<Do>>) -> 
         }
         all.push(one);
     }
-    column([column(all)]).pad_xy(MARGIN, 0.0)
+    column(all)
 }
 
 /// How far in the line between rows starts, under rows that are led by an

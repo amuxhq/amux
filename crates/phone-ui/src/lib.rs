@@ -97,6 +97,7 @@ mod paywall;
 mod report;
 mod review;
 pub mod rows;
+mod sandboxes;
 mod settings;
 mod step;
 #[cfg(test)]
@@ -113,14 +114,15 @@ use std::time::Duration;
 pub use agents::agent_menu;
 use app_core::accounts::{AccountsView, LeavingQuestion, SignInOfferView};
 use app_core::card::CardView;
-use app_core::devices::{AskView, PairingView, UnpairQuestion};
+use app_core::devices::{AskView, PairingView, ReplaceView, UnpairQuestion};
 use app_core::files::FilesOf;
 use app_core::fleet::NoAgents;
 use app_core::kit::ChatId;
 use app_core::reports::{OpenReport, ReportView};
 use app_core::review::{ReviewAct, ReviewPageView};
+use app_core::sandboxes::SandboxSheet;
 use app_core::usage::RedeemQuestion;
-use app_core::{Act, ChatPane, FieldId, Tool};
+use app_core::{Act, ByteKey, ChatPane, FieldId, Tool};
 use app_phone::{PhonePage, PhonePlace, PhoneScreen, SheetKind, Tab};
 pub use chat::chat;
 pub use composer::message_box;
@@ -223,6 +225,7 @@ pub fn draws(screen: &PhoneScreen, place: &PhonePlace) -> bool {
                 | PhonePage::Settled
                 | PhonePage::Settings => true,
                 PhonePage::Tool(_, tool) => !matches!(tool, Tool::Card | Tool::Files),
+                PhonePage::Sandboxes => pages.sandboxes.is_some(),
                 PhonePage::Usage => pages.usage.is_some(),
                 PhonePage::UsageAccount => pages
                     .usage
@@ -287,6 +290,10 @@ fn on_stack(
         PhonePage::Tool(_, Tool::Card | Tool::Files) => None,
         PhonePage::Settled => Some((agents::settled(screen, app), Vec::new())),
         PhonePage::Settings => Some((settings_of(screen, app), Vec::new())),
+        PhonePage::Sandboxes => {
+            let page = screen.pages.sandboxes.as_ref()?;
+            Some((sandboxes::sandboxes(page, app), Vec::new()))
+        }
         PhonePage::Usage => Some((usage::usage(screen.pages.usage.as_ref()?, app), Vec::new())),
         PhonePage::UsageAccount => {
             let usage = screen.pages.usage.as_ref()?;
@@ -365,6 +372,10 @@ enum InSheet<'a> {
     Ask(&'a AskView),
     Pairing(&'a PairingView),
     Unpair(&'a UnpairQuestion),
+    /// What a lost device had, to be replaced.
+    Replace(&'a ReplaceView),
+    /// Something about sandboxes, for the account of this profile.
+    Sandbox(&'a ByteKey, &'a SandboxSheet),
     Leaving(&'a LeavingQuestion),
     Redeem(&'a RedeemQuestion),
     NewAgent,
@@ -389,6 +400,14 @@ fn in_sheet(screen: &PhoneScreen) -> Option<InSheet<'_>> {
     let asked = (pages.devices_around.asks.first().map(InSheet::Ask))
         .or_else(|| Some(InSheet::Pairing(devices?.pairing.as_ref()?)))
         .or_else(|| Some(InSheet::Unpair(devices?.unpair.as_ref()?)))
+        .or_else(|| Some(InSheet::Replace(devices?.replace.as_ref()?)))
+        .or_else(|| {
+            let sheet = pages.sandboxes_around.sheet.as_ref()?;
+            Some(InSheet::Sandbox(
+                &pages.account.as_ref()?.account.profile,
+                sheet,
+            ))
+        })
         .or_else(|| Some(InSheet::Leaving(accounts?.question.as_ref()?)))
         .or_else(|| Some(InSheet::Redeem(usage?.question.as_ref()?)))
         // An offer waits for what the person is in the middle of. A device
@@ -472,9 +491,16 @@ fn sheet(screen: &PhoneScreen, what: InSheet, app: &FromApp) -> (El<Do>, Vec<Wri
         InSheet::Ask(ask) => pairing::ask(ask, app),
         InSheet::Pairing(pairing) => pairing::pairing(pairing, app),
         InSheet::Unpair(question) => devices::unpairing(question, app),
+        InSheet::Replace(it) => sandboxes::replaces(it, app),
+        InSheet::Sandbox(profile, it) => {
+            return (
+                sandboxes::asks(profile, it, app),
+                sandboxes::written(profile, it),
+            );
+        }
         InSheet::Redeem(question) => usage::redeem(question, app),
         InSheet::Settings => settings_of(screen, app),
-        InSheet::Accounts(accounts) => accounts::switcher(accounts, &screen.frame.offers, app),
+        InSheet::Accounts(accounts) => accounts::switcher(accounts, screen, app),
         InSheet::RunsOn(chat, card) => overview::settings(chat, card, app),
     };
     (page, Vec::new())
@@ -486,6 +512,8 @@ fn shuts(screen: &PhoneScreen, what: &InSheet) -> Offer<Do> {
         InSheet::Offer(_) | InSheet::Ask(_) => Offer::Hidden,
         InSheet::Pairing(pairing) => offer(&pairing.put_away),
         InSheet::Unpair(question) => offer(&question.cancel),
+        InSheet::Replace(it) => offer(&it.done),
+        InSheet::Sandbox(_, it) => offer(&it.put_away.act),
         InSheet::Leaving(
             LeavingQuestion::Remove { cancel, .. }
             | LeavingQuestion::Delete { cancel, .. }

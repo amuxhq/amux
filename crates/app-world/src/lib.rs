@@ -56,7 +56,7 @@ pub use models::net::{Ask, Step, Tool, ToolClass};
 use node::account_service::AccountError;
 pub use provider::{ProviderAccount, SESSION, WEEK};
 pub use reports::{SentReport, Service};
-pub use sandboxes::{KEY_PAGE, Sandboxes};
+pub use sandboxes::{KEY_PAGE, Sandboxes, shown};
 pub use settings::experiments::{self, Experiment};
 pub use terminals::Terminal;
 

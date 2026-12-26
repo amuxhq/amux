@@ -316,6 +316,10 @@ impl Sandboxes {
         };
         let find = SandboxesAct::FindEnv(address());
         let share = self.button(profile, "Share .env Files", find);
+        // They are read from the checkout of the device in hand, and a phone
+        // has none.
+        let here = known.fleet.and_then(|fleet| fleet.here());
+        let checks_out = !here.is_some_and(|host| host.platform().is_phone());
         let providers = known.said.providers.iter();
         let sizes: BTreeSet<MachineSize> = (providers.clone().flat_map(|at| &at.sizes))
             .map(MachineSize::from)
@@ -334,7 +338,10 @@ impl Sandboxes {
             name: words::repository(&at.address).to_owned(),
             mark: crate::Repository::of(Some(&at.address), ""),
             line: line.to_owned(),
-            buttons: std::iter::chain(set_up, [share]).collect(),
+            buttons: set_up
+                .into_iter()
+                .chain(checks_out.then_some(share))
+                .collect(),
             sizes: (sizes.into_iter())
                 .map(|size| {
                     let set = SandboxesAct::SetSize {

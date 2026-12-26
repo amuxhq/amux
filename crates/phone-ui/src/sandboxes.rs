@@ -1,0 +1,411 @@
+//! Everything about sandboxes but starting one: their page, what is asked
+//! about them on a sheet, and what is said where the person is. The core says
+//! all of it, in its own words.
+
+use app_core::devices::ReplaceView;
+use app_core::sandboxes::{
+    ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
+    SandboxesPage, SignInRow, UnknownRow,
+};
+use app_core::{ByteKey, FieldId};
+use gui::color::Shade;
+use gui::el::{Align, El, Item, Offer, column, hosted, mark, maybe, nothing, row, words};
+use gui::text::span;
+use gui::window::accesskit::Role;
+use ui_parts::look::SEMIBOLD;
+use ui_parts::marks::provider_mark;
+use ui_parts::said::{facts, offer};
+use ui_parts::tile::tile;
+use ui_parts::{icons, middle};
+
+use crate::FromApp;
+use crate::controls::{Tone, answers, button, panel, tick};
+use crate::does::Do;
+use crate::fields::{Written, number};
+use crate::look::*;
+use crate::rows::*;
+
+pub fn sandboxes(page_of: &SandboxesPage, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    if page_of.loading {
+        return page(app, "sandboxes", [waiting(look, "Loading sandboxes…")]);
+    }
+    let quiet = |said: &str| words(span(said.to_owned(), look.detail, MUTED));
+    let mut parts = Vec::new();
+    parts.extend(page_of.about.as_ref().map(|about| margin([quiet(about)])));
+    parts.extend(page_of.yours.iter().map(|row| {
+        let notice = SandboxNotice {
+            title: row.title.clone(),
+            detail: Some(row.detail.clone()),
+            waits: false,
+            buttons: vec![row.yes.clone(), row.no.clone()],
+        };
+        column([notice_panel(look, &notice)]).pad_xy(FLOATS_IN, 0.0)
+    }));
+    let part = |title: &str, rows: Vec<El<Do>>, note: El<Do>| {
+        column([
+            section(look, title, None),
+            group(look, AFTER_LEAD, rows),
+            note,
+        ])
+        .gap(8.0)
+    };
+    let connected = page_of.providers.iter().map(|it| provider(look, it));
+    let offers = page_of.offers.iter().map(|it| provider_offer(look, it));
+    let runs = connected.chain(offers).collect();
+    parts.push(part("Where They Run", runs, nothing()));
+    if !page_of.repositories.is_empty() {
+        let rows = page_of.repositories.iter().map(|it| repository(look, it));
+        parts.push(
+            column([
+                section(look, "Repositories", None),
+                group(look, PLAIN + side(look) + 14.0, rows),
+            ])
+            .gap(8.0),
+        );
+    }
+    let rows = page_of.sign_ins.iter().map(|it| signed_in(look, it));
+    let reads = margin([quiet(&page_of.reads_everything)]);
+    parts.push(part("Signed In To", rows.collect(), reads));
+    if let Some(title) = &page_of.unknown_title {
+        let rows = page_of.unknown.iter().map(|it| unknown(look, it));
+        let rows = group(look, AFTER_LEAD, rows);
+        parts.push(column([margin([quiet(title)]), rows]).gap(8.0));
+    }
+    page(app, "sandboxes", parts)
+}
+
+/// How large a repository's tile is.
+fn side(look: &Look) -> f32 {
+    look.grown(32.0).min(48.0)
+}
+
+/// A button of the core's at the end of a row.
+fn small(look: &Look, it: &SandboxButton, of: &str, ink: Shade) -> El<Do> {
+    let does = offer(&it.act);
+    if does == Offer::Hidden {
+        return nothing();
+    }
+    let ink = if matches!(does, Offer::Ready(_)) {
+        ink
+    } else {
+        FAINT
+    };
+    let word = words(span(it.label.clone(), look.detail.weight(SEMIBOLD), ink)).lines(1);
+    let tall = look.grown(32.0);
+    middle(word)
+        .height(tall)
+        .pad_xy(14.0, 0.0)
+        .round(tall / 2.0)
+        .fill(SUNKEN)
+        .held(HELD)
+        .name(format!("{}, {of}", it.label))
+        .press(does)
+}
+
+/// What something is called and how it stands, with what is done about it at
+/// the row's end, or under its words where they need the width.
+fn acts(look: &Look, lead: El<Do>, what: [El<Do>; 2], does: Vec<El<Do>>) -> El<Do> {
+    acts_in(look, PLAIN, lead, what, does)
+}
+
+/// [`acts`], its ends `inset` in from what it stands in.
+fn acts_in(look: &Look, inset: f32, lead: El<Do>, what: [El<Do>; 2], does: Vec<El<Do>>) -> El<Do> {
+    let said = column(what).gap(2.0);
+    match look.stacks() || does.len() > 1 {
+        true => {
+            let does = match look.stacks() {
+                true => column(does).cross(Align::Start),
+                false => row(does),
+            };
+            let both = column([said, does.gap(8.0)]).gap(8.0);
+            line_in(look, inset, lead, both, nothing())
+        }
+        false => {
+            let trail = does.into_iter().next().unwrap_or_else(nothing);
+            line_in(look, inset, lead, said, trail)
+        }
+    }
+}
+
+fn boxed_mark(look: &Look) -> El<Do> {
+    mark(icons::BOX, look.grown(LEAD).min(32.0), MUTED)
+}
+
+fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
+    let under = Some(under).filter(|under| !under.is_empty());
+    [
+        words(span(name.to_owned(), look.body, INK)),
+        maybe(under, |under| {
+            words(span(under.to_owned(), look.detail, ink))
+        }),
+    ]
+}
+
+fn provider(look: &Look, it: &ProviderRow) -> El<Do> {
+    let row = acts(
+        look,
+        boxed_mark(look),
+        two(look, &it.name, &it.account, MUTED),
+        vec![small(look, &it.disconnect, &it.name, INK)],
+    );
+    let row = match &it.notice {
+        Some(notice) => column([
+            row,
+            column([said(look, notice)]).pads([0.0, 16.0, 14.0, AFTER_LEAD]),
+        ]),
+        None => row,
+    };
+    row.id(&it.provider.0)
+}
+
+pub fn provider_offer(look: &Look, it: &ProviderOffer) -> El<Do> {
+    acts(
+        look,
+        boxed_mark(look),
+        two(look, &it.name, &it.about, MUTED),
+        vec![small(look, &it.connect, &it.name, INK)],
+    )
+}
+
+/// The whole row opens the menu of what there is to do with it, the size of
+/// its new sandboxes among that.
+fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
+    let size = it.sizes.iter().find(|size| size.chosen);
+    let more = facts(it.count.iter().chain(size.map(|size| &size.name)).cloned());
+    let [name, under] = two(look, &it.name, &it.line, MUTED);
+    let more_said = maybe(Some(&more).filter(|more| !more.is_empty()), |more| {
+        words(span(more.clone(), look.detail, MUTED))
+    });
+    let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
+    let mut items: Vec<_> = does.collect();
+    if !it.sizes.is_empty() {
+        items.push(Item::Title("New Sandboxes Get".to_owned()));
+        let sizes = it.sizes.iter();
+        items.extend(
+            sizes.map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen)),
+        );
+    }
+    let opens = mark(icons::ELLIPSIS, look.grown(20.0).min(30.0), MUTED);
+    let head = line(
+        look,
+        tile(&look.parts, it.mark.as_ref(), false, side(look)),
+        column([name, under, more_said]).gap(2.0),
+        opens,
+    )
+    .held(HELD)
+    .name(format!("{}, {}, {more}", it.name, it.line))
+    .menu(items);
+    let files = it.env.iter().map(|(path, remove)| {
+        let path_of = words(span(path.clone(), look.small_mono, MUTED));
+        let remove = small(look, remove, path, INK);
+        match look.stacks() {
+            true => column([path_of, row([remove])]).gap(6.0),
+            false => row([path_of.cut_middle().grow(), remove.stiff()]).gap(12.0),
+        }
+    });
+    let files: Vec<_> = files.collect();
+    let files = match files.is_empty() {
+        true => nothing(),
+        false => column(files)
+            .gap(8.0)
+            .pads([0.0, 16.0, 12.0, PLAIN + side(look) + 14.0]),
+    };
+    column([head, files]).id(&it.address)
+}
+
+fn signed_in(look: &Look, it: &SignInRow) -> El<Do> {
+    let large = look.grown(LEAD).min(32.0);
+    let lead = match it.agent {
+        true => provider_mark(&it.program, large, INK),
+        false => None,
+    };
+    let lead = lead.unwrap_or_else(|| mark(icons::GIT_BRANCH, large, MUTED));
+    let ink = if it.stopped { REMOVED } else { MUTED };
+    acts(
+        look,
+        lead,
+        two(look, &it.name, &it.line, ink),
+        vec![small(look, &it.sign_in, &it.name, INK)],
+    )
+}
+
+fn unknown(look: &Look, it: &UnknownRow) -> El<Do> {
+    acts(
+        look,
+        boxed_mark(look),
+        two(look, &it.name, &it.provider, MUTED),
+        vec![
+            small(look, &it.recover, &it.name, INK),
+            small(look, &it.delete, &it.name, REMOVED),
+        ],
+    )
+}
+
+/// What is said, with what can be done about it under it. The one to press
+/// is at the end, as on every sheet.
+fn said(look: &Look, notice: &SandboxNotice) -> El<Do> {
+    let does = notice.buttons.iter().enumerate().rev().map(|(at, it)| {
+        let first = at == 0 && !notice.waits;
+        let tone = if first { Tone::First } else { Tone::Beside };
+        button(look, &it.label, tone, offer(&it.act))
+    });
+    let does = match notice.buttons.is_empty() {
+        true => nothing(),
+        false => column([answers(look, does.collect())]).pads([8.0, 0.0, 0.0, 0.0]),
+    };
+    column([
+        words(span(
+            notice.title.clone(),
+            look.detail.weight(SEMIBOLD),
+            INK,
+        ))
+        .selects(),
+        maybe(notice.detail.as_ref(), |detail| {
+            words(span(detail.clone(), look.detail, MUTED)).selects()
+        }),
+        does,
+    ])
+    .gap(2.0)
+}
+
+/// Something wrong, or waited for, on a card of its own: over the message in
+/// a chat and on the New Agent page.
+pub fn notice_panel(look: &Look, notice: &SandboxNotice) -> El<Do> {
+    let (icon, ink) = match notice.waits {
+        true => (icons::CLOCK, MUTED),
+        false => (icons::TRIANGLE_ALERT, REMOVED),
+    };
+    let icon = mark(icon, look.grown(18.0).min(28.0), ink).stiff();
+    let shown = row([icon, said(look, notice).grow()])
+        .gap(10.0)
+        .cross(Align::Start)
+        .pad(14.0);
+    panel(look, [shown])
+}
+
+/// The field of what is asked.
+pub fn written(profile: &ByteKey, sheet: &SandboxSheet) -> Vec<Written> {
+    let field = sheet.field.iter().map(|field| Written {
+        secret: field.secret,
+        ..Written::new(
+            field_of(profile, field.secret),
+            field.given.clone(),
+            &field.label,
+        )
+    });
+    field.collect()
+}
+
+fn field_of(profile: &ByteKey, secret: bool) -> FieldId {
+    match secret {
+        true => FieldId::SandboxKey(profile.clone()),
+        false => FieldId::SandboxCode(profile.clone()),
+    }
+}
+
+/// What is asked about sandboxes, over whatever is on screen.
+pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let quiet = |said: &String| words(span(said.clone(), look.body, MUTED)).selects();
+    let mut content = vec![title(look, &it.title)];
+    content.extend(it.words.iter().map(quiet));
+    content.extend(it.code.as_ref().map(|code| {
+        let code = words(span(
+            code.clone(),
+            look.mono.sized((28.0 * look.text).min(44.0)),
+            INK,
+        ));
+        column([code.lines_stand(Align::Middle).selects()])
+            .pad_xy(12.0, 16.0)
+            .fill(SUNKEN)
+            .round(CONTROL)
+    }));
+    content.extend(it.command.as_ref().map(|command| {
+        words(span(command.clone(), look.small_mono, INK))
+            .selects()
+            .pad_xy(12.0, 12.0)
+            .fill(SUNKEN)
+            .round(CONTROL)
+    }));
+    content.extend(it.ticks.iter().map(|it| {
+        let more = it.said.as_deref().unwrap_or_default();
+        tick(look, &it.path, more, it.on, offer(&it.turn))
+    }));
+    let problem = it.problem.as_ref();
+    let problem = problem.map(|said| words(span(said.clone(), look.detail, REMOVED)).selects());
+    let working = it.working.as_ref().map(|working| waiting(look, working));
+    let away = &it.put_away;
+    let away = button(look, &away.label, Tone::Beside, offer(&away.act));
+    let mut does = it.buttons.iter().enumerate().map(|(at, one)| {
+        let tone = match (at, it.loses) {
+            (0, true) => Tone::Destroys,
+            (0, false) => Tone::First,
+            _ => Tone::Beside,
+        };
+        button(look, &one.label, tone, offer(&one.act))
+    });
+    let foot = match &it.field {
+        // Over the keyboard there is room for little more than what is
+        // written in, so the rest goes under what is said, and scrolls.
+        Some(field) => {
+            let first = does.next().unwrap_or_else(nothing);
+            content.extend(does);
+            let place = hosted(number(&field_of(profile, field.secret)))
+                .least(0.0, look.grown(30.0))
+                .most_height(look.grown(44.0));
+            let place = column([place])
+                .pad_xy(12.0, 8.0)
+                .border(1.0, LINE)
+                .round(CONTROL);
+            let mut foot = vec![place];
+            foot.extend(problem);
+            foot.extend(working);
+            foot.push(answers(look, vec![away, first]));
+            foot
+        }
+        None => {
+            content.extend(problem);
+            let mut foot: Vec<_> = working.into_iter().chain(does).collect();
+            foot.push(away);
+            foot
+        }
+    };
+    asking(app, "about sandboxes", content, foot)
+}
+
+fn title(look: &Look, said: &str) -> El<Do> {
+    words(span(said.to_owned(), look.title, INK)).role(Role::Heading)
+}
+
+/// What a lost device held, each with the way to the page it is replaced on.
+pub fn replaces(it: &ReplaceView, app: &FromApp) -> El<Do> {
+    let look = app.look;
+    let rows = it.things.iter().map(|thing| {
+        let open = SandboxButton {
+            label: "Open Page".to_owned(),
+            act: thing.open.clone(),
+        };
+        let open = small(look, &open, &thing.name, INK);
+        let does = if open.is_nothing() {
+            Vec::new()
+        } else {
+            vec![open]
+        };
+        acts_in(
+            look,
+            0.0,
+            nothing(),
+            two(look, &thing.name, &thing.detail, MUTED),
+            does,
+        )
+    });
+    let rows = ruled(look, 0.0, rows);
+    let content = vec![
+        title(look, &it.title),
+        words(span(it.detail.clone(), look.body, MUTED)),
+        rows,
+    ];
+    let done = button(look, "Done", Tone::First, offer(&it.done));
+    asking(app, "replace", content, vec![done])
+}

@@ -522,6 +522,9 @@ impl NewAgent {
     /// Where Back goes while the chooser is open: up from the folder looked
     /// in, else out of the chooser.
     pub fn back(&self, profile: &ProfileId, told: &Told) -> Option<Act> {
+        if self.choosing_from {
+            return Some(super::view::act(profile, NewAgentAct::ChoosingFrom(false)));
+        }
         let view = self.folders_view(profile, told)?;
         let up = view.up.ready().filter(|_| view.inside.is_some());
         up.or(view.close.ready()).cloned()

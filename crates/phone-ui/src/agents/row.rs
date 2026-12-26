@@ -245,7 +245,9 @@ pub fn note(
         .press(does);
     let said = column([
         words(span(title, look.body.weight(SEMIBOLD), INK)),
-        words(span(detail, look.caption, MUTED)),
+        maybe(Some(detail).filter(|it| !it.is_empty()), |detail| {
+            words(span(detail, look.caption, MUTED))
+        }),
     ])
     .gap(2.0);
     let icon = mark(icon, look.grown(22.0), ink).stiff();

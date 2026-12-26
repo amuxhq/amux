@@ -100,6 +100,8 @@ pub enum PhonePage {
     DeviceFiles(FilesOf, Tool),
     /// The list of settled agents, over the Agents tab.
     Settled,
+    /// What sandboxes run on and share, over the Agents tab.
+    Sandboxes,
     Usage,
     /// The provider account open in Usage, over it.
     UsageAccount,
@@ -118,6 +120,7 @@ impl PhonePage {
             }
             PhonePage::DeviceFiles(..)
             | PhonePage::Settled
+            | PhonePage::Sandboxes
             | PhonePage::Usage
             | PhonePage::UsageAccount
             | PhonePage::Pro
@@ -325,8 +328,9 @@ impl Shape for Phone {
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             News::AddDevice(_) => place.devices(),
+            News::OpenSandboxes => place.open(body, PhonePage::Sandboxes),
             // Settling follows the account in front, wherever it changed.
-            News::Switched | News::OpenSandboxes | News::SandboxesConnected { .. } => {}
+            News::Switched | News::SandboxesConnected { .. } => {}
         }
     }
 

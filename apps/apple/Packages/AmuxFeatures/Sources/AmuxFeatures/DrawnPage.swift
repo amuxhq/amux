@@ -419,14 +419,14 @@ extension DrawnPageField {
     fileprivate var isOneLine: Bool {
         if secret || numeric || isSearch { return true }
         return switch field {
-        case .ask(_, _, .form), .newAgentName, .agentName, .accountEmail, .address: true
+        case .ask(_, _, .form), .newAgentName, .agentName, .accountEmail, .address, .sandboxCode: true
         default: false
         }
     }
 
     private var isSearch: Bool {
         switch field {
-        case .agentSearch, .findFiles, .fileSearch, .newAgentFolder, .reviewSearch: true
+        case .agentSearch, .findFiles, .fileSearch, .newAgentFolder, .startFrom, .reviewSearch: true
         default: false
         }
     }

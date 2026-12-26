@@ -10,6 +10,7 @@ use app_core::devices::DeviceRow;
 use app_core::fleet::{AgentListView, AgentRow, AgentScope, NoAgents};
 use app_core::kit::{self, Shared};
 use app_core::new_agent::NotMade;
+use app_core::sandboxes::SandboxNotice;
 use app_core::{DeviceLine, DevicePlace, FieldId, FleetOnly, SectionKind};
 use app_phone::{PhoneIntent, PhoneOffer, PhonePage, PhoneScreen};
 use gui::el::{El, Offer, by_hand, column, mark, maybe, nothing, row, sideways, words};
@@ -28,6 +29,7 @@ use crate::controls::{Tone, button, cross, search_field};
 use crate::does::Do;
 use crate::fields::Written;
 use crate::look::*;
+use crate::sandboxes::notice_panel;
 
 /// Room under the last row for the button that starts an agent, which the
 /// system's frame has over the list's end.
@@ -39,6 +41,8 @@ enum Entry {
     /// Something to know, by what it is of.
     Note(&'static str, [String; 2], &'static str, Offer<Do>),
     NotMade(NotMade, Offer<Do>),
+    /// What of sandboxes only the person can mend.
+    Sandbox(SandboxNotice),
     /// How the message waiting in New Agent begins.
     Waiting(String, Offer<Do>),
     Nothing(NoAgents, Offer<Do>),
@@ -56,6 +60,7 @@ impl Entry {
         match self {
             Entry::Note(of, ..) => RowId::of(of),
             Entry::NotMade(it, _) => RowId::of(("not made", &it.chat)),
+            Entry::Sandbox(it) => RowId::of(("sandbox", &it.title)),
             Entry::Waiting(..) => RowId::of("waiting"),
             Entry::Nothing(..) => RowId::of("nothing"),
             Entry::Settled(_) => RowId::of("settled"),
@@ -160,6 +165,7 @@ fn entries(screen: &PhoneScreen, view: &AgentListView, put_away: &BTreeSet<Strin
     if !narrowed {
         let shown = notes(screen).filter(|note| match note {
             Entry::Note(of, ..) => !put_away.contains(&puts_away(of)),
+            Entry::Sandbox(it) => !put_away.contains(&puts_away(&it.title)),
             _ => true,
         });
         all.extend(shown);
@@ -233,7 +239,10 @@ fn notes(screen: &PhoneScreen) -> impl Iterator<Item = Entry> {
         let said = ["Get notified", "When an agent needs you"].map(str::to_owned);
         Entry::Note("notifications", said, "Turn On", offer(&it.turn_on))
     });
-    expired.or(away).into_iter().chain(tells)
+    let sandboxes = screen.pages.sandboxes_around.notices.iter().take(1);
+    let sandboxes = sandboxes.cloned().map(Entry::Sandbox);
+    let account = expired.or(away).into_iter();
+    account.chain(sandboxes).chain(tells)
 }
 
 /// The name under which a card stays put away.
@@ -260,6 +269,16 @@ fn described(look: &Look, entry: &Entry) -> El<Do> {
                 away,
             )
         }
+        Entry::Sandbox(it) => match &it.buttons[..] {
+            [only] => {
+                let away = Offer::Ready(Do::Fold(puts_away(&it.title)));
+                let said = [it.title.clone(), it.detail.clone().unwrap_or_default()];
+                let act = (&*only.label, offer(&only.act));
+                let away = cross(look, "Dismiss", away);
+                note(look, icons::BOX, MUTED, said, act, away)
+            }
+            _ => column([notice_panel(look, it)]).pad_xy(FLOATS_IN, 4.0),
+        },
         Entry::NotMade(it, open) => {
             let begins = it.begins.trim_end_matches(['.', '…']);
             let title = match begins {

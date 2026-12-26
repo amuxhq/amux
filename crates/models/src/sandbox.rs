@@ -981,12 +981,16 @@ impl SandboxLife {
             name: machine_name(vm.name),
             power: vm.power,
             said: String::new(),
+            made_at: None,
+            asleep_since: None,
         });
         let unmet = (!s.seen.deleted_unmet).then(|| Listed {
             id: MachineRef("unmet".into()),
             name: MachineName::new(MARK, &UNMET, 1),
             power: Power::Asleep,
             said: String::new(),
+            made_at: None,
+            asleep_since: None,
         });
         Listing {
             machines: ours.chain(unmet).collect(),
@@ -1413,7 +1417,7 @@ impl SandboxLife {
             None => deleted(list).then_some(Known::Deleted),
         };
         let known = known.map(|known| (SANDBOX, known)).into_iter().collect();
-        let loose = chores::loose(&self.listing(s), MARK, &known);
+        let loose = chores::loose(&self.listing(s), MARK, &known, 0);
         let mut goes = loose.deleted;
         if self.planted(Plant::DeletesUnfamiliar) {
             goes.extend(loose.unknown);

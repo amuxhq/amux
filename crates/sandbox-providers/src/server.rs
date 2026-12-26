@@ -86,6 +86,8 @@ fn machine(told: VirtualMachine) -> Machine {
         } else {
             told.problem
         },
+        made_at: None,
+        asleep_since: None,
     }
 }
 

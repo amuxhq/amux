@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use daemon_core::payload::ClientRequest;
 use link_layer::identity;
 use link_layer::trust::Role;
@@ -121,6 +123,30 @@ pub fn kept(root: &Path) -> std::io::Result<Option<SandboxConfig>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+/// What the shared list would hold of the sandbox at `root`, as text, which
+/// every provider passes on whole; none where there is none. None of it is a
+/// secret. [`of_whom`] reads it.
+pub fn whose(root: &Path) -> std::io::Result<Option<String>> {
+    let Some(held) = kept(root)? else {
+        return Ok(None);
+    };
+    let repository = held.repository.unwrap_or_default();
+    let sandbox = wire::SharedSandbox {
+        repository: repository.address,
+        start_from: repository.start_from,
+        pubkey: held.pubkey,
+        ..wire::SharedSandbox::default()
+    };
+    Ok(Some(STANDARD.encode(sandbox.encode_to_vec())))
+}
+
+/// The sandbox [`whose`] told of; none for anything else.
+pub(crate) fn of_whom(said: &[u8]) -> Option<wire::SharedSandbox> {
+    let bytes = STANDARD.decode(said.trim_ascii()).ok()?;
+    let sandbox = wire::SharedSandbox::decode(&*bytes).ok()?;
+    (!sandbox.pubkey.is_empty()).then_some(sandbox)
 }
 
 /// Where this machine's programs find their sign-ins.

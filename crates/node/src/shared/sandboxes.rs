@@ -24,6 +24,11 @@ pub fn is_deleted(list: &List, id: HostId) -> bool {
     list.get(&format!("{DELETED}{id}")).is_some()
 }
 
+/// Every sandbox that was ever deleted.
+pub fn deleted(list: &List) -> impl Iterator<Item = HostId> {
+    list.under(DELETED).filter_map(|(id, ..)| id.parse().ok())
+}
+
 /// The person's sandboxes, from the moment each is asked for until its chat
 /// is deleted.
 pub fn sandboxes(list: &List) -> impl Iterator<Item = (HostId, SharedSandbox)> {

@@ -1515,6 +1515,7 @@ CRATES = {
             "//crates/wire:wire",
             "//third-party/rust:async-trait",
             "//third-party/rust:base64",
+            "//third-party/rust:jiff",
             "//third-party/rust:reqwest",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",

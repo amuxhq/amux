@@ -50,6 +50,14 @@ pub async fn apply(config: &InstallationConfig, named: Option<&Path>) -> Result<
     Ok(())
 }
 
+/// `amux internal sandbox whose`: says what sandbox this machine is, for a
+/// device that never heard of it.
+pub fn whose(config: &InstallationConfig) -> Result<()> {
+    let said = node::sandboxed::whose(&config.root)?;
+    println!("{}", said.context("no sandbox was made here")?);
+    Ok(())
+}
+
 /// Sets this machine's clock to the sender's, where it is well off and this
 /// user may.
 fn set_clock(sent_at_ms: i64) {

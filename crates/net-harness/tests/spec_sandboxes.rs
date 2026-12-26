@@ -10,7 +10,7 @@ use net_harness::{
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
 use sandbox_core::provider::{Facts, Machine, Power};
-use sandbox_fakes::rules::Traits;
+use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
 use support::ground::{Ground, OnBoat, Real};
 use support::*;
@@ -22,6 +22,9 @@ use crate::support;
 const SHOP: &str = "example.com/acme/shop";
 /// A machine of its own has its work at the root, a folder in its home.
 const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
+/// A device of the same person's that never met the others, and is connected
+/// to the same account.
+const STRANGER: &str = "stranger";
 const OPENED: &str = "The shop is open.";
 
 /// A device on a network of its own, signed in, whose script is what the
@@ -104,6 +107,7 @@ struct World {
     ground: Ground,
     ends: Ends,
     net: Net,
+    account: Uuid,
     sandbox: Uuid,
     agent: Uuid,
 }
@@ -152,7 +156,7 @@ impl World {
                 sign_in(&net, name, real).await;
             }
         }
-        for other in &devices[1..] {
+        for other in devices[1..].iter().filter(|name| **name != STRANGER) {
             for (one, other) in [(devices[0], *other), (*other, devices[0])] {
                 net.trust(one, other).await.unwrap();
                 let runtime = net.runtime(one).unwrap();
@@ -191,16 +195,20 @@ impl World {
             mark,
             ..wire::SharedSandboxProvider::default()
         };
-        let name = format!("sandbox-provider/{}", Uuid::new_v4());
-        let runtime = net.runtime(devices[0]).unwrap();
-        runtime
-            .shared()
-            .set(&name, account.encode_to_vec())
-            .unwrap();
+        let account_id = Uuid::new_v4();
+        let name = format!("sandbox-provider/{account_id}");
+        for device in [devices[0], STRANGER] {
+            if devices.contains(&device) {
+                let runtime = net.runtime(device).unwrap();
+                let account = account.encode_to_vec();
+                runtime.shared().set(&name, account).unwrap();
+            }
+        }
         Self {
             ends: Ends(ground.clone()),
             ground,
             net,
+            account: account_id,
             sandbox: Uuid::new_v4(),
             agent: Uuid::new_v4(),
         }
@@ -219,7 +227,10 @@ impl World {
     async fn on_machine(&self, script: &str) -> String {
         let machine = self.machines().await.remove(0);
         let ran = self.ground.provider().run(&machine.id, script, b"").await;
-        String::from_utf8(ran.unwrap().stdout).unwrap()
+        let ran = ran.unwrap();
+        let failed = String::from_utf8_lossy(&ran.stderr);
+        assert_eq!(ran.exit_code, 0, "{script}: {failed}");
+        String::from_utf8(ran.stdout).unwrap()
     }
 
     async fn service(&self, device: &str) -> SandboxServiceClient<client::Conn> {
@@ -578,7 +589,10 @@ async fn a_deleted_sandbox_says_what_it_would_lose_and_leaves_nothing() {
         .iter()
         .map(|work| work.changed_files)
         .collect();
-    assert_eq!(changed, [1]);
+    let there = world
+        .on_machine(&format!("{IN_SHOP} && ls && git status"))
+        .await;
+    assert_eq!(changed, [1], "{there}");
     world.delete("laptop").await;
     world.end().await;
 }
@@ -736,10 +750,87 @@ async fn an_agent_in_a_sandbox_starts_with_its_persons_sign_in() {
     world.until_says("desk", OPENED).await;
     world
         .until("the agent to have looked", || async {
-            let seen = world.on_machine("cat ~/seen").await;
+            let seen = world.on_machine("cat ~/seen || true").await;
             (seen == "sk-ant-oat01-pretend\n").then_some(()).ok_or(seen)
         })
         .await
         .unwrap();
+    world.end().await;
+}
+
+/// The device that deletes a sandbox finds no machine of it, and then the
+/// provider makes the one it was asked for before. The hourly look deletes
+/// that, or it would run on somebody's bill.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_made_after_its_sandbox_was_deleted_goes() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let Ground::Pretend(folders) = world.ground.clone() else {
+        // No real provider is late when asked.
+        return world.end().await;
+    };
+    let late = Fault::Late(Duration::from_secs(4));
+    folders.rules().go_wrong(Verb::Create, late);
+    world.start("desk").await;
+    world
+        .until("the machine to be asked for", || async {
+            let shared = world.shared("desk");
+            let asked = shared.is_some_and(|shared| shared.machine.is_some());
+            asked.then_some(()).ok_or("not yet")
+        })
+        .await
+        .unwrap();
+    world.delete("desk").await;
+    world
+        .until("the machine to be made all the same", || async {
+            let made = world.machines().await.len() == 1;
+            made.then_some(()).ok_or("not yet")
+        })
+        .await
+        .unwrap();
+    let desk = world.net.runtime("desk").unwrap();
+    desk.tidy_sandboxes().await;
+    assert_eq!(world.machines().await, []);
+    assert!(desk.strange_machines().is_empty());
+    drop(desk);
+    world.end().await;
+}
+
+/// A person's other device finds a machine it never heard of. It is never
+/// deleted unasked; taken up, its chat is there and goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
+    let world = World::new(&["desk", STRANGER], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    world.until_power(Power::Asleep).await;
+    let machine = world.machines().await.remove(0);
+    for device in ["desk", STRANGER] {
+        let runtime = world.net.runtime(device).unwrap();
+        runtime.tidy_sandboxes().await;
+        let strange: Vec<_> = runtime.strange_machines().into_values().flatten().collect();
+        let known = device == "desk";
+        assert_eq!(strange.contains(&machine.name), !known, "{device}");
+    }
+    let account = world.account.as_bytes().to_vec();
+    let asked = wire::DeleteMachineRequest {
+        provider_id: account.clone(),
+        name: machine.name.0.clone(),
+    };
+    let mut desk = world.service("desk").await;
+    let refused = desk.delete_machine(asked).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::NotFound, "{refused}");
+
+    let asked = wire::RecoverMachineRequest {
+        provider_id: account,
+        name: machine.name.0.clone(),
+    };
+    let mut stranger = world.service(STRANGER).await;
+    stranger.recover_machine(asked).await.unwrap();
+    world.until_says(STRANGER, OPENED).await;
+    world.send(STRANGER, "Close it.").await.unwrap();
+    for device in [STRANGER, "desk"] {
+        world.until_says(device, "It is closed.").await;
+    }
+    assert_eq!(world.machines().await.len(), 1);
     world.end().await;
 }

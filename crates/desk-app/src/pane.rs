@@ -16,6 +16,8 @@ pub struct Pane {
     around: Cell<Option<Around>>,
     /// The person pressed, typed or scrolled here since this was taken.
     pub touched: Cell<bool>,
+    /// Who is told of the next paste in place of what is inside.
+    clip: ReadsClip,
     /// How many frames were drawn.
     #[cfg(feature = "unseen")]
     pub drawn: Cell<u64>,
@@ -45,11 +47,12 @@ pub struct Pretend {
 }
 
 impl Pane {
-    pub fn new(inside: Rc<dyn Content>) -> Self {
+    pub fn new(inside: Rc<dyn Content>, clip: ReadsClip) -> Self {
         Self {
             inside: RefCell::new(inside),
             around: Cell::default(),
             touched: Cell::default(),
+            clip,
             #[cfg(feature = "unseen")]
             drawn: Cell::default(),
             #[cfg(feature = "unseen")]
@@ -88,6 +91,9 @@ impl Pane {
     }
 }
 
+/// Who takes the words on the clipboard once they come, for every window.
+pub type ReadsClip = Rc<RefCell<Option<Box<dyn FnOnce(String)>>>>;
+
 impl Content for Pane {
     fn around(&self, around: Around, now: Time) {
         #[cfg(feature = "unseen")]
@@ -105,6 +111,14 @@ impl Content for Pane {
     }
 
     fn input(&self, input: Input, now: Time) {
+        if let Input::Pasted(clip) = &input
+            && let Some(then) = self.clip.take()
+        {
+            if let Some(words) = clip.text.clone() {
+                then(words);
+            }
+            return;
+        }
         let theirs = matches!(input, Input::Down(_) | Input::Scroll(_) | Input::Key(_));
         self.inside().input(input, now);
         if theirs {

@@ -4,7 +4,7 @@
 
 use app_core::card::AgentSetting;
 use app_core::kit::{KeysTarget, Offer as Offered};
-use app_core::new_agent::{AgentChoice, NewAgentAct, NewAgentView, Offered as Told};
+use app_core::new_agent::{AgentChoice, NewAgentView, Offered as Told};
 use app_core::{Act, SettingsView, Why};
 use app_desk::{DeskIntent, DeskScreen, PickerAct, PickerView};
 use gui::el::{
@@ -190,8 +190,8 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         }
         None => place,
     };
-    let workspace = maybe(page.new_worktree, |on| {
-        let turn = Act::NewAgent(page.profile.clone(), NewAgentAct::NewWorktree(!on));
+    let workspace = maybe(page.worktree(), |(on, turn)| {
+        let turn = Act::NewAgent(page.profile.clone(), turn);
         row([
             small_switch(on),
             words(span(said::WORKSPACE, BODY, SECONDARY)).lines(1),

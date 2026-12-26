@@ -58,6 +58,7 @@ fun AgentQuestionDialog(
                     agentName = name,
                     descendants = question.card.descendants.toInt(),
                     warning = question.warning,
+                    sandbox = question.sandbox,
                     onDismiss = { press(question.cancel) },
                     // What is discarded was settled by the question as it was read.
                     onConfirm = { press(question.delete) },

@@ -233,7 +233,8 @@ impl Shape for Term {
             | News::Terminals(..)
             | News::Previews(..) => {}
             // It lists no devices to start one from.
-            News::NewAgentOn { .. } => {}
+            News::NewAgentOn { .. } | News::NewAgentLike(_) => {}
+            News::OpenSandboxes | News::SandboxesConnected { .. } => {}
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // A chat of an account no longer in front goes back to the list.

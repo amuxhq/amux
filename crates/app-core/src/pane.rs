@@ -25,6 +25,7 @@ use crate::parts;
 use crate::previews::PreviewsView;
 use crate::reports::{ExportView, ReportView};
 use crate::review::{ReviewMap, ReviewRows, ReviewShown};
+use crate::sandboxes::{SandboxNotice, Sandboxes, SandboxesAround, SandboxesPage};
 use crate::settings::{AppearanceView, SettingsPage};
 use crate::setup::{SetupScreen, SetupView};
 use crate::terminals::{TerminalLines, TerminalsView};
@@ -42,6 +43,8 @@ pub enum Page {
     DevicesPeek,
     Setup,
     Usage,
+    /// Where sandboxes run, and what they have.
+    Sandboxes,
     Accounts,
     Settings,
     /// Buying Pro in a phone's own store.
@@ -98,6 +101,9 @@ parts! {
         new_agent: Option<NewAgentView>,
         setup: Option<SetupView>,
         usage: Option<UsagePage>,
+        sandboxes: Option<SandboxesPage>,
+        /// What there is about sandboxes wherever the person is.
+        sandboxes_around: SandboxesAround,
         settings: Option<SettingsPage>,
         pro: Option<ProView>,
         /// On screen with the settings.
@@ -133,6 +139,9 @@ parts! {
         ruler: RulerView,
         /// Why it can no longer be served, if it cannot.
         gone: Option<Gone>,
+        /// Why its agent is not at work, where that is about the sandbox it
+        /// is in.
+        sandbox: Option<SandboxNotice>,
         /// Nobody knows whether its agent was started.
         start: Option<UnsureStart>,
         review_map: ReviewMap,
@@ -305,7 +314,12 @@ impl<F> Screen<F> {
             .chain(addresses)
             .chain(page);
         let fields = fields.chain(asks).chain(settings).chain(account);
-        let fields = fields.chain(reply).chain(ssh);
+        // The profile in front is the one the agents are listed of.
+        let agents = self.pages.agents.as_ref();
+        let sandboxes = agents.zip(self.pages.sandboxes_around.sheet.as_ref());
+        let sandboxes =
+            sandboxes.and_then(|(agents, sheet)| Sandboxes::field(&agents.profile, sheet));
+        let fields = fields.chain(reply).chain(ssh).chain(sandboxes);
         fields.chain(setup).chain(report).collect()
     }
 }

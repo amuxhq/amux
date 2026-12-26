@@ -9,8 +9,8 @@ use node::Launch;
 use node::shared::env_files::env_paths;
 use node::shared::providers::{Accounts, connected};
 use sandbox_core::provider::{
-    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
-    Power, ProviderError, RunOutput, SavedCopy, Size,
+    Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
+    ProviderError, RunOutput, SavedCopy, Size,
 };
 use sandbox_providers::SandboxProvider;
 use support::synthetic::quiet_launch;

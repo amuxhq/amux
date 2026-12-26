@@ -1,6 +1,6 @@
 //! What is said of the agents in the list, and before one goes.
 
-use app_core::fleet::NotDone;
+use app_core::fleet::{NotDone, SandboxGoes};
 use app_core::kit::Ms;
 use app_core::{ExitCause, FleetCard, FleetRow, RowState, SecondLine, SettleCuts, SettleWarning};
 use gui::brush::Drawing;
@@ -246,12 +246,20 @@ fn cut(name: &str, cuts: &SettleCuts) -> String {
 }
 
 /// What deleting an agent takes with it.
-pub fn deleting(card: &FleetCard, warning: Option<&DeleteWarning>) -> String {
+pub fn deleting(
+    card: &FleetCard,
+    warning: Option<&DeleteWarning>,
+    sandbox: Option<&SandboxGoes>,
+) -> String {
     let with = match card.descendants {
         0 => "",
         _ => ", with its subagents",
     };
     let chat = format!("Its chat is deleted on every device{with}.");
+    if let Some(goes) = sandbox {
+        let chat = format!("Its chat and its sandbox are deleted on every device{with}.");
+        return format!("{chat} {}", goes.words);
+    }
     let disk = match warning {
         None => "Its edits stay.".to_owned(),
         Some(DeleteWarning::Checking) => "Checking whether its worktree is removed too…".to_owned(),

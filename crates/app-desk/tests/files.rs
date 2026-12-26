@@ -379,8 +379,8 @@ fn an_agent_started_from_a_folder_inside_a_repository_is_offered_a_workspace() {
     desk.go(Act::Files(of.clone(), start));
     let page = desk.app.screen().pages.new_agent.clone();
     let page = page.expect("the New Agent page is open");
+    assert!(page.worktree().is_some(), "it is in a repository");
     assert_eq!(page.folder.map(|folder| folder.path), Some(src));
-    assert!(page.new_worktree.is_some(), "it is in a repository");
 }
 
 #[test]

@@ -319,11 +319,13 @@ impl Shape for Phone {
                 let root = PhonePage::DeviceFiles(of, Tool::Folder(String::new()));
                 place.open(body, root);
             }
-            News::NewAgentOn { .. } => place.open(body, PhonePage::NewAgent),
+            News::NewAgentOn { .. } | News::NewAgentLike(_) => {
+                place.open(body, PhonePage::NewAgent)
+            }
             // The body makes the offers; nothing here moves.
             News::Paired { .. } | News::OfferAccount { .. } => {}
             // Settling follows the account in front, wherever it changed.
-            News::Switched => {}
+            News::Switched | News::OpenSandboxes | News::SandboxesConnected { .. } => {}
         }
     }
 

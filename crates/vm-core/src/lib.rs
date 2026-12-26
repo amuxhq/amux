@@ -10,5 +10,7 @@ pub const SOCKET: &str = "/run/amux-vmd.sock";
 mod limits;
 mod machine;
 
-pub use limits::{Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out, suggest};
+pub use limits::{
+    Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_running_out, suggest,
+};
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};

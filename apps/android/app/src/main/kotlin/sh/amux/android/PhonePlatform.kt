@@ -25,6 +25,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 import sh.amux.appcore.AccountNews
+import sh.amux.appcore.Act
 import sh.amux.appcore.Area
 import sh.amux.appcore.CopySaid
 import sh.amux.appcore.CopyStep
@@ -35,9 +36,11 @@ import sh.amux.appcore.NotificationKey
 import sh.amux.appcore.Notifying
 import sh.amux.appcore.PushDevice
 import sh.amux.appcore.PushTransport
+import sh.amux.appcore.SandboxesAct
 import sh.amux.appcore.SignInWent
 import sh.amux.appcore.SignedIn
 import sh.amux.appcore.SystemPage
+import sh.amux.appphone.PhoneIntent
 import sh.amux.appvalues.AccountReply
 import sh.amux.appvalues.AccountRequest
 import sh.amux.bridge.FileRead
@@ -117,10 +120,17 @@ class PhonePlatform(
     private val keys = AndroidPushKeyStore(context)
     private val prefs = context.getSharedPreferences("amux-phone", Context.MODE_PRIVATE)
 
+    /** What was copied for amux, once the person is back from copying it. */
+    private fun readClipboard(profile: ByteKey) {
+        val words = ShellPlatform.copiedText(context) ?: return
+        core?.send(PhoneIntent.Act(Act.Sandboxes(profile, SandboxesAct.Copied(words))))
+    }
+
     fun run(effect: Effect) {
         when (effect) {
             is Effect.OpenUrl -> ShellPlatform.openExternalUrl(context, effect.v1)
             is Effect.Copy -> ShellPlatform.copyToClipboard(context, effect.v1)
+            is Effect.ReadClipboard -> readClipboard(effect.profile)
             is Effect.ReadFile -> read(effect.source) { it }
             is Effect.ReadPicture -> read(effect.source) { blackedOut(it, effect.hidden) }
             is Effect.Share -> ShellPlatform.shareFile(context, File(effect.v1))

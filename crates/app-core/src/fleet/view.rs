@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use ui_state::{AgentKey, Attention, DeleteWarning, FleetState, shown_name};
 use wire::{Agent, ByteKey, Filing, HostEntry};
 
-use super::{AgentMenu, AgentRows, Asking, Change, Fleet, FleetAct};
+use super::{AgentMenu, AgentRows, Asking, Change, Fleet, FleetAct, SandboxGoing};
 use crate::kit::{ChatId, Failure, Given, Have, NotSent, ProfileId, Shared, Told};
+use crate::sandboxes::words;
 use crate::{Act, FleetCard, FleetOnly, Offer, SectionKind, SettleWarning, Why};
 
 /// What stands around the rows of the list.
@@ -94,9 +95,46 @@ pub enum AgentQuestion {
         card: FleetCard,
         /// What goes from the disk. Nothing does where there is none.
         warning: Option<DeleteWarning>,
+        /// The sandbox goes with it, being the last agent there.
+        sandbox: Option<SandboxGoes>,
         delete: Offer,
         cancel: Offer,
     },
+}
+
+/// What deleting a sandbox loses, said before it is.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SandboxGoes {
+    /// Being looked for, which wakes it.
+    pub checking: bool,
+    pub words: String,
+    /// Each thing nobody else has.
+    pub unpushed: Vec<String>,
+}
+
+impl SandboxGoes {
+    fn of(going: &SandboxGoing) -> Self {
+        let said = |words: &str| Self {
+            checking: false,
+            words: words.to_owned(),
+            unpushed: Vec::new(),
+        };
+        match going {
+            SandboxGoing::Looking(_) => Self {
+                checking: true,
+                ..said("Checking for work that isn’t pushed…")
+            },
+            SandboxGoing::Holds(work) => match words::unpushed(work) {
+                lines if lines.is_empty() => said(words::NOTHING_UNPUSHED),
+                unpushed => Self {
+                    unpushed,
+                    ..said(words::LOSES)
+                },
+            },
+            SandboxGoing::Unknown(why) => said(&format!("{} {why}", words::CANNOT_LOOK)),
+            SandboxGoing::Gone => said("Its sandbox is gone already."),
+        }
+    }
 }
 
 /// Something that was asked of an agent and not done.
@@ -330,10 +368,13 @@ impl Fleet {
                 card,
                 cancel,
             },
-            Asking::Delete { warning, .. } => AgentQuestion::Delete {
+            Asking::Delete {
+                warning, sandbox, ..
+            } => AgentQuestion::Delete {
+                sandbox: sandbox.as_ref().map(SandboxGoes::of),
                 delete: if !Change::Delete.suits(agent) {
                     Offer::Disabled(Why::StartedAgain)
-                } else if busy {
+                } else if busy || matches!(sandbox, Some(SandboxGoing::Looking(_))) {
                     Offer::Disabled(Why::Working)
                 } else {
                     of(FleetAct::DeleteNow {

@@ -115,7 +115,7 @@ pub(crate) fn new_agent_view(
     told: &Told,
 ) -> Option<NewAgentView> {
     let at = body.profiles.get(profile)?;
-    Some(at.new_agent.view(profile, manner, told))
+    Some(at.new_agent.view(profile, manner, &at.sandboxes, told))
 }
 
 /// The key after Ctrl+S: what the setting it names opens, or None when it
@@ -143,9 +143,9 @@ pub(crate) fn open(
         _ => {
             if let On::NewAgent(profile) = on
                 && let Some(view) = new_agent_view(body, profile, manner, cx.told())
-                && let Some(on) = view.new_worktree
+                && let Some((_, turn)) = view.worktree()
             {
-                let act = Act::NewAgent(profile.clone().into(), NewAgentAct::NewWorktree(!on));
+                let act = Act::NewAgent(profile.clone().into(), turn);
                 body.act(act, cx);
             }
             return Some(None);

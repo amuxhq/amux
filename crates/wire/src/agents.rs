@@ -45,6 +45,11 @@ pub struct Provider {
     /// when the program is not found. amux installs nothing itself. Empty
     /// for an ACP agent, which a host lists only once its program is found.
     pub install_url: &'static str,
+    /// The provider's own page where a person ends the sign-in of a device
+    /// they lost, and what to do there. Empty for an ACP agent, whose
+    /// sign-ins amux does not hold.
+    pub sign_out_url: &'static str,
+    pub sign_out_hint: &'static str,
     /// What it is drawn in where a chart tells providers apart, as sRGB
     /// `0xRRGGBB`: at least 3:1 against a light and a dark card.
     pub colour: u32,
@@ -67,6 +72,8 @@ pub static PROVIDERS: [Provider; 5] = [
         sign_in_hint: "Run claude and sign in with /login.",
         sign_in_command: "claude auth login",
         install_url: "https://code.claude.com/docs/en/setup",
+        sign_out_url: "https://claude.ai/settings/account",
+        sign_out_hint: "Sign out everywhere on Claude’s page, then sign in again here.",
         colour: 0xD97757,
     },
     Provider {
@@ -78,6 +85,8 @@ pub static PROVIDERS: [Provider; 5] = [
         sign_in_hint: "Run codex login.",
         sign_in_command: "codex login",
         install_url: "https://developers.openai.com/codex/cli",
+        sign_out_url: "https://chatgpt.com/#settings/Security",
+        sign_out_hint: "Sign out of all devices on ChatGPT’s page, then sign in again here.",
         colour: 0x338CF0,
     },
     Provider {
@@ -91,6 +100,8 @@ pub static PROVIDERS: [Provider; 5] = [
         sign_in_hint: "Run agy and sign in when it asks.",
         sign_in_command: "agy",
         install_url: "",
+        sign_out_url: "",
+        sign_out_hint: "",
         colour: 0x00A380,
     },
     Provider {
@@ -102,6 +113,8 @@ pub static PROVIDERS: [Provider; 5] = [
         sign_in_hint: "Run `opencode auth login`.",
         sign_in_command: "opencode auth login",
         install_url: "",
+        sign_out_url: "",
+        sign_out_hint: "",
         colour: 0x9A72E0,
     },
     Provider {
@@ -113,6 +126,8 @@ pub static PROVIDERS: [Provider; 5] = [
         sign_in_hint: "Run `grok login`.",
         sign_in_command: "grok login",
         install_url: "",
+        sign_out_url: "",
+        sign_out_hint: "",
         colour: 0xB83280,
     },
 ];

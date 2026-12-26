@@ -299,8 +299,7 @@ fn edge(
         None => "+ Folder".to_owned(),
     };
     let mut place = vec![(folder, setting(Setting::Folder))];
-    if view.new_worktree == Some(true) {
-        let off = NewAgentAct::NewWorktree(false);
+    if let Some((true, off)) = view.worktree() {
         let act = app_core::Act::NewAgent(view.profile.clone(), off);
         place.push((
             "new workspace".to_owned(),
@@ -386,6 +385,7 @@ pub(super) fn placeholder(doc: &mut super::doc::Doc, page: Page) {
     let words = match page {
         Page::Settings => "Settings",
         Page::Usage => "Usage",
+        Page::Sandboxes => "Sandboxes",
         Page::Devices | Page::DevicesPeek => "Devices",
         Page::Setup => "Setting up",
         Page::Accounts => "Accounts",

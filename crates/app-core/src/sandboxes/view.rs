@@ -1,0 +1,660 @@
+use std::collections::BTreeSet;
+
+use wire::{ByteKey, HostEntry, SandboxPower, SandboxTrouble, SetUpStanding};
+
+use super::connect::{Stage, To};
+use super::rules::SERVER_COMMAND;
+use super::{
+    Known, MachineSize, ProviderKind, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, Sheet,
+    ready, words,
+};
+use crate::kit::{Given, ProfileId, Told};
+use crate::{Offer, Why};
+
+/// The page about sandboxes. It lists no sandbox: each has its chat.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxesPage {
+    pub profile: ByteKey,
+    /// The daemon has not said yet.
+    pub loading: bool,
+    /// What a sandbox is, while nothing is connected.
+    pub about: Option<String>,
+    pub providers: Vec<ProviderRow>,
+    /// Those that can be connected.
+    pub offers: Vec<ProviderOffer>,
+    pub repositories: Vec<RepositoryRow>,
+    pub sign_ins: Vec<SignInRow>,
+    /// Said under the sign-ins.
+    pub reads_everything: String,
+    /// Paired devices nobody has said are this person's.
+    pub yours: Vec<YoursRow>,
+    /// Machines in the person's accounts that no device of theirs knows,
+    /// and what is said over them.
+    pub unknown: Vec<UnknownRow>,
+    pub unknown_title: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProviderRow {
+    pub provider: ByteKey,
+    pub kind: Option<ProviderKind>,
+    pub name: String,
+    /// The account, as the provider names it.
+    pub account: String,
+    pub notice: Option<SandboxNotice>,
+    /// Asks first.
+    pub disconnect: SandboxButton,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProviderOffer {
+    pub kind: ProviderKind,
+    pub name: String,
+    pub about: String,
+    pub connect: SandboxButton,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RepositoryRow {
+    pub address: String,
+    pub name: String,
+    pub mark: Option<crate::Repository>,
+    /// How far it is from sandboxes starting ready.
+    pub line: String,
+    /// "2 awake, 9 asleep"; none with no sandboxes.
+    pub count: Option<String>,
+    pub buttons: Vec<SandboxButton>,
+    /// The sizes its new sandboxes can have.
+    pub sizes: Vec<SizeChoice>,
+    /// The .env files its sandboxes get, each with what takes it away.
+    pub env: Vec<(String, SandboxButton)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeChoice {
+    pub name: String,
+    pub chosen: bool,
+    pub pick: Offer,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignInRow {
+    /// `claude`, `codex` or `github`.
+    pub program: String,
+    pub name: String,
+    pub line: String,
+    /// It stopped working, or was never signed in.
+    pub works: bool,
+    pub sign_in: SandboxButton,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnknownRow {
+    pub name: String,
+    pub provider: String,
+    pub recover: SandboxButton,
+    /// Asks first.
+    pub delete: SandboxButton,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct YoursRow {
+    pub device: ByteKey,
+    pub title: String,
+    pub detail: String,
+    pub yes: SandboxButton,
+    pub no: SandboxButton,
+}
+
+/// A .env file there is to share.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnvTick {
+    pub path: String,
+    pub on: bool,
+    pub said: Option<String>,
+    pub turn: Offer,
+}
+
+/// Something asked over whatever is on screen, drawn from top to bottom as
+/// it stands here.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SandboxSheet {
+    pub title: String,
+    pub words: Vec<String>,
+    /// To be given to a page that asks for it.
+    pub code: Option<String>,
+    /// To be run on a server.
+    pub command: Option<String>,
+    pub ticks: Vec<EnvTick>,
+    pub field: Option<SheetField>,
+    /// What is on its way.
+    pub working: Option<String>,
+    pub problem: Option<String>,
+    /// The first is what the sheet is for.
+    pub buttons: Vec<SandboxButton>,
+    /// The first loses something for good.
+    pub loses: bool,
+    pub put_away: SandboxButton,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SheetField {
+    pub label: String,
+    pub given: Given,
+    /// Not to be shown as it is typed.
+    pub secret: bool,
+}
+
+/// What there is about sandboxes wherever the person is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SandboxesAround {
+    /// This daemon runs them: the way to their page is shown.
+    pub offered: bool,
+    pub sheet: Option<SandboxSheet>,
+    /// What stopped working and only the person can mend, said once.
+    pub notices: Vec<SandboxNotice>,
+}
+
+fn sentence(kind: ProviderKind) -> String {
+    match kind {
+        ProviderKind::Server => "Connect a Server".to_owned(),
+        kind => format!("Connect {}", kind.name()),
+    }
+}
+
+impl Sandboxes {
+    /// The accounts there are to connect, and the paired Linux devices that
+    /// could run sandboxes themselves.
+    pub(crate) fn offers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderOffer> {
+        let accounts = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
+        let has = |kind: ProviderKind| {
+            let mut providers = known.said.providers.iter();
+            providers.any(|at| at.kind() == kind.wire())
+        };
+        let accounts = accounts.into_iter().filter(|kind| !has(*kind));
+        let accounts = accounts.map(|kind| ProviderOffer {
+            kind,
+            name: kind.name().to_owned(),
+            about: kind.about().to_owned(),
+            connect: self.button(profile, "Connect", SandboxesAct::Connect(kind)),
+        });
+        let runs = |host: &&HostEntry| {
+            let mut providers = known.said.providers.iter();
+            host.trusted().is_some()
+                && !host.is_sandbox()
+                && host.platform() == wire::Platform::Linux
+                && providers.all(|at| at.server_host_id != host.host_id())
+        };
+        let hosts = known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
+        let servers = hosts.filter(runs).map(|host| {
+            let connect = SandboxesAct::ConnectServer(ByteKey(host.host_id().to_vec()));
+            ProviderOffer {
+                kind: ProviderKind::Server,
+                name: host.name().to_owned(),
+                about: ProviderKind::Server.about().to_owned(),
+                connect: self.button(profile, "Connect", connect),
+            }
+        });
+        accounts.chain(servers).collect()
+    }
+
+    pub fn page(&self, profile: &ProfileId, told: &Told) -> SandboxesPage {
+        let mut page = SandboxesPage {
+            profile: ByteKey(profile.clone()),
+            loading: true,
+            about: None,
+            providers: Vec::new(),
+            offers: Vec::new(),
+            repositories: Vec::new(),
+            sign_ins: Vec::new(),
+            reads_everything: words::READS_EVERYTHING.to_owned(),
+            yours: Vec::new(),
+            unknown: Vec::new(),
+            unknown_title: None,
+        };
+        let Some(known) = Known::of(profile, told) else {
+            return page;
+        };
+        let said = known.said;
+        page.loading = false;
+        page.about = said.providers.is_empty().then(|| {
+            "A sandbox is a machine of its own for one piece of work. Its agent goes on with \
+             your devices off."
+                .to_owned()
+        });
+        page.providers = (said.providers.iter())
+            .map(|at| ProviderRow {
+                provider: ByteKey(at.provider_id.clone()),
+                kind: ProviderKind::of(at.kind()),
+                name: known.provider_name(&at.provider_id),
+                account: match ProviderKind::of(at.kind()) {
+                    Some(ProviderKind::Server) => ProviderKind::Server.about().to_owned(),
+                    _ => at.label.clone(),
+                },
+                notice: known.provider_notice(profile, &at.provider_id, self),
+                disconnect: self.button(
+                    profile,
+                    "Disconnect",
+                    SandboxesAct::Disconnect(ByteKey(at.provider_id.clone())),
+                ),
+            })
+            .collect();
+        page.offers = self.offers(profile, known);
+        page.repositories = (said.repositories.iter())
+            .map(|at| self.repository(profile, known, at))
+            .collect();
+        page.sign_ins = words::programs()
+            .map(|program| self.sign_in(profile, known, program))
+            .collect();
+        page.yours = self.yours(profile, known);
+        page.unknown = (said.unknown_machines.iter())
+            .map(|machine| {
+                let provider = || ByteKey(machine.provider_id.clone());
+                let name = || machine.name.clone();
+                let recover = SandboxesAct::Recover {
+                    provider: provider(),
+                    name: name(),
+                };
+                let delete = SandboxesAct::DeleteMachine {
+                    provider: provider(),
+                    name: name(),
+                };
+                UnknownRow {
+                    name: name(),
+                    provider: known.provider_name(&machine.provider_id),
+                    recover: self.button(profile, "Recover", recover),
+                    delete: self.button(profile, "Delete", delete),
+                }
+            })
+            .collect();
+        page.unknown_title =
+            (!page.unknown.is_empty()).then(|| words::from_another_setup(page.unknown.len()));
+        page
+    }
+
+    fn repository(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        at: &wire::SandboxRepositoryStatus,
+    ) -> RepositoryRow {
+        let address = || at.address.clone();
+        let again = |label: &str| self.button(profile, label, SandboxesAct::SetUp(address()));
+        let open = || {
+            let by = &at.set_up_sandbox_id;
+            known.chat_of(by)?;
+            let open = SandboxesAct::OpenChat(ByteKey(by.clone()));
+            Some(self.button(profile, "Open Setup", open))
+        };
+        let (line, set_up) = match at.set_up_standing() {
+            SetUpStanding::Working => ("Being set up", open().into_iter().collect()),
+            SetUpStanding::Ready => ("Sandboxes start ready", vec![again("Set Up Again")]),
+            SetUpStanding::Failed => {
+                let open = open().into_iter();
+                (
+                    "Isn’t fully set up",
+                    open.chain([again("Set Up Again")]).collect(),
+                )
+            }
+            SetUpStanding::Unspecified => {
+                ("Set up with its first sandbox", vec![again("Set Up Now")])
+            }
+        };
+        let find = SandboxesAct::FindEnv(address());
+        let share = self.button(profile, "Share .env Files", find);
+        let providers = known.said.providers.iter();
+        let sizes: BTreeSet<MachineSize> = (providers.clone().flat_map(|at| &at.sizes))
+            .map(MachineSize::from)
+            .collect();
+        let default = || providers.clone().find_map(|at| at.default_size.as_ref());
+        let chosen = at.size.as_ref().or_else(default).map(MachineSize::from);
+        let of = |power: fn(SandboxPower) -> bool| {
+            let all = known.said.sandboxes.iter();
+            let of = all.filter(|one| one.repository == at.address);
+            of.filter(|one| power(one.power())).count()
+        };
+        let awake = of(|power| matches!(power, SandboxPower::Awake | SandboxPower::Starting));
+        let asleep = of(|power| power == SandboxPower::Asleep);
+        RepositoryRow {
+            count: words::counted_awake(awake, asleep),
+            name: words::repository(&at.address).to_owned(),
+            mark: crate::Repository::of(Some(&at.address), ""),
+            line: line.to_owned(),
+            buttons: std::iter::chain(set_up, [share]).collect(),
+            sizes: (sizes.into_iter())
+                .map(|size| {
+                    let set = SandboxesAct::SetSize {
+                        repository: address(),
+                        size,
+                    };
+                    SizeChoice {
+                        name: words::size(&size.into()),
+                        chosen: chosen == Some(size),
+                        pick: self.button(profile, "", set).act,
+                    }
+                })
+                .collect(),
+            env: (at.env_paths.iter())
+                .map(|path| {
+                    let forget = SandboxesAct::ForgetEnv {
+                        repository: address(),
+                        path: path.clone(),
+                    };
+                    (path.clone(), self.button(profile, "Remove", forget))
+                })
+                .collect(),
+            address: address(),
+        }
+    }
+
+    fn sign_in(&self, profile: &ProfileId, known: Known<'_>, program: &str) -> SignInRow {
+        let mut sign_ins = known.said.sign_ins.iter();
+        let at = sign_ins.find(|at| at.program == program);
+        let works = at.is_some_and(|at| at.works);
+        let renewed_by = at.and_then(|at| {
+            let fleet = known.fleet?;
+            Some(fleet.device_name(fleet.host(&at.renewed_by_host_id)?))
+        });
+        SignInRow {
+            program: program.to_owned(),
+            name: words::program(program).to_owned(),
+            line: match (at, renewed_by) {
+                (None, _) => "Not signed in".to_owned(),
+                (Some(_), _) if !works => "Signed out".to_owned(),
+                (Some(_), Some(device)) => format!("Signed in, renewed by {device}"),
+                (Some(_), None) => "Signed in".to_owned(),
+            },
+            works,
+            sign_in: self.button(
+                profile,
+                if works { "Sign In Again" } else { "Sign In" },
+                SandboxesAct::SignIn(program.to_owned()),
+            ),
+        }
+    }
+
+    fn yours(&self, profile: &ProfileId, known: Known<'_>) -> Vec<YoursRow> {
+        let Some(fleet) = known.fleet else {
+            return Vec::new();
+        };
+        let asked = known.said.ask_about_host_ids.iter();
+        let hosts = asked.filter_map(|id| fleet.host(id));
+        hosts
+            .map(|host| {
+                let device = ByteKey(host.host_id().to_vec());
+                let answer = |yours| SandboxesAct::Yours {
+                    device: device.clone(),
+                    yours,
+                };
+                YoursRow {
+                    title: format!("Is {} yours?", fleet.device_name(host)),
+                    detail: "Your own devices hold your sandboxes’ sign-ins, keys and .env \
+                             files, so each can start and wake them."
+                        .to_owned(),
+                    yes: self.button(profile, "It’s Mine", answer(true)),
+                    no: self.button(profile, "It’s Someone Else’s", answer(false)),
+                    device,
+                }
+            })
+            .collect()
+    }
+
+    pub fn around(&self, profile: &ProfileId, told: &Told) -> SandboxesAround {
+        let known = Known::of(profile, told);
+        let mut notices = Vec::new();
+        if let Some((title, why)) = self.troubles.front() {
+            notices.push(SandboxNotice {
+                title: title.clone(),
+                detail: Some(why.clone()),
+                waits: false,
+                buttons: vec![self.button(profile, "OK", SandboxesAct::PutAwayTrouble)],
+            });
+        }
+        if let Some(known) = known {
+            let stopped = known.said.sign_ins.iter().filter(|at| !at.works);
+            notices.extend(stopped.map(|at| SandboxNotice {
+                title: words::signed_out(&at.program),
+                detail: None,
+                waits: false,
+                buttons: vec![self.button(
+                    profile,
+                    "Sign In",
+                    SandboxesAct::SignIn(at.program.clone()),
+                )],
+            }));
+            let ended = known.said.providers.iter();
+            let ended = ended.filter(|at| at.trouble() == SandboxTrouble::SignIn);
+            notices.extend(
+                ended.filter_map(|at| known.provider_notice(profile, &at.provider_id, self)),
+            );
+            // It matters once something would be shared.
+            let shares = !known.said.providers.is_empty() || !known.said.sign_ins.is_empty();
+            let asks = self.yours(profile, known).into_iter().filter(|_| shares);
+            notices.extend(asks.map(|row| SandboxNotice {
+                title: row.title,
+                detail: Some(row.detail),
+                waits: false,
+                buttons: vec![row.yes, row.no],
+            }));
+        }
+        SandboxesAround {
+            offered: known.is_some(),
+            sheet: self.sheet(profile, known),
+            notices,
+        }
+    }
+
+    fn sheet(&self, profile: &ProfileId, known: Option<Known<'_>>) -> Option<SandboxSheet> {
+        let button = |label: &str, act| self.button(profile, label, act);
+        let mut sheet = SandboxSheet {
+            title: String::new(),
+            words: Vec::new(),
+            code: None,
+            command: None,
+            ticks: Vec::new(),
+            field: None,
+            working: None,
+            problem: None,
+            buttons: Vec::new(),
+            loses: false,
+            put_away: button("Cancel", SandboxesAct::PutAwaySheet),
+        };
+        let provider = |id: &[u8]| {
+            let name = known.map(|known| known.provider_name(id));
+            name.unwrap_or_default()
+        };
+        match self.sheet.as_ref()? {
+            Sheet::Connect(it) => {
+                let off = |why, label: &str| SandboxButton {
+                    label: label.to_owned(),
+                    act: Offer::Disabled(why),
+                };
+                match &it.to {
+                    To::Account(kind) => {
+                        sheet.title = sentence(*kind);
+                        if it.page.is_some() {
+                            sheet.words.push(kind.make_a_key().to_owned());
+                        }
+                        sheet.words.push(words::KEY_IS_SHARED.to_owned());
+                        sheet.words.extend(kind.beware().map(str::to_owned));
+                        sheet.field = it.waits().then(|| SheetField {
+                            label: match kind {
+                                ProviderKind::Sprites => "Token".to_owned(),
+                                _ => "API key".to_owned(),
+                            },
+                            given: it.key.given(),
+                            secret: true,
+                        });
+                        if it.waits() {
+                            let connect = match it.key.words().text.trim().is_empty() {
+                                true => off(Why::NothingWritten, "Connect"),
+                                false => button("Connect", SandboxesAct::SendKey),
+                            };
+                            let open = button("Open the Page Again", SandboxesAct::OpenKeyPage);
+                            sheet.buttons.extend([connect, open]);
+                        }
+                    }
+                    To::Server(host) => {
+                        let fleet = known.and_then(|known| known.fleet);
+                        let named = fleet.and_then(|fleet| fleet.host(host));
+                        let name = named.map_or("the Server", |host| host.name());
+                        sheet.title = format!("Connect {name}");
+                        if matches!(it.stage, Stage::Failed(_)) {
+                            sheet.words.push(format!(
+                                "If {name} doesn’t run sandboxes yet, run this on it first."
+                            ));
+                            sheet.command = Some(SERVER_COMMAND.to_owned());
+                        }
+                    }
+                }
+                match &it.stage {
+                    Stage::Opening => sheet.working = Some("Opening the page…".to_owned()),
+                    Stage::Checking => sheet.working = Some("Connecting…".to_owned()),
+                    Stage::Waiting => {}
+                    Stage::Refused(words) => sheet.problem = Some(words.clone()),
+                    Stage::Failed(words) => {
+                        sheet.problem = Some(words.clone());
+                        let again = match &it.to {
+                            To::Account(kind) => SandboxesAct::Connect(*kind),
+                            To::Server(host) => SandboxesAct::ConnectServer(ByteKey(host.clone())),
+                        };
+                        sheet.buttons.push(button("Try Again", again));
+                        if sheet.command.is_some() {
+                            let copy = button("Copy Command", SandboxesAct::CopyCommand);
+                            sheet.buttons.push(copy);
+                        }
+                    }
+                }
+            }
+            Sheet::SignIn(it) => {
+                let name = words::program(&it.program);
+                sheet.title = format!("Sign In to {name} for Sandboxes");
+                let own = "This is a sign-in of its own, so the one on your devices stays as it is. \
+                     Every sandbox gets it.";
+                sheet.words.push(own.to_owned());
+                match (&it.failed, &it.page) {
+                    (Some(words), _) => {
+                        sheet.problem = Some(words.clone());
+                        let again = SandboxesAct::SignIn(it.program.clone());
+                        sheet.buttons.push(button("Try Again", again));
+                    }
+                    (None, None) => sheet.working = Some("Starting the sign-in…".to_owned()),
+                    (None, Some(page)) => {
+                        let open = format!("Open {name}’s Page");
+                        let open = button(&open, SandboxesAct::OpenSignInPage);
+                        if !page.code.is_empty() {
+                            sheet.words.push(format!("Give {name}’s page this code."));
+                            sheet.code = Some(page.code.clone());
+                            sheet
+                                .buttons
+                                .push(button("Copy Code", SandboxesAct::CopyCode));
+                        }
+                        if page.wants_answer {
+                            let paste = "When its page shows a code, paste it here.";
+                            sheet.words.push(paste.to_owned());
+                            sheet.field = Some(SheetField {
+                                label: "Code".to_owned(),
+                                given: it.answer.given(),
+                                secret: false,
+                            });
+                        }
+                        let answered = !it.answer.words().text.trim().is_empty();
+                        if it.checking {
+                            sheet.working = Some("Checking the code…".to_owned());
+                        } else if answered && page.wants_answer {
+                            let send = button("Sign In", SandboxesAct::SendAnswer);
+                            sheet.buttons.insert(0, send);
+                        } else {
+                            sheet.working = Some(format!("Waiting for {name}…"));
+                        }
+                        // What is there to do first is what is drawn loudest.
+                        match answered {
+                            true => sheet.buttons.push(open),
+                            false => sheet.buttons.insert(0, open),
+                        }
+                        sheet.problem = Some(page.said.clone()).filter(|said| !said.is_empty());
+                    }
+                }
+            }
+            Sheet::Env(files) => {
+                let name = words::repository(&files.repository);
+                sheet.title = format!("Share .env Files of {name}");
+                sheet.ticks =
+                    files.ticks(|path, on| ready(profile, SandboxesAct::TurnEnv { path, on }));
+                sheet.problem = files.failed();
+                if files.looking() {
+                    sheet.working = Some("Looking for them…".to_owned());
+                } else if sheet.ticks.is_empty() {
+                    sheet
+                        .words
+                        .push(format!("This device has no .env files of {name} to share."));
+                } else {
+                    let gets = format!("Every sandbox of {name} gets these from this device.");
+                    sheet.words.push(gets);
+                    sheet.words.push(words::READS_EVERYTHING.to_owned());
+                    sheet.buttons.push(match files.picked().is_empty() {
+                        true => SandboxButton {
+                            label: "Share".to_owned(),
+                            act: Offer::Disabled(Why::NotFilledIn),
+                        },
+                        false => button("Share", SandboxesAct::ShareEnv),
+                    });
+                }
+            }
+            Sheet::Disconnect(id) => {
+                let name = provider(id);
+                sheet.title = format!("Disconnect {name}?");
+                let of = known.map(|known| known.said.sandboxes.iter());
+                let of = of
+                    .into_iter()
+                    .flatten()
+                    .filter(|one| one.provider_id == *id);
+                let stay = match of.count() {
+                    0 => "None of your sandboxes are there.".to_owned(),
+                    1 => "The sandbox there stays, and can’t be used until you connect again."
+                        .to_owned(),
+                    count => format!(
+                        "The {count} sandboxes there stay, and can’t be used until you connect \
+                         again."
+                    ),
+                };
+                sheet.words.push(stay);
+                let disconnect = button("Disconnect", SandboxesAct::Confirm);
+                sheet.buttons.push(disconnect);
+            }
+            Sheet::DeleteMachine { provider: id, name } => {
+                sheet.title = format!("Delete {name}?");
+                sheet.words.push(format!(
+                    "Everything in it goes from {}. No device of yours knows what that is.",
+                    provider(id)
+                ));
+                sheet.loses = true;
+                sheet.buttons.push(button("Delete", SandboxesAct::Confirm));
+            }
+            Sheet::RaiseLimit(id) => {
+                let name = provider(id);
+                sheet.title = format!("Raise the Limit on {name}");
+                let run = format!("Run this on {name}. It asks how much memory they may have.");
+                sheet.words.push(run);
+                sheet.command = Some(SERVER_COMMAND.to_owned());
+                let copy = button("Copy Command", SandboxesAct::CopyCommand);
+                sheet.buttons.push(copy);
+                sheet.put_away.label = "Done".to_owned();
+            }
+        }
+        Some(sheet)
+    }
+
+    /// The field of the sheet that is up, by what is typed in it.
+    pub(crate) fn field(
+        profile: &ByteKey,
+        sheet: &SandboxSheet,
+    ) -> Option<(crate::FieldId, Given)> {
+        let field = sheet.field.as_ref()?;
+        let id = match field.secret {
+            true => crate::FieldId::SandboxKey(profile.clone()),
+            false => crate::FieldId::SandboxCode(profile.clone()),
+        };
+        Some((id, field.given.clone()))
+    }
+}

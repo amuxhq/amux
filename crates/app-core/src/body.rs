@@ -30,6 +30,8 @@ use crate::pane::{ChatPane, ChatParts, Page, Pages, Screen, Tool};
 use crate::previews::{Previews, PreviewsAct, PreviewsNews, Proxies};
 use crate::reports::Reports;
 use crate::review::{Review, ReviewAct};
+use crate::sandboxes::Sandboxes;
+use crate::sandboxes::chat::{Waking, in_sandbox};
 use crate::seen::Seen;
 use crate::settings::Settings;
 use crate::setup::{Beside, Setup};
@@ -152,6 +154,16 @@ pub enum News {
         profile: ProfileId,
         host: Vec<u8>,
     },
+    /// Somebody asked to start another agent like this one.
+    NewAgentLike(ChatId),
+    /// Somebody asked for the page about sandboxes.
+    OpenSandboxes,
+    /// An account or a server was connected for sandboxes from here, just
+    /// now.
+    SandboxesConnected {
+        profile: ProfileId,
+        provider: Vec<u8>,
+    },
     /// Another profile is in front.
     Switched,
     /// A device was paired with this profile from here, just now.
@@ -198,6 +210,7 @@ pub struct Profile {
     pub devices: Devices,
     pub setup: Setup,
     pub usage: Usage,
+    pub sandboxes: Sandboxes,
     /// Of the devices whose files are looked through, by host.
     files: BTreeMap<Vec<u8>, Files>,
 }
@@ -214,6 +227,7 @@ pub struct Chat {
     pub terminals: Terminals,
     pub previews: Previews,
     seen: Seen,
+    waking: Waking,
     around: Around,
     /// When the person left it.
     left: Option<Ms>,
@@ -274,6 +288,7 @@ impl Body {
                 };
                 if matches!(act, ComposerAct::Write(_)) {
                     chat.card.gone_on();
+                    chat.waking.typed(cx.now);
                 }
                 for one in chat.composer.act(&id, act, &chat.around, cx) {
                     self.news.push(News::Composer(id.clone(), one));
@@ -345,8 +360,15 @@ impl Body {
                 self.news.extend(news);
             }
             Act::NewAgent(id, act) => {
-                let new_agent = &mut self.profiles.entry(id.0.clone()).or_default().new_agent;
-                let news = new_agent.act(&id.0, act, &self.manner, &mut self.chats, cx);
+                let at = self.profiles.entry(id.0.clone()).or_default();
+                let news = (at.new_agent).act(
+                    &id.0,
+                    act,
+                    &self.manner,
+                    &mut self.chats,
+                    &mut at.sandboxes,
+                    cx,
+                );
                 self.news.extend(news.into_iter().map(News::NewAgent));
             }
             Act::Devices(id, act) => {
@@ -356,6 +378,10 @@ impl Body {
             Act::Setup(id, act) => self.profile(&id.0).setup.act(&id.0, act, cx),
             Act::Usage(id, act) => {
                 let news = self.profile(&id.0).usage.act(&id.0, act, cx);
+                self.news.extend(news);
+            }
+            Act::Sandboxes(id, act) => {
+                let news = self.profile(&id.0).sandboxes.act(&id.0, act, cx);
                 self.news.extend(news);
             }
             Act::Accounts(act) => self.accounts.act(act, self.holder, cx),
@@ -440,6 +466,14 @@ impl Body {
             }
             News::NewAgentOn { profile, host } => {
                 let on = NewAgentAct::OnDevice(ByteKey(host.clone()));
+                self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
+            }
+            News::NewAgentLike(chat) => {
+                let like = NewAgentAct::Like(chat.agent.clone());
+                self.act(Act::NewAgent(ByteKey(chat.profile.clone()), like), cx);
+            }
+            News::SandboxesConnected { profile, provider } => {
+                let on = NewAgentAct::RunOn(ByteKey(provider.clone()));
                 self.act(Act::NewAgent(ByteKey(profile.clone()), on), cx);
             }
             News::Deleted(id) => {
@@ -646,6 +680,7 @@ impl Body {
             let news = profile.setup.settle(id, shown(Page::Setup), offerable, cx);
             self.news.extend(news);
             profile.usage.settle(id, shown(Page::Usage), cx);
+            self.news.extend(profile.sandboxes.settle(id, in_front, cx));
         }
     }
 
@@ -750,6 +785,9 @@ impl Body {
                 for one in chat.terminals.settle(id, shown, cx) {
                     self.news.push(News::Terminals(id.clone(), one));
                 }
+                let uses =
+                    chat.around.open && (tools.iter()).any(|tool| !matches!(tool, Tool::Card));
+                chat.waking.settle(id, uses, cx);
                 chat.previews.settle(id, &self.proxies, cx);
                 chat.around.covered = chat.asks.covers(id, cx.told());
                 chat.around.comments = chat.review.comments();
@@ -837,7 +875,8 @@ impl Body {
         let pro = profile.is_some_and(|one| Standing::of(one) == Standing::Pro);
         Pages {
             fleet: of(Page::Fleet).map(|(id, at)| at.fleet.view(id, told)),
-            new_agent: of(Page::NewAgent).map(|(id, at)| at.new_agent.view(id, &self.manner, told)),
+            new_agent: of(Page::NewAgent)
+                .map(|(id, at)| (at.new_agent).view(id, &self.manner, &at.sandboxes, told)),
             devices: current
                 .filter(|_| pages.contains(&Page::Devices) || pages.contains(&Page::DevicesPeek))
                 .map(|(id, at)| at.devices.view(id, told)),
@@ -850,6 +889,10 @@ impl Body {
                 at.setup.view(id, told, beside)
             }),
             usage: of(Page::Usage).map(|(id, at)| at.usage.view(id, told)),
+            sandboxes: of(Page::Sandboxes).map(|(id, at)| at.sandboxes.page(id, told)),
+            sandboxes_around: current
+                .map(|(id, at)| at.sandboxes.around(id, told))
+                .unwrap_or_default(),
             accounts: has(Page::Accounts).map(|()| self.accounts.view(self.holder, told)),
             settings: has(Page::Settings).map(|()| self.settings.view()),
             appearance: self.settings.appearance(),
@@ -965,6 +1008,13 @@ impl Body {
             // on its way back.
             (feed.problem, feed.activity, feed.live) = (None, None, None);
         }
+        let sandbox = (self.profiles.get(&id.profile))
+            .filter(|_| chat.around.gone.is_none() && in_sandbox(id, told))
+            .and_then(|at| at.sandboxes.in_chat(id, told));
+        // What is wrong stands in place of an agent said to be at work.
+        if sandbox.is_none() && chat.around.gone.is_none() {
+            feed.activity = feed.activity.or_else(|| chat.waking.activity());
+        }
         let mut composer = chat.composer.view(id, &chat.around, told)?;
         let asks = match chat.around.gone {
             None => chat.asks.view(id, self.questions, told),
@@ -985,6 +1035,7 @@ impl Body {
                 ruler: chat.feed.ruler(id, told)?,
                 agent: self.profiles.get(&id.profile)?.fleet.agent(id, told)?,
                 gone: chat.around.gone,
+                sandbox,
                 start: (self.profiles.get(&id.profile))
                     .and_then(|profile| profile.new_agent.unsure(id)),
                 composer,

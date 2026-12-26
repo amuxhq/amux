@@ -104,6 +104,9 @@ pub fn why_not(why: &Why) -> &'static str {
         Why::SettingUp => "Finish setting up first",
         Why::NothingInFront => "Nothing is open",
         Why::NowhereToGo => "There is nowhere to go",
+        Why::NoProvider => "Nothing is connected for sandboxes to run on",
+        Why::NoRepository => "No repository is chosen",
+        Why::ProviderInTrouble => "Something has to be mended first",
         Why::NoPreview => "No device shows its pages",
     }
 }

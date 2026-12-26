@@ -246,6 +246,10 @@ pub(crate) fn quiet_activity(
             push(&mut line, "Working", theme.muted(), width);
             (*since_ms, None)
         }
+        app_core::ActivityNotice::StartingSandbox { since_ms } => {
+            push(&mut line, "Starting…", theme.muted(), width);
+            (*since_ms, None)
+        }
         app_core::ActivityNotice::Thinking { since_ms } => {
             push(&mut line, "Thinking", theme.muted(), width);
             (*since_ms, None)

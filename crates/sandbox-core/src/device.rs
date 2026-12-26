@@ -34,6 +34,10 @@ const UNTOLD: Ms = 3 * 60_000;
 const TRY_TELLING: Ms = 8_000;
 /// How long a machine may run and never link before it is restarted, once.
 const RESTART: Ms = 3 * 60_000;
+/// How long a machine that cannot stop itself is seen at rest before a device
+/// that does not want it stops it. One another device has just started is at
+/// rest too, until that device has told it what it is.
+const RESTED: Ms = 30_000;
 /// The waits after a provider that was busy.
 const FIRST_WAIT: Ms = 2_000;
 const LONGEST_WAIT: Ms = 60_000;
@@ -72,6 +76,8 @@ pub struct Asked {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Entry {
     pub asked: Option<Asked>,
+    /// Its machine has been handed its key and its work.
+    pub told: bool,
     /// Its chat was deleted.
     pub deleted: bool,
 }
@@ -81,6 +87,8 @@ pub struct Entry {
 pub struct Seen {
     /// Something here is waiting for it, or using it.
     pub wanted: bool,
+    /// It was started on this device, which has what it is to be handed.
+    pub has_task: bool,
     /// There is a link to it.
     pub linked: bool,
     /// It says it has nothing to do and may be stopped.
@@ -166,8 +174,8 @@ pub struct Device {
     /// It is being restarted for never linking: it is let all the way down.
     restarting: bool,
     restarted: bool,
-    /// It said it was resting when last asked.
-    rests: bool,
+    /// Since when it has said that it rests.
+    rests: Option<Ms>,
     deadline_at: Option<Ms>,
     trouble: Option<ProviderError>,
 }
@@ -211,10 +219,10 @@ impl Device {
         // Told what it should be before it came to rest: telling it again is
         // what has it take messages.
         let rests = seen.linked && seen.resting;
-        if rests && !self.rests {
+        if rests && self.rests.is_none() {
             self.told_at = None;
         }
-        self.rests = rests;
+        self.rests = rests.then(|| self.rests.unwrap_or(now));
         let next = self.decide(entry, seen, facts, now);
         if let Next::Do(what) = next {
             if now < self.not_before {
@@ -227,9 +235,17 @@ impl Device {
     }
 
     fn decide(&self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {
+        // Until it has its work only the device it was started on can hand it
+        // that. Another that has heard of it, and whose person already writes
+        // to it, would make a second machine with nothing to put on it, and
+        // the list would keep whichever was written last.
+        let wanted = match entry.told {
+            true => seen.wanted,
+            false => seen.has_task,
+        };
         // One that was started is told what it is whatever becomes of the
         // want: until it knows, it does not know to sleep either.
-        let wanted = seen.wanted || self.started;
+        let wanted = wanted || self.started;
         let Some(asked) = &entry.asked else {
             return match (entry.deleted, wanted) {
                 (true, _) => Next::Do(Do::Forget),
@@ -249,10 +265,15 @@ impl Device {
         }
         if !wanted {
             // One that cannot stop itself is stopped from here.
-            let stops = seen.linked && seen.resting && facts.sleeps_itself.is_none();
-            return match (&self.view, stops) {
-                (View::Unknown, true) => Next::Do(Do::List),
-                (View::There(id, Power::Running), true) => Next::Do(Do::Stop(id.clone())),
+            let Some(since) = self.rests.filter(|_| facts.sleeps_itself.is_none()) else {
+                return Next::Rest;
+            };
+            if now < since + RESTED {
+                return Next::Wait(since + RESTED);
+            }
+            return match &self.view {
+                View::Unknown => Next::Do(Do::List),
+                View::There(id, Power::Running) => Next::Do(Do::Stop(id.clone())),
                 _ => Next::Rest,
             };
         }

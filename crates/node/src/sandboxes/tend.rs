@@ -1,6 +1,7 @@
 //! Looking after one sandbox: what [`Device`] says to do, done.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, told};
@@ -47,7 +48,7 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut device = Device::default();
     let mut needs_pro = false;
     let mut values = None;
-    let mut wants = 0;
+    let mut asked = 0;
     loop {
         let Some(me) = runtime.upgrade() else { return };
         let is_deleted = me.is_deleted(unit.id);
@@ -64,8 +65,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             device.has_news();
             values = Some(given);
         }
-        let wanted = std::mem::replace(&mut wants, *unit.wants.borrow());
-        if wants > wanted {
+        let before = std::mem::replace(&mut asked, unit.asked.load(Ordering::Relaxed));
+        if asked > before {
             device.try_now();
         }
         let seen = unit.seen(&me, &sandbox, &device).await;
@@ -617,6 +618,7 @@ mod tests {
             said: Mutex::default(),
             heard: Mutex::default(),
             wants: watch::Sender::default(),
+            asked: Default::default(),
             ring: Notify::new(),
             standing: watch::Sender::default(),
             resizing: Default::default(),

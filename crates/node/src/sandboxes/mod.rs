@@ -15,7 +15,7 @@
 //! [`shared::sandboxes`]: crate::shared::sandboxes
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
@@ -93,6 +93,8 @@ pub(crate) struct Unit {
     heard: Mutex<Option<SandboxState>>,
     /// How many here want it awake.
     wants: watch::Sender<usize>,
+    /// How often it was wanted, by whoever wants it no more too.
+    asked: AtomicU64,
     /// Something it depends on changed.
     ring: Notify,
     standing: watch::Sender<Standing>,
@@ -114,6 +116,7 @@ impl Drop for Want {
 
 impl Unit {
     pub(crate) fn want(self: &Arc<Self>) -> Want {
+        self.asked.fetch_add(1, Ordering::Relaxed);
         self.wants.send_modify(|wants| *wants += 1);
         self.ring.notify_one();
         Want(self.clone())
@@ -234,6 +237,7 @@ impl ProfileRuntime {
                     said: Mutex::default(),
                     heard: Mutex::default(),
                     wants: watch::Sender::default(),
+                    asked: AtomicU64::new(0),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
                     resizing: AtomicBool::new(false),
@@ -395,8 +399,12 @@ pub(crate) async fn awake_for_an_agent(
 
 async fn held_awake(want: Want, unit: Arc<Unit>) -> Result<Option<Want>, wire::Error> {
     let mut standing = unit.standing();
+    // What asking for it before came to: it is tried again for this.
+    let _ = standing
+        .wait_for(|standing| !standing.never_answered())
+        .await;
     let stands = standing
-        .wait_for(|standing| standing.up || standing.hopeless())
+        .wait_for(|standing| standing.up || standing.hopeless() || standing.never_answered())
         .await
         .map(|standing| standing.clone())
         .unwrap_or_default();

@@ -369,7 +369,8 @@ impl SandboxProvider for Empty {
 
 /// A sandbox's machine comes back with nothing on its disk. It is given a
 /// quarter of an hour, stopped once, and costs nothing from then on, though
-/// somebody still waits. Somebody new who wants it has it tried again.
+/// somebody still waits. A call that waited is told so. Somebody new who wants
+/// it, or another call, has it tried again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() {
     let install = Install::new();
@@ -423,6 +424,7 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
         (counted.starts, counted.stops, counted.up)
     };
     let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let sandbox_calls = addressed(&runtime, &id.to_string()).await;
     let wanted = wire::WantAwakeRequest {
         sandbox_id: id.as_bytes().to_vec(),
     };
@@ -436,6 +438,13 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let mut first = first.expect("the sandbox is looked after");
+    // Any call that uses it: it never gets there.
+    let calls = || {
+        let mut agents = wire::agent_service_client(sandbox_calls.clone());
+        let asked = wire::PreviewDeleteRequest::default();
+        tokio::spawn(async move { agents.preview_delete(asked).await })
+    };
+    let called = calls();
     pass(Duration::from_secs(2), 6 * 30).await;
     assert_eq!(counts(), (1, 0, true), "after six minutes");
     pass(Duration::from_secs(2), 12 * 30).await;
@@ -453,7 +462,21 @@ async fn a_machine_back_with_an_empty_disk_is_let_go_until_it_is_wanted_again() 
     let said = tokio::time::timeout(Duration::from_secs(10), never).await;
     assert!(said.unwrap().contains("this disk is not the sandbox's"));
 
-    let _again = service.want_awake(wanted).await.unwrap();
+    let refusal = tokio::time::timeout(Duration::from_secs(10), called).await;
+    let refusal = refusal.expect("the call ends").unwrap().unwrap_err();
+    assert!(
+        refusal.message().contains("this disk is not the sandbox's"),
+        "{refusal}"
+    );
+
+    let again = service.want_awake(wanted).await.unwrap();
     pass(Duration::from_secs(2), 30).await;
     assert_eq!(counts(), (2, 1, true), "wanted again");
+    pass(Duration::from_secs(2), 18 * 30).await;
+    assert_eq!(counts(), (2, 2, false), "given up again");
+    let called = calls();
+    pass(Duration::from_secs(2), 30).await;
+    assert_eq!(counts(), (3, 2, true), "called again");
+    assert!(!called.is_finished(), "it waits for this try");
+    drop(again);
 }

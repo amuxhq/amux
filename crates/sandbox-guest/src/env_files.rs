@@ -19,6 +19,22 @@ fn record(places: &Places) -> PathBuf {
     places.private.join("env-files")
 }
 
+/// The paths `values` holds files for in `repository`, each inside it.
+pub fn env_paths<'a>(
+    values: &'a [SharedValue],
+    repository: &str,
+) -> impl Iterator<Item = &'a str> + use<'a> {
+    let prefix = format!("env/{repository}/");
+    values
+        .iter()
+        .filter(|value| value.value.is_some())
+        .filter_map(move |value| value.name.strip_prefix(&prefix))
+        .filter(|path| {
+            let inside = |part| matches!(part, Component::Normal(_));
+            Path::new(path).components().all(inside)
+        })
+}
+
 /// Puts in `project`, the checkout of `repository`, the files `values` holds
 /// for it, where they changed, and takes away those it no longer does. With
 /// no values, none that was put is left.

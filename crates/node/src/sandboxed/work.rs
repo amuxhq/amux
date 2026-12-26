@@ -1,0 +1,459 @@
+//! The work a sandbox was made for: the agent on it started, its repository
+//! checked out and set up. Each part is done once for a disk and is nothing
+//! to do again, so a device that says it twice changes nothing.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
+use sandbox_guest::{env_files, sign_ins};
+use wire::sandbox_config::Work;
+use wire::start_from::At as From;
+use wire::{SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork};
+
+use super::{Sandboxed, keep, places};
+use crate::api::{At, Caller, Surface};
+use crate::runtime::ProfileRuntime;
+use crate::workspaces::{Maker, Tidy, git};
+
+/// Where a machine that is only a sandbox keeps the repository. One place
+/// for every sandbox of a repository: Claude Code files its conversations
+/// by folder.
+const WORK: &str = "/work";
+/// The repository's own script that gets it ready to run.
+const SET_UP: &str = ".agents/setup";
+/// In the root, once the repository was set up on this disk.
+pub(super) const IS_SET_UP: &str = "set-up";
+/// How much of the end of a script's output is told.
+const SAID: usize = 4_000;
+
+impl Sandboxed {
+    /// Starts the agent the sandbox is for, unless it was. Its chat is there
+    /// from then on, and what is written to it waits while the repository is
+    /// checked out and set up, as for any agent whose workspace is made for
+    /// it (the [`Maker`] here).
+    pub(super) async fn do_work(&self, runtime: &Arc<ProfileRuntime>) -> Result<(), String> {
+        let _one = self.starting.lock().await;
+        let config = self.config.lock().unwrap().clone();
+        let mut task = match config.work.clone() {
+            Some(Work::Task(task)) => task,
+            Some(Work::SetUpWork(work)) => work.agent.ok_or("the setup chat has no agent")?,
+            Some(Work::Check(_)) => return Err("this amux cannot check a set-up yet".into()),
+            None => {
+                self.at_step(SandboxStep::Ready, String::new());
+                return Ok(());
+            }
+        };
+        let agent = task.agent_id.clone();
+        let made = runtime
+            .read_store(move |store| store.agent_by_id(&agent))
+            .await
+            .map_err(|_| "the daemon is stopping")?
+            .map_err(|error| error.to_string())?;
+        if made.is_some() {
+            return Ok(());
+        }
+        if let Some(repository) = &config.repository {
+            let folder = checkout(&work_folder(), repository)?;
+            std::fs::create_dir_all(&folder)
+                .map_err(|error| format!("making {}: {error}", folder.display()))?;
+            task.folder = folder.display().to_string();
+            task.new_worktree = Some(wire::NewWorktree {
+                start_from: Some(repository.start_from.clone().unwrap_or(wire::StartFrom {
+                    at: Some(From::DefaultBranch(wire::Empty {})),
+                })),
+            });
+        }
+        // The person who started it did so on the device that made the
+        // sandbox, whose own analytics count it.
+        let person = Caller::Person {
+            at: At::Here,
+            surface: Surface::Terminal,
+        };
+        crate::create::create(&**runtime, &person, task)
+            .await
+            .map_err(|error| error.message)?;
+        if config.repository.is_none() {
+            self.is_done()?;
+        }
+        Ok(())
+    }
+
+    /// The work it was made for needs nothing more of the daemon.
+    fn is_done(&self) -> Result<(), String> {
+        let mut held = self.config.lock().unwrap();
+        held.work = None;
+        keep(&self.root, &held).map_err(|error| format!("keeping that it is done: {error}"))?;
+        drop(held);
+        self.at_step(SandboxStep::Ready, String::new());
+        Ok(())
+    }
+
+    fn check_out_and_set_up(&self, named: &str, from: &StartFrom) -> Result<(), String> {
+        let config = self.config.lock().unwrap().clone();
+        let repository = config.repository.as_ref().ok_or("it has no repository")?;
+        self.at_step(SandboxStep::Cloning, String::new());
+        let folder = check_out(&work_folder(), repository, named, from)?;
+        sign_ins::prepare(&places(&self.root), &folder)
+            .map_err(|error| format!("setting its programs up: {error}"))?;
+        put_env_files(&self.root, &config)?;
+        if let Some(Work::Task(_)) = config.work {
+            self.at_step(SandboxStep::SettingUp, String::new());
+            set_up(&self.root, &folder, &config)?;
+        }
+        self.is_done()
+    }
+}
+
+impl Maker for Sandboxed {
+    fn plan(
+        &self,
+        folder: &Path,
+        name: &str,
+        from: &StartFrom,
+    ) -> Result<Option<Planned>, PlanRefusal> {
+        let config = self.config.lock().unwrap();
+        // Only for the agent the sandbox is for: once that is started, one
+        // that asks for a new worktree gets an ordinary one.
+        let (Some(repository), Some(_)) = (&config.repository, &config.work) else {
+            return Ok(None);
+        };
+        let ours = checkout(&work_folder(), repository).ok();
+        if !ours.is_some_and(|ours| {
+            crate::plain_paths::canonical(&ours).is_ok_and(|ours| ours == folder)
+        }) {
+            return Ok(None);
+        }
+        let base_branch = match from {
+            StartFrom::Branch(branch) => Some(branch.clone()),
+            StartFrom::Checkout | StartFrom::DefaultBranch | StartFrom::PullRequest(_) => None,
+        };
+        Ok(Some(Planned {
+            workspace: Key {
+                kind: Kind::Checkout,
+                id: folder.display().to_string(),
+            },
+            plan: Plan {
+                repository: repository.address.clone(),
+                name: name.to_owned(),
+                branch: name.to_owned(),
+                from: from.clone(),
+            },
+            base_branch,
+        }))
+    }
+
+    fn make(&self, _: &Key, plan: &Plan) -> Result<(), String> {
+        let made = self.check_out_and_set_up(&plan.branch, &plan.from);
+        if let Err(why) = &made {
+            tracing::warn!(why, "the sandbox could not get ready");
+            self.at_step(SandboxStep::Failed, why.clone());
+        }
+        made
+    }
+
+    fn start(&self, _: &Key) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// It goes with its machine.
+    fn delete(&self, _: &Key, _: bool) -> Removal {
+        Removal::Kept
+    }
+
+    fn inspect(&self, _: &Key) -> Option<store::TidiedWorktree> {
+        None
+    }
+
+    fn tidy(&self, _: &Key) -> Tidy {
+        Tidy::Kept
+    }
+
+    fn set_up(&self, _: &Key) -> Option<std::time::SystemTime> {
+        None
+    }
+
+    fn remake(&self, _: &Key, _: &store::TidiedWorktree) -> Result<(), String> {
+        Err("a sandbox's checkout is made once".into())
+    }
+
+    fn owned(&self) -> Vec<Key> {
+        Vec::new()
+    }
+}
+
+/// `/work`, or a folder in the home of a user who may not make that.
+fn work_folder() -> PathBuf {
+    let work = PathBuf::from(WORK);
+    match std::fs::create_dir_all(&work) {
+        Ok(()) => work,
+        Err(_) => std::env::home_dir().unwrap_or_default().join("work"),
+    }
+}
+
+/// Where the repository goes in `work`.
+fn checkout(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
+    let address = &repository.address;
+    let name = address
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty() && !name.starts_with('.'));
+    let name = name.ok_or_else(|| format!("{address} is no repository's address"))?;
+    Ok(work.join(name))
+}
+
+/// The repository, cloned if it is not there, on a branch of its own.
+fn check_out(
+    work: &Path,
+    repository: &SandboxRepository,
+    branch: &str,
+    from: &StartFrom,
+) -> Result<PathBuf, String> {
+    let address = &repository.address;
+    let folder = checkout(work, repository)?;
+    if !folder.join(".git").exists() {
+        std::fs::create_dir_all(work)
+            .map_err(|error| format!("making {}: {error}", work.display()))?;
+        // Cloned aside, so half a clone is never taken for one.
+        let partial = work.join(".partial");
+        let _ = std::fs::remove_dir_all(&partial);
+        let url = format!("https://{address}.git");
+        let into = partial.display().to_string();
+        // All of its history, but of large files only what is checked out.
+        let filter = "--filter=blob:limit=1m";
+        git(
+            work,
+            &["clone", "--quiet", "--no-checkout", filter, &url, &into],
+        )?;
+        std::fs::rename(&partial, &folder)
+            .map_err(|error| format!("putting the clone in place: {error}"))?;
+    }
+    for (key, value) in [
+        ("user.name", &repository.git_name),
+        ("user.email", &repository.git_email),
+    ] {
+        if !value.is_empty() {
+            git(&folder, &["config", key, value])?;
+        }
+    }
+    let there = format!("refs/heads/{branch}");
+    if git(&folder, &["rev-parse", "--verify", "--quiet", &there]).is_ok() {
+        // Made by an earlier try, or the clone's own: where it is, it stays,
+        // with whatever was done on it.
+        if git(&folder, &["symbolic-ref", "--quiet", "HEAD"]).as_deref() != Ok(&there) {
+            git(&folder, &["switch", "--quiet", branch])?;
+        } else if git(&folder, &["ls-files"]).is_ok_and(|files| files.is_empty()) {
+            git(&folder, &["reset", "--quiet", "--hard"])?;
+        }
+        return Ok(folder);
+    }
+    let commit = crate::workspaces::start_commit(&folder, from)?;
+    git(&folder, &["switch", "--quiet", "--create", branch, &commit])?;
+    Ok(folder)
+}
+
+/// Puts the repository's `.env` files in its checkout, once there is one,
+/// and has Git not offer them: a repository may have forgotten to say so.
+pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), String> {
+    let Some(repository) = &config.repository else {
+        return Ok(());
+    };
+    let folder = checkout(&work_folder(), repository)?;
+    if !folder.join(".git").exists() {
+        return Ok(());
+    }
+    env_files::apply(&places(root), &config.values, &repository.address, &folder)
+        .map_err(|error| format!("putting its .env files in place: {error}"))?;
+    let exclude = folder.join(".git/info/exclude");
+    let held = std::fs::read_to_string(&exclude).unwrap_or_default();
+    let new: String = env_files::env_paths(&config.values, &repository.address)
+        .map(|path| format!("/{path}\n"))
+        .filter(|line| !held.contains(line.as_str()))
+        .collect();
+    if new.is_empty() {
+        return Ok(());
+    }
+    let _ = std::fs::create_dir_all(folder.join(".git/info"));
+    std::fs::write(&exclude, format!("{}\n{new}", held.trim_end()))
+        .map_err(|error| format!("keeping its .env files out of Git: {error}"))
+}
+
+/// Runs the repository's set-up script, once for a disk.
+fn set_up(root: &Path, folder: &Path, config: &SandboxConfig) -> Result<(), String> {
+    let done = root.join(IS_SET_UP);
+    if done.exists() {
+        return Ok(());
+    }
+    let mut command = Command::new("sh");
+    match &config.set_up {
+        Some(script) if !script.setup.is_empty() => command.arg("-c").arg(&script.setup),
+        _ if folder.join(SET_UP).is_file() => match runs_itself(&folder.join(SET_UP)) {
+            true => {
+                command = Command::new(folder.join(SET_UP));
+                &mut command
+            }
+            false => command.arg(SET_UP),
+        },
+        _ => return Ok(()),
+    };
+    let ran = command
+        .current_dir(folder)
+        .envs(agent_dir::given::environment())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("running the set-up script: {error}"))?;
+    let mut said = String::from_utf8_lossy(&ran.stdout).into_owned();
+    said.push_str(&String::from_utf8_lossy(&ran.stderr));
+    if !ran.status.success() {
+        let from = said.ceil_char_boundary(said.len().saturating_sub(SAID));
+        return Err(format!(
+            "the set-up script failed ({}):\n{}",
+            ran.status,
+            &said[from..]
+        ));
+    }
+    std::fs::write(done, []).map_err(|error| format!("keeping that it is set up: {error}"))
+}
+
+#[cfg(unix)]
+fn runs_itself(script: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(script).is_ok_and(|script| script.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn runs_itself(_: &Path) -> bool {
+    false
+}
+
+/// What the working tree at `tree` has that no remote does; none when that
+/// is nothing.
+pub(super) fn unpushed(tree: &Path) -> Option<UnpushedWork> {
+    let lines = |args: &[&str]| -> Vec<String> {
+        git(tree, args)
+            .map(|said| said.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
+    };
+    let branches = lines(&["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+        .into_iter()
+        .filter_map(|name| {
+            let branch = format!("refs/heads/{name}");
+            let ahead = [
+                "rev-list",
+                "--count",
+                &branch,
+                "--not",
+                "--remotes",
+                "--glob=refs/amux/pull/*",
+            ];
+            let commits = git(tree, &ahead).ok()?.parse().ok()?;
+            (commits > 0).then_some(wire::UnpushedBranch { name, commits })
+        })
+        .collect();
+    let work = UnpushedWork {
+        folder: tree.display().to_string(),
+        changed_files: lines(&["status", "--porcelain", "--untracked-files=all"]).len() as u32,
+        stashes: lines(&["stash", "list"]).len() as u32,
+        branches,
+    };
+    let nothing = work.changed_files == 0 && work.stashes == 0 && work.branches.is_empty();
+    (!nothing).then_some(work)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `origin` with one commit on `main`, reached by the address a sandbox
+    /// is given, and what is made in the test's own folder.
+    fn origin(home: &Path) -> PathBuf {
+        let origin = home.join("origin");
+        std::fs::create_dir_all(&origin).unwrap();
+        for args in [
+            &["init", "--quiet", "--initial-branch=main"][..],
+            &["config", "user.name", "Test"],
+            &["config", "user.email", "test@example.com"],
+            &["commit", "--quiet", "--allow-empty", "-m", "First"],
+        ] {
+            git(&origin, args).unwrap();
+        }
+        std::fs::write(origin.join("shop.js"), "1").unwrap();
+        git(&origin, &["add", "."]).unwrap();
+        git(&origin, &["commit", "--quiet", "-m", "A shop"]).unwrap();
+        origin
+    }
+
+    #[test]
+    fn work_that_no_remote_has_is_found_wherever_git_keeps_it() {
+        let home = tempfile::tempdir().unwrap();
+        let origin = origin(home.path());
+        let clone = home.path().join("clone");
+        let (from, to) = (origin.display().to_string(), clone.display().to_string());
+        git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
+        git(&clone, &["config", "user.name", "Test"]).unwrap();
+        git(&clone, &["config", "user.email", "test@example.com"]).unwrap();
+        assert_eq!(unpushed(&clone), None);
+
+        std::fs::write(clone.join("shop.js"), "2").unwrap();
+        git(&clone, &["stash", "--quiet"]).unwrap();
+        git(&clone, &["switch", "--quiet", "--create", "sale"]).unwrap();
+        git(
+            &clone,
+            &["commit", "--quiet", "--allow-empty", "-m", "Sale"],
+        )
+        .unwrap();
+        git(&clone, &["switch", "--quiet", "main"]).unwrap();
+        std::fs::create_dir(clone.join("new")).unwrap();
+        for file in ["shop.js", "new/a", "new/b"] {
+            std::fs::write(clone.join(file), "3").unwrap();
+        }
+        let found = unpushed(&clone).unwrap();
+        assert_eq!((found.changed_files, found.stashes), (3, 1));
+        let sale = wire::UnpushedBranch {
+            name: "sale".into(),
+            commits: 1,
+        };
+        assert_eq!(found.branches, [sale]);
+    }
+
+    /// A daemon that stopped halfway checks out again over what is there,
+    /// and an agent's own work on it is left alone.
+    #[test]
+    fn checking_out_again_changes_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let work = home.path().join("work");
+        let folder = work.join("shop");
+        std::fs::create_dir_all(&work).unwrap();
+        let from = origin(home.path()).display().to_string();
+        let to = folder.display().to_string();
+        git(&work, &["clone", "--quiet", "--no-checkout", &from, &to]).unwrap();
+        let repository = SandboxRepository {
+            address: "example.com/acme/shop".into(),
+            start_from: None,
+            git_name: "Ada".into(),
+            git_email: "ada@example.com".into(),
+        };
+        let again = || {
+            let from = StartFrom::Branch("main".into());
+            check_out(&work, &repository, "fix-cart", &from).unwrap()
+        };
+        assert_eq!(again(), folder);
+        assert_eq!(
+            std::fs::read_to_string(folder.join("shop.js")).unwrap(),
+            "1"
+        );
+        std::fs::write(folder.join("shop.js"), "mine").unwrap();
+        git(&folder, &["commit", "--quiet", "--all", "-m", "Mine"]).unwrap();
+        std::fs::write(folder.join("shop.js"), "not yet").unwrap();
+        again();
+        let author = git(&folder, &["log", "-1", "--format=%an %s"]).unwrap();
+        assert_eq!(author, "Ada Mine");
+        assert_eq!(
+            git(&folder, &["branch", "--show-current"]).unwrap(),
+            "fix-cart"
+        );
+        let text = std::fs::read_to_string(folder.join("shop.js")).unwrap();
+        assert_eq!(text, "not yet");
+    }
+}

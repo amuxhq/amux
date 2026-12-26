@@ -214,6 +214,11 @@ pub enum ClientRequest {
         host: crate::HostId,
         ignored: bool,
     },
+    /// Writes nothing more to the store, for a machine about to sleep;
+    /// answered with nothing, or [`CallError::Busy`] with an agent at work.
+    Rest,
+    /// Writes again; answered with nothing.
+    Rouse,
     /// The person looked at the device list; answered with nothing.
     DevicesSeen,
     /// Asks a host to pair, named by its id or found at an address: a
@@ -492,6 +497,12 @@ pub enum CallError {
     NoItem(String),
     /// The agent has no turn with this id.
     NoTurn(u64),
+    /// An agent is at work, so the host does not rest.
+    Busy,
+    /// The caller's copy goes further than this host's own record, so the
+    /// host lost what it had told of. It raises its generation, and the
+    /// caller asks again.
+    Behind,
     /// Older history is held by the agent's host, which cannot be reached.
     OriginUnreachable,
     /// The store failed, in its own words.

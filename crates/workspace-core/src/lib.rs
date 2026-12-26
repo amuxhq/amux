@@ -67,12 +67,22 @@ pub enum Kind {
     Git,
     /// A wt tree, made by amux or by hand.
     Wt,
+    /// The checkout a sandbox's machine is for: made once, before its first
+    /// agent starts, and gone only with the machine.
+    Checkout,
 }
 
 impl Kind {
     /// amux makes and removes workspaces of this kind.
     pub const fn makes(self) -> bool {
         !matches!(self, Kind::Folder)
+    }
+
+    /// A workspace of this kind amux made goes once everyone in it is
+    /// settled, since it can be made again. A sandbox's checkout is not: it
+    /// goes with its machine.
+    pub const fn tidies(self) -> bool {
+        matches!(self, Kind::Git | Kind::Wt)
     }
 
     /// The backend counts holds on a workspace of this kind beside amux's
@@ -863,6 +873,7 @@ impl Workspaces {
                 let finished = !entry.members.is_empty()
                     && entry.members.keys().all(|member| settled.contains(member));
                 if finished
+                    && workspace.kind.tidies()
                     && entry.made_here
                     && entry.phase == Phase::Ready
                     && !entry.awake()

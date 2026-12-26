@@ -566,6 +566,14 @@ fn spawn_detached(
             command.env(name, here);
         }
     }
+    // Where a sandbox's agents and terminals read what they are given, as
+    // each of them starts.
+    if let Ok(Some(_)) = node::sandboxed::kept(root) {
+        command.env(
+            agent_dir::given::FILE_VARIABLE,
+            node::sandboxed::places(root).given(),
+        );
+    }
     os::process::background(command, os::process::Detach::Session, root);
     let given = os::process::Given {
         stderr: os::process::Stream::File(stderr),

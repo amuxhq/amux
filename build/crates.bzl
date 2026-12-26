@@ -1065,6 +1065,7 @@ CRATES = {
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
             "//crates/release:release",
+            "//crates/sandbox-fakes:sandbox-fakes",
             "//crates/settings:settings",
             "//crates/store:store",
             "//crates/test-chats:test-chats",
@@ -1100,6 +1101,8 @@ CRATES = {
             "//crates/app-driver:app-driver",
             "//crates/app-phone:app-phone",
             "//crates/interpret:interpret",
+            "//crates/sandbox-core:sandbox-core",
+            "//crates/sandbox-providers:sandbox-providers",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state"
         ]
@@ -1469,7 +1472,8 @@ CRATES = {
         "deps": [
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-providers:sandbox-providers",
-            "//third-party/rust:async-trait"
+            "//third-party/rust:async-trait",
+            "//third-party/rust:tokio"
         ],
         "when": {},
         "optional": {},

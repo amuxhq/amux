@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::provider::{Facts, From, Listing, MachineName, MachineRef, Power, ProviderError, Size};
+use crate::provider::{
+    Facts, From, Listing, MachineName, MachineRef, Power, ProviderError, RunOutput, Size,
+};
 
 /// Milliseconds on the clock of whoever asks.
 pub type Ms = u64;
@@ -25,11 +27,40 @@ const LOOK_FOR_LINK: Ms = 5_000;
 /// How long a machine that was told what it should be has to link before it
 /// is told again.
 const TELL_AGAIN: Ms = 60_000;
+/// How long a machine may run and not take what it is told before that is
+/// said: its disk may come after it, or its network.
+const UNTOLD: Ms = 3 * 60_000;
+/// The longest between tries of that.
+const TRY_TELLING: Ms = 8_000;
 /// How long a machine may run and never link before it is restarted, once.
 const RESTART: Ms = 3 * 60_000;
 /// The waits after a provider that was busy.
 const FIRST_WAIT: Ms = 2_000;
 const LONGEST_WAIT: Ms = 60_000;
+
+/// What is run on a machine for [`Do::Tell`], with its config on standard
+/// input. Its last line is the machine's key, in hex.
+pub const APPLY: &str = "command -v amux >/dev/null \\
+  || curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
+exec amux internal sandbox apply";
+
+/// The key a machine answered [`APPLY`] with, or why it is to be asked
+/// again.
+pub fn told(ran: &RunOutput) -> Result<Vec<u8>, ProviderError> {
+    let last = |said: &[u8]| -> String {
+        let said = String::from_utf8_lossy(said);
+        said.trim().lines().last().unwrap_or_default().to_owned()
+    };
+    let key = last(&ran.stdout);
+    let key = (0..key.len() / 2)
+        .map(|at| u8::from_str_radix(key.get(2 * at..2 * at + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()
+        .filter(|key| !key.is_empty() && ran.exit_code == 0);
+    key.ok_or_else(|| ProviderError::Busy {
+        retry_after: None,
+        said: last(&ran.stderr),
+    })
+}
 
 /// What was asked of the provider for this sandbox.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -129,6 +160,8 @@ pub struct Device {
     owes: bool,
     /// When it was last told, since it last came up.
     told_at: Option<Ms>,
+    /// Since when it has been told and not taken it.
+    untold_since: Option<Ms>,
     /// When it was first seen running, since it last came up.
     up_at: Option<Ms>,
     /// It has linked since it last came up.
@@ -286,7 +319,10 @@ impl Device {
         };
         self.wait = 0;
         self.not_before = 0;
-        self.trouble = None;
+        // That it is there does not mean that it takes what it is told.
+        if !(what == Do::List && self.untold_since.is_some()) {
+            self.trouble = None;
+        }
         match (what, done) {
             (Do::List, Done::Listed(listing)) => self.listed(entry, &listing, now),
             (Do::Create(_) | Do::Start(..), _) => {
@@ -307,6 +343,7 @@ impl Device {
             (Do::Tell { .. }, _) => {
                 self.owes = false;
                 self.told_at = Some(now);
+                self.untold_since = None;
                 self.not_before = now + LOOK;
             }
             (Do::Name | Do::KeepSeen | Do::Forget | Do::List, _) => {}
@@ -319,6 +356,16 @@ impl Device {
         // Whatever was tried may have been done: what is there is looked at
         // before anything else is.
         self.view = View::Unknown;
+        if let (Some(Do::Tell { .. }), ProviderError::Busy { .. }) = (&what, &error) {
+            let since = *self.untold_since.get_or_insert(now);
+            // Let grow by the looks at it between, which reset the wait.
+            let waited = (now - since).clamp(LOOK, TRY_TELLING);
+            self.not_before = now + waited;
+            if now - since >= UNTOLD {
+                self.trouble = Some(error);
+            }
+            return;
+        }
         self.wait = (self.wait * 2).clamp(FIRST_WAIT, LONGEST_WAIT);
         match &error {
             // What it was to be made from is not there. Asking again will not
@@ -336,13 +383,6 @@ impl Device {
                 retry_after: Some(after),
                 ..
             } => self.wait = self.wait.max(after.as_millis() as Ms),
-            // A machine that only just came up takes no command yet, which
-            // is no trouble to tell anybody of.
-            ProviderError::Busy { .. } if matches!(what, Some(Do::Tell { .. })) => {
-                self.wait = LOOK;
-                self.not_before = now + LOOK;
-                return;
-            }
             ProviderError::SignIn { .. } | ProviderError::Plan { .. } => self.wait = LONGEST_WAIT,
             ProviderError::TooManyAwake { .. } | ProviderError::Busy { .. } => {}
         }
@@ -388,6 +428,7 @@ impl Device {
 
     fn went_down(&mut self) {
         self.told_at = None;
+        self.untold_since = None;
         self.up_at = None;
         self.has_linked = false;
     }

@@ -11,7 +11,6 @@ use tonic::transport::Channel;
 use tonic::{Code, Request};
 
 use crate::peer_server::Pair;
-use crate::support::*;
 
 /// What `path` answers a call from `channel` for `caller` with no message
 /// in it: a refusal comes before any reading of one, and hundreds of small
@@ -41,6 +40,14 @@ fn by<T>(message: T, caller: Option<&wire::Caller>) -> Request<T> {
     request
 }
 
+fn device(name: &str, edge: &node::Edge) -> wire::SharedDevice {
+    wire::SharedDevice {
+        name: name.into(),
+        pubkey: edge.public_key().to_vec(),
+        ..wire::SharedDevice::default()
+    }
+}
+
 /// Every call there is, by path.
 fn every_path() -> Vec<String> {
     let set = FileDescriptorSet::decode(wire::DESCRIPTOR_SET).unwrap();
@@ -67,8 +74,7 @@ async fn a_sandbox_reaches_only_the_agent_that_started_it() {
     pair.laptop_edge
         .assign(
             pair.desk_runtime.host(),
-            pair.desk_edge.public_key().to_vec(),
-            "desk".into(),
+            device("desk", &pair.desk_edge),
             Role::Controller,
         )
         .await
@@ -76,8 +82,7 @@ async fn a_sandbox_reaches_only_the_agent_that_started_it() {
     pair.desk_edge
         .assign(
             pair.laptop_runtime.host(),
-            pair.laptop_edge.public_key().to_vec(),
-            "box".into(),
+            device("box", &pair.laptop_edge),
             Role::Sandbox {
                 started_for: Some(*pair.coder.id.as_bytes()),
             },

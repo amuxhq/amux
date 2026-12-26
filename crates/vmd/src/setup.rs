@@ -176,9 +176,7 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
         } else {
             clear(&root.join("pool"))?;
             make_pool(root, choices.disk_bytes)?;
-            // The last tenth is kept so that machines already running have
-            // room to go on when no more may start.
-            choices.disk_bytes / 10
+            0
         };
         let config = Config {
             memory_mib: choices.memory_mib,

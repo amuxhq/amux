@@ -1,0 +1,106 @@
+# Sandboxes on a server
+
+*For anyone changing how a person's own Linux server holds sandboxes: the
+root service, its machines, and what survives what.*
+
+Each sandbox on a server is a virtual machine run by Firecracker. An agent has
+the run of its machine and starts Docker in it, so a container would be too
+thin a wall. Three parts share the work:
+
+- `vm-core` decides, from what is seen of one machine, the next step for it,
+  and whether another machine fits. It does nothing itself.
+- `vmd` is the root service, `amux vmd`. It does the steps, and answers
+  `MachineService` on `/run/amux-vmd.sock`, which only the server's own amux
+  may open.
+- The server's ordinary daemon passes `MachineService` calls from paired
+  devices to that socket unread. It runs agents, so it never has root.
+
+`sandbox-providers`' `Server` is the other end: `MachineService` as one more
+sandbox provider.
+
+## Turning it on
+
+`sudo amux setup sandboxes` checks the server (x86-64, KVM, systemd, cgroup
+version 2), asks for the memory and disk sandboxes may take, and installs:
+
+| Where | What |
+| --- | --- |
+| `/usr/local/libexec/amux` | A copy of amux that only root can change, and Firecracker |
+| `/var/lib/amuxvm` | The settings, the image and every machine |
+| `amux-vmd.service` | Runs `amux vmd` |
+| user `amux-vm` | What Firecracker runs as |
+
+Running it again changes the limits and takes up the amux it is run from;
+updating amux does not change the copy root runs. `--off` stops everything and
+removes all of the above, sandboxes included.
+
+Disks are cloned whole, which takes a filesystem with reflinks. Where the
+server's has none, one file of the chosen size is formatted as XFS and mounted
+at `/var/lib/amuxvm/store`. It is allocated in full, so that nothing else on
+the server can fill the room machines count on.
+
+## The image
+
+`sandbox/` makes an ordinary container image, the same one for every provider
+that takes an image. `vmd` downloads the one named in `sandbox/image.txt` by
+digest, unpacks it into a disk, and takes Ubuntu's kernel out to start
+machines with. amux, Claude Code and Codex come on a second, read-only disk
+the server makes, so a newer amux needs no new image; a machine takes the
+newest one when it starts from disk.
+
+## One machine's steps
+
+A machine's folder is all that is known of it: `disk`, `memory/` when it has
+been saved, `disk.before` while it wakes. Every operation and every recovery is
+the same loop: look at the folder and the process, ask `vm-core` for the next
+step, take it. There is no journal of steps, so a service killed anywhere goes
+on from what it finds.
+
+**Sleeping:** stop writes to the disk, pause, write memory to a new folder,
+swap it with the old one, end the process. Firecracker writes only the pages
+in use, over a clone of the last memory file.
+
+**Waking:** clone the disk, start an empty Firecracker, mark the memory used,
+load it, wait for an answer, drop the clone, connect the network. The network
+comes last: while the clone exists nobody has seen what the machine did since,
+so going back to the clone loses nothing anyone knows of. The memory is marked
+before it is loaded, because the same memory loaded twice against a disk that
+moved on corrupts it.
+
+**What is kept:**
+
+| What happens | Programs | Files |
+| --- | --- | --- |
+| The service is killed or updated | Kept | Kept |
+| Sleep and wake | Kept | Kept |
+| The server restarts while a machine is asleep | Kept, if the kernel, Firecracker and processor are the same | Kept |
+| The server loses power while a machine is awake | Start again | As after a power cut on any computer: what was synced |
+| Memory can't be saved or loaded | Start again | Kept |
+
+## Limits
+
+Each awake machine counts for its full memory. When the next one doesn't fit,
+the caller is told that another must sleep first. Memory files of machines
+asleep for over a day are dropped, oldest first, when disk is short; those
+machines then start from disk.
+
+A tenth of the disk is kept free besides, for running machines to go on
+writing to. When half of that is gone, every awake machine is put to sleep,
+while there is still room to save them: a full disk would fail under all of
+them at once, whichever filled it. None wakes until something is deleted.
+
+## Network
+
+Each machine has a link of its own to the server and a private address. It
+reaches the internet and nothing else: not the server, not the network the
+server is on, not another machine. Names are resolved by the server's own
+resolver, through an address on the machine's link.
+
+## Trying it on a server
+
+`vmd-proof` (`crates/vmd/src/bin`) is not shipped. On a server with sandboxes
+on, `vmd-proof cycles` puts machines to sleep and wakes them while it kills
+the service at random; `cuts` kills everything at once; `many` keeps many
+asleep; `fills` has one machine fill the disk beside a busy one. In
+`crates/node`, `sandbox_accounts::a_servers_machines_are_used_over_the_link_to_it`
+is ignored elsewhere and goes the whole way a device does.

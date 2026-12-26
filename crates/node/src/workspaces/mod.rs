@@ -30,7 +30,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use daemon_core::workspaces::{
@@ -150,6 +150,8 @@ pub struct Workspaces {
     // out of scope on Windows: wt
     #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
     wt: wt::WtBackend,
+    /// On a sandbox, what makes the checkout it is for.
+    checkout: Option<Arc<dyn Maker>>,
     tidying: Mutex<()>,
 }
 
@@ -165,7 +167,16 @@ impl Workspaces {
             // out of scope on Windows: wt
             #[cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))]
             wt: wt::WtBackend::new(host, wt_home),
+            checkout: None,
             tidying: Mutex::new(()),
+        }
+    }
+
+    /// The same backends, on a sandbox that `checkout` makes the checkout of.
+    pub(crate) fn of_a_sandbox(self, checkout: Arc<dyn Maker>) -> Self {
+        Self {
+            checkout: Some(checkout),
+            ..self
         }
     }
 
@@ -178,6 +189,7 @@ impl Workspaces {
         match kind {
             Kind::Folder | Kind::Wt => None,
             Kind::Git => Some(&self.git),
+            Kind::Checkout => self.checkout.as_deref(),
         }
     }
 
@@ -188,7 +200,7 @@ impl Workspaces {
             return Some(&self.wt);
         }
         match kind {
-            Kind::Folder | Kind::Wt => None,
+            Kind::Folder | Kind::Wt | Kind::Checkout => None,
             Kind::Git => Some(&self.git),
         }
     }
@@ -202,6 +214,11 @@ impl Workspaces {
         name: &str,
         from: &StartFrom,
     ) -> Result<Planned, PlanRefusal> {
+        if let Some(checkout) = &self.checkout
+            && let Some(planned) = checkout.plan(folder, name, from)?
+        {
+            return Ok(planned);
+        }
         if toplevel(folder).is_none() {
             return Err(refused(
                 wire::ErrorCode::FailedPrecondition,

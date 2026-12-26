@@ -681,7 +681,7 @@ impl Daemon {
     pub(crate) fn arm_tidy(&mut self, row: &store::AgentRow, out: &mut Vec<Output>) {
         let made_here = AgentId::from_slice(&row.agent.agent)
             .and_then(|agent| self.workspaces.core.view_of(member(agent)))
-            .is_some_and(|view| view.made_here);
+            .is_some_and(|view| view.made_here && view.workspace.kind.tidies());
         if made_here && !self.timers.armed.contains(&TimerId::Tidy) {
             self.arm(TimerId::Tidy, row.filed_at_ms as u64 + TIDY_AFTER_MS, out);
         }
@@ -725,7 +725,7 @@ impl Daemon {
     /// while one of them is not, or it was already tidied away.
     fn settled_at(&self, workspace: &Key) -> Option<i64> {
         let view = self.workspaces.core.view(workspace)?;
-        if !view.made_here || view.away {
+        if !view.made_here || !workspace.kind.tidies() || view.away {
             return None;
         }
         let mut latest = None;

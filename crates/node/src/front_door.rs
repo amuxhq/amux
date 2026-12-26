@@ -14,14 +14,14 @@ use uuid::Uuid;
 use wire::installation_service_server::{InstallationService, InstallationServiceServer};
 use wire::{
     AnswerAskRequest, AnswerAskResponse, AnswerOnboardingRequest, AnswerOnboardingResponse,
-    AnswerSignInRequest, AnswerSignInResponse, BindProfileRequest, BindProfileResponse,
-    CreateProfileRequest, CreateProfileResponse, DeleteProfileRequest, DeleteProfileResponse,
-    Empty, ErrorCode, GetInstallationRequest, GetInstallationResponse, GetSettingsRequest,
-    GetSettingsResponse, ListProfilesRequest, ListProfilesResponse, RenameProfileRequest,
-    RenameProfileResponse, ShutdownRequest, ShutdownResponse, SignInRequest, SignInResponse,
-    SubscribeAsksRequest, SubscribeAsksResponse, SubscribeOnboardingRequest,
-    SubscribeOnboardingResponse, SubscribeProfilesRequest, SubscribeProfilesResponse,
-    UpdateSettingsRequest, UpdateSettingsResponse,
+    AnswerSignInRequest, AnswerSignInResponse, ApplySandboxRequest, ApplySandboxResponse,
+    BindProfileRequest, BindProfileResponse, CreateProfileRequest, CreateProfileResponse,
+    DeleteProfileRequest, DeleteProfileResponse, Empty, ErrorCode, GetInstallationRequest,
+    GetInstallationResponse, GetSettingsRequest, GetSettingsResponse, ListProfilesRequest,
+    ListProfilesResponse, RenameProfileRequest, RenameProfileResponse, ShutdownRequest,
+    ShutdownResponse, SignInRequest, SignInResponse, SubscribeAsksRequest, SubscribeAsksResponse,
+    SubscribeOnboardingRequest, SubscribeOnboardingResponse, SubscribeProfilesRequest,
+    SubscribeProfilesResponse, UpdateSettingsRequest, UpdateSettingsResponse,
 };
 
 use crate::account_service::OverHttps;
@@ -136,6 +136,27 @@ impl InstallationService for FrontDoor {
     type SignInStream = EventStream<SignInResponse>;
     type SubscribeAsksStream = EventStream<SubscribeAsksResponse>;
     type SubscribeOnboardingStream = EventStream<SubscribeOnboardingResponse>;
+
+    async fn apply_sandbox(
+        &self,
+        request: Request<ApplySandboxRequest>,
+    ) -> Result<Response<ApplySandboxResponse>, Status> {
+        let config = request.into_inner().config.unwrap_or_default();
+        let hosted = self.registry.installation()?.sandbox();
+        let Some((runtime, sandboxed)) = hosted else {
+            let message = "this computer is not a sandbox";
+            return Err(failed(ErrorCode::FailedPrecondition, message));
+        };
+        sandboxed
+            .apply(&runtime, config)
+            .await
+            .map_err(crate::grpc::status)?;
+        let edge = runtime.edge();
+        let pubkey = edge.map(|edge| edge.public_key().to_vec());
+        Ok(Response::new(ApplySandboxResponse {
+            pubkey: pubkey.unwrap_or_default(),
+        }))
+    }
 
     async fn get_settings(
         &self,

@@ -702,6 +702,17 @@ fn tidy(run: &mut Run, settled: &[u8]) -> Vec<Output> {
     })
 }
 
+#[test]
+fn a_sandboxs_checkout_is_never_tidied_away() {
+    let mut run = Run::new();
+    run.added(1, Kind::Checkout, true);
+    let out = run.step(Input::Tidy {
+        workspace: key(Kind::Checkout),
+        settled: vec![member(1)],
+    });
+    assert_eq!(out, vec![]);
+}
+
 fn tidied(run: &mut Run, removed: bool) -> Vec<Output> {
     run.step(Input::Tidied {
         workspace: key(Kind::Git),

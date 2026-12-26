@@ -1585,6 +1585,7 @@ impl CoreThread {
         match work {
             ShellWork::Wrote => runtime.wrote(),
             ShellWork::RecentDirectory => runtime.refresh_folders(),
+            ShellWork::Behind { generation } => runtime.behind(generation),
             ShellWork::Sourcing { agent, open } => runtime.sourcing(agent, open),
             ShellWork::Hosts { entries } => runtime.hosts_published(entries),
             ShellWork::ReplicaDropped { agent } => runtime.replica_dropped(&agent),

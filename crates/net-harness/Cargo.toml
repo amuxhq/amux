@@ -23,6 +23,7 @@ os = { workspace = true, features = ["async"] }
 patience = { workspace = true }
 prost = { workspace = true }
 provider-fakes = { workspace = true }
+sandbox-fakes = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 release = { workspace = true, features = ["test-key"] }
@@ -50,6 +51,8 @@ app-core = { workspace = true }
 app-driver = { workspace = true }
 app-phone = { workspace = true }
 interpret = { workspace = true, features = ["testkind"] }
+sandbox-core = { workspace = true }
+sandbox-providers = { workspace = true }
 ui-state = { workspace = true }
 ui-format = { workspace = true }
 

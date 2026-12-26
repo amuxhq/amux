@@ -34,6 +34,7 @@ impl Status {
             ErrorReason::HostUnreachable | ErrorReason::VersionMismatch | ErrorReason::Refused => {
                 Code::FailedPrecondition
             }
+            ErrorReason::Asleep => Code::Unavailable,
             ErrorReason::PaymentRequired | ErrorReason::SystemPermission => Code::PermissionDenied,
         };
         let info = ErrorInfo {

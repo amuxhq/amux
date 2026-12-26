@@ -212,6 +212,7 @@ before that agent's process starts, so the provider finds its conversation
 under the folder it filed it by. What is lost is what is made again without
 it, build output above all.
 
+- **A sandbox's own checkout stays.** It goes with its machine.
 - **Settled means every member.** One agent not settled keeps it, a child
   included, and settling one again starts the hour again. A subagent is
   settled as it finishes, so one with a worktree of its own loses that an

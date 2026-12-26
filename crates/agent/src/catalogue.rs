@@ -392,7 +392,13 @@ pub(crate) struct CodexProbe {
 
 impl CodexProbe {
     pub(crate) fn start(command: &Path) -> Result<Self, String> {
+        Self::start_in(command, None)
+    }
+
+    /// Started with a Codex home of its own, rather than the person's.
+    pub(crate) fn start_in(command: &Path, home: Option<&Path>) -> Result<Self, String> {
         let mut child = tokio::process::Command::new(command)
+            .envs(home.map(|home| ("CODEX_HOME", home)))
             .args(["app-server", "--listen", "stdio://"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -481,21 +487,26 @@ impl CodexProbe {
         self.send(ClientMessage::request(id.clone(), request))
             .await?;
         loop {
-            let line = crate::provider::read_line(&mut self.stdout, crate::provider::MAX_LINE)
-                .await
-                .ok_or("Codex ended before it answered")?
-                .map_err(|error| format!("reading Codex: {error}"))?;
-            if let Ok(ServerMessage::Response {
+            if let Some(ServerMessage::Response {
                 id: answered,
                 result,
                 ..
-            }) = codex_protocol::decode(&line)
+            }) = self.heard().await?
                 && answered == id
             {
                 let result = result.map_err(|error| error.message)?;
                 return codex_protocol::result(&result).map_err(|error| error.to_string());
             }
         }
+    }
+
+    /// The next thing the server says; none for a line that is no message.
+    pub(crate) async fn heard(&mut self) -> Result<Option<ServerMessage>, String> {
+        let line = crate::provider::read_line(&mut self.stdout, crate::provider::MAX_LINE)
+            .await
+            .ok_or("Codex ended before it answered")?
+            .map_err(|error| format!("reading Codex: {error}"))?;
+        Ok(codex_protocol::decode(&line).ok())
     }
 }
 

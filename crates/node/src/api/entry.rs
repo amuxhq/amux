@@ -14,6 +14,7 @@ use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 
 use futures_util::future::BoxFuture;
+use link_layer::trust::Role;
 use tonic::body::Body;
 use tonic::codegen::http;
 use tonic::service::Routes;
@@ -22,7 +23,9 @@ use tower::steer::Steer;
 use tower::util::BoxCloneService;
 use tower::{Layer, Service, ServiceExt as _};
 
-use super::caller::{Caller, PairedDaemon, Surface, Unsettled, link_peer, surface_named};
+use super::caller::{
+    Caller, OnlyAbout, PairedDaemon, Surface, Unsettled, link_peer, surface_named,
+};
 use crate::carry::Carrier;
 use crate::grpc::{status, upgrade, wire_error};
 use crate::runtime::ProfileRuntime;
@@ -193,9 +196,57 @@ impl Service<http::Request<Body>> for Settle {
         let (entry, runtime) = (self.entry, self.runtime.clone());
         Box::pin(async move {
             settle(entry, &runtime, &mut request).await;
+            if entry == Entry::Link
+                && let Err(refusal) = hold_to_role(&runtime, &mut request)
+            {
+                return Ok(refusal.into_http());
+            }
             inner.oneshot(request).await
         })
     }
+}
+
+/// What a sandbox may ask of a device that controls it, by path. An agent
+/// has the run of the machine it is on, so it is held to what the agent
+/// here that started it needs of it: its report, its messages, and the
+/// files that agent sends with its own.
+const A_SANDBOX_MAY: [&str; 3] = [
+    "/amux.v1.PeerService/DeliverReport",
+    "/amux.v1.PeerService/FetchBlob",
+    "/amux.v1.AgentService/SendMessage",
+];
+
+/// Refuses a link's call its host's role does not let it make, before any
+/// handler sees it. A sandbox's call that may go on is marked with the one
+/// agent it may be about ([`OnlyAbout`]), and is never a person's.
+fn hold_to_role(
+    runtime: &Weak<ProfileRuntime>,
+    request: &mut http::Request<Body>,
+) -> Result<(), Status> {
+    // With no peer or no runtime there is a refusal already, which the
+    // service the call is for answers with.
+    let (Ok(peer), Some(runtime)) = (link_peer(request.extensions()), runtime.upgrade()) else {
+        return Ok(());
+    };
+    let Some(Role::Sandbox { started_for }) = runtime.driver().role(peer) else {
+        return Ok(());
+    };
+    let refused = || {
+        status(wire_error(
+            wire::ErrorCode::PermissionDenied,
+            "a sandbox may only report to the agent that started it",
+        ))
+    };
+    let person = matches!(
+        Caller::settled(request.extensions()),
+        Ok(Caller::Person { .. })
+    );
+    let agent = started_for.map(AgentId::from_bytes).ok_or_else(refused)?;
+    if person || !A_SANDBOX_MAY.contains(&request.uri().path()) {
+        return Err(refused());
+    }
+    request.extensions_mut().insert(OnlyAbout(agent));
+    Ok(())
 }
 
 /// Puts who `request` is for in its extensions, as `entry` settles it.

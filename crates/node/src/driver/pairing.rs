@@ -161,6 +161,14 @@ fn read_into_core<T: Holds + Send + 'static>(
 }
 
 impl Driver {
+    /// What `host` is to this one, for a host it trusts.
+    pub(crate) fn role(&self, host: crate::HostId) -> Option<link_layer::trust::Role> {
+        self.trust
+            .read()
+            .unwrap()
+            .role(uuid::Uuid::from_bytes(*host.as_bytes()))
+    }
+
     /// The trust store as the core last published it.
     pub(crate) fn trust(&self) -> SharedTrustStore {
         self.trust.clone()

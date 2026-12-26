@@ -13,6 +13,7 @@
 pub mod agent_sock;
 pub mod clock;
 pub mod ctl;
+pub mod given;
 pub mod local_socket;
 pub mod terminal;
 

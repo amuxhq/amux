@@ -30,6 +30,7 @@ mod host;
 mod notebook;
 mod program;
 mod provider;
+pub mod sign_in;
 pub mod spawns;
 mod tools;
 

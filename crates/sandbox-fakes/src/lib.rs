@@ -1,3 +1,67 @@
-//! A pretend provider that makes real daemons in folders.
+//! A pretend provider whose machines are real daemons, as awkward as the
+//! real providers are. [`rules`] says what it does; a keeper of machines
+//! carries that out.
 
 #![forbid(unsafe_code)]
+
+#[cfg(test)]
+mod deciding_tests;
+pub mod rules;
+
+use std::time::Duration;
+
+use sandbox_core::provider::{Facts, Size};
+
+/// Sleeps by itself, slowly, and forgets its memory after ten minutes.
+pub fn like_boat() -> rules::Traits {
+    rules::Traits {
+        facts: Facts {
+            deadline: Some(Duration::from_secs(2 * 60 * 60)),
+            sleeps_itself: Some("pretend-provider sleep".into()),
+            stays_awake: Some("pretend-provider stay-awake".into()),
+            idle: Duration::from_secs(2 * 60),
+            touch_every: Some(Duration::from_secs(10 * 24 * 60 * 60)),
+            default_size: Size {
+                cpus: 4,
+                memory_gb: 8,
+            },
+            sizes: vec![
+                Size {
+                    cpus: 2,
+                    memory_gb: 4,
+                },
+                Size {
+                    cpus: 4,
+                    memory_gb: 8,
+                },
+                Size {
+                    cpus: 8,
+                    memory_gb: 16,
+                },
+            ],
+            resizes: true,
+        },
+        stopping: Duration::from_secs(20),
+        memory: Some(Duration::from_secs(10 * 60)),
+        most_awake: 10,
+    }
+}
+
+/// Has to be stopped from outside, keeps its memory, and is one size for
+/// good.
+pub fn like_e2b() -> rules::Traits {
+    let boat = like_boat();
+    rules::Traits {
+        facts: Facts {
+            deadline: Some(Duration::from_secs(60 * 60)),
+            sleeps_itself: None,
+            stays_awake: None,
+            touch_every: None,
+            resizes: false,
+            ..boat.facts
+        },
+        stopping: Duration::from_millis(400),
+        memory: None,
+        most_awake: 20,
+    }
+}

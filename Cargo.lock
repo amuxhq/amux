@@ -122,13 +122,16 @@ dependencies = [
  "log-file",
  "os",
  "patience",
+ "portable-pty",
  "prost",
  "provider-fakes",
  "serde",
  "serde_json",
  "sha2",
+ "sign-ins",
  "source-tree",
  "tempfile",
+ "terminal",
  "thiserror 2.0.20",
  "tokio",
  "tonic",
@@ -3245,6 +3248,7 @@ dependencies = [
  "os",
  "patience",
  "prost",
+ "prost-types",
  "provider-fakes",
  "quinn",
  "rcgen",
@@ -3262,6 +3266,7 @@ dependencies = [
  "settings",
  "sha2",
  "shared-values",
+ "sign-ins",
  "source-tree",
  "store",
  "supervisor-core",
@@ -3273,6 +3278,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "tonic",
+ "tonic-prost",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -4318,6 +4324,7 @@ name = "provider-fakes"
 version = "0.1.0"
 dependencies = [
  "acp-protocol",
+ "base64 0.22.1",
  "claude-protocol",
  "codex-protocol",
  "jiff",
@@ -5061,8 +5068,14 @@ dependencies = [
 name = "sandbox-guest"
 version = "0.1.0"
 dependencies = [
+ "agent-dir",
+ "os",
+ "prost",
  "sandbox-core",
+ "serde_json",
  "shared-values",
+ "sign-ins",
+ "tempfile",
  "wire",
 ]
 
@@ -5300,6 +5313,16 @@ dependencies = [
  "ui-format",
  "ui-state",
  "wire",
+]
+
+[[package]]
+name = "sign-ins"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "jiff",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

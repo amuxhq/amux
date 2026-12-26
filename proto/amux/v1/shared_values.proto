@@ -100,6 +100,9 @@ message SharedSandboxProvider {
 // What a sandbox may have of one program's sign-in: `claude`, `codex`,
 // `github`, or an ACP agent's id.
 message SharedSignIn {
+  // Claude: the token `claude setup-token` made, or an API key. Codex: its
+  // pass, never what gets the next one, or an API key. GitHub: the token.
+  // An ACP agent: its API keys, a JSON object of the variables they go in.
   string secret = 1;
   // When it stops working, for one that does.
   optional int64 ends_at_ms = 2;

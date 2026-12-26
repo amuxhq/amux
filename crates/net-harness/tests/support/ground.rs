@@ -324,7 +324,8 @@ impl OnReal {
                 .collect(),
             times: real.times.clone(),
             // Two runs may start in one millisecond.
-            mark: format!("test-{:x}", now.as_nanos()),
+            // Cut short, for Sprites takes a machine's name of up to 64 bytes.
+            mark: format!("test-{:x}", now.as_nanos() % (1 << 44)),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
             starts: Mutex::new(0),

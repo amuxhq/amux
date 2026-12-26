@@ -500,10 +500,10 @@ fn two_turns() -> Vec<Step> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message() {
-    let world = World::new(&["desk"], quick(), two_turns()).await;
+    let world = World::new(&["desk"], quick(), many_turns()).await;
     let asked = Instant::now();
     world.start("desk").await;
-    world.until_says("desk", OPENED).await;
+    world.until_says("desk", "Reply 1.").await;
     world.ground.took("a start", asked);
     // Nobody picked one, and nobody may be there to ask. The pretend Claude
     // has no model that takes auto.
@@ -515,13 +515,16 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     assert_eq!(permission, Some("bypassPermissions"));
     drop(runtime);
     let generation = world.generation("desk").await;
-    world.until_power(Power::Asleep).await;
-    tokio::time::sleep(world.ground.asleep()).await;
-    let asked = Instant::now();
-    world.send("desk", "Close it.").await.unwrap();
-    world.until_says("desk", "It is closed.").await;
-    world.ground.took("a wake", asked);
-    assert_eq!(world.generation("desk").await, generation);
+    for (sleep, turns) in world.ground.sleeps().into_iter().zip(2..) {
+        world.until_power(Power::Asleep).await;
+        tokio::time::sleep(sleep).await;
+        let asked = Instant::now();
+        world.send("desk", "Again.").await.unwrap();
+        // Its words start over where a long sleep lost the machine's memory.
+        world.until_turns("desk", turns).await;
+        world.ground.took(&format!("a wake after {sleep:?}"), asked);
+        assert_eq!(world.generation("desk").await, generation);
+    }
     assert_eq!(world.machines().await.len(), 1);
     world.end().await;
 }
@@ -1388,9 +1391,10 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     world.end().await;
 }
 
-/// By hand alone, as it spends its owner's plan: the real Claude, on a
-/// machine that comes without it, answers a person's first message. The chat
-/// is starting until then, on a device that shows it from the start.
+/// By hand alone, as it spends its owner's plan: the real Claude answers a
+/// person's first message, on a machine that comes without it or with the
+/// provider's own, and another after a sleep. The chat is starting until the
+/// first answer, on a device that shows it from the start.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_claude_answers_on_a_new_machine() {
     let Some(real) = Real::with_real_agents() else {
@@ -1451,8 +1455,23 @@ async fn a_real_claude_answers_on_a_new_machine() {
     println!("model and permission: {answered:?}");
     world.until_says("desk", "42").await;
     assert_eq!(seen.into_inner().unwrap()[0], wire::Phase::Starting);
-    let versions = "claude --version; codex --version 2>&1 | head -1";
-    println!("{}", world.on_machine(versions).await);
+    // What runs, whatever is found by its name.
+    let which = "for claude in $(pgrep -x claude); do readlink /proc/$claude/exe; done; \
+        ls -l $(command -v claude codex); claude --version; codex --version 2>&1 | head -1";
+    println!("{}", world.on_machine(which).await);
+    for (sleep, turns) in world.ground.sleeps().into_iter().zip(2..) {
+        world.until_power(Power::Asleep).await;
+        tokio::time::sleep(sleep).await;
+        let asked = std::time::Instant::now();
+        let again = "What is 30 + 31? Answer with the number alone.";
+        world.send("desk", again).await.unwrap();
+        world.until_turns("desk", turns).await;
+        world.until_says("desk", "61").await;
+        world
+            .ground
+            .took(&format!("a real answer after {sleep:?}"), asked);
+        println!("{}", world.on_machine(which).await);
+    }
     drop((desk, service));
     world.end().await;
 }

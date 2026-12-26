@@ -86,7 +86,7 @@ def pack(certificate: Path, to: Path) -> None:
 def run(real: Path, story: str) -> int:
     named = json.loads(real.read_text())
     certificate = named["relay_ca"]
-    waits = named.get("asleep_secs", 0) + named.get("works_secs", 0)
+    waits = sum(named.get("asleep_secs", [])) + named.get("works_secs", 0)
     # The runner's own limit is for a machine that is a folder.
     command = subprocess.run(
         [BUCK2, "run", "//crates/net-harness:integration", "--emit-shell"]

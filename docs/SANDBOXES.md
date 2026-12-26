@@ -374,15 +374,18 @@ Then:
      "keys": "/path/to/keys"
    }
    ```
-   `provider` is `boat`, `sprites` or `e2b`. `asleep_secs` has the first story
-   leave its machine asleep for so long, and `works_secs` says how long the
-   turn takes in the one about a long turn. `times` is a file the first story
-   adds to: how long it was from asking to an answer, new and after a sleep.
+   `provider` is `boat`, `sprites` or `e2b`. `asleep_secs`, as
+   `[120, 900]`, has the first story leave its machine asleep for so long, one
+   sleep after another, and `works_secs` says how long the turn takes in the
+   one about a long turn. `times` is a file a story adds to: how long it was
+   from asking to an answer, new and after each sleep, and how long the
+   provider took over each call on the way.
    With `"real_agents": true` the machines get amux and nothing else, and it
    installs the real programs. That is for two stories only:
-   `a_real_claude_answers` asks one short question with the token on the
-   line `claude:` of the keys, which spends that plan, and
-   `a_phone_is_shown_the_real` begins the three sign-ins and finishes none.
+   `a_real_claude_answers` asks a short question, and another after each
+   sleep, with the token on the line `claude:` of the keys, which spends that
+   plan. It prints which programs the machine runs. The other,
+   `a_phone_is_shown_the_real`, begins the three sign-ins and finishes none.
 4. Run one story at a time:
 
    ```sh

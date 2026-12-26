@@ -1456,6 +1456,7 @@ fn deleting_a_sandbox_first_says_what_is_not_pushed() {
                 name: "fix-totals".into(),
                 commits: 2,
             }],
+            ..Default::default()
         };
         let holds = wire::PreviewDeleteSandboxResponse {
             unpushed: vec![shop],

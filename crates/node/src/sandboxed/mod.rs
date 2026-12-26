@@ -253,6 +253,7 @@ fn in_words(unpushed: &[wire::UnpushedWork]) -> String {
         ]
         .into_iter()
         .flatten()
+        .chain((!work.unknown.is_empty()).then(|| "what Git could not read".to_owned()))
         .collect();
         format!("{} in {}", parts.join(", "), work.folder)
     });

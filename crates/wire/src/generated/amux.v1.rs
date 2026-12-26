@@ -18967,6 +18967,10 @@ pub struct UnpushedWork {
     /// Commits on local branches that no remote has, by branch.
     #[prost(message, repeated, tag = "4")]
     pub branches: ::prost::alloc::vec::Vec<UnpushedBranch>,
+    /// Git could not say what is there, and why: there may be more than the
+    /// rest of this says.
+    #[prost(string, tag = "5")]
+    pub unknown: ::prost::alloc::string::String,
 }
 impl ::prost::Name for UnpushedWork {
     const NAME: &'static str = "UnpushedWork";
@@ -18980,6 +18984,7 @@ impl ::prost::Name for UnpushedWork {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnpushedBranch {
+    /// Empty for commits checked out on no branch.
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     #[prost(uint32, tag = "2")]

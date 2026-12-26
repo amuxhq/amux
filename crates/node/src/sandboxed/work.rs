@@ -376,37 +376,50 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
 }
 
 /// What the working tree at `tree` has that no remote does; none when that
-/// is nothing.
+/// is nothing. What Git could not say is never taken for nothing.
 pub(super) fn unpushed(tree: &Path) -> Option<UnpushedWork> {
-    let lines = |args: &[&str]| -> Vec<String> {
-        git(tree, args)
-            .map(|said| said.lines().map(str::to_owned).collect())
-            .unwrap_or_default()
-    };
-    let branches = lines(&["for-each-ref", "--format=%(refname:short)", "refs/heads"])
-        .into_iter()
-        .filter_map(|name| {
-            let branch = format!("refs/heads/{name}");
-            let ahead = [
-                "rev-list",
-                "--count",
-                &branch,
-                "--not",
-                "--remotes",
-                "--glob=refs/amux/pull/*",
-            ];
-            let commits = git(tree, &ahead).ok()?.parse().ok()?;
-            (commits > 0).then_some(wire::UnpushedBranch { name, commits })
-        })
-        .collect();
-    let work = UnpushedWork {
+    let mut work = UnpushedWork {
         folder: tree.display().to_string(),
-        changed_files: lines(&["status", "--porcelain", "--untracked-files=all"]).len() as u32,
-        stashes: lines(&["stash", "list"]).len() as u32,
-        branches,
+        ..UnpushedWork::default()
     };
-    let nothing = work.changed_files == 0 && work.stashes == 0 && work.branches.is_empty();
-    (!nothing).then_some(work)
+    if let Err(why) = look(tree, &mut work) {
+        work.unknown = why;
+    }
+    let nothing = UnpushedWork {
+        folder: work.folder.clone(),
+        ..UnpushedWork::default()
+    };
+    (work != nothing).then_some(work)
+}
+
+fn look(tree: &Path, work: &mut UnpushedWork) -> Result<(), String> {
+    let count = |args: &[&str]| git(tree, args).map(|said| said.lines().count() as u32);
+    // What was fetched of a pull request is on no branch of a remote's.
+    let ahead = |of: &str, besides: &[&str]| -> Result<u32, String> {
+        let ahead = ["rev-list", "--count", of, "--not", "--remotes"];
+        let pulls = "--glob=refs/amux/pull/*";
+        let said = git(tree, &[&ahead[..], &[pulls], besides].concat())?;
+        said.parse().map_err(|_| format!("git rev-list: {said}"))
+    };
+    work.changed_files = count(&["status", "--porcelain", "--untracked-files=all"])?;
+    work.stashes = count(&["stash", "list"])?;
+    let mut keep = |name: &str, commits| {
+        if commits > 0 {
+            let name = name.to_owned();
+            work.branches.push(wire::UnpushedBranch { name, commits });
+        }
+    };
+    let branches = git(
+        tree,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    )?;
+    for name in branches.lines() {
+        keep(name, ahead(&format!("refs/heads/{name}"), &[])?);
+    }
+    if git(tree, &["symbolic-ref", "--quiet", "HEAD"]).is_err() {
+        keep("", ahead("HEAD", &["--branches"])?);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -463,6 +476,38 @@ mod tests {
             commits: 1,
         };
         assert_eq!(found.branches, [sale]);
+    }
+
+    /// A commit made on no branch is as lost with the machine as any, and
+    /// counted once. A folder Git cannot read may hold anything.
+    #[test]
+    fn a_commit_on_no_branch_and_a_git_that_fails_are_not_taken_for_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        let origin = origin(home.path());
+        let clone = home.path().join("clone");
+        let (from, to) = (origin.display().to_string(), clone.display().to_string());
+        git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
+        git(&clone, &["config", "user.name", "Test"]).unwrap();
+        git(&clone, &["config", "user.email", "test@example.com"]).unwrap();
+        git(&clone, &["switch", "--quiet", "--detach"]).unwrap();
+        assert_eq!(unpushed(&clone), None);
+        let commit = ["commit", "--quiet", "--allow-empty", "-m", "Sale"];
+        git(&clone, &commit).unwrap();
+        let on = |name: &str, commits| wire::UnpushedBranch {
+            name: name.into(),
+            commits,
+        };
+        assert_eq!(unpushed(&clone).unwrap().branches, [on("", 1)]);
+        git(&clone, &["branch", "sale"]).unwrap();
+        git(&clone, &commit).unwrap();
+        assert_eq!(
+            unpushed(&clone).unwrap().branches,
+            [on("sale", 1), on("", 1)]
+        );
+
+        std::fs::write(clone.join(".git/index"), "torn").unwrap();
+        let found = unpushed(&clone).unwrap();
+        assert!(found.unknown.contains("git status"), "{found:?}");
     }
 
     /// A daemon that stopped halfway checks out again over what is there,

@@ -357,12 +357,18 @@ pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
         };
         let commits = at.branches.iter().map(|branch| {
             let commits = counted(branch.commits, "commit", "commits");
-            format!("{commits} on {}", branch.name)
+            match branch.name.as_str() {
+                "" => format!("{commits} on no branch"),
+                name => format!("{commits} on {name}"),
+            }
         });
         let changed = (at.changed_files > 0)
             .then(|| counted(at.changed_files, "changed file", "changed files"));
         let stashes = (at.stashes > 0).then(|| counted(at.stashes, "stash", "stashes"));
-        commits.chain(changed).chain(stashes).map(placed)
+        let unknown =
+            (!at.unknown.is_empty()).then(|| "Anything Git couldn’t read".to_owned());
+        let lines = commits.chain(changed).chain(stashes).chain(unknown);
+        lines.map(placed)
     });
     lines.collect()
 }
@@ -465,6 +471,7 @@ mod tests {
                 name: "fix-totals".into(),
                 commits: 2,
             }],
+            ..Default::default()
         };
         let lines = ["2 commits on fix-totals", "3 changed files", "1 stash"];
         assert_eq!(unpushed(std::slice::from_ref(&shop)), lines);
@@ -476,6 +483,18 @@ mod tests {
         assert_eq!(
             unpushed(&[shop, docs])[2..],
             ["1 stash in shop", "1 changed file in docs"]
+        );
+        let torn = wire::UnpushedWork {
+            branches: vec![wire::UnpushedBranch {
+                name: String::new(),
+                commits: 1,
+            }],
+            unknown: "git status: index file corrupt".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            unpushed(&[torn]),
+            ["1 commit on no branch", "Anything Git couldn’t read"]
         );
         assert!(unpushed(&[]).is_empty());
     }

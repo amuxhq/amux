@@ -236,6 +236,10 @@ impl Day {
         title: &'static str,
         step: impl AsyncFnOnce(&mut Self) -> Step,
     ) {
+        let only = self.real.as_ref().map_or(&[][..], |real| &real.only);
+        if !only.is_empty() && !only.contains(&number) {
+            return;
+        }
         println!("\n{number}. {title}");
         self.record.steps.push(Tried {
             number,
@@ -1310,16 +1314,29 @@ async fn writes_the_next_day(day: &mut Day) -> Step {
 
 /// Nothing is left that could stop the machine but its provider.
 async fn kills_amux(day: &mut Day) -> Step {
-    let Some(chat) = day.ten.get(2).cloned() else {
-        return day.not_run("there are none of the ten");
-    };
     if day.real.is_none() {
         return day.not_run("a pretend machine's amux is this computer's");
     }
+    let chat = match day.ten.get(2).cloned() {
+        Some(chat) => chat,
+        // This step is done without those before it.
+        None => {
+            day.pretends(&[], many_turns());
+            let chat = day.new_chat("alone");
+            let asked = day.task(&chat, "Say that you are there.");
+            let mut service = day.world.service(DESK).await;
+            service.start_task(asked).await.map_err(words)?;
+            day.first = Some(chat.clone());
+            let all = [chat.clone()];
+            let answered = |now: &Shown| now.replies > 0 && now.rests();
+            day.follows(DESK, &all, day.within(300), answered).await?;
+            chat
+        }
+    };
     day.types(DESK, &chat, "Say it again.").await?;
     // Whatever starts it again is ended with it.
-    let kills = "for try in 1 2 3 4 5; do pkill -9 -x amux; pkill -9 -f '/amux-test/amux '; \
-                 sleep 1; done; pgrep -x amux | wc -l";
+    let kills = "for try in 1 2 3 4 5; do pkill -9 -x amux; sleep 1; done; \
+                 pgrep -x amux | wc -l";
     let left = day.on(&chat, kills).await?;
     day.record.sees(format!(
         "amux is killed on the machine; {left} of its processes are left"

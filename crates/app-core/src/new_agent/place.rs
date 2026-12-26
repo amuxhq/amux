@@ -217,12 +217,12 @@ impl Points {
 }
 
 /// Whether sandboxes run this agent: those they have a sign-in for.
-pub(super) fn runs_in_sandboxes(provider: &str) -> bool {
+pub fn runs_in_sandboxes(provider: &str) -> bool {
     wire::agents::own_provider(provider).is_some()
 }
 
 /// An address a sandbox can clone: a local remote is a path.
-fn clones(remote: &str) -> bool {
+pub fn clones(remote: &str) -> bool {
     let mut parts = remote.split('/');
     let host = parts.next().unwrap_or_default();
     host.contains('.')

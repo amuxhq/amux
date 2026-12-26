@@ -16,6 +16,7 @@ mod browser;
 mod browser_host;
 mod config;
 mod connect;
+mod in_sandboxes;
 mod mac_app;
 mod pairing;
 mod panics;
@@ -43,6 +44,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use tonic::Code;
+use wire::start_from::At;
 
 use crate::verbs::CliAgent;
 
@@ -99,8 +101,28 @@ enum Command {
         /// new branch named after it, so it works without touching your
         /// checkout. A repository that uses wt gets a wt tree, and the
         /// worktree goes when its last agent is deleted.
-        #[arg(long)]
+        #[arg(long, group = "apart")]
         worktree: bool,
+        /// Start it in a sandbox: a machine of its own in the cloud or on
+        /// your server, with a clone of the directory's repository. It goes
+        /// on working when this device is off.
+        #[arg(
+            long,
+            group = "apart",
+            requires = "prompt",
+            conflicts_with_all = ["resume", "continue_newest"]
+        )]
+        sandbox: bool,
+        /// What the sandbox runs on: boat, sprites, e2b, or your server's
+        /// name. What this repository used last otherwise.
+        #[arg(long, value_name = "WHERE", requires = "sandbox")]
+        on: Option<String>,
+        /// Start the worktree or sandbox from this branch.
+        #[arg(long, requires = "apart", conflicts_with = "pr")]
+        branch: Option<String>,
+        /// Start the worktree or sandbox from this pull request.
+        #[arg(long, value_name = "NUMBER", requires = "apart")]
+        pr: Option<u32>,
         /// Its model; the device's default otherwise.
         #[arg(long)]
         model: Option<String>,
@@ -156,6 +178,11 @@ enum Command {
         /// uncommitted changes, losing them.
         #[arg(long)]
         discard_changes: bool,
+    },
+    /// Connect what sandboxes run on, and list them.
+    Sandbox {
+        #[command(subcommand)]
+        command: SandboxCommand,
     },
     /// Save a report of this device into one directory: the records of
     /// amux's core, its agents and the chats on screen, and our own logs,
@@ -314,6 +341,22 @@ enum Command {
         #[command(subcommand)]
         command: Internal,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum SandboxCommand {
+    /// Connect something for sandboxes to run on.
+    ///
+    /// An account is opened with a key: this prints the page to make one on
+    /// and reads it. Your own Linux server is named as any paired device is,
+    /// once `sudo amux setup sandboxes` has run there.
+    Connect {
+        /// boat, sprites, e2b, or a paired server's name.
+        to: String,
+    },
+    /// How many sandboxes each repository has, and what they run on.
+    #[command(visible_alias = "ls")]
+    List,
 }
 
 #[derive(Debug, Subcommand)]
@@ -832,6 +875,10 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         name,
                         cwd,
                         worktree,
+                        sandbox,
+                        on,
+                        branch,
+                        pr,
                         model,
                         effort,
                         permission,
@@ -841,27 +888,34 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         continue_newest,
                         args,
                     } => {
-                        let selected = connect::profile(&config, profile).await?;
-                        verbs::create(
-                            &client,
-                            &selected.id,
-                            verbs::Create {
-                                agent,
-                                name,
-                                cwd,
-                                worktree,
-                                model,
-                                effort,
-                                permission,
-                                mode,
-                                prompt,
-                                resume,
-                                continue_newest,
-                                args,
-                            },
-                        )
-                        .await
+                        let host = connect::profile(&config, profile).await?.id;
+                        let create = verbs::Create {
+                            agent,
+                            name,
+                            cwd,
+                            model,
+                            effort,
+                            permission,
+                            mode,
+                            prompt,
+                            resume,
+                            continue_newest,
+                            args,
+                        };
+                        let from = (branch.map(At::Branch)).or(pr.map(At::PullRequest));
+                        let start_from = from.map(|at| wire::StartFrom { at: Some(at) });
+                        if sandbox {
+                            let on = on.as_deref();
+                            in_sandboxes::start(&client, &host, create, start_from, on).await
+                        } else {
+                            let new_worktree = worktree.then_some(wire::NewWorktree { start_from });
+                            verbs::create(&client, &host, create, new_worktree).await
+                        }
                     }
+                    Command::Sandbox { command } => match command {
+                        SandboxCommand::Connect { to } => in_sandboxes::connect(&client, &to).await,
+                        SandboxCommand::List => in_sandboxes::list(&client).await,
+                    },
                     Command::Send { agent, text } => {
                         verbs::send(&client, &agent, &text.join(" ")).await
                     }
@@ -1050,6 +1104,53 @@ mod tests {
         );
     }
 
+    /// A sandbox is told what to do as it is asked for, and work starts from
+    /// a branch or a pull request only where it has a copy of its own.
+    #[test]
+    fn new_starts_from_somewhere_only_apart_from_the_checkout() {
+        let new = |rest: &[&str]| {
+            let args = ["amux", "new", "claude"].iter().chain(rest);
+            Cli::try_parse_from(args).is_ok()
+        };
+        for taken in [
+            &["--sandbox", "--prompt", "fix it"][..],
+            &[
+                "--sandbox",
+                "--prompt",
+                "fix it",
+                "--on",
+                "boat",
+                "--pr",
+                "482",
+            ],
+            &["--sandbox", "--prompt", "fix it", "--branch", "main"],
+            &["--worktree", "--pr", "482"],
+            &["--worktree", "--branch", "main"],
+        ] {
+            assert!(new(taken), "{taken:?}");
+        }
+        for refused in [
+            &["--sandbox"][..],
+            &["--sandbox", "--prompt", "fix it", "--worktree"],
+            &["--sandbox", "--prompt", "fix it", "--continue"],
+            &[
+                "--sandbox",
+                "--prompt",
+                "fix it",
+                "--pr",
+                "1",
+                "--branch",
+                "b",
+            ],
+            &["--on", "boat"],
+            &["--worktree", "--on", "boat"],
+            &["--pr", "482"],
+            &["--branch", "main"],
+        ] {
+            assert!(!new(refused), "{refused:?}");
+        }
+    }
+
     /// `amux new` takes the permission and the mode apart.
     #[test]
     fn new_takes_a_permission_and_a_mode() {
@@ -1095,6 +1196,7 @@ mod tests {
                 "resume",
                 "rename",
                 "rm",
+                "sandbox",
                 "dump",
                 "pair",
                 "devices",

@@ -59,10 +59,10 @@ impl Target {
 /// What the person types, a line at a time. One thread reads it for the
 /// command's life, so a question that stops mattering is dropped without
 /// losing the answer to the next.
-struct Typed(tokio::sync::mpsc::UnboundedReceiver<String>);
+pub(crate) struct Typed(tokio::sync::mpsc::UnboundedReceiver<String>);
 
 impl Typed {
-    fn new() -> Typed {
+    pub(crate) fn new() -> Typed {
         let (lines, typed) = tokio::sync::mpsc::unbounded_channel();
         std::thread::spawn(move || {
             for line in std::io::stdin().lines() {
@@ -77,7 +77,7 @@ impl Typed {
 
     /// Asks a yes or no question; anything but yes is no, as is nothing more
     /// to read.
-    async fn yes(&mut self, question: &str) -> Result<bool> {
+    pub(crate) async fn yes(&mut self, question: &str) -> Result<bool> {
         // What was typed before the question was not an answer to it, except
         // from a script, which wrote its answers ahead.
         if std::io::stdin().is_terminal() {
@@ -101,7 +101,7 @@ impl Typed {
     }
 
     /// Reads a password, which the terminal does not show.
-    async fn secret(&mut self, prompt: &str) -> Result<Option<String>> {
+    pub(crate) async fn secret(&mut self, prompt: &str) -> Result<Option<String>> {
         let hidden = Hidden::start();
         let typed = tokio::select! {
             typed = self.line(prompt) => typed,
@@ -814,7 +814,7 @@ fn quoted(name: &str) -> String {
     }
 }
 
-fn fleet_of(hosts: Vec<HostEntry>) -> ui_state::FleetState {
+pub(crate) fn fleet_of(hosts: Vec<HostEntry>) -> ui_state::FleetState {
     let mut fleet = ui_state::FleetState::new();
     for host in hosts {
         fleet.update(ui_state::FleetMsg::Event(Box::new(wire::InventoryEvent {

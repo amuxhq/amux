@@ -640,7 +640,10 @@ fn a_key_copied_on_the_providers_page_connects_it_and_the_message_stays() {
     assert!(desk.sheet().working.is_none(), "that was no key");
     away(&mut desk, &format!("{}ff", key()));
     let refused = desk.sheet().problem.clone();
-    assert_eq!(refused.as_deref(), Some("This key isn’t one of ours."));
+    assert_eq!(
+        refused.as_deref(),
+        Some("That key didn’t work: This key isn’t one of ours.")
+    );
     away(&mut desk, &format!(" {}\n", key()));
     assert!(desk.no_sheet());
     let id = key().into_bytes();

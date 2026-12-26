@@ -534,7 +534,12 @@ impl Sandboxes {
                     Stage::Opening => sheet.working = Some("Opening the page…".to_owned()),
                     Stage::Checking => sheet.working = Some("Connecting…".to_owned()),
                     Stage::Waiting => {}
-                    Stage::Refused(words) => sheet.problem = Some(words.clone()),
+                    Stage::Refused(said) => {
+                        sheet.problem = Some(match &it.to {
+                            To::Account(_) => words::key_refused(said),
+                            To::Server(_) => said.clone(),
+                        });
+                    }
                     Stage::Failed(words) => {
                         sheet.problem = Some(words.clone());
                         let again = match &it.to {

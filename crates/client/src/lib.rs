@@ -35,6 +35,7 @@ mod host;
 mod installation;
 mod local;
 mod reviews;
+mod sandboxes;
 mod status;
 pub mod terminals;
 mod transport;
@@ -51,6 +52,7 @@ pub use host::{Agent, Host, HostAgents};
 pub use installation::Installation;
 pub use local::{Drafts, Inventory, Sessions};
 pub use reviews::AgentReviews;
+pub use sandboxes::Sandboxes;
 pub use status::NotSent;
 use tonic::Status;
 use tonic::body::Body;
@@ -182,6 +184,11 @@ impl Client {
     /// The profile's administration, on its own node only.
     pub fn admin(&self) -> Admin {
         Admin::new(self.conn(Address::Node))
+    }
+
+    /// Sandboxes, on the profile's own node only.
+    pub fn sandboxes(&self) -> Sandboxes {
+        Sandboxes::new(self.conn(Address::Node))
     }
 
     /// The host services of host `host_id`: what it offers, and making an

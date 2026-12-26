@@ -24,7 +24,7 @@ impl ProviderKind {
         }
     }
 
-    pub(super) fn wire(self) -> wire::SandboxProviderKind {
+    pub fn wire(self) -> wire::SandboxProviderKind {
         match self {
             Self::Boat => wire::SandboxProviderKind::Boat,
             Self::Sprites => wire::SandboxProviderKind::Sprites,
@@ -146,6 +146,11 @@ pub(crate) fn program(id: &str) -> &str {
 /// `github.com/acme/shop` as a person says it.
 pub(crate) fn repository(address: &str) -> &str {
     address.rsplit('/').next().unwrap_or(address)
+}
+
+/// What a provider says of a key is a word or two: `unauthorized`.
+pub(super) fn key_refused(said: &str) -> String {
+    format!("That key didn’t work: {said}")
 }
 
 pub(super) fn key_ended(provider: &str) -> String {

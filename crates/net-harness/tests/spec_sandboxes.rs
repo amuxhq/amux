@@ -810,8 +810,9 @@ async fn a_machine_nobody_here_knows_is_found_and_taken_up() {
         let runtime = world.net.runtime(device).unwrap();
         runtime.tidy_sandboxes().await;
         let strange: Vec<_> = runtime.strange_machines().into_values().flatten().collect();
-        let known = device == "desk";
-        assert_eq!(strange.contains(&machine.name), !known, "{device}");
+        // A real provider says how old it is, and it is not a day.
+        let asked_about = device == STRANGER && !world.ground.is_real();
+        assert_eq!(strange.contains(&machine.name), asked_about, "{device}");
     }
     let account = world.account.as_bytes().to_vec();
     let asked = wire::DeleteMachineRequest {

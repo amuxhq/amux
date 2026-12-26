@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use prost::Message as _;
 use sandbox_guest::disk::{self, Secret};
-use sandbox_guest::{env_files, sign_ins};
+use sandbox_guest::{env_files, scripts, sign_ins};
 use wire::SandboxConfig;
 
 use super::setup::{IS_SET_UP, secrets};
@@ -61,7 +61,8 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     });
 
     let places = places(root);
-    env_files::apply(&places, &[], &repository.address, &folder)?;
+    let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
+    env_files::apply(&places, &[], &repository.address, &folder, is_tracked)?;
     sign_ins::apply(&places, &[])?;
     forget_but(root, &["bin", IS_SET_UP, CLEANING])?;
     blank_machine_id();

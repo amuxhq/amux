@@ -313,6 +313,10 @@ fn clone(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String>
     Ok(folder)
 }
 
+/// What the clone's own Git settings keep the task's branch under, once it is
+/// checked out.
+const CHECKED_OUT: &str = "amux.checked-out";
+
 /// The repository, cloned if it is not there, on a branch of its own.
 fn check_out(
     work: &Path,
@@ -329,28 +333,25 @@ fn check_out(
             git(&folder, &["config", key, value])?;
         }
     }
-    let there = format!("refs/heads/{branch}");
-    if git(&folder, &["rev-parse", "--verify", "--quiet", &there]).is_ok() {
-        // Made by an earlier try, or the clone's own: where it is, it stays,
-        // with whatever was done on it.
-        if git(&folder, &["symbolic-ref", "--quiet", "HEAD"]).as_deref() != Ok(&there) {
-            git(&folder, &["switch", "--quiet", branch])?;
-        } else if git(&folder, &["ls-files"]).is_ok_and(|files| files.is_empty()) {
-            git(&folder, &["reset", "--quiet", "--hard"])?;
-        }
+    if git(&folder, &["config", "--get", CHECKED_OUT]).as_deref() == Ok(branch) {
+        // By an earlier try: whatever was done since stays as it is.
         return Ok(folder);
     }
     let commit = crate::workspaces::start_commit(&folder, from)?;
-    // What setting it up changed on a disk that was copied is nobody's work.
+    // What setting it up changed on a disk that was copied is nobody's work,
+    // and a branch of that name is the clone's own.
     let switch = [
         "switch",
         "--quiet",
         "--discard-changes",
-        "--create",
+        "--force-create",
         branch,
         &commit,
     ];
     git(&folder, &switch)?;
+    // The clone's own follows origin's, where nobody means this one to go.
+    let _ = git(&folder, &["branch", "--quiet", "--unset-upstream", branch]);
+    git(&folder, &["config", CHECKED_OUT, branch])?;
     Ok(folder)
 }
 
@@ -364,7 +365,9 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
     if !folder.join(".git").exists() {
         return Ok(());
     }
-    env_files::apply(&places(root), &config.values, &repository.address, &folder)
+    let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
+    let (places, address) = (places(root), &repository.address);
+    env_files::apply(&places, &config.values, address, &folder, is_tracked)
         .map_err(|error| format!("putting its .env files in place: {error}"))?;
     for path in env_files::env_paths(&config.values, &repository.address) {
         scripts::leave_out(&folder, path)
@@ -501,5 +504,43 @@ mod tests {
         );
         let text = std::fs::read_to_string(folder.join("shop.js")).unwrap();
         assert_eq!(text, "not yet");
+    }
+
+    /// A clone comes with the default branch, which a task may be named as.
+    /// It starts where it was asked to all the same, on a new disk and on one
+    /// where the repository was set up before.
+    #[test]
+    fn a_task_named_as_the_default_branch_starts_where_it_was_asked_to() {
+        let home = tempfile::tempdir().unwrap();
+        let origin = origin(home.path());
+        git(&origin, &["switch", "--quiet", "--create", "theirs"]).unwrap();
+        std::fs::write(origin.join("shop.js"), "theirs").unwrap();
+        git(&origin, &["commit", "--quiet", "--all", "-m", "Theirs"]).unwrap();
+        git(&origin, &["update-ref", "refs/pull/7/head", "theirs"]).unwrap();
+        git(&origin, &["switch", "--quiet", "main"]).unwrap();
+        let from = origin.display().to_string();
+        let repository = SandboxRepository {
+            address: "example.com/acme/shop".into(),
+            git_name: "Ada".into(),
+            git_email: "ada@example.com".into(),
+            ..SandboxRepository::default()
+        };
+        for was_set_up in [false, true] {
+            let work = home.path().join(format!("work-{was_set_up}"));
+            let folder = work.join("shop");
+            std::fs::create_dir_all(&work).unwrap();
+            let to = folder.display().to_string();
+            git(&work, &["clone", "--quiet", "--no-checkout", &from, &to]).unwrap();
+            if was_set_up {
+                check_out_alone(&work, &repository).unwrap();
+            }
+            check_out(&work, &repository, "main", &StartFrom::PullRequest(7)).unwrap();
+            let text = std::fs::read_to_string(folder.join("shop.js")).unwrap();
+            assert_eq!(text, "theirs", "set up before: {was_set_up}");
+            let branch = git(&folder, &["branch", "--show-current"]).unwrap();
+            assert_eq!(branch, "main");
+            // An ordinary push of it is not one to origin's `main`.
+            git(&folder, &["rev-parse", "--verify", "main@{upstream}"]).unwrap_err();
+        }
     }
 }

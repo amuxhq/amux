@@ -31,7 +31,7 @@ fn calls(tool: &str, input: Value) -> Step {
     })
 }
 
-fn starts(name: &str) -> Step {
+pub(crate) fn starts(name: &str) -> Step {
     starts_with(name, json!({}))
 }
 
@@ -46,7 +46,7 @@ fn starts_with(name: &str, more: Value) -> Step {
 }
 
 /// Works for `ms`, and says that the shop is open.
-fn opens_after(ms: u64) -> Vec<Step> {
+pub(crate) fn opens_after(ms: u64) -> Vec<Step> {
     vec![
         text("On it."),
         Step::Pause { ms },
@@ -59,7 +59,7 @@ fn opens_after(ms: u64) -> Vec<Step> {
 
 /// The agent on the desk that starts the others. It takes what they send it
 /// as turns of their own.
-async fn lead(world: &mut World, mut first: Vec<Step>) {
+pub(crate) async fn lead(world: &mut World, mut first: Vec<Step>) {
     checkout(world, SHOP);
     first.push(Step::TurnEnd);
     let lead = AgentDecl::new("lead", "desk")
@@ -70,7 +70,7 @@ async fn lead(world: &mut World, mut first: Vec<Step>) {
 }
 
 /// Where the lead works: a folder whose origin is `repository`.
-fn checkout(world: &World, repository: &str) {
+pub(crate) fn checkout(world: &World, repository: &str) {
     let folder = world.net.host("desk").unwrap().work.join("shop");
     std::fs::create_dir_all(&folder).unwrap();
     let origin = format!("https://{repository}");
@@ -84,7 +84,7 @@ fn checkout(world: &World, repository: &str) {
     }
 }
 
-async fn rows(world: &World, device: &str) -> Vec<AgentRow> {
+pub(crate) async fn rows(world: &World, device: &str) -> Vec<AgentRow> {
     let runtime = world.net.runtime(device).unwrap();
     let rows = runtime.read_store(|store| store.agents().unwrap()).await;
     rows.unwrap()
@@ -130,7 +130,7 @@ async fn items(world: &World, key: store::AgentKey) -> Vec<wire::Item> {
 }
 
 /// Everything the lead has said, been sent and been answered.
-async fn heard(world: &World) -> String {
+pub(crate) async fn heard(world: &World) -> String {
     let items = lead_items(world).await;
     items
         .iter()

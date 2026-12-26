@@ -40,7 +40,9 @@ file; the chat, which opens at once; the entry, last. It then picks the
 machine's name, keeps it in the entry, and creates the machine by that name.
 An answer that is lost costs nothing, since asking again by the same name
 finds the machine. Until the sandbox has its work only that device creates or
-tells it: another would make a second machine with nothing to put on it.
+tells it: another would make a second machine with nothing to put on it. So a
+phone locked straight after goes on until the sandbox has it, for as long as
+the system lets an app do so.
 
 **Once `seen`, a machine is never made again.** If it is not in the listing
 after that, and still isn't ten seconds later, it is lost and the chat says so. A new one would have the same
@@ -388,6 +390,20 @@ proposes is said yes to. Run it by its whole name,
 `"real_agents": true`, a `repository` (`github.com/<owner>/<name>`), where that
 is private a `repository_key` that opens it and nothing else, and
 `"works_secs": 1500`. It spends minutes of a Claude plan.
+
+`spec_ten_steps::the_ten_steps_of_a_persons_day` is a person's day from
+connecting a provider to deleting everything, with a phone and a computer: the
+phone locked straight after Start, ten sandboxes at once, a terminal, a preview
+and a review, a machine deleted at the provider's, amux killed inside one with
+every device off, both kinds of chat settled and written to the next day, the
+phone removed. It asserts nothing and goes on after a step that fails. What a
+person would have seen, and when, is left in the folder `record` names, as
+`story.txt` and `steps.json`, with the chats and how long each machine was up.
+It needs what the story of a real Claude does, with `"works_secs": 90000`,
+`next_day_secs`, how long the settled chats are left, and `next_day`, a file it
+also waits for. With `AMUX_TEST_TEN_STEPS=<folder>` and nothing else set it is
+told on the pretend provider within three minutes, but for the two steps that
+need a real one.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.

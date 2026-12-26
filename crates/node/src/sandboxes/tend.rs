@@ -491,13 +491,16 @@ impl ProfileRuntime {
         // Its work, and the key it is to answer under, until it has them. One
         // that answers a link has both, though the device that handed them
         // over may have gone before it wrote so.
-        let task = match sandbox.told || self.is_linked(unit.id) {
+        let mut task = match sandbox.told || self.is_linked(unit.id) {
             true => SandboxConfig::default(),
             false => self.task_for(unit.id).ok_or_else(|| ProviderError::Busy {
                 retry_after: None,
                 said: "the device that started it has not finished doing so".into(),
             })?,
         };
+        if let Some(repository) = &mut task.repository {
+            self.say_who_commits(repository).await;
+        }
         Ok(SandboxConfig {
             sandbox_id: unit.id.as_bytes().to_vec(),
             machine: sandbox

@@ -29,5 +29,7 @@ mod spec_shared;
 mod spec_sign_in_offers;
 mod spec_subagents;
 mod spec_suspension;
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
+mod spec_ten_steps;
 mod spec_tunnels;
 mod spec_workspaces;

@@ -181,6 +181,13 @@ impl ProfileRuntime {
         Ok(said.map(Ok).boxed())
     }
 
+    /// The name and address commits are made with by the account sandboxes
+    /// are signed in to GitHub with, where there is one and GitHub says.
+    pub(crate) async fn github_committer(&self) -> Option<(String, String)> {
+        let token = self.github_token()?;
+        github::committer(&self.launch().github_api, token).await
+    }
+
     /// The sign-in sandboxes have with GitHub.
     fn github_token(&self) -> Option<String> {
         let name = format!("{SIGN_IN}{GITHUB}");

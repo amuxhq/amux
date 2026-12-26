@@ -279,6 +279,14 @@ mod phone {
             crate::feed(&phone, input)
         }
 
+        /// Whether a sandbox started on this phone has yet to be handed its
+        /// work, which a phone put away waits for as it does for a preview
+        /// ([`crate::previews_live`]).
+        pub fn starts_a_sandbox(&self) -> bool {
+            let phone = self.phone.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            phone.is_some_and(|phone| phone.embedded().starts_a_sandbox())
+        }
+
         /// Brings one agent's replica current for a push notification without
         /// pulling any other agent. Blocks until the stream reports caught up
         /// or `timeout_ms` elapses.

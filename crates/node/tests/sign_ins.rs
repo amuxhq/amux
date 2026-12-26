@@ -8,7 +8,7 @@ use futures_util::StreamExt as _;
 use node::{Daemon, Launch, ProfileRuntime};
 use prost::Message as _;
 use provider_fakes::dispatch::{self, Plan};
-use provider_fakes::sign_in::{CLAUDE_CODE, Vendor, claude_token, codex_pass};
+use provider_fakes::sign_in::{CLAUDE_CODE, Vendor, claude_token, codex_pass, codex_pass_of};
 use support::synthetic::quiet_launch;
 use support::*;
 use tokio::sync::mpsc;
@@ -191,5 +191,37 @@ async fn the_owning_computer_renews_codexs_pass_once() {
     // Nothing more is due, so nothing more is asked of OpenAI.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(mac.vendor.renewals(), 1);
+    mac.stop().await;
+}
+
+/// Its person signed this computer's Codex in to another account since, which
+/// they never gave sandboxes.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_accounts_pass_is_never_shared_by_a_renewal() {
+    let mac = Device::start().await;
+    let now = jiff::Timestamp::now().as_second();
+    let old = codex_pass(now - 6 * DAY_S, now + 4 * DAY_S);
+    let works = codex_pass_of("work", now - 6 * DAY_S, now + 4 * DAY_S);
+    mac.vendor.signed_in_to_codex(&works);
+    let next = codex_pass_of("work", now, now + 10 * DAY_S);
+    mac.vendor.next_codex_pass(&next);
+    let sign_in = SharedSignIn {
+        secret: old.clone(),
+        ends_at_ms: Some((now + 4 * DAY_S) * 1000),
+        renewed_by_host_id: mac.runtime.host().as_bytes().to_vec(),
+    };
+    let shared = mac.runtime.shared();
+    shared
+        .set("sign-in/codex", sign_in.encode_to_vec())
+        .unwrap();
+    tokio::time::timeout(PATIENCE, async {
+        while mac.vendor.renewals() == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("Codex to be asked");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(mac.kept("codex").unwrap().secret, old);
     mac.stop().await;
 }

@@ -163,7 +163,11 @@ impl ProfileRuntime {
             .as_ref()
             .and_then(|starter| starter.agent.as_ref());
         let waits = waits.map(|agent| agent.incarnation);
-        let (git_name, git_email) = git_person().await;
+        // A phone has no Git to ask.
+        let (git_name, git_email) = match self.launch().runs_programs {
+            true => git_person().await,
+            false => Default::default(),
+        };
         let repository = (!sandbox.repository.is_empty()).then(|| SandboxRepository {
             address: sandbox.repository.clone(),
             start_from: sandbox.start_from.clone(),
@@ -233,7 +237,7 @@ impl ProfileRuntime {
         }
     }
 
-    /// The account a task runs on: the one named, else the one the
+    /// The account a task runs on: the one named and no other, else the one the
     /// repository's last ran on, else the one last used at all, else the only
     /// one there is.
     pub(super) fn provider_for(
@@ -252,10 +256,18 @@ impl ProfileRuntime {
             let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
             (known, repository(list, address), newest)
         });
-        let named = Some(named).filter(|named| !named.is_empty());
+        if !named.is_empty() {
+            return match known.contains(&named) {
+                true => Ok(named),
+                false => Err(wire_error(
+                    ErrorCode::FailedPrecondition,
+                    "where this sandbox was to run is no longer connected",
+                )),
+            };
+        }
         let last = last.map(|repository| repository.provider_id);
         let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
-        let usual = named.or(last).filter(|id| known.contains(id));
+        let usual = last.filter(|id| known.contains(id));
         usual
             .or(newest.filter(|id| known.contains(id)))
             .or_else(|| known.first().filter(|_| known.len() == 1).cloned())
@@ -304,9 +316,37 @@ impl ProfileRuntime {
         self.task_path(id).exists()
     }
 
+    /// Whether a sandbox started here has yet to be handed its work, which
+    /// no other device can do.
+    pub fn starts_a_sandbox(&self) -> bool {
+        let tasks = std::fs::read_dir(self.dir().join(TASKS));
+        tasks.is_ok_and(|mut tasks| tasks.next().is_some())
+    }
+
     /// What the sandbox `id`, started here, is still to be handed.
     pub(super) fn task_for(&self, id: HostId) -> Option<SandboxConfig> {
         SandboxConfig::decode(&*std::fs::read(self.task_path(id)).ok()?).ok()
+    }
+
+    /// Has the commits made in a sandbox be by its person's GitHub account
+    /// where the device that started it could not say who they are by. Asked
+    /// as the task is handed over, so that the chat opens without waiting for
+    /// GitHub; without an answer Git makes a name up from the machine's.
+    pub(super) async fn say_who_commits(&self, repository: &mut SandboxRepository) {
+        if !repository.git_name.is_empty() && !repository.git_email.is_empty() {
+            return;
+        }
+        let Some((name, email)) = self.github_committer().await else {
+            return;
+        };
+        for (known, github) in [
+            (&mut repository.git_name, name),
+            (&mut repository.git_email, email),
+        ] {
+            if known.is_empty() {
+                *known = github;
+            }
+        }
     }
 
     /// The sandbox `id` has its task, or never will.

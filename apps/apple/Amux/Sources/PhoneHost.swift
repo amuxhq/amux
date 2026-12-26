@@ -298,7 +298,8 @@ final class PhoneHost {
         }
     }
 
-    private static let previewGrace = Duration.seconds(25)
+    /// How long the app goes on after it is put away. iOS gives about 30 s.
+    private static let grace = Duration.seconds(25)
 
     private func waitForStart() async {
         guard let group = startGroup else { return }
@@ -308,8 +309,8 @@ final class PhoneHost {
     }
 
     func suspending() async {
-        let until = ContinuousClock.now + Self.previewGrace
-        while previewsLive(), ContinuousClock.now < until {
+        let until = ContinuousClock.now + Self.grace
+        while previewsLive() || phone?.startsASandbox() == true, ContinuousClock.now < until {
             try? await Task.sleep(for: .milliseconds(250))
             if foreground { return }
         }

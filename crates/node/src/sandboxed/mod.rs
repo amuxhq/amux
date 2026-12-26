@@ -108,6 +108,7 @@ pub fn forget(root: &Path) -> std::io::Result<()> {
 /// Two machines with one id are taken for one by what runs on them. The next
 /// that starts with this disk gets its own ([`make`]).
 fn blank_machine_id() {
+    // out of scope on Windows: holding sandboxes
     if cfg!(target_os = "linux") {
         // Only root may.
         let _ = std::fs::write("/etc/machine-id", "");

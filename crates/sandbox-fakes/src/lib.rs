@@ -4,19 +4,19 @@
 
 #![forbid(unsafe_code)]
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod boat_tests;
 pub mod checks;
 #[cfg(test)]
 mod deciding_tests;
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod e2b_tests;
 pub mod folders;
 pub mod rules;
 pub mod serve;
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod sprites_tests;
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod stand_in;
 pub mod tape;
 

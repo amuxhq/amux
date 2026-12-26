@@ -355,7 +355,7 @@ exec pkill -KILL -f "$2""#;
     let (rest, last) = text.split_at(text.len() - 1);
     let mut watcher = Command::new("sh");
     // Out of reach of what ends the story with all its processes.
-    #[cfg(unix)]
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     std::os::unix::process::CommandExt::process_group(&mut watcher, 0);
     watcher
         .args(["-c", WATCH, "ends-with"])
@@ -423,7 +423,7 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
         } else if kind.is_file() {
             std::fs::copy(entry.path(), &into)?;
         } else if kind.is_symlink() {
-            #[cfg(unix)]
+            #[cfg(unix)] // out of scope on Windows: holding sandboxes
             std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &into)?;
         }
     }

@@ -66,7 +66,7 @@ pub fn clean(root: &Path) -> std::io::Result<Vec<String>> {
     forget_but(root, &["bin", IS_SET_UP, CLEANING])?;
     blank_machine_id();
 
-    let found = disk::search(&whole()?, &secrets, &[kept.clone()])?;
+    let found = disk::search(&whole()?, &secrets, std::slice::from_ref(&kept))?;
     if found.is_empty() {
         os::fs::write_durably(&root.join(CLEANED), b"")?;
         std::fs::remove_file(kept)?;

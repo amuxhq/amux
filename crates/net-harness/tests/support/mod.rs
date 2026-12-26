@@ -4,7 +4,7 @@
 
 #![allow(dead_code)]
 
-#[cfg(unix)]
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
 pub mod ground;
 
 use std::sync::Arc;

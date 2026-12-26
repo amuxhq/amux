@@ -731,13 +731,15 @@ PY"#;
     let machine = machine.unwrap().id.clone();
     let size = provider.facts().default_size;
     let ran = world.until("what was spent", || async {
-        match provider.run(&machine, ADDS_UP, b"").await {
-            Ok(ran) => Ok(ran),
-            Err(error) => {
-                let _ = provider.start(&machine, size).await;
-                Err(error)
-            }
-        }
+        // Asked just as it falls asleep, it answers only much later.
+        let ran = provider.run(&machine, ADDS_UP, b"");
+        let why = match tokio::time::timeout(Duration::from_secs(20), ran).await {
+            Ok(Ok(ran)) => return Ok(ran),
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => "it does not answer".to_owned(),
+        };
+        let _ = provider.start(&machine, size).await;
+        Err(why)
     });
     String::from_utf8(ran.await.unwrap().stdout).unwrap()
 }

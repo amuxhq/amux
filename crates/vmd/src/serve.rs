@@ -78,7 +78,10 @@ async fn prepare(service: Arc<Service>, amux: PathBuf) {
         let said = |said| service.say(said);
         let got = async {
             if !has_image {
-                service.image_is(image::ready(&store.join("images"), &image, said).await?);
+                let images = store.join("images");
+                let current = image::ready(&images, &image, said).await?;
+                service.image_is(current.clone());
+                image::keep_only(&images, &current)?;
                 has_image = true;
             }
             let tools = store.join("tools");

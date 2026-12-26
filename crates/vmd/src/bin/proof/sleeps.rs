@@ -27,12 +27,12 @@ fi
 [ -e /run/noise ] || head -c 100M /dev/urandom > /run/noise
 md5sum < /run/noise > /run/noise.sum
 cat > /run/busy.sh <<'X'
-( i=0; while :; do i=$((i+1)); echo $i > /run/count; sleep .05; done ) &
+( i=0; while :; do i=$((i+1)); echo $i > /run/count.new; mv /run/count.new /run/count; sleep .05; done ) &
 ( while :; do runuser -u postgres -- pgbench -n -c 2 -T 600; sleep .2; done ) &
 i=$(runuser -u postgres -- psql -qAtc 'select coalesce(max(n),0) from ledger')
 while :; do
   i=$((i+1))
-  runuser -u postgres -- psql -qc "insert into ledger values ($i)" && echo $i > /run/ledger
+  runuser -u postgres -- psql -qc "insert into ledger values ($i)" && echo $i > /run/ledger.new && mv /run/ledger.new /run/ledger
   sleep .02
 done
 X
@@ -354,7 +354,7 @@ pub async fn fills(memory_mib: u32) -> Result<()> {
 /// at a time.
 pub async fn many(count: usize, memory_mib: u32) -> Result<()> {
     let names: Vec<_> = (0..count).map(|n| format!("many-{n}")).collect();
-    let fill = "head -c 150M /dev/urandom > /run/noise; md5sum < /run/noise > /run/noise.sum; \
+    let fill = "set -e; head -c 70M /dev/urandom > /run/noise; md5sum < /run/noise > /run/noise.sum; \
                 cat /proc/sys/kernel/random/boot_id";
     let check = "cat /proc/sys/kernel/random/boot_id; md5sum < /run/noise | cmp - /run/noise.sum";
     let mut boots = Vec::new();

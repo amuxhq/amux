@@ -2,6 +2,7 @@
 //! checked out and set up. Each part is done once for a disk and is nothing
 //! to do again, so a device that says it twice changes nothing.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -375,24 +376,94 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
     Ok(())
 }
 
-/// What the working tree at `tree` has that no remote does; none when that
-/// is nothing. What Git could not say is never taken for nothing.
-pub(super) fn unpushed(tree: &Path) -> Option<UnpushedWork> {
-    let mut work = UnpushedWork {
-        folder: tree.display().to_string(),
-        ..UnpushedWork::default()
-    };
-    if let Err(why) = look(tree, &mut work) {
-        work.unknown = why;
-    }
-    let nothing = UnpushedWork {
-        folder: work.folder.clone(),
-        ..UnpushedWork::default()
-    };
-    (work != nothing).then_some(work)
+/// The working tree `folder` is in, or was in where it is gone.
+fn tree_of(folder: &Path) -> Option<PathBuf> {
+    let tree = folder.ancestors().find(|at| at.join(".git").exists())?;
+    crate::plain_paths::canonical(tree).ok()
 }
 
-fn look(tree: &Path, work: &mut UnpushedWork) -> Result<(), String> {
+/// The repositories in `folder`, down to `depth` folders below it. One in
+/// another's checkout is that one's business.
+fn clones(folder: &Path, depth: usize, found: &mut BTreeSet<PathBuf>) {
+    if let Some(tree) = tree_of(folder) {
+        found.insert(tree);
+        return;
+    }
+    let Some(below) = depth.checked_sub(1) else {
+        return;
+    };
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        // Programs keep clones of what they install in their own folders.
+        let hidden = name.to_string_lossy().starts_with('.') || name == "node_modules";
+        if !hidden && entry.file_type().is_ok_and(|of| of.is_dir()) {
+            clones(&entry.path(), below, found);
+        }
+    }
+}
+
+/// How far down a person's or an agent's own clone is looked for.
+const DEPTH: usize = 3;
+
+/// Every working tree on the machine that may hold work: those of `folders`,
+/// where its chats work, of `known`, where earlier ones did, and whatever was
+/// cloned where the repository is or in the home folder.
+pub(super) fn trees(folders: &[PathBuf], known: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let at_work = folders.iter().chain(known);
+    let mut trees: BTreeSet<PathBuf> = at_work.filter_map(|folder| tree_of(folder)).collect();
+    for folder in std::iter::once(work_folder()).chain(std::env::home_dir()) {
+        clones(&folder, DEPTH, &mut trees);
+    }
+    trees
+}
+
+/// What `trees`, and the working trees Git made beside them, have that no
+/// remote does. What Git could not say is never taken for nothing.
+pub(super) fn unpushed(trees: &BTreeSet<PathBuf>) -> Vec<UnpushedWork> {
+    let mut looked = BTreeSet::new();
+    let mut found = Vec::new();
+    for tree in trees {
+        if looked.contains(tree) {
+            continue;
+        }
+        let beside = beside(tree);
+        let others = beside.iter().flatten().filter(|at| *at != tree);
+        for at in std::iter::once(tree).chain(others) {
+            looked.insert(at.clone());
+            let mut work = UnpushedWork {
+                folder: at.display().to_string(),
+                ..UnpushedWork::default()
+            };
+            let nothing = work.clone();
+            // They share their branches and stashes, which are said once.
+            let said = match &beside {
+                Ok(_) => look(at, at == tree, &mut work),
+                Err(why) => Err(why.clone()),
+            };
+            if let Err(why) = said {
+                work.unknown = why;
+            }
+            if work != nothing {
+                found.push(work);
+            }
+        }
+    }
+    found
+}
+
+/// The working trees of the repository `tree` is one of. One whose folder is
+/// gone has nothing left in it.
+fn beside(tree: &Path) -> Result<Vec<PathBuf>, String> {
+    let listed = git(tree, &["worktree", "list", "--porcelain"])?;
+    let trees = listed.lines().filter_map(|line| {
+        let tree = Path::new(line.strip_prefix("worktree ")?);
+        let is_there = tree.join(".git").exists();
+        is_there.then(|| crate::plain_paths::canonical(tree).ok())?
+    });
+    Ok(trees.collect())
+}
+
+fn look(tree: &Path, shared: bool, work: &mut UnpushedWork) -> Result<(), String> {
     let count = |args: &[&str]| git(tree, args).map(|said| said.lines().count() as u32);
     // What was fetched of a pull request is on no branch of a remote's.
     let ahead = |of: &str, besides: &[&str]| -> Result<u32, String> {
@@ -402,19 +473,18 @@ fn look(tree: &Path, work: &mut UnpushedWork) -> Result<(), String> {
         said.parse().map_err(|_| format!("git rev-list: {said}"))
     };
     work.changed_files = count(&["status", "--porcelain", "--untracked-files=all"])?;
-    work.stashes = count(&["stash", "list"])?;
     let mut keep = |name: &str, commits| {
         if commits > 0 {
             let name = name.to_owned();
             work.branches.push(wire::UnpushedBranch { name, commits });
         }
     };
-    let branches = git(
-        tree,
-        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-    )?;
-    for name in branches.lines() {
-        keep(name, ahead(&format!("refs/heads/{name}"), &[])?);
+    if shared {
+        let all = ["for-each-ref", "--format=%(refname:short)", "refs/heads"];
+        for name in git(tree, &all)?.lines() {
+            keep(name, ahead(&format!("refs/heads/{name}"), &[])?);
+        }
+        work.stashes = count(&["stash", "list"])?;
     }
     if git(tree, &["symbolic-ref", "--quiet", "HEAD"]).is_err() {
         keep("", ahead("HEAD", &["--branches"])?);
@@ -454,7 +524,8 @@ mod tests {
         git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
         git(&clone, &["config", "user.name", "Test"]).unwrap();
         git(&clone, &["config", "user.email", "test@example.com"]).unwrap();
-        assert_eq!(unpushed(&clone), None);
+        let in_clone = || unpushed(&BTreeSet::from([clone.clone()])).pop();
+        assert_eq!(in_clone(), None);
 
         std::fs::write(clone.join("shop.js"), "2").unwrap();
         git(&clone, &["stash", "--quiet"]).unwrap();
@@ -469,13 +540,42 @@ mod tests {
         for file in ["shop.js", "new/a", "new/b"] {
             std::fs::write(clone.join(file), "3").unwrap();
         }
-        let found = unpushed(&clone).unwrap();
+        let found = in_clone().unwrap();
         assert_eq!((found.changed_files, found.stashes), (3, 1));
         let sale = wire::UnpushedBranch {
             name: "sale".into(),
             commits: 1,
         };
         assert_eq!(found.branches, [sale]);
+    }
+
+    /// Every tree of a repository is looked in from any one of them, and what
+    /// they share is said once. A clone is found below a folder of nobody's.
+    #[test]
+    fn a_worktree_and_a_clone_no_chat_is_in_are_looked_in() {
+        let home = tempfile::tempdir().unwrap();
+        let home = crate::plain_paths::canonical(home.path()).unwrap();
+        let shop = origin(&home.join("code"));
+        let aside = home.join("aside");
+        let to = aside.display().to_string();
+        git(&shop, &["worktree", "add", "--quiet", "-b", "sale", &to]).unwrap();
+        for tree in [&shop, &aside] {
+            std::fs::write(tree.join("till.txt"), "12.40").unwrap();
+        }
+        let found = unpushed(&BTreeSet::from([aside.clone()]));
+        let of = |work: &UnpushedWork| (PathBuf::from(&work.folder), work.changed_files);
+        assert_eq!(
+            found.iter().map(of).collect::<Vec<_>>(),
+            [(aside.clone(), 1), (shop.clone(), 1)]
+        );
+        let branches: Vec<usize> = found.iter().map(|work| work.branches.len()).collect();
+        assert_eq!(branches, [2, 0]);
+
+        let mut there = BTreeSet::new();
+        clones(&home, DEPTH, &mut there);
+        assert_eq!(there, BTreeSet::from([aside, shop.clone()]));
+        // Its folder went, and the rest of the checkout is there.
+        assert_eq!(tree_of(&shop.join("gone/too")), Some(shop));
     }
 
     /// A commit made on no branch is as lost with the machine as any, and
@@ -489,24 +589,22 @@ mod tests {
         git(home.path(), &["clone", "--quiet", &from, &to]).unwrap();
         git(&clone, &["config", "user.name", "Test"]).unwrap();
         git(&clone, &["config", "user.email", "test@example.com"]).unwrap();
+        let in_clone = || unpushed(&BTreeSet::from([clone.clone()])).pop();
         git(&clone, &["switch", "--quiet", "--detach"]).unwrap();
-        assert_eq!(unpushed(&clone), None);
+        assert_eq!(in_clone(), None);
         let commit = ["commit", "--quiet", "--allow-empty", "-m", "Sale"];
         git(&clone, &commit).unwrap();
         let on = |name: &str, commits| wire::UnpushedBranch {
             name: name.into(),
             commits,
         };
-        assert_eq!(unpushed(&clone).unwrap().branches, [on("", 1)]);
+        assert_eq!(in_clone().unwrap().branches, [on("", 1)]);
         git(&clone, &["branch", "sale"]).unwrap();
         git(&clone, &commit).unwrap();
-        assert_eq!(
-            unpushed(&clone).unwrap().branches,
-            [on("sale", 1), on("", 1)]
-        );
+        assert_eq!(in_clone().unwrap().branches, [on("sale", 1), on("", 1)]);
 
         std::fs::write(clone.join(".git/index"), "torn").unwrap();
-        let found = unpushed(&clone).unwrap();
+        let found = in_clone().unwrap();
         assert!(found.unknown.contains("git status"), "{found:?}");
     }
 

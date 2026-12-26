@@ -994,6 +994,45 @@ async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
     world.end().await;
 }
 
+/// What the first chat left in the repository is asked about when the last
+/// one goes, wherever that one works, and so is a clone an agent made
+/// somewhere of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_is_not_deleted_over_work_of_a_chat_that_went_before() {
+    let world = World::new(&["desk"], quick(), two_turns()).await;
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    let another = wire::CreateAgentRequest {
+        folder: "/".into(),
+        provider: "claude".into(),
+        ..wire::CreateAgentRequest::default()
+    };
+    let sandbox = desk.host(world.sandbox.as_bytes());
+    let another = sandbox.agents().create(another).await.unwrap();
+    let another = wire::AgentRef {
+        host_id: another.host_id,
+        agent_id: another.agent_id,
+    };
+    let own = "git init -q ~/notes && echo 1 > ~/notes/a && echo 2 > ~/notes/b";
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt && {own}"))
+        .await;
+    desk.agent(&world.chat()).delete(false).await.unwrap();
+
+    let refused = desk.agent(&another).delete(false).await.unwrap_err();
+    let refused = refused.to_string();
+    for left in ["1 changed file in ", "2 changed files in "] {
+        assert!(refused.contains(left), "{refused}");
+    }
+    assert_eq!(world.machines().await.len(), 1);
+
+    desk.agent(&another).delete(true).await.unwrap();
+    drop(desk);
+    world.until_nowhere().await;
+    world.end().await;
+}
+
 /// Each of two devices has what the sandbox has after every sleep, whichever
 /// of them woke it.
 #[tokio::test(flavor = "multi_thread")]

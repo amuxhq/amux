@@ -365,8 +365,7 @@ pub(crate) fn unpushed(work: &[wire::UnpushedWork]) -> Vec<String> {
         let changed = (at.changed_files > 0)
             .then(|| counted(at.changed_files, "changed file", "changed files"));
         let stashes = (at.stashes > 0).then(|| counted(at.stashes, "stash", "stashes"));
-        let unknown =
-            (!at.unknown.is_empty()).then(|| "Anything Git couldn’t read".to_owned());
+        let unknown = (!at.unknown.is_empty()).then(|| "Anything Git couldn’t read".to_owned());
         let lines = commits.chain(changed).chain(stashes).chain(unknown);
         lines.map(placed)
     });

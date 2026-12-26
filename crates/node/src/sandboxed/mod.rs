@@ -11,6 +11,7 @@
 //! it was, and nothing of it is in the store or the core, which reports
 //! carry copies of.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -221,6 +222,8 @@ fn is_online(runtime: &ProfileRuntime, host: &[u8]) -> bool {
         .is_some_and(|entry| matches!(entry.reach(), Some(wire::trusted::Reach::Online(_))))
 }
 
+/// In the root, where on the machine there may be work.
+const TREES: &str = "trees";
 /// In the root, once the sandbox's last chat was deleted.
 const IS_OVER: &str = "over";
 
@@ -279,6 +282,7 @@ pub(crate) struct Sandboxed {
     part: Mutex<SetUpKept>,
     /// The repository is being set up here, on a clean machine.
     trying: AtomicBool,
+    trees: Arc<Mutex<BTreeSet<PathBuf>>>,
     state: watch::Sender<SandboxState>,
     /// One telling at a time.
     applying: tokio::sync::Mutex<()>,
@@ -313,6 +317,11 @@ impl Sandboxed {
         let part = setup::kept(root)?;
         let mut state = SandboxState::default();
         setup::says(&part, &mut state);
+        let trees = match std::fs::read(root.join(TREES)) {
+            Ok(trees) => serde_json::from_slice(&trees)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
+            Err(error) => return Err(error),
+        };
         Ok(kept(root)?.map(|config| {
             Arc::new(Self {
                 root: root.to_owned(),
@@ -321,6 +330,7 @@ impl Sandboxed {
                 now: Mutex::default(),
                 part: Mutex::new(part),
                 trying: AtomicBool::new(false),
+                trees: Arc::new(Mutex::new(trees)),
                 state: watch::Sender::new(SandboxState {
                     over: root.join(IS_OVER).exists(),
                     ..state
@@ -384,6 +394,9 @@ impl Sandboxed {
         let rows = rows.map_err(failed("reading its chats"))?;
         let rows = rows.iter().map(|row| (&row.agent, row.parent.as_ref()));
         if !is_last(rows, &own, agent) {
+            // Before its row goes, and where it worked with that.
+            let trees = self.trees(runtime).await;
+            trees.map_err(failed("keeping where it worked"))?;
             return Ok(false);
         }
         self.find_unpushed(runtime).await;
@@ -717,31 +730,47 @@ impl Sandboxed {
 
     /// Looks for what would be lost with the machine, for whoever watches.
     pub(crate) async fn find_unpushed(&self, runtime: &ProfileRuntime) {
-        let own = runtime.host().as_bytes().to_vec();
-        let Ok(Ok(agents)) = runtime.read_store(|store| store.agents()).await else {
-            return;
+        let found = match self.trees(runtime).await {
+            Ok(trees) => blocking(move || Ok(work::unpushed(&trees))).await,
+            Err(error) => Err(error),
         };
-        let folders: std::collections::BTreeSet<PathBuf> = agents
-            .into_iter()
-            .filter(|agent| agent.agent.host == own)
-            .map(|agent| PathBuf::from(agent.folder))
-            .collect();
-        let found = blocking(move || {
-            let trees: std::collections::BTreeSet<PathBuf> = folders
-                .iter()
-                .filter_map(|folder| crate::workspaces::toplevel(folder))
-                .collect();
-            Ok(trees
-                .iter()
-                .filter_map(|tree| work::unpushed(tree))
-                .collect())
+        // Not known is not nothing.
+        let found = found.unwrap_or_else(|error| {
+            vec![wire::UnpushedWork {
+                unknown: error.to_string(),
+                ..wire::UnpushedWork::default()
+            }]
         });
-        let found: Vec<wire::UnpushedWork> = found.await.unwrap_or_default();
         self.state.send_if_modified(|state| {
             let changed = state.unpushed != found;
             state.unpushed = found;
             changed
         });
+    }
+
+    /// Where on the machine there may be work. A chat's folder is kept after
+    /// the chat: deleting it leaves the folder as it is.
+    async fn trees(&self, runtime: &ProfileRuntime) -> std::io::Result<BTreeSet<PathBuf>> {
+        let own = runtime.host().as_bytes().to_vec();
+        let agents = runtime.read_store(|store| store.agents()).await;
+        let agents = agents.map_err(std::io::Error::other)?;
+        let folders: Vec<PathBuf> = agents
+            .map_err(std::io::Error::other)?
+            .into_iter()
+            .filter(|agent| agent.agent.host == own)
+            .map(|agent| PathBuf::from(agent.folder))
+            .collect();
+        let (kept, file) = (self.trees.clone(), self.root.join(TREES));
+        blocking(move || {
+            let mut kept = kept.lock().unwrap();
+            let trees = work::trees(&folders, &kept);
+            if *kept != trees {
+                os::fs::write_durably(&file, &serde_json::to_vec(&trees)?)?;
+                kept.clone_from(&trees);
+            }
+            Ok(trees)
+        })
+        .await
     }
 
     fn at_step(&self, step: SandboxStep, said: String) {

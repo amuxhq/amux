@@ -8,8 +8,8 @@ use shared_values::List;
 use tokio::sync::watch;
 use wire::{
     SandboxPower, SandboxProviderKind, SandboxProviderStatus, SandboxRepositoryStatus, SandboxSize,
-    SandboxStatus, SandboxStep, SandboxTrouble, SetUpReady, SharedSandbox, SharedSandboxProvider,
-    SubscribeSandboxesResponse, UnknownMachine,
+    SandboxStatus, SandboxStep, SandboxTrouble, SetUpProposal, SetUpReady, SharedSandbox,
+    SharedSandboxProvider, SubscribeSandboxesResponse, UnknownMachine,
 };
 
 use super::chores::Strangers;
@@ -20,7 +20,9 @@ use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
 use crate::shared::env_files::env_paths;
 use crate::shared::providers::connected;
-use crate::shared::sandboxes::{answered, proposal, repositories, sandboxes, script, set_up};
+use crate::shared::sandboxes::{
+    answered, proposal, repositories, said_no, sandboxes, script, set_up,
+};
 use crate::shared::sign_ins::sign_in_statuses;
 
 /// What is wrong with an account, and not with one machine there, worst
@@ -128,7 +130,16 @@ impl ProfileRuntime {
             agent_id: by.unwrap_or_default(),
             at_ms,
         });
-        let open = proposed.filter(|it| it.script.is_some() && it.number > answered.number);
+        // Its agent may propose again before the sandbox has heard an answer.
+        let is_new = |it: &SetUpProposal| {
+            it.script.as_ref().is_some_and(|script| {
+                saved.as_ref().and_then(|saved| saved.script.as_ref()) != Some(script)
+                    && !self
+                        .shared()
+                        .read(|list| said_no(list, &sandbox.repository, script))
+            })
+        };
+        let open = proposed.filter(|it| it.number > answered.number && is_new(it));
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),

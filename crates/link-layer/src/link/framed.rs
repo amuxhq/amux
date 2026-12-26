@@ -6,18 +6,15 @@
 //! same stand-in whichever path carries the link, so a link can start on
 //! TCP and move to UDP without noticing.
 
-use std::io::{self, IoSliceMut};
-use std::net::{Ipv6Addr, SocketAddr};
-use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::collections::HashMap;
+use std::io;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use quinn::udp::RecvMeta;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
-use super::socket::{Datagrams, FramedIo, LinkSocket, Path, PathId};
-use crate::HostId;
+use super::socket::{FramedIo, LinkSocket, PathId};
 
 /// The largest packet a frame holds: its length is two bytes.
 pub const MAX_FRAME: usize = u16::MAX as usize;
@@ -46,106 +43,6 @@ pub enum FramedKind {
 /// How long a closed connection may take to put its close on the stream
 /// before the stream ends under it.
 const CLOSE_DRAIN: Duration = Duration::from_secs(1);
-
-/// A QUIC endpoint of its own whose one path is a byte stream, so a link
-/// over TLS on TCP, SSH or the testnet's duplex is a QUIC connection like
-/// any other, with the handshake that pins its peer.
-pub struct StreamEndpoint {
-    pub endpoint: quinn::Endpoint,
-    /// Where a dialler sends: the far end of the stream.
-    pub(crate) far: SocketAddr,
-    path: FramedPath,
-}
-
-impl StreamEndpoint {
-    /// An endpoint on `io`, answering connections when given a server
-    /// configuration and dialling otherwise.
-    pub fn new<IO>(
-        io: IO,
-        kind: FramedKind,
-        server: Option<quinn::ServerConfig>,
-    ) -> io::Result<Self>
-    where
-        IO: AsyncRead + AsyncWrite + Send + 'static,
-    {
-        // The stream has one far end, so one stand-in serves both ways:
-        // whatever arrives on it comes from that end.
-        let far_end = HostId::nil();
-        let socket = LinkSocket::bind(Arc::new(StreamOnly), far_end)?;
-        let path = FramedPath::attach(&socket, io, kind);
-        socket.set_carrying(far_end, Path::Framed(path.id));
-        let far = socket.stand_in(far_end);
-        let runtime = quinn::default_runtime()
-            .ok_or_else(|| io::Error::other("no async runtime for a QUIC endpoint"))?;
-        let endpoint = quinn::Endpoint::new_with_abstract_socket(
-            crate::identity::quic_endpoint_config(),
-            server,
-            socket,
-            runtime,
-        )?;
-        Ok(Self {
-            endpoint,
-            far,
-            path,
-        })
-    }
-
-    pub fn kind(&self) -> FramedKind {
-        self.path.kind
-    }
-
-    /// The first connection the far end opens; None if the stream ends
-    /// first.
-    pub async fn accept(&self) -> Option<quinn::Incoming> {
-        tokio::select! {
-            incoming = self.endpoint.accept() => incoming,
-            () = self.path.closed() => None,
-        }
-    }
-
-    /// Ties `connection` and the stream together: the stream ending closes
-    /// the connection, and the connection closing ends the stream once its
-    /// close has gone out.
-    pub fn carry(self, connection: quinn::Connection) {
-        let Self { endpoint, path, .. } = self;
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = connection.closed() => {
-                    let _ = tokio::time::timeout(CLOSE_DRAIN, endpoint.wait_idle()).await;
-                }
-                () = path.closed() => {
-                    connection.close(0_u32.into(), b"the byte stream ended");
-                }
-            }
-            drop(path);
-        });
-    }
-}
-
-/// The substrate under a stream's endpoint: no datagrams, only the stream.
-pub struct StreamOnly;
-
-impl Datagrams for StreamOnly {
-    fn send_to(&self, _: &[u8], _: SocketAddr) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::NotConnected,
-            "a byte stream's endpoint sends only on the stream",
-        ))
-    }
-
-    fn poll_recv(
-        &self,
-        _: &mut Context<'_>,
-        _: &mut [IoSliceMut<'_>],
-        _: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        Poll::Pending
-    }
-
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        Ok(SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0))
-    }
-}
 
 /// A byte stream read and written a packet at a time.
 pub struct Framed<IO> {
@@ -212,8 +109,15 @@ async fn read_packet<R: AsyncRead + Unpin>(io: &mut R, buf: &mut Vec<u8>) -> io:
 pub struct FramedPath {
     pub id: PathId,
     pub kind: FramedKind,
-    closed: watch::Receiver<bool>,
-    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    ended: watch::Receiver<Option<Ended>>,
+    stop: Option<oneshot::Sender<()>>,
+}
+
+/// How a byte stream's path ended.
+#[derive(Clone, Copy)]
+struct Ended {
+    /// Nothing else carried whoever was on it.
+    alone: bool,
 }
 
 impl FramedPath {
@@ -225,8 +129,8 @@ impl FramedPath {
     {
         let (queue, mut outgoing) = mpsc::channel::<Vec<u8>>(SEND_QUEUE);
         let id = socket.add_framed(Arc::new(Sender { queue, kind }));
-        let (closed_tx, closed) = watch::channel(false);
-        let (stop, mut stopped) = tokio::sync::oneshot::channel();
+        let (ended_tx, ended) = watch::channel(None);
+        let (stop, mut stopped) = oneshot::channel();
         let (reader, writer) = tokio::io::split(io);
         let mut reader = BufReader::with_capacity(STREAM_BUFFER, reader);
         let mut writer = BufWriter::with_capacity(STREAM_BUFFER, writer);
@@ -276,23 +180,30 @@ impl FramedPath {
                 let _ = writer.flush().await;
             }
             let _ = writer.shutdown().await;
-            if let Some(socket) = socket.upgrade() {
-                socket.remove_framed(id);
-            }
-            let _ = closed_tx.send(true);
+            let alone = socket
+                .upgrade()
+                .is_none_or(|socket| socket.remove_framed(id));
+            let _ = ended_tx.send(Some(Ended { alone }));
         });
         Self {
             id,
             kind,
-            closed,
+            ended,
             stop: Some(stop),
         }
     }
 
     /// Waits until the stream has ended and the path is gone.
     pub async fn closed(&self) {
-        let mut closed = self.closed.clone();
-        let _ = closed.wait_for(|closed| *closed).await;
+        self.ended().await;
+    }
+
+    async fn ended(&self) -> Ended {
+        let mut ended = self.ended.clone();
+        match ended.wait_for(Option::is_some).await {
+            Ok(ended) => ended.expect("waited for"),
+            Err(_) => Ended { alone: true },
+        }
     }
 
     pub fn close(&mut self) {
@@ -301,19 +212,80 @@ impl FramedPath {
         }
     }
 
-    /// Ties `connection`, carried on this path, and the stream together:
-    /// the stream ending closes the connection, and the connection closing
-    /// ends the stream once the far end has had the close.
+    /// Ties `connection`, which came up on this path, and the stream
+    /// together: the connection closing ends the stream once the far end has
+    /// had the close, and the stream ending closes the connection, unless
+    /// another path carries it by then.
     pub async fn carry(self, connection: quinn::Connection) {
         tokio::select! {
             _ = connection.closed() => {
                 // The far end ends the stream once it has the close.
                 let _ = tokio::time::timeout(CLOSE_DRAIN, self.closed()).await;
             }
-            () = self.closed() => {
-                connection.close(0_u32.into(), b"the byte stream ended");
+            ended = self.ended() => {
+                if ended.alone {
+                    connection.close(0_u32.into(), b"the byte stream ended");
+                }
             }
         }
+    }
+}
+
+/// The byte streams handed to a socket that answers connections, each a
+/// path of it waiting for the connection its far end opens.
+#[derive(Clone, Default)]
+pub struct WaitingStreams(Arc<Mutex<HashMap<PathId, WaitingStream>>>);
+
+/// A byte stream whose connection has arrived.
+pub struct WaitingStream {
+    pub kind: FramedKind,
+    connection: oneshot::Sender<quinn::Connection>,
+}
+
+impl WaitingStream {
+    /// Ties the stream to the connection that came on it.
+    pub fn carries(self, connection: quinn::Connection) {
+        let _ = self.connection.send(connection);
+    }
+}
+
+impl WaitingStreams {
+    /// Makes `io` a path of `socket`, held until the connection on it ends
+    /// or it ends first. One that carries no connection within `patience`
+    /// is closed.
+    pub fn attach<IO>(&self, socket: &Arc<LinkSocket>, io: IO, kind: FramedKind, patience: Duration)
+    where
+        IO: AsyncRead + AsyncWrite + Send + 'static,
+    {
+        let (connection, carried) = oneshot::channel();
+        // Held until the stream is listed: its first packet may arrive as
+        // soon as it is a path.
+        let mut waiting = self.lock();
+        let path = FramedPath::attach(socket, io, kind);
+        waiting.insert(path.id, WaitingStream { kind, connection });
+        drop(waiting);
+        let streams = self.clone();
+        tokio::spawn(async move {
+            let connection = tokio::select! {
+                carried = tokio::time::timeout(patience, carried) => carried.ok().and_then(Result::ok),
+                () = path.closed() => None,
+            };
+            streams.lock().remove(&path.id);
+            if let Some(connection) = connection {
+                path.carry(connection).await;
+            }
+        });
+    }
+
+    /// The stream that is `path`, for the first connection on it alone.
+    pub fn take(&self, path: PathId) -> Option<WaitingStream> {
+        self.lock().remove(&path)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<PathId, WaitingStream>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -484,7 +456,10 @@ mod tests {
     /// the path reports its kind until the stream ends.
     #[tokio::test]
     async fn framed_path_carries_a_link_socket_peer() {
+        use std::io::IoSliceMut;
+
         use quinn::AsyncUdpSocket;
+        use quinn::udp::RecvMeta;
 
         use super::super::socket::{Datagrams, Path};
         use crate::HostId;
@@ -588,6 +563,45 @@ mod tests {
                     .expect("the far end hears the close"),
                 wire::LinkCloseReason::UserShutdown
             );
+        }
+    }
+
+    /// A link that came up on a byte stream and moved to an address since
+    /// outlives the stream; one still on it closes with it.
+    #[tokio::test]
+    async fn a_link_outlives_the_stream_it_left() {
+        use crate::HostId;
+        use crate::link::socket::Path;
+
+        for moved in [true, false] {
+            let pair = crate::link::quic::StreamPair::up(FramedKind::Ssh).await;
+            let (near, far) = (HostId::new_v4(), HostId::new_v4());
+            let (dialler, answerer) = (&pair.dialler.socket, &pair.answerer.socket);
+            assert!(dialler.linked(far, pair.connector.remote_address()));
+            assert!(answerer.name(pair.acceptor.remote_address(), near));
+            if moved {
+                dialler.set_carrying(far, Path::Direct(answerer.local_addr().unwrap()));
+                answerer.set_carrying(near, Path::Direct(dialler.local_addr().unwrap()));
+            }
+            pair.wire.abort();
+            if !moved {
+                for end in [&pair.connector, &pair.acceptor] {
+                    tokio::time::timeout(Duration::from_secs(5), end.closed())
+                        .await
+                        .expect("the link closes with its stream");
+                }
+                continue;
+            }
+            let mut opened = pair.connector.open_stream().await.unwrap();
+            opened.write_all(b"past the stream").await.unwrap();
+            let mut accepted =
+                tokio::time::timeout(Duration::from_secs(5), pair.acceptor.accept_stream())
+                    .await
+                    .expect("the link goes on")
+                    .unwrap();
+            let mut read = [0; 15];
+            accepted.read_exact(&mut read).await.unwrap();
+            assert_eq!(&read, b"past the stream");
         }
     }
 }

@@ -74,18 +74,33 @@ impl Shared {
 
     /// Makes `name` hold `value` on every device; whether that changed it.
     pub fn set(&self, name: &str, value: Vec<u8>) -> Result<bool, SharedError> {
-        self.change(name, Some(value))
+        self.change(name, |_| Some(value))
+    }
+
+    /// Sets `name` to what `change` makes of the value it has, with no other
+    /// change between the two.
+    pub(crate) fn revise(
+        &self,
+        name: &str,
+        change: impl FnOnce(Option<&[u8]>) -> Vec<u8>,
+    ) -> Result<bool, SharedError> {
+        self.change(name, |list| Some(change(list.get(name))))
     }
 
     /// Deletes `name` on every device; whether there was anything to delete.
     pub fn delete(&self, name: &str) -> Result<bool, SharedError> {
-        self.change(name, None)
+        self.change(name, |_| None)
     }
 
-    fn change(&self, name: &str, value: Option<Vec<u8>>) -> Result<bool, SharedError> {
+    fn change(
+        &self,
+        name: &str,
+        value: impl FnOnce(&List) -> Option<Vec<u8>>,
+    ) -> Result<bool, SharedError> {
         let taken = {
             let mut file = self.file.lock().unwrap();
             let now = self.clock.now_ms();
+            let value = value(file.list());
             match file.list().change(name, value, now, *self.own.as_bytes())? {
                 Some(entry) => file.take(vec![(name.to_owned(), entry)])?,
                 None => return Ok(false),

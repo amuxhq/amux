@@ -7,7 +7,10 @@ use tokio::task::JoinHandle;
 
 use crate::HostId;
 use crate::identity::{self, IdentityError};
+use crate::link::framed::{FramedKind, WaitingStream, WaitingStreams};
 use crate::link::link_log::PathKind;
+use crate::link::quic::stream_path;
+use crate::link::socket::{LinkSocket, Path};
 use crate::link::{InboundStream, LinkCtx, QuicCarrier, accepted_quic_bidi_stream, run_link};
 use crate::resource_limits::{Admitted, HandshakeAdmission};
 use crate::transport::{BoxedGrpcIo, Compressed, PreTrustPairingReachability};
@@ -55,6 +58,7 @@ pub struct TunnelDispatcher {
     pairing_tx: mpsc::Sender<BoxedGrpcIo>,
     handshake_timeout: Duration,
     admission: std::sync::Arc<HandshakeAdmission>,
+    streams: WaitingStreams,
     link_ctx: Option<LinkCtx>,
     /// No connection is taken while true: the app is suspended, or the host
     /// is stopping.
@@ -73,6 +77,24 @@ enum Arrival {
     Resumed(quinn::Connection, Vec<u8>, watch::Receiver<bool>),
     /// Through a full handshake.
     Full(quinn::Connection),
+}
+
+impl Arrival {
+    fn connection(&self) -> &quinn::Connection {
+        match self {
+            Self::Resumed(connection, ..) | Self::Full(connection) => connection,
+        }
+    }
+}
+
+/// How a connection reached this host.
+struct Came {
+    addr: std::net::SocketAddr,
+    path: PathKind,
+    /// The forwarding link it came through, where one brought it.
+    through: Option<core_ring::LinkId>,
+    /// The byte stream it came on, where one brought it.
+    stream: Option<WaitingStream>,
 }
 
 /// The key of the certificate a resuming connection's ticket carries, read
@@ -127,6 +149,7 @@ impl TunnelDispatcher {
             pairing_tx,
             handshake_timeout,
             admission: std::sync::Arc::default(),
+            streams: WaitingStreams::default(),
             link_ctx: None,
             refusing: std::sync::Arc::default(),
         }
@@ -149,6 +172,18 @@ impl TunnelDispatcher {
     pub fn with_link_ctx(mut self, link_ctx: LinkCtx) -> Self {
         self.link_ctx = Some(link_ctx);
         self
+    }
+
+    /// Takes connections on `io` too, a byte stream made one more path of
+    /// `socket`, the one served. Only a paired host's link is taken there:
+    /// whoever can hand this host a stream is not thereby someone who may
+    /// ask to pair, even while a code is on show.
+    pub fn take_stream<IO>(&self, socket: &std::sync::Arc<LinkSocket>, io: IO, kind: FramedKind)
+    where
+        IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + 'static,
+    {
+        self.streams
+            .attach(socket, io, kind, self.handshake_timeout);
     }
 
     pub fn serve_quic_endpoint(
@@ -192,21 +227,43 @@ impl TunnelDispatcher {
                 // a forwarder has none of its own here.
                 let addr = endpoint.address_of(incoming.remote_address());
                 let forwarded = endpoint.arrived_forwarded(incoming.remote_address());
-                let path = forwarded.map_or_else(|| PathKind::of_addr(addr), |(_, kind)| kind);
-                let through = forwarded.map(|(through, _)| through);
+                let stream = match endpoint.socket.path_of(incoming.remote_address()) {
+                    Some(Path::Framed(path)) => match dispatcher.streams.take(path) {
+                        Some(stream) => Some(stream),
+                        // A second connection on a stream, which carries one.
+                        None => {
+                            incoming.refuse();
+                            continue;
+                        }
+                    },
+                    _ => None,
+                };
+                let came = Came {
+                    addr,
+                    path: match (&stream, forwarded) {
+                        (Some(stream), _) => stream_path(stream.kind),
+                        (None, Some((_, kind))) => kind,
+                        (None, None) => PathKind::of_addr(addr),
+                    },
+                    through: forwarded.map(|(through, _)| through),
+                    stream,
+                };
 
                 // Admission happens before accepting the Incoming, so quinn
                 // has not yet allocated connection or TLS handshake state. A
                 // host dialled through a forwarder needs no Retry and counts
                 // against no source's limit: the forwarder names the sender,
-                // and carries only hosts it admitted.
+                // and carries only hosts it admitted. Nor does one on a byte
+                // stream, which has no address to prove.
                 let Some(Admitted {
                     incoming,
                     permit,
                     spent,
-                }) = dispatcher
-                    .admission
-                    .admit(incoming, addr, forwarded.is_some())
+                }) = dispatcher.admission.admit(
+                    incoming,
+                    addr,
+                    forwarded.is_some() || came.stream.is_some(),
+                )
                 else {
                     continue;
                 };
@@ -234,14 +291,7 @@ impl TunnelDispatcher {
                         return;
                     }
                     if let Err(error) = dispatcher
-                        .dispatch_quic(
-                            arrival,
-                            addr,
-                            (path, through),
-                            spent,
-                            &socket,
-                            connection_shutdown,
-                        )
+                        .dispatch_quic(arrival, came, spent, &socket, connection_shutdown)
                         .await
                     {
                         report_outcome(addr, error);
@@ -384,12 +434,21 @@ impl TunnelDispatcher {
     async fn dispatch_quic(
         &self,
         arrival: Arrival,
-        addr: std::net::SocketAddr,
-        (path, through): (PathKind, Option<core_ring::LinkId>),
+        came: Came,
         spent: Option<crate::resource_limits::Spent>,
-        socket: &std::sync::Arc<crate::link::socket::LinkSocket>,
+        socket: &std::sync::Arc<LinkSocket>,
         shutdown_rx: watch::Receiver<bool>,
     ) -> Result<(), DispatchError> {
+        let Came {
+            addr,
+            path,
+            through,
+            stream,
+        } = came;
+        let on_stream = stream.is_some();
+        if let Some(stream) = stream {
+            stream.carries(arrival.connection().clone());
+        }
         let serve = |ctx: LinkCtx, connection| {
             run_link(
                 ctx.with_shutdown(shutdown_rx).refunding(spent),
@@ -427,6 +486,10 @@ impl TunnelDispatcher {
                 serve(link_ctx()?.with_authenticated_peer(peer), connection)
                     .await
                     .map_err(link_outcome)
+            }
+            DispatchTarget::Pairing { .. } if on_stream => {
+                connection.close(0_u32.into(), ASKS_NOT_TAKEN_HERE);
+                Ok(())
             }
             DispatchTarget::Pairing { admitted } => {
                 let (send, recv) =

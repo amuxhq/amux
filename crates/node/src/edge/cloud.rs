@@ -18,6 +18,7 @@ use link_layer::auth::cloud::{
 };
 use link_layer::link::QuicCarrier;
 use link_layer::link::framed::FramedKind;
+use link_layer::link::quic::RELAY_QUIC_HANDSHAKE_TIMEOUT;
 use link_layer::link::run::{
     LinkConnectorAuth, LinkConnectorRefreshReceiver, LinkConnectorRefreshRequest,
     LinkConnectorToken, LinkConnectorTokenRefresher, LinkCtx, spawn_connector,
@@ -627,6 +628,7 @@ async fn run_cloud_connection_with_details(
             &tcp_endpoint,
             stream,
             FramedKind::RelayTcp,
+            RELAY_QUIC_HANDSHAKE_TIMEOUT,
             client,
             &tcp_host,
         )
@@ -657,10 +659,7 @@ async fn run_cloud_connection_with_details(
     {
         let mut settled = settled.lock().unwrap_or_else(|e| e.into_inner());
         *settled = true;
-        match carrier.remote_address() {
-            Some(via) => socket.add_forwarding(link, via, carrier.path_kind()),
-            None => socket.remove_forwarding(link),
-        }
+        socket.add_forwarding(link, carrier.remote_address(), carrier.path_kind());
     }
     let tier = details.token.tier;
     let kept = details.kept;

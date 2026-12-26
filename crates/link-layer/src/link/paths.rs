@@ -104,8 +104,7 @@ impl PathDriver {
     }
 
     /// A link to `peer` came up on `carrier`, its `Up` logged on a path of
-    /// the kind `logged`. One with no stand-in on this socket (a byte
-    /// stream's endpoint of its own) has no paths to choose.
+    /// the kind `logged`.
     pub(crate) fn link_up(
         &self,
         link: LinkId,
@@ -113,9 +112,7 @@ impl PathDriver {
         carrier: &super::QuicCarrier,
         logged: PathKind,
     ) {
-        if let Some(stand_in) = carrier.remote_address() {
-            self.link_up_at(link, peer, stand_in, logged);
-        }
+        self.link_up_at(link, peer, carrier.remote_address(), logged);
     }
 
     /// A link to `peer` came up on its connection at `stand_in`, logged on
@@ -301,6 +298,12 @@ impl PathDriver {
             PathEvent::ForwardingDown { link } => {
                 state.relays.remove(&link);
                 self.step_all(&mut state, || Input::ForwardingDown { link });
+            }
+            PathEvent::StreamEnded { peer, path } => {
+                if let Some(machine) = state.machines.get_mut(&peer) {
+                    machine.probes.remove(&Path::Framed(path));
+                    self.step(&mut state, peer, vec![Input::StreamEnded { id: path }]);
+                }
             }
             PathEvent::Arrived { peer, path } => {
                 let Some(machine) = state
@@ -611,7 +614,7 @@ fn same_path(a: Path, b: Path) -> bool {
 }
 
 /// The kind of carrier the core reads a link by, from the path carrying it.
-fn carrier_kind(kind: PathKind) -> CarrierKind {
+pub(super) fn carrier_kind(kind: PathKind) -> CarrierKind {
     match kind {
         PathKind::Lan | PathKind::Direct | PathKind::Punched => CarrierKind::Direct,
         PathKind::RelayUdp | PathKind::RelayTcp | PathKind::ViaDaemon => CarrierKind::Forwarded,

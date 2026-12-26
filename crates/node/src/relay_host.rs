@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use link_layer::identity::DeviceIdentity;
-use link_layer::link::framed::{FramedKind, StreamOnly};
-use link_layer::link::quic::LinkEndpoint;
+use link_layer::link::framed::FramedKind;
+use link_layer::link::quic::{LinkEndpoint, RELAY_QUIC_HANDSHAKE_TIMEOUT};
 use link_layer::link::resumption::SessionTickets;
 use link_layer::link::run::{
     LinkConnectorAuth, LinkConnectorToken, LinkConnectorTokenRefresher, spawn_connector,
@@ -64,14 +64,18 @@ impl RelayHost {
         IO: AsyncRead + AsyncWrite + Send + 'static,
     {
         let (identity, trust, server) = Self::identity()?;
-        // Every packet goes through the relay: the socket's only path is
-        // the byte stream to it.
-        let endpoint = LinkEndpoint::new(Arc::new(StreamOnly), identity.host_id, Some(server))
-            .map_err(|error| unavailable(&error))?;
-        let relay =
-            QuicCarrier::connect_framed(&endpoint, io, FramedKind::RelayTcp, quic, server_name)
-                .await
-                .map_err(|error| unavailable(&error))?;
+        let any = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 0);
+        let endpoint = Self::endpoint(any, identity.host_id, server)?;
+        let relay = QuicCarrier::connect_framed(
+            &endpoint,
+            io,
+            FramedKind::RelayTcp,
+            RELAY_QUIC_HANDSHAKE_TIMEOUT,
+            quic,
+            server_name,
+        )
+        .await
+        .map_err(|error| unavailable(&error))?;
         Self::link(identity, trust, endpoint, relay, token, expires_at).await
     }
 
@@ -93,14 +97,22 @@ impl RelayHost {
             },
             0,
         );
-        let udp = std::net::UdpSocket::bind(bind).map_err(|error| unavailable(&error))?;
-        let substrate = LinkSocket::on_udp(udp).map_err(|error| unavailable(&error))?;
-        let endpoint = LinkEndpoint::new(substrate, identity.host_id, Some(server))
-            .map_err(|error| unavailable(&error))?;
+        let endpoint = Self::endpoint(bind, identity.host_id, server)?;
         let relay = QuicCarrier::connect_relay_with_config(&endpoint, relay, server_name, quic)
             .await
             .map_err(|error| unavailable(&error))?;
         Self::link(identity, trust, endpoint, relay, token, expires_at).await
+    }
+
+    fn endpoint(
+        bind: SocketAddr,
+        own: HostId,
+        server: quinn::ServerConfig,
+    ) -> Result<LinkEndpoint, tonic::Status> {
+        std::net::UdpSocket::bind(bind)
+            .and_then(LinkSocket::on_udp)
+            .and_then(|substrate| LinkEndpoint::new(substrate, own, Some(server)))
+            .map_err(|error| unavailable(&error))
     }
 
     /// A fresh identity, the trust store its peers are pinned in, and the
@@ -129,9 +141,7 @@ impl RelayHost {
         let id = identity.host_id;
         let relay = Arc::new(relay);
         let through = link_layer::routing::LinkId::new(id).core();
-        let via = relay
-            .remote_address()
-            .ok_or_else(|| tonic::Status::unavailable("the relay's link has no address"))?;
+        let via = relay.remote_address();
         endpoint
             .socket
             .add_forwarding(through, via, relay.path_kind());

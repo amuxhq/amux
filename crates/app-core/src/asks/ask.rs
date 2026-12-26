@@ -3,7 +3,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ui_format::code::PatchHunk;
 use ui_format::markdown::{InlineRun, Markdown, inline_runs};
 use ui_format::text::within;
 use ui_state::{InputState, OpenAsk, Refusal, SessionState};

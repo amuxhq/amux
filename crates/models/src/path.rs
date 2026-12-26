@@ -319,6 +319,8 @@ pub enum Action {
     ViaUp,
     /// It goes down.
     ViaDown,
+    /// The byte stream ends.
+    StreamEnded,
     /// The peer's local address stops answering, this host staying on its
     /// network.
     LanSilent,
@@ -406,6 +408,7 @@ pub struct State {
     relay_up: bool,
     /// A paired daemon's forwarding link is up.
     via_up: bool,
+    stream_ended: bool,
     paid: bool,
     /// The punched path the link was on as the plan lapsed, for as long as
     /// the link has stayed on it since.
@@ -451,6 +454,18 @@ enum PathKey {
     Other,
 }
 
+impl PathKey {
+    /// How far from straight to the peer: an address, a byte stream, a
+    /// forwarder.
+    fn distance(self) -> u8 {
+        match self {
+            PathKey::Addr(_) => 0,
+            PathKey::Other => 1,
+            PathKey::Forwarded(_) => 2,
+        }
+    }
+}
+
 impl From<Path> for PathKey {
     fn from(path: Path) -> Self {
         match path {
@@ -472,7 +487,7 @@ impl State {
             Path::Direct(addr) | Path::Punched(addr) if addr == PUNCH => !self.moved,
             Path::Forwarded(RELAY) => self.relay_up && self.paid,
             Path::Forwarded(VIA) => self.via_up,
-            Path::Framed(_) => path == FRAMED,
+            Path::Framed(_) => path == FRAMED && !self.stream_ended,
             Path::Direct(_) | Path::Punched(_) | Path::Forwarded(_) => false,
         }
     }
@@ -582,6 +597,7 @@ impl fmt::Debug for State {
             .field("unanswered", &self.unanswered)
             .field("swung", &self.swung)
             .field("via_up", &self.via_up)
+            .field("stream_ended", &self.stream_ended)
             .field("chose_v4", &self.chose_v4)
             .field("dumped", &self.dumped)
             .finish()
@@ -668,7 +684,7 @@ impl PathModel {
         if let (Some(from), Some(to)) = (before, after)
             && PathKey::from(from) != PathKey::from(to)
             && s.still_working(from)
-            && !(from.is_forwarded() && !to.is_forwarded())
+            && PathKey::from(to).distance() >= PathKey::from(from).distance()
             && s.swung.is_none()
         {
             s.swung = Some(format!("left {from:?} for {to:?} on {label}"));
@@ -728,6 +744,7 @@ impl Machine for PathModel {
             moved: false,
             relay_up: true,
             via_up: false,
+            stream_ended: false,
             paid: true,
             kept: None,
             relay_refused: false,
@@ -810,11 +827,14 @@ impl Machine for PathModel {
                 let mut arriving: Vec<Path> = sending.filter(|path| s.works(*path)).collect();
                 // The peer may send on a byte stream this host has not
                 // heard on yet.
-                if self.framed && !arriving.contains(&FRAMED) {
+                if self.framed && s.works(FRAMED) && !arriving.contains(&FRAMED) {
                     arriving.push(FRAMED);
                 }
                 arriving.dedup();
                 out.extend(arriving.into_iter().map(Action::Arrive));
+            }
+            if s.carrying() == Some(FRAMED) {
+                out.push(Action::StreamEnded);
             }
             if s.via_up {
                 out.push(Action::ViaDown);
@@ -998,6 +1018,15 @@ impl Machine for PathModel {
                 next.used.second_forwarder += 1;
                 next.via_up = true;
                 Input::ForwardingUp { link: VIA }
+            }
+            Action::StreamEnded => {
+                next.stream_ended = true;
+                next.unanswerable(FRAMED, keep);
+                next.answered.remove(&PathKey::Other);
+                let Path::Framed(id) = FRAMED else {
+                    unreachable!("a byte stream")
+                };
+                Input::StreamEnded { id }
             }
             Action::ViaDown => {
                 next.via_up = false;

@@ -124,16 +124,19 @@ impl LinkRegistry {
     }
 
     /// How far `route` is from the host it reaches, lower being nearer: a
-    /// link on a path of its own, then a link a forwarder carries, then a
-    /// route through a peer that claims the host. A nearer route takes a
-    /// host's traffic from a farther one.
+    /// link straight to one of its addresses, then one over SSH, then one a
+    /// forwarder carries, then a route through a peer that claims the host.
+    /// A nearer route takes a host's traffic from a farther one: two hosts
+    /// that dial each other at once, one of them over SSH, hold a link of
+    /// each kind.
     pub fn rank(&self, route: Route) -> u8 {
         match route {
             Route::Direct(link) => match self.links.get(&link) {
-                Some(link) if link.kind == CarrierKind::Forwarded => 1,
+                Some(link) if link.kind == CarrierKind::Forwarded => 2,
+                Some(link) if link.kind == CarrierKind::Ssh => 1,
                 _ => 0,
             },
-            Route::Via(_) => 2,
+            Route::Via(_) => 3,
         }
     }
 

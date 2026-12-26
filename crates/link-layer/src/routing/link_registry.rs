@@ -326,10 +326,8 @@ impl LinkRegistry {
             (LinkRole::Peer, LinkAdmission::PinnedKey) => Some(PathKind::ViaDaemon),
             (_, LinkAdmission::CloudToken { .. }) => None,
         };
-        // Packets are forwarded through a link on the profile's own socket:
-        // the host's link to the relay, over UDP or TCP, and a pinned link
-        // to a paired daemon. A link over a byte stream of its own has no
-        // stand-in there, and is passed over.
+        // Packets are forwarded through the host's link to the relay, and
+        // through a pinned link to a paired daemon.
         if let Some(carrier) = &native_carrier {
             self.relaying.admitted(
                 link.core(),

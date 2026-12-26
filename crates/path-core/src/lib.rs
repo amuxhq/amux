@@ -14,12 +14,12 @@
 //! - A path carries the link only once a probe on it was answered. Until
 //!   something carries it, the link's packets go on every candidate at
 //!   once, so the first flight reaches the peer by whichever path works.
-//! - A path that does not touch a forwarder is preferred to one that does,
-//!   and among paths of one kind the carrying path stays: the link leaves a
-//!   working path only for a better kind, and does so as soon as one
-//!   answers. Nothing holds it back, since it returns to a forwarder only
-//!   when the better path has failed, which takes two missed probes: two
-//!   paths cannot trade it faster than that.
+//! - One of the peer's addresses is preferred to a byte stream, and a byte
+//!   stream to a forwarder. Among paths of one kind the carrying path stays:
+//!   the link leaves a working path only for a better kind, and does so as
+//!   soon as one answers. Nothing holds it back, since it returns to a worse
+//!   kind only when the better path has failed, which takes two missed
+//!   probes: two paths cannot trade it faster than that.
 //! - Every path is probed every [`PROBE_INTERVAL_MS`] while the link is
 //!   up, the one carrying it too, however busy: packets arriving on a path
 //!   say only that the peer reaches this host there, not that this host
@@ -127,6 +127,10 @@ pub enum Input {
     ForwardingDown {
         link: LinkId,
     },
+    /// The byte stream ended, and nothing goes on it again.
+    StreamEnded {
+        id: PathId,
+    },
     ForwardRefused {
         link: LinkId,
         reason: ForwardRefusal,
@@ -185,7 +189,7 @@ pub const NO_CROSS_NETWORK_AFTER_LAPSE: Check = Check {
 };
 pub const NO_SWING: Check = Check {
     id: "path.no_swing",
-    sentence: "the link leaves a working path only for one that skips the forwarders it goes through",
+    sentence: "the link leaves a working path only for a better kind, an address before a byte stream before a forwarder",
 };
 pub const RELAY_READY_WHILE_DIRECT: Check = Check {
     id: "path.relay_ready_while_direct",
@@ -216,6 +220,19 @@ impl From<Path> for Key {
             Path::Direct(addr) | Path::Punched(addr) => Key::Addr(addr),
             Path::Forwarded(link) => Key::Forwarded(link),
             Path::Framed(id) => Key::Framed(id),
+        }
+    }
+}
+
+impl Key {
+    /// How far a path of this kind is from being straight to the peer. A
+    /// byte stream reaches it with no forwarder of ours between, but a lost
+    /// packet holds up all behind it, and another program carries it.
+    fn distance(self) -> u8 {
+        match self {
+            Key::Addr(_) => 0,
+            Key::Framed(_) => 1,
+            Key::Forwarded(_) => 2,
         }
     }
 }
@@ -344,6 +361,9 @@ impl Paths {
                 self.refused.remove(&link);
                 self.paths.remove(&Key::Forwarded(link));
             }
+            Input::StreamEnded { id } => {
+                self.paths.remove(&Key::Framed(id));
+            }
             Input::ForwardRefused { link, reason } => self.forward_refused(link, reason, out),
             Input::NetworkChanged => self.network_changed(out),
             Input::Plan { paid } => self.plan(paid, out),
@@ -439,8 +459,9 @@ impl Paths {
         }
         if let Some(switch) = self.switched
             && switch.from_working
-            && !(self.is_forwarded(switch.from)
-                && switch.to.is_some_and(|to| !self.is_forwarded(to)))
+            && switch
+                .to
+                .is_none_or(|to| to.distance() >= switch.from.distance())
         {
             return Err(Violation {
                 invariant: NO_SWING,
@@ -716,9 +737,7 @@ impl Paths {
         let next = match self.carrying {
             Some(current) if self.usable(current.key) && self.is_working(current.key) => match best
             {
-                Some(best) if self.is_forwarded(current.key) && !self.is_forwarded(best) => {
-                    Some(best)
-                }
+                Some(best) if best.distance() < current.key.distance() => Some(best),
                 _ => Some(current.key),
             },
             _ => best.filter(|_| self.link_up),
@@ -768,8 +787,7 @@ impl Paths {
         }
     }
 
-    /// The best working path: one that skips the forwarders first, then the
-    /// quickest, then IPv6.
+    /// The best working path: of the best kind, then the quickest, then IPv6.
     fn best(&self) -> Option<Key> {
         self.paths
             .iter()
@@ -777,7 +795,7 @@ impl Paths {
             .min_by_key(|(key, state)| {
                 let ipv4 = matches!(key, Key::Addr(addr) if addr.is_ipv4());
                 (
-                    self.is_forwarded(**key),
+                    key.distance(),
                     state.rtt_ms.unwrap_or(u32::MAX),
                     ipv4,
                     **key,
@@ -1119,6 +1137,31 @@ mod tests {
         let ssh = Path::Framed(PathId(3));
         let out = step(&mut paths, Input::PacketArrived { path: ssh });
         assert_eq!(probes(&out), vec![ssh], "a byte stream is free too");
+    }
+
+    #[test]
+    fn the_link_leaves_a_byte_stream_for_an_address_and_no_forwarder() {
+        let mut paths = up(true);
+        let ssh = Path::Framed(PathId(3));
+        step(&mut paths, Input::PacketArrived { path: ssh });
+        assert_eq!(carry(&answer(&mut paths, ssh, 30)), Some(ssh));
+        let relay = Path::Forwarded(RELAY);
+        assert_eq!(carry(&answer(&mut paths, relay, 5)), None);
+        let near = Path::Direct(lan());
+        step(
+            &mut paths,
+            Input::Candidate {
+                addr: lan(),
+                source: Source::Listed,
+            },
+        );
+        assert_eq!(carry(&answer(&mut paths, near, 40)), Some(near));
+
+        // Its session over: nothing is probed there again.
+        step(&mut paths, Input::StreamEnded { id: PathId(3) });
+        assert_eq!(paths.carrying(), Some(&near));
+        let out = step(&mut paths, Input::NetworkChanged);
+        assert!(!probes(&out).contains(&ssh));
     }
 
     #[test]

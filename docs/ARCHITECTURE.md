@@ -542,7 +542,7 @@ streams. Its handshake is the authority for every call on it, whichever way
 its packets go: direct on the local network or across the internet, through
 the relay over UDP or TLS on TCP, over SSH (`amux internal ssh-link` joining the SSH
 session to the profile's `link.sock`), or through another paired daemon.
-Every UDP path leaves from the profile's one dual-stack link socket
+Every path, byte streams included, is on the profile's one dual-stack link socket
 ([`link/socket.rs`](../crates/link-layer/src/link/socket.rs)), which sits under
 quinn: quinn sends to a stand-in address per peer, and the socket puts each
 packet on that peer's carrying path, behind a header naming the other end

@@ -320,6 +320,27 @@ async fn a_yes_to_what_the_first_agent_proposes_has_the_next_start_ready() {
     story.world.end().await;
 }
 
+/// A new sandbox has its person's `.env` as they shared it, with what
+/// `.agents/resume` adds to that, before its agent's first turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_sandbox_has_its_persons_env_with_what_resume_adds() {
+    const ADDS: &str = "grep -q ^DATABASE_URL= .env || echo DATABASE_URL=here >> .env";
+    let mut story = Story::new(&[]).await;
+    share_env(&story.world, SHOP, "PORT=3000\n");
+    let resumes = format!("mkdir -p .agents && echo '{ADDS}' > .agents/resume");
+    let steps = [runs(&resumes), proposes(WORKS), says_and_ends(OPENED)];
+    story.start(steps.concat()).await;
+    story.until_asked(0, 1).await;
+    story.answer(0, 1, SetUpAnswer::Use).await;
+    story.until_copied("").await;
+    let found = runs("cp .env .git/found");
+    story.start([found, says_and_ends(OPENED)].concat()).await;
+    story.until_task_opens(1).await;
+    let found = story.in_task(1, "cat .git/found").await;
+    assert_eq!(found, "PORT=3000\nDATABASE_URL=here\n");
+    story.world.end().await;
+}
+
 /// The shop says itself how it is set up, so nobody is asked. The first task
 /// runs that on its own machine, and one after it starts from a disk where it
 /// has run.
@@ -383,8 +404,12 @@ async fn a_no_is_remembered_for_exactly_what_was_proposed() {
     story.world.send("desk", "And again.").await.unwrap();
     story.world.until_says("desk", "Once more.").await;
     story.world.send("desk", "Something else.").await.unwrap();
-    let asked = story.until_asked(0, 2).await;
-    let script = asked.proposal.unwrap().script.unwrap();
+    // The same script proposed before the sandbox heard the no has a number
+    // of its own, and is not asked about.
+    let asked = story.until_is_said(0, "another to be proposed", |one, _| {
+        one.proposal.clone().filter(|it| it.number > 1)
+    });
+    let script = asked.await.script.unwrap();
     assert_eq!(script.setup.trim(), "echo set > node_modules");
     assert_eq!(
         (story.saved(), story.known()),
@@ -822,7 +847,9 @@ async fn a_real_claude_sets_a_repository_up() {
                 }
                 continue;
             }
-            if phase == Some(wire::Phase::Idle) && !copying && !run.tells {
+            // Its agent hears of one that does not work, and has another turn.
+            let telling = run.tells && run.standing() == wire::SetUpStanding::Failed;
+            if phase == Some(wire::Phase::Idle) && !copying && !telling {
                 break;
             }
             assert!(from.elapsed() < most, "it took too long");

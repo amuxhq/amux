@@ -1668,22 +1668,20 @@ impl ProfileRuntime {
     /// what they offer, and reading what their accounts have left.
     pub fn start_background(&self) {
         let retention = self.start_retention();
+        self.background.lock().unwrap().push(retention);
         // A sandbox is told what it may have of the list its person's devices
         // share, so it shares and renews nothing.
-        let started = match (&self.sandboxed, self.me.upgrade()) {
-            (Some(sandboxed), Some(me)) => vec![retention, sandboxed.start(&me)],
-            _ => vec![
-                retention,
+        if self.sandboxed.is_none() {
+            self.background.lock().unwrap().extend([
                 self.start_sharing(),
                 self.start_renewing(),
                 self.start_sandboxes(),
-            ],
-        };
-        self.background.lock().unwrap().extend(started);
-        #[cfg(unix)] // out of scope on Windows: holding sandboxes
-        if self.sandboxed.is_none() {
-            let following = self.start_own_server();
-            self.background.lock().unwrap().extend(following);
+            ]);
+            #[cfg(unix)] // out of scope on Windows: holding sandboxes
+            self.background
+                .lock()
+                .unwrap()
+                .extend(self.start_own_server());
         }
         if self.analytics.is_on() {
             let check_ins = self.start_check_ins();

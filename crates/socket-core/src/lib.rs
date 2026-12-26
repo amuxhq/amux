@@ -564,6 +564,11 @@ pub enum PathEvent<K> {
         peer: HostId,
         path: Path,
     },
+    /// The byte stream `path`, which led to `peer`, ended.
+    StreamEnded {
+        peer: HostId,
+        path: PathId,
+    },
     /// What this host sent `peer` on `path`, which carries it, has gone
     /// unanswered for [`SILENT_AFTER_MS`]; reported again as often while it
     /// does.
@@ -885,7 +890,13 @@ impl<K: Forwarding> Peers<K> {
                 }
                 Route::All(_) => addressed(path),
             };
-            if !readdressed {
+            // Two connections to the host, one of them this host's own dial
+            // elsewhere: each hears only what arrives for the stand-in it is
+            // at, and the stream's would all arrive for the dial's.
+            let beside_a_dial = matches!(path, Path::Framed(_))
+                && known.stand_in != stand_in
+                && self.dialled.contains_key(&known.stand_in);
+            if !readdressed || beside_a_dial {
                 if let Some(sender) = self.peers.get_mut(&Peer::Unnamed(path)) {
                     sender.expiry = Expiry::Silent;
                 }
@@ -1134,7 +1145,7 @@ impl<K: Forwarding> Peers<K> {
     /// that connection is what carries the host here; the caller then
     /// trusts its route again, under whatever orders that against the
     /// host's other links going (see [`Peers::reclaim`]). A link this host dialled by address (a pairing's, a
-    /// discovered host's or a remembered address's) is still at the
+    /// discovered host's or a remembered address's) or on a byte stream is still at the
     /// stand-in of whoever answered there: the handshake proved that is
     /// `host`, so the stand-in becomes its, and quinn keeps the address it
     /// dialled. A host carried some other way than this connection is not.
@@ -1143,7 +1154,10 @@ impl<K: Forwarding> Peers<K> {
         let named = self.by_stand_in.get(&stand_in).copied();
         named == Some(Peer::Host(host))
             || (!matches!(named, Some(Peer::Host(_)))
-                && matches!(self.path_of(stand_in), Some(Path::Direct(_)))
+                && matches!(
+                    self.path_of(stand_in),
+                    Some(Path::Direct(_) | Path::Framed(_))
+                )
                 && self.name(stand_in, host, now_ms))
     }
 
@@ -1165,12 +1179,30 @@ impl<K: Forwarding> Peers<K> {
     /// removing them later finds nothing left to report.
     pub fn remove_framed(&mut self, path: PathId) -> Vec<PathEvent<K>> {
         self.framed.remove(&path);
-        self.by_framed.remove(&path);
+        let ended = self
+            .by_framed
+            .remove(&path)
+            .map(|host| PathEvent::StreamEnded {
+                peer: host.host,
+                path,
+            });
         let gone = self.forget(Peer::Unnamed(Path::Framed(path)));
         self.unroute(Path::Framed(path));
         gone.into_iter()
             .map(|link| PathEvent::ForwardingDown { link })
+            .chain(ended)
             .collect()
+    }
+
+    /// Whether the byte stream `path` is all there is to whoever is on it:
+    /// a sender never named, or a host no other path carries.
+    pub fn carries_alone(&self, path: PathId) -> bool {
+        self.by_framed.get(&path).is_none_or(|host| {
+            !matches!(
+                self.peers.get(&Peer::Host(*host)).map(|peer| &peer.route),
+                Some(Route::Carrying(carrying)) if *carrying != Path::Framed(path)
+            )
+        })
     }
 
     /// Names the forwarder a forwarding link reaches by its stand-in on

@@ -409,11 +409,8 @@ async fn a_sixth_sandbox_waits_for_one_of_five_to_finish() {
             .any(|row| row.name == "scout-6")
     );
 
-    until_works(&mut world, "scout-1").await;
-    until_row(&world, "desk", "scout-1", |row| {
-        row.status.phase() == Phase::Idle || row.lifecycle == Lifecycle::Exited as i32
-    })
-    .await;
+    // Its report, since a chat is idle before its first turn too.
+    until_heard(&world, OPENED).await;
     let made = starts_now(&world, "scout-7").await;
     assert_eq!(made.agent.unwrap().name, "scout-7");
     world.end().await;

@@ -233,13 +233,24 @@ fn choose(what: &str, suggested: u32, free: u64) -> Result<u32> {
     }
 }
 
+/// What turning it off deletes, for its person to say yes to; none where
+/// there is nothing.
+fn goes(sandboxes: Result<Vec<String>>) -> Option<String> {
+    match sandboxes.as_deref() {
+        Ok([]) => None,
+        Ok([_]) => Some("the sandbox on this server and all the work in it".to_owned()),
+        Ok(all) => Some(format!("{} sandboxes and all the work in them", all.len())),
+        Err(why) => Some(format!(
+            "every sandbox on this server, which amux couldn't look for ({why:#}), and all the \
+             work in them"
+        )),
+    }
+}
+
 fn turn_off(yes: bool) -> Result<()> {
-    let sandboxes = vmd::sandboxes()?;
-    if !sandboxes.is_empty() && !yes {
-        let these = match sandboxes.len() {
-            1 => "the sandbox on this server and all the work in it".to_owned(),
-            count => format!("{count} sandboxes and all the work in them"),
-        };
+    if let Some(these) = goes(vmd::sandboxes())
+        && !yes
+    {
         println!("This deletes {these} that isn't pushed.");
         print!("Continue? [y/N] ");
         std::io::stdout().flush()?;

@@ -903,21 +903,6 @@ fn takes(models: &[String], model: Option<&str>) -> bool {
     models.is_empty() || model.is_some_and(|model| models.iter().any(|named| named == model))
 }
 
-/// The permission to start on where nobody may be there to ask: the one that
-/// leaves it to a safety check, else the one that never asks.
-pub(crate) fn unattended(catalogue: &wire::Catalogue, chosen: &NewAgentChoices) -> Option<String> {
-    let starting = catalogue.new_agent.as_ref();
-    let starting = || starting.and_then(|at| at.model.as_deref());
-    let model = chosen.model.as_deref().or_else(starting);
-    let offered = catalogue.permissions.iter();
-    let mut offered = offered.filter(|permission| takes(&permission.models, model));
-    let auto = offered
-        .clone()
-        .find(|permission| permission.value == "auto");
-    let found = auto.or_else(|| offered.find(|permission| permission.never_asks))?;
-    Some(found.value.clone())
-}
-
 /// The catalogue's models with `current` marked by value, else by the id
 /// an alias resolves to; a current model the catalogue lacks is added after
 /// them, named by `unlisted_name` when it has a name, else by its value.

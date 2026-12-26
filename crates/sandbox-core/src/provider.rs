@@ -200,6 +200,20 @@ pub struct Facts {
     pub resizes: bool,
 }
 
+impl Facts {
+    /// The size here for somebody who asked for `size`, maybe with another
+    /// provider in mind: the smallest with as much memory, or the largest.
+    pub fn nearest(&self, size: Size) -> Size {
+        let sizes = self.sizes.iter().copied();
+        let by_size = |one: &Size| (one.memory_gb, one.cpus);
+        let enough = sizes.clone().filter(|one| one.memory_gb >= size.memory_gb);
+        enough
+            .min_by_key(by_size)
+            .or_else(|| sizes.max_by_key(by_size))
+            .unwrap_or(self.default_size)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,5 +229,25 @@ mod tests {
         assert!(name.is_marked("ab12"));
         assert!(!name.is_marked("ab1"));
         assert!(!MachineName("web-ab12-1".into()).is_marked("ab12"));
+    }
+
+    /// A repository's size was chosen where its sandboxes ran then.
+    #[test]
+    fn a_size_chosen_elsewhere_is_the_nearest_with_the_memory() {
+        let size = |cpus, memory_gb| Size { cpus, memory_gb };
+        let facts = Facts {
+            deadline: None,
+            sleeps_itself: None,
+            stays_awake: None,
+            idle: Duration::ZERO,
+            memory: None,
+            touch_every: None,
+            default_size: size(2, 4),
+            sizes: vec![size(2, 4), size(4, 8), size(8, 16)],
+            resizes: true,
+        };
+        for (asked, given) in [(4, 4), (6, 8), (8, 8), (64, 16)] {
+            assert_eq!(facts.nearest(size(1, asked)).memory_gb, given);
+        }
     }
 }

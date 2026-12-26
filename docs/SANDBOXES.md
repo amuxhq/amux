@@ -91,6 +91,28 @@ turn was lost is closed in the chat, and an answer to it is refused.
 whichever is on deletes the machine, ends the sandbox's relay tokens, and
 forgets the entry.
 
+A sandbox also goes with its last chat, whoever deletes that: the person with
+`amux rm`, or the agent that started it. The sandbox itself refuses while it
+has work that is nowhere else, unless the delete says that may be lost. It
+then says it is over, and the device that hears so marks the entry deleted. A
+device never concludes this from an empty list of chats, which a new link or a
+cleared disk also gives. Deleting a subagent, or one chat of several, leaves
+the machine alone.
+
+**Programs.** A machine may come without Claude or Codex, so
+`amux internal sandbox apply` installs what the sandbox is to have before it
+starts the daemon. Until the daemon links, every device shows the chat as
+starting. It looks again after each wake, as a provider may put its own
+version back, and a Codex of ours will not sign the person out. An install
+that failed is tried once more behind the chat, which then says why.
+
+**Signing in from a phone.** A phone runs no programs, so it makes a sandbox
+that has no chat, isn't listed and gets no sign-ins, has Claude, Codex or
+GitHub sign in there, and deletes it. To answer, the person opens a page in
+the browser, and a phone closes its links as they leave the app. So the
+sign-in belongs to the sandbox and not to the call: it stays up for it, for
+half an hour at most, and a device that asks again is given the card it is at.
+
 ## What an account needs besides
 
 Half a minute after a device starts and every hour, it lists each connected
@@ -103,7 +125,9 @@ account and:
   unasked: another device may have started one and not met this one since. The
   person deletes such a machine, or has it asked whose it is
   (`amux internal sandbox whose`) and taken up as a sandbox again;
-- wakes for a moment the sandboxes whose disks the provider may soon clear.
+- wakes for a moment the sandboxes whose disks the provider may soon clear;
+- deletes a sandbox made for a sign-in that nothing has changed for an hour.
+  The device that made it went away before it was over, and no list shows it.
 
 Machines are named `amux-<mark>-<sandbox>-<random>`. The mark is the person's
 in that account. Anything without it is somebody else's and is left alone.
@@ -285,6 +309,11 @@ Then:
    leave its machine asleep for so long, and `works_secs` says how long the
    turn takes in the one about a long turn. `times` is a file the first story
    adds to: how long it was from asking to an answer, new and after a sleep.
+   With `"real_agents": true` the machines get amux and nothing else, and it
+   installs the real programs. That is for two stories only:
+   `a_real_claude_answers` asks one short question with the token on the
+   line `claude:` of the keys, which spends that plan, and
+   `a_phone_is_shown_the_real` begins the three sign-ins and finishes none.
 4. Run one story at a time:
 
    ```sh

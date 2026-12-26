@@ -123,7 +123,6 @@ pub use review::find::{
     ReviewFound, ReviewFoundDefinition, ReviewFoundFile, ReviewFoundLine, find_in_change,
 };
 pub use review::page::*;
-pub(crate) use settings::choices::unattended;
 pub use settings::choices::{
     Changeability, ClientCommand, CommandView, ControlsSummary, EffortChoice, ModeChoice,
     ModelChoice, NewAgentChoices, NewAgentPick, PermissionChoice, SettingChange, SettingsView,

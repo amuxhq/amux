@@ -15,6 +15,7 @@
 //! [`shared::sandboxes`]: crate::shared::sandboxes
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
@@ -38,6 +39,8 @@ use crate::{HostId, pairing};
 mod asked;
 mod chat;
 mod chores;
+mod sign_in;
+mod size;
 mod status;
 mod task;
 mod tend;
@@ -79,6 +82,8 @@ pub(crate) struct Unit {
     /// Something it depends on changed.
     ring: Notify,
     standing: watch::Sender<Standing>,
+    /// It is being restarted on a bigger machine.
+    resizing: AtomicBool,
     /// Told whenever what it says or how it stands changes ([`Sandboxes`]).
     moved: watch::Sender<()>,
 }
@@ -115,6 +120,8 @@ impl Unit {
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
     strangers: watch::Sender<chores::Strangers>,
+    /// Told whenever another is looked after.
+    known: watch::Sender<()>,
     /// Told whenever one of them says something or stands otherwise.
     moved: watch::Sender<()>,
 }
@@ -124,6 +131,7 @@ impl Sandboxes {
         Self {
             units: Mutex::default(),
             strangers: watch::Sender::default(),
+            known: watch::Sender::default(),
             moved: watch::Sender::default(),
         }
     }
@@ -191,11 +199,16 @@ impl ProfileRuntime {
                     wants: watch::Sender::default(),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
+                    resizing: AtomicBool::new(false),
                     moved: self.sandboxes.moved.clone(),
                 });
                 new.push(unit.clone());
                 unit
             });
+        }
+        drop(units);
+        if !new.is_empty() {
+            self.sandboxes.known.send_replace(());
         }
         new
     }

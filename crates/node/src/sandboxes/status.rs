@@ -1,6 +1,7 @@
 //! Everything a client is told about sandboxes, whole on every change.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use sandbox_core::provider::Size;
 use shared_values::List;
@@ -31,7 +32,7 @@ const OF_ACCOUNT: [SandboxTrouble; 5] = [
     SandboxTrouble::Busy,
 ];
 
-fn wire_size(size: Size) -> SandboxSize {
+pub(super) fn wire_size(size: Size) -> SandboxSize {
     SandboxSize {
         cpus: size.cpus,
         memory_gb: size.memory_gb,
@@ -77,7 +78,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
 impl ProfileRuntime {
     /// Whether the account is a server of the person's that cannot be
     /// reached now.
-    fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
+    pub(super) fn is_offline(&self, account: &SharedSandboxProvider) -> bool {
         account.kind() == SandboxProviderKind::Server
             && HostId::from_slice(&account.server_host_id)
                 .is_ok_and(|server| server != self.host() && !self.is_linked(server))
@@ -97,10 +98,17 @@ impl ProfileRuntime {
         let unit = self.sandboxes.get(id);
         let standing = unit.as_ref().map(|unit| unit.standing.borrow().clone());
         let standing = standing.unwrap_or_default();
-        let said = unit.and_then(|unit| unit.said.lock().unwrap().clone());
+        let said = unit
+            .as_ref()
+            .and_then(|unit| unit.said.lock().unwrap().clone());
         let said = said.unwrap_or_default();
         let step = said.step();
-        let (trouble, words) = trouble(&standing, step, &said);
+        let resizing = unit.is_some_and(|unit| unit.resizing.load(Ordering::Relaxed));
+        let (trouble, words) = match trouble(&standing, step, &said) {
+            // Being seen to.
+            (SandboxTrouble::OutOfMemory, _) if resizing => Default::default(),
+            other => other,
+        };
         let size = sandbox.machine.and_then(|machine| machine.size);
         SandboxStatus {
             sandbox_id: id.as_bytes().to_vec(),
@@ -167,16 +175,27 @@ impl ProfileRuntime {
                 sandboxes(list).collect::<BTreeMap<_, _>>(),
             )
         });
-        let sandboxes: Vec<SandboxStatus> = held
+        let for_sign_in: Vec<HostId> = held
+            .iter()
+            .filter(|(_, sandbox)| sandbox.for_sign_in)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut sandboxes: Vec<SandboxStatus> = held
             .into_iter()
             .map(|(id, sandbox)| self.status_of(id, sandbox))
             .collect();
         let unknown = self.strange_machines().into_iter();
+        let providers = accounts
+            .into_iter()
+            .map(|(id, account)| self.provider_status(id, account, &sandboxes))
+            .collect();
+        // Their troubles are the account's, and the sign-in says the rest.
+        sandboxes.retain(|one| {
+            let is_it = |id: &HostId| one.sandbox_id == id.as_bytes();
+            !for_sign_in.iter().any(is_it)
+        });
         SubscribeSandboxesResponse {
-            providers: accounts
-                .into_iter()
-                .map(|(id, account)| self.provider_status(id, account, &sandboxes))
-                .collect(),
+            providers,
             repositories,
             sign_ins,
             sandboxes,

@@ -111,6 +111,9 @@ message SandboxState {
   // Something ran out of memory here since it started.
   bool out_of_memory = 6;
   bool disk_nearly_full = 7;
+  // Its last chat was deleted, so there is nothing left to keep it for:
+  // whoever hears deletes it.
+  bool over = 8;
 }
 
 // One step of signing a program in, as a card a person answers.

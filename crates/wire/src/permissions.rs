@@ -250,6 +250,29 @@ pub fn acp_permissions(agent: &str) -> &'static [Known] {
     }
 }
 
+/// The permission to start on where nobody may be there to ask: the one that
+/// leaves it to a safety check, else the one that never asks. For an agent
+/// on `model`, or on the one new agents start with.
+pub fn unattended(catalogue: &Catalogue, model: Option<&str>) -> Option<String> {
+    let starting = catalogue.new_agent.as_ref();
+    let model = model.or_else(|| starting.and_then(|at| at.model.as_deref()));
+    let taken = |models: &[String]| {
+        models.is_empty() || model.is_some_and(|model| models.iter().any(|named| named == model))
+    };
+    let mut offered = (catalogue.permissions.iter()).filter(|one| taken(&one.models));
+    let auto = offered.clone().find(|one| one.value == "auto");
+    let found = auto.or_else(|| offered.find(|one| one.never_asks))?;
+    Some(found.value.clone())
+}
+
+/// [`unattended`] for a provider that has not said what it offers.
+pub fn unattended_unasked(provider: &str) -> Option<&'static str> {
+    let mut always = acp_permissions(provider).iter().filter(|one| one.always);
+    let auto = always.clone().find(|one| one.value == "auto");
+    let found = auto.or_else(|| always.find(|one| one.never_asks))?;
+    Some(found.value)
+}
+
 /// How `value`, a permission of `provider`, behaves; None for one amux does
 /// not know.
 pub fn does(provider: &str, value: &str) -> Option<&'static str> {
@@ -396,5 +419,34 @@ mod tests {
         }
         assert!(!is_acp_permission("antigravity", "plan"));
         assert!(!is_acp_permission("opencode", "build"));
+    }
+
+    /// Auto only where the model takes it: one that does not would refuse it,
+    /// or ask somebody who is not there.
+    #[test]
+    fn unattended_is_auto_for_a_model_that_takes_it_and_else_never_asks() {
+        let one = |value: &str, models: &[&str], never_asks| crate::OfferedPermission {
+            value: value.into(),
+            models: models.iter().map(ToString::to_string).collect(),
+            never_asks,
+            ..Default::default()
+        };
+        let catalogue = Catalogue {
+            permissions: vec![
+                one("default", &[], false),
+                one("bypassPermissions", &[], true),
+                one("auto", &["opus"], false),
+            ],
+            new_agent: Some(crate::AgentSettings {
+                model: Some("opus".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let of = |model| unattended(&catalogue, model);
+        assert_eq!(of(None).as_deref(), Some("auto"));
+        assert_eq!(of(Some("haiku")).as_deref(), Some("bypassPermissions"));
+        assert_eq!(unattended_unasked("claude"), Some("bypassPermissions"));
+        assert_eq!(unattended_unasked("codex"), Some("auto"));
     }
 }

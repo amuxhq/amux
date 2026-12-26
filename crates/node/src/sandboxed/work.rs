@@ -7,13 +7,16 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
-use sandbox_guest::{env_files, sign_ins};
+use sandbox_guest::{env_files, programs, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
-use wire::{SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork};
+use wire::{
+    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStep, UnpushedWork, permissions,
+};
 
 use super::{Sandboxed, keep, places};
 use crate::api::{At, Caller, Surface};
+use crate::create::Starts as _;
 use crate::runtime::ProfileRuntime;
 use crate::workspaces::{Maker, git};
 
@@ -35,6 +38,9 @@ impl Sandboxed {
     /// it (the [`Maker`] here).
     pub(super) async fn do_work(&self, runtime: &Arc<ProfileRuntime>) -> Result<(), String> {
         let _one = self.starting.lock().await;
+        if self.state.borrow().over {
+            return Ok(());
+        }
         let config = self.config.lock().unwrap().clone();
         let mut task = match config.work.clone() {
             Some(Work::Task(task)) => task,
@@ -64,7 +70,10 @@ impl Sandboxed {
                     at: Some(From::DefaultBranch(wire::Empty {})),
                 })),
             });
+        } else if task.folder.is_empty() {
+            task.folder = "~".to_owned();
         }
+        settle_permission(runtime, &mut task).await;
         // The person who started it did so on the device that made the
         // sandbox, whose own analytics count it.
         let person = Caller::Person {
@@ -76,6 +85,10 @@ impl Sandboxed {
             .map_err(|error| error.message)?;
         if config.repository.is_none() {
             self.is_done()?;
+            let ready = os::task::aside(move || programs::ready_for_agent(&config)).await;
+            if let Ok(Err(why)) = ready {
+                self.at_step(SandboxStep::Failed, why);
+            }
         }
         Ok(())
     }
@@ -104,6 +117,23 @@ impl Sandboxed {
         }
         self.is_done()
     }
+}
+
+/// Where the person picked no permission their agent works unattended: they
+/// may have every device off, and what it can reach is the sandbox's.
+async fn settle_permission(runtime: &Arc<ProfileRuntime>, task: &mut CreateAgentRequest) {
+    let named = |arg: &String| {
+        arg.starts_with("--permission-mode") || arg == "--dangerously-skip-permissions"
+    };
+    let settings = task.settings.get_or_insert_default();
+    if settings.permission.is_some() || task.args.iter().any(named) {
+        return;
+    }
+    let offered = runtime.ask_offered(&task.provider).await;
+    settings.permission = match offered.filter(|offered| !offered.permissions.is_empty()) {
+        Some(offered) => permissions::unattended(&offered, settings.model.as_deref()),
+        None => permissions::unattended_unasked(&task.provider).map(str::to_owned),
+    };
 }
 
 impl Maker for Sandboxed {
@@ -145,7 +175,9 @@ impl Maker for Sandboxed {
     }
 
     fn make(&self, _: &Key, plan: &Plan) -> Result<(), String> {
-        let made = self.check_out_and_set_up(&plan.branch, &plan.from);
+        let config = self.config.lock().unwrap().clone();
+        let made = programs::ready_for_agent(&config)
+            .and_then(|()| self.check_out_and_set_up(&plan.branch, &plan.from));
         if let Err(why) = &made {
             tracing::warn!(why, "the sandbox could not get ready");
             self.at_step(SandboxStep::Failed, why.clone());

@@ -280,6 +280,12 @@ impl Known<'_> {
                     buttons: bigger.into_iter().chain([not_now]).collect(),
                 }
             }
+            SandboxTrouble::NeverAnswered => SandboxNotice {
+                title: words::NEVER_ANSWERED.to_owned(),
+                detail: None,
+                waits: false,
+                buttons: vec![button("Try Again", SandboxesAct::TryAgain(id()))],
+            },
             SandboxTrouble::DiskNearlyFull => SandboxNotice {
                 title: words::NEARLY_FULL.to_owned(),
                 detail: None,

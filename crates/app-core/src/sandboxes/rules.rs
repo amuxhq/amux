@@ -1,9 +1,9 @@
-use wire::{SandboxTrouble, SubscribeSandboxesResponse as Said};
+use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
 use super::connect::{Connecting, To};
 use super::env::EnvFiles;
 use super::signing::Signing;
-use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, words};
+use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
 use crate::body::News;
 use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
 
@@ -114,6 +114,16 @@ impl Sandboxes {
                 let sent = Sent::Bigger(cx.profile(profile).change(bigger));
                 let not_done = "The sandbox is as large as it was.".to_owned();
                 self.goes(SandboxesAct::UseBigger(sandbox), not_done, sent);
+            }
+            SandboxesAct::TryAgain(sandbox) => {
+                let want = wire::WantAwakeRequest {
+                    sandbox_id: sandbox.0.clone(),
+                };
+                self.trying.push(Trying {
+                    sandbox: sandbox.0,
+                    wanted: cx.profile(profile).listen(want),
+                    begun: false,
+                });
             }
             SandboxesAct::NotNow(sandbox) => {
                 let known = Known::of(profile, cx.told())?;
@@ -260,6 +270,7 @@ impl Sandboxes {
             self.sheet = None;
         }
         self.hear(cx);
+        self.try_again(cx);
         let mut news = Vec::new();
         match &mut self.sheet {
             Some(Sheet::Connect(connecting)) => {
@@ -291,6 +302,20 @@ impl Sandboxes {
             let mut sandboxes = said.sandboxes.iter();
             *trouble != SandboxTrouble::Unspecified as i32
                 && sandboxes.any(|one| one.sandbox_id == *sandbox && one.trouble == *trouble)
+        });
+    }
+
+    /// Holds what is tried again until it is up, or was let go once more.
+    fn try_again(&mut self, cx: &mut Cx<'_>) {
+        self.trying.retain_mut(|one| {
+            while let Some(now) = cx.next(&mut one.wanted) {
+                let stopped = now.trouble() == SandboxTrouble::NeverAnswered;
+                one.begun |= !stopped;
+                if now.power() == SandboxPower::Awake || one.begun && stopped {
+                    return false;
+                }
+            }
+            cx.ended(&mut one.wanted).is_none()
         });
     }
 

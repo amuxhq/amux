@@ -175,9 +175,22 @@ pub(crate) fn answer(
             }
             kept.borrow_mut().awake.push(want.sandbox_id.clone());
             let wanted = Wanted(kept, want.sandbox_id.clone());
+            let mut told = None;
             Box::pin(poll_fn(move |_| {
-                let _held = &wanted;
-                Poll::Pending
+                let Wanted(kept, id) = &wanted;
+                let kept = kept.borrow();
+                let mut sandboxes = kept.said.sandboxes.iter();
+                let stands = sandboxes.find(|one| one.sandbox_id == *id);
+                let Some(stands) = stands.filter(|_| told != Some(kept.version)) else {
+                    return Poll::Pending;
+                };
+                told = Some(kept.version);
+                let said = wire::WantAwakeResponse {
+                    power: stands.power,
+                    trouble: stands.trouble,
+                    said: stands.said.clone(),
+                };
+                Poll::Ready(Some(Ok(Response::WantAwake(Box::new(said)))))
             }))
         }
         Request::ConnectSandboxProvider(first) => {

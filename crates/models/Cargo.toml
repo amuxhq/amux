@@ -19,7 +19,9 @@ provider-script = { workspace = true }
 relay-core = { workspace = true }
 release = { workspace = true }
 rusqlite = { workspace = true }
+sandbox-core = { workspace = true }
 serde_json = { workspace = true }
+shared-values = { workspace = true }
 stateright = { workspace = true }
 store = { workspace = true, features = ["explore"] }
 supervisor-core = { workspace = true }

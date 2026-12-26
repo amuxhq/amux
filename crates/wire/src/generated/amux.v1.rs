@@ -19611,6 +19611,9 @@ pub enum SandboxTrouble {
     SetUpFailed = 8,
     OutOfMemory = 9,
     DiskNearlyFull = 10,
+    /// It started and never took what it was told, so it was stopped. It is left
+    /// so until somebody newly wants it awake.
+    NeverAnswered = 11,
 }
 impl SandboxTrouble {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -19630,6 +19633,7 @@ impl SandboxTrouble {
             Self::SetUpFailed => "SANDBOX_TROUBLE_SET_UP_FAILED",
             Self::OutOfMemory => "SANDBOX_TROUBLE_OUT_OF_MEMORY",
             Self::DiskNearlyFull => "SANDBOX_TROUBLE_DISK_NEARLY_FULL",
+            Self::NeverAnswered => "SANDBOX_TROUBLE_NEVER_ANSWERED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -19646,6 +19650,7 @@ impl SandboxTrouble {
             "SANDBOX_TROUBLE_SET_UP_FAILED" => Some(Self::SetUpFailed),
             "SANDBOX_TROUBLE_OUT_OF_MEMORY" => Some(Self::OutOfMemory),
             "SANDBOX_TROUBLE_DISK_NEARLY_FULL" => Some(Self::DiskNearlyFull),
+            "SANDBOX_TROUBLE_NEVER_ANSWERED" => Some(Self::NeverAnswered),
             _ => None,
         }
     }

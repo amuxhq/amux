@@ -30,6 +30,9 @@ const TELL_AGAIN: Ms = 60_000;
 /// How long a machine may run and not take what it is told before that is
 /// said: its disk may come after it, or its network.
 const UNTOLD: Ms = 3 * 60_000;
+/// How long before it is stopped, and left until the person asks again. One
+/// whose disk came back empty never takes it, and would be paid for for good.
+const GIVE_UP: Ms = 15 * 60_000;
 /// The longest between tries of that.
 const TRY_TELLING: Ms = 8_000;
 /// How long a machine may run and never link before it is restarted, once.
@@ -167,6 +170,8 @@ pub struct Device {
     told_at: Option<Ms>,
     /// Since when it has been told and not taken it.
     untold_since: Option<Ms>,
+    /// It did not take what it was told for so long that it is let go.
+    given_up: bool,
     /// When it was first seen running, since it last came up.
     up_at: Option<Ms>,
     /// It has linked since it last came up.
@@ -184,6 +189,12 @@ impl Device {
     /// What stands in the way, by the provider's last answer.
     pub fn trouble(&self) -> Option<&ProviderError> {
         self.trouble.as_ref()
+    }
+
+    /// It never took what it was told, and is stopped and left until
+    /// [`Self::try_now`].
+    pub fn given_up(&self) -> bool {
+        self.given_up
     }
 
     /// Where the machine was when the provider last said.
@@ -204,6 +215,7 @@ impl Device {
     pub fn try_now(&mut self) {
         self.not_before = 0;
         self.wait = 0;
+        self.given_up = false;
     }
 
     /// What to do now. Doing nothing changes nothing, so it may be asked at
@@ -215,6 +227,7 @@ impl Device {
         if seen.linked {
             self.has_linked = true;
             self.restarted = false;
+            self.given_up = false;
         }
         // Told what it should be before it came to rest: telling it again is
         // what has it take messages.
@@ -264,6 +277,13 @@ impl Device {
         }
         if seen.linked && !seen.resting {
             return self.look_after(seen, facts, now);
+        }
+        if self.given_up {
+            return match &self.view {
+                View::Unknown => Next::Do(Do::List),
+                View::There(id, Power::Running) => Next::Do(Do::Stop(id.clone())),
+                _ => Next::Rest,
+            };
         }
         if !wanted {
             // One that cannot stop itself is stopped from here.
@@ -343,7 +363,8 @@ impl Device {
         self.wait = 0;
         self.not_before = 0;
         // That it is there does not mean that it takes what it is told.
-        if !(what == Do::List && self.untold_since.is_some()) {
+        let untold = what == Do::List && self.untold_since.is_some();
+        if !untold && !self.given_up {
             self.trouble = None;
         }
         match (what, done) {
@@ -389,6 +410,7 @@ impl Device {
             if now - since >= UNTOLD {
                 self.trouble = Some(error);
             }
+            self.given_up = now - since >= GIVE_UP;
             return;
         }
         self.wait = (self.wait * 2).clamp(FIRST_WAIT, LONGEST_WAIT);

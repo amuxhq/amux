@@ -766,7 +766,7 @@ impl SandboxLife {
 
     /// The worlds explored whole by hand: each thing that can go wrong, with
     /// a message on its way or a person who deletes the chat or removes a
-    /// device. Each is of 0.1 to 1.6 million states.
+    /// device. Each is of 0.1 to 4.3 million states.
     pub fn ci(kind: Kind) -> Vec<Self> {
         let quiet = Self::quiet(kind);
         let message = Self {

@@ -55,6 +55,12 @@ pub async fn run(options: Options) -> Result<()> {
     if memory == 0 || disk < 20 {
         bail!("Sandboxes need at least 1 GB of memory and 20 GB of disk.");
     }
+    if memory * 1024 > found.all_memory_mib {
+        bail!(
+            "This server has {} GB of memory.",
+            found.all_memory_mib / 1024
+        );
+    }
     let taken = if found.on { found.disk_bytes } else { 0 };
     if disk * GIB >= found.free_disk + taken {
         bail!("This server has {} GB of disk free.", found.free_disk / GIB);

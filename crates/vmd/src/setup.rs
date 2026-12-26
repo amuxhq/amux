@@ -48,6 +48,7 @@ pub fn sandboxes() -> Result<Vec<String>> {
 #[derive(Clone, Copy, Debug)]
 pub struct Found {
     pub free_memory_mib: u64,
+    pub all_memory_mib: u64,
     pub free_disk: u64,
     /// What to offer, or what sandboxes have when they are on already.
     pub memory_mib: u64,
@@ -93,16 +94,18 @@ pub fn check() -> Result<Found> {
         );
     }
     let memory = fs::read_to_string("/proc/meminfo")?;
-    let available = memory
-        .lines()
-        .find_map(|line| line.strip_prefix("MemAvailable:"))
-        .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
-        .context("how much memory is free")?;
+    let of = |name: &str| {
+        let line = memory.lines().find_map(|line| line.strip_prefix(name));
+        line.and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+            .context("how much memory there is")
+    };
+    let (available, all_memory_mib) = (of("MemAvailable:")?, of("MemTotal:")? / 1024);
     let free_disk = free_space(Path::new("/var/lib"))?;
     if Path::new(ROOT).join("config.json").exists() {
         let config = Config::read(Path::new(ROOT))?;
         return Ok(Found {
             free_memory_mib: available / 1024,
+            all_memory_mib,
             free_disk,
             memory_mib: config.memory_mib,
             disk_bytes: config.disk_bytes,
@@ -124,6 +127,7 @@ pub fn check() -> Result<Found> {
     }
     Ok(Found {
         free_memory_mib: available / 1024,
+        all_memory_mib,
         free_disk,
         memory_mib,
         disk_bytes,

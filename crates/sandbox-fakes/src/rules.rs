@@ -134,6 +134,8 @@ pub enum Fault {
     AnswerLost,
     /// The caller gives up, and it is done this much later.
     Late(Duration),
+    /// A list from just before: what sleeps is said to run.
+    Behind,
 }
 
 /// Which call a [`Fault`] is meant for.
@@ -291,6 +293,15 @@ impl Rules {
             Some((_, Fault::Late(by))) => {
                 self.late.push((now + by, call.clone()));
                 (Err(lost()), effects)
+            }
+            Some((_, Fault::Behind)) => {
+                let mut answer = self.do_it(now, call, &mut effects);
+                if let Ok(Answer::Listing(listing)) = &mut answer {
+                    for machine in &mut listing.machines {
+                        (machine.power, machine.asleep_since) = (Power::Running, None);
+                    }
+                }
+                (answer, effects)
             }
             None => {
                 let answer = self.do_it(now, call, &mut effects);

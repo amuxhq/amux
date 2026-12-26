@@ -9,9 +9,10 @@ use net_harness::{AgentDecl, until_within};
 use prost::Message as _;
 use provider_fakes::script::{Script, Step, Tool, ToolClass};
 use sandbox_core::provider::Power;
+use sandbox_fakes::rules::{Fault, Verb};
 use serde_json::{Value, json};
 use store::AgentRow;
-use support::ground::Real;
+use support::ground::{Ground, Real};
 use support::*;
 use uuid::Uuid;
 use wire::{Lifecycle, Phase};
@@ -261,6 +262,43 @@ async fn a_report_waits_for_a_device_that_was_off() {
     until_heard(&world, OPENED).await;
     world.until_power(Power::Asleep).await;
     assert_eq!(reports(&world, OPENED).await, 1);
+    world.end().await;
+}
+
+/// The same where a machine has no way to stop itself: its provider stopped
+/// it at its limit, long after the work was done, and says for a moment after
+/// that it runs. The device that is back waits for no link that never comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_waits_on_a_machine_its_provider_stopped() {
+    let mut kept_up = quick();
+    kept_up.facts.sleeps_itself = None;
+    kept_up.facts.stays_awake = None;
+    let mut world = World::new(&["desk"], kept_up, opens_after(4_000)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    until_works(&mut world, "scout").await;
+    until_row(&world, "desk", "scout", |row| {
+        row.status.phase() == Phase::Working
+    })
+    .await;
+    world.net.stop_daemon("desk").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let machine = world.machines().await.remove(0);
+    let provider = world.ground.provider();
+    provider.stop(&machine.id).await.unwrap();
+    world.until_power(Power::Asleep).await;
+    if let Ground::Pretend(folders) = &world.ground {
+        // The device looks at all of them as it starts, and at each.
+        for _ in 0..2 {
+            folders.rules().go_wrong(Verb::List, Fault::Behind);
+        }
+    }
+    world.net.restart_daemon("desk").await.unwrap();
+    // It looks again twice, ten seconds apart.
+    let heard = until_within("the report", Duration::from_secs(60), || async {
+        let reports = reports(&world, OPENED).await;
+        (reports == 1).then_some(()).ok_or(reports)
+    });
+    heard.await.unwrap();
     world.end().await;
 }
 
@@ -592,7 +630,7 @@ async fn real_lead(world: &mut World, name: &str, task: &str) -> AgentRow {
 
 /// The report the real lead is sent, once there are `wanted`.
 async fn real_report(world: &World, wanted: usize) -> String {
-    let sent = until_within("its report", LONG, || async {
+    let sent = until_within("its report", Duration::from_secs(180), || async {
         let items = lead_items(world).await;
         let reports = items.iter().filter(|item| {
             let ours = ["Start one", "Ask your"];
@@ -663,8 +701,8 @@ async fn a_real_claude_has_a_subagent_work_in_a_sandbox() {
 }
 
 /// By hand alone, as it spends its owner's plan: the computer is off while a
-/// real subagent finishes, and its real parent gets the report once it is
-/// back.
+/// real subagent finishes and its machine goes to sleep, and its real parent
+/// gets the report once it is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_report_waits_for_a_computer_that_was_off() {
     let Some(mut world) = real_desk().await else {
@@ -678,10 +716,16 @@ async fn a_real_report_waits_for_a_computer_that_was_off() {
     })
     .await;
     world.net.stop_daemon("desk").await.unwrap();
-    println!("the computer is off");
-    tokio::time::sleep(Duration::from_secs(120)).await;
-    let machine = world.machines().await.remove(0);
-    println!("back after two minutes; its machine is {:?}", machine.power);
+    let provider = world.ground.provider();
+    if provider.facts().sleeps_itself.is_none() {
+        // Only a device stops it, or its limit: that is long after the task,
+        // and is hurried here.
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        let machine = world.machines().await.remove(0);
+        provider.stop(&machine.id).await.unwrap();
+    }
+    world.until_power(Power::Asleep).await;
+    println!("its machine is asleep");
     let from = std::time::Instant::now();
     world.net.restart_daemon("desk").await.unwrap();
     let report = real_report(&world, 1).await;

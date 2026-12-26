@@ -265,6 +265,12 @@ impl Device {
         self.given_up = false;
     }
 
+    /// Where the machine was may no longer be so: it is looked for again
+    /// before anything else is done with it.
+    pub fn look_again(&mut self) {
+        self.view = View::Unknown;
+    }
+
     /// What to do now. Doing nothing changes nothing, so it may be asked at
     /// any time.
     pub fn next(&mut self, entry: &Entry, seen: Seen, facts: &Facts, now: Ms) -> Next {

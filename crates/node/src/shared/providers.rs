@@ -224,7 +224,7 @@ impl ToHost {
         let runtime = self.runtime.upgrade().ok_or_else(gone)?;
         #[cfg(unix)] // out of scope on Windows: holding sandboxes
         if self.host == runtime.host() {
-            return crate::api::machines_here(request).await;
+            return crate::api::machines_here(&runtime, request).await;
         }
         let channel = runtime.reach(self.host).await.map_err(|why| {
             let said = why.error(&runtime.host_name(self.host)).message;

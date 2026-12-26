@@ -6,5 +6,8 @@ license.workspace = true
 description = "What a server does next with one virtual machine, and whether another fits"
 publish = false
 
+[dependencies]
+serde = { workspace = true }
+
 [lints]
 workspace = true

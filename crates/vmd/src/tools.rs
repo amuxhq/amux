@@ -57,7 +57,7 @@ fn disks(tools: &Path) -> Result<Vec<PathBuf>> {
 
 /// Makes the newest tools' disk, unless it is there, and answers it. `amux`
 /// is the program to put on it.
-pub async fn ready(tools: &Path, amux: &Path, said: impl Fn(String)) -> Result<PathBuf> {
+pub async fn ready(tools: &Path, amux: &Path) -> Result<PathBuf> {
     let client = tls::https().build()?;
     let ask = |url: String| {
         let client = client.clone();
@@ -66,7 +66,6 @@ pub async fn ready(tools: &Path, amux: &Path, said: impl Fn(String)) -> Result<P
             anyhow::Ok(answer.json::<Value>().await?)
         }
     };
-    said("Finding the agents' versions".into());
     let claude = ask(format!("{NPM}/{}/latest", CLAUDE.0)).await?;
     let codex = ask(format!("{NPM}/{}/latest", CODEX.0)).await?;
     let version = codex["version"].as_str().context("Codex has no version")?;
@@ -89,7 +88,6 @@ pub async fn ready(tools: &Path, amux: &Path, said: impl Fn(String)) -> Result<P
     fs::create_dir_all(&bin)?;
     fs::copy(amux, bin.join("amux"))?;
     for (name, package, program) in [("claude", &claude, CLAUDE.1), ("codex", &codex, CODEX.1)] {
-        said(format!("Downloading {name}"));
         let dist = &package["dist"];
         let url = dist["tarball"].as_str().context("no download")?;
         let right = dist["integrity"]

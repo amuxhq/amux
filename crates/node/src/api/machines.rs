@@ -8,8 +8,8 @@
 //! that it has none.
 
 use std::convert::Infallible;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::Weak;
 use std::task::{Context, Poll};
 
 use futures_util::future::BoxFuture;
@@ -18,26 +18,35 @@ use tonic::body::Body;
 use tonic::codegen::http;
 use tonic::server::NamedService;
 use tonic::service::RoutesBuilder;
-use tonic::transport::Endpoint;
 use tower::{Service, ServiceExt as _};
 
 use super::caller::PairedDaemon;
+use crate::runtime::ProfileRuntime;
 
 /// Mounts MachineService, which only links serve.
-pub(in crate::api) fn mount(routes: &mut RoutesBuilder) {
-    routes.add_service(Machines::here());
+pub(in crate::api) fn mount(routes: &mut RoutesBuilder, runtime: &Weak<ProfileRuntime>) {
+    let runtime = runtime.upgrade();
+    routes.add_service(Machines {
+        socket: runtime.and_then(|runtime| socket(&runtime)),
+    });
+}
+
+/// Where this machine's service answers, if it can have one.
+fn socket(runtime: &ProfileRuntime) -> Option<PathBuf> {
+    Some(runtime.launch().own_server?.socket)
 }
 
 /// Asks this host's own service, for what this daemon does itself.
 pub(crate) async fn machines_here(
+    runtime: &ProfileRuntime,
     request: http::Request<Body>,
 ) -> Result<http::Response<Body>, Status> {
-    Machines::here().ask(request).await
+    ask(socket(runtime).as_deref(), request).await
 }
 
 #[derive(Clone)]
 struct Machines {
-    socket: Arc<Path>,
+    socket: Option<PathBuf>,
 }
 
 impl NamedService for Machines {
@@ -45,40 +54,22 @@ impl NamedService for Machines {
 }
 
 impl Machines {
-    fn here() -> Self {
-        Machines {
-            socket: Arc::from(Path::new(vm_core::SOCKET)),
-        }
-    }
-
     async fn pass(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         PairedDaemon::settled(request.extensions())?;
-        self.ask(request).await
+        ask(self.socket.as_deref(), request).await
     }
+}
 
-    async fn ask(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
-        if !self.socket.exists() {
-            return Err(Status::failed_precondition(
-                "Sandboxes aren't turned on for this server.",
-            ));
-        }
-        let socket = self.socket.clone();
-        let channel = Endpoint::from_static("http://amux-vmd")
-            .connect_with_connector(tower::service_fn(move |_| {
-                let socket = socket.clone();
-                async move {
-                    tokio::net::UnixStream::connect(&*socket)
-                        .await
-                        .map(hyper_util::rt::TokioIo::new)
-                }
-            }))
-            .await
-            .map_err(|_| Status::unavailable("The server's sandboxes are starting."))?;
-        channel
-            .oneshot(request)
-            .await
-            .map_err(|_| Status::unavailable("The server's sandboxes stopped answering."))
-    }
+async fn ask(
+    socket: Option<&Path>,
+    request: http::Request<Body>,
+) -> Result<http::Response<Body>, Status> {
+    let off = || Status::failed_precondition("Sandboxes aren't turned on for this server.");
+    crate::own_server::service(socket.ok_or_else(off)?)
+        .await?
+        .oneshot(request)
+        .await
+        .map_err(|_| Status::unavailable("The server's sandboxes stopped answering."))
 }
 
 impl Service<http::Request<Body>> for Machines {
@@ -149,7 +140,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("vmd");
         let machines = Machines {
-            socket: Arc::from(&*socket),
+            socket: Some(socket.clone()),
         };
         let paired = PairedDaemon(HostId::nil());
         let off = machines.clone().pass(ask(Some(paired))).await.unwrap_err();

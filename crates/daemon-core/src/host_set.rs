@@ -70,6 +70,10 @@ struct Folders(#[serde(with = "codec::messages")] Vec<wire::Folder>);
 /// client of this host may.
 type Experimental = wire::experimental::Map;
 
+/// What a trusted server said of itself as a place for sandboxes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct AsServer(#[serde(with = "codec::message")] wire::SandboxServer);
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostSet {
     /// This host's entry as the driver describes it.
@@ -92,6 +96,8 @@ pub struct HostSet {
     /// What each trusted host's experiments said on its own entry.
     #[serde(default)]
     experimental: BTreeMap<HostId, Experimental>,
+    #[serde(default)]
+    sandbox_servers: BTreeMap<HostId, AsServer>,
     /// The set as last published, by host id.
     #[serde(with = "codec::messages")]
     published: Vec<HostEntry>,
@@ -356,6 +362,18 @@ impl Daemon {
         }
     }
 
+    /// What a trusted host said of itself as a place for sandboxes.
+    pub(crate) fn sandbox_server_said(&mut self, host: HostId, said: Option<wire::SandboxServer>) {
+        let said = said.map(AsServer);
+        let before = match said.clone() {
+            Some(said) => self.host_set.sandbox_servers.insert(host, said),
+            None => self.host_set.sandbox_servers.remove(&host),
+        };
+        if before != said {
+            self.touched.host_set = true;
+        }
+    }
+
     /// What a trusted host's experiments said on its own entry.
     pub(crate) fn experiments_said(&mut self, host: HostId, said: Experimental) {
         if self.host_set.experimental.get(&host) != Some(&said) {
@@ -456,6 +474,11 @@ impl Daemon {
                         .get(&host)
                         .map(|folders| folders.0.clone())
                         .unwrap_or_default(),
+                    sandbox_server: self
+                        .host_set
+                        .sandbox_servers
+                        .get(&host)
+                        .map(|said| said.0.clone()),
                     experimental: self
                         .host_set
                         .experimental

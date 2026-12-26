@@ -15,4 +15,4 @@ mod tools;
 
 pub use serve::serve;
 pub use service::free_space;
-pub use setup::{Choices, Found, check, image, is_root, sandboxes, turn_off, turn_on};
+pub use setup::{Choices, amounts, is_root, sandboxes, turn_off, turn_on};

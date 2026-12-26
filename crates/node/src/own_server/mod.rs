@@ -1,0 +1,476 @@
+//! This machine as a place for its person's sandboxes: whether it can hold
+//! any, what to offer them of it, and how those it has are doing. It says so
+//! on its own entry, so every device of the person's shows the same.
+//!
+//! All of it is found out without root. What root does when somebody turns
+//! sandboxes on is `crates/vmd`'s, and what it leaves for this to read is
+//! [`vm_core::State`].
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use tokio::process::Command;
+use tokio::task::JoinHandle;
+use tonic::Status;
+use tonic::transport::{Channel, Endpoint};
+use vm_core::{Root, Server, Stage, State};
+use wire::sandbox_server::Standing;
+use wire::{
+    DescribeMachinesRequest, ListMachinesRequest, MachinePower, RootAccess, SandboxServer,
+    SandboxesHeld, SandboxesOffered,
+};
+
+use crate::runtime::ProfileRuntime;
+
+#[cfg(feature = "testing")]
+pub mod pretend;
+
+const GIB: u64 = 1 << 30;
+/// How often it looks while sandboxes are being set up or got ready, which
+/// somebody may be watching.
+const WHILE_UNDER_WAY: Duration = Duration::from_secs(1);
+/// How long what the machine has free is taken to be so: an offer that moved
+/// with every program that starts would be new to every device each time.
+const FACTS_FOR: Duration = Duration::from_secs(5 * 60);
+const SUDO_PATIENCE: Duration = Duration::from_secs(10);
+
+/// Where the parts of it are.
+#[derive(Clone, Debug)]
+pub struct Places {
+    /// Where root keeps what sandboxes have, and says how they stand.
+    pub root: PathBuf,
+    /// What the root service answers on.
+    pub socket: PathBuf,
+    pub sudo: String,
+    /// How often it looks when nothing is under way.
+    pub look_every: Duration,
+    /// A test's own server, in place of the machine it runs on.
+    pub pretend: Option<(Server, Account)>,
+}
+
+impl Places {
+    /// This machine's, where it is a kind that can hold sandboxes at all.
+    pub fn here() -> Option<Self> {
+        cfg!(target_os = "linux").then(|| Places {
+            root: vm_core::ROOT.into(),
+            socket: vm_core::SOCKET.into(),
+            sudo: "sudo".to_owned(),
+            look_every: Duration::from_secs(15),
+            pretend: None,
+        })
+    }
+}
+
+/// The account amux runs as.
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub uid: u32,
+    pub name: String,
+    pub groups: Vec<String>,
+}
+
+impl Account {
+    async fn this() -> std::io::Result<Self> {
+        let id = async |asked: &str| {
+            let told = Command::new("id").arg(asked).output().await?;
+            std::io::Result::Ok(String::from_utf8_lossy(&told.stdout).trim().to_owned())
+        };
+        Ok(Account {
+            uid: id("-u").await?.parse().map_err(std::io::Error::other)?,
+            name: id("-un").await?,
+            groups: id("-nG")
+                .await?
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+        })
+    }
+
+    /// How it gets root. `sudo` is asked only where it may know the account:
+    /// it writes to the administrator about one it doesn't.
+    async fn root(&self, sudo: &str) -> Root {
+        if self.uid == 0 {
+            return Root::Free;
+        }
+        if !vm_core::may_sudo(self.groups.iter().map(String::as_str)) {
+            return Root::Somebody;
+        }
+        let asked = Command::new(sudo)
+            // Not whether it remembers a password somebody just typed.
+            .args(["-k", "-n", "true"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .status();
+        match tokio::time::timeout(SUDO_PATIENCE, asked).await {
+            Ok(Ok(status)) if status.success() => Root::Free,
+            Ok(Err(_)) => Root::Somebody,
+            _ => Root::Password,
+        }
+    }
+}
+
+/// What this machine has, by what anybody on it may read.
+pub fn facts() -> Server {
+    let read = |path| fs::read_to_string(path).unwrap_or_default();
+    let is = |path| Path::new(path).exists();
+    Server {
+        is_x86_64: cfg!(target_arch = "x86_64"),
+        is_container: is("/run/systemd/container") || is("/.dockerenv"),
+        has_systemd: is("/run/systemd/system"),
+        has_cgroup_2: is("/sys/fs/cgroup/cgroup.controllers"),
+        runs_machines: false,
+        is_a_machine: false,
+        free_memory_mib: 0,
+        all_memory_mib: 0,
+        free_disk: os::fs::free_space(Path::new("/var/lib")).unwrap_or(0),
+        has_image: vm_core::image().is_some(),
+    }
+    .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
+}
+
+/// What root wrote down of the sandboxes here, if anything.
+fn state(root: &Path) -> Option<State> {
+    // Looked at first: a setup that ends in between has written how it ended.
+    let at_work = fs::File::open(root.join(vm_core::AT_WORK))
+        .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)));
+    let state = fs::read(root.join(vm_core::STATE)).ok()?;
+    let state: State = serde_json::from_slice(&state)
+        .inspect_err(|error| tracing::warn!(%error, "what sandboxes here say is not understood"))
+        .ok()?;
+    Some(state.seen(at_work))
+}
+
+/// A connection to the root service.
+pub(crate) async fn service(socket: &Path) -> Result<Channel, Status> {
+    if !socket.exists() {
+        return Err(Status::failed_precondition(
+            "Sandboxes aren't turned on for this server.",
+        ));
+    }
+    let socket = socket.to_owned();
+    Endpoint::from_static("http://amux-vmd")
+        .connect_with_connector(tower::service_fn(move |_| {
+            let socket = socket.clone();
+            async move {
+                tokio::net::UnixStream::connect(&*socket)
+                    .await
+                    .map(hyper_util::rt::TokioIo::new)
+            }
+        }))
+        .await
+        .map_err(|_| Status::unavailable("The server's sandboxes are starting."))
+}
+
+/// What the root service says of itself, once it answers.
+#[derive(Clone, Debug, Default)]
+struct Doing {
+    used_disk_gb: u32,
+    awake: u32,
+    preparing: Option<wire::MachinesPreparing>,
+}
+
+async fn doing(socket: &Path) -> Result<Doing, Status> {
+    let mut calls = wire::machine_service_client(service(socket).await?);
+    let told = calls.describe_machines(DescribeMachinesRequest {}).await?;
+    let all = calls.list_machines(ListMachinesRequest {}).await?;
+    let (told, all) = (told.into_inner(), all.into_inner());
+    let awake = all.machines.iter().filter(|machine| {
+        !matches!(
+            machine.power(),
+            MachinePower::Asleep | MachinePower::Broken | MachinePower::Unspecified
+        )
+    });
+    Ok(Doing {
+        used_disk_gb: told.used_disk_bytes.div_ceil(GIB) as u32,
+        awake: awake.count() as u32,
+        preparing: told.preparing,
+    })
+}
+
+/// How a server stands, from what was found on it. `doing` is none while its
+/// service doesn't answer.
+fn standing(
+    account: &Account,
+    root: Root,
+    server: &Server,
+    state: Option<State>,
+    doing: Option<Doing>,
+) -> SandboxServer {
+    let offered = |failed: String| match server.obstacle() {
+        Some(why) => Standing::Cannot(why),
+        None => {
+            let amounts = server.suggest();
+            Standing::Offered(SandboxesOffered {
+                root: match root {
+                    Root::Free => RootAccess::Free,
+                    Root::Password => RootAccess::Password,
+                    Root::Somebody => RootAccess::Administrator,
+                } as i32,
+                memory_gb: amounts.memory_gb,
+                disk_gb: amounts.disk_gb,
+                failed,
+            })
+        }
+    };
+    let standing = match state {
+        None => offered(String::new()),
+        Some(state) if state.owner != account.uid => match state.stage {
+            Stage::Failed(_) => offered(String::new()),
+            Stage::SettingUp | Stage::On => Standing::HeldFor(state.account),
+        },
+        Some(state) => {
+            let held = |doing: Option<Doing>| {
+                let is_ready = doing
+                    .as_ref()
+                    .is_some_and(|doing| doing.preparing.is_none());
+                let doing = doing.unwrap_or_default();
+                let preparing = doing.preparing.unwrap_or_default();
+                Standing::Held(SandboxesHeld {
+                    memory_gb: state.amounts.memory_gb,
+                    disk_gb: state.amounts.disk_gb,
+                    by_administrator: state.by_administrator,
+                    getting_ready: !is_ready,
+                    downloaded_percent: preparing.downloaded_percent,
+                    problem: preparing.problem,
+                    used_disk_gb: doing.used_disk_gb,
+                    awake: doing.awake,
+                })
+            };
+            match state.stage {
+                Stage::SettingUp => held(None),
+                Stage::On => held(doing),
+                Stage::Failed(why) => offered(why),
+            }
+        }
+    };
+    SandboxServer {
+        account: account.name.clone(),
+        standing: Some(standing),
+        most_memory_gb: (server.all_memory_mib / 1024) as u32,
+        free_disk_gb: (server.free_disk / GIB / 10 * 10) as u32,
+    }
+}
+
+impl ProfileRuntime {
+    /// Follows this machine as a place for sandboxes until the task is
+    /// aborted; none on one that can't be.
+    pub(crate) fn start_own_server(&self) -> Option<JoinHandle<()>> {
+        let places = self.launch().own_server?;
+        let runtime = self.me();
+        Some(tokio::spawn(async move {
+            let account = match &places.pretend {
+                Some((_, account)) => account.clone(),
+                None => match Account::this().await {
+                    Ok(account) => account,
+                    Err(error) => {
+                        tracing::warn!(%error, "the account amux runs as is not known");
+                        return;
+                    }
+                },
+            };
+            let root = account.root(&places.sudo).await;
+            let look = || match &places.pretend {
+                Some((server, _)) => server.clone(),
+                None => facts(),
+            };
+            let (mut server, mut looked) = (look(), Instant::now());
+            loop {
+                if looked.elapsed() > FACTS_FOR {
+                    (server, looked) = (look(), Instant::now());
+                }
+                let state = state(&places.root);
+                let is_on = matches!(&state, Some(state) if state.stage == Stage::On && state.owner == account.uid);
+                let doing = match is_on {
+                    true => doing(&places.socket).await.ok(),
+                    false => None,
+                };
+                let now = standing(&account, root, &server, state, doing);
+                let under_way =
+                    matches!(&now.standing, Some(Standing::Held(held)) if held.getting_ready);
+                let Some(me) = runtime.upgrade() else { return };
+                me.server_stands(now);
+                drop(me);
+                tokio::time::sleep(if under_way {
+                    WHILE_UNDER_WAY
+                } else {
+                    places.look_every
+                })
+                .await;
+            }
+        }))
+    }
+
+    fn server_stands(&self, now: SandboxServer) {
+        let before = self.own_server.lock().unwrap().replace(now.clone());
+        if before.as_ref() != Some(&now) {
+            self.tell_own_host();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vm_core::Amounts;
+
+    use super::*;
+
+    fn account(uid: u32, groups: &[&str]) -> Account {
+        Account {
+            uid,
+            name: "ada".to_owned(),
+            groups: groups.iter().map(|&group| group.to_owned()).collect(),
+        }
+    }
+
+    fn server() -> Server {
+        Server {
+            is_x86_64: true,
+            is_container: false,
+            has_systemd: true,
+            has_cgroup_2: true,
+            runs_machines: true,
+            is_a_machine: false,
+            free_memory_mib: 58 << 10,
+            all_memory_mib: 62 << 10,
+            free_disk: 314 * GIB,
+            has_image: true,
+        }
+    }
+
+    fn written(owner: u32, stage: Stage) -> State {
+        State {
+            owner,
+            account: "grace".to_owned(),
+            by_administrator: false,
+            amounts: Amounts {
+                memory_gb: 40,
+                disk_gb: 150,
+            },
+            stage,
+        }
+    }
+
+    fn stands(state: Option<State>, doing: Option<Doing>) -> Standing {
+        let ada = account(1000, &[]);
+        let told = standing(&ada, Root::Password, &server(), state, doing);
+        assert_eq!((told.most_memory_gb, told.free_disk_gb), (62, 310));
+        told.standing.unwrap()
+    }
+
+    #[test]
+    fn a_server_stands_as_root_wrote_it() {
+        let offered = |failed: &str| {
+            Standing::Offered(SandboxesOffered {
+                root: RootAccess::Password as i32,
+                memory_gb: 40,
+                disk_gb: 150,
+                failed: failed.to_owned(),
+            })
+        };
+        assert_eq!(stands(None, None), offered(""));
+        let failed = || Stage::Failed("no room".to_owned());
+        assert_eq!(
+            stands(Some(written(1000, failed())), None),
+            offered("no room")
+        );
+        // What another account's try came to is not this one's to hear.
+        assert_eq!(stands(Some(written(1001, failed())), None), offered(""));
+        assert_eq!(
+            stands(Some(written(1001, Stage::On)), None),
+            Standing::HeldFor("grace".to_owned())
+        );
+
+        let held = |state, doing| match stands(Some(written(1000, state)), doing) {
+            Standing::Held(held) => held,
+            other => panic!("{other:?}"),
+        };
+        assert!(held(Stage::SettingUp, None).getting_ready);
+        assert!(held(Stage::On, None).getting_ready, "it doesn't answer yet");
+        let downloading = Doing {
+            preparing: Some(wire::MachinesPreparing {
+                downloaded_percent: Some(40),
+                problem: String::new(),
+            }),
+            ..Doing::default()
+        };
+        let told = held(Stage::On, Some(downloading));
+        assert_eq!(
+            (told.getting_ready, told.downloaded_percent),
+            (true, Some(40))
+        );
+        // Before the first of it has come there is nothing to say of how much.
+        let starting = Doing {
+            preparing: Some(wire::MachinesPreparing::default()),
+            ..Doing::default()
+        };
+        assert!(held(Stage::On, Some(starting)).getting_ready);
+        let ready = Doing {
+            used_disk_gb: 23,
+            awake: 2,
+            preparing: None,
+        };
+        let told = held(Stage::On, Some(ready));
+        assert_eq!(
+            (told.getting_ready, told.used_disk_gb, told.awake),
+            (false, 23, 2)
+        );
+    }
+
+    #[test]
+    fn a_server_that_cant_says_why() {
+        let mut server = server();
+        server.runs_machines = false;
+        let told = standing(&account(1000, &[]), Root::Free, &server, None, None);
+        assert!(matches!(told.standing, Some(Standing::Cannot(why)) if why.contains("processor")));
+    }
+
+    /// Whether somebody is at work is told by the lock they hold, so one
+    /// that was cut off is known for it.
+    #[test]
+    fn a_setup_cut_off_is_told_from_one_under_way() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(state(dir.path()), None);
+        let under_way = written(1000, Stage::SettingUp);
+        let bytes = serde_json::to_vec(&under_way).unwrap();
+        fs::write(dir.path().join(vm_core::STATE), bytes).unwrap();
+        let at_work = fs::File::create(dir.path().join(vm_core::AT_WORK)).unwrap();
+        at_work.lock().unwrap();
+        assert_eq!(state(dir.path()), Some(under_way));
+        drop(at_work);
+        let told = state(dir.path()).unwrap();
+        assert!(matches!(told.stage, Stage::Failed(_)), "{told:?}");
+    }
+
+    /// `sudo` is never run by an account it wouldn't know.
+    #[tokio::test]
+    async fn how_root_is_reached_is_found_by_asking_sudo_once() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sudo = |name: &str, script: &str| {
+            let path = dir.path().join(name);
+            fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            path.to_str().unwrap().to_owned()
+        };
+        let free = sudo("free", r#"[ "$*" = "-k -n true" ]"#);
+        let asks = sudo("asks", "exit 1");
+        let asked = dir.path().join("asked");
+        let tells = sudo("tells", &format!("touch '{}'", asked.display()));
+        for (uid, groups, sudo, root) in [
+            (0, &[][..], "/nowhere", Root::Free),
+            (1000, &["wheel"], &free, Root::Free),
+            (1000, &["ada", "sudo"], &asks, Root::Password),
+            (1000, &["ada", "docker"], &tells, Root::Somebody),
+            (1000, &["wheel"], "/nowhere/sudo", Root::Somebody),
+        ] {
+            let found = account(uid, groups).root(sudo).await;
+            assert_eq!(found, root, "{uid} in {groups:?} with {sudo}");
+        }
+        assert!(!asked.exists());
+    }
+}

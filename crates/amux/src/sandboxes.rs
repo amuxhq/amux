@@ -4,17 +4,16 @@
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 
 use anyhow::{Context as _, Result, bail};
-
-const GIB: u64 = 1 << 30;
+use vm_core::Amounts;
 
 #[derive(Debug, clap::Args)]
 pub struct Options {
     /// The memory all awake sandboxes may have between them, in GB.
     #[arg(long, value_name = "GB")]
-    memory: Option<u64>,
+    memory: Option<u32>,
     /// The disk sandboxes may take, in GB.
     #[arg(long, value_name = "GB")]
-    disk: Option<u64>,
+    disk: Option<u32>,
     /// Take what is suggested for anything not given, without asking.
     #[arg(long)]
     yes: bool,
@@ -35,59 +34,62 @@ pub async fn run(options: Options) -> Result<()> {
     if options.off {
         return turn_off(options.yes);
     }
-    let found = vmd::check()?;
-    let ask = !options.yes && std::io::stdin().is_terminal();
-    let memory = match options.memory {
-        Some(gb) => gb,
-        None => choose(
-            "Memory for sandboxes",
-            found.memory_mib / 1024,
-            found.free_memory_mib / 1024,
-            ask,
-        )?,
-    };
-    let disk = match options.disk {
-        Some(gb) => gb,
-        None => choose(
-            "Disk for sandboxes",
-            found.disk_bytes / GIB,
-            found.free_disk / GIB,
-            ask,
-        )?,
-    };
-    if memory == 0 || disk < 20 {
-        bail!("Sandboxes need at least 1 GB of memory and 20 GB of disk.");
-    }
-    if memory * 1024 > found.all_memory_mib {
-        bail!(
-            "This server has {} GB of memory.",
-            found.all_memory_mib / 1024
-        );
-    }
-    let taken = if found.on { found.disk_bytes } else { 0 };
-    if disk * GIB >= found.free_disk + taken {
-        bail!("This server has {} GB of disk free.", found.free_disk / GIB);
-    }
+    let mut server = node::own_server::facts();
     let image = options
         .image
-        .or_else(|| vmd::image().map(str::to_owned))
-        .context("This build of amux has no sandbox image. Install a released one.")?;
+        .or_else(|| vm_core::image().map(str::to_owned));
+    server.has_image = image.is_some();
+    let before = vmd::amounts();
+    // What sandboxes have already is in the way of nothing.
+    if before.is_none()
+        && let Some(why) = server.obstacle()
+    {
+        bail!("This server can’t hold sandboxes. {why}.");
+    }
+    let image = image.context("This build of amux has no sandbox image")?;
+    let suggested = before.unwrap_or_else(|| server.suggest());
+    let ask = !options.yes && std::io::stdin().is_terminal();
+    let choose = |what, given: Option<u32>, suggested, free| match given {
+        Some(gb) => Ok(gb),
+        None if ask => choose(what, suggested, free),
+        None => Ok(suggested),
+    };
+    let amounts = Amounts {
+        memory_gb: choose(
+            "Memory for sandboxes",
+            options.memory,
+            suggested.memory_gb,
+            server.free_memory_mib / 1024,
+        )?,
+        disk_gb: choose(
+            "Disk for sandboxes",
+            options.disk,
+            suggested.disk_gb,
+            server.free_disk >> 30,
+        )?,
+    };
+    if let Some(why) = amounts.refused(&server, before.map_or(0, |had| had.disk_gb)) {
+        bail!(why);
+    }
+    // Who ran sudo is who amux runs as here.
+    let (owner, account) = match (std::env::var("SUDO_UID"), std::env::var("SUDO_USER")) {
+        (Ok(id), Ok(name)) => (id.parse()?, name),
+        _ => (0, "root".to_owned()),
+    };
     let choices = vmd::Choices {
-        memory_mib: memory * 1024,
-        disk_bytes: disk * GIB,
+        amounts,
         image,
-        // Who ran sudo is who amux runs as here.
-        owner: match std::env::var("SUDO_UID") {
-            Ok(id) => id.parse()?,
-            Err(_) => 0,
-        },
+        owner,
+        account,
+        by_administrator: false,
         amux: std::env::current_exe()?,
     };
     vmd::turn_on(&choices, |said| println!("{said}…")).await?;
     println!(
-        "Sandboxes are on, with {memory} GB of memory and {disk} GB of disk. The first one can \
-         start once the sandbox image is here, in a few minutes.\n\
-         Pair this server with your other devices, if you haven't: amux pair"
+        "Sandboxes are on, with {} GB of memory and {} GB of disk. The first one can start once \
+         the sandbox image is here, in a few minutes.\n\
+         Pair this server with your other devices, if you haven't: amux pair",
+        amounts.memory_gb, amounts.disk_gb
     );
     Ok(())
 }
@@ -105,10 +107,7 @@ fn as_root() -> Result<()> {
 }
 
 /// Asks for a number of GB, with `suggested` for an empty answer.
-fn choose(what: &str, suggested: u64, free: u64, ask: bool) -> Result<u64> {
-    if !ask {
-        return Ok(suggested);
-    }
+fn choose(what: &str, suggested: u32, free: u64) -> Result<u32> {
     print!("{what}, in GB ({free} free) [{suggested}]: ");
     std::io::stdout().flush()?;
     let mut typed = String::new();

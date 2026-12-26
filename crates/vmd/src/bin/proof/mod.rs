@@ -26,16 +26,16 @@ pub async fn main() -> Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["vmd"] => vmd::serve().await,
-        ["check"] => {
-            println!("{:?}", vmd::check()?);
-            Ok(())
-        }
-        ["on", image, memory_mib, disk_gib] => {
+        ["on", image, memory_gb, disk_gb] => {
             let choices = vmd::Choices {
-                memory_mib: memory_mib.parse()?,
-                disk_bytes: disk_gib.parse::<u64>()? << 30,
+                amounts: vm_core::Amounts {
+                    memory_gb: memory_gb.parse()?,
+                    disk_gb: disk_gb.parse()?,
+                },
                 image: image.into(),
                 owner: 0,
+                account: "root".into(),
+                by_administrator: false,
                 amux: std::env::current_exe()?,
             };
             vmd::turn_on(&choices, |said| println!("{said}")).await

@@ -15,7 +15,8 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, Serialize};
-use vm_core::{Admission, Asleep, Full, Limits, Process, Want};
+use vm_core::{Admission, Amounts, Asleep, Full, Limits, Process, Stage, State, Want};
+use wire::MachinesPreparing;
 
 use crate::host::{self, PLACES};
 use crate::machine::{self, Machine, Made, Shared, Size, clear};
@@ -44,6 +45,9 @@ pub struct Config {
     pub image: String,
     /// Who may ask: the user the server's amux runs as.
     pub owner: u32,
+    pub account: String,
+    /// Somebody else set this up for that account, and changes it.
+    pub by_administrator: bool,
 }
 
 impl Config {
@@ -78,7 +82,21 @@ impl Config {
 
     pub fn write(&self, root: &Path) -> Result<()> {
         let bytes = serde_json::to_vec_pretty(self)?;
-        Ok(os::fs::write_durably(&root.join("config.json"), &bytes)?)
+        os::fs::write_durably(&root.join("config.json"), &bytes)?;
+        setup::say(&State {
+            owner: self.owner,
+            account: self.account.clone(),
+            by_administrator: self.by_administrator,
+            amounts: self.amounts(),
+            stage: Stage::On,
+        })
+    }
+
+    pub fn amounts(&self) -> Amounts {
+        Amounts {
+            memory_gb: (self.memory_mib >> 10) as u32,
+            disk_gb: (self.disk_bytes >> 30) as u32,
+        }
     }
 }
 
@@ -116,7 +134,8 @@ pub struct Service {
 struct Ready {
     image: Option<PathBuf>,
     tools: Option<PathBuf>,
-    said: String,
+    /// How far getting them is.
+    so_far: MachinesPreparing,
 }
 
 struct Held {
@@ -509,7 +528,15 @@ impl Service {
         let from = {
             let ready = lock(&self.ready);
             let (Some(image), Some(_)) = (&ready.image, &ready.tools) else {
-                return Err(Failed::Later(anyhow!("{}", self.preparing(&ready))));
+                let MachinesPreparing {
+                    downloaded_percent,
+                    problem,
+                } = &ready.so_far;
+                return Err(Failed::Later(match downloaded_percent {
+                    _ if !problem.is_empty() => anyhow!("{problem}"),
+                    Some(done) => anyhow!("Still getting ready, {done}% downloaded"),
+                    None => anyhow!("Still getting ready"),
+                }));
             };
             match copy {
                 None => image.clone(),
@@ -653,22 +680,25 @@ impl Service {
         Ok(clear(&gone)?)
     }
 
-    pub fn preparing_said(&self) -> String {
-        self.preparing(&lock(&self.ready))
+    /// How far getting the image and the tools is, until both are here.
+    pub fn preparing(&self) -> Option<MachinesPreparing> {
+        let ready = lock(&self.ready);
+        let is_ready = ready.image.is_some() && ready.tools.is_some();
+        (!is_ready).then(|| ready.so_far.clone())
     }
 
-    fn preparing(&self, ready: &Ready) -> String {
-        if ready.image.is_some() && ready.tools.is_some() {
-            String::new()
-        } else if ready.said.is_empty() {
-            "Getting ready".into()
-        } else {
-            ready.said.clone()
-        }
+    pub fn downloaded(&self, percent: Option<u32>) {
+        lock(&self.ready).so_far = MachinesPreparing {
+            downloaded_percent: percent,
+            problem: String::new(),
+        };
     }
 
-    pub fn say(&self, said: String) {
-        lock(&self.ready).said = said;
+    pub fn went_wrong(&self, problem: String) {
+        lock(&self.ready).so_far = MachinesPreparing {
+            downloaded_percent: None,
+            problem,
+        };
     }
 
     pub fn image_is(&self, image: PathBuf) {

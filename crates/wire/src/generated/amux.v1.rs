@@ -4872,6 +4872,10 @@ pub struct HostEntry {
     /// those on the account are new.
     #[prost(bool, tag = "8")]
     pub fresh: bool,
+    /// Whether this host can hold sandboxes, or does, said on its own entry by
+    /// a Linux host that is no sandbox itself.
+    #[prost(message, optional, tag = "9")]
+    pub sandbox_server: ::core::option::Option<SandboxServer>,
     /// What experiments say about the host, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A build reads only the entries of the versions it implements and
@@ -4905,6 +4909,106 @@ impl ::prost::Name for HostEntry {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.HostEntry".into()
+    }
+}
+/// A person's own server, as a place for sandboxes.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxServer {
+    /// The account amux runs as there.
+    #[prost(string, tag = "1")]
+    pub account: ::prost::alloc::string::String,
+    /// The most of each there is to give.
+    #[prost(uint32, tag = "6")]
+    pub most_memory_gb: u32,
+    #[prost(uint32, tag = "7")]
+    pub free_disk_gb: u32,
+    #[prost(oneof = "sandbox_server::Standing", tags = "2, 3, 4, 5")]
+    pub standing: ::core::option::Option<sandbox_server::Standing>,
+}
+/// Nested message and enum types in `SandboxServer`.
+pub mod sandbox_server {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Standing {
+        /// It can't, and why, as a sentence with no full stop.
+        #[prost(string, tag = "2")]
+        Cannot(::prost::alloc::string::String),
+        /// It can, once somebody turns them on.
+        #[prost(message, tag = "3")]
+        Offered(super::SandboxesOffered),
+        /// They are on, or being set up.
+        #[prost(message, tag = "4")]
+        Held(super::SandboxesHeld),
+        /// It holds them for this other account there, and can't for two.
+        #[prost(string, tag = "5")]
+        HeldFor(::prost::alloc::string::String),
+    }
+}
+impl ::prost::Name for SandboxServer {
+    const NAME: &'static str = "SandboxServer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxServer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxServer".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxesOffered {
+    #[prost(enumeration = "RootAccess", tag = "1")]
+    pub root: i32,
+    /// What to suggest.
+    #[prost(uint32, tag = "2")]
+    pub memory_gb: u32,
+    #[prost(uint32, tag = "3")]
+    pub disk_gb: u32,
+    /// Why they couldn't be set up the last time somebody tried, in the words of
+    /// whatever failed. Empty when nobody has.
+    #[prost(string, tag = "4")]
+    pub failed: ::prost::alloc::string::String,
+}
+impl ::prost::Name for SandboxesOffered {
+    const NAME: &'static str = "SandboxesOffered";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxesOffered".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxesOffered".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SandboxesHeld {
+    #[prost(uint32, tag = "1")]
+    pub memory_gb: u32,
+    #[prost(uint32, tag = "2")]
+    pub disk_gb: u32,
+    /// An administrator set them up, and changes them.
+    #[prost(bool, tag = "3")]
+    pub by_administrator: bool,
+    /// No sandbox can start yet.
+    #[prost(bool, tag = "4")]
+    pub getting_ready: bool,
+    /// How much of what they need has been downloaded, while that goes on.
+    #[prost(uint32, optional, tag = "5")]
+    pub downloaded_percent: ::core::option::Option<u32>,
+    /// What keeps it from getting ready, in the words of whatever failed. It is
+    /// tried again.
+    #[prost(string, tag = "6")]
+    pub problem: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "7")]
+    pub used_disk_gb: u32,
+    #[prost(uint32, tag = "8")]
+    pub awake: u32,
+}
+impl ::prost::Name for SandboxesHeld {
+    const NAME: &'static str = "SandboxesHeld";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SandboxesHeld".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SandboxesHeld".into()
     }
 }
 /// A folder a host offers to start an agent in.
@@ -5381,6 +5485,42 @@ impl ::prost::Name for AgentRemoved {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentRemoved".into()
+    }
+}
+/// How the account gets root there. UNSPECIFIED is never sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum RootAccess {
+    Unspecified = 0,
+    /// It is root, or `sudo` doesn't ask it.
+    Free = 1,
+    /// `sudo` asks for its password.
+    Password = 2,
+    /// Not from this account, for all it knows: an administrator does it.
+    Administrator = 3,
+}
+impl RootAccess {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ROOT_ACCESS_UNSPECIFIED",
+            Self::Free => "ROOT_ACCESS_FREE",
+            Self::Password => "ROOT_ACCESS_PASSWORD",
+            Self::Administrator => "ROOT_ACCESS_ADMINISTRATOR",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ROOT_ACCESS_UNSPECIFIED" => Some(Self::Unspecified),
+            "ROOT_ACCESS_FREE" => Some(Self::Free),
+            "ROOT_ACCESS_PASSWORD" => Some(Self::Password),
+            "ROOT_ACCESS_ADMINISTRATOR" => Some(Self::Administrator),
+            _ => None,
+        }
     }
 }
 /// Why a host offers a folder. UNSPECIFIED is never sent.
@@ -16038,10 +16178,9 @@ pub struct DescribeMachinesResponse {
     /// chose.
     #[prost(message, optional, tag = "5")]
     pub largest: ::core::option::Option<MachineSize>,
-    /// What is still being downloaded before a machine can start. Empty once
-    /// it is ready.
-    #[prost(string, tag = "6")]
-    pub preparing: ::prost::alloc::string::String,
+    /// Set until a machine can start.
+    #[prost(message, optional, tag = "6")]
+    pub preparing: ::core::option::Option<MachinesPreparing>,
 }
 impl ::prost::Name for DescribeMachinesResponse {
     const NAME: &'static str = "DescribeMachinesResponse";
@@ -16051,6 +16190,25 @@ impl ::prost::Name for DescribeMachinesResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.DescribeMachinesResponse".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MachinesPreparing {
+    /// How much of the sandbox image is here, while it downloads.
+    #[prost(uint32, optional, tag = "1")]
+    pub downloaded_percent: ::core::option::Option<u32>,
+    /// What went wrong, in the words of whatever failed. It is tried again.
+    #[prost(string, tag = "2")]
+    pub problem: ::prost::alloc::string::String,
+}
+impl ::prost::Name for MachinesPreparing {
+    const NAME: &'static str = "MachinesPreparing";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.MachinesPreparing".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.MachinesPreparing".into()
     }
 }
 /// What the person allows sandboxes on this server.

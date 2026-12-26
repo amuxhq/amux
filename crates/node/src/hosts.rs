@@ -38,6 +38,7 @@ impl ProfileRuntime {
             fresh: false,
             folders: self.folders(),
             push_key: self.push_key(),
+            sandbox_server: self.own_server.lock().unwrap().clone(),
             experimental: wire::experimental::Map::new(),
         }
     }

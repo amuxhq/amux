@@ -349,7 +349,7 @@ impl LinkCtx {
         if session?.tier() != crate::Tier::Pro {
             return None;
         }
-        socket.address_of(carrier.remote_address()?)
+        socket.address_of(carrier.remote_address())
     }
 
     /// Gives `spent` back to its source's handshake limit once the link is

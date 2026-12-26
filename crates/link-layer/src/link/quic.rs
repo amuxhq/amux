@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::carrier::{ByteStream, ControlSink, ControlSource, ControlWrite, OpenError};
 use super::congestion::Moves;
 use super::early::{Early, EarlyRecv, EarlySend};
-use super::framed::{FramedKind, StreamEndpoint};
+use super::framed::FramedKind;
 use super::link_log::{EarlyData, PathKind};
 use super::socket::{Datagrams, LinkSocket};
 use super::validation::{Server, ServerTokens};
@@ -390,9 +390,6 @@ pub struct QuicCarrier {
     kind: CarrierKind,
     path: PathKind,
     connection: quinn::Connection,
-    /// Whether the connection is on a byte stream's endpoint of its own,
-    /// whose stand-ins mean nothing on the profile's socket.
-    alone: bool,
     /// The forwarding link a link through a forwarder is carried on.
     through: Option<super::socket::LinkId>,
     /// The data sent before the handshake finished, on a dial that resumed
@@ -580,14 +577,12 @@ impl QuicCarrier {
                                 .open_with(opening)
                                 .await
                                 .map_err(ConnectError::Opening)?;
-                            if let Some(early) = &opening.forwarding
-                                && let Some(via) = carrier.remote_address()
-                            {
+                            if let Some(early) = &opening.forwarding {
                                 let settled = early.settled.lock().expect("settled lock poisoned");
                                 if !*settled {
                                     endpoint.socket.add_forwarding(
                                         early.link,
-                                        via,
+                                        carrier.remote_address(),
                                         carrier.path_kind(),
                                     );
                                 }
@@ -690,42 +685,6 @@ impl QuicCarrier {
         )
     }
 
-    /// Dials the far end of a byte stream, the only connection on its
-    /// endpoint.
-    pub async fn connect_over_stream(
-        stream: StreamEndpoint,
-        config: quinn::ClientConfig,
-        server_name: &str,
-    ) -> Result<Self, ConnectError> {
-        let connection = stream
-            .endpoint
-            .connect_with(config, stream.far, server_name)?
-            .await?;
-        let control = open_control(&connection, None).await?;
-        let (kind, path) = (
-            stream_carrier_kind(stream.kind()),
-            stream_path(stream.kind()),
-        );
-        stream.carry(connection.clone());
-        Ok(Self::new(connection, kind, Some(control))
-            .with_path(path)
-            .alone())
-    }
-
-    /// Answers the connection the far end of a byte stream opens.
-    pub async fn accept_over_stream(stream: StreamEndpoint) -> Result<Self, ConnectError> {
-        let incoming = stream.accept().await.ok_or(ConnectError::StreamEnded)?;
-        let connection = incoming.await?;
-        let (kind, path) = (
-            stream_carrier_kind(stream.kind()),
-            stream_path(stream.kind()),
-        );
-        stream.carry(connection.clone());
-        Ok(Self::from_accepted_with_kind(connection, kind)
-            .with_path(path)
-            .alone())
-    }
-
     /// The trusted host whose key the handshake pinned, if the far end
     /// presented one the trust store knows.
     pub fn pinned_peer(&self, trust_store: &SharedTrustStore) -> Option<HostId> {
@@ -767,11 +726,6 @@ impl QuicCarrier {
                 None => error,
             }
         })
-    }
-
-    fn alone(mut self) -> Self {
-        self.alone = true;
-        self
     }
 
     /// Names the forwarding link this link's packets go through, where
@@ -864,7 +818,6 @@ impl QuicCarrier {
                 CarrierKind::Direct | CarrierKind::Forwarded => PathKind::Direct,
             },
             connection,
-            alone: false,
             through: None,
             early: None,
             follows: None,
@@ -983,8 +936,8 @@ impl QuicCarrier {
         }
     }
 
-    pub fn remote_address(&self) -> Option<SocketAddr> {
-        (!self.alone).then(|| self.connection.remote_address())
+    pub fn remote_address(&self) -> SocketAddr {
+        self.connection.remote_address()
     }
 
     pub fn accepted(&self) -> bool {
@@ -1095,15 +1048,35 @@ pub(crate) async fn stream_pair(
     let mut client = client;
     client.transport_config(transport);
     let (near, far) = tokio::io::duplex(2 * 1024 * 1024);
-    let connecting = StreamEndpoint::new(near, kind, None).expect("an endpoint");
-    let accepting = StreamEndpoint::new(far, kind, Some(server)).expect("an endpoint");
+    let bind = |server| {
+        LinkEndpoint::bind("127.0.0.1:0".parse().expect("an address"), server).expect("an endpoint")
+    };
+    let (dialler, answerer) = (bind(None), bind(Some(server)));
+    let streams = super::framed::WaitingStreams::default();
+    let patience = std::time::Duration::MAX;
+    streams.attach(&answerer.socket, far, kind, patience);
+    let accept = async {
+        let incoming = answerer.endpoint.accept().await.expect("a connection");
+        let Some(super::socket::Path::Framed(path)) =
+            answerer.socket.path_of(incoming.remote_address())
+        else {
+            panic!("the connection came on the stream");
+        };
+        let connection = incoming.await.expect("the acceptor's handshake");
+        streams
+            .take(path)
+            .expect("the stream waits")
+            .carries(connection.clone());
+        QuicCarrier::from_accepted_with_kind(connection, stream_carrier_kind(kind))
+            .with_path(stream_path(kind))
+    };
     let (connector, acceptor) = tokio::join!(
-        QuicCarrier::connect_over_stream(connecting, client, NAME),
-        QuicCarrier::accept_over_stream(accepting),
+        QuicCarrier::connect_framed(&dialler, near, kind, patience, client, NAME),
+        accept,
     );
     (
         std::sync::Arc::new(connector.expect("the connector's handshake")),
-        std::sync::Arc::new(acceptor.expect("the acceptor's handshake")),
+        std::sync::Arc::new(acceptor),
     )
 }
 

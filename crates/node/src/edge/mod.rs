@@ -23,10 +23,8 @@ pub mod token;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 pub(crate) use account::Account;
@@ -35,20 +33,18 @@ use futures_util::stream;
 use link_layer::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
 use link_layer::dispatcher::TunnelDispatcher;
 use link_layer::identity::{DeviceIdentity, IdentityError};
-use link_layer::link::framed::{FramedKind, StreamEndpoint};
+use link_layer::link::framed::FramedKind;
 use link_layer::link::paths::PathDriver;
 use link_layer::link::quic::DEVICE_SERVER_NAME;
 use link_layer::link::resumption::{HOST_TICKETS, SessionTickets, TICKETS_DIR};
 use link_layer::link::socket::{Datagrams, LinkSocket};
-use link_layer::link::{
-    ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier, run_link, serve_inbound_streams,
-};
+use link_layer::link::{ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier, serve_inbound_streams};
 use link_layer::routing::{Capabilities, LinkRegistry, LiveLocalHost, LiveRoute, local_host};
 use link_layer::transport::BoxedGrpcIo;
 use link_layer::trust::SharedTrustStore;
 pub use relay_server::{CloudLinkServer, JwtCloudLinkAuthenticator, RelayIdentity, RelayServing};
 pub use status::{Cloud, Relay, RelayCarrier};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -335,6 +331,7 @@ pub struct Edge {
     scope: String,
     lan_addr: Option<SocketAddr>,
     quic_endpoint: LinkEndpoint,
+    dispatcher: TunnelDispatcher,
     account: Arc<Account>,
     cloud_options: CloudOptions,
     cloud: tokio::sync::Mutex<Option<CloudLink>>,
@@ -565,7 +562,7 @@ impl Edge {
             tasks.push(serve_link_socket(
                 dir,
                 quic_endpoint.socket.clone(),
-                dispatcher,
+                dispatcher.clone(),
             )?);
         }
 
@@ -590,6 +587,7 @@ impl Edge {
             scope: options.discovery_scope.clone(),
             lan_addr,
             quic_endpoint,
+            dispatcher,
             account,
             cloud_options: options.cloud.clone(),
             cloud: tokio::sync::Mutex::new(None),
@@ -1159,66 +1157,42 @@ impl Edge {
         }
     }
 
-    /// Links this edge to `other` in process, as a direct link: one QUIC
-    /// connection over a duplex pipe, each end pinning the other's key as
-    /// a handshake over the network would. Both must already trust each
-    /// other. The link lives until the returned handle is severed or
-    /// dropped.
+    /// Links this edge to `other` in process, as a direct link: a pipe
+    /// between their two sockets, each end pinning the other's key as over
+    /// a network. Both must already trust each other. The link lives until
+    /// the returned handle is severed or dropped.
     pub fn link_in_process(self: &Arc<Self>, other: &Arc<Edge>) -> Result<LoopbackLink, String> {
         if !self.is_trusted(other.host_id()) || !other.is_trusted(self.host_id()) {
             return Err("an in-process link joins two hosts that trust each other".to_owned());
         }
-        let (near, far) = tokio::io::duplex(1 << 20);
-        let carried = Arc::new(AtomicU64::new(0));
-        let near = Counted {
-            inner: near,
-            carried: carried.clone(),
-        };
         let client = self
             .quic_endpoint
             .client_config(&self.identity, &self.trust, other.host_id())
             .map_err(|error| error.to_string())?;
-        let server = other
-            .identity
-            .quic_server_config(other.trust.clone(), &other.tickets)
-            .map_err(|error| error.to_string())?;
-        let connecting = StreamEndpoint::new(near, FramedKind::Loopback, None)
-            .map_err(|error| error.to_string())?;
-        let accepting = StreamEndpoint::new(far, FramedKind::Loopback, Some(server))
-            .map_err(|error| error.to_string())?;
-        let endpoints = [connecting.endpoint.clone(), accepting.endpoint.clone()];
-        let (accepted_tx, accepted) = watch::channel(None);
-        let accept_ctx = other.link_ctx();
-        let accept_trust = other.trust.clone();
+        let (link, near, far) = LoopbackLink::pipe();
+        other
+            .dispatcher
+            .take_stream(&other.quic_endpoint.socket, far, FramedKind::Loopback);
+        let ctx = self.link_ctx().with_expected_peer(other.host_id());
+        let endpoint = self.quic_endpoint.clone();
         tokio::spawn(async move {
-            let end = match QuicCarrier::accept_over_stream(accepting).await {
-                Ok(carrier) => match carrier.pinned_peer(&accept_trust) {
-                    Some(peer) => {
-                        run_link(accept_ctx.with_authenticated_peer(peer), Arc::new(carrier))
-                            .await
-                            .err()
-                            .map(|error| error.to_string())
-                    }
-                    None => Some("the connector presented no trusted key".to_owned()),
-                },
-                Err(error) => Some(error.to_string()),
-            };
-            accepted_tx.send_replace(Some(end));
-        });
-        let connect_ctx = self.link_ctx().with_expected_peer(other.host_id());
-        tokio::spawn(async move {
-            match QuicCarrier::connect_over_stream(connecting, client, DEVICE_SERVER_NAME).await {
+            let dialled = QuicCarrier::connect_framed(
+                &endpoint,
+                near,
+                FramedKind::Loopback,
+                DEVICE_TLS_HANDSHAKE_TIMEOUT,
+                client,
+                DEVICE_SERVER_NAME,
+            );
+            match dialled.await {
                 Ok(carrier) => {
-                    let _ = link_layer::link::run::spawn_connector(connect_ctx, Arc::new(carrier));
+                    let carrier = Arc::new(carrier.following(endpoint.socket.clone()));
+                    let _ = link_layer::link::run::spawn_connector(ctx, carrier);
                 }
                 Err(error) => tracing::warn!(%error, "an in-process link failed its handshake"),
             }
         });
-        Ok(LoopbackLink {
-            endpoints,
-            carried,
-            accepted,
-        })
+        Ok(link)
     }
 
     /// Opens a channel to a LAN listener without presenting a trusted key:
@@ -1311,14 +1285,31 @@ impl Drop for Edge {
 
 /// An in-process link between two edges.
 pub struct LoopbackLink {
-    endpoints: [quinn::Endpoint; 2],
     carried: Arc<AtomicU64>,
-    /// How the accepting edge's side of the link ended, once it has: the
-    /// error it ended with, or none.
-    accepted: watch::Receiver<Option<Option<String>>>,
+    /// Running while the pipe passes bytes.
+    pipe: JoinHandle<()>,
 }
 
 impl LoopbackLink {
+    /// A pipe that counts what it carries, and its two ends.
+    fn pipe() -> (Self, tokio::io::DuplexStream, tokio::io::DuplexStream) {
+        const HOLDS: usize = 1 << 20;
+        let (near, near_end) = tokio::io::duplex(HOLDS);
+        let (far, far_end) = tokio::io::duplex(HOLDS);
+        let carried = Arc::new(AtomicU64::new(0));
+        let (near_read, near_write) = tokio::io::split(near_end);
+        let (far_read, far_write) = tokio::io::split(far_end);
+        let there = pass(near_read, far_write, carried.clone());
+        let back = pass(far_read, near_write, carried.clone());
+        let pipe = tokio::spawn(async move {
+            tokio::select! {
+                () = there => {}
+                () = back => {}
+            }
+        });
+        (Self { carried, pipe }, near, far)
+    }
+
     /// The bytes the link has carried so far, both ways, as a network
     /// between the hosts would see them: what a test reads to say what
     /// crossing from one host to the other costs.
@@ -1326,71 +1317,29 @@ impl LoopbackLink {
         self.carried.load(Ordering::Relaxed)
     }
 
-    /// Waits until the accepting edge's side of the link has ended, and
-    /// says why that edge ended it: the error, or none for a link that
-    /// simply went.
-    pub async fn accepted_end(&self) -> Option<String> {
-        let mut accepted = self.accepted.clone();
-        let end = accepted
-            .wait_for(Option::is_some)
-            .await
-            .expect("the accepting side reports its end")
-            .clone();
-        end.expect("the link has ended")
-    }
-
     /// Cuts the link the way a dead connection would: no LinkClose, the
-    /// carrier just stops, and each side's link runtime cleans up as it
-    /// does for any connection that went away.
+    /// pipe just stops, and each side's link runtime cleans up as it does
+    /// for any connection that went away.
     pub fn sever(&self) {
-        for endpoint in &self.endpoints {
-            endpoint.close(
-                quinn::VarInt::from_u32(wire::LinkCloseReason::Unspecified as u32),
-                b"severed",
-            );
-        }
+        self.pipe.abort();
     }
 }
 
-/// One end of a loopback link's pipe, counting what passes it either way.
-struct Counted<T> {
-    inner: T,
+/// Passes bytes on until either end goes, counting them.
+async fn pass(
+    mut from: impl AsyncRead + Unpin,
+    mut to: impl AsyncWrite + Unpin,
     carried: Arc<AtomicU64>,
-}
-
-impl<T: AsyncRead + Unpin> AsyncRead for Counted<T> {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        let before = buf.filled().len();
-        let result = Pin::new(&mut self.inner).poll_read(cx, buf);
-        let read = buf.filled().len() - before;
-        self.carried.fetch_add(read as u64, Ordering::Relaxed);
-        result
-    }
-}
-
-impl<T: AsyncWrite + Unpin> AsyncWrite for Counted<T> {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        let result = Pin::new(&mut self.inner).poll_write(cx, buf);
-        if let Poll::Ready(Ok(written)) = result {
-            self.carried.fetch_add(written as u64, Ordering::Relaxed);
+) {
+    let mut bytes = vec![0; 64 * 1024];
+    loop {
+        let Ok(read @ 1..) = from.read(&mut bytes).await else {
+            return;
+        };
+        if to.write_all(&bytes[..read]).await.is_err() {
+            return;
         }
-        result
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.inner).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(cx)
+        carried.fetch_add(read as u64, Ordering::Relaxed);
     }
 }
 

@@ -675,12 +675,18 @@ mod tests {
 
         let far = HostId::new_v4();
         let tcp = tokio::net::TcpStream::connect(relay.tcp).await.unwrap();
-        let stream =
-            link_layer::link::framed::StreamEndpoint::new(tcp, FramedKind::RelayTcp, None).unwrap();
+        let tcp_endpoint = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
         let carrier = Arc::new(
-            QuicCarrier::connect_over_stream(stream, relay.client.clone(), NAME)
-                .await
-                .unwrap(),
+            QuicCarrier::connect_framed(
+                &tcp_endpoint,
+                tcp,
+                FramedKind::RelayTcp,
+                link_layer::link::quic::RELAY_QUIC_HANDSHAKE_TIMEOUT,
+                relay.client.clone(),
+                NAME,
+            )
+            .await
+            .unwrap(),
         );
         let _far = link(far, carrier, &format!("{account}/pro")).await;
 

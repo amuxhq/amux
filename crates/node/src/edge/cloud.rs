@@ -659,10 +659,7 @@ async fn run_cloud_connection_with_details(
     {
         let mut settled = settled.lock().unwrap_or_else(|e| e.into_inner());
         *settled = true;
-        match carrier.remote_address() {
-            Some(via) => socket.add_forwarding(link, via, carrier.path_kind()),
-            None => socket.remove_forwarding(link),
-        }
+        socket.add_forwarding(link, carrier.remote_address(), carrier.path_kind());
     }
     let tier = details.token.tier;
     let kept = details.kept;

@@ -7,18 +7,14 @@
 //! TCP and move to UDP without noticing.
 
 use std::collections::HashMap;
-use std::io::{self, IoSliceMut};
-use std::net::{Ipv6Addr, SocketAddr};
+use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::task::{Context, Poll};
 use std::time::Duration;
 
-use quinn::udp::RecvMeta;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::socket::{Datagrams, FramedIo, LinkSocket, Path, PathId};
-use crate::HostId;
+use super::socket::{FramedIo, LinkSocket, PathId};
 
 /// The largest packet a frame holds: its length is two bytes.
 pub const MAX_FRAME: usize = u16::MAX as usize;
@@ -47,106 +43,6 @@ pub enum FramedKind {
 /// How long a closed connection may take to put its close on the stream
 /// before the stream ends under it.
 const CLOSE_DRAIN: Duration = Duration::from_secs(1);
-
-/// A QUIC endpoint of its own whose one path is a byte stream, so a link
-/// over TLS on TCP, SSH or the testnet's duplex is a QUIC connection like
-/// any other, with the handshake that pins its peer.
-pub struct StreamEndpoint {
-    pub endpoint: quinn::Endpoint,
-    /// Where a dialler sends: the far end of the stream.
-    pub(crate) far: SocketAddr,
-    path: FramedPath,
-}
-
-impl StreamEndpoint {
-    /// An endpoint on `io`, answering connections when given a server
-    /// configuration and dialling otherwise.
-    pub fn new<IO>(
-        io: IO,
-        kind: FramedKind,
-        server: Option<quinn::ServerConfig>,
-    ) -> io::Result<Self>
-    where
-        IO: AsyncRead + AsyncWrite + Send + 'static,
-    {
-        // The stream has one far end, so one stand-in serves both ways:
-        // whatever arrives on it comes from that end.
-        let far_end = HostId::nil();
-        let socket = LinkSocket::bind(Arc::new(StreamOnly), far_end)?;
-        let path = FramedPath::attach(&socket, io, kind);
-        socket.set_carrying(far_end, Path::Framed(path.id));
-        let far = socket.stand_in(far_end);
-        let runtime = quinn::default_runtime()
-            .ok_or_else(|| io::Error::other("no async runtime for a QUIC endpoint"))?;
-        let endpoint = quinn::Endpoint::new_with_abstract_socket(
-            crate::identity::quic_endpoint_config(),
-            server,
-            socket,
-            runtime,
-        )?;
-        Ok(Self {
-            endpoint,
-            far,
-            path,
-        })
-    }
-
-    pub fn kind(&self) -> FramedKind {
-        self.path.kind
-    }
-
-    /// The first connection the far end opens; None if the stream ends
-    /// first.
-    pub async fn accept(&self) -> Option<quinn::Incoming> {
-        tokio::select! {
-            incoming = self.endpoint.accept() => incoming,
-            () = self.path.closed() => None,
-        }
-    }
-
-    /// Ties `connection` and the stream together: the stream ending closes
-    /// the connection, and the connection closing ends the stream once its
-    /// close has gone out.
-    pub fn carry(self, connection: quinn::Connection) {
-        let Self { endpoint, path, .. } = self;
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = connection.closed() => {
-                    let _ = tokio::time::timeout(CLOSE_DRAIN, endpoint.wait_idle()).await;
-                }
-                () = path.closed() => {
-                    connection.close(0_u32.into(), b"the byte stream ended");
-                }
-            }
-            drop(path);
-        });
-    }
-}
-
-/// The substrate under a stream's endpoint: no datagrams, only the stream.
-pub struct StreamOnly;
-
-impl Datagrams for StreamOnly {
-    fn send_to(&self, _: &[u8], _: SocketAddr) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::NotConnected,
-            "a byte stream's endpoint sends only on the stream",
-        ))
-    }
-
-    fn poll_recv(
-        &self,
-        _: &mut Context<'_>,
-        _: &mut [IoSliceMut<'_>],
-        _: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        Poll::Pending
-    }
-
-    fn local_addr(&self) -> io::Result<SocketAddr> {
-        Ok(SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0))
-    }
-}
 
 /// A byte stream read and written a packet at a time.
 pub struct Framed<IO> {
@@ -543,7 +439,10 @@ mod tests {
     /// the path reports its kind until the stream ends.
     #[tokio::test]
     async fn framed_path_carries_a_link_socket_peer() {
+        use std::io::IoSliceMut;
+
         use quinn::AsyncUdpSocket;
+        use quinn::udp::RecvMeta;
 
         use super::super::socket::{Datagrams, Path};
         use crate::HostId;

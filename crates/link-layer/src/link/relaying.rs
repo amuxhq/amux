@@ -202,10 +202,10 @@ impl Relaying {
         through: Option<PathKind>,
     ) {
         let host = host.into();
-        let (Some(forwarding), Some(stand_in)) = (self.forwarding.get(), carrier.remote_address())
-        else {
+        let Some(forwarding) = self.forwarding.get() else {
             return;
         };
+        let stand_in = carrier.remote_address();
         if let Some(socket) = forwarding.links.socket.upgrade() {
             if carrier.accepted() {
                 socket.name(stand_in, host);
@@ -386,12 +386,12 @@ struct Admitted {
 /// end now (its stand-in on the socket, which moves when the far end's
 /// network does), and whether the far end dialled it.
 pub(crate) trait Seen: Send + Sync + 'static {
-    fn remote_address(&self) -> Option<SocketAddr>;
+    fn remote_address(&self) -> SocketAddr;
     fn accepted(&self) -> bool;
 }
 
 impl Seen for super::QuicCarrier {
-    fn remote_address(&self) -> Option<SocketAddr> {
+    fn remote_address(&self) -> SocketAddr {
         super::QuicCarrier::remote_address(self)
     }
 
@@ -482,7 +482,7 @@ impl RelayLinks {
             .find(|(_, carrier)| {
                 carrier
                     .upgrade()
-                    .is_some_and(|carrier| carrier.remote_address() == Some(stand_in))
+                    .is_some_and(|carrier| carrier.remote_address() == stand_in)
             })?
             .0;
         self.moved(moved, stand_in);
@@ -497,7 +497,7 @@ impl RelayLinks {
             let entry = admitted.links.get(&link)?;
             (entry.carrier.clone(), entry.at)
         };
-        let now = carrier.upgrade()?.remote_address()?;
+        let now = carrier.upgrade()?.remote_address();
         if now != at {
             self.moved(link, now);
             self.release_held(link, now);
@@ -749,8 +749,8 @@ mod tests {
     }
 
     impl Seen for Dialled {
-        fn remote_address(&self) -> Option<SocketAddr> {
-            Some(*lock(&self.0))
+        fn remote_address(&self) -> SocketAddr {
+            *lock(&self.0)
         }
 
         fn accepted(&self) -> bool {

@@ -495,10 +495,9 @@ async fn fly(
             DialFailure::Failed(error) => DialFailure::Failed(format!("{tried}: {error}")),
             revoked => revoked,
         })?;
-    let addr = resumed
-        .carrier
-        .remote_address()
-        .and_then(|stand_in| endpoint.socket.path_of(stand_in))
+    let addr = endpoint
+        .socket
+        .path_of(resumed.carrier.remote_address())
         .and_then(|path| answered_at(&planned, path));
     first_flights.landed(landed, own, host, sent, requests, resumed);
     Ok(AttemptOutcome::Linked { addr })

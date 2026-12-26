@@ -238,12 +238,19 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     .held(HELD)
     .name(format!("{}, {line_of}, {more}", it.name))
     .menu(items);
-    let files = it.files.iter().map(|(path, remove)| {
-        let path_of = words(span(path.clone(), look.small_mono, MUTED));
-        let remove = small(look, remove, path, INK);
+    let files = it.files.iter().map(|file| {
+        let path = words(span(file.path.clone(), look.small_mono, MUTED));
+        let said = maybe(file.said.as_ref(), |said| {
+            words(span(said.clone(), look.caption, MUTED))
+        });
+        let remove = small(look, &file.remove, &file.path, INK);
         match look.stacks() {
-            true => column([path_of, row([remove])]).gap(6.0),
-            false => row([path_of.cut_middle().grow(), remove.stiff()]).gap(12.0),
+            true => column([path, said, row([remove])]).gap(6.0),
+            false => row([
+                column([path.cut_middle(), said]).gap(2.0).grow(),
+                remove.stiff(),
+            ])
+            .gap(12.0),
         }
     });
     let files: Vec<_> = files.collect();

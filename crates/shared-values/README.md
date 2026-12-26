@@ -1,7 +1,7 @@
 # shared-values
 
 The list of names and values one person's devices share: sign-ins, provider
-keys, `.env` files and what is known of each sandbox and repository. A name
+keys, files Git does not have and what is known of each sandbox and repository. A name
 is a path (`file/github.com/acme/shop//.env`), a value is bytes, and this crate
 knows what neither means.
 

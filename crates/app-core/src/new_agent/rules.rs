@@ -70,6 +70,11 @@ impl NewAgent {
             }
             NewAgentAct::RunOn(provider) => self.page.provider = Some(provider.0),
             NewAgentAct::TurnFile { path, on } => self.turn_file(path, on),
+            NewAgentAct::AddFiles(paths) => {
+                if let Some(files) = &mut self.files {
+                    files.add(profile, paths, cx);
+                }
+            }
             NewAgentAct::Picking(on) => self.page.picking = on,
             NewAgentAct::Like(agent) => self.like(profile, agent, cx.told()),
             NewAgentAct::Start(target) => {

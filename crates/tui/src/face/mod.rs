@@ -1595,7 +1595,10 @@ impl Face {
         }
         let sheet = pages.sandboxes_around.sheet.as_ref();
         let asked_for = sheet.and_then(|sheet| sheet.buttons.first());
-        let asked_for = asked_for.map(|one| one.label.clone()).unwrap_or_default();
+        let asked_for = match sheet.is_some_and(|sheet| sheet.adds.is_some()) {
+            true => "add".to_owned(),
+            false => asked_for.map(|one| one.label.clone()).unwrap_or_default(),
+        };
         let page = self.page.as_mut().expect("made above");
         let stops = doc.stops();
         let was = page.walk.and_then(|at| page.stops.get(at));

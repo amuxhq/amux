@@ -215,7 +215,7 @@ settings that your shared `.env` file hasn't got, add those there too: every
 sandbox gets `.env` as you shared it.
 
 amux searches the disk before it keeps it. If your setup wrote a sign-in or a
-secret from a `.env` file somewhere else on it, amux doesn't keep that disk.
+secret from a file you shared somewhere else on it, amux doesn't keep that disk.
 It can't see inside compressed files, so don't have a setup pack a secret into
 one.
 
@@ -243,15 +243,32 @@ the chat says so and offers **Use a Bigger Machine**. The sandbox restarts at
 the next size up with its files kept, and so do new ones for that repository.
 On E2B only new ones can be bigger.
 
-## Share a .env file
+## Share files Git doesn't have
 
 A clone doesn't have the files Git ignores, such as `.env`, and many projects
 don't run without them. On **Sandboxes**, find the repository and choose
-**Share .env Files**, tick the ones its sandboxes should have, and choose
+**Share Files**, tick the ones its sandboxes should have, and choose
 **Share**. All its sandboxes get them.
 
+amux looks for these in your checkout:
+
+| File | Ticked for you |
+|---|---|
+| `.env`, and kinds of it such as `.env.local` | Yes |
+| `.dev.vars` (Cloudflare) | Yes |
+| `.env.production` and others that look like production | No |
+| `config/master.key` (Rails) | No. It can open production credentials |
+
+It doesn't offer templates such as `.env.example`. For any other file, choose
+**Add a File…**, or type its path in the terminal. It has to be in the
+checkout, at most 64 KB, and not in Git.
+
+If a branch does have one of the files in Git, a sandbox on that branch works
+with the branch's file and not yours. The **Sandboxes** page says so beside it.
+
 Do this on a computer that has the repository checked out. A phone has no
-checkout to take the files from.
+checkout to take the files from. A repository with `//` in its address can't
+have files shared for it.
 
 ## What an agent can read
 
@@ -259,7 +276,7 @@ checkout to take the files from.
 
 - the Claude, Codex and GitHub sign-ins you gave sandboxes. The GitHub one
   reaches every repository you can reach, not just the one it's working on.
-- the `.env` files you shared for that repository
+- the files you shared for that repository
 
 So can any code that runs there: a package it installs, or a test in a pull
 request. A sandbox keeps an agent away from your own devices. It doesn't keep
@@ -268,13 +285,13 @@ the agent, or that code, away from what's in the sandbox or off the internet.
 To keep the risk small:
 
 - Share test keys, not production ones. amux leaves a file that looks like
-  production unticked.
+  production, or can open it, unticked.
 - Read a pull request from someone you don't know before you start a sandbox
   from it. amux asks first when it was written by someone who can't push to
   the repository, or when it can't tell who wrote it.
 
 Your provider's key never goes into a sandbox. It's kept on your own devices, which
-share it with each other directly, and so are the sign-ins and `.env` files.
+share it with each other directly, and so are the sign-ins and shared files.
 amux's servers never have them. The provider runs the machines, so what's in a
 sandbox is on its disks.
 

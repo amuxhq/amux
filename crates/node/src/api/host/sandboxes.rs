@@ -16,15 +16,16 @@ use wire::{
     AnswerSetUpRequest, AnswerSetUpResponse, ConnectSandboxProviderRequest,
     ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
     DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
-    DisconnectSandboxProviderResponse, ErrorCode, FindFilesRequest, FindFilesResponse,
-    PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest,
-    ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
-    SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest, SetFileResponse,
-    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
-    SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse,
-    StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest, SubscribeSandboxesResponse,
-    UseBiggerMachineRequest, UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
-    connect_sandbox_provider_request, sign_in_for_sandboxes_request,
+    DisconnectSandboxProviderResponse, ErrorCode, FindFileRequest, FindFileResponse,
+    FindFilesRequest, FindFilesResponse, PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse,
+    ProposeSetUpRequest, ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse,
+    SandboxProviderKind, SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest,
+    SetFileResponse, SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest,
+    ShareFilesResponse, SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest,
+    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
+    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
+    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
+    sign_in_for_sandboxes_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -296,6 +297,17 @@ impl SandboxService for Sandboxes {
         let found = runtime.find_files(&request.get_ref().repository).await;
         let found = found.map_err(status)?;
         Ok(Response::new(found))
+    }
+
+    async fn find_file(
+        &self,
+        request: Request<FindFileRequest>,
+    ) -> Result<Response<FindFileResponse>, Status> {
+        let runtime = self.of_a_person(&request)?;
+        let FindFileRequest { repository, path } = request.into_inner();
+        let found = runtime.find_file(&repository, path).await;
+        let file = Some(found.map_err(status)?);
+        Ok(Response::new(FindFileResponse { file }))
     }
 
     async fn share_files(

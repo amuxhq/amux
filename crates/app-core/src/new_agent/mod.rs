@@ -117,11 +117,13 @@ pub enum NewAgentAct {
     Repository(String),
     /// What a sandbox runs on, by the provider's id.
     RunOn(ByteKey),
-    /// Whether the repository's sandboxes get this .env file.
+    /// Whether the repository's sandboxes get this file.
     TurnFile {
         path: String,
         on: bool,
     },
+    /// Files of its checkout picked by hand, wherever each is on this device.
+    AddFiles(Vec<String>),
     /// Opens the list of agents and their settings to pick from, or closes
     /// it.
     Picking(bool),
@@ -210,7 +212,7 @@ pub struct NewAgent {
     last: Option<Place>,
     offers: Offers,
     points: Points,
-    /// The .env files of a repository that has had no sandbox.
+    /// The files Git does not have of a repository that has had no sandbox.
     files: Option<RepositoryFiles>,
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.

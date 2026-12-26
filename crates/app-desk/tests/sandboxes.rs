@@ -839,15 +839,7 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
     let mut desk = desk_with(false, |at| {
         all_well(at);
         at.said.repositories.clear();
-        let file = |path: &str, picked| wire::FoundFile {
-            path: path.into(),
-            picked,
-        };
-        let found = wire::FindFilesResponse {
-            files: vec![file(".env", true), file(".env.production", false)],
-            has_script: false,
-        };
-        at.files.insert(SHOP.into(), found);
+        at.checkout(&[(".env", ""), (".env.production", "Looks like production")]);
     });
     let first = desk.new_sandbox().first.clone().expect("it is the first");
     assert_eq!(first.title, "First sandbox for shop.");
@@ -877,6 +869,48 @@ fn the_first_sandbox_of_a_repository_says_what_happens_and_shares_its_files() {
         (&*share.repository, &*share.paths),
         (SHOP, &[".env".to_owned()][..])
     );
+}
+
+/// The files a project is likely to need are there to tick, one that opens
+/// production with why it is not; any other is added by the person.
+#[test]
+fn a_file_added_by_hand_is_shared_with_those_ticked() {
+    let because = "Can open production credentials";
+    let mut desk = desk_with(false, |at| {
+        all_well(at);
+        at.checkout(&[(".dev.vars", ""), ("config/master.key", because)]);
+    });
+    desk.does(SandboxesAct::FindFiles(SHOP.into()));
+    let ticks = |desk: &mut Desk| {
+        let ticks = desk.sheet().ticks.clone().into_iter();
+        ticks
+            .map(|at| (at.path, at.on, at.said))
+            .collect::<Vec<_>>()
+    };
+    let offered = [
+        (".dev.vars".to_owned(), true, None),
+        (
+            "config/master.key".to_owned(),
+            false,
+            Some(because.to_owned()),
+        ),
+    ];
+    assert_eq!(ticks(&mut desk), offered);
+    let adds = desk.sheet().adds.clone().expect("it has a checkout");
+    desk.does(SandboxesAct::AddFiles(vec![format!(
+        "{}/app.json",
+        adds.root
+    )]));
+    let added = ticks(&mut desk).pop();
+    assert_eq!(added, Some(("app.json".to_owned(), true, None)));
+    desk.does(SandboxesAct::ShareFiles);
+    let asked = desk.asked();
+    let share = asked.iter().find_map(|asked| match asked {
+        Request::ShareFiles(share) => Some(&share.paths),
+        _ => None,
+    });
+    let paths = [".dev.vars".to_owned(), "app.json".to_owned()];
+    assert_eq!(share.expect("they are shared"), &paths);
 }
 
 #[test]
@@ -1529,7 +1563,8 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let mut desk = desk();
     desk.says(|at| {
         at.said.sign_ins = vec![sign_in("claude", true), sign_in("codex", false)];
-        at.said.repositories[0].file_paths = vec![".env".into()];
+        at.said.repositories[0].file_paths = vec![".env".into(), "app.json".into()];
+        at.said.repositories[0].files_in_git = vec!["app.json".into()];
     });
     desk.sandbox_is(|_| {});
     let page = desk.page().clone();
@@ -1553,12 +1588,14 @@ fn the_page_says_what_sandboxes_run_on_are_of_and_are_signed_in_to() {
     let size = set.size.as_ref().map(MachineSize::from);
     let (memory_gb, cpus) = (16, 8);
     assert_eq!(size, Some(MachineSize { memory_gb, cpus }));
-    assert_eq!(shop.files[0].0, ".env");
-    desk.press(&shop.files[0].1.act);
+    assert_eq!(shop.files[0].path, ".env");
+    desk.press(&shop.files[0].remove.act);
     let Some(Request::SetFile(gone)) = desk.asked().pop() else {
         panic!("the file is taken away");
     };
     assert_eq!((&*gone.path, &gone.contents), (".env", &None));
+    let said = shop.files.iter().map(|it| it.said.is_some());
+    assert_eq!(said.collect::<Vec<_>>(), [false, true], "one is in Git");
     let rows = page.sign_ins.iter();
     let rows: Vec<(&str, &str, &str)> = rows
         .map(|at| (&*at.name, &*at.line, &*at.sign_in.label))

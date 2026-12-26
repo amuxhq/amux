@@ -230,6 +230,7 @@ impl Sandbox {
         Some(SavedCopy {
             id: CopyRef(self.id.clone()),
             name: CopyName(self.label(COPY)?.clone()),
+            idle_since: ms(self.stopped_at.as_deref()),
         })
     }
 }
@@ -422,7 +423,13 @@ impl SandboxProvider for Boat {
     }
 
     async fn delete(&self, id: &MachineRef) -> Result<(), ProviderError> {
-        self.erase(&id.0).await
+        // One saved as a copy is that copy, and goes with it.
+        match self.info(&id.0).await {
+            Ok(there) if there.copy().is_some() => Ok(()),
+            Ok(_) => self.erase(&id.0).await,
+            Err(ProviderError::Gone) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 
     async fn set_deadline(&self, id: &MachineRef, from_now: Duration) -> Result<(), ProviderError> {
@@ -477,6 +484,7 @@ impl SandboxProvider for Boat {
         Ok(SavedCopy {
             id: CopyRef(id.0.clone()),
             name: name.clone(),
+            idle_since: None,
         })
     }
 

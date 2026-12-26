@@ -13,7 +13,8 @@ import "amux/v1/shared_values.proto";
 //
 // A local service: answered by the node a client is attached to, which acts
 // on the providers itself, so it works with every other device off. A
-// person may make every call; an agent may only start a task.
+// person may make every call; an agent may only start a task, and the one that
+// works a setup out may have it checked.
 service SandboxService {
   // Everything about sandboxes, now and again whole on every change.
   rpc SubscribeSandboxes(SubscribeSandboxesRequest) returns (stream SubscribeSandboxesResponse);
@@ -30,6 +31,10 @@ service SandboxService {
   rpc StartWithoutSetup(StartWithoutSetupRequest) returns (StartWithoutSetupResponse);
   // Works out how a repository is set up, afresh.
   rpc SetUpRepository(SetUpRepositoryRequest) returns (SetUpRepositoryResponse);
+  // Has the script in the checkout of a setup's chat tried on a fresh machine.
+  // Asked by that chat's agent, in its sandbox. Answers at once: what comes of
+  // it is a message in the chat.
+  rpc CheckSetUp(CheckSetUpRequest) returns (CheckSetUpResponse);
   // Sets the size a repository's new sandboxes get.
   rpc SetRepositorySize(SetRepositorySizeRequest) returns (SetRepositorySizeResponse);
   // Moves a sandbox to the next size up, and its repository with it.
@@ -121,16 +126,24 @@ message SandboxRepositoryStatus {
   // The sandbox whose chat is working out how to set it up, or did last.
   bytes set_up_sandbox_id = 6;
   SetUpStanding set_up_standing = 7;
+  SetUpStep set_up_step = 8;
+  // The device a setup cannot go on without, which is off or asleep.
+  bytes set_up_needs_host_id = 9;
 }
 
-// How far a repository is from new sandboxes starting ready.
-enum SetUpStanding {
-  // Nobody has begun.
-  SET_UP_STANDING_UNSPECIFIED = 0;
-  SET_UP_STANDING_WORKING = 1;
-  SET_UP_STANDING_READY = 2;
-  // It was given up, and sandboxes start with what works.
-  SET_UP_STANDING_FAILED = 3;
+// Where a setup under way is.
+enum SetUpStep {
+  SET_UP_STEP_UNSPECIFIED = 0;
+  // What the repository says itself is tried.
+  SET_UP_STEP_LOOKING = 1;
+  // An agent works it out, in the chat of `set_up_sandbox_id`.
+  SET_UP_STEP_WORKING_OUT = 2;
+  // That agent asked the person something.
+  SET_UP_STEP_ASKING = 3;
+  // Its script is tried on a fresh machine.
+  SET_UP_STEP_TRYING = 4;
+  // That works, and its disk is being kept.
+  SET_UP_STEP_KEEPING = 5;
 }
 
 message ProgramSignInStatus {
@@ -243,6 +256,14 @@ message SetUpRepositoryRequest {
 }
 
 message SetUpRepositoryResponse {}
+
+message CheckSetUpRequest {
+  repeated string checks = 1;
+  repeated string inputs = 2;
+  repeated StandIn stand_ins = 3;
+}
+
+message CheckSetUpResponse {}
 
 message SetRepositorySizeRequest {
   string repository = 1;

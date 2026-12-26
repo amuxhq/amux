@@ -3,15 +3,14 @@
 //! to do again, so a device that says it twice changes nothing.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
-use sandbox_guest::{env_files, programs, sign_ins};
+use sandbox_guest::{env_files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
 use wire::{
-    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStarter, SandboxStep,
+    CreateAgentRequest, SandboxConfig, SandboxRepository, SandboxStarter, SandboxStep, SetUpUse,
     UnpushedWork, permissions,
 };
 
@@ -25,19 +24,16 @@ use crate::workspaces::{Maker, git};
 /// for every sandbox of a repository: Claude Code files its conversations
 /// by folder.
 const WORK: &str = "/work";
-/// The repository's own script that gets it ready to run.
-const SET_UP: &str = ".agents/setup";
-/// In the root, once the repository was set up on this disk.
-pub(super) const IS_SET_UP: &str = "set-up";
-/// How much of the end of a script's output is told.
-const SAID: usize = 4_000;
 
 impl Sandboxed {
     /// Starts the agent the sandbox is for, unless it was. Its chat is there
     /// from then on, and what is written to it waits while the repository is
     /// checked out and set up, as for any agent whose workspace is made for
     /// it (the [`Maker`] here).
-    pub(super) async fn do_work(&self, runtime: &Arc<ProfileRuntime>) -> Result<(), String> {
+    pub(super) async fn do_work(
+        self: &Arc<Self>,
+        runtime: &Arc<ProfileRuntime>,
+    ) -> Result<(), String> {
         let _one = self.starting.lock().await;
         if self.state.borrow().over {
             return Ok(());
@@ -45,8 +41,15 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let mut task = match config.work.clone() {
             Some(Work::Task(task)) => task,
-            Some(Work::SetUpWork(work)) => work.agent.ok_or("the setup chat has no agent")?,
-            Some(Work::Check(_)) => return Err("this amux cannot check a set-up yet".into()),
+            Some(Work::SetUpWork(work)) => {
+                let agent = work.agent.ok_or("the setup chat has no agent")?;
+                self.is_set_up_by(&agent.agent_id)?;
+                agent
+            }
+            Some(Work::Check(_)) => {
+                self.try_script();
+                return Ok(());
+            }
             None => {
                 self.at_step(SandboxStep::Ready, String::new());
                 return Ok(());
@@ -112,15 +115,34 @@ impl Sandboxed {
         let config = self.config.lock().unwrap().clone();
         let repository = config.repository.as_ref().ok_or("it has no repository")?;
         self.at_step(SandboxStep::Cloning, String::new());
+        self.prepare(repository)?;
         let folder = check_out(&work_folder(), repository, named, from)?;
-        sign_ins::prepare(&places(&self.root), &folder)
-            .map_err(|error| format!("setting its programs up: {error}"))?;
         put_env_files(&self.root, &config)?;
-        if let Some(Work::Task(_)) = config.work {
-            self.at_step(SandboxStep::SettingUp, String::new());
-            set_up(&self.root, &folder, &config)?;
+        super::instructions::write(&places(&self.root).home, &config)?;
+        let set_up = match config.work {
+            // Not as its person may expect it, which they are told.
+            Some(Work::Task(_)) if config.set_up_use() == SetUpUse::GaveUp => {
+                Err(config.set_up_said.clone())
+            }
+            Some(Work::Task(_)) => self.brings_up_to_date(&folder, from),
+            _ => Ok(()),
+        };
+        self.is_done()?;
+        // Its agent starts all the same: it may need none of what failed, and
+        // can see to the rest.
+        if let Err(why) = set_up {
+            tracing::warn!(why, "the repository could not be set up");
+            self.at_step(SandboxStep::Failed, why);
         }
-        self.is_done()
+        Ok(())
+    }
+
+    /// Sets the machine's programs up for the repository. Before it is
+    /// cloned: Git signs in with what this gives it.
+    pub(super) fn prepare(&self, repository: &SandboxRepository) -> Result<(), String> {
+        let folder = checkout(&work_folder(), repository)?;
+        sign_ins::prepare(&places(&self.root), &folder)
+            .map_err(|error| format!("setting its programs up: {error}"))
     }
 }
 
@@ -236,7 +258,7 @@ pub(super) fn listed(starter: &SandboxStarter) -> Option<wire::Agent> {
 }
 
 /// `/work`, or a folder in the home of a user who may not make that.
-fn work_folder() -> PathBuf {
+pub(super) fn work_folder() -> PathBuf {
     let work = PathBuf::from(WORK);
     match std::fs::create_dir_all(&work) {
         Ok(()) => work,
@@ -245,7 +267,7 @@ fn work_folder() -> PathBuf {
 }
 
 /// Where the repository goes in `work`.
-fn checkout(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
+pub(super) fn checkout(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
     let address = &repository.address;
     let name = address
         .rsplit('/')
@@ -255,13 +277,26 @@ fn checkout(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, Stri
     Ok(work.join(name))
 }
 
-/// The repository, cloned if it is not there, on a branch of its own.
-fn check_out(
+/// The repository's default branch as it is now, on no branch of its own.
+pub(super) fn check_out_alone(
     work: &Path,
     repository: &SandboxRepository,
-    branch: &str,
-    from: &StartFrom,
 ) -> Result<PathBuf, String> {
+    let folder = clone(work, repository)?;
+    let commit = crate::workspaces::start_commit(&folder, &StartFrom::DefaultBranch)?;
+    let switch = [
+        "switch",
+        "--quiet",
+        "--detach",
+        "--discard-changes",
+        &commit,
+    ];
+    git(&folder, &switch)?;
+    Ok(folder)
+}
+
+/// The repository, cloned if it is not there.
+fn clone(work: &Path, repository: &SandboxRepository) -> Result<PathBuf, String> {
     let address = &repository.address;
     let folder = checkout(work, repository)?;
     if !folder.join(".git").exists() {
@@ -281,6 +316,17 @@ fn check_out(
         std::fs::rename(&partial, &folder)
             .map_err(|error| format!("putting the clone in place: {error}"))?;
     }
+    Ok(folder)
+}
+
+/// The repository, cloned if it is not there, on a branch of its own.
+fn check_out(
+    work: &Path,
+    repository: &SandboxRepository,
+    branch: &str,
+    from: &StartFrom,
+) -> Result<PathBuf, String> {
+    let folder = clone(work, repository)?;
     for (key, value) in [
         ("user.name", &repository.git_name),
         ("user.email", &repository.git_email),
@@ -301,7 +347,16 @@ fn check_out(
         return Ok(folder);
     }
     let commit = crate::workspaces::start_commit(&folder, from)?;
-    git(&folder, &["switch", "--quiet", "--create", branch, &commit])?;
+    // What setting it up changed on a disk that was copied is nobody's work.
+    let switch = [
+        "switch",
+        "--quiet",
+        "--discard-changes",
+        "--create",
+        branch,
+        &commit,
+    ];
+    git(&folder, &switch)?;
     Ok(folder)
 }
 
@@ -317,66 +372,11 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
     }
     env_files::apply(&places(root), &config.values, &repository.address, &folder)
         .map_err(|error| format!("putting its .env files in place: {error}"))?;
-    let exclude = folder.join(".git/info/exclude");
-    let held = std::fs::read_to_string(&exclude).unwrap_or_default();
-    let new: String = env_files::env_paths(&config.values, &repository.address)
-        .map(|path| format!("/{path}\n"))
-        .filter(|line| !held.contains(line.as_str()))
-        .collect();
-    if new.is_empty() {
-        return Ok(());
+    for path in env_files::env_paths(&config.values, &repository.address) {
+        scripts::leave_out(&folder, path)
+            .map_err(|error| format!("keeping its .env files out of Git: {error}"))?;
     }
-    let _ = std::fs::create_dir_all(folder.join(".git/info"));
-    std::fs::write(&exclude, format!("{}\n{new}", held.trim_end()))
-        .map_err(|error| format!("keeping its .env files out of Git: {error}"))
-}
-
-/// Runs the repository's set-up script, once for a disk.
-fn set_up(root: &Path, folder: &Path, config: &SandboxConfig) -> Result<(), String> {
-    let done = root.join(IS_SET_UP);
-    if done.exists() {
-        return Ok(());
-    }
-    let mut command = Command::new("sh");
-    match &config.set_up {
-        Some(script) if !script.setup.is_empty() => command.arg("-c").arg(&script.setup),
-        _ if folder.join(SET_UP).is_file() => match runs_itself(&folder.join(SET_UP)) {
-            true => {
-                command = Command::new(folder.join(SET_UP));
-                &mut command
-            }
-            false => command.arg(SET_UP),
-        },
-        _ => return Ok(()),
-    };
-    let ran = command
-        .current_dir(folder)
-        .envs(agent_dir::given::environment())
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("running the set-up script: {error}"))?;
-    let mut said = String::from_utf8_lossy(&ran.stdout).into_owned();
-    said.push_str(&String::from_utf8_lossy(&ran.stderr));
-    if !ran.status.success() {
-        let from = said.ceil_char_boundary(said.len().saturating_sub(SAID));
-        return Err(format!(
-            "the set-up script failed ({}):\n{}",
-            ran.status,
-            &said[from..]
-        ));
-    }
-    std::fs::write(done, []).map_err(|error| format!("keeping that it is set up: {error}"))
-}
-
-#[cfg(unix)]
-fn runs_itself(script: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::metadata(script).is_ok_and(|script| script.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn runs_itself(_: &Path) -> bool {
-    false
+    Ok(())
 }
 
 /// What the working tree at `tree` has that no remote does; none when that

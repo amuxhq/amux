@@ -57,6 +57,7 @@ impl Sandboxes {
             name: name.to_owned(),
             checked_out: unpushed_commits > 0,
             unpushed_commits,
+            only_here: false,
         };
         let from = wire::ListStartPointsResponse {
             default_branch: "main".to_owned(),

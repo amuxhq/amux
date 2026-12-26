@@ -81,14 +81,17 @@ fn uuid(bytes: &[u8]) -> Result<String, SealError> {
 
 /// `push`, sealed to one recipient's public key, as base64.
 pub(crate) fn seal_push(push: &Push, push_key: &[u8]) -> Result<String, SealError> {
-    let said = match &push.terminal {
-        Some(finished) => Said::TerminalFinished {
+    let said = match (&push.set_up_waits, &push.terminal) {
+        (Some(repository), _) => Said::SetUpWaits {
+            repository: repository.clone(),
+        },
+        (None, Some(finished)) => Said::TerminalFinished {
             terminal: finished.terminal.clone(),
             command: finished.command.clone(),
             exit_code: finished.exit_code,
             duration_ms: finished.duration_ms,
         },
-        None => {
+        (None, None) => {
             let notice = wire::Notice::decode(push.notice.as_slice())
                 .map_err(|error| SealError::Notice(error.to_string()))?;
             Said::of(notice).ok_or_else(|| SealError::Notice("it says nothing".to_owned()))?
@@ -163,6 +166,7 @@ mod tests {
             }
             .encode_to_vec(),
             terminal: None,
+            set_up_waits: None,
             recipients: Vec::new(),
         }
     }
@@ -231,6 +235,7 @@ mod tests {
             name: "refactor-auth".to_owned(),
             notice: Notice { of: Some(of) }.encode_to_vec(),
             terminal: None,
+            set_up_waits: None,
             recipients: Vec::new(),
         };
         let run = |command: &str| {
@@ -342,6 +347,14 @@ mod tests {
                 "a terminal's command finished",
                 terminal("npm run build", Some(0), 45_500),
             ),
+            (
+                "a repository's setup waits",
+                Push {
+                    terminal: None,
+                    set_up_waits: Some("shop".to_owned()),
+                    ..terminal("", None, 0)
+                },
+            ),
         ]
     }
 
@@ -358,6 +371,7 @@ mod tests {
                 exit_code,
                 duration_ms,
             }),
+            set_up_waits: None,
             recipients: Vec::new(),
         }
     }

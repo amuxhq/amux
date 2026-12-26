@@ -30,9 +30,9 @@ pub(crate) const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";
+pub(crate) const OPENED: &str = "The shop is open.";
 /// A device that runs no programs itself.
 const PHONE: &str = "phone";
-pub(crate) const OPENED: &str = "The shop is open.";
 
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
@@ -131,7 +131,40 @@ impl Drop for Ends {
 
 impl World {
     /// The first of `devices` is connected to the provider, and shares it.
+    /// How to set the shop up was given up before, so its tasks start at once
+    /// on machines of their own.
     pub(crate) async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
+        let files = [(".agents/setup", "echo ready > node_modules\n")];
+        let world = Self::with(devices, traits, steps, &files).await;
+        for device in [devices[0], STRANGER] {
+            if devices.contains(&device) {
+                let known = wire::SharedSetUp {
+                    run: Some(wire::SetUpRun {
+                        carried_by_host_id: host_id(&world.net, device).as_bytes().to_vec(),
+                        standing: wire::SetUpStanding::Failed as i32,
+                        ..wire::SetUpRun::default()
+                    }),
+                    ..wire::SharedSetUp::default()
+                };
+                let runtime = world.net.runtime(device).unwrap();
+                let known = known.encode_to_vec();
+                runtime
+                    .shared()
+                    .set(&format!("set-up/{SHOP}"), known)
+                    .unwrap();
+            }
+        }
+        world
+    }
+
+    /// The same with nothing known of how to set the shop up, which has
+    /// `files` in it.
+    pub(crate) async fn with(
+        devices: &[&str],
+        traits: Traits,
+        steps: Vec<Step>,
+        files: &[(&str, &str)],
+    ) -> Self {
         let real = Real::asked_for();
         let slot = Slot::default();
         let open = slot.clone();
@@ -174,14 +207,8 @@ impl World {
         let mut mark = "abc123".to_owned();
         let ground = match &real {
             None => {
-                net.repository(
-                    "acme/shop",
-                    &[
-                        (".agents/setup", "echo ready > node_modules\n"),
-                        (".gitignore", "node_modules\n"),
-                    ],
-                )
-                .unwrap();
+                let files = [&[(".gitignore", "node_modules\n")], files].concat();
+                net.repository("acme/shop", &files).unwrap();
                 Ground::Pretend(Arc::new(net.pretend_provider(devices[0], traits).unwrap()))
             }
             Some(real) => {
@@ -245,18 +272,18 @@ impl World {
         String::from_utf8(ran.stdout).unwrap()
     }
 
-    async fn service(&self, device: &str) -> SandboxServiceClient<client::Conn> {
+    pub(crate) async fn service(&self, device: &str) -> SandboxServiceClient<client::Conn> {
         let node = self.net.person(device).await.unwrap().node();
         let origin = node.origin();
         SandboxServiceClient::with_origin(node, origin)
     }
 
-    async fn start(&self, device: &str) {
+    pub(crate) async fn start(&self, device: &str) {
         let first = net_harness::submission(b"open-the-shop-01", "Open the shop.");
         self.start_with(device, Some(first)).await;
     }
 
-    async fn start_with(&self, device: &str, first: Option<wire::PromptSubmission>) {
+    pub(crate) async fn start_with(&self, device: &str, first: Option<wire::PromptSubmission>) {
         let agent = wire::CreateAgentRequest {
             agent_id: self.agent.as_bytes().to_vec(),
             name: Some("open-the-shop".into()),
@@ -602,9 +629,9 @@ async fn a_sandbox_that_forgets_and_wakes_before_its_disk_does_keeps_its_chat() 
     let world = World::new(&["desk"], forgetful(), two_turns()).await;
     world.start("desk").await;
     world.until_says("desk", OPENED).await;
-    let look = format!("{IN_SHOP} && cat node_modules .git/HEAD");
+    let look = format!("{IN_SHOP} && cat .gitignore .git/HEAD");
     let set_up = world.on_machine(&look).await;
-    assert_eq!(set_up, "ready\nref: refs/heads/open-the-shop\n");
+    assert_eq!(set_up, "node_modules\nref: refs/heads/open-the-shop\n");
     let generation = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
     world.send("desk", "Close it.").await.unwrap();
@@ -839,7 +866,7 @@ async fn a_device_that_never_heard_of_a_sandbox_lists_its_chat_and_leaves_it_asl
 }
 
 /// The first thing said that `is` so.
-async fn until_said<T>(
+pub(crate) async fn until_said<T>(
     said: &mut tonic::Streaming<wire::SubscribeSandboxesResponse>,
     what: &str,
     is: impl Fn(&wire::SubscribeSandboxesResponse) -> Option<T>,
@@ -919,12 +946,13 @@ async fn a_client_is_told_how_everything_about_sandboxes_stands() {
     use wire::SandboxPower::{Asleep, Awake, Starting};
     until_said(&mut said, "it to start", |now| of(now, Starting)).await;
     let awake = until_said(&mut said, "its repository to be ready", |now| {
-        of(now, Awake).filter(|one| one.step() == wire::SandboxStep::Ready)
+        of(now, Awake).filter(|one| one.step() == wire::SandboxStep::Failed)
     })
     .await;
     assert_eq!(awake.sandbox_id, world.sandbox.as_bytes());
     assert_eq!(awake.repository, SHOP);
-    assert_eq!(awake.trouble, 0, "{awake:?}");
+    // It started without the setup, which was given up.
+    assert_eq!(awake.trouble(), wire::SandboxTrouble::SetUpFailed);
     let size = awake.size.unwrap();
     let default = facts.default_size;
     assert_eq!(

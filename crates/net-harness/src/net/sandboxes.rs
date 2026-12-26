@@ -1,6 +1,6 @@
 //! A pretend provider on a net, whose machines reach only the net's relay.
 
-use provider_fakes::dispatch::{self, Plan};
+use provider_fakes::dispatch::{self, Choice, Plan, Runs};
 use provider_fakes::sign_in::Vendor;
 use sandbox_fakes::folders::{Folders, Inside};
 use sandbox_fakes::rules::Traits;
@@ -40,6 +40,19 @@ impl Net {
         };
         let root = self.root.path().join("p");
         Ok(Folders::new(root, traits, inside)?)
+    }
+
+    /// Has the agents called `name`, which amux starts itself, play `script`.
+    pub fn script_named(&self, name: &str, script: &Script) -> std::io::Result<()> {
+        let at = self.root.path().join(format!("{name}.json"));
+        std::fs::write(&at, serde_json::to_vec(script)?)?;
+        let choice = Choice {
+            provider: Runs::Fake,
+            kind: None,
+            input: Some(at.with_extension("input")),
+            script: Some(at),
+        };
+        dispatch::choose(&self.choices().join(dispatch::NAMED), name, &choice)
     }
 
     /// Has `host`'s programs, and so the ones of its pretend provider's

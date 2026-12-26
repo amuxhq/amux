@@ -69,6 +69,20 @@ pub fn whose(config: &InstallationConfig) -> Result<()> {
     Ok(())
 }
 
+/// `amux internal sandbox clean`: has this machine be nobody's sandbox any
+/// more, and leaves nothing of its person's on the disk.
+pub async fn clean(config: &InstallationConfig) -> Result<()> {
+    node::sandboxed::clean::begin(&config.root)?;
+    server::stop(config).await?;
+    let root = config.root.clone();
+    let left = tokio::task::spawn_blocking(move || node::sandboxed::clean::clean(&root)).await??;
+    if !left.is_empty() {
+        eprintln!("{}", left.join("\n"));
+        std::process::exit(sandbox_core::setup::UNCLEAN);
+    }
+    Ok(())
+}
+
 /// Sets this machine's clock to the sender's, where it is well off and this
 /// user may.
 fn set_clock(sent_at_ms: i64) {

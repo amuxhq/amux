@@ -38,6 +38,7 @@ mod shared;
 mod sign_ins;
 mod signing_in;
 mod single_daemon;
+mod start_points;
 mod subagents;
 mod supervisor;
 mod suspension;

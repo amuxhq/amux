@@ -85,7 +85,7 @@ fn find(root: &Path) -> Vec<FoundEnvFile> {
 
 impl ProfileRuntime {
     /// The checkout of `repository` here that was used last.
-    fn checkout_of(&self, repository: &str) -> Option<PathBuf> {
+    pub(crate) fn checkout_of(&self, repository: &str) -> Option<PathBuf> {
         let folders = self.folders();
         let of = folders.iter().filter_map(|folder| {
             let checkout = folder.checkout.as_ref()?;

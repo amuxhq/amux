@@ -3,7 +3,7 @@
 //! must read alike on a phone, a computer and in a terminal: they are
 //! written once, here, and every client draws them as given.
 
-use wire::{SandboxSize, SandboxTrouble};
+use wire::{SandboxSize, SandboxTrouble, SetUpStep, StandIn};
 
 use super::ProviderKind;
 
@@ -197,6 +197,65 @@ pub(super) fn waits_for_setup(repository: &str) -> String {
     format!("Starts when {repository} is ready.")
 }
 
+/// How far what a chat waits for is.
+pub(super) fn set_up_step(step: SetUpStep) -> Option<&'static str> {
+    Some(match step {
+        SetUpStep::Looking => "What it says of its own setup is being tried on a fresh machine.",
+        SetUpStep::WorkingOut => "An agent is working out how to set it up, in a chat of its own.",
+        SetUpStep::Asking => "The agent setting it up has a question for you.",
+        SetUpStep::Trying => "Its setup is being tried on a fresh machine.",
+        SetUpStep::Keeping => "Its setup works. That machine is being saved for new sandboxes.",
+        SetUpStep::Unspecified => return None,
+    })
+}
+
+/// The same in the chat of the agent that works it out, while that has
+/// nothing to do.
+pub(super) fn own_set_up_step(step: SetUpStep) -> Option<&'static str> {
+    Some(match step {
+        SetUpStep::Trying => "This setup is being tried on a fresh machine.",
+        SetUpStep::Keeping => "This setup works. That machine is being saved for new sandboxes.",
+        _ => return None,
+    })
+}
+
+/// A phone does nothing while it is put away, and a computer nothing while
+/// it is asleep.
+pub(super) fn needs_device(device: &str) -> String {
+    format!("Open amux on {device} to carry on. The setup began there.")
+}
+
+pub(super) const UPDATING: &str = "Its packages have changed since it was set up.";
+
+pub(super) fn updating(repository: &str) -> String {
+    format!("Updating {repository}.")
+}
+
+pub(super) fn setting_up(repository: &str) -> String {
+    format!("Setting up {repository}.")
+}
+
+/// Where new sandboxes start ready: what in them is only pretended.
+pub(super) fn starts_ready(stand_ins: &[StandIn]) -> String {
+    let each: Vec<&str> = stand_ins.iter().map(|one| &*one.what).collect();
+    match each.is_empty() {
+        true => "Sandboxes start ready".to_owned(),
+        false => format!("Sandboxes start ready, with {}", each.join(" and ")),
+    }
+}
+
+/// The line of a repository that is being set up.
+pub(super) fn being_set_up(step: SetUpStep, waits_for: Option<&str>) -> String {
+    match (waits_for, step) {
+        (Some(device), _) => format!("Being set up. Open amux on {device} to carry on"),
+        (None, SetUpStep::Asking) => "Being set up. The agent has a question for you".to_owned(),
+        (None, SetUpStep::Trying | SetUpStep::Looking) => {
+            "Being set up. Its setup is being tried".to_owned()
+        }
+        (None, _) => "Being set up".to_owned(),
+    }
+}
+
 pub(super) fn out_of_memory(size: Option<&SandboxSize>) -> String {
     match size.filter(|size| size.memory_gb > 0) {
         Some(size) => format!("This sandbox ran out of memory at {} GB.", size.memory_gb),
@@ -251,16 +310,18 @@ pub(crate) fn first_sandbox(repository: &str, agent: &str, has_script: bool) -> 
 
 pub(super) const LOOKS_LIKE_PRODUCTION: &str = "Looks like production. Best left out";
 
-pub(crate) fn from_outside(number: u32) -> String {
-    format!(
-        "#{number} was written by someone who can’t push to this repository. Its code runs \
-         beside your sign-ins."
-    )
-}
-
-/// Of a pull request that is not among those the repository was seen to have.
-pub(crate) fn from_nobody_known(number: u32) -> String {
-    format!("amux can’t tell who wrote #{number}. Its code runs beside your sign-ins.")
+/// Asked of a pull request before its code runs. It is `known` when the
+/// repository was seen to have it.
+pub(crate) fn from_outside(number: u32, known: bool, sandbox: bool) -> String {
+    let who = match known {
+        true => format!("#{number} was written by someone who can’t push to this repository."),
+        false => format!("amux can’t tell who wrote #{number}."),
+    };
+    let beside = match sandbox {
+        true => "your sign-ins",
+        false => "your own files and sign-ins",
+    };
+    format!("{who} Its code runs beside {beside}.")
 }
 
 /// A size as it is picked: "8 GB, 4 CPUs".

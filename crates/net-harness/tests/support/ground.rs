@@ -24,6 +24,7 @@ use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef,
     ProviderError, RunOutput, SavedCopy, Size,
 };
+use sandbox_core::setup::CLEAN;
 use sandbox_fakes::folders::Folders;
 use sandbox_fakes::rules::{Fault, Verb};
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
@@ -371,11 +372,14 @@ impl OnReal {
     }
 
     async fn erase(&self) -> Result<usize, ProviderError> {
-        let machines = self.list().await?.machines;
-        for machine in &machines {
+        let listing = self.list().await?;
+        for machine in &listing.machines {
             self.at.delete(&machine.id).await?;
         }
-        Ok(machines.len())
+        for copy in &listing.copies {
+            self.at.delete_copy(&copy.id).await?;
+        }
+        Ok(listing.machines.len() + listing.copies.len())
     }
 }
 
@@ -402,6 +406,9 @@ impl SandboxProvider for OnReal {
         listing
             .machines
             .retain(|machine| machine.name.is_marked(&self.mark));
+        listing
+            .copies
+            .retain(|copy| copy.name.trial(&self.mark).is_some());
         Ok(listing)
     }
 
@@ -458,7 +465,8 @@ impl SandboxProvider for OnReal {
         if script == APPLY {
             self.stock(id).await?;
         }
-        let ran = match self.real_agents && script == APPLY {
+        let from = Instant::now();
+        let ran = match self.real_agents && [APPLY, CLEAN].contains(&script) {
             true => {
                 let script = format!("{AMUX_ALONE_WITH}\n{script}");
                 self.at.run(id, &script, input).await?
@@ -467,6 +475,14 @@ impl SandboxProvider for OnReal {
         };
         if script == APPLY && ran.exit_code != 0 {
             eprintln!("apply: {}", String::from_utf8_lossy(&ran.stderr));
+        }
+        if script == CLEAN {
+            let said = String::from_utf8_lossy(&ran.stderr);
+            println!(
+                "cleaned in {:.1?}: {} {said}",
+                from.elapsed(),
+                ran.exit_code
+            );
         }
         Ok(ran)
     }

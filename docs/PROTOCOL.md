@@ -382,6 +382,14 @@ the person picked.
 sign-ins, and its own repository's `.env` files. Never a provider key: an
 agent can read all its sandbox holds.
 
+**How a repository is set up** is on it too (`set-up/<address>`): the script
+that works, the copies made with it at each provider, and how far a setup
+under way is. `SetUpRepository` begins one, and `StartWithoutSetup` has one
+task not wait for it. The sandbox that works it out says so of itself
+(`SandboxState.offer` and `outcome`), and the device that carries the setup
+answers with `SandboxControlService.TellSetUp`. See
+[sandboxes](SANDBOXES.md#how-a-repository-is-set-up).
+
 ### Over SSH
 
 `AddOverSsh` adds a machine nobody is at: one SSH session installs amux where

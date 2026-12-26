@@ -21,6 +21,7 @@ mod spec_reviews;
 mod spec_sandbox_tokens;
 #[cfg(unix)]
 mod spec_sandboxes;
+mod spec_set_up;
 mod spec_shared;
 mod spec_sign_in_offers;
 mod spec_subagents;

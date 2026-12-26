@@ -52,9 +52,24 @@ impl fmt::Display for MachineName {
     }
 }
 
-/// A saved disk's name, ours as a machine's is.
+/// A saved disk's name, ours as a machine's is, and written as one of the
+/// machine it was saved from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CopyName(pub String);
+
+impl CopyName {
+    /// The name of the copy of what the sandbox `trial` set up. Saving it
+    /// again finds the one a lost answer was about.
+    pub fn new(mark: &str, trial: &[u8; 16]) -> Self {
+        CopyName(MachineName::new(mark, trial, 0).0)
+    }
+
+    /// The sandbox it is of, where it is marked `mark`.
+    pub fn trial(&self, mark: &str) -> Option<[u8; 16]> {
+        let name = MachineName(self.0.clone());
+        name.is_marked(mark).then(|| name.sandbox()).flatten()
+    }
+}
 
 /// A machine by the provider's own id for it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -105,6 +120,9 @@ pub enum Power {
 pub struct SavedCopy {
     pub id: CopyRef,
     pub name: CopyName,
+    /// Since when, in ms since 1970, nothing has used it, at a provider that
+    /// clears a disk left alone.
+    pub idle_since: Option<Ms>,
 }
 
 /// Every machine and copy in the account whose name is amux's. Whole, but

@@ -1,11 +1,11 @@
 //! What the whole of an account's listing asks of whichever device looks,
 //! beside the sandboxes in use ([`crate::device`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::device::Ms;
-use crate::provider::{Listing, Machine, MachineName, Power};
+use crate::provider::{CopyRef, Listing, Machine, MachineName, Power, SavedCopy};
 
 /// A sandbox this person's devices know, or knew.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,10 +83,80 @@ pub fn stale(
     stale.into_iter().map(|(_, sandbox)| sandbox).collect()
 }
 
+/// What a listing's copies ask for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Copies {
+    /// No repository starts from these any more: they go. Only those whose
+    /// making is known to be over, which one just saved is not.
+    pub unused: Vec<SavedCopy>,
+    /// To be used for a moment, so that they are not cleared.
+    pub idle: Vec<SavedCopy>,
+}
+
+/// Sorts the copies marked `mark` by whether a repository's sandboxes start
+/// from them: `in_use` has those that do.
+pub fn copies(
+    listing: &Listing,
+    mark: &str,
+    known: &BTreeMap<[u8; 16], Known>,
+    in_use: &BTreeSet<CopyRef>,
+    touch_every: Option<Duration>,
+    now: Ms,
+) -> Copies {
+    let old = touch_every.map(|every| now.saturating_sub(every.as_millis() as Ms));
+    let mut copies = Copies::default();
+    for copy in &listing.copies {
+        let is_over = |trial| known.get(&trial) == Some(&Known::Deleted);
+        if in_use.contains(&copy.id) {
+            let idle = copy.idle_since.zip(old).is_some_and(|(at, old)| at <= old);
+            copies.idle.extend(idle.then(|| copy.clone()));
+        } else if copy.name.trial(mark).is_some_and(is_over) {
+            copies.unused.push(copy.clone());
+        }
+    }
+    copies
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::{MachineRef, Power};
+
+    /// One another device is only just saving, or that is another person's in
+    /// the same account, is nobody's to delete here.
+    #[test]
+    fn a_copy_goes_once_nothing_starts_from_it() {
+        let day = 24 * 60 * 60_000;
+        let copy = |mark: &str, trial: u8, idle_since| SavedCopy {
+            id: CopyRef(format!("{mark}{trial}")),
+            name: CopyName::new(mark, &[trial; 16]),
+            idle_since,
+        };
+        let listing = Listing {
+            copies: vec![
+                copy("mine", 1, Some(0)),
+                copy("mine", 2, Some(0)),
+                copy("mine", 3, None),
+                copy("mine", 4, None),
+                copy("yours", 2, None),
+                copy("mine", 5, Some(19 * day)),
+            ],
+            ..Listing::default()
+        };
+        let known = BTreeMap::from([
+            ([1; 16], Known::Deleted),
+            ([2; 16], Known::Deleted),
+            ([3; 16], Known::Kept(None)),
+            ([5; 16], Known::Deleted),
+        ]);
+        let in_use = BTreeSet::from([CopyRef("mine1".into()), CopyRef("mine5".into())]);
+        let every = Some(Duration::from_secs(10 * 24 * 60 * 60));
+        let found = copies(&listing, "mine", &known, &in_use, every, 20 * day);
+        assert_eq!(found.unused, [listing.copies[1].clone()]);
+        assert_eq!(found.idle, [listing.copies[0].clone()]);
+        let found = copies(&listing, "mine", &known, &in_use, None, 20 * day);
+        assert_eq!(found.idle, []);
+    }
+    use crate::provider::{CopyName, MachineRef};
 
     #[test]
     fn only_a_deleted_sandboxs_machine_goes() {

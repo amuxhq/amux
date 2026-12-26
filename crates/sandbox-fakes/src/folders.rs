@@ -141,22 +141,6 @@ impl Folders {
     }
 }
 
-/// Removes `folder`, in which what was killed a moment ago may yet finish a
-/// write.
-fn erase(folder: &Path) -> io::Result<()> {
-    let mut erased = std::fs::remove_dir_all(folder);
-    for _ in 0..50 {
-        match &erased {
-            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                erased = std::fs::remove_dir_all(folder);
-            }
-            _ => break,
-        }
-    }
-    erased
-}
-
 impl Drop for Folders {
     fn drop(&mut self) {
         self.end();
@@ -235,7 +219,7 @@ impl Shared {
                 Effect::Erase { id } => {
                     self.boots.lock().unwrap().remove(id);
                     let _ = std::fs::remove_dir_all(self.aside(id));
-                    erase(&self.folder(id))
+                    self.erase(&self.folder(id))
                 }
                 Effect::Copy { id, copy: to } => copy(&self.folder(id), &self.root.join(&to.0)),
                 Effect::EraseCopy { copy } => std::fs::remove_dir_all(self.root.join(&copy.0)),
@@ -254,9 +238,24 @@ impl Shared {
     /// What ran on the stock machine is gone with it.
     fn restore(&self, id: &MachineRef) -> io::Result<()> {
         let folder = self.folder(id);
-        self.signal(&folder, "KILL");
-        std::fs::remove_dir_all(&folder)?;
+        self.erase(&folder)?;
         std::fs::rename(self.aside(id), &folder)
+    }
+
+    /// A program that was killed may still finish what it was writing, or have
+    /// started another meanwhile.
+    fn erase(&self, folder: &Path) -> io::Result<()> {
+        const TRIES: usize = 50;
+        for _ in 1..TRIES {
+            self.signal(folder, "KILL");
+            match std::fs::remove_dir_all(folder) {
+                Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                    std::thread::sleep(LOOK);
+                }
+                done => return done,
+            }
+        }
+        std::fs::remove_dir_all(folder)
     }
 
     fn make(&self, folder: &Path) -> io::Result<()> {
@@ -315,6 +314,8 @@ impl Shared {
             .env("CLAUDE_CONFIG_DIR", folder.join("home/.claude"))
             .env("AMUX_TEST_BOOT_ID", format!("{}-{boot}", id.0))
             .env("PRETEND_MACHINE", &folder)
+            // What cleaning a disk searches the whole of.
+            .env("AMUX_TEST_DISK", &folder)
             .env_remove("AMUX_LOG")
             .env_remove("RUST_LOG")
             .envs(self.inside.environment.iter().cloned())

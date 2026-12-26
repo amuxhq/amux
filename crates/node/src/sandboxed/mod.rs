@@ -12,6 +12,7 @@
 //! carry copies of.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,18 +25,21 @@ use prost::Message as _;
 use sandbox_core::rest::{Act, GoingToSleep, Rest, Ways, Work};
 use sandbox_guest::programs;
 use sandbox_guest::sign_ins::{self, Places};
+use setup::IS_SET_UP;
 use shared_values::List;
 use store::AgentKey;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use wire::{ErrorCode, ErrorReason, SandboxConfig, SandboxState, SandboxStep};
-use work::IS_SET_UP;
+use wire::{ErrorCode, ErrorReason, SandboxConfig, SandboxState, SandboxStep, SetUpKept};
 
 use crate::runtime::ProfileRuntime;
 use crate::shared::devices::devices;
 use crate::shared::sync::{read_entry, shared_value};
 use crate::{HostId, pairing};
 
+pub mod clean;
+mod instructions;
+mod setup;
 mod sign_in;
 mod work;
 
@@ -55,6 +59,9 @@ pub fn is_here(root: &Path, config: &SandboxConfig) -> std::io::Result<bool> {
     let Ok(id) = HostId::from_slice(&config.sandbox_id) else {
         return Ok(false);
     };
+    if clean::is_cleaning(root) {
+        return Ok(false);
+    }
     if !config.identity.is_empty() {
         return Ok(true);
     }
@@ -70,6 +77,11 @@ pub fn is_here(root: &Path, config: &SandboxConfig) -> std::io::Result<bool> {
 /// Makes `root` the sandbox `id`'s, for a daemon about to start there. One
 /// made already is left as it is: its daemon is told what is new.
 pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<()> {
+    // Left empty on a disk that was copied. systemd writes one where it is,
+    // which only root may.
+    if std::fs::read("/etc/machine-id").is_ok_and(|held| held.is_empty()) {
+        let _ = std::process::Command::new("systemd-machine-id-setup").output();
+    }
     let mut profiles = crate::profiles::list(root)?.into_iter();
     if !profiles.any(|profile| profile.id == id) {
         crate::profiles::create_profile_as(root, id)?;
@@ -85,22 +97,33 @@ pub fn make(root: &Path, id: HostId, config: &SandboxConfig) -> std::io::Result<
 }
 
 /// Clears `root` of the sandbox it was, on a disk copied from that one's
-/// machine, and gives the machine an id of its own. Its programs stay.
+/// machine, whose id [`make`] replaces. Its programs stay.
 pub fn forget(root: &Path) -> std::io::Result<()> {
+    forget_but(root, &["bin", IS_SET_UP])?;
+    blank_machine_id();
+    Ok(())
+}
+
+/// Two machines with one id are taken for one by what runs on them. The next
+/// that starts with this disk gets its own ([`make`]).
+fn blank_machine_id() {
+    if cfg!(target_os = "linux") {
+        // Only root may.
+        let _ = std::fs::write("/etc/machine-id", "");
+    }
+}
+
+/// Clears `root` of everything not in `keep`.
+fn forget_but(root: &Path, keep: &[&str]) -> std::io::Result<()> {
     for entry in std::fs::read_dir(root)? {
         let entry = entry?;
-        if entry.file_name() == "bin" || entry.file_name() == IS_SET_UP {
+        if keep.iter().any(|kept| entry.file_name() == *kept) {
             continue;
         }
         match entry.file_type()?.is_dir() {
             true => std::fs::remove_dir_all(entry.path())?,
             false => std::fs::remove_file(entry.path())?,
         }
-    }
-    // systemd writes a new one where this is empty; only root may.
-    let id = Path::new("/etc/machine-id");
-    if cfg!(target_os = "linux") && std::fs::write(id, "").is_ok() {
-        let _ = std::process::Command::new("systemd-machine-id-setup").output();
     }
     Ok(())
 }
@@ -243,6 +266,11 @@ pub(crate) struct Sandboxed {
     clock: Arc<dyn crate::Clock>,
     config: Mutex<SandboxConfig>,
     now: Mutex<Now>,
+    /// Its part in setting its repository up, as it is on the disk.
+    part: Mutex<SetUpKept>,
+    /// A script is being tried here.
+    trying: AtomicBool,
+    call: Mutex<setup::Call>,
     state: watch::Sender<SandboxState>,
     /// One telling at a time.
     applying: tokio::sync::Mutex<()>,
@@ -274,15 +302,21 @@ impl Sandboxed {
         root: &Path,
         clock: Arc<dyn crate::Clock>,
     ) -> std::io::Result<Option<Arc<Self>>> {
+        let part = setup::kept(root)?;
+        let mut state = SandboxState::default();
+        setup::says(&part, &mut state);
         Ok(kept(root)?.map(|config| {
             Arc::new(Self {
                 root: root.to_owned(),
                 clock,
                 config: Mutex::new(config),
                 now: Mutex::default(),
+                part: Mutex::new(part),
+                trying: AtomicBool::new(false),
+                call: Mutex::default(),
                 state: watch::Sender::new(SandboxState {
                     over: root.join(IS_OVER).exists(),
-                    ..SandboxState::default()
+                    ..state
                 }),
                 applying: tokio::sync::Mutex::new(()),
                 starting: tokio::sync::Mutex::new(()),
@@ -460,6 +494,7 @@ impl Sandboxed {
                 tracing::warn!(why, "the sandbox's agent could not start");
             }
             drop(at_first);
+            sandboxed.resumes();
             loop {
                 tokio::time::sleep(LOOK).await;
                 let Some(runtime) = runtime.upgrade() else {
@@ -471,9 +506,10 @@ impl Sandboxed {
     }
 
     async fn look(&self, runtime: &Arc<ProfileRuntime>) {
-        let Some(going_on) = self.going_on(runtime).await else {
+        let Some(mut going_on) = self.going_on(runtime).await else {
             return;
         };
+        going_on.at_work |= self.calls_for_carrier(runtime).await;
         let ways = self.ways();
         let mut act = {
             let mut now = self.now.lock().unwrap();
@@ -545,6 +581,10 @@ impl Sandboxed {
         let kept = runtime.read_store(|store| Ok((store.agents()?, store.deliveries()?)));
         let kept: Result<_, store::StoreError> = kept.await.ok()?;
         let (agents, owed) = kept.ok()?;
+        let stopped = self.has_stopped(&agents, runtime.clock_now());
+        self.state.send_if_modified(|state| {
+            std::mem::replace(&mut state.set_up_stopped, stopped) != stopped
+        });
         // A device that is off collects a report when it is back. One that is
         // on has heard that the agent is done, so it would not come for one
         // that was lost on the way to it.
@@ -683,6 +723,10 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     };
     config.work = held.work.clone();
     config.repository = held.repository.clone();
+    config.set_up = held.set_up.clone();
+    (config.set_up_use, config.set_up_said) = (held.set_up_use, held.set_up_said.clone());
+    config.carried_by_host_id = held.carried_by_host_id.clone();
+    config.notice_opens = held.notice_opens.clone();
     config.starter = held.starter.clone();
     config.values = values
         .entries()

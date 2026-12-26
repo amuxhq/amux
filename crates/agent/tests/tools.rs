@@ -282,10 +282,13 @@ impl HostService for Fleet {
         Err(Status::unimplemented("remove"))
     }
 
+    type ListStartPointsStream =
+        futures_util::stream::Empty<Result<wire::ListStartPointsResponse, Status>>;
+
     async fn list_start_points(
         &self,
         _: Request<wire::ListStartPointsRequest>,
-    ) -> Result<Response<wire::ListStartPointsResponse>, Status> {
+    ) -> Result<Response<Self::ListStartPointsStream>, Status> {
         Err(Status::unimplemented("no tool asks it"))
     }
 }

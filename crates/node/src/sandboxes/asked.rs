@@ -119,7 +119,7 @@ async fn unpushed(runtime: &Runtime, id: HostId) -> Result<Vec<UnpushedWork>, wi
     Ok(state.unpushed)
 }
 
-fn said_by(status: &tonic::Status) -> wire::Error {
+pub(super) fn said_by(status: &tonic::Status) -> wire::Error {
     link_layer::net_error::from_status(status)
         .unwrap_or_else(|| wire_error(ErrorCode::Unavailable, status.message()))
 }

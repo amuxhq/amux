@@ -102,6 +102,8 @@ pub struct Launch {
     pub agents: Vec<crate::agents::AgentProgram>,
     /// How the accounts sandboxes run on are opened.
     pub accounts: crate::shared::providers::Accounts,
+    /// Where GitHub's API is.
+    pub github_api: String,
     /// Environment additions for every provider child.
     pub provider_env: HashMap<String, String>,
     pub agent: settings::AgentSettings,
@@ -166,6 +168,9 @@ pub struct Launch {
     /// How long a terminal's command must have run for its end, with nobody
     /// watching, to be pushed to the person's phones.
     pub terminal_push_after_ms: u64,
+    /// This is the sandbox whose chat works out how its repository is set up:
+    /// its agent may have that checked.
+    pub sets_up: bool,
 }
 
 /// The bytes of stored rows a profile keeps for the agents this host runs;
@@ -191,6 +196,7 @@ impl Default for Launch {
             runs_programs: !cfg!(any(target_os = "ios", target_os = "android")),
             agents: Vec::new(),
             accounts: Default::default(),
+            github_api: crate::start_points::API.to_owned(),
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
             core: daemon_core::Settings::default(),
@@ -214,6 +220,7 @@ impl Default for Launch {
             experiments: settings::experiments::Enabled::none(),
             wt_home: None,
             terminal_push_after_ms: crate::terminals::PUSH_AFTER_MS,
+            sets_up: false,
         }
     }
 }

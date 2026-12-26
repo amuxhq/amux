@@ -118,6 +118,9 @@ pub enum Why {
     /// The repository a sandbox is to be of is not chosen, or has no remote
     /// to clone it from.
     NoRepository,
+    /// The branch is only on this device, and a sandbox clones what was
+    /// pushed.
+    NotPushed,
     /// The provider cannot start one just now, as said beside it.
     ProviderInTrouble,
     /// There is no place before, or after, this one.

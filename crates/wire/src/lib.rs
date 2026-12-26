@@ -851,6 +851,8 @@ pub const AMUX_TOOL_SERVER: &str = "amux";
 pub const WORKING_ON_TOOL: &str = "set_working_on";
 /// amux's tool that messages another agent.
 pub const MESSAGE_TOOL: &str = "message_agent";
+/// amux's tool that has a repository's setup tried on a fresh machine.
+pub const CHECK_SETUP_TOOL: &str = "check_setup";
 /// amux's tool that attaches a file to the caller's reply.
 pub const ATTACH_TOOL: &str = "attach_file";
 /// amux's tool that starts a child agent.
@@ -1043,6 +1045,8 @@ mod tests {
         "TerminalControlEvent",
         // What a sandbox is told as it starts, on a command's input.
         "SandboxConfig",
+        // What one keeps of its part in a setup, on its own disk.
+        "SetUpKept",
         // The values on the list a person's devices share.
         "SharedDevice",
         "SharedStanding",
@@ -1050,6 +1054,7 @@ mod tests {
         "SharedSignIn",
         "SharedEnvFile",
         "SharedRepository",
+        "SharedSetUp",
         "SharedSandbox",
         // Named, not encoded: the bits of a number.
         "TerminalMod",

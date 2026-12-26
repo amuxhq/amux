@@ -38,6 +38,8 @@ pub struct Sandboxes {
     /// The branches and pull requests of a repository or folder; one that
     /// is not here is answered as a device that knows no such call does.
     pub start_points: BTreeMap<String, wire::ListStartPointsResponse>,
+    /// Only what the checkout knows is ever said of them.
+    pub github_is_silent: bool,
     /// What each sandbox would lose.
     pub holds: BTreeMap<Vec<u8>, wire::PreviewDeleteSandboxResponse>,
     /// What a device unpaired everywhere held, by its names on the list the
@@ -295,11 +297,22 @@ pub(crate) fn answer(
             let (Some(Of::Folder(of)) | Some(Of::Repository(of))) = &list.of else {
                 return Ok(one(async { Err(no_such_service()) }));
             };
-            let found = kept.borrow().start_points.get(of).cloned();
-            one(async move {
-                let found = found.ok_or_else(no_such_service)?;
-                Ok(Response::ListStartPoints(Box::new(found)))
-            })
+            let kept = kept.borrow();
+            let Some(found) = kept.start_points.get(of).cloned() else {
+                return Ok(one(async { Err(no_such_service()) }));
+            };
+            // What the checkout knows, and then what GitHub has too.
+            let here = wire::ListStartPointsResponse {
+                pull_requests: Vec::new(),
+                no_pull_requests: None,
+                ..found.clone()
+            };
+            let said = |found| Ok(Response::ListStartPoints(Box::new(found)));
+            let first = futures_util::stream::iter([said(here)]);
+            match kept.github_is_silent {
+                true => Box::pin(first.chain(futures_util::stream::pending())),
+                false => Box::pin(first.chain(futures_util::stream::iter([said(found)]))),
+            }
         }
         Request::DisconnectSandboxProvider(_) => {
             done!(DisconnectSandboxProvider)

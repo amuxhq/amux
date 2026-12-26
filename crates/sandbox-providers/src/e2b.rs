@@ -315,6 +315,8 @@ impl Snapshot {
         Some(SavedCopy {
             name: CopyName(names.find(|name| name.starts_with(NAME_PREFIX))?.to_owned()),
             id: CopyRef(self.id),
+            // A snapshot stays until it is deleted.
+            idle_since: None,
         })
     }
 }

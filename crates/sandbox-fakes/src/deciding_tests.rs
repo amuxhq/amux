@@ -73,6 +73,7 @@ impl World {
             wanted,
             behind: self.behind.filter(|_| !self.linked()),
             has_task: wanted,
+            waits: false,
             linked: self.linked(),
             resting: self.linked() && self.resting,
             busy: self.linked() && !self.resting,
@@ -559,6 +560,24 @@ fn a_machine_told_as_its_stop_was_under_way_is_started_again() {
     // Past when the stop is done.
     let _ = world.run(&mut device, true, 40_000, |_| false);
     assert!(!world.stops_as_told, "it was told: {:?}", world.done);
+    assert_eq!(world.power(), Some(Power::Running), "{:?}", world.done);
+}
+
+/// Whoever wanted it had only a message for it, and lets go as soon as that
+/// is taken: the turn it began is not left standing still.
+#[test]
+fn a_machine_nobody_wants_once_it_was_told_is_started_again_too() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    world.resting = true;
+    world.link_lasts = true;
+    world.stops_as_told = true;
+    let told = world.run(&mut device, true, 40_000, |world| !world.stops_as_told);
+    assert!(told.is_some(), "it was told: {:?}", world.done);
+    let _ = world.run(&mut device, false, 40_000, |_| false);
     assert_eq!(world.power(), Some(Power::Running), "{:?}", world.done);
 }
 

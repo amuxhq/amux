@@ -21,6 +21,7 @@ import "amux/v1/records.proto";
 //   sign-in/<program>            SharedSignIn
 //   env/<repository>/<path>      SharedEnvFile
 //   repository/<address>         SharedRepository
+//   set-up/<address>             SharedSetUp
 //   sandbox/<id>                 SharedSandbox
 //
 // Ids in names are written as a call's authority writes a host's.
@@ -123,25 +124,42 @@ message SandboxSize {
 
 // How a repository is made ready to run.
 message SetUpScript {
-  // Run once on a disk, and again by a task whose inputs differ.
+  // `.agents/setup`: run once on a disk, and again by a task whose inputs
+  // differ.
   string setup = 1;
-  // Run after every start of the machine.
+  // `.agents/resume`: run after every start of the machine.
   string resume = 2;
   // Commands that show the project works.
   repeated string checks = 3;
-  // Files beyond the lockfiles that decide what the script installs.
+  // Files beyond lockfiles and version files that decide what the script
+  // installs.
   repeated string inputs = 4;
+  // What it had to fake for the project to work.
+  repeated StandIn stand_ins = 5;
+  // A hash of the repository's own script that this one was written instead
+  // of; empty where it had none. A checkout whose own is another says better
+  // than this how it is set up.
+  string instead_of = 6;
+}
+
+// Something a project needs and a sandbox has only a pretence of.
+message StandIn {
+  string what = 1;
+  string why = 2;
 }
 
 // A saved disk with a repository ready to run, at one provider.
 message PreparedCopy {
   bytes provider_id = 1;
-  // Its name at the provider.
-  string name = 2;
+  // The provider's own id for it.
+  string id = 2;
   // A hash of what decided its contents: a task whose checkout hashes
   // otherwise runs setup again.
   string inputs_hash = 3;
   int64 made_at_ms = 4;
+  // The size of the machine it was saved from. Where a machine keeps its size
+  // for good, one made from it has this one.
+  SandboxSize size = 5;
 }
 
 // What the person's devices know of one repository, by its address
@@ -151,8 +169,77 @@ message SharedRepository {
   bytes provider_id = 1;
   // The size its new sandboxes get; absent, the provider's default.
   SandboxSize size = 2;
-  SetUpScript set_up = 3;
-  repeated PreparedCopy copies = 4;
+}
+
+// How a repository is set up, and how far that is. Apart from
+// `SharedRepository`, which any device changes as it starts a sandbox: one
+// device at a time carries a setup, and what another had not heard of must
+// not undo its steps.
+message SharedSetUp {
+  // What made the newest copy.
+  SetUpScript script = 1;
+  repeated PreparedCopy copies = 2;
+  // The setup under way, or as the last one ended.
+  SetUpRun run = 3;
+}
+
+// One setup of a repository (`sandbox_core::setup::Run`).
+message SetUpRun {
+  // The device that carries it from step to step.
+  bytes carried_by_host_id = 1;
+  bytes provider_id = 2;
+  int64 began_at_ms = 3;
+  // The program and settings its chat's agent has: those of the task it began
+  // for.
+  string agent_provider = 4;
+  AgentSettings agent_settings = 5;
+  // The sandbox whose chat works the script out; empty while none does.
+  bytes chat_sandbox_id = 6;
+  SetUpTrial trial = 7;
+  bool looked = 8;
+  uint32 tried = 9;
+  uint32 failures = 10;
+  uint32 losses = 11;
+  SetUpNews news = 12;
+  bool nudged = 13;
+  bool refreshes = 14;
+  SetUpStanding standing = 15;
+  // What failed last, or why it was given up.
+  string said = 16;
+}
+
+// A machine no agent was ever on, that shows whether a script does.
+message SetUpTrial {
+  bytes sandbox_id = 1;
+  // Which of the chat's scripts it tries, from one; zero for what is known
+  // without the chat.
+  uint32 of = 2;
+  bool passed = 3;
+  // What it tries; absent, whatever the repository has itself. Once it has
+  // passed, what it ran.
+  SetUpScript script = 4;
+  // Once it has passed: what its packages hash to.
+  string inputs_hash = 5;
+}
+
+// What the setup's chat is still to be told.
+message SetUpNews {
+  oneof of {
+    Empty passed = 1;
+    string failed = 2;
+    // Its agent stopped with nothing offered and nothing asked.
+    Empty stopped = 3;
+  }
+}
+
+// How far a repository is from new sandboxes starting ready.
+enum SetUpStanding {
+  // Nobody has begun.
+  SET_UP_STANDING_UNSPECIFIED = 0;
+  SET_UP_STANDING_WORKING = 1;
+  SET_UP_STANDING_READY = 2;
+  // It was given up, and sandboxes start with what works.
+  SET_UP_STANDING_FAILED = 3;
 }
 
 // One sandbox, from the moment a person asks for it until they delete its
@@ -174,7 +261,13 @@ message SharedSandbox {
   bool told = 7;
   // The chat it was started for, as a device that never heard from the
   // sandbox lists it. A device with a link to the sandbox keeps it right.
+  // Absent for a setup's trial, which has none.
   SharedChat chat = 8;
+  bytes started_by_host_id = 9;
+  // It takes part in setting its repository up, and so waits for no setup.
+  SetUpPart part = 10;
+  // The person said to start without the repository's setup.
+  bool without_set_up = 11;
   // It is there to sign a program in and for nothing else: it has no chat, no
   // list shows it, and it is deleted once that is over.
   bool for_sign_in = 12;
@@ -183,6 +276,12 @@ message SharedSandbox {
   // sandbox says itself nothing else is believed.
   optional AgentRef parent = 13;
   optional AgentRef started_by = 14;
+}
+
+enum SetUpPart {
+  SET_UP_PART_UNSPECIFIED = 0;
+  SET_UP_PART_CHAT = 1;
+  SET_UP_PART_TRIAL = 2;
 }
 
 // What a list of chats shows of one that is not at work. What it is at only

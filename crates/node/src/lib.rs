@@ -63,6 +63,7 @@ mod retention;
 pub mod reviews;
 mod runtime;
 pub mod sandboxed;
+mod sandboxes;
 mod seal;
 mod serve;
 mod services;

@@ -539,6 +539,7 @@ pub struct ProfileRuntime {
     /// stop and remove them.
     workspaces: Arc<crate::workspaces::Workspaces>,
     sandboxed: Option<Arc<crate::sandboxed::Sandboxed>>,
+    pub(crate) sandboxes: crate::sandboxes::Sandboxes,
     pub(crate) me: Weak<ProfileRuntime>,
     /// The network edge, once the profile is in service.
     edge: std::sync::OnceLock<Arc<crate::edge::Edge>>,
@@ -881,6 +882,7 @@ impl ProfileRuntime {
             shared,
             workspaces,
             sandboxed,
+            sandboxes: crate::sandboxes::Sandboxes::new(),
             me: me.clone(),
             edge: std::sync::OnceLock::new(),
             terminals: std::sync::OnceLock::new(),
@@ -1643,7 +1645,12 @@ impl ProfileRuntime {
         // share, so it shares and renews nothing.
         let started = match (&self.sandboxed, self.me.upgrade()) {
             (Some(sandboxed), Some(me)) => vec![retention, sandboxed.start(&me)],
-            _ => vec![retention, self.start_sharing(), self.start_renewing()],
+            _ => vec![
+                retention,
+                self.start_sharing(),
+                self.start_renewing(),
+                self.start_sandboxes(),
+            ],
         };
         self.background.lock().unwrap().extend(started);
         if self.analytics.is_on() {

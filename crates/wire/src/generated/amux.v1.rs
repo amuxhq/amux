@@ -4975,10 +4975,14 @@ pub struct Trusted {
     /// The paired host that introduced it, by name; empty for one paired here.
     #[prost(string, tag = "8")]
     pub introduced_by: ::prost::alloc::string::String,
+    /// It is a sandbox this machine controls. Its chats are listed like any
+    /// others, and it is never listed as a device.
+    #[prost(bool, tag = "10")]
+    pub sandbox: bool,
     /// How the host reads from the daemon that lists it, from the outcome of
     /// opening a channel to it. A host whose route comes up keeps the reach it
     /// had until the first channel attempt on that route concludes.
-    #[prost(oneof = "trusted::Reach", tags = "1, 2, 3, 4")]
+    #[prost(oneof = "trusted::Reach", tags = "1, 2, 3, 4, 9")]
     pub reach: ::core::option::Option<trusted::Reach>,
 }
 /// Nested message and enum types in `Trusted`.
@@ -5003,6 +5007,10 @@ pub mod trusted {
         /// TLS or identity failure, timeout, link gone).
         #[prost(message, tag = "4")]
         Offline(super::Offline),
+        /// A sandbox with no link up. Nothing keeps trying it and nobody is told
+        /// that it is away: a call to it wakes it.
+        #[prost(message, tag = "9")]
+        Asleep(super::Asleep),
     }
 }
 impl ::prost::Name for Trusted {
@@ -5053,6 +5061,18 @@ impl ::prost::Name for Away {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.Away".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Asleep {}
+impl ::prost::Name for Asleep {
+    const NAME: &'static str = "Asleep";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Asleep".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Asleep".into()
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

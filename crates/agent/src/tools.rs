@@ -430,7 +430,8 @@ impl Server {
         let me = agents.iter().find(|agent| agent.agent_id == self.me);
         let here = me.map(|agent| agent.host_id.clone());
         let mut rows = Vec::new();
-        for host in hosts.iter().filter(|host| host.trusted().is_some()) {
+        let devices = hosts.iter().filter(|host| host.trusted().is_some());
+        for host in devices.filter(|host| !host.is_sandbox()) {
             let presence = match host.reach() {
                 Some(wire::trusted::Reach::Here(_) | wire::trusted::Reach::Online(_)) => "online",
                 Some(wire::trusted::Reach::Away(_)) => "away",

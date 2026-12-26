@@ -207,6 +207,10 @@ pub enum ClientRequest {
         host: crate::HostId,
         ignored: bool,
     },
+    /// Lists the chat a sandbox is about to have, before the sandbox is there
+    /// to list it; answered with nothing once it is kept. Its own word
+    /// replaces this one.
+    AwaitChat(#[serde(with = "codec::boxed")] Box<wire::Agent>),
     /// Writes nothing more to the store, for a machine about to sleep;
     /// answered with nothing, or [`CallError::Busy`] with an agent at work.
     Rest,

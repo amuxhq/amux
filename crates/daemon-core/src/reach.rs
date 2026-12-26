@@ -371,7 +371,10 @@ impl Daemon {
             paths.push(DialPath::Ssh(ssh));
         }
         let links = &self.routing.links;
-        let mut through_relay = entry.is_some_and(|entry| entry.on_account);
+        // A sandbox is asleep far more than it is up: only the relay's word
+        // that it is there has it dialled.
+        let mut through_relay = entry
+            .is_some_and(|entry| entry.on_account && !matches!(entry.role, Role::Sandbox { .. }));
         for route in links.routes_to(host) {
             let Route::Via(forwarder) = route else {
                 continue;

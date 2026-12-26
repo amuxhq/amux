@@ -931,6 +931,7 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
                             Some(wire::trusted::Reach::Here(_) | wire::trusted::Reach::Online(_)) | None => "ONLINE",
                             Some(wire::trusted::Reach::Away(_)) => "AWAY",
                             Some(wire::trusted::Reach::Offline(_)) => "OFFLINE",
+                            Some(wire::trusted::Reach::Asleep(_)) => "ASLEEP",
                         },
                         // The agents the host's entry offers to start, by
                         // provider id: a host lists each ACP agent its

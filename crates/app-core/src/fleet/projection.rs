@@ -832,7 +832,10 @@ pub fn reach(fleet: &FleetState, local_host: &[u8], host: &[u8]) -> Reach {
         return Reach::Online(entry.and_then(HostEntry::online).unwrap_or_default());
     }
     match entry.and_then(HostEntry::reach) {
-        Some(trusted::Reach::Here(_)) => Reach::Online(RouteKind::Unspecified),
+        // A call to a sandbox wakes it, so asleep it reads as it does awake.
+        Some(trusted::Reach::Here(_) | trusted::Reach::Asleep(_)) => {
+            Reach::Online(RouteKind::Unspecified)
+        }
         Some(trusted::Reach::Online(_)) => {
             Reach::Online(entry.and_then(HostEntry::online).unwrap_or_default())
         }

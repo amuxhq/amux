@@ -122,6 +122,7 @@ pub fn devices<'a>(
 ) -> Vec<Device<'a>> {
     let mut devices: Vec<Device> = fleet
         .hosts()
+        .filter(|entry| !entry.is_sandbox())
         .map(|entry| device(fleet, local_host, dialling, entry))
         .collect();
     devices.sort_by_cached_key(|device| {
@@ -156,7 +157,8 @@ pub fn unpair_others(devices: &[Device], host: &HostEntry) -> Vec<String> {
 pub fn name_taken(fleet: &FleetState, host: &[u8], name: &str) -> bool {
     let mut others = fleet
         .hosts()
-        .filter(|other| other.trusted().is_some() && other.host_id() != host);
+        .filter(|other| other.trusted().is_some() && !other.is_sandbox())
+        .filter(|other| other.host_id() != host);
     others.any(|other| wire::same_device_name(other.name(), name))
 }
 

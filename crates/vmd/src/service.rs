@@ -67,9 +67,14 @@ impl Config {
 
     /// Gives sandboxes other limits, making the room for them now.
     pub fn resize(&mut self, root: &Path, memory_mib: u64, disk_bytes: u64) -> Done<()> {
+        if disk_bytes < self.disk_bytes {
+            return Err(Failed::Refused(
+                "The disk sandboxes have can only be made larger.".into(),
+            ));
+        }
         if disk_bytes != self.disk_bytes {
             if root.join("pool").exists() {
-                setup::grow_pool(root, self.disk_bytes, disk_bytes)?;
+                setup::grow_pool(root, disk_bytes)?;
             } else {
                 // The same change, seen from what stays free.
                 self.leave_free = (self.leave_free + self.disk_bytes).saturating_sub(disk_bytes);

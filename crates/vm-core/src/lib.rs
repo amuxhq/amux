@@ -16,7 +16,7 @@ pub use limits::{Admission, Asleep, Full, Limits, OLD_ENOUGH_TO_DROP, admit, is_
 pub use machine::{Answer, Memory, Process, Seen, Step, Want, next};
 pub use server::{
     AT_WORK, Amounts, LEAST_DISK_GB, LEAST_MEMORY_GB, ROOT, Root, SANDBOX_GB, STATE, Server, Stage,
-    State, may_sudo,
+    State, administrators_command, may_sudo,
 };
 
 /// The sandbox image this amux starts machines from, named by its digest so

@@ -178,6 +178,67 @@ mod sh {
         command.output().unwrap()
     }
 
+    /// An administrator's command runs the download with what it was given,
+    /// and leaves no amux anywhere: not in root's home, and not where it was
+    /// downloaded to. Anybody else is told to be one.
+    #[test]
+    fn sandboxes_are_set_up_from_the_download_which_does_not_stay() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let run = |uid: &str, exits: u8| {
+            let there = tempfile::tempdir().unwrap();
+            let ran = there.path().join("ran");
+            let amux = format!(
+                "#!/bin/sh\necho \"$*\" > '{}'\nexit {exits}\n",
+                ran.display()
+            );
+            let (sha256, size) = (sha256(amux.as_bytes()), amux.len() as u64);
+            let feed = Feed::serving_with(
+                |url| {
+                    let url = url.replace("/assets/amux", "/assets/this-amux");
+                    serde_json::to_string(&manifest(&url, TARGETS, &sha256, size)).unwrap()
+                },
+                vec![("this-amux".to_owned(), amux.clone().into_bytes())],
+            );
+            // Only root's number is asked for.
+            let (id, tmp) = (there.path().join("bin/id"), there.path().join("tmp"));
+            std::fs::create_dir_all(id.parent().unwrap()).unwrap();
+            std::fs::create_dir(&tmp).unwrap();
+            std::fs::write(&id, format!("#!/bin/sh\necho {uid}\n")).unwrap();
+            std::fs::set_permissions(&id, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = std::env::var("PATH").unwrap();
+            let output = Command::new("sh")
+                .arg(script("install.sh"))
+                .args(["sandboxes", "--for", "ada", "--memory", "40"])
+                .env("HOME", feed.home.path())
+                .env("TMPDIR", &tmp)
+                .env("AMUX_RELEASES_URL", &feed.releases_url)
+                .env("PATH", format!("{}:{path}", id.parent().unwrap().display()))
+                .output()
+                .unwrap();
+            for left in [feed.home.path(), &tmp] {
+                let left = std::fs::read_dir(left).unwrap().count();
+                assert_eq!(left, 0, "{}", said(&output));
+            }
+            (output, std::fs::read_to_string(ran).unwrap_or_default())
+        };
+        let (output, ran) = run("0", 0);
+        assert!(output.status.success(), "{}", said(&output));
+        assert_eq!(ran, "setup sandboxes --yes --for ada --memory 40\n");
+        let (output, _) = run("0", 1);
+        assert!(
+            !output.status.success(),
+            "the setup's failure is the script's"
+        );
+        let (output, ran) = run("1000", 0);
+        assert!(
+            said(&output).contains("run it with sudo"),
+            "{}",
+            said(&output)
+        );
+        assert_eq!((output.status.success(), ran.as_str()), (false, ""));
+    }
+
     fn installed(feed: &Feed) -> PathBuf {
         feed.home.path().join(".amux/bin/amux")
     }

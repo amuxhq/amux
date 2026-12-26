@@ -80,10 +80,14 @@ virtualization.
    amux setup sandboxes
    ```
 
-   It needs root, so it asks for your password. It says what's missing if the server can't do it. Otherwise it asks how much
-   memory and disk sandboxes may have between them, and suggests both. The disk
-   may be set aside at once, so your host may warn that the server is nearly
-   full. It can be made larger later, not smaller.
+   It says what's missing if the server can't do it. Otherwise it asks how much
+   memory and disk sandboxes may have between them, and suggests both. Then it
+   asks for your password, because it needs root. The disk may be set aside at
+   once, so your host may warn that the server is nearly full. It can be made
+   larger later, not smaller.
+
+   If your account can't use `sudo` there, it prints a command for somebody who
+   can.
 
    The server then downloads what sandboxes start from, about 1.3 GB. The first
    one can start when that's done, which takes a few minutes.

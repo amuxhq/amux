@@ -38,7 +38,9 @@ pub async fn main() -> Result<()> {
                 by_administrator: false,
                 amux: std::env::current_exe()?,
             };
-            vmd::turn_on(&choices, |said| println!("{said}")).await
+            let changed = vmd::turn_on(&choices, |said| println!("{said}")).await?;
+            println!("changed: {changed}");
+            Ok(())
         }
         ["off"] => vmd::turn_off(),
         ["describe"] => {

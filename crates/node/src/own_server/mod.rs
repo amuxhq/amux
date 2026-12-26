@@ -100,7 +100,7 @@ pub struct Account {
 }
 
 impl Account {
-    async fn this() -> std::io::Result<Self> {
+    pub async fn this() -> std::io::Result<Self> {
         let id = async |asked: &str| {
             let told = Command::new("id").arg(asked).output().await?;
             std::io::Result::Ok(String::from_utf8_lossy(&told.stdout).trim().to_owned())
@@ -118,7 +118,7 @@ impl Account {
 
     /// How it gets root. `sudo` is asked only where it may know the account:
     /// it writes to the administrator about one it doesn't.
-    async fn root(&self, sudo: &str) -> Root {
+    pub async fn root(&self, sudo: &str) -> Root {
         if self.uid == 0 {
             return Root::Free;
         }
@@ -168,7 +168,7 @@ pub fn at_work(root: &Path) -> bool {
 
 /// What root wrote down of the sandboxes here, if anything. An error is that
 /// it can't be told, which is not that there are none.
-fn state(root: &Path) -> std::io::Result<Option<State>> {
+pub fn state(root: &Path) -> std::io::Result<Option<State>> {
     // Looked at first: a setup that ends in between has written how it ended.
     let at_work = at_work(root);
     let state = match fs::read(root.join(vm_core::STATE)) {

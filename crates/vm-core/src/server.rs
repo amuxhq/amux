@@ -143,6 +143,18 @@ impl Amounts {
     }
 }
 
+/// What somebody who is an administrator of a server runs there to have it
+/// hold sandboxes for `account`, or changes what those may have with. It
+/// brings an amux of its own: the account's copy could have been changed by
+/// the agents that account runs.
+pub fn administrators_command(account: &str, amounts: Amounts) -> String {
+    let Amounts { memory_gb, disk_gb } = amounts;
+    format!(
+        "curl -fsSL https://amux.sh/install | sudo sh -s -- sandboxes --for {account} \
+         --memory {memory_gb} --disk {disk_gb}"
+    )
+}
+
 /// How the account amux runs as gets root to do something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Root {

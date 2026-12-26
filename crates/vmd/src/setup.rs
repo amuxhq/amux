@@ -85,10 +85,11 @@ pub struct Choices {
     pub amux: std::path::PathBuf,
 }
 
-/// Turns it on, or changes what is on to this amux. `said` hears each step.
+/// Turns it on, or changes what is on to this amux, and answers whether there
+/// was anything to do. `said` hears each step.
 /// One of these is at work at a time, and holds [`vm_core::AT_WORK`] while it
 /// is, so that everybody can tell a setup under way from one cut off.
-pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
+pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     let root = Path::new(ROOT);
     let _at_work = alone(root)?;
     let before = Config::read(root).ok();
@@ -98,10 +99,22 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
             config.account
         );
     }
+    // What an administrator set up stays theirs, whoever of them runs this.
+    let by_administrator =
+        choices.by_administrator || before.as_ref().is_some_and(|at| at.by_administrator);
+    let choices = &Choices {
+        by_administrator,
+        ..choices.clone()
+    };
+    if let Some(config) = &before
+        && is_as_chosen(config, choices)?
+    {
+        return Ok(false);
+    }
     let state = |stage| State {
         owner: choices.owner,
         account: choices.account.clone(),
-        by_administrator: choices.by_administrator,
+        by_administrator,
         amounts: choices.amounts,
         stage,
     };
@@ -115,7 +128,18 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     {
         say(&state(Stage::Failed(format!("{error:#}"))))?;
     }
-    done
+    done.map(|()| true)
+}
+
+/// Whether everything is on already as it is asked for, by the same amux.
+fn is_as_chosen(config: &Config, choices: &Choices) -> Result<bool> {
+    let running = Path::new(PROGRAMS).join("amux");
+    Ok(config.amounts() == choices.amounts
+        && config.image == choices.image
+        && config.by_administrator == choices.by_administrator
+        && command("systemctl", &["is-active", "--quiet", SERVICE]).is_ok()
+        && running.exists()
+        && fs::read(running)? == fs::read(&choices.amux)?)
 }
 
 async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
@@ -443,12 +467,7 @@ pub fn mount_pool(root: &Path) -> Result<()> {
 }
 
 /// Makes the pool larger, with everything on it in use.
-pub fn grow_pool(root: &Path, from: u64, to: u64) -> Done<()> {
-    if to < from {
-        return Err(Failed::Refused(
-            "The room for sandboxes on this server can only be made larger.".into(),
-        ));
-    }
+pub fn grow_pool(root: &Path, to: u64) -> Done<()> {
     let (pool, store) = (root.join("pool"), root.join("store"));
     let (pool, store) = (
         pool.to_str().context("a path isn't text")?,

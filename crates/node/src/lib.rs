@@ -30,6 +30,7 @@ mod dump;
 mod edge;
 pub mod files;
 mod front_door;
+pub mod settled;
 pub use front_door::{FrontDoor, info as profile_info};
 mod generation;
 mod grpc;

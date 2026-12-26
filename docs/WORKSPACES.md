@@ -240,8 +240,10 @@ output above all.
   answer, and then for the workspace to be made again if it went.
 
 Worktrees whose chats were already settled when a host first ran a build that
-tidies are left alone until the person says otherwise, once. The time tidying
-began and the answer are the store's `worktree_offer`.
+tidies are left alone until the person says otherwise.
+`HostService.GetSettledWorktrees` lists them with what they take on disk, and
+`AnswerSettledWorktrees` clears or leaves them, once. The time tidying began
+and the answer are the store's `worktree_offer`.
 
 ## Deleting
 

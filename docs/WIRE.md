@@ -254,6 +254,8 @@ it and answers from its copy, so the caller's call is never passed on.
 | `RefreshLimits` | nothing | Reads the limits of every account the host's providers are signed in to again. Answered as soon as the reads are asked for; what they find shows on the host's entry |
 | `RedeemReset` | what came of it | Spends a reset the provider granted the account, which cannot be undone: a person's act, refused to an agent, and refused `FAILED_PRECONDITION` when the host's provider is no longer signed in to that account. One idempotency key goes with every try of one redemption, so a try whose answer was lost spends nothing twice |
 | `RemoveFolder` | nothing | Takes a folder off the recent ones the host offers, and off those its person's chats outside amux ran in, until an agent starts there again: a person's act, refused to an agent. A pinned folder stays pinned |
+| `GetSettledWorktrees` | worktrees, each with its folder, branch and size | The worktrees amux made on the host whose chats were settled before it began removing such worktrees by itself, and that hold nothing unsaved, until the person has answered ([tidying](WORKSPACES.md#tidying)). It measures each, so it may take some seconds. Refused to an agent |
+| `AnswerSettledWorktrees` | nothing | Clears them, or leaves them, and ends the offer: a person's act, refused to an agent |
 
 `service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
 

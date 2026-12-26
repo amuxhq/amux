@@ -280,6 +280,20 @@ impl HostService for Fleet {
     ) -> Result<Response<wire::RemoveFolderResponse>, Status> {
         Err(Status::unimplemented("remove"))
     }
+
+    async fn get_settled_worktrees(
+        &self,
+        _: Request<wire::GetSettledWorktreesRequest>,
+    ) -> Result<Response<wire::GetSettledWorktreesResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
+
+    async fn answer_settled_worktrees(
+        &self,
+        _: Request<wire::AnswerSettledWorktreesRequest>,
+    ) -> Result<Response<wire::AnswerSettledWorktreesResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
 }
 
 #[tonic::async_trait]

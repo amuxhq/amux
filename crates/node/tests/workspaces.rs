@@ -556,3 +556,88 @@ async fn a_settled_worktree_goes_and_comes_back_when_its_agent_is_written_to() {
     drop(runtime);
     daemon.shutdown().await.unwrap();
 }
+
+/// A worktree settled before this host tidied any is offered with its size
+/// to a person, never to an agent, and goes at their word.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_settled_before_tidying_began_goes_when_the_person_says_so() {
+    use node::harness::{Calling, Served, served_as};
+
+    let install = Install::new();
+    let repo = repository(&install);
+    let daemon = install.start("boot-1", launch(&install)).await;
+    let runtime = runtime(&daemon, &install);
+    let agent = runtime
+        .spawn(in_new_worktree(&repo, "fix"), None)
+        .await
+        .unwrap();
+    running(&runtime, &agent).await;
+    let tree = PathBuf::from(&agent.folder);
+    runtime
+        .file(id_of(&agent), daemon_core::Filing::Closed)
+        .await
+        .unwrap();
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+    // As if settled two hours ago, by a build that tidied nothing.
+    let mut store = install.store();
+    let key = store::AgentKey::new(
+        install.profile.as_bytes().to_vec(),
+        id_of(&agent).as_bytes().to_vec(),
+    );
+    let mut row = store.agent(&key).unwrap().unwrap();
+    row.filed_at_ms -= 2 * 60 * 60 * 1000;
+    store.put_agent(&row).unwrap();
+    drop(store);
+
+    let daemon = install.start("boot-1", launch(&install)).await;
+    let runtime = support::runtime(&daemon, &install);
+    let ours = Calling::Agent {
+        host: runtime.host(),
+        agent: id_of(&agent),
+        name: "fix".into(),
+        incarnation: 1,
+        provider: "claude".into(),
+        permission: Some("auto".into()),
+    };
+    let mut asks =
+        wire::host_service_client(served_as(&runtime, Served::Tools(id_of(&agent)), ours));
+    let answer = wire::AnswerSettledWorktreesRequest { clear: true };
+    for refused in [
+        asks.get_settled_worktrees(wire::GetSettledWorktreesRequest {})
+            .await
+            .unwrap_err(),
+        asks.answer_settled_worktrees(answer).await.unwrap_err(),
+    ] {
+        assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+    }
+
+    let mut person = wire::host_service_client(served_as(
+        &runtime,
+        Served::Profile,
+        Calling::PersonHere(analytics::Client::Terminal),
+    ));
+    let offered = person
+        .get_settled_worktrees(wire::GetSettledWorktreesRequest {})
+        .await
+        .unwrap()
+        .into_inner()
+        .worktrees;
+    let [one] = offered.as_slice() else {
+        panic!("the one worktree: {offered:?}");
+    };
+    assert_eq!(
+        (canonical(&one.folder), &one.branch[..]),
+        (canonical(&agent.folder), "fix")
+    );
+    assert!(one.bytes >= "on feature\n".len() as u64, "{one:?}");
+    person.answer_settled_worktrees(answer).await.unwrap();
+    gone(&tree).await;
+    let after = person
+        .get_settled_worktrees(wire::GetSettledWorktreesRequest {})
+        .await
+        .unwrap();
+    assert!(after.into_inner().worktrees.is_empty());
+    drop(runtime);
+    daemon.shutdown().await.unwrap();
+}

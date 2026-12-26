@@ -5,10 +5,10 @@
 //!   itself, named in the channel's manifest under
 //!   `aarch64-apple-darwin/amux-mac`.
 //! - `Amux-<version>.dmg`: what a person downloads to install it, dragging
-//!   the app onto Applications. A browser marks it as downloaded, so a
-//!   stable release notarizes it, and notarizing it covers the app inside,
-//!   the zip's too. A nightly makes none: nightlies reach a Mac only through
-//!   an app already installed.
+//!   the app onto Applications. A browser marks it as downloaded, so it
+//!   is notarized, and notarizing it covers the app inside, the zip's too. A
+//!   nightly has one though nobody downloads it there: stable takes a
+//!   nightly's files as they are.
 //!
 //! Its symbols are packed beside them as `Amux-<version>.dSYM.zip`: a crash
 //! names only addresses, which `just crash` reads back through them.
@@ -36,6 +36,9 @@ const APP_TARGET: &str = "//crates/desk-app:mac-app";
 const PLATFORM: &str = "//build/platforms:macos-shipping-release";
 /// The program the manifest names the app's zip by, beside the Mac's amux.
 pub const PROGRAM: &str = "amux-mac";
+/// What it names the disk image by, for whoever checks a release's files; no
+/// app looks it up.
+pub const DISK_IMAGE: &str = "amux-mac-dmg";
 const BUNDLE: &str = "Amux.app";
 /// The App Store Connect key's credentials, named as the iPhone release
 /// names them.
@@ -56,16 +59,14 @@ pub fn dmg_name(version: &str) -> String {
 }
 
 /// Builds the app, writes `version` into a copy of it, signs that with
-/// `identity`, and packs it as a zip in `out`, and as a disk image too when
-/// `dmg` is set, notarized when `notarize` is set. Answers the digest of
-/// the app as Buck2 built it, before its version was written into it and
-/// it was signed.
+/// `identity`, and packs it as a zip and a disk image in `out`, the image
+/// notarized when `notarize` is set. Answers the digest of the app as Buck2
+/// built it, before its version was written into it and it was signed.
 pub fn pack(
     root: &Path,
     out: &Path,
     version: &str,
     identity: &str,
-    dmg: bool,
     notarize: bool,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let connect = if notarize { Some(connect_key()?) } else { None };
@@ -99,10 +100,6 @@ pub fn pack(
             &zip.to_string_lossy(),
         ],
     )?;
-    if !dmg {
-        std::fs::remove_dir_all(&image)?;
-        return Ok(unstamped);
-    }
 
     // The disk image: the same app beside a link to /Applications to drag
     // it onto.
@@ -137,26 +134,19 @@ pub fn pack(
     match &connect {
         Some(key) => {
             notarize_file(&image_file, key)?;
-            run(
-                root,
-                "xcrun",
-                &["stapler", "staple", &image_file.to_string_lossy()],
-            )?;
+            // A deploy may run where there is no stapler, so what reaches a
+            // release is known here to carry Apple's ticket.
+            for step in ["staple", "validate"] {
+                run(
+                    root,
+                    "xcrun",
+                    &["stapler", step, &image_file.to_string_lossy()],
+                )?;
+            }
         }
         None => println!("{} is not notarized (--no-notarize)", image_file.display()),
     }
     Ok(unstamped)
-}
-
-/// Whether the disk image carries Apple's notarization ticket, as one a
-/// browser downloads must.
-pub fn notarized(dmg: &Path) -> bool {
-    run(
-        &repository_root(),
-        "xcrun",
-        &["stapler", "validate", &dmg.to_string_lossy()],
-    )
-    .is_ok()
 }
 
 struct Built {
@@ -266,8 +256,7 @@ fn connect_key() -> Result<ConnectKey, Box<dyn std::error::Error>> {
     Ok(ConnectKey { id, issuer })
 }
 
-/// Has Apple notarize `file`, waiting up to two hours: a team's first
-/// submissions can take that long.
+/// Has Apple notarize `file`, waiting up to an hour.
 fn notarize_file(file: &Path, key: &ConnectKey) -> Result<(), Box<dyn std::error::Error>> {
     println!("notarizing {} (this can take a while)", file.display());
     let private = credentials::file(CONNECT_PRIVATE_KEY, &format!("AuthKey_{}.p8", key.id))?;
@@ -283,7 +272,7 @@ fn notarize_file(file: &Path, key: &ConnectKey) -> Result<(), Box<dyn std::error
             &key.issuer,
             "--wait",
             "--timeout",
-            "2h",
+            "1h",
         ])
         .args(["--output-format", "json"])
         .output()?;

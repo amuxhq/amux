@@ -14,17 +14,17 @@ the same two commands, on its own schedule:
 | --- | --- | --- | --- |
 | The iPhone app | `just ios release`: build, sign, audit, validate, upload to App Store Connect | `just ios deploy <version>`: submit it for review, or give it to TestFlight's external testers | `ios-v<version>-b<build>` |
 | The Android app | `just android release`: audit, build and sign `.aab`, upload to Google Play internal testing | `just android deploy <version>`: promote the build to closed testing, open testing, or production | `android-v<version>-b<build>` |
-| `amux` and the Mac app | `just amux release <version> [--from <nightly-tag>]`: build all three platforms and the Mac app via Buck2 + `forge` (release Mac + `nova`), stamp the version, sign what runs on a Mac with Developer ID, notarize the app's disk image, tag and publish to GitHub Release | `just amux deploy <version>`: sign the channel manifest and publish it to amux.sh, with the disk image on stable | `v<version>`; CI's nightlies `nightly-v<version>` ([Nightly builds](#nightly-builds)) |
+| `amux` and the Mac app | CI, twice a day: a [nightly](#nightly-builds), whole and tried by the machines that asked for it. By hand on the release Mac, for a fix that can't wait: `just amux release <version>` | `just amux deploy <version>`: make a nightly's files the stable release of the same version, sign the channel manifest and have amux.sh serve it, with the download links | `v<version>`; nightlies `nightly-v<version>` |
 | The browser extension | `just browser release <version>`: raise the manifest's version, build, zip, and keep the zip as the tag's GitHub Release asset | `just browser deploy <version>`: upload that zip to the Chrome Web Store and submit it for review | `browser-v<version>` |
 
 CI runs the Linux gate on every push (`ci.yml`) and daily platform verification
-on main (`verify.yml`, [CI](CI.md#platform-verify)), so `just amux release` and
-`just ios release` first verify that the commit they ship has passing runs for
-its required lanes: `linux` (`ci.yml`) plus `mac` and `windows` (`verify.yml`)
+on main (`verify.yml`, [CI](CI.md#platform-verify)), so `just amux release`,
+`just amux deploy` of a nightly and `just ios release` first verify that the
+commit they ship has passing runs for its required lanes: `linux` (`ci.yml`) plus `mac` and `windows` (`verify.yml`)
 for `amux`, and `iphone` (`verify.yml`) for the phone. A job that was skipped
 or cancelled passed nothing. When any lane is missing, the release refuses and
-names the command (`gh workflow run verify.yml --ref main -f jobs=...`) to run
-it. A rehearsal ships nothing and does not check CI.
+names the command (`gh workflow run verify.yml --ref <main or the nightly's tag>
+-f jobs=...`) to run it. A rehearsal ships nothing and does not check CI.
 
 An extension version can meet an `amux` of any version, and needs nothing of
 it beyond `amux.v1` and the bridge
@@ -835,18 +835,25 @@ at version 0.0.0 and the release writes its version into a copy's
 `Info.plist`, as both `CFBundleShortVersionString` and `CFBundleVersion`,
 before signing it, for the same reason.
 
-A release is two acts, at two times, each one recipe (both implemented by
-`xtask release` in [`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
+CI makes a release from main twice a day, a nightly, and stable takes one that
+has been tried, file for file ([`crates/xtask/src/release.rs`](../crates/xtask/src/release.rs)):
 
 ```
-just amux release 0.10.5 --rehearse       # build, stamp, sign and check every platform and the app; tag/upload nothing
-just amux release 0.10.5                  # the same, then tag v0.10.5 (recording digests) and create the GitHub Release
-just amux deploy 0.10.5 --channel nightly # machines on nightly take it
-just amux deploy 0.10.5 --rollout 10      # a tenth of the machines on stable take it
-just amux deploy 0.10.5                   # all of stable
+just amux deploy 0.10.45 --rollout 10      # nightly 0.10.45 becomes stable, for a tenth of the machines
+just amux deploy 0.10.45                   # all of stable
+just amux deploy 0.10.44                   # stop a bad one spreading: offer the one before again
 ```
 
-After cutting a release that changed what a profile holds on disk (a store
+For a fix that can't wait for a nightly, the release Mac cuts one by hand:
+
+```
+just amux release 0.10.50 --rehearse       # build, stamp, sign and check every platform and the app; tag/upload nothing
+just amux release 0.10.50                  # the same, then tag v0.10.50 (recording digests) and create the GitHub Release
+just amux deploy 0.10.50 --channel nightly # machines on nightly take it
+just amux deploy 0.10.50                   # and all of stable
+```
+
+After a stable release that changed what a profile holds on disk (a store
 migration, or a field or file in the `account` or `profile` files or an
 agent's spec, journal or facts), run `just upgrade-fixture <version>` at its
 tag and commit what it writes under `crates/node/tests/fixtures/upgrade/`: a
@@ -856,19 +863,34 @@ newest `v*` or `nightly-v*` tag is what `just store-check` compares against,
 since a machine on nightly has run a nightly's migrations and must keep its
 store through a move to stable or a rollback.
 
-**Cutting** makes the version exist. The default path promotes a baked nightly
-commit via `just amux release <version> --from <nightly-tag>` (building from a
-clean detached worktree at that tag's commit on the trusted release Mac +
-`nova`), while `just amux release <version>` continues to cut directly from
-`HEAD` on `main` for hotfixes. It refuses an uncommitted tree (when cutting
-`HEAD`), a version not above the highest release tag (stable or nightly), a
-target commit that does not descend from the latest stable `v*` release (or
-latest release of either kind when cutting `HEAD`), a Mac without the Developer
-ID certificate or credential command, or an unreachable Linux build host.
-Versions only grow monotonically, so a machine that moves between channels
-never meets a higher version with less in it. Then it builds all three targets
-and the desktop apps through Buck2 + `forge` under the `release` profile (thin
-LTO, 16 codegen units, line tables on workspace crates):
+**Promoting** a nightly is what a deploy to stable does when `v<version>` does
+not exist yet. Nothing is built: stable gets the bytes machines on nightly ran,
+under the version they ran them as. The deploy reads the nightly's `nightly.json`,
+checks that the nightly key signed it, and refuses any file that is not the one
+it names. It refuses too when the manifest leaves out something stable ships, when
+the nightly's commit is not on main or does not hold the newest stable release,
+when the version is not above it, or when CI has not passed `linux`, `mac` and
+`windows` there. Then it tags the same commit `v<version>`, with every file's
+SHA-256 digest in the tag's message, and gives the files a GitHub Release of
+their own. The symbols stay on the nightly's. A deploy that stops partway is
+finished by running it again.
+
+This trusts CI with more than a release built on the release Mac did: whoever
+controls the repository's workflows and its `nightly` environment decides what a
+nightly is, and so what stable is offered. What they can't do is put it there,
+which takes the release key. Rebuilding the nightly's commit on the release Mac
+under a higher version, as releases were made before, was dropped: it shipped
+bytes no machine had run, and tied a release to that Mac.
+
+**Cutting** makes a version exist by hand. `just amux release <version>` builds
+`HEAD` on the release Mac and the build host. It refuses an uncommitted tree, a
+version not above the highest release tag (stable or nightly), a commit that does
+not descend from that release, a Mac without the Developer ID certificate or
+credential command, or an unreachable Linux build host. Versions only grow, so a
+machine that moves between channels never meets a higher version with less in it.
+It builds all three targets and the desktop apps through Buck2 + `forge` under the
+`release` profile (thin LTO, 16 codegen units, line tables on workspace crates),
+as a nightly does, with GitHub's Mac in the release Mac's place:
 
 | Target | Built on | Artifacts |
 | --- | --- | --- |
@@ -886,9 +908,10 @@ is packed two ways (`crates/xtask/src/mac.rs`):
   Nothing marks that download for Gatekeeper.
 - `Amux-<version>.dmg` is the install, the app beside a link to Applications to
   drag it onto. A browser downloads it, so it is notarized and stapled, which
-  covers the app inside and so the zip's copy too. With `--no-notarize` it would
-  need "Open Anyway" once, so a stable deploy refuses it. A nightly makes none: it
-  reaches a Mac only through an app already installed.
+  covers the app inside and so the zip's copy too. A nightly has one as well, since
+  stable takes a nightly's files as they are. Checking the ticket takes Apple's
+  `stapler`, which only a Mac has, so it is checked where the image is made and a
+  deploy can run anywhere. Only a rehearsal may skip notarizing.
 
 The landing queue on `nova` (`scripts/land_queue.py`) warms the Linux and
 Windows release targets in `forge` while idle after each landing, so cutting
@@ -901,7 +924,7 @@ macOS, embedded `VS_VERSIONINFO` on Windows), and `amux-macos-arm64` is
 stripped and signed with Developer ID (`sh.amux.cli`, hardened runtime, secure
 timestamp). The app is signed the same way, zipped, and put in a disk image
 beside a link to Applications, which is signed, notarized and stapled
-(`--no-notarize` skips Apple). `just amux release` then writes
+(`--rehearse --no-notarize` skips Apple). `just amux release` then writes
 `checksums.txt`, and `unstamped.txt`, the digest of each program as Buck2
 built it, before its version was stamped in, which tells the next nightly
 whether anything changed ([Nightly builds](#nightly-builds)). It cuts the
@@ -910,16 +933,12 @@ SHA-256 digest in the tag message, pushes the tag, and uploads the
 binaries, the app's two files, the symbols and both lists to the GitHub
 Release.
 
-**Deploying** puts a cut release in front of machines, and is the act that
-chooses who: a channel, and how much of it. `just amux deploy <version>`
-downloads each release binary, verifies its SHA-256 against the local tag's
-recorded digests and `checksums.txt`, signs the channel manifest with the
-operator's ML-DSA-87 key, uploads `<channel>.json` to the release, and publishes
-it to amux.sh (below, [Deploying a release](#deploying-a-release)). It repeats
-against the same release: a wider rollout, or a stable release put on
-nightly too, is another deploy of the same version. A deploy to stable also
-makes the release what a browser downloads ([Download links](#download-links)),
-and refuses a disk image Apple has not notarized.
+**Deploying** puts a release in front of machines, and is the act that
+chooses who: a channel, and how much of it (below, [Deploying a
+release](#deploying-a-release)). It repeats against the same release: a wider
+rollout, or a stable release put on nightly too, is another deploy of the same
+version. A deploy to stable also makes the release what a browser downloads
+([Download links](#download-links)).
 
 Every build carries every experiment it implements, dormant until a person
 switches it on ([the wire](WIRE.md#experiments)). Compiling experiments only
@@ -977,15 +996,15 @@ gate (`just premerge`) plus macOS build/sign/smoke check, tags
 installation chose the nightly channel take it; nothing else does.
 
 - **Its version** is the patch after the newest release, stable or nightly
-  (`scripts/ci_green.py plan-nightly`), or the one a manual dispatch names. A
-  stable release that promotes it takes a higher version via
-  `just amux release <version> --from nightly-v<nightly>`.
+  (`scripts/ci_green.py plan-nightly`), or the one a manual dispatch names. It
+  keeps that version when it becomes stable.
 - **Its build** is the stable release's, in two jobs side by side: Linux
   and Windows on the build host, and the Mac's amux and the Mac app on a
   macOS runner, signed with a Developer ID certificate imported into a
-  keychain made for the job. The app is not notarized and gets no disk
-  image: a nightly reaches a Mac only through an app already installed,
-  which downloads the zip without the browser's quarantine. The phone apps
+  keychain made for the job. Apple notarizes the app's disk image, which
+  nobody downloads from a nightly, so that stable can take the nightly whole.
+  When Apple doesn't answer within an hour there is no nightly, and the next
+  run tries again. The phone apps
   go to their own testers ([Phone nightlies](#phone-nightlies)).
 - **Nothing is published** when every program is the one the newest
   release shipped: the run compares the digests of what Buck2 built, before
@@ -1066,6 +1085,9 @@ release key. The environment holds:
 | `NIGHTLY_SEED` | The nightly key's seed, 64 hex digits |
 | `MACOS_CERTIFICATE_P12` | The Developer ID Application certificate and its private key, exported as `.p12` with its chain, base64 |
 | `MACOS_CERTIFICATE_PASSWORD` | The `.p12`'s password |
+
+Notarizing signs in with the phone nightlies' App Store Connect key
+([below](#the-phone-nightlies-keys)).
 
 Rotating it is replacing the secret and the fingerprint in one change.
 Builds from before the change refuse nightlies signed with the new key, so
@@ -1205,8 +1227,13 @@ one entry per target triple, and one signature over all of it.
   that has already activated is fixed by publishing a higher version — the
   previous code under a new number when the bad release changed no data
   shape, a forward fix otherwise.
-- A nightly is never promoted to stable: stable takes a release cut on the
-  release Mac, from a commit that holds the nightly, under a higher version.
+- A nightly promoted to stable keeps its version, so a machine on nightly that
+  runs it already has nothing to install when it moves to stable.
+- Three kinds of entry are for no machine: the disk image
+  (`aarch64-apple-darwin/amux-mac-dmg`) and the install scripts (`install.sh`,
+  `install.ps1`). They are named so that the signature covers everything a
+  release puts in front of people, which is what promoting it and serving it
+  check.
 
 ### Signing and verification
 
@@ -1263,7 +1290,7 @@ from a local server
 ### The release key
 
 The private key is a 32-byte seed, written as 64 hex digits, that the
-operator's credential command holds as `amux/forgelease-key`
+operator's credential command holds as `amux/release-key`
 ([Credentials](#credentials)). It is never in this repository, never on
 GitHub and never on amux.sh. That is the point of
 signing at all: the machines that install a release verify it against a key
@@ -1282,17 +1309,19 @@ answers. A store that unlocks for a while after one prompt does not meet
 that; a key held by the machine's secure hardware that asks for each
 decryption does.
 
-Because the binaries are built directly on the release Mac and the build host
-and their SHA-256 digests are recorded in the local annotated tag `v<version>`
-before anything is uploaded to GitHub, `just amux deploy` verifies every
-downloaded asset against the local tag's recorded digests before signing the
-channel manifest: someone who can edit the GitHub release and swap a binary
-gets nothing signed.
+Before it signs, a deploy checks every file against what was recorded when the
+release was made: for a nightly its own manifest, which the nightly key signed,
+and for a release cut by hand the digests in the annotated tag `v<version>`,
+written before anything was uploaded. Someone who can edit the GitHub Release
+and swap a file gets nothing signed. The keys the nightly's manifest is checked
+against are main's, not those at the commit its tag names, since whoever can move
+the tag could list their own there. A checkout that holds a release's tag refuses
+to deploy when GitHub's has moved.
 
 `just amux release-key generate --file PATH` makes a seed from the system's
 randomness in a new file only its owner can read, and prints its
 fingerprint; it refuses a path that exists. Move the seed into the credential
-command as `amux/forgelease-key` and delete the file.
+command as `amux/release-key` and delete the file.
 
 **The backup key.** A second seed, made the same way. It does not stay on
 the Mac: it is moved somewhere offline and
@@ -1322,24 +1351,29 @@ just amux deploy 0.10.5 --channel nightly  # the nightly channel
 just amux deploy 0.10.5 --rollout 10       # stable, a tenth of the machines; later --rollout 100
 ```
 
-`xtask release deploy` reads the trusted keys from `build/release.bzl` as
-the local tag `v<version>` holds it, reads the expected SHA-256 digests from
-the local annotated tag's message, downloads each binary into
-`target/release-deploy/v<version>/`, and refuses any asset whose SHA-256
-disagrees with the local tag or `checksums.txt`. It signs each entry's hash
-and size with the keychain's seed (or the backup's, with `--key-file PATH`),
-verifies the signature against the tag's keys, writes the channel's manifest
-with each entry's URL pointing at the release's own asset (a copy stays in
-`target/release-manifests/`), uploads `<channel>.json` to that same release,
-and runs the publish script to put it on amux.sh. So:
+The recipe runs from a fresh clone of main
+([`scripts/from-main`](../scripts/from-main)), never the checkout it is typed in:
+what handles the release key is code that has landed, in a folder nothing else has
+written to.
+
+The deploy [promotes](#amux-and-the-mac-app) the version if it is so far only a
+nightly. It downloads every file the manifest will name and refuses any that is
+not what was recorded, takes the install scripts from the release's commit, signs
+the manifest with the operator's seed (or the backup's, with `--key-file PATH`),
+and checks the signature against the keys that commit trusts. It uploads the
+scripts and then `<channel>.json` to the release. Then it waits for amux.sh to
+serve exactly that manifest ([What amux.sh serves](#what-amuxsh-serves)) and fails
+if it doesn't within twenty minutes, since until then nothing has reached a
+machine. So:
 
 - A staged rollout is the same command with a higher `--rollout`, which
   replaces the manifest on the release.
-- Every manifest ever deployed stays on the release that carried it, and a
-  channel's current manifest is the newest release that carries a manifest
-  for that channel.
+- Every manifest ever deployed stays on the release that carried it. Stable's
+  current one is on GitHub's latest release, and nightly's on the newest release
+  that carries one.
 
-Because the key is local, deploying is done on the release Mac.
+It needs `git` and `gh` signed in to push a tag and write releases, and the
+release key. It needs no Mac and no access to amux.sh.
 
 ### Signing the macOS binary
 
@@ -1347,7 +1381,7 @@ Because the key is local, deploying is done on the release Mac.
 Developer ID Application certificate in the login keychain, under the hardened
 runtime and a secure timestamp, with the stable identifier `sh.amux.cli`,
 before recording its digest in the tag and uploading it to the GitHub Release.
-A nightly is signed the same way on CI, with the same certificate from the
+A nightly is signed the same way in CI, with the same certificate from the
 `nightly` environment ([The nightly key](#the-nightly-key)).
 
 What it buys: one code identity across releases, so the privacy grants
@@ -1367,29 +1401,37 @@ type, never by its full name, which carries the Team ID. The first
 
 ### What amux.sh serves
 
-A machine reads `https://amux.sh/releases/<channel>.json`. That is a static
-file: the deploy's last step runs the operator's publish script,
-`~/scripts/amux-publish-release <channel> <version> <manifest> [<file>...]`,
-which puts the signed manifest, and any files named after it, where amux.sh
-serves them and reads each back over the public address to confirm: on
-stable, the install scripts. `nightly.json` is the build
-host's to write ([Nightly builds](#nightly-builds)). The
-script is not in this repository; which host holds the files, where, and how
-the Mac reaches it belong with the rest of the host configuration, and this
-repository only says that the step happens and refuses to finish a deploy
-without it, since a manifest uploaded to the release alone reaches no
-machine. amux.sh never holds the key and cannot alter a manifest without the
-signature failing; the worst it can do is serve a stale one or none, in
-which case a supervised machine's hourly check finds nothing and
-`amux update` reports it.
+A machine reads `https://amux.sh/releases/<channel>.json`. Those are static files
+that the host behind amux.sh fetches from GitHub on a timer, each by a recipe run
+from a checkout of main, so nobody signs in to that host to deploy:
+
+```sh
+just amux pull-nightly <folder>/nightly.json   # the newest release carrying one (Nightly builds)
+just amux pull-stable <folder>                 # GitHub's latest release's
+```
+
+`pull-stable` writes `stable.json` and the two install scripts it names. It
+refuses a manifest no release key signed, one naming files of another release, or
+one whose files don't download as their entries say, and then writes nothing, so
+the last good one stays. The scripts go in place before the manifest. What it
+costs is a wait of up to the timer's interval, which a deploy sits out.
+
+Copying the files over from the release Mac, as deploys once did, was dropped: it
+took an administrator's login on the host, and so the Mac that login is kept on.
+
+amux.sh never holds the key and cannot alter a manifest without the signature
+failing; the worst it can do is serve a stale one or none, in which case a
+supervised machine's hourly check finds nothing and `amux update` reports it.
+Someone who can edit GitHub's releases can do as much, by making an older release
+the latest. Neither moves a machine backwards.
 
 ### Installing
 
 `https://amux.sh/install` is the same arrangement. The scripts are
 [`scripts/install/install.sh`](../scripts/install/install.sh) and
-[`install.ps1`](../scripts/install/install.ps1); every stable deploy hands
-them to the publish script beside the manifest, as the release's tag holds
-them (whatever the checkout has since), and amux.sh answers `/install` with the one for the caller's shell:
+[`install.ps1`](../scripts/install/install.ps1); every stable deploy uploads
+them beside the manifest, which names them, as the release's commit holds them,
+and amux.sh serves the ones the manifest names, answering `/install` with the one for the caller's shell:
 
 ```sh
 curl -fsSL https://amux.sh/install | sh      # macOS, Linux

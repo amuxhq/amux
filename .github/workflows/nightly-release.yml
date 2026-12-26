@@ -172,7 +172,8 @@ jobs:
     needs: [plan, apple-nova]
     if: needs.plan.outputs.run == 'true' && needs.apple-nova.result == 'success'
     runs-on: xcode-27
-    timeout-minutes: 120
+    # The build's hour and a half, and Apple's hour to notarize.
+    timeout-minutes: 180
     environment: ${{ !inputs.rehearse && 'nightly' || '' }}
     env:
       # What only Linux compiles is in the shared cache already (apple-nova).
@@ -232,9 +233,14 @@ jobs:
         with:
           certificate: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      - name: Package, sign, and smoke-check macOS binaries
+      - name: Package, sign, notarize, and smoke-check macOS binaries
         if: ${{ !inputs.rehearse }}
+        env:
+          APPSTORECONNECT_KEY_ID: ${{ secrets.APPSTORECONNECT_KEY_ID }}
+          APPSTORECONNECT_ISSUER_ID: ${{ secrets.APPSTORECONNECT_ISSUER_ID }}
+          APPSTORECONNECT_PRIVATE_KEY: ${{ secrets.APPSTORECONNECT_PRIVATE_KEY }}
         run: |
+          git config --local amux.credentials "$PWD/scripts/ci-credential"
           "$XTASK_BIN" release build-macos "$VERSION" --out "$RUNNER_TEMP/nightly"
           codesign --verify --strict --verbose=2 "$RUNNER_TEMP/nightly/amux-macos-arm64"
           "$RUNNER_TEMP/nightly/amux-macos-arm64" --help > /dev/null

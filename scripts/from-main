@@ -1,0 +1,38 @@
+#!/bin/sh
+# Run a command in a fresh clone of origin's main: `from-main COMMAND [ARGS...]`.
+#
+# A deploy handles the release key, so it runs code that has landed, from a
+# folder nothing else has written to, never from a checkout someone or some
+# agent is working in. The clone is deleted when the command ends.
+
+set -eu
+
+if [ "$#" -lt 1 ]; then
+    echo "usage: $0 COMMAND [ARGS...]" >&2
+    exit 64
+fi
+
+here=$(git rev-parse --show-toplevel)
+origin=$(git remote get-url origin)
+credentials=$(git config --get amux.credentials || true)
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/amux-from-main.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+clone="$scratch/amux"
+
+git clone --quiet --filter=blob:none --branch main "$origin" "$clone"
+cd "$clone"
+# Git refuses to replace a tag, so this stops when origin's tag for a release
+# is not the one this checkout has: the tag of a release cut here records its
+# files' digests from before they were uploaded.
+git fetch --quiet --no-tags "$here" 'refs/tags/v*:refs/tags/v*' || {
+    echo "from-main: could not take $here's release tags; one that origin has moved must be explained before a deploy" >&2
+    exit 1
+}
+if [ -n "$credentials" ]; then
+    git config amux.credentials "$credentials"
+fi
+
+"$@"

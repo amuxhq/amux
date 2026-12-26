@@ -199,6 +199,21 @@ pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) 
     Ok(dir)
 }
 
+/// An image an earlier run made.
+pub fn found(images: &Path) -> Result<Option<PathBuf>> {
+    if !images.exists() {
+        return Ok(None);
+    }
+    for entry in fs::read_dir(images)? {
+        let entry = entry?;
+        // One half made has a name that starts so.
+        if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+            return Ok(Some(entry.path()));
+        }
+    }
+    Ok(None)
+}
+
 /// Deletes every image but `current`. Machines have disks of their own.
 pub fn keep_only(images: &Path, current: &Path) -> Result<()> {
     for entry in fs::read_dir(images)? {

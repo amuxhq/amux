@@ -114,7 +114,7 @@ pub fn line(row: &FleetRow) -> Option<(String, bool)> {
     let said = match &row.second_line {
         SecondLine::Said(said) => wants(said, &card.provider_name),
         SecondLine::Step(step) => first_line(&step.words).to_owned(),
-        SecondLine::LastSaid(said) => said.clone(),
+        SecondLine::LastSaid(said) | SecondLine::Waits(said) => said.clone(),
         SecondLine::Exited(ExitCause::Failed(why)) => capital(why),
         SecondLine::HostRevoked => "Unpaired by its device · pair again to reach it".to_owned(),
         SecondLine::Exited(_) | SecondLine::Blank => String::new(),

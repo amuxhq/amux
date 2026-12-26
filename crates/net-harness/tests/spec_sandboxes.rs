@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use net_harness::{
     ClockMode, FakeKind, HostDecl, Net, NetOptions, Observer, Stuck, Topology, prompt, until_within,
 };
+use node::own_server::pretend::PretendServer;
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
 use provider_fakes::sign_in::{
@@ -34,6 +35,8 @@ const STRANGER: &str = "stranger";
 pub(crate) const OPENED: &str = "The shop is open.";
 /// A device that runs no programs itself.
 pub(crate) const PHONE: &str = "phone";
+/// A server of the person's own.
+pub(crate) const SERVER: &str = "server";
 
 /// A device on a network of its own, signed in, whose script is what the
 /// agents in its sandboxes play.
@@ -340,6 +343,62 @@ impl World {
         }
     }
 
+    /// A server of the person's and their phone on one network, on no account.
+    /// Nobody has turned sandboxes on there, or said that the server is
+    /// theirs; `server` is what root is on it.
+    pub(crate) async fn beside(
+        server: PretendServer,
+        steps: Vec<Step>,
+    ) -> (Self, PretendServer, tokio::task::JoinHandle<()>) {
+        let mut topology = Topology::new();
+        for name in [SERVER, PHONE] {
+            topology = topology.host_decl(HostDecl {
+                account: None,
+                router: None,
+                lan: true,
+                discovery: true,
+                ..device(name, steps.clone())
+            });
+        }
+        let places = server.places();
+        let options = NetOptions {
+            clock: ClockMode::Wall,
+            launch: Some(Arc::new(move |name, launch| {
+                launch.own_server = (name == SERVER).then(|| places.clone());
+                launch.runs_programs = name != PHONE;
+            })),
+            ..NetOptions::default()
+        };
+        let mut net = Net::start_with(topology, options).await.unwrap();
+        for (one, other) in [(SERVER, PHONE), (PHONE, SERVER)] {
+            net.trust(one, other).await.unwrap();
+        }
+        net.repository("acme/shop", &[(".gitignore", "node_modules\n")])
+            .unwrap();
+        let machines = Arc::new(net.pretend_provider(SERVER, quick()).unwrap());
+        // What a machine there reaches its server by, which has no vsock.
+        let socat = net.host(SERVER).unwrap().dir.join("bin/socat");
+        let line = format!(
+            "#!/bin/sh\nexec '{}/ssh-path/amux' internal ssh-link --profile {}\n",
+            net.ssh_target(SERVER).unwrap(),
+            host_id(&net, SERVER)
+        );
+        std::fs::write(&socat, line).unwrap();
+        os::fs::make_executable(&socat).unwrap();
+        let server = server.with_machines(machines.clone());
+        let serving = server.serve();
+        let ground = Ground::Pretend(machines);
+        let world = Self {
+            ends: Ends(ground.clone()),
+            ground,
+            account: host_id(&net, SERVER),
+            net,
+            sandbox: Uuid::new_v4(),
+            agent: Uuid::new_v4(),
+        };
+        (world, server, serving)
+    }
+
     /// Waits for as long as the machines may take.
     pub(crate) async fn until<T, E, F>(
         &self,
@@ -507,7 +566,7 @@ impl World {
         self.until_nowhere().await;
     }
 
-    async fn until_nowhere(&self) {
+    pub(crate) async fn until_nowhere(&self) {
         self.until("the sandbox to be nowhere", || async {
             let machines = self.machines().await;
             let mut has_it = Vec::new();

@@ -3,8 +3,7 @@
 use app_core::Act;
 use app_core::kit::Request;
 use app_core::new_agent::{NewAgentAct, RunsIn};
-use app_core::sandboxes::SandboxesAct;
-use app_phone::{PhoneIntent, PhonePage, Tab};
+use app_phone::{PhoneIntent, PhonePage};
 use app_world::Sandboxes;
 use app_world::shown::SHOP;
 

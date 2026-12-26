@@ -361,7 +361,8 @@ their own copies.
 ```text
 ~/.config/amux/config.toml    the installation config ($XDG_CONFIG_HOME/amux; on Windows %APPDATA%\amux
                               unless XDG_CONFIG_HOME is set; --config or AMUX_CONFIG name another)
-~/.amux/bin/amux              the installed binary; an update stages amux.staged and keeps amux.prev beside it
+~/.amux/bin/amux              the installed binary; an update stages amux.staged and keeps amux.prev beside it,
+                              and the signed manifest that named the release as amux.manifest
                               (amux.exe.staged and amux.exe.prev on Windows); amux.rejected (amux.exe.rejected
                               on Windows) records a version rolled back so auto-update does not reinstall it
 ~/.amux/bin/amux-browser-host Unix only: tiny wrapper script browsers run as their native messaging host,
@@ -962,7 +963,7 @@ The allowed sets encode the layering above:
 | `sandbox-core` | nothing in the workspace | the daemon core asks it what to do next |
 | `sandbox-providers` | `sandbox-core`, `wire` | a provider is asked in its terms, and knows nothing of chats; `wire` for a person's own server, which is asked as any paired device is |
 | `vm-core` | nothing in the workspace | what is next for a machine follows from what is seen of it |
-| `vmd` | `os`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links |
+| `vmd` | `os`, `release`, `tls`, `vm-core`, `wire` | it runs as root, so it links nothing of agents, accounts or links; `release` for telling whether a newer amux handed to it is one |
 | `shared-values` | nothing in the workspace | the list is the daemon's to keep, and never in what a report copies |
 | `sign-ins` | nothing in the workspace | the helper that signs a program in, the sandbox and the daemon all read sign-ins by it |
 | `sandbox-guest` | `agent-dir`, `os`, `sandbox-core`, `shared-values`, `sign-ins`, `wire` | the daemon runs it when it is a sandbox |
@@ -971,7 +972,7 @@ The allowed sets encode the layering above:
 | `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `installer`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `sandbox-core`, `sandbox-guest`, `sandbox-providers`, `settings`, `shared-values`, `sign-ins`, `store`, `supervisor-core`, `tls`, `vm-core`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by; `installer` for fetching a release, so the supervisor's update downloads and checks a build as a client's first install does |
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
 | `ui-state` → `wire`; `ui-format` → `attachments`, `preview`, `wire`; `ui-code` → `highlight`, `ui-format` | | the shared model and formatting library; `ui-format` stays free of highlighting and session/fleet state so clients that draw no code (such as the browser extension) do not pull them in; each client that draws code colours what it parses out of a chat through `ui-code` |
-| `app-core` → at most `attachments`, `highlight`, `ui-code`, `ui-format`, `ui-state`, `wire`; `app-desk`, `app-phone`, `app-term` → at most `app-core`; `app-driver` → `app-core`, `client`, `wire` | | what all four apps decide, held to the cores' rule (no async runtime or locks); and the driver that waits on daemon calls for them, which may link the async runtime |
+| `app-core` → at most `attachments`, `highlight`, `ui-code`, `ui-format`, `ui-state`, `vm-core`, `wire`; `app-desk`, `app-phone`, `app-term` → at most `app-core`; `app-driver` → `app-core`, `client`, `wire` | | what all four apps decide, held to the cores' rule (no async runtime or locks); and the driver that waits on daemon calls for them, which may link the async runtime |
 | `tui` | `app-core`, `app-driver`, `app-term`, `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-format`, `ui-state`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform.rs`; built for Unix alone |
 | `gui` | nothing in the workspace | the toolkit; one with a system, an async runtime or amux in it could not be tested on made-up screens |
 | `page-proxy` | nothing in the workspace | what keeps a page to its device, the same on every system |

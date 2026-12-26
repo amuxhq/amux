@@ -8,10 +8,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sandbox_core::provider::{From, Machine, MachineName, Power, ProviderError, Size};
+use sandbox_providers::SandboxProvider;
 use tokio::task::JoinHandle;
-use tonic::{Request, Response, Status};
+use tonic::{Request, Response, Status, Streaming};
 use vm_core::{Amounts, Server, Stage, State};
 use wire::machine_service_server::MachineService;
+use wire::update_machine_service_request::Part;
 use wire::{
     CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
@@ -20,7 +23,8 @@ use wire::{
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
     StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
-    TurnOffMachinesResponse, VirtualMachine,
+    TurnOffMachinesResponse, UpdateMachineServiceRequest, UpdateMachineServiceResponse,
+    VirtualMachine,
 };
 
 use super::{Account, GRANTED, Places};
@@ -35,6 +39,8 @@ pub struct PretendServer {
     pub by_administrator: bool,
     dir: PathBuf,
     held: Arc<Mutex<Held>>,
+    /// Where its machines are, for a test that has something run on them.
+    machines: Option<Arc<dyn SandboxProvider>>,
 }
 
 /// How a server's `sudo` takes being asked.
@@ -54,6 +60,9 @@ struct Held {
     limits: MachineLimits,
     preparing: Option<MachinesPreparing>,
     machines: BTreeMap<String, VirtualMachine>,
+    asked_too_soon: usize,
+    version: String,
+    handed: Option<(Vec<u8>, Vec<u8>)>,
 }
 
 impl PretendServer {
@@ -82,15 +91,36 @@ impl PretendServer {
             by_administrator: false,
             dir,
             held: Arc::default(),
+            machines: None,
         };
         server.sudo(Sudo::Asks("open sesame"));
         server
+    }
+
+    /// The same server, whose machines are these from now on.
+    pub fn with_machines(self, machines: Arc<dyn SandboxProvider>) -> Self {
+        PretendServer {
+            machines: Some(machines),
+            ..self
+        }
+    }
+
+    /// The machine called `name`, where machines are more than their names.
+    async fn there(&self, name: &str) -> Result<Option<There<'_>>, Status> {
+        let Some(at) = &self.machines else {
+            return Ok(None);
+        };
+        let all = at.list().await.map_err(said)?;
+        let found = all.machine(&MachineName(name.to_owned()));
+        let machine = found.ok_or_else(|| Status::not_found("There is no such sandbox."))?;
+        Ok(Some((at, machine.clone())))
     }
 
     pub fn places(&self) -> Places {
         Places {
             root: self.dir.join("root"),
             socket: self.dir.join("vmd"),
+            channel: "stable".to_owned(),
             sudo: self.dir.join("sudo").to_str().unwrap().to_owned(),
             look_every: Duration::from_millis(100),
             pretend: Some((self.server.clone(), self.account.clone())),
@@ -167,6 +197,21 @@ impl PretendServer {
         self.held.lock().unwrap().preparing = preparing;
     }
 
+    /// Which amux root's part says it is.
+    pub fn runs(&self, version: &str) {
+        self.held.lock().unwrap().version = version.to_owned();
+    }
+
+    /// The manifest and the program it was last handed.
+    pub fn handed(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        self.held.lock().unwrap().handed.take()
+    }
+
+    /// How often a machine was asked for while it got its image.
+    pub fn asked_too_soon(&self) -> usize {
+        self.held.lock().unwrap().asked_too_soon
+    }
+
     /// Everything root had there is gone, as after turning it off.
     pub fn goes(&self) {
         let _ = fs::remove_file(self.dir.join("root/state.json"));
@@ -192,6 +237,40 @@ impl PretendServer {
     }
 }
 
+type There<'a> = (&'a Arc<dyn SandboxProvider>, Machine);
+
+fn said(error: ProviderError) -> Status {
+    let said = error.to_string();
+    match error {
+        ProviderError::Gone => Status::not_found(said),
+        ProviderError::TooManyAwake { .. } => Status::resource_exhausted(said),
+        _ => Status::unavailable(said),
+    }
+}
+
+fn size(size: Option<wire::MachineSize>) -> Size {
+    let size = size.unwrap_or_default();
+    Size {
+        cpus: size.cpus,
+        memory_gb: size.memory_mib / 1024,
+    }
+}
+
+fn on_the_wire(machine: Machine) -> VirtualMachine {
+    let power = match machine.power {
+        Power::Starting => MachinePower::Starting,
+        Power::Running => MachinePower::Running,
+        Power::Stopping => MachinePower::Stopping,
+        Power::Asleep => MachinePower::Asleep,
+        Power::Broken => MachinePower::Broken,
+    };
+    VirtualMachine {
+        name: machine.name.0,
+        power: power as i32,
+        ..Default::default()
+    }
+}
+
 type Answer<T> = Result<Response<T>, Status>;
 
 #[tonic::async_trait]
@@ -206,6 +285,7 @@ impl MachineService for PretendServer {
             limits: Some(held.limits),
             used_disk_bytes: 23 * GIB,
             preparing: held.preparing.clone(),
+            version: held.version.clone(),
             ..Default::default()
         }))
     }
@@ -227,12 +307,40 @@ impl MachineService for PretendServer {
         &self,
         _: Request<TurnOffMachinesRequest>,
     ) -> Answer<TurnOffMachinesResponse> {
+        if let Some(at) = &self.machines {
+            for machine in at.list().await.map_err(said)?.machines {
+                at.delete(&machine.id).await.map_err(said)?;
+            }
+        }
         self.held.lock().unwrap().machines.clear();
         self.goes();
         Ok(Response::new(TurnOffMachinesResponse {}))
     }
 
+    async fn update_machine_service(
+        &self,
+        request: Request<Streaming<UpdateMachineServiceRequest>>,
+    ) -> Answer<UpdateMachineServiceResponse> {
+        let (mut parts, mut handed) = (request.into_inner(), (Vec::new(), Vec::new()));
+        while let Some(part) = parts.message().await? {
+            match part.part {
+                Some(Part::Manifest(manifest)) => handed.0 = manifest,
+                Some(Part::Program(bytes)) => handed.1.extend(bytes),
+                None => {}
+            }
+        }
+        self.held.lock().unwrap().handed = Some(handed);
+        Ok(Response::new(UpdateMachineServiceResponse {}))
+    }
+
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {
+        if let Some(at) = &self.machines {
+            let all = at.list().await.map_err(said)?.machines;
+            return Ok(Response::new(ListMachinesResponse {
+                machines: all.into_iter().map(on_the_wire).collect(),
+                copies: Vec::new(),
+            }));
+        }
         let held = self.held.lock().unwrap();
         Ok(Response::new(ListMachinesResponse {
             machines: held.machines.values().cloned().collect(),
@@ -244,18 +352,32 @@ impl MachineService for PretendServer {
         &self,
         request: Request<CreateVirtualMachineRequest>,
     ) -> Answer<CreateVirtualMachineResponse> {
-        let CreateVirtualMachineRequest { name, size, .. } = request.into_inner();
+        let CreateVirtualMachineRequest {
+            name, size: asked, ..
+        } = request.into_inner();
+        {
+            let mut held = self.held.lock().unwrap();
+            if held.preparing.is_some() {
+                held.asked_too_soon += 1;
+                return Err(Status::unavailable("Still getting ready"));
+            }
+        }
+        if let Some(at) = &self.machines {
+            let name = MachineName(name);
+            let made = at.create(&name, &From::Base, size(asked));
+            let made = made.await.map_err(said)?;
+            return Ok(Response::new(CreateVirtualMachineResponse {
+                machine: Some(on_the_wire(made)),
+            }));
+        }
         let machine = VirtualMachine {
             name: name.clone(),
             power: MachinePower::Running as i32,
-            size,
+            size: asked,
             ..Default::default()
         };
-        self.held
-            .lock()
-            .unwrap()
-            .machines
-            .insert(name, machine.clone());
+        let mut held = self.held.lock().unwrap();
+        held.machines.insert(name, machine.clone());
         Ok(Response::new(CreateVirtualMachineResponse {
             machine: Some(machine),
         }))
@@ -265,7 +387,13 @@ impl MachineService for PretendServer {
         &self,
         request: Request<StartVirtualMachineRequest>,
     ) -> Answer<StartVirtualMachineResponse> {
-        self.power(&request.into_inner().name, MachinePower::Running);
+        let asked = request.into_inner();
+        if let Some((at, machine)) = self.there(&asked.name).await? {
+            at.start(&machine.id, size(asked.size))
+                .await
+                .map_err(said)?;
+        }
+        self.power(&asked.name, MachinePower::Running);
         Ok(Response::new(StartVirtualMachineResponse {}))
     }
 
@@ -273,7 +401,11 @@ impl MachineService for PretendServer {
         &self,
         request: Request<StopVirtualMachineRequest>,
     ) -> Answer<StopVirtualMachineResponse> {
-        self.power(&request.into_inner().name, MachinePower::Asleep);
+        let name = request.into_inner().name;
+        if let Some((at, machine)) = self.there(&name).await? {
+            at.stop(&machine.id).await.map_err(said)?;
+        }
+        self.power(&name, MachinePower::Asleep);
         Ok(Response::new(StopVirtualMachineResponse {}))
     }
 
@@ -282,15 +414,28 @@ impl MachineService for PretendServer {
         request: Request<DeleteVirtualMachineRequest>,
     ) -> Answer<DeleteVirtualMachineResponse> {
         let name = request.into_inner().name;
+        if let Some((at, machine)) = self.there(&name).await? {
+            at.delete(&machine.id).await.map_err(said)?;
+        }
         self.held.lock().unwrap().machines.remove(&name);
         Ok(Response::new(DeleteVirtualMachineResponse {}))
     }
 
     async fn run_in_machine(
         &self,
-        _: Request<RunInMachineRequest>,
+        request: Request<RunInMachineRequest>,
     ) -> Answer<RunInMachineResponse> {
-        Err(Status::unimplemented("nothing runs in a pretend machine"))
+        let asked = request.into_inner();
+        let Some((at, machine)) = self.there(&asked.name).await? else {
+            return Err(Status::unimplemented("nothing runs in a pretend machine"));
+        };
+        let ran = at.run(&machine.id, &asked.script, &asked.input);
+        let ran = ran.await.map_err(said)?;
+        Ok(Response::new(RunInMachineResponse {
+            exit_code: ran.exit_code,
+            stdout: ran.stdout,
+            stderr: ran.stderr,
+        }))
     }
 
     async fn save_machine_copy(

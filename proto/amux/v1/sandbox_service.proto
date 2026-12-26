@@ -96,6 +96,9 @@ enum SandboxTrouble {
   // It started and never took what it was told, so it was stopped. It is left
   // so until somebody newly wants it awake.
   SANDBOX_TROUBLE_NEVER_ANSWERED = 11;
+  // The person's own server was only just set up: it starts when that one is
+  // ready, whose entry says how far it is.
+  SANDBOX_TROUBLE_SERVER_GETTING_READY = 12;
 }
 
 message SandboxProviderStatus {

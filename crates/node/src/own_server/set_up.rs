@@ -16,8 +16,10 @@ use vm_core::{Amounts, Root, Stage};
 use wire::{ErrorCode, SetUpSandboxServerRequest, SetUpServerOutcome as Outcome};
 
 use super::{Places, at_work, state};
+use crate::HostId;
 use crate::grpc::wire_error;
 use crate::runtime::ProfileRuntime;
+use crate::shared::devices::Sharing;
 
 /// The root side says this first, so that what goes wrong before it is
 /// `sudo`'s doing and what goes wrong after it isn't.
@@ -84,6 +86,7 @@ async fn run(
         .args(["setup", "sandboxes", "--begin"])
         .args(["--memory", &amounts.memory_gb.to_string()])
         .args(["--disk", &amounts.disk_gb.to_string()])
+        .args(["--channel", &places.channel])
         .env("LC_ALL", "C")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -106,15 +109,17 @@ async fn run(
 
 impl ProfileRuntime {
     /// Has root begin setting sandboxes up here, and answers what came of
-    /// asking. What is begun goes on whoever stops waiting.
+    /// asking. What is begun goes on whoever stops waiting. `from` is the
+    /// paired device whose person asks.
     pub(crate) async fn set_up_server(
         &self,
+        from: Option<HostId>,
         request: SetUpSandboxServerRequest,
     ) -> Result<Outcome, wire::Error> {
         let runtime = self.me();
         let asked = tokio::spawn(async move {
             match runtime.upgrade() {
-                Some(me) => me.begin_set_up(request).await,
+                Some(me) => me.begin_set_up(from, request).await,
                 None => Err(wire_error(ErrorCode::Unavailable, "amux is stopping")),
             }
         });
@@ -125,6 +130,7 @@ impl ProfileRuntime {
 
     async fn begin_set_up(
         &self,
+        from: Option<HostId>,
         request: SetUpSandboxServerRequest,
     ) -> Result<Outcome, wire::Error> {
         let not = |why: &str| wire_error(ErrorCode::FailedPrecondition, why);
@@ -186,7 +192,17 @@ impl ProfileRuntime {
         };
         tracing::info!(?came, "asked root to set sandboxes up");
         let outcome = match came {
-            Came::Started => Outcome::Started,
+            Came::Started => {
+                // Who has root here is whose server it is. It may be signed in
+                // to an account, and then nobody else would say so here.
+                if let Some(from) = from
+                    && self.sharing_with(from) == Sharing::Ask
+                    && let Err(error) = self.say_yours(from, true)
+                {
+                    tracing::warn!(%error, %from, "whose device it is was not kept");
+                }
+                Outcome::Started
+            }
             Came::WrongPassword => Outcome::WrongPassword,
             Came::NotAllowed => {
                 // So that every device offers the way that is left.

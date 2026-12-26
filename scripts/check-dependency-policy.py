@@ -41,8 +41,12 @@ CORES_ALLOWED_LOCAL = {
     "sign-ins": set(),
     # What every client app decides. It knows the wire and what reduces it,
     # and nothing that could fetch, wait or draw. Colouring a file is pure
-    # work on its text, which a native calls off the core's lock.
-    "app-core": {"attachments", "highlight", "ui-code", "ui-format", "ui-state", "wire"},
+    # work on its text, which a native calls off the core's lock. How much of
+    # a server sandboxes may have is vm-core's rule, a core itself, so an app
+    # offers what the server will take.
+    "app-core": {
+        "attachments", "highlight", "ui-code", "ui-format", "ui-state", "vm-core", "wire",
+    },
     "app-desk": {"app-core"},
     "app-phone": {"app-core"},
     "app-term": {"app-core"},

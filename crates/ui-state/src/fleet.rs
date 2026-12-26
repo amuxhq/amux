@@ -188,6 +188,8 @@ pub enum FleetMsg {
     DropStandIn(AgentKey),
     /// Every setup agents in sandboxes propose that nobody has answered.
     SetUps(BTreeMap<AgentKey, SetUpProposed>),
+    /// What the agents of a host wait for before they can start, by host.
+    Waits(BTreeMap<Vec<u8>, String>),
 }
 
 /// How an agent in a sandbox proposes its repository is set up, while its
@@ -271,6 +273,7 @@ pub struct FleetState {
     /// Of those, the ones for the driver to tell the agent's host.
     untold_seen: BTreeSet<AgentKey>,
     set_ups: BTreeMap<AgentKey, SetUpProposed>,
+    waits: BTreeMap<Vec<u8>, String>,
 }
 
 impl FleetState {
@@ -283,6 +286,11 @@ impl FleetState {
     }
 
     /// The setup the agent proposes, while its person has not answered.
+    /// What the agents of this host wait for before they can start.
+    pub fn waits_for(&self, host: &[u8]) -> Option<&str> {
+        self.waits.get(host).map(String::as_str)
+    }
+
     pub fn set_up_proposed(&self, agent: &AgentKey) -> Option<&SetUpProposed> {
         self.set_ups.get(agent)
     }
@@ -515,6 +523,12 @@ impl FleetState {
             FleetMsg::SetUps(set_ups) => {
                 changed.extend(self.set_ups.keys().chain(set_ups.keys()).cloned());
                 self.set_ups = set_ups;
+            }
+            FleetMsg::Waits(waits) => {
+                let differs = |host: &[u8]| self.waits.get(host) != waits.get(host);
+                let agents = self.agents.keys();
+                changed.extend(agents.filter(|at| differs(at.host.as_ref())).cloned());
+                self.waits = waits;
             }
             FleetMsg::DropClose(agent) => {
                 if self.held_closes.remove(&agent) {

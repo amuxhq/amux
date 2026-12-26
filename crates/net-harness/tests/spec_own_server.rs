@@ -1,0 +1,233 @@
+//! A person's own server from the first press to the last: turned on from
+//! their phone, given a task before it is ready, changed, and turned off.
+
+use std::time::Duration;
+
+use node::own_server::pretend::{PretendServer, Sudo};
+use provider_fakes::script::Step;
+use sandbox_core::provider::Power;
+use support::*;
+use vm_core::{Amounts, Stage};
+use wire::sandbox_server::Standing;
+use wire::{
+    ChangeSandboxServerRequest, MachinesPreparing, RootAccess, SandboxServer, SandboxTrouble,
+    SetUpSandboxServerRequest, SetUpServerOutcome, TurnOffSandboxServerRequest,
+};
+
+use crate::spec_sandboxes::{OPENED, PHONE, SERVER, World, until_said};
+use crate::support;
+
+type HostService = wire::host_service_client::HostServiceClient<client::Conn>;
+
+fn halfway() -> Option<MachinesPreparing> {
+    Some(MachinesPreparing {
+        downloaded_percent: Some(40),
+        problem: String::new(),
+    })
+}
+
+/// The server's amux, as the phone asks it.
+async fn there(world: &World) -> HostService {
+    let person = world.net.person(PHONE).await.unwrap();
+    let server = host_id(&world.net, SERVER);
+    let to = person.carried_to(server.as_bytes()).unwrap();
+    let origin = to.origin();
+    HostService::with_origin(to, origin)
+}
+
+async fn set_up(world: &World, password: Option<&str>) -> SetUpServerOutcome {
+    let asked = SetUpSandboxServerRequest {
+        memory_gb: 40,
+        disk_gb: 150,
+        password: password.map(str::to_owned),
+    };
+    let answer = there(world).await.set_up_sandbox_server(asked).await;
+    answer.unwrap().into_inner().outcome()
+}
+
+/// Waits until the phone reads of the server what `is` takes.
+async fn reads(world: &World, what: &str, is: impl Fn(&Standing) -> bool) {
+    let server = host_id(&world.net, SERVER);
+    let phone = world.net.runtime(PHONE).unwrap();
+    let read = world.until(what, || async {
+        let said: Option<SandboxServer> = phone
+            .host_entry_of(server)
+            .and_then(|entry| entry.sandbox_server);
+        let standing = said.as_ref().and_then(|said| said.standing.as_ref());
+        standing
+            .is_some_and(&is)
+            .then_some(())
+            .ok_or_else(|| format!("{said:?}"))
+    });
+    read.await.unwrap();
+}
+
+/// Says on the phone that the server is theirs, as the app does with setting
+/// it up, and waits until sandboxes can run there.
+async fn is_theirs(world: &World) {
+    let server = host_id(&world.net, SERVER);
+    let phone = world.net.runtime(PHONE).unwrap();
+    phone.say_yours(server, true).unwrap();
+    let listed = world.until("the server to be a place for sandboxes", || async {
+        let name = format!("sandbox-provider/{server}");
+        let listed = phone.shared().read(|list| list.get(&name).is_some());
+        listed.then_some(()).ok_or("not yet")
+    });
+    listed.await.unwrap();
+}
+
+/// Starts the task, and waits until the phone says that it waits for the
+/// server.
+async fn starts_a_task_that_waits(world: &World) {
+    let mut service = world.service(PHONE).await;
+    let asked = wire::SubscribeSandboxesRequest {};
+    let mut said = service
+        .subscribe_sandboxes(asked)
+        .await
+        .unwrap()
+        .into_inner();
+    world.start(PHONE).await;
+    until_said(&mut said, "that it waits for the server", |said| {
+        let mut all = said.sandboxes.iter();
+        let one = all.find(|one| one.sandbox_id == world.sandbox.as_bytes())?;
+        (one.trouble() == SandboxTrouble::ServerGettingReady).then_some(())
+    })
+    .await;
+    assert_eq!(world.machines().await, []);
+}
+
+/// The person has a password for `sudo`. It is typed once, and wrongly the
+/// first time; nothing later asks for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_turned_on_used_changed_and_turned_off_from_a_phone() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("root"));
+    server.prepares(halfway());
+    let steps = vec![text(OPENED), Step::TurnEnd];
+    let (world, server, _serving) = World::beside(server, steps).await;
+    reads(
+        &world,
+        "that it can hold them",
+        |said| matches!(said, Standing::Offered(at) if at.root() == RootAccess::Password),
+    )
+    .await;
+
+    let wrong = set_up(&world, Some("sesame")).await;
+    assert_eq!(wrong, SetUpServerOutcome::WrongPassword);
+    let right = set_up(&world, Some("open sesame")).await;
+    assert_eq!(right, SetUpServerOutcome::Started);
+    is_theirs(&world).await;
+    reads(
+        &world,
+        "how far it is",
+        |said| matches!(said, Standing::Held(held) if held.downloaded_percent == Some(40)),
+    )
+    .await;
+    starts_a_task_that_waits(&world).await;
+
+    server.prepares(None);
+    world.until_says(PHONE, OPENED).await;
+    assert_eq!(server.asked_too_soon(), 0);
+
+    let more = ChangeSandboxServerRequest {
+        memory_gb: 48,
+        disk_gb: 200,
+    };
+    there(&world)
+        .await
+        .change_sandbox_server(more)
+        .await
+        .unwrap();
+    reads(
+        &world,
+        "the new amounts",
+        |said| matches!(said, Standing::Held(held) if (held.memory_gb, held.disk_gb) == (48, 200)),
+    )
+    .await;
+    let machines = world.machines().await;
+    assert_eq!(machines[0].power, Power::Running, "it isn't put to sleep");
+
+    let off = TurnOffSandboxServerRequest {};
+    there(&world)
+        .await
+        .turn_off_sandbox_server(off)
+        .await
+        .unwrap();
+    world.until_nowhere().await;
+    reads(&world, "that it can be turned on again", |said| {
+        matches!(said, Standing::Offered(_))
+    })
+    .await;
+    let asked = server.asked();
+    assert_eq!(asked.lines().count(), 3, "found out, wrong and right");
+    assert!(!asked.contains("sesame"), "{asked}");
+    world.end().await;
+}
+
+/// The person can't become root there, so somebody who can runs the command
+/// they are given. The first task waits all the same, and only that
+/// administrator changes anything later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_an_administrator_turns_on_is_used_from_a_phone() {
+    for sudo in [Sudo::DoesNotKnow, Sudo::Missing] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server = PretendServer::new(dir.path().join("root"));
+        server.by_administrator = true;
+        server.prepares(halfway());
+        let steps = vec![text(OPENED), Step::TurnEnd];
+        let (world, server, _serving) = World::beside(server, steps).await;
+        reads(&world, "that it can hold them", |said| {
+            matches!(said, Standing::Offered(_))
+        })
+        .await;
+        server.sudo(sudo);
+        let refused = set_up(&world, Some("open sesame")).await;
+        assert_eq!(refused, SetUpServerOutcome::NotAllowed, "{sudo:?}");
+        reads(
+            &world,
+            "that it takes an administrator",
+            |said| matches!(said, Standing::Offered(at) if at.root() == RootAccess::Administrator),
+        )
+        .await;
+
+        let amounts = Amounts {
+            memory_gb: 40,
+            disk_gb: 150,
+        };
+        server.says(amounts, Stage::On);
+        is_theirs(&world).await;
+        starts_a_task_that_waits(&world).await;
+        server.prepares(None);
+        world.until_says(PHONE, OPENED).await;
+
+        let off = TurnOffSandboxServerRequest {};
+        let refused = there(&world).await.turn_off_sandbox_server(off).await;
+        let refused = refused.unwrap_err();
+        assert!(refused.message().contains("administrator"), "{refused}");
+        assert_eq!(world.machines().await.len(), 1);
+        world.end().await;
+    }
+}
+
+/// Where `sudo` asks for nothing, nothing is typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_whose_sudo_is_free_is_turned_on_with_one_press() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("root"));
+    server.sudo(Sudo::Free);
+    let steps = vec![text(OPENED), Step::TurnEnd];
+    let (world, _server, _serving) = World::beside(server, steps).await;
+    reads(
+        &world,
+        "that sudo is free",
+        |said| matches!(said, Standing::Offered(at) if at.root() == RootAccess::Free),
+    )
+    .await;
+    assert_eq!(set_up(&world, None).await, SetUpServerOutcome::Started);
+    is_theirs(&world).await;
+    let asked = std::time::Instant::now();
+    world.start(PHONE).await;
+    world.until_says(PHONE, OPENED).await;
+    assert!(asked.elapsed() < Duration::from_secs(30));
+    world.end().await;
+}

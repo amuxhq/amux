@@ -1111,6 +1111,7 @@ CRATES = {
             "//crates/sandbox-providers:sandbox-providers",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
+            "//crates/vm-core:vm-core",
             "//third-party/rust:async-trait"
         ]
     },
@@ -1894,6 +1895,7 @@ CRATES = {
         "version": "0.1.0",
         "deps": [
             "//crates/os:os",
+            "//crates/release:release",
             "//crates/tls:tls",
             "//crates/vm-core:vm-core",
             "//crates/wire:wire",
@@ -1902,6 +1904,7 @@ CRATES = {
             "//third-party/rust:futures-util",
             "//third-party/rust:hyper-util",
             "//third-party/rust:reqwest",
+            "//third-party/rust:semver",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
@@ -1914,7 +1917,9 @@ CRATES = {
         ],
         "when": {},
         "optional": {},
-        "dev": []
+        "dev": [
+            "//crates/release:release"
+        ]
     },
     "wire": {
         "version": "0.1.0",

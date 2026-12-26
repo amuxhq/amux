@@ -33,14 +33,25 @@ pub struct Options {
     /// asks root for it.
     #[arg(long, hide = true, requires_all = ["memory", "disk"])]
     begin: bool,
+    /// Go on as this amux, which the one that runs has checked: how it
+    /// updates itself.
+    #[arg(long, hide = true, conflicts_with_all = ["memory", "disk", "account", "off", "begin"])]
+    update: bool,
+    /// The channel whose releases root's part takes from the server's amux.
+    #[arg(long, hide = true)]
+    channel: Option<String>,
     /// The sandbox image to start from, for trying one before it is
     /// published.
     #[arg(long, hide = true)]
     image: Option<String>,
 }
 
-pub async fn run(options: Options) -> Result<()> {
+/// `config` is the file named for this account's amux, if one was.
+pub async fn run(options: Options, config: Option<&Path>) -> Result<()> {
     let is_root = vmd::is_root()?;
+    if options.update {
+        return vmd::update(version()?).await;
+    }
     if options.off {
         return match is_root {
             true => turn_off(options.yes),
@@ -60,7 +71,7 @@ pub async fn run(options: Options) -> Result<()> {
     };
     let amounts = amounts(&options, image.is_some())?;
     if !is_root {
-        return on_to_root(&options, amounts).await;
+        return on_to_root(&options, amounts, config).await;
     }
     let (owner, account) = match &options.account {
         Some(name) => (number_of(name)?, name.clone()),
@@ -77,6 +88,8 @@ pub async fn run(options: Options) -> Result<()> {
         account,
         by_administrator: options.account.is_some(),
         amux: std::env::current_exe()?,
+        version: version()?,
+        channel: options.channel.clone(),
     };
     let changed = vmd::turn_on(&choices, |said| println!("{said}…")).await?;
     let Amounts { memory_gb, disk_gb } = amounts;
@@ -85,6 +98,11 @@ pub async fn run(options: Options) -> Result<()> {
         println!("  The first one can start in a few minutes.");
     }
     Ok(())
+}
+
+/// Which amux this is.
+pub fn version() -> Result<semver::Version> {
+    Ok(node::version().parse()?)
 }
 
 /// How much sandboxes are to have: what was given, and otherwise what they
@@ -136,7 +154,7 @@ fn amounts(options: &Options, has_image: bool) -> Result<Amounts> {
 
 /// Goes on as root with what was chosen, or says what an administrator is to
 /// run where this account isn't one.
-async fn on_to_root(options: &Options, amounts: Amounts) -> Result<()> {
+async fn on_to_root(options: &Options, amounts: Amounts, config: Option<&Path>) -> Result<()> {
     if options.account.is_some() {
         bail!("only an administrator sets this up for an account: run it with sudo");
     }
@@ -153,6 +171,10 @@ async fn on_to_root(options: &Options, amounts: Amounts) -> Result<()> {
     let args = args.into_iter().chain(image).chain([
         format!("--memory={}", amounts.memory_gb),
         format!("--disk={}", amounts.disk_gb),
+        format!(
+            "--channel={}",
+            crate::connect::load_config(config)?.channel_name()
+        ),
     ]);
     as_root(args.map(Into::into))
 }
@@ -195,6 +217,8 @@ fn begin(options: &Options) -> Result<()> {
     for (name, given) in [("--memory", options.memory), ("--disk", options.disk)] {
         setup.args(given.map(|gb| format!("{name}={gb}")));
     }
+    let channel = options.channel.iter();
+    setup.args(channel.map(|channel| format!("--channel={channel}")));
     setup
         .stdin(Stdio::null())
         .stdout(Stdio::null())

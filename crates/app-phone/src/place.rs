@@ -170,13 +170,6 @@ impl Place {
         }
     }
 
-    /// Goes to the list of devices, where one is added.
-    pub(crate) fn devices(&mut self) {
-        (self.gone, self.sheet) = (None, None);
-        self.tab = Tab::Devices;
-        self.stack_mut(Tab::Devices).clear();
-    }
-
     /// Leaves what has this id if nothing is over it: one Back takes one
     /// thing, however many times it was pressed and whatever left by itself
     /// meanwhile.

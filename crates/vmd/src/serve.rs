@@ -8,11 +8,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use futures_util::StreamExt as _;
+use semver::Version;
 use tokio::io::AsyncReadExt as _;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
-use tonic::{Request, Response, Status};
+use tonic::{Request, Response, Status, Streaming};
 use wire::machine_service_server::MachineService;
+use wire::update_machine_service_request::Part;
 use wire::{
     CreateVirtualMachineRequest, CreateVirtualMachineResponse, DeleteMachineCopyRequest,
     DeleteMachineCopyResponse, DeleteVirtualMachineRequest, DeleteVirtualMachineResponse,
@@ -21,12 +24,14 @@ use wire::{
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
     StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
-    TurnOffMachinesResponse, VirtualMachine,
+    TurnOffMachinesResponse, UpdateMachineServiceRequest, UpdateMachineServiceResponse,
+    VirtualMachine,
 };
 
 use crate::machine::{Size, clear};
 use crate::service::{Done, Failed, Power, Service, TOOLS_EVERY, Told};
-use crate::{guest, image, tools};
+use crate::update::{self, Takes};
+use crate::{guest, image, setup, tools};
 
 /// Often enough that a machine writing as fast as it can doesn't fill what
 /// is kept free in between.
@@ -40,7 +45,8 @@ const OPEN_LINKS: usize = 4;
 const BUFFER: usize = 256 * 1024;
 
 /// Runs the service until it is killed. Its machines don't notice.
-pub async fn serve() -> Result<()> {
+/// `version` is which amux this is.
+pub async fn serve(version: Version) -> Result<()> {
     let service =
         tokio::task::spawn_blocking(|| Service::open(Path::new(crate::setup::ROOT))).await??;
     tokio::spawn(prepare(service.clone(), std::env::current_exe()?));
@@ -57,6 +63,8 @@ pub async fn serve() -> Result<()> {
     let calls = Calls {
         service: service.clone(),
         listening: Arc::default(),
+        version,
+        updating: Arc::default(),
     };
     for name in service.names() {
         calls.listen(&name)?;
@@ -84,6 +92,10 @@ async fn prepare(service: Arc<Service>, amux: PathBuf) {
         let got = async {
             if !has_image {
                 let images = store.join("images");
+                // The one before does while a newer one downloads.
+                if let Some(found) = image::found(&images)? {
+                    service.image_is(found);
+                }
                 let current = image::ready(&images, &image, |percent| {
                     service.downloaded(percent);
                 })
@@ -118,6 +130,9 @@ struct Calls {
     service: Arc<Service>,
     /// Who hears what each machine asks, and carries its links.
     listening: Arc<std::sync::Mutex<HashMap<String, JoinSet<()>>>>,
+    version: Version,
+    /// One newer amux is taken in at a time.
+    updating: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Calls {
@@ -168,12 +183,41 @@ impl Calls {
         tokio::task::spawn_blocking(move || call(&service))
             .await
             .map_err(|error| Status::internal(error.to_string()))?
-            .map_err(|failed| match failed {
-                Failed::Gone => Status::not_found("There is no such sandbox on this server."),
-                Failed::Full(said) => Status::resource_exhausted(said),
-                Failed::Refused(said) => Status::failed_precondition(said),
-                Failed::Later(error) => Status::unavailable(format!("{error:#}")),
+            .map_err(answer)
+    }
+
+    async fn take_up(&self, mut parts: Streaming<UpdateMachineServiceRequest>) -> Done<()> {
+        let _one = self.updating.lock().await;
+        let first = parts.message().await.context("nothing arrived")?;
+        let Some(Part::Manifest(manifest)) = first.and_then(|first| first.part) else {
+            return Err(Failed::Refused("The manifest comes first.".into()));
+        };
+        let channel = self.service.config().channel;
+        let takes = Takes {
+            running: self.version.clone(),
+            rejected: update::rejected(&setup::rejected()),
+            keys: release::feed_keys("", &channel).unwrap_or_default(),
+            channel,
+        };
+        let release = takes.release(&manifest)?;
+        let program = parts.map(|part| {
+            part.map(|part| match part.part {
+                Some(Part::Program(bytes)) => bytes,
+                _ => Vec::new(),
             })
+        });
+        update::copy(&release, program, &setup::newer()).await?;
+        tracing::info!(version = release.version, "going on as a newer amux");
+        Ok(setup::begin_updating()?)
+    }
+}
+
+fn answer(failed: Failed) -> Status {
+    match failed {
+        Failed::Gone => Status::not_found("There is no such sandbox on this server."),
+        Failed::Full(said) => Status::resource_exhausted(said),
+        Failed::Refused(said) => Status::failed_precondition(said),
+        Failed::Later(error) => Status::unavailable(format!("{error:#}")),
     }
 }
 
@@ -270,7 +314,8 @@ impl MachineService for Calls {
         &self,
         _: Request<DescribeMachinesRequest>,
     ) -> Answer<DescribeMachinesResponse> {
-        let told = self.ask(|service| {
+        let version = self.version.to_string();
+        let told = self.ask(move |service| {
             let config = service.config();
             let largest = service.largest();
             let name = std::fs::read_to_string("/proc/sys/kernel/hostname")?;
@@ -287,6 +332,7 @@ impl MachineService for Calls {
                     memory_mib: largest.memory_mib,
                 }),
                 preparing: service.preparing(),
+                version,
             })
         });
         Ok(Response::new(told.await?))
@@ -311,6 +357,14 @@ impl MachineService for Calls {
     ) -> Answer<TurnOffMachinesResponse> {
         self.ask(|service| service.turn_off()).await?;
         Ok(Response::new(TurnOffMachinesResponse {}))
+    }
+
+    async fn update_machine_service(
+        &self,
+        request: Request<Streaming<UpdateMachineServiceRequest>>,
+    ) -> Answer<UpdateMachineServiceResponse> {
+        self.take_up(request.into_inner()).await.map_err(answer)?;
+        Ok(Response::new(UpdateMachineServiceResponse {}))
     }
 
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {

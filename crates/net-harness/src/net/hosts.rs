@@ -266,8 +266,9 @@ impl Net {
         let mut edge = EdgeOptions {
             host_name: decl.name.clone(),
             runs_agents: true,
-            // Somebody is at every host of a test, whatever runs it.
-            server: false,
+            // Somebody is at every host of a test, whatever runs it, but at
+            // one that is to be a server.
+            server: self.launch(&host.info, None).own_server.is_some(),
             lan: decl.lan.then(|| LanOptions {
                 bind: SocketAddr::new(loopback(decl), 0),
                 socket: None,

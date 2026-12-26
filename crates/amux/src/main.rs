@@ -646,7 +646,7 @@ fn main() -> ExitCode {
                 .without_time()
                 .with_writer(std::io::stderr)
                 .init();
-            report(block_on(vmd::serve()))
+            report(sandboxes::version().and_then(|version| block_on(vmd::serve(version))))
         }
         Command::Supervise { inherit } => report(
             connect::load_config(cli.config.as_deref()).and_then(|config| {
@@ -666,7 +666,7 @@ fn main() -> ExitCode {
         #[cfg(unix)] // out of scope on Windows: holding sandboxes
         Command::Setup {
             command: SetupCommand::Sandboxes(options),
-        } => report(block_on(sandboxes::run(options))),
+        } => report(block_on(sandboxes::run(options, cli.config.as_deref()))),
         Command::Setup {
             command: SetupCommand::Firewall { check: true, .. },
         } => match node::firewall::may_listen() {

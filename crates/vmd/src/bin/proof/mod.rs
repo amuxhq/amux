@@ -12,6 +12,9 @@ use wire::{
     SaveMachineCopyRequest, StartVirtualMachineRequest, StopVirtualMachineRequest,
 };
 
+/// Older than every release, so that none of them is kept in its place.
+const VERSION: semver::Version = semver::Version::new(0, 0, 0);
+
 pub type Client = MachineServiceClient<Channel>;
 
 #[tokio::main]
@@ -25,7 +28,7 @@ pub async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
-        ["vmd"] => vmd::serve().await,
+        ["vmd"] => vmd::serve(VERSION).await,
         ["on", image, memory_gb, disk_gb] => {
             let choices = vmd::Choices {
                 amounts: vm_core::Amounts {
@@ -37,6 +40,8 @@ pub async fn main() -> Result<()> {
                 account: "root".into(),
                 by_administrator: false,
                 amux: std::env::current_exe()?,
+                version: VERSION,
+                channel: None,
             };
             let changed = vmd::turn_on(&choices, |said| println!("{said}")).await?;
             println!("changed: {changed}");

@@ -20,6 +20,10 @@ service MachineService {
   // for them. Answered once that is under way. This and SetMachineLimits are
   // refused where an administrator set it up.
   rpc TurnOffMachines(TurnOffMachinesRequest) returns (TurnOffMachinesResponse);
+  // Has the service go on as a newer amux, with every machine as it is. It is
+  // taken only as a release amux signed, whoever hands it over, and answered
+  // once it was copied and checked and starting it is under way.
+  rpc UpdateMachineService(stream UpdateMachineServiceRequest) returns (UpdateMachineServiceResponse);
   // Every machine and copy.
   rpc ListMachines(ListMachinesRequest) returns (ListMachinesResponse);
   // Makes a machine and starts it. Asked again with everything the same, it
@@ -76,6 +80,8 @@ message DescribeMachinesResponse {
   MachineSize largest = 5;
   // Set until a machine can start.
   optional MachinesPreparing preparing = 6;
+  // The amux the service is.
+  string version = 7;
 }
 
 message MachinesPreparing {
@@ -100,6 +106,18 @@ message SetMachineLimitsResponse {}
 message TurnOffMachinesRequest {}
 
 message TurnOffMachinesResponse {}
+
+message UpdateMachineServiceRequest {
+  oneof part {
+    // Comes first: the channel's manifest, which names the release and is
+    // signed.
+    bytes manifest = 1;
+    // Some of the program, in order.
+    bytes program = 2;
+  }
+}
+
+message UpdateMachineServiceResponse {}
 
 message ListMachinesRequest {}
 

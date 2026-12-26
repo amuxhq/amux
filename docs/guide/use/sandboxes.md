@@ -91,7 +91,9 @@ A server that can't run sandboxes is listed with the reason.
 
 **If your account isn't an administrator there,** amux shows a command instead.
 Copy it and send it to somebody who is. When they've run it, the server is ready
-for you, and only an administrator can change it or turn it off.
+for you, and only an administrator can change it or turn it off. Copying the
+command tells amux that the server is yours, so your sandboxes' sign-ins and keys
+go to it, as they do to each of your own devices.
 
 **From a shell,** run `amux setup sandboxes` on the server. It asks for the same
 things.
@@ -108,8 +110,9 @@ reach any of your computers.
 
 - **To change the memory or disk,** open the menu on the server's row and choose
   **Change Memory or Disk**. Sandboxes that are awake stay awake.
-- **After you update amux on the server,** run `amux setup sandboxes` there, so
-  that sandboxes get the new version.
+- **When amux on the server updates,** its sandboxes get the new version too, and
+  those awake stay awake. If you switch that amux between stable and nightly, run
+  `amux setup sandboxes` there once.
 - **To stop,** choose **Turn Off** in the same menu. It deletes every sandbox on
   the server and their chats, after asking. Unpairing the server doesn't: your
   sandboxes stay on it.
@@ -310,6 +313,7 @@ boat, yours names the provider you use.
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
 | Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or **Raise the Limit**. [An administrator](#use-your-own-server) has to do that if one set the server up. |
 | This server's memory is in use by its other programs | Your own server is busy with something else. The sandbox starts when there's room. |
+| Starts when your server is ready | You only just turned sandboxes on there, and it's still downloading. The sandbox starts by itself. |
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
 | This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |

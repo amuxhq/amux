@@ -93,8 +93,7 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
         agents,
         experiments,
         ask_providers_at_start: true,
-        #[cfg(unix)] // out of scope on Windows: holding sandboxes
-        own_server: node::own_server::Places::here(),
+        own_server: node::own_server::Places::here(config.channel_name()),
         ..Launch::default()
     })
 }

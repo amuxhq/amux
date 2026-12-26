@@ -52,6 +52,6 @@ async fn a_sandbox_that_cannot_be_is_refused_before_anything_starts() {
     assert!(said.contains(nowhere), "an origin on this disk: {said}");
 
     let said = refused(&desk, &["sandbox", "connect", "nova"]).await;
-    assert!(said.contains("nova is not boat, sprites, e2b"), "{said}");
+    assert!(said.contains("nova is not boat, sprites or e2b"), "{said}");
     assert_eq!(desk.run(&["ls"]).await, "No agents.\n");
 }

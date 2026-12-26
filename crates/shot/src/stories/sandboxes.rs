@@ -383,6 +383,15 @@ pub fn chat_waits(theme: Theme) -> Shown {
     trouble(theme, SandboxTrouble::TooManyAwake)
 }
 
+pub fn chat_getting_ready(theme: Theme) -> Shown {
+    let (mut seen, sandbox, _) = in_chat(theme);
+    let said = shown::waits_for_a_server(&mut seen.w, seen.here, sandbox.host_id());
+    seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
+}
+
 pub fn chat_never_answered(theme: Theme) -> Shown {
     trouble(theme, SandboxTrouble::NeverAnswered)
 }

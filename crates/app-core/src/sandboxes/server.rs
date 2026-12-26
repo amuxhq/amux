@@ -2,10 +2,13 @@
 //! says on its own entry, and the sheet that sets one up, changes what its
 //! sandboxes have, or turns them off.
 
+use std::collections::BTreeMap;
+
 use vm_core::{Amounts, SANDBOX_GB, administrators_command};
 use wire::sandbox_server::Standing;
 use wire::{
-    ByteKey, HostEntry, Platform, RootAccess, SandboxPower, SandboxServer, SetUpServerOutcome,
+    ByteKey, HostEntry, Platform, RootAccess, SandboxPower, SandboxServer, SandboxTrouble,
+    SetUpServerOutcome,
 };
 
 use super::view::{Amount, SheetField};
@@ -89,6 +92,20 @@ pub(crate) fn set_up_on(profile: &ProfileId, host: &[u8], told: &Told) -> Option
             SandboxesAct::SetUpServer(ByteKey(host.host_id().to_vec())),
         ),
     })
+}
+
+/// What a list says of the chats that wait for a server to be ready, by
+/// sandbox. How far that is, is their chat's to say.
+pub(crate) fn waits(said: &wire::SubscribeSandboxesResponse) -> BTreeMap<Vec<u8>, String> {
+    let waits = said.sandboxes.iter();
+    let waits = waits.filter(|one| one.trouble() == SandboxTrouble::ServerGettingReady);
+    let of = |one: &wire::SandboxStatus| {
+        let mut providers = said.providers.iter();
+        let on = providers.find(|at| at.provider_id == one.provider_id)?;
+        let words = format!("Starts when {} is ready", on.label);
+        Some((one.sandbox_id.clone(), words))
+    };
+    waits.filter_map(of).collect()
 }
 
 /// What becomes of the sandboxes on a device that is unpaired.
@@ -346,6 +363,10 @@ impl Sandboxes {
         );
         let preparing = getting_ready(held).filter(|_| host.reachable());
         it.at_work = preparing.is_some();
+        if it.at_work {
+            // Its line says so.
+            it.notice = None;
+        }
         it.account = preparing.unwrap_or(ready);
         if held.by_administrator {
             it.note = Some(format!(
@@ -485,7 +506,8 @@ impl Sandboxes {
             && let Some(command) = command(said, to)
         {
             sheet.command_words = Some(format!(
-                "{} isn’t an administrator on {name}. Somebody who is runs this there, once:",
+                "{} isn’t an administrator on {name}. Somebody who is runs this there, once. \
+                 Copying it says {name} is yours, and gives it your sandboxes’ sign-ins and keys.",
                 said.account
             ));
             sheet.command = Some(command);

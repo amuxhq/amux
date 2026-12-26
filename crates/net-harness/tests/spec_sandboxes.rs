@@ -26,7 +26,7 @@ use crate::support;
 
 pub(crate) const SHOP: &str = "example.com/acme/shop";
 /// A machine of its own has its work at the root, a folder in its home.
-const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
+pub(crate) const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";
@@ -236,7 +236,7 @@ impl World {
     }
 
     /// What `script` prints, run on the machine as its owner.
-    async fn on_machine(&self, script: &str) -> String {
+    pub(crate) async fn on_machine(&self, script: &str) -> String {
         let machine = self.machines().await.remove(0);
         let ran = self.ground.provider().run(&machine.id, script, b"").await;
         let ran = ran.unwrap();
@@ -691,7 +691,16 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     let preview = world.preview_delete("desk").await;
     assert!(preview.unreachable.is_some());
     assert!(world.machines().await.is_empty());
-    world.delete("desk").await;
+    let amux = net_harness::Binaries::built().amux();
+    let removed = tokio::process::Command::new(amux)
+        .arg("--config")
+        .arg(&world.net.host("desk").unwrap().config)
+        .args(["rm", "open-the-shop"])
+        .output();
+    let removed = removed.await.unwrap();
+    let said = String::from_utf8_lossy(&removed.stderr);
+    assert!(removed.status.success(), "{said}");
+    world.until_nowhere().await;
     world.end().await;
 }
 

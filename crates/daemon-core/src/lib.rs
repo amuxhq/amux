@@ -184,6 +184,7 @@ impl Daemon {
         if !self.touched.serialized {
             self.release_held(&mut released, true, out);
         }
+        self.owe_touched();
         self.settle_deliveries(out);
         self.settle_introductions(out);
         self.tell_presence();

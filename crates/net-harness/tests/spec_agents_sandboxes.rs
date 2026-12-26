@@ -13,7 +13,7 @@ use support::*;
 use uuid::Uuid;
 use wire::{Lifecycle, Phase};
 
-use crate::spec_sandboxes::{OPENED, SHOP, World, quick};
+use crate::spec_sandboxes::{IN_SHOP, OPENED, SHOP, World, quick};
 use crate::support;
 
 /// A call of one of amux's tools.
@@ -259,7 +259,7 @@ async fn an_agent_in_a_sandbox_starts_subagents_there_and_no_sandbox() {
 /// with what to do about it, and those that finished make room.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sixth_sandbox_waits_for_one_of_five_to_finish() {
-    let mut world = World::new(&["desk"], quick(), opens_after(25_000)).await;
+    let mut world = World::new(&["desk"], quick(), opens_after(12_000)).await;
     if world.ground.is_real() {
         // Nobody pays for six machines to see a number.
         return world.end().await;
@@ -340,8 +340,58 @@ async fn a_subagent_in_a_sandbox_follows_its_parent() {
     world.end().await;
 }
 
+/// The agent that started it is deleted, and the subagent's work is nowhere
+/// else. Nobody said it may go, so its chat stays, as one of the person's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_with_work_that_is_nowhere_else_outlives_its_parent() {
+    let mut world = World::new(&["desk"], quick(), opens_after(0)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    let scout = until_works(&mut world, "scout").await;
+    until_heard(&world, OPENED).await;
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+        .await;
+    world.until_power(Power::Asleep).await;
+    world.net.delete("lead").await.unwrap();
+    let let_go = world.until("it to be nobody's subagent", || async {
+        let shared = world.shared("desk").ok_or("it is deleted")?;
+        shared.parent.is_none().then_some(()).ok_or("it is one yet")
+    });
+    let_go.await.unwrap();
+    world.until_power(Power::Asleep).await;
+    let rows = rows(&world, "desk").await;
+    assert!(rows.iter().any(|row| row.agent == scout.agent), "{rows:?}");
+    world.end().await;
+}
+
+/// An agent of the person's own that an agent started for them is nobody's
+/// subagent on any device, and says who started it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_started_for_the_person_stands_by_itself() {
+    let mut world = World::new(&["desk", "laptop"], quick(), opens_after(0)).await;
+    let asked = json!({
+        "agent": "claude", "task": "Open the shop.", "name": "planner",
+        "workspace": "new_sandbox",
+    });
+    lead(&mut world, vec![calls("start_agent", asked)]).await;
+    until_works(&mut world, "planner").await;
+    world.until_says("desk", OPENED).await;
+    let lead = world.net.agent("lead").unwrap().clone();
+    let shared = world.shared("desk").unwrap();
+    assert_eq!(shared.parent, None);
+    assert_eq!(shared.started_by.unwrap().agent_id, lead.id.as_bytes());
+    for device in ["desk", "laptop"] {
+        let row = until_row(&world, device, "planner", |row| row.started_by.is_some()).await;
+        assert_eq!(row.parent, None, "{device}");
+        assert_eq!(row.started_by, Some(lead.key()), "{device}");
+    }
+    assert_eq!(reports(&world, OPENED).await, 0);
+    world.end().await;
+}
+
 /// The machine is deleted in the provider's console with the subagent at
-/// work on it. No report is coming, and the agent that waits is told so.
+/// work on it and the device shut. No report is coming, and the agent that
+/// waits is told so once the device is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
     let mut world = World::new(&["desk"], quick(), opens_after(60_000)).await;
@@ -351,8 +401,10 @@ async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
         row.status.phase() == Phase::Working
     })
     .await;
+    world.net.stop_daemon("desk").await.unwrap();
     let machine = world.machines().await.remove(0);
     world.ground.vanish(&machine.id).await;
+    world.net.restart_daemon("desk").await.unwrap();
     until_heard(&world, "no longer has its sandbox").await;
     world.end().await;
 }

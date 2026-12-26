@@ -141,6 +141,22 @@ impl Folders {
     }
 }
 
+/// Removes `folder`, in which what was killed a moment ago may yet finish a
+/// write.
+fn erase(folder: &Path) -> io::Result<()> {
+    let mut erased = std::fs::remove_dir_all(folder);
+    for _ in 0..50 {
+        match &erased {
+            Err(error) if error.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                erased = std::fs::remove_dir_all(folder);
+            }
+            _ => break,
+        }
+    }
+    erased
+}
+
 impl Drop for Folders {
     fn drop(&mut self) {
         self.end();
@@ -219,7 +235,7 @@ impl Shared {
                 Effect::Erase { id } => {
                     self.boots.lock().unwrap().remove(id);
                     let _ = std::fs::remove_dir_all(self.aside(id));
-                    std::fs::remove_dir_all(self.folder(id))
+                    erase(&self.folder(id))
                 }
                 Effect::Copy { id, copy: to } => copy(&self.folder(id), &self.root.join(&to.0)),
                 Effect::EraseCopy { copy } => std::fs::remove_dir_all(self.root.join(&copy.0)),

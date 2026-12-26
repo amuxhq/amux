@@ -180,6 +180,17 @@ pub fn places(root: &Path) -> Places {
     }
 }
 
+/// How long a report keeps the sandbox up while the device it is for can be
+/// reached, in milliseconds.
+const OWED: u64 = 2 * 60_000;
+
+fn is_online(runtime: &ProfileRuntime, host: &[u8]) -> bool {
+    HostId::from_slice(host)
+        .ok()
+        .and_then(|host| runtime.host_entry_of(host))
+        .is_some_and(|entry| matches!(entry.reach(), Some(wire::trusted::Reach::Online(_))))
+}
+
 /// In the root, once the sandbox's last chat was deleted.
 const IS_OVER: &str = "over";
 
@@ -531,12 +542,24 @@ impl Sandboxed {
     /// stopped.
     async fn going_on(&self, runtime: &ProfileRuntime) -> Option<Work> {
         let own = runtime.host().as_bytes().to_vec();
-        let agents = runtime
-            .read_store(|store| store.agents())
-            .await
-            .ok()?
-            .ok()?;
-        let mut going_on = Work::default();
+        let kept = runtime.read_store(|store| Ok((store.agents()?, store.deliveries()?)));
+        let kept: Result<_, store::StoreError> = kept.await.ok()?;
+        let (agents, owed) = kept.ok()?;
+        // A device that is off collects a report when it is back. One that is
+        // on has heard that the agent is done, so it would not come for one
+        // that was lost on the way to it.
+        let at = self.now_ms();
+        let owes = agents.iter().any(|agent| {
+            agent.agent.host == own
+                && at < agent.status.phase_since_ms.max(0) as u64 + OWED
+                && owed.iter().any(|report| {
+                    report.child_id == agent.agent.agent && is_online(runtime, &report.parent.host)
+                })
+        });
+        let mut going_on = Work {
+            at_work: owes,
+            ..Work::default()
+        };
         let running = wire::Lifecycle::Live as i32;
         for agent in agents
             .iter()

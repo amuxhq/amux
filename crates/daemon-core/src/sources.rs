@@ -441,6 +441,18 @@ impl Daemon {
         }
     }
 
+    /// A device that controls this sandbox may take its agents' reports again
+    /// once a route reaches it: no follower says so, as one does of a host
+    /// that is followed.
+    pub(crate) fn owe_touched(&mut self) {
+        let back = |host: &HostId| {
+            !self.sources.trusts(*host) && self.reachable(*host) && self.is_paired(*host)
+        };
+        if self.touched.hosts.iter().any(back) {
+            self.deliveries_due();
+        }
+    }
+
     /// Whether `host` is paired with this one, followed or not: a sandbox
     /// follows none of the devices that control it, and owes them reports.
     pub(crate) fn is_paired(&self, host: HostId) -> bool {
@@ -450,9 +462,6 @@ impl Daemon {
 
     fn follow_if_reachable(&mut self, host: HostId, out: &mut Vec<Output>) {
         if !self.sources.trusted.contains(&host) {
-            if self.reachable(host) && self.is_paired(host) {
-                self.deliveries_due();
-            }
             return;
         }
         let reachable = self.reachable(host);

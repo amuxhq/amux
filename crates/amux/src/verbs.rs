@@ -11,7 +11,7 @@ use uuid::Uuid;
 use wire::create_agent_request::ContinueFrom;
 use wire::{
     Agent, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input, Kind, Lifecycle, Phase,
-    PromptInput, PromptSubmission, Refusal, inventory_event, send_input_response,
+    PromptInput, PromptSubmission, Refusal, SandboxPower, inventory_event, send_input_response,
 };
 
 type Client = client::Client;
@@ -518,13 +518,37 @@ pub async fn settle(client: &Client, reference: &str) -> Result<()> {
 
 pub async fn delete(client: &Client, reference: &str, discard_changes: bool) -> Result<()> {
     let agent = resolve(client, reference).await?;
-    client
-        .agent(&agent)
-        .delete(discard_changes)
-        .await
-        .map_err(crate::refused)?;
+    let deleted = match is_all_of_a_lost_sandbox(client, &agent).await? {
+        true => client.sandboxes().delete(&agent.host_id).await,
+        false => client.agent(&agent).delete(discard_changes).await,
+    };
+    deleted.map_err(crate::refused)?;
     println!("Deleted {}.", agent.name);
     Ok(())
+}
+
+/// Whether `agent` is the only chat of a sandbox whose machine its provider
+/// no longer has. Nothing there answers a delete, and there is nothing left
+/// to lose: what remains is on the person's devices.
+async fn is_all_of_a_lost_sandbox(client: &Client, agent: &Agent) -> Result<bool> {
+    let said = client.sandboxes().now().await.map_err(crate::refused)?;
+    let lost = said.is_some_and(|said| {
+        said.sandboxes.iter().any(|sandbox| {
+            sandbox.sandbox_id == agent.host_id && sandbox.power() == SandboxPower::Gone
+        })
+    });
+    if !lost {
+        return Ok(false);
+    }
+    let (_, agents) = inventory(client).await?;
+    // A subagent goes with the chat that started it there.
+    let another = agents.iter().any(|other| {
+        let there = |host: &[u8]| host == agent.host_id;
+        there(&other.host_id)
+            && other.agent_id != agent.agent_id
+            && !other.parent.as_ref().is_some_and(|of| there(&of.host_id))
+    });
+    Ok(!another)
 }
 
 pub async fn resume(client: &Client, reference: &str, text: Option<&str>) -> Result<()> {

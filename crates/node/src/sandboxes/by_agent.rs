@@ -24,6 +24,11 @@ use crate::shared::providers::connected;
 use crate::workspaces::git;
 use crate::{AgentId, HostId, delegation};
 
+/// How long a sandbox may take to say that it has nothing more to do, once
+/// its agents are done. An agent often asks for its next as the report of the
+/// last arrives.
+const SAYS_SO_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn cannot(said: impl Into<String>) -> wire::Error {
     wire_error(ErrorCode::FailedPrecondition, said)
 }
@@ -127,45 +132,48 @@ impl ProfileRuntime {
     ///
     /// [`Sandboxes::one_at_a_time`]: super::Sandboxes
     pub(super) async fn make_room(&self, agent: AgentId, wakes: bool) -> Result<(), wire::Error> {
-        let rows = self.read_store(|store| store.agents()).await;
-        let rows = rows
-            .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?
-            .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
-        let family = self.family(&rows, agent);
-        let theirs: Vec<_> = self
-            .sandboxes
-            .all()
-            .into_iter()
-            .filter(|unit| {
+        let mut moved = self.sandboxes.moved.subscribe();
+        let until = tokio::time::Instant::now() + SAYS_SO_WITHIN;
+        let mut stays = BTreeSet::new();
+        loop {
+            moved.borrow_and_update();
+            let rows = self.read_store(|store| store.agents()).await;
+            let rows = rows
+                .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?
+                .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))?;
+            let family = self.family(&rows, agent);
+            let theirs = self.sandboxes.all().into_iter().filter(|unit| {
                 self.started_here(unit.id)
                     .is_some_and(|agent| family.contains(agent.as_bytes()))
-            })
-            .collect();
-        let mut stays = BTreeSet::new();
-        // Each turn finds one more that will not sleep, or answers.
-        for _ in 0..=theirs.len() {
+            });
+            let mut finishing = false;
             let each: Vec<(HostId, Is)> = theirs
-                .iter()
-                .map(|unit| match self.stands(unit, &rows) {
-                    Is::Idle if stays.contains(&unit.id) => (unit.id, Is::AtWork),
-                    is => (unit.id, is),
+                .map(|unit| {
+                    let (is, quiet) = self.stands(&unit, &rows);
+                    let stays = is == Is::Idle && stays.contains(&unit.id);
+                    finishing |= is == Is::AtWork && quiet;
+                    (unit.id, if stays { Is::AtWork } else { is })
                 })
                 .collect();
-            let Some(idle) = limit::room(&each) else {
-                let up = each.iter().filter(|(_, is)| *is != Is::Asleep);
-                return Err(self.too_many(up.map(|(id, _)| *id), wakes));
-            };
-            let before = stays.len();
-            for id in idle {
-                if self.sleep_now(id).await.is_err() {
-                    stays.insert(id);
+            if let Some(idle) = limit::room(&each) {
+                let before = stays.len();
+                for id in idle {
+                    if self.sleep_now(id).await.is_err() {
+                        stays.insert(id);
+                    }
                 }
+                if stays.len() == before {
+                    return Ok(());
+                }
+                // Each turn finds one more that will not sleep, or answers.
+                continue;
             }
-            if stays.len() == before {
-                return Ok(());
+            if finishing && let Ok(Ok(())) = tokio::time::timeout_at(until, moved.changed()).await {
+                continue;
             }
+            let up = each.iter().filter(|(_, is)| *is != Is::Asleep);
+            return Err(self.too_many(up.map(|(id, _)| *id), wakes));
         }
-        Err(self.too_many(stays.into_iter(), wakes))
     }
 
     fn too_many(&self, up: impl Iterator<Item = HostId>, wakes: bool) -> wire::Error {
@@ -209,33 +217,34 @@ impl ProfileRuntime {
         told && !up && *unit.wants.borrow() == 0
     }
 
-    /// How the sandbox stands, for how many are awake.
-    fn stands(&self, unit: &Unit, rows: &[AgentRow]) -> Is {
+    /// How the sandbox stands, for how many are awake, and whether its agents
+    /// are done, which this device may hear before the sandbox says that it
+    /// has nothing else to do.
+    fn stands(&self, unit: &Unit, rows: &[AgentRow]) -> (Is, bool) {
         let told = self.shared_sandbox(unit.id).is_some_and(|it| it.told);
         let standing = unit.standing().borrow().clone();
         if standing.hopeless() || standing.never_answered() {
-            return Is::Asleep;
+            return (Is::Asleep, false);
         }
         if !told || *unit.wants.borrow() > 0 {
-            return Is::AtWork;
+            return (Is::AtWork, false);
         }
         match standing.power {
-            SandboxPower::Starting => Is::AtWork,
+            SandboxPower::Starting => (Is::AtWork, false),
             SandboxPower::Awake => {
-                let said = unit.said.lock().unwrap();
-                let quiet = |row: &AgentRow| {
+                let host = unit.id.as_bytes();
+                let quiet = rows.iter().filter(|row| row.agent.host == host).all(|row| {
                     row.lifecycle == wire::Lifecycle::Exited as i32
                         || row.status.phase() == Phase::Idle && row.status.background_jobs == 0
-                };
-                let host = unit.id.as_bytes();
-                let mut there = rows.iter().filter(|row| row.agent.host == host);
-                match &*said {
+                });
+                let is = match &*unit.said.lock().unwrap() {
                     Some(said) if said.resting => Is::Asleep,
-                    Some(said) if !said.busy && there.all(quiet) => Is::Idle,
+                    Some(said) if !said.busy && quiet => Is::Idle,
                     _ => Is::AtWork,
-                }
+                };
+                (is, quiet)
             }
-            _ => Is::Asleep,
+            _ => (Is::Asleep, false),
         }
     }
 }

@@ -80,7 +80,8 @@ Six tools are fleet tools; two never reach the daemon. Five of the six
 `stop_subagent`) dial the daemon themselves. The sixth, `start_subagent`, asks its own agent process, which asks the daemon for it: the agent
 process listens on `<dir>/private/agent.sock` for its tool server alone,
 takes the `CreateAgentRequest` the tool server would have sent and the id of
-the host it is for, makes that call on `<dir>/tools.sock` itself, addressed
+the host it is for, or the `StartTaskRequest` for a subagent in a new sandbox,
+makes that call on `<dir>/tools.sock` itself, addressed
 to that host, and hands the answer back. So the daemon still learns who is spawning from the socket the call
 arrives on, the model reads what it would have read, and the agent process
 knows of every child it asked for from before the daemon does, which is what
@@ -89,7 +90,8 @@ and one answer per connection, in the control socket's framing (a varint
 length, then the protobuf message): an `AgentAsk`, then an `AgentAnswer`.
 Each says which kind it is. Spawn is the only ask today: an `AgentAsk`
 whose `spawn` arm holds a `SpawnAsk` carrying the create request and the target
-host's id (`host_id`, empty for the agent's own host), answered with the
+host's id (`host_id`, empty for the agent's own host), or the task for a new
+sandbox, which its own host starts. Either is answered with the
 `CreateAgentResponse` or the words of the refusal. A later build can add another ask, and an agent
 process from before it refuses it in words.
 The socket carries no gRPC, because an ask has one answer and the tool
@@ -168,7 +170,10 @@ The hosts this profile trusts, one row each with `name`, `presence`
 (`online`, `away` or `offline`), `agents`, and `this_host: true` on the
 caller's host; and beside the hosts, `your_permission`, the caller's own
 permission by its provider's value, which a subagent of the same provider
-gets by default and which caps what any subagent can be given. Discovery candidates are left out: a model starts subagents only on
+gets by default and which caps what any subagent can be given, except in a
+new sandbox. Sandboxes are left out: each is for the one chat it was started
+for, and a start names the provider of a new one instead. In a sandbox, so are
+the devices that control it, since it starts nothing on them. Discovery candidates are left out: a model starts subagents only on
 hosts a person has paired. Agents and hosts are separate tools so each
 answers one question.
 
@@ -275,8 +280,8 @@ What a parent may choose is kept in three kinds, because they differ:
   `CreateAgentRequest.new_worktree` does for a person
   ([new workspaces](PROTOCOL.md#new-workspaces)); `branch` or
   `pull_request` says where that branch starts, else it is what the folder
-  has checked out. It widens nothing. `new_sandbox` is refused as not
-  available yet.
+  has checked out. It widens nothing. `new_sandbox` starts it on a machine of
+  its own ([in a sandbox](#in-a-sandbox)).
 
 To compare permissions across providers, the child's host orders them by
 how much each lets an agent do without a person, by what each does rather
@@ -363,6 +368,48 @@ finishes, its report arriving as a new message, and that it should not poll
 or wait. The answer comes once the child's process says hello, before its
 provider has started, so it reports the model the host resolved;
 `list_agents` shows the one the provider reports once it is known.
+
+#### In a sandbox
+
+With `workspace: "new_sandbox"`, `start_subagent` and `start_agent` start the
+agent on a machine of its own at a sandbox provider the person connected
+([sandboxes](SANDBOXES.md)). The call is `SandboxService.StartTask` on the
+caller's own host, which settles everything it can refuse before there is a
+machine to pay for (`crates/node/src/sandboxes/by_agent.rs`):
+
+- **The repository** is the one `cwd` is in, by the address of its `origin`. A
+  repository without an origin is refused, and a folder in none gives a sandbox
+  with no repository.
+- **Where it starts** is the default branch, or `branch` or `pull_request`. The
+  sandbox has only what is pushed, so a branch with commits here that no
+  remote has is refused saying how many, and so is one the remote lacks. The
+  agent's own commits are never carried over for it.
+- **The provider** is `host`, by the name `list_hosts` would show for one of
+  its sandboxes or by its label. Left out, it is the one the repository last
+  used, else the one used last at all, else the only one.
+- **The permission** has no ceiling. The parent's says what may be done to the
+  person's computer without asking, and a sandbox is another machine. Left
+  out, the agent works unattended, as one a person starts there does.
+
+The answer is the new agent's row, with the branch named after it. From then on
+it is a subagent like any other: it reports, a message to it wakes its sandbox,
+and `stop_subagent` closes it, which lets the sandbox sleep.
+
+**At most five awake.** An agent and everything below it, counted from the head
+of the family on its host, may have five sandboxes awake
+(`sandbox_core::limit`). Asleep ones do not count, nor do ones that cannot be
+woken. Those that are up with nothing left to do are put to sleep to make room.
+Where all five are at work the next start is refused, naming them and saying to
+wait for a report or stop one. A message that would wake a sixth is refused the
+same way; stopping one and collecting a report never are.
+
+**An agent in a sandbox** starts subagents beside it, and is refused a sandbox.
+It can write by name to the agent that started its own chat and to nobody else
+outside: that agent's host takes messages and reports from a sandbox only for
+the agent it was started for, by its own record of who that is.
+
+A name an agent gives must be free among the person's sandboxes: they share
+their provider's name as hosts, so `name@host` would not tell two apart.
 
 ### start_agent
 
@@ -714,6 +761,19 @@ need the person when any member does (`app_core::fleet_view`); its children are 
 head's chat, which shows its family in a header. `amux ls` lists
 children beneath their parents. A child's question to its person is answered
 in the child's own chat.
+
+**In a sandbox**, the rule above has nobody to enforce it: the sandbox hears
+nothing of the agents on the person's devices. So the host of the parent
+carries it out (`crates/node/src/sandboxes/family.rs`), waking the sandbox for
+it. A parent that stopped or was closed has its subagent closed. A parent that
+was deleted has it deleted, and the sandbox goes with it; where that would lose
+work that is nowhere else, the subagent stays instead, as an agent of the
+person's own. What has yet to follow is read from the rows each time, so a host
+that was off does it when it is back.
+
+The host also speaks for a subagent that cannot. When its machine is gone, or
+its sandbox cannot be started until the person does something, the parent gets
+the report of an exit that says so.
 
 ## Completion and exit
 

@@ -1977,6 +1977,27 @@ mod tests {
         };
         assert!(out.iter().any(sent), "{out:?}");
         assert_eq!(daemon.store.deliveries().unwrap().len(), 1);
+
+        // The device was off, and is told as soon as it is back.
+        let call = out.iter().find_map(|output| match output {
+            Output::Call {
+                host: FAR, call, ..
+            } => Some(*call),
+            _ => None,
+        });
+        let answer = Answer::Failed(PeerFailure::NotSent);
+        let call = call.unwrap();
+        let out = step(&mut daemon, Input::PeerAnswer { call, answer });
+        assert!(!out.iter().any(sent), "{out:?}");
+        let back = Input::LinkUp {
+            link: crate::ids::LinkId(1),
+            peer: FAR,
+            kind: core_ring::CarrierKind::Direct,
+            lan: false,
+            resumed: None,
+        };
+        let out = step(&mut daemon, back);
+        assert!(out.iter().any(sent), "{out:?}");
     }
 
     #[test]

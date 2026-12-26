@@ -334,7 +334,8 @@ minutes at boat, starting machines about eight times. It prints each check and
 what was wrong, and deletes what it made whatever comes of it. Run it after
 changing an adapter, and when a provider changes its API.
 
-The key for Sprites is on a line `fly:`. A third word names a file to keep what
+The key for Sprites is on a line `fly:`. A person's own server has the path of
+a socket instead ([how](SANDBOX_SERVERS.md#trying-it-on-a-server)). A third word names a file to keep what
 the provider answered in, with nothing in it of whose account it was.
 `crates/sandbox-fakes/tapes` has one for Sprites and one for E2B, and the tests
 hold each adapter to it, call by call. Record it again when an adapter asks for
@@ -386,7 +387,7 @@ Then:
      "keys": "/path/to/keys"
    }
    ```
-   `provider` is `boat`, `sprites` or `e2b`. `asleep_secs` has the first story
+   `provider` is `boat`, `sprites`, `e2b` or `server`. `asleep_secs` has the first story
    leave its machine asleep for so long, and `works_secs` says how long the
    turn takes in the one about a long turn. `times` is a file the first story
    adds to: how long it was from asking to an answer, new and after a sleep.

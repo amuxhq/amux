@@ -17,7 +17,6 @@ use prost::Message as _;
 use sandbox_guest::disk::{self, Secret};
 use sandbox_guest::scripts::{self, RESUME, Runs, SET_UP};
 use sha2::{Digest as _, Sha256};
-use wire::sandbox_config::Work;
 use wire::set_up_outcome::Of as Came;
 use wire::{
     AgentRef, AgentSender, Envelope, ErrorCode, MessageBody, SandboxConfig, SandboxState,

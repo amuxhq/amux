@@ -15,9 +15,9 @@ The rules it keeps:
 
 - A path carries the link only after a probe on it was answered; until one
   has, the link's packets go on every candidate at once.
-- A path that skips the forwarders is preferred, and the link moves only to a
-  better kind of path, as soon as one answers, and off a
-  working one for nothing else.
+- An address is preferred to a byte stream, and a byte stream to a forwarder.
+  The link moves only to a better kind of path, as soon as one answers, and
+  off a working one for nothing else.
 - While the link is direct the relay path is kept ready by probing it each
   interval, so falling back costs no validation.
 - An address only the relay's observation gave is reached by punching, which

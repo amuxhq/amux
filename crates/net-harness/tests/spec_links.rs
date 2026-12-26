@@ -11,7 +11,11 @@ use std::time::Duration;
 
 use net_harness::{AgentDecl, HostDecl, Net, PATIENCE, Topology, observe, until};
 use node::RelayCarrier;
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+use node::framed::{FramedKind, FramedPath};
 use node::harness::LiveRoute;
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+use node::harness::{Advertisement, DEVICE_SERVER_NAME, LinkEndpoint, pairing_quic_client_config};
 use node::link_log::{LinkTransition, PathKind};
 use provider_fakes::script::Step;
 use support::*;
@@ -127,6 +131,76 @@ async fn route_ssh_reaches_a_session_through_the_far_hosts_link_socket() {
     println!("the laptop reached the desk over the stand-in at {target}");
 
     streams_live(&net, &["laptop"], "worker", said).await;
+    net.shutdown().await.unwrap();
+}
+
+/// Three hosts and no relay, where the box is reached over SSH alone: the
+/// desk holds a link to it over SSH, and the phone, on the desk's network,
+/// reaches the box's session by going through the desk.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[tokio::test(flavor = "multi_thread")]
+async fn route_via_daemon_goes_on_over_that_daemons_ssh_link() {
+    let said = "said past an SSH link";
+    let topology = Topology::new()
+        .host_decl(lan_host("desk", "home"))
+        .host_decl(lan_host("phone", "home"))
+        .host_decl(HostDecl {
+            name: "box".to_owned(),
+            ..HostDecl::default()
+        })
+        .agent(AgentDecl::new("worker", "box").steps(vec![
+            Step::Text {
+                chunks: vec![said.to_owned()],
+            },
+            Step::TurnEnd,
+        ]));
+    let mut net = Net::start(topology).await.unwrap();
+    pair(&net, "phone", "desk").await;
+    until_via(&net, "phone", "desk", LiveRoute::Direct).await;
+    net.trust("box", "desk").await.unwrap();
+    trust_over_ssh(&net, "desk", "box").await;
+    until_via(&net, "desk", "box", LiveRoute::Ssh).await;
+
+    net.trust("box", "phone").await.unwrap();
+    net.trust("phone", "box").await.unwrap();
+    carried_by(&net, "phone", "box", PathKind::ViaDaemon).await;
+    carried_by(&net, "box", "phone", PathKind::ViaDaemon).await;
+    streams_live(&net, &["phone"], "worker", said).await;
+    net.shutdown().await.unwrap();
+}
+
+/// A device the desk has not paired reaches the desk's link socket and asks
+/// to pair, as one on the network may, while the desk shows a code. The desk
+/// closes the connection without hearing it.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[tokio::test(flavor = "multi_thread")]
+async fn the_link_socket_takes_no_ask_to_pair_even_while_a_code_shows() {
+    let net = Net::start(Topology::new().host_decl(lan_host("desk", "home")))
+        .await
+        .unwrap();
+    let _shown = show_code(&net, "desk").await;
+    let io = agent_dir::local_socket::connect(&edge(&net, "desk").dir().join(node::LINK_SOCKET))
+        .await
+        .unwrap();
+    let stranger = LinkEndpoint::bind("127.0.0.1:0".parse().unwrap(), None).unwrap();
+    let path = FramedPath::attach(&stranger.socket, io, FramedKind::Ssh);
+    let connection = stranger
+        .connect_on_framed(
+            pairing_quic_client_config().unwrap(),
+            path.id,
+            DEVICE_SERVER_NAME,
+        )
+        .unwrap()
+        .await
+        .unwrap();
+    let closed = tokio::time::timeout(PATIENCE, connection.closed())
+        .await
+        .expect("the desk closes it");
+    assert!(
+        matches!(&closed, quinn::ConnectionError::ApplicationClosed(close)
+            if close.reason.starts_with(b"this host takes no asks to pair")),
+        "{closed}"
+    );
     net.shutdown().await.unwrap();
 }
 
@@ -2666,6 +2740,62 @@ async fn path_change_lan_relay_lan_keeps_the_subscription_open() {
     carried_by(&net, "laptop", "desk", PathKind::Lan).await;
     carried_by(&net, "desk", "laptop", PathKind::Lan).await;
     released(&net, &mut chat, "back", lines[2]).await;
+
+    no_gap(&net, &mut chat, "laptop", "desk", &lines);
+    no_gap(&net, &mut chat, "desk", "laptop", &lines);
+    net.shutdown().await.unwrap();
+}
+
+/// A laptop away from home reaches its desk over SSH alone, and comes home:
+/// the desk is announced on the network it is on now. The link moves there,
+/// the session the laptop holds open reads on with no gap, and the link
+/// never goes down.
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows machine at the far end
+#[tokio::test(flavor = "multi_thread")]
+async fn path_change_ssh_lan_keeps_the_subscription_open() {
+    let lines = ["said over SSH", "said on the LAN"];
+    let mut net = Net::start(
+        Topology::new()
+            .host_decl(lan_host("desk", "home"))
+            .host_decl(lan_host("laptop", "home"))
+            .agent(worker_gated(&[("ssh", lines[0]), ("lan", lines[1])])),
+    )
+    .await
+    .unwrap();
+    for host in ["desk", "laptop"] {
+        net.discovery().withdraw_host(host_id(&net, host));
+    }
+    until("each to have lost sight of the other", || async {
+        let seen = ["desk", "laptop"].map(|host| edge(&net, host).candidates().len());
+        (seen == [0, 0])
+            .then_some(())
+            .ok_or_else(|| format!("{seen:?}"))
+    })
+    .await
+    .unwrap();
+    net.trust("desk", "laptop").await.unwrap();
+    trust_over_ssh(&net, "laptop", "desk").await;
+    carried_by(&net, "laptop", "desk", PathKind::Ssh).await;
+    carried_by(&net, "desk", "laptop", PathKind::Ssh).await;
+    net.current("laptop", "worker").await.unwrap();
+    let mut chat = net.observe("laptop", "worker", 10).await.unwrap();
+    chat.observe_until(observe::caught_up, PATIENCE)
+        .await
+        .unwrap();
+    released(&net, &mut chat, "ssh", lines[0]).await;
+
+    net.discovery().announce(Advertisement {
+        host_id: host_id(&net, "desk"),
+        name: "desk".to_owned(),
+        addrs: vec![edge(&net, "desk").lan_addr().unwrap()],
+        scope: "home".to_owned(),
+        platform: wire::Platform::here(),
+    });
+    carried_by(&net, "laptop", "desk", PathKind::Lan).await;
+    // The desk moves as it hears from the laptop there.
+    released(&net, &mut chat, "lan", lines[1]).await;
+    carried_by(&net, "desk", "laptop", PathKind::Lan).await;
+    until_via(&net, "laptop", "desk", LiveRoute::Direct).await;
 
     no_gap(&net, &mut chat, "laptop", "desk", &lines);
     no_gap(&net, &mut chat, "desk", "laptop", &lines);

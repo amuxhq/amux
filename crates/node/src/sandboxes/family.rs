@@ -17,9 +17,8 @@ use tonic::metadata::MetadataValue;
 use uuid::Uuid;
 use wire::inventory_event::Of;
 use wire::{
-    AgentRef, AgentSender, ChildReport, DeleteAgentRequest, DeliverReportRequest, Envelope,
-    ErrorCode, ExitCause, Exited, Filing, IncarnationEnd, Lifecycle, MessageBody, SandboxTrouble,
-    Sender, SetFilingRequest, child_report,
+    ChildReport, DeleteAgentRequest, DeliverReportRequest, ErrorCode, ExitCause, Exited, Filing,
+    IncarnationEnd, Lifecycle, SandboxTrouble, SetFilingRequest, child_report,
 };
 
 use super::{Runtime, Standing, awake};

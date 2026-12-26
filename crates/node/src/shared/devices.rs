@@ -14,7 +14,8 @@ use crate::HostId;
 
 /// Where each device says what it is.
 pub const DEVICE: &str = "device/";
-const STANDING: &str = "standing/";
+/// Where the person's word of each is.
+pub const STANDING: &str = "standing/";
 /// What may hold a secret a lost device had, each under its own name.
 const SECRETS: [&str; 3] = ["sign-in/", "sandbox-provider/", "env/"];
 

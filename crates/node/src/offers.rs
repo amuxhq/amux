@@ -793,7 +793,7 @@ impl ProfileRuntime {
 /// in groups of their own (an ACP agent) is found below it while it still
 /// runs and killed too. Windows has neither, and the provider goes with
 /// the helper's job (`os::process::Family`).
-struct Running(Option<os::process::ProcessRef>);
+pub(crate) struct Running(pub(crate) Option<os::process::ProcessRef>);
 
 impl Drop for Running {
     fn drop(&mut self) {

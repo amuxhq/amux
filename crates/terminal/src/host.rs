@@ -82,7 +82,7 @@ pub async fn run(
     let root = os::fs::plain(PathBuf::from(&spec.root));
     spec.root = root.display().to_string();
     let (mut cmd, _) = shell::command(&spec.shell, &root, &dir.join(agent_dir::terminal::SHELL))?;
-    for (name, value) in env {
+    for (name, value) in agent_dir::given::environment().into_iter().chain(env) {
         cmd.env(name, value);
     }
     let started = Instant::now();

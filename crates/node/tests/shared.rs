@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use node::shared::devices::{Sharing, devices};
-use node::{Daemon, Edge, LoopbackLink, ProfileRuntime};
+use node::{Daemon, Edge, LoopbackLink, ProfileRuntime, Role};
 use support::synthetic::*;
 use support::*;
 use wire::SyncSharedRequest;
@@ -83,7 +83,7 @@ async fn a_signed_out_mac_gives_a_stranger_and_a_sandbox_nothing() {
         pubkey: sandbox.edge.public_key().to_vec(),
         ..wire::SharedDevice::default()
     };
-    let role = node::Role::Sandbox { started_for: None };
+    let role = Role::Sandbox { started_for: None };
     mac.edge
         .assign(sandbox.runtime.host(), said, role)
         .await

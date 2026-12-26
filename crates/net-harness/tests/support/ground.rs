@@ -273,7 +273,8 @@ impl OnReal {
                 .then(|| "/.sprite/bin/sprite-env stop --cold".to_owned()),
             asleep: Duration::from_secs(real.asleep_secs),
             times: real.times.clone(),
-            mark: format!("test-{:x}", now.as_millis()),
+            // Two runs may start in one millisecond.
+            mark: format!("test-{:x}", now.as_nanos()),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
             starts: Mutex::new(0),
@@ -399,7 +400,11 @@ impl SandboxProvider for OnReal {
             sleeps_itself: self.sleeps_cold.clone().or(real.sleeps_itself.clone()),
             // A story's sleeps are shorter than any loses memory for.
             memory: self.forgets.then_some(Duration::ZERO),
-            default_size: real.sizes[0],
+            // What a repository's own setup needs, a person's machine must do.
+            default_size: match self.real_agents {
+                true => real.default_size,
+                false => real.sizes[0],
+            },
             ..real
         }
     }

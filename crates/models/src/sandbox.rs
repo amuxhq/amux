@@ -31,7 +31,7 @@
 //! wherever it starts, with no assumption of fairness.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
@@ -55,6 +55,9 @@ const MARK: &str = "ada";
 /// The names of the shared list the model uses, one for each kind that
 /// matters here.
 const ENTRY: &str = "sandbox/7";
+/// Set once its chat was deleted, and never changed: apart from the entry,
+/// so that a device that has not heard and writes that does not undo it.
+const DELETED: &str = "deleted/7";
 const STANDING: [&str; 2] = ["standing/0", "standing/1"];
 const IDLE: Ms = 2 * 60_000;
 /// Longer than any wait a device keeps.
@@ -64,8 +67,14 @@ const LATER: Ms = 3 * 60_000;
 const LOOKS: u32 = 130;
 /// The time limit a provider stops a machine at.
 const LIMIT: Ms = 2 * 60 * 60_000;
+/// How many machines are made before linked devices hear each other out: one
+/// that has not heard of a deletion makes one again as often as another
+/// deletes it.
+const MADE: u8 = 3;
 /// The most steps the world takes to come to rest when it is left alone.
 const MOST_ALONE: usize = 600;
+/// The most ends of such ways each thread remembers.
+const MOST_REMEMBERED: usize = 1 << 20;
 
 /// The first message, handed over with the sandbox's work.
 const TASK: u8 = 1;
@@ -85,6 +94,11 @@ pub enum Plant {
     KeepsMarkAwake,
     /// It goes to sleep without recording that it ended cleanly.
     SleepsUnmarked,
+    /// A deletion is kept in the sandbox's entry alone, which a device that
+    /// has not heard of it writes again.
+    DeletesInPlace,
+    /// A device that has not got the sandbox's work makes its machine too.
+    AnybodyMakes,
     /// A name is picked for the machine after it was asked for, not before.
     NamesTooLate,
     /// A lost machine is made again, empty.
@@ -181,7 +195,6 @@ struct Call {
 struct Link {
     vm: u8,
     resting: bool,
-    busy: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -291,6 +304,8 @@ struct Counts {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 struct Witness {
     deleted: bool,
+    /// The device it was deleted on.
+    deleted_on: Option<usize>,
     removed: bool,
     vanished: bool,
     has_worked: bool,
@@ -302,7 +317,13 @@ struct Witness {
     started_early: bool,
     obeyed_removed: bool,
     made_again: bool,
-    // What must be able to happen.
+    just: Just,
+}
+
+/// What the last step did, for the promises that something can happen. Not
+/// kept past it: states that differ in how they were come by are one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct Just {
     refused_at_rest: bool,
     woke_forgetful_and_kept: bool,
     raised: bool,
@@ -399,16 +420,29 @@ pub enum Action {
     Strays(u8),
 }
 
-fn busy(said: &str) -> ProviderError {
+/// Not now: whatever the reason, the same is done about it.
+fn busy() -> ProviderError {
     ProviderError::Busy {
         retry_after: None,
-        said: said.into(),
+        said: String::new(),
     }
 }
 
 /// The sandbox's agent has something to answer.
 fn at_work(chat: &[u8]) -> bool {
     chat.last().is_some_and(|last| last & OWN == 0)
+}
+
+fn deleted(list: &List) -> bool {
+    list.get(DELETED).is_some()
+        || list
+            .entry(ENTRY)
+            .is_some_and(|entry| entry.value.is_none())
+}
+
+/// The sandbox's entry, unless it was deleted.
+fn kept(list: &List) -> Option<Kept> {
+    list.get(ENTRY).filter(|_| !deleted(list)).map(Kept::read)
 }
 
 fn removed(list: &List, device: usize) -> bool {
@@ -433,8 +467,8 @@ impl Dev {
 
     /// The sandbox as this device looks after it, and whether to delete it.
     fn knows(&self) -> Option<(Kept, bool)> {
-        match self.list.get(ENTRY) {
-            Some(bytes) => Some((Kept::read(bytes), false)),
+        match kept(&self.list) {
+            Some(kept) => Some((kept, false)),
             None => self.deleted.clone().map(|kept| (kept, true)),
         }
     }
@@ -457,15 +491,21 @@ impl Dev {
         self.typing || self.to_send.is_some()
     }
 
-    fn sees(&self, kept: &Kept) -> Seen {
+    /// Before it was told what it is, only the device that has its work can
+    /// tell it, so no other wants it.
+    fn sees(&self, kept: &Kept, anybody: bool) -> Seen {
         let left_at_work = self.link.is_none()
             && self.device.power() != Some(Power::Running)
             && at_work(&self.copy.chat);
         Seen {
-            wanted: self.wants() || if kept.told { left_at_work } else { self.task },
+            wanted: match kept.told {
+                true => self.wants() || left_at_work,
+                false => self.task || anybody && self.wants(),
+            },
             linked: self.link.is_some(),
             resting: self.link.is_some_and(|link| link.resting),
-            busy: self.link.is_some_and(|link| link.busy),
+            // What it is for, moving a time limit, is left out.
+            busy: false,
         }
     }
 
@@ -479,10 +519,9 @@ impl Dev {
 
     /// Changes the sandbox's entry, unless it was deleted.
     fn keep(&mut self, by: usize, now: Ms, change: impl FnOnce(&mut Kept)) {
-        let Some(bytes) = self.list.get(ENTRY) else {
+        let Some(mut kept) = kept(&self.list) else {
             return;
         };
-        let mut kept = Kept::read(bytes);
         change(&mut kept);
         self.change(by, ENTRY, Some(kept.write()), now);
     }
@@ -547,8 +586,8 @@ impl Vm {
         );
         if let Some(last) = last {
             seen.raised_for_nothing |= counter > last.counter && !self.cut;
-            seen.raised |= counter > last.counter;
-            seen.woke_forgetful_and_kept |= last.boot != self.boot && counter == last.counter;
+            seen.just.raised |= counter > last.counter;
+            seen.just.woke_forgetful_and_kept |= last.boot != self.boot && counter == last.counter;
         }
         self.disk.record = Some(Record {
             boot: self.boot,
@@ -585,6 +624,22 @@ struct End {
     heard: bool,
 }
 
+impl End {
+    const NEVER: End = End {
+        rests: false,
+        awake: true,
+        asleep: true,
+        gone: true,
+        one: true,
+        same: true,
+        heard: true,
+    };
+}
+
+/// Since when each machine has been up as it is: with its daemon at rest, or
+/// not, or with none.
+type Waited = BTreeMap<(u8, Option<bool>), Ms>;
+
 impl SandboxLife {
     /// A sandbox on a provider of `kind` that nothing happens to: the bounds
     /// others are made from.
@@ -613,6 +668,7 @@ impl SandboxLife {
                 sleeps_itself: (kind == Kind::Forgets).then(|| "sleep".into()),
                 stays_awake: None,
                 idle: Duration::from_millis(IDLE),
+                memory: (kind == Kind::Forgets).then_some(Duration::ZERO),
                 touch_every: None,
                 default_size: size,
                 sizes: vec![size],
@@ -632,12 +688,27 @@ impl SandboxLife {
             // What keeps a busy machine up is the time limit's business,
             // which here comes when it likes.
             stays_awake: false,
+            forgets: self.facts.memory.is_some(),
+        }
+    }
+
+    /// The device asks what is next, as it does at every change, and has
+    /// taken note of what it sees by the time it acts on it.
+    fn notices(&self, s: &mut State, at: usize) {
+        let dev = &mut s.devices[at];
+        let Some((kept, _)) = dev.knows().filter(|_| dev.on && dev.flight.is_none()) else {
+            return;
+        };
+        let seen = dev.sees(&kept, self.planted(Plant::AnybodyMakes));
+        let mut asked = dev.device.clone();
+        if !matches!(asked.next(&dev.entry(), seen, &self.facts, s.now), Next::Do(_)) {
+            dev.device = asked;
         }
     }
 
     /// The device asks what is next and does it, up to a call that is then
-    /// on its way. `hurried`, a wait is over.
-    fn act(&self, s: &mut State, at: usize, hurried: bool) -> Acted {
+    /// on its way.
+    fn act(&self, s: &mut State, at: usize) -> Acted {
         let (now, names) = (s.now, s.counts.names);
         let dev = &mut s.devices[at];
         if !dev.on || dev.flight.is_some() {
@@ -650,15 +721,8 @@ impl SandboxLife {
             asked: kept.asked.clone(),
             deleted,
         };
-        let seen = dev.sees(&kept);
-        let mut next = dev.device.next(&entry, seen, &self.facts, now);
-        if hurried && matches!(next, Next::Wait(_)) {
-            let mut again = dev.device.clone();
-            again.try_now();
-            if let does @ Next::Do(_) = again.next(&entry, seen, &self.facts, now) {
-                (dev.device, next) = (again, does);
-            }
-        }
+        let seen = dev.sees(&kept, self.planted(Plant::AnybodyMakes));
+        let next = dev.device.next(&entry, seen, &self.facts, now);
         let what = match next {
             Next::Do(what) => what,
             Next::Wait(until) => return Acted::Waits(until),
@@ -682,8 +746,16 @@ impl SandboxLife {
             }),
             Do::Forget => dev.deleted = None,
             Do::Tell { .. } if !kept.told && !dev.task => {
-                dev.device
-                    .failed(busy("the device that started it has not finished"), now);
+                // The device that started it has not finished doing so.
+                dev.device.failed(busy(), now);
+                return Acted::Did;
+            }
+            Do::List => {
+                // At once: what it says is no older when the device next
+                // acts on it than if the answer had taken its time.
+                let listed = Done::Listed(self.listing(s));
+                let entry = s.devices[at].entry();
+                s.devices[at].device.did(&entry, &self.facts, listed, now);
                 return Acted::Did;
             }
             what => {
@@ -709,20 +781,14 @@ impl SandboxLife {
         let answer = match fault {
             None => self.provider(s, &call),
             Some(Action::AnswerLost(_)) => {
-                if call.what == Do::List {
-                    return false;
-                }
                 let _ = self.provider(s, &call);
-                Err(busy("no answer"))
+                Err(busy())
             }
             Some(Action::GoesLate(_)) => {
-                if call.what == Do::List {
-                    return false;
-                }
                 s.late.push(call.clone());
-                Err(busy("no answer"))
+                Err(busy())
             }
-            Some(_) => Err(busy("no answer")),
+            Some(_) => Err(busy()),
         };
         let now = s.now;
         let dev = &mut s.devices[at];
@@ -769,14 +835,13 @@ impl SandboxLife {
             found.ok_or(ProviderError::Gone)
         };
         match &call.what {
-            Do::List => return Ok(Done::Listed(self.listing(s))),
             Do::Create(asked) => {
                 let mut name = asked.name.clone();
                 if self.planted(Plant::NamesTooLate) {
                     name = MachineName::new(MARK, &SANDBOX, 100 + u32::from(s.counts.made));
                 }
                 if s.vms.iter().any(|vm| vm.name == name) {
-                    s.seen.found_by_name = true;
+                    s.seen.just.found_by_name = true;
                     return Ok(Done::Done);
                 }
                 s.seen.made_again |= s.seen.has_worked && !s.seen.deleted;
@@ -801,7 +866,7 @@ impl SandboxLife {
                 let vm = &mut s.vms[at];
                 vm.power = match vm.power {
                     Power::Stopping => {
-                        s.seen.called_off = true;
+                        s.seen.just.called_off = true;
                         Power::Running
                     }
                     Power::Asleep if !vm.memory => {
@@ -818,7 +883,7 @@ impl SandboxLife {
             Do::Stop(id) => {
                 let at = find(s, id)?;
                 match &mut s.vms[at].power {
-                    Power::Starting => return Err(busy("it is starting")),
+                    Power::Starting => return Err(busy()),
                     power @ Power::Running => *power = Power::Stopping,
                     _ => {}
                 }
@@ -837,12 +902,12 @@ impl SandboxLife {
             Do::Tell { id, .. } => {
                 let at = find(s, id)?;
                 if s.vms[at].power != Power::Running {
-                    return Err(busy("it is not running"));
+                    return Err(busy());
                 }
                 let given = call.given.as_ref().expect("it is told something");
                 self.apply(s, at, given)?;
             }
-            Do::Name | Do::KeepSeen | Do::Forget => {}
+            Do::List | Do::Name | Do::KeepSeen | Do::Forget => {}
         }
         Ok(Done::Done)
     }
@@ -854,14 +919,14 @@ impl SandboxLife {
         } = s;
         let vm = &mut vms[at];
         if given.told && !vm.disk.known {
-            return Err(busy("the machine is up without this sandbox's disk"));
+            return Err(busy());
         }
         if vm.daemon.is_none() {
             vm.start_daemon(seen);
         }
         let daemon = vm.daemon.as_mut().expect("it was just started");
         let roused = daemon.rest.told();
-        if roused.map_err(|_| busy("it is going to sleep"))?.is_some() {
+        if roused.map_err(|_| busy())?.is_some() {
             self.rouse(vm);
         }
         if self.planted(Plant::TellsOverNewer) {
@@ -1050,7 +1115,7 @@ impl SandboxLife {
         } = s;
         let (vm, dev) = (&mut vms[at], &mut devices[device]);
         let trusts = vm.disk.known && !removed(&vm.disk.list, device);
-        if !dev.on || dev.list.get(ENTRY).is_none() || !vm.runs() || !trusts {
+        if !dev.on || kept(&dev.list).is_none() || !vm.runs() || !trusts {
             return false;
         }
         let Some(daemon) = &mut vm.daemon else {
@@ -1064,7 +1129,7 @@ impl SandboxLife {
         let generation = vm.generation();
         if dev.copy.generation == generation && dev.copy.chat.len() > vm.disk.chat.len() {
             // It holds what the sandbox does not: every copy starts over.
-            seen.raised = true;
+            seen.just.raised = true;
             let record = vm.disk.record.as_mut().expect("a daemon has its record");
             record.counter = generation + 1;
             for (dev, _) in devices.iter_mut().zip(follows).filter(|(_, on)| *on) {
@@ -1090,7 +1155,6 @@ impl SandboxLife {
         Link {
             vm: vm.id,
             resting: vm.settled,
-            busy: Self::work(s, vm).at_work,
         }
     }
 
@@ -1119,7 +1183,7 @@ impl SandboxLife {
         let vm = &mut vms[at];
         let resting = vm.daemon.as_ref().is_some_and(|on| on.rest.resting());
         if resting && !(vm.settled && self.planted(Plant::AcceptsAtRest)) {
-            seen.refused_at_rest = true;
+            seen.just.refused_at_rest = true;
             let link = devices[device].link.as_mut().expect("it has one");
             return !std::mem::replace(&mut link.resting, true);
         }
@@ -1175,12 +1239,10 @@ impl SandboxLife {
         if !s.devices[at].on {
             return false;
         }
-        let known = match s.devices[at].list.entry(ENTRY) {
-            None => None,
-            Some(entry) => Some(match &entry.value {
-                None => Known::Deleted,
-                Some(bytes) => Known::Kept(Kept::read(bytes).asked.map(|asked| asked.name)),
-            }),
+        let list = &s.devices[at].list;
+        let known = match kept(list) {
+            Some(kept) => Some(Known::Kept(kept.asked.map(|asked| asked.name))),
+            None => deleted(list).then_some(Known::Deleted),
         };
         let known = known.map(|known| (SANDBOX, known)).into_iter().collect();
         let loose = chores::loose(&self.listing(s), MARK, &known);
@@ -1194,7 +1256,7 @@ impl SandboxLife {
         for machine in &goes {
             let what = Do::Delete(machine.id.clone());
             let _ = self.provider(s, &Call { what, given: None });
-            s.seen.tidied = true;
+            s.seen.just.tidied = true;
         }
         !goes.is_empty()
     }
@@ -1205,7 +1267,7 @@ impl SandboxLife {
         }
         let call = s.late.remove(at);
         let _ = self.provider(s, &call);
-        s.seen.late_came = true;
+        s.seen.just.late_came = true;
         true
     }
 
@@ -1233,8 +1295,20 @@ impl SandboxLife {
     /// Leaves the world alone until it rests, and says how it then stands.
     /// Devices that are off stay off, and the one that was removed goes off:
     /// what it does with the keys it had is not amux's to prevent.
-    fn left_alone(&self, from: &State, mut watch: impl FnMut(&State)) -> End {
+    /// `known` is shown each state on the way, with since when its machines
+    /// have waited, and may say how that one ends.
+    fn left_alone(
+        &self,
+        from: &State,
+        mut known: impl FnMut(&State, &Waited) -> Option<End>,
+    ) -> End {
         let mut s = from.clone();
+        // What may still happen and what has does not matter from here.
+        s.counts = Counts {
+            names: s.counts.names,
+            made: s.counts.made,
+            ..Counts::default()
+        };
         if removed(&s.devices[0].list, 1) {
             s.devices[1].on = false;
             s.devices[1].flight = None;
@@ -1244,17 +1318,20 @@ impl SandboxLife {
                 }
             }
         }
-        let mut idle_since: BTreeMap<(u8, Option<bool>), Ms> = BTreeMap::new();
+        let mut idle_since = Waited::new();
         let mut rests = false;
         for _ in 0..MOST_ALONE {
-            watch(&s);
+            s.seen.just = Just::default();
+            if let Some(end) = known(&s, &idle_since) {
+                return end;
+            }
             if self.goes_on(&mut s) {
                 continue;
             }
             let mut wakes = Vec::new();
             let mut did = false;
             for at in 0..2 {
-                match self.act(&mut s, at, false) {
+                match self.act(&mut s, at) {
                     Acted::Did => did = true,
                     Acted::Waits(until) => wakes.push(until),
                     Acted::Nothing => {}
@@ -1286,7 +1363,11 @@ impl SandboxLife {
                 let since = *idle_since.entry((vm.id, resting)).or_insert(s.now);
                 if since + waits > s.now {
                     wakes.push(since + waits);
-                } else if resting == Some(true) || resting.is_none() {
+                } else if resting == Some(false) {
+                    // It was told something meanwhile, and waits afresh.
+                    idle_since.insert((vm.id, resting), s.now);
+                    wakes.push(s.now + waits);
+                } else {
                     limited.push((at, resting.is_none()));
                     idle_since.remove(&(vm.id, resting));
                 }
@@ -1308,16 +1389,16 @@ impl SandboxLife {
             };
             s.now = next;
         }
-        self.end(&s, rests)
+        match rests {
+            true => self.end(&s),
+            false => End::NEVER,
+        }
     }
 
-    fn end(&self, s: &State, rests: bool) -> End {
+    fn end(&self, s: &State) -> End {
         let about = |at: usize| s.devices[at].on;
-        let knows = |at: usize| s.devices[at].list.get(ENTRY).is_some();
-        let forgot = |at: usize| {
-            let entry = s.devices[at].list.entry(ENTRY);
-            entry.is_some_and(|entry| entry.value.is_none())
-        };
+        let knows = |at: usize| kept(&s.devices[at].list).is_some();
+        let forgot = |at: usize| deleted(&s.devices[at].list);
         let any_forgot = (0..2).any(|at| about(at) && forgot(at));
         let wanting = |at: usize| about(at) && knows(at) && s.devices[at].wants();
         let serves = |at: usize| {
@@ -1328,14 +1409,21 @@ impl SandboxLife {
             })
         };
         let wanted = (0..2).any(wanting);
+        // Its work is on a device that is off, or it is told already and
+        // that device has not said so.
+        let waits = (0..2).any(|at| s.devices[at].task && !about(at));
         let stopped_by_somebody = self.ways().stops_itself || (0..2).any(about);
         End {
-            rests,
-            awake: s.seen.vanished || any_forgot || (0..2).all(|at| !wanting(at) || serves(at)),
+            rests: true,
+            awake: s.seen.vanished
+                || any_forgot
+                || waits
+                || (0..2).all(|at| !wanting(at) || serves(at)),
             asleep: wanted
                 || !stopped_by_somebody
                 || s.vms.iter().all(|vm| vm.power == Power::Asleep),
-            gone: !any_forgot || s.vms.is_empty(),
+            gone: !(any_forgot || s.seen.deleted_on.is_some_and(about))
+                || s.vms.is_empty() && (0..2).all(|at| !about(at) || !knows(at)),
             one: s.vms.len() <= 1,
             same: !Self::share(s) || s.devices[0].list == s.devices[1].list,
             heard: (0..2).all(|at| {
@@ -1360,26 +1448,45 @@ impl SandboxLife {
             s = next.expect("the path is one of this model's");
         }
         let mut states = Vec::new();
-        self.left_alone(&s, |state| states.push(state.clone()));
+        self.left_alone(&s, |state, _| {
+            states.push(state.clone());
+            None
+        });
         states
     }
 
-    /// How the world stands once left alone from `s`: judged once for all
-    /// the promises about it, which are asked one after another.
+    /// How the world stands once left alone from `s`. Left alone, a world
+    /// goes one way only, so each state on the way ends as `s` does; they
+    /// are remembered, and a state met again before its end is known is a
+    /// round without end.
     fn ends(&self, s: &State) -> End {
         thread_local! {
-            static LAST: RefCell<Option<(u64, End)>> = const { RefCell::new(None) };
+            static ENDS: RefCell<HashMap<u64, End>> = RefCell::default();
         }
-        let mut hasher = DefaultHasher::new();
-        s.hash(&mut hasher);
-        let of = hasher.finish();
-        LAST.with_borrow_mut(|last| match last {
-            Some((held, end)) if *held == of => *end,
-            _ => {
-                let end = self.left_alone(s, |_| {});
-                *last = Some((of, end));
-                end
+        ENDS.with_borrow_mut(|ends| {
+            if ends.len() > MOST_REMEMBERED {
+                ends.clear();
             }
+            let of = |s: &State, waited: Option<&Waited>| {
+                let mut hasher = DefaultHasher::new();
+                (self.kind, self.plant, s, waited).hash(&mut hasher);
+                hasher.finish()
+            };
+            let mut way = vec![of(s, None)];
+            if let Some(end) = ends.get(&way[0]) {
+                return *end;
+            }
+            let end = self.left_alone(s, |s, waited| {
+                let at = of(s, Some(waited));
+                let end = ends.get(&at).copied();
+                if end.is_none() {
+                    ends.insert(at, End::NEVER);
+                    way.push(at);
+                }
+                end
+            });
+            ends.extend(way.into_iter().map(|at| (at, end)));
+            end
         })
     }
 }
@@ -1406,6 +1513,7 @@ impl Machine for SandboxLife {
 
     fn actions(&self, s: &State, out: &mut Vec<Action>) {
         let n = &s.counts;
+        let behind = Self::share(s) && s.devices[0].list != s.devices[1].list;
         for at in 0..2 {
             let dev = &s.devices[at];
             if !dev.on {
@@ -1417,18 +1525,14 @@ impl Machine for SandboxLife {
                     device: at,
                     arrives: false,
                 });
-                if dev
-                    .flight
-                    .as_ref()
-                    .is_some_and(|call| call.what != Do::List)
-                {
+                if dev.flight.is_some() {
                     out.push(Action::Off {
                         device: at,
                         arrives: true,
                     });
                 }
             }
-            if dev.list.get(ENTRY).is_some() {
+            if kept(&dev.list).is_some() {
                 if n.messages < self.messages && dev.to_send.is_none() {
                     out.push(Action::Write(at));
                 }
@@ -1451,7 +1555,7 @@ impl Machine for SandboxLife {
                         Action::GoesLate(at),
                     ]);
                 }
-            } else {
+            } else if n.made < MADE || !behind {
                 out.push(Action::Acts(at));
             }
             out.extend([
@@ -1547,6 +1651,7 @@ impl Machine for SandboxLife {
     fn next(&self, state: &State, action: &Action) -> Option<State> {
         let mut next = state.clone();
         let s = &mut next;
+        s.seen.just = Just::default();
         let vm = |s: &State, id: u8| s.vms.iter().position(|vm| vm.id == id);
         let done = match *action {
             Action::Write(at) => {
@@ -1568,8 +1673,12 @@ impl Machine for SandboxLife {
                 let dev = &mut s.devices[at];
                 dev.deleted = dev.knows().map(|(kept, _)| kept);
                 dev.change(at, ENTRY, None, now);
+                if !self.planted(Plant::DeletesInPlace) {
+                    dev.change(at, DELETED, Some(Vec::new()), now);
+                }
                 (dev.to_send, dev.typing, dev.task) = (None, false, false);
                 s.seen.deleted = true;
+                s.seen.deleted_on = Some(at);
                 true
             }
             Action::Remove => {
@@ -1597,8 +1706,9 @@ impl Machine for SandboxLife {
                 true
             }
             Action::Acts(at) => {
-                self.act(s, at, true);
-                next != *state
+                let was = s.devices[at].clone();
+                self.act(s, at);
+                s.devices[at] != was
             }
             Action::Answered(at) => self.answer(s, at, None),
             Action::AnswerLost(at) | Action::NeverHeard(at) | Action::GoesLate(at) => {
@@ -1715,6 +1825,9 @@ impl Machine for SandboxLife {
                 strays
             }
         };
+        // Any wait may be over by the next step, as when the person asks again.
+        next.devices.iter_mut().for_each(|dev| dev.device.try_now());
+        (0..2).for_each(|at| self.notices(&mut next, at));
         done.then_some(next)
     }
 
@@ -1795,34 +1908,34 @@ impl Machine for SandboxLife {
             ),
             Property::sometimes(
                 "a sandbox going to sleep refuses a message, which its device keeps",
-                |model, s: &State| model.messages == 0 || s.seen.refused_at_rest,
+                |model, s: &State| model.messages == 0 || s.seen.just.refused_at_rest,
             ),
             Property::sometimes(
                 "a sandbox that forgot everything asleep wakes and its devices keep their copies",
                 |model, s: &State| {
                     model.kind == Kind::Keeps
                         || model.messages == 0
-                        || s.seen.woke_forgetful_and_kept
+                        || s.seen.just.woke_forgetful_and_kept
                 },
             ),
             Property::sometimes(
                 "a sandbox that may have gone back says so",
-                |model, s: &State| model.cuts == 0 || s.seen.raised,
+                |model, s: &State| model.cuts == 0 || s.seen.just.raised,
             ),
             Property::sometimes("a start calls a stop off", |model, s: &State| {
-                model.messages == 0 || s.seen.called_off
+                model.messages == 0 || s.seen.just.called_off
             }),
             Property::sometimes(
                 "a machine asked for twice is found by its name",
-                |model, s: &State| model.lost == 0 || s.seen.found_by_name,
+                |model, s: &State| model.lost == 0 || s.seen.just.found_by_name,
             ),
             Property::sometimes(
                 "a machine its device could not delete is tidied away",
-                |model, s: &State| !model.deletes || model.offs == 0 || s.seen.tidied,
+                |model, s: &State| !model.deletes || model.offs == 0 || s.seen.just.tidied,
             ),
             Property::sometimes(
                 "a call is carried out after its caller gave up on it",
-                |model, s: &State| model.lost == 0 || s.seen.late_came,
+                |model, s: &State| model.lost == 0 || s.seen.just.late_came,
             ),
         ]
     }

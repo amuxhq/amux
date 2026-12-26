@@ -50,7 +50,7 @@ fn probe() {
                     let states = model.told_alone(&path.actions);
                     println!("    alone, {} steps:", states.len());
                     for state in states.iter().take(n("alone")) {
-                        println!("    {state:?}");
+                        println!("    {}", format!("{state:?}").replace("\n       ", " | "));
                     }
                 }
             }

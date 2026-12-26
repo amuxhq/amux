@@ -106,6 +106,7 @@ impl ProfileRuntime {
             os::fs::write_durably(&path, &bytes)
         })
         .await
+        .flatten()
         .map_err(|error| failed(&error))?;
 
         let edge = self

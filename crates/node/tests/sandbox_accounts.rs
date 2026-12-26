@@ -334,3 +334,42 @@ async fn a_checkouts_env_files_are_offered_and_the_picked_ones_kept() {
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
 }
+
+/// What a sandbox is to be handed is kept on the drive before anything is
+/// said to have started: where it cannot be, there is no chat to open that
+/// nothing would ever answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_cannot_be_written_down_is_not_started() {
+    let install = Install::new();
+    let daemon = node::start(install.serving("boot-1", quiet_launch()), None)
+        .await
+        .unwrap();
+    let runtime = runtime(&daemon, &install);
+    let account = wire::SharedSandboxProvider {
+        kind: Kind::Boat as i32,
+        ..Default::default()
+    };
+    let name = format!("sandbox-provider/{}", uuid::Uuid::new_v4());
+    let account = prost::Message::encode_to_vec(&account);
+    runtime.shared().set(&name, account).unwrap();
+    std::fs::write(runtime.dir().join("sandbox-tasks"), "in the way").unwrap();
+    let mut service = wire::sandbox_service_client(addressed(&runtime, "amux.local").await);
+    let asked = wire::StartTaskRequest {
+        sandbox_id: vec![7; 16],
+        repository: "example.com/acme/shop".into(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: vec![8; 16],
+            provider: "claude".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let refused = service.start_task(asked).await.unwrap_err();
+    assert!(
+        refused.message().starts_with("starting a sandbox: "),
+        "{refused}"
+    );
+    let kept = runtime.shared().read(|list| list.under("sandbox/").count());
+    let chat = runtime.read_store(|store| store.agent_by_id(&[8; 16]).unwrap());
+    assert_eq!((kept, chat.await.unwrap()), (0, None));
+}

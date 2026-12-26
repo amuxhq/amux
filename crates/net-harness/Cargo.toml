@@ -50,6 +50,7 @@ analytics = { workspace = true }
 app-core = { workspace = true }
 app-driver = { workspace = true }
 app-phone = { workspace = true }
+async-trait = { workspace = true }
 interpret = { workspace = true, features = ["testkind"] }
 sandbox-core = { workspace = true }
 sandbox-providers = { workspace = true }

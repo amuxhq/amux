@@ -51,6 +51,10 @@ pub const APPLY: &str = "command -v amux >/dev/null \\
   || curl -fsSL https://amux.sh/install | sh -s -- --into /usr/local/bin >&2
 exec amux internal sandbox apply";
 
+/// What is run on a machine no device knows, to hear whose it is: it prints
+/// what the shared list would hold of the sandbox.
+pub const WHOSE: &str = "amux internal sandbox whose";
+
 /// Whether [`APPLY`] worked, or why the machine is to be told again.
 pub fn told(ran: &RunOutput) -> Result<(), ProviderError> {
     if ran.exit_code == 0 {

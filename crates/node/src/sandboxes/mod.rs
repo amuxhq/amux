@@ -35,6 +35,7 @@ use crate::shared::sandboxes::{SANDBOX, entries, is_deleted, sandboxes};
 use crate::{HostId, pairing};
 
 mod asked;
+mod chores;
 mod task;
 mod tend;
 
@@ -113,12 +114,14 @@ impl Unit {
 /// Every sandbox this device knows.
 pub(crate) struct Sandboxes {
     units: Mutex<BTreeMap<HostId, Arc<Unit>>>,
+    strangers: watch::Sender<chores::Strangers>,
 }
 
 impl Sandboxes {
     pub(crate) fn new() -> Self {
         Self {
             units: Mutex::default(),
+            strangers: watch::Sender::default(),
         }
     }
 
@@ -140,6 +143,7 @@ impl ProfileRuntime {
         tokio::spawn(async move {
             // Dropped with this one, which is aborted as the profile stops.
             let mut tasks = JoinSet::new();
+            tasks.spawn(chores::keep_up(runtime.clone()));
             loop {
                 let Some(me) = runtime.upgrade() else { return };
                 hosts.borrow_and_update();

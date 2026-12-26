@@ -301,15 +301,23 @@ impl SandboxService for Sandboxes {
 
     async fn recover_machine(
         &self,
-        _: Request<RecoverMachineRequest>,
+        request: Request<RecoverMachineRequest>,
     ) -> Result<Response<RecoverMachineResponse>, Status> {
-        Err(not_yet("recovering a machine"))
+        let runtime = self.of_a_person(&request)?;
+        let asked = request.into_inner();
+        let done = runtime.recover_machine(&asked.provider_id, &asked.name);
+        done.await.map_err(status)?;
+        Ok(Response::new(RecoverMachineResponse {}))
     }
 
     async fn delete_machine(
         &self,
-        _: Request<DeleteMachineRequest>,
+        request: Request<DeleteMachineRequest>,
     ) -> Result<Response<DeleteMachineResponse>, Status> {
-        Err(not_yet("deleting a machine"))
+        let runtime = self.of_a_person(&request)?;
+        let asked = request.into_inner();
+        let done = runtime.delete_machine(&asked.provider_id, &asked.name);
+        done.await.map_err(status)?;
+        Ok(Response::new(DeleteMachineResponse {}))
     }
 }

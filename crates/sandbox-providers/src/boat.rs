@@ -190,6 +190,10 @@ struct Sandbox {
     /// Its disk was cleared, though it is still listed.
     #[serde(default)]
     data_expired_at: Option<String>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    stopped_at: Option<String>,
 }
 
 impl Sandbox {
@@ -222,6 +226,8 @@ impl Sandbox {
             name: MachineName(self.label(NAME)?.clone()),
             power: self.power(),
             id: MachineRef(self.id),
+            made_at: ms(self.created_at.as_deref()),
+            asleep_since: ms(self.stopped_at.as_deref()),
             said: self.error.unwrap_or(self.state),
         })
     }
@@ -292,6 +298,12 @@ impl Refused {
             },
         }
     }
+}
+
+/// A time as boat writes it, `2026-12-26T05:04:46.097Z`.
+fn ms(time: Option<&str>) -> Option<u64> {
+    let time: jiff::Timestamp = time?.parse().ok()?;
+    time.as_millisecond().try_into().ok()
 }
 
 fn busy(said: impl Into<String>) -> ProviderError {
@@ -437,6 +449,8 @@ impl SandboxProvider for Boat {
             name: name.clone(),
             power: made.sandbox.power(),
             id: MachineRef(made.sandbox.id),
+            made_at: ms(made.sandbox.created_at.as_deref()),
+            asleep_since: None,
             said: made.sandbox.state,
         })
     }

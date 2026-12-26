@@ -42,7 +42,11 @@ impl Places {
 /// Programs already running keep what they started with, but for Codex and
 /// Git, which look again. With no values at all, nothing is left of any.
 pub fn apply(places: &Places, values: &[SharedValue]) -> io::Result<()> {
-    let inside = sign_ins::inside::inside(&held(values));
+    let mut inside = sign_ins::inside::inside(&held(values));
+    // Agents run as root here. Claude Code refuses root any launch that may
+    // come to skip permissions, as every one of amux's may, unless it is told
+    // that the machine is a sandbox.
+    inside.variables.insert("IS_SANDBOX".into(), "1".into());
     os::fs::create_private_dir(&places.private)?;
     agent_dir::given::write(&places.given(), &inside.variables)?;
     put(&places.github_token(), inside.github_token.as_deref())?;
@@ -217,6 +221,8 @@ mod tests {
         assert!(places.codex_auth().exists());
         assert!(!git(&["credential", "fill"]).contains("password"));
         apply(&places, &[]).unwrap();
+        let given = std::fs::read_to_string(places.given()).unwrap();
+        assert!(given.contains("IS_SANDBOX=1\0"), "{given:?}");
         for file in [
             places.given(),
             places.git_settings.clone(),

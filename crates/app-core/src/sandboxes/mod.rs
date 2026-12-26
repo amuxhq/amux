@@ -35,7 +35,7 @@ pub use view::{
 };
 use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
 
-use crate::kit::{Edit, Failure, Outcome, ProfileId, Told};
+use crate::kit::{Edit, Failure, Listening, Outcome, ProfileId, Told};
 use crate::{Offer, Why};
 
 /// A label, and what pressing it does.
@@ -111,6 +111,8 @@ pub enum SandboxesAct {
     OpenChat(ByteKey),
     StartWithoutSetup(ByteKey),
     UseBigger(ByteKey),
+    /// Has one that never answered started once more.
+    TryAgain(ByteKey),
     /// Says no more of what is wrong with it, here.
     NotNow(ByteKey),
     /// Another agent in the place of one whose sandbox is gone.
@@ -165,6 +167,7 @@ impl From<MachineSize> for wire::SandboxSize {
 pub struct Sandboxes {
     sheet: Option<Sheet>,
     doing: Vec<Doing>,
+    trying: Vec<Trying>,
     /// What was not done, oldest first: what, and why.
     troubles: VecDeque<(String, String)>,
     /// What the person has seen and put aside, by sandbox.
@@ -180,6 +183,15 @@ enum Sheet {
     Disconnect(Vec<u8>),
     DeleteMachine { provider: Vec<u8>, name: String },
     RaiseLimit(Vec<u8>),
+}
+
+/// A sandbox that is wanted once more, for as long as it takes to come up.
+#[derive(Debug)]
+struct Trying {
+    sandbox: Vec<u8>,
+    wanted: Listening<wire::WantAwakeResponse>,
+    /// It was let go once more after it had begun.
+    begun: bool,
 }
 
 /// A change on its way.
@@ -328,6 +340,9 @@ impl<'a> Known<'a> {
 impl Sandboxes {
     /// Whether the same was asked for and is on its way.
     fn busy(&self, act: &SandboxesAct) -> bool {
+        if let SandboxesAct::TryAgain(sandbox) = act {
+            return self.trying.iter().any(|one| one.sandbox == sandbox.0);
+        }
         self.doing.iter().any(|doing| doing.act == *act)
     }
 

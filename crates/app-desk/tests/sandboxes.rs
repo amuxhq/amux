@@ -837,6 +837,11 @@ fn what_is_wrong_says_so_once_with_what_to_do() {
             "This sandbox is nearly out of room.",
             &["Not Now"],
         ),
+        (
+            Of::NeverAnswered,
+            "This sandbox started but didn’t answer, so amux stopped it.",
+            &["Try Again"],
+        ),
         (Of::SetUpFailed, "shop isn’t fully set up.", &[]),
     ] {
         let says = desk.sandbox_in_trouble(trouble);
@@ -889,6 +894,39 @@ fn each_button_of_a_trouble_does_what_it_says() {
     desk.choose(&gone, "Start a New Agent");
     assert_eq!(desk.new_page().place, RunsIn::NewSandbox);
     assert_eq!(desk.its_sandbox().repository.as_deref(), Some("shop"));
+}
+
+#[test]
+fn one_that_never_answered_is_wanted_once_more_until_it_is_up() {
+    let mut desk = desk();
+    let agent = desk.in_chat();
+    let awake = |desk: &Desk| desk.laptop.of_sandboxes(|at| at.awake.clone());
+    let stopped = |at: &mut SandboxStatus| {
+        at.trouble = SandboxTrouble::NeverAnswered as i32;
+        at.power = SandboxPower::Asleep as i32;
+    };
+    let starts = |at: &mut SandboxStatus| at.power = SandboxPower::Starting as i32;
+    desk.sandbox_is(stopped);
+    let says = desk.chat_says().expect("it says so");
+    assert!(awake(&desk).is_empty());
+    desk.choose(&says.buttons, "Try Again");
+    assert_eq!(awake(&desk), std::slice::from_ref(&agent.host));
+    let says = desk.chat_says().expect("nothing came of it yet");
+    assert_eq!(says.buttons[0].act, Offer::Disabled(Why::Working));
+    desk.sandbox_is(starts);
+    assert_eq!(desk.chat_says(), None);
+    assert_eq!(awake(&desk).len(), 1, "it is wanted until it is up");
+    desk.sandbox_is(|_| {});
+    assert!(awake(&desk).is_empty());
+    // One that does not answer again can be tried again.
+    desk.sandbox_is(stopped);
+    let again = desk.chat_says().expect("it says so again").buttons;
+    desk.choose(&again, "Try Again");
+    desk.sandbox_is(starts);
+    desk.sandbox_is(stopped);
+    assert!(awake(&desk).is_empty());
+    let says = desk.chat_says().expect("it says so again");
+    assert!(matches!(says.buttons[0].act, Offer::Ready(_)));
 }
 
 #[test]

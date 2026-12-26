@@ -172,6 +172,9 @@ pub(super) fn server_offline(server: &str) -> String {
     format!("{server} is offline. This starts when it’s back.")
 }
 
+pub(super) const NEVER_ANSWERED: &str =
+    "This sandbox started but didn’t answer, so amux stopped it.";
+
 pub(super) fn gone(provider: &str) -> String {
     format!("{provider} no longer has this sandbox.")
 }

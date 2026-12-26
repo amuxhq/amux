@@ -7,7 +7,7 @@ use app_core::kit::{ChatId, Effect, FileBytes, HostNews, Input, Kind};
 use app_core::message::{MessageAct, NotAttachedWhy, Picked};
 use app_core::new_agent::{
     AgentChoice, DeviceChoice, FolderGroupOf, FoldersAct, FoldersView, Manner, NewAgentAct,
-    NewAgentView, Offered, PlaceRow, UnsureStart, WhyNot,
+    NewAgentView, Offered, PlaceRow, RunsIn, UnsureStart, WhyNot,
 };
 use app_core::{Act, ChatPane, FieldId, NewAgentPick, Offer, Page, RowKind, Why};
 use app_desk::{Beside, DeskConfig, DeskCore, DeskIntent, PickerAct, PickerRow, PickerWay, Rail};
@@ -1194,12 +1194,12 @@ fn a_new_worktree_is_made_where_the_folder_is_a_repository_and_stays_chosen() {
     desk.w.advance(1_000);
     desk.laptop.agent_in("plain-first", "~/plain");
     desk.w.settle();
-    desk.act(NewAgentAct::NewWorktree(true));
+    desk.act(NewAgentAct::RunIn(RunsIn::NewWorktree));
     desk.take("plain");
-    assert_eq!(desk.page().new_worktree, None);
+    assert_eq!(desk.page().worktree().map(|(on, _)| on), None);
     desk.laptop.repo("web");
     desk.take("web");
-    assert_eq!(desk.page().new_worktree, Some(true));
+    assert_eq!(desk.page().place, RunsIn::NewWorktree);
     desk.start("fix the login");
     let folder = desk.row_of(&desk.only()).folder;
     assert_ne!(folder, desk.laptop.home().join("web").to_str().unwrap());
@@ -1213,7 +1213,7 @@ fn a_new_worktree_is_not_asked_for_outside_a_repository() {
     desk.w.advance(1_000);
     desk.laptop.agent_in("plain-first", "~/plain");
     desk.w.settle();
-    desk.act(NewAgentAct::NewWorktree(true));
+    desk.act(NewAgentAct::RunIn(RunsIn::NewWorktree));
     desk.take("plain");
     desk.start("fix the login");
     let plain = desk.laptop.home().join("plain");
@@ -1229,10 +1229,10 @@ fn nothing_starts_where_the_workspace_could_not_be_made() {
     desk.laptop.agent_in("bare-first", "~/bare");
     desk.w.settle();
     desk.take("bare");
-    desk.act(NewAgentAct::NewWorktree(true));
+    desk.act(NewAgentAct::RunIn(RunsIn::NewWorktree));
     desk.start("fix the login");
     assert!(!refused(desk.page()).is_empty());
-    assert_eq!(desk.page().new_worktree, Some(true));
+    assert_eq!(desk.page().place, RunsIn::NewWorktree);
     assert_eq!(desk.written(), "fix the login");
     assert_eq!(desk.started(), []);
 }
@@ -1502,7 +1502,7 @@ fn the_next_page_is_empty_in_the_same_place() {
     desk.on("studio");
     desk.pick_agent("Codex");
     desk.pick(NewAgentPick::Permission(Some("full-access".to_owned())));
-    desk.act(NewAgentAct::NewWorktree(true));
+    desk.act(NewAgentAct::RunIn(RunsIn::NewWorktree));
     desk.name("fix-login");
     desk.start("fix the login");
     desk.open_page();
@@ -1511,7 +1511,7 @@ fn the_next_page_is_empty_in_the_same_place() {
         (&*desk.agent().name, desk.permission()),
         ("Codex", "full-access")
     );
-    assert_eq!(desk.page().new_worktree, Some(true));
+    assert_eq!(desk.page().place, RunsIn::NewWorktree);
     assert!(desk.page().blank);
     let name = FieldId::NewAgentName(desk.profile());
     assert_eq!(desk.app.written(&name).text, "");

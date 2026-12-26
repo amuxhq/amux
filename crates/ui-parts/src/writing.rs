@@ -42,6 +42,9 @@ pub fn notice(notice: &Notice, agent: &str) -> String {
     match notice {
         Notice::NotSent(refused) => format!("Not sent: {}", refusal(refused)),
         Notice::NotAttached(file) => not_attached(file),
+        Notice::AnswerTooLate => {
+            "Your answer came too late. The agent is carrying on, and may ask again.".to_owned()
+        }
         Notice::NoLongerWaiting => "The agent had already started on it.".to_owned(),
         Notice::NotConfirmed => "The connection dropped before the agent answered.".to_owned(),
         Notice::NoSuchCommand {

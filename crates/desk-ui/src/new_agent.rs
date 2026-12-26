@@ -3,13 +3,16 @@
 //! agent is to run. Sending starts it, and the page becomes its chat.
 
 use app_core::card::AgentSetting;
-use app_core::kit::{KeysTarget, Offer as Offered};
-use app_core::new_agent::{AgentChoice, NewAgentAct, NewAgentView, Offered as Told};
-use app_core::{Act, SettingsView, Why};
+use app_core::kit::{KeysTarget, KeysWanted, Offer as Offered};
+use app_core::new_agent::{
+    AgentChoice, NewAgentAct, NewAgentView, NewSandboxView, Offered as Told, RunsIn, StartFromView,
+    StartRow,
+};
+use app_core::{Act, ByteKey, FieldId, SettingsView, Why};
 use app_desk::{DeskIntent, DeskScreen, PickerAct, PickerView};
 use gui::el::{
-    self, Align, El, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, rich, row, space,
-    words,
+    self, Align, El, Item, Offer, Opens, by_hand, column, layers, mark, maybe, nothing, rich, row,
+    scroll, space, words,
 };
 use gui::geom::rect;
 use gui::text::span;
@@ -18,11 +21,14 @@ use gui::window::accesskit::Role;
 
 use crate::chat::{FOOT, column_in};
 use crate::composer::{attach, chips, frame, message_field, round, with_code};
-use crate::controls::{Controls, dismiss, help, small_switch, typed_in};
+use crate::controls::{Controls, dismiss, help, line_across, popover, typed_in};
+use crate::fields::line_field;
+use crate::forms::{card, tick};
 use crate::marks::provider_mark;
 use crate::picker::{chip, close, face, panel};
 use crate::pictures::{Pictures, pictured};
 use crate::places::places;
+use crate::sandboxes::notice_card;
 use crate::theme::*;
 use crate::tile::tile;
 use crate::words::{composer as says, facts, fleet, keys_said, new_agent as said, notices, offer};
@@ -84,11 +90,11 @@ pub fn new_agent(desk: &DeskScreen, pictures: &Pictures, mac: bool) -> El<Do> {
 
 fn heading(page: &NewAgentView) -> El<Do> {
     let plain = |said: &str| span(said.to_owned(), HEADING, TEXT);
-    let heading = match &page.folder {
-        Some(folder) => rich([
+    let heading = match said::built_in(page) {
+        Some(name) => rich([
             plain(said::HEADING),
             plain(" in "),
-            span(folder.name.clone(), HEADING.weight(SEMIBOLD), TEXT),
+            span(name.to_owned(), HEADING.weight(SEMIBOLD), TEXT),
             plain("?"),
         ]),
         None => rich([plain(said::HEADING), plain("?")]),
@@ -121,13 +127,232 @@ fn notes(page: &NewAgentView, device: Option<&str>) -> El<Do> {
         },
     );
     let stands = said::stands(page, device).into_iter().map(quiet);
-    let all = [once].into_iter().chain(stands);
+    let all = [once]
+        .into_iter()
+        .chain(stands)
+        .chain([sandbox_first(page)]);
     column(all.collect::<Vec<_>>()).gap(6.0)
 }
 
-/// Where the agent is to run: its folder and device, and whether it gets a
-/// workspace of its own.
+/// Where the agent is to run: its folder and device or its repository, what
+/// of that it has to itself, and what it starts from.
 fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
+    let of = match &page.sandbox {
+        Some(sandbox) => repository(sandbox),
+        None => folder(desk, page),
+    };
+    let more = [runs_in(page), starts_from(desk, page)];
+    let choices: Vec<_> = [of].into_iter().chain(more.into_iter().flatten()).collect();
+    let count = choices.len();
+    let on_it = by_hand(choices, move |room| {
+        const APART: f32 = 2.0;
+        let mut order: Vec<_> = (0..count).map(|at| (room.natural(at), at)).collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Where they do not all fit, the widest gives way and a short name
+        // stays whole.
+        let mut left = room.width - APART * (count - 1) as f32;
+        let mut widths = vec![0.0; count];
+        for (n, (wide, at)) in order.into_iter().enumerate() {
+            widths[at] = wide.min(left / (count - n) as f32).max(0.0);
+            left -= widths[at];
+        }
+        let mut x = 0.0;
+        for (at, width) in widths.into_iter().enumerate() {
+            let top = ((SHELF - BUTTON) / 2.0).round();
+            room.put(at, rect(x, top, width, BUTTON));
+            x += width + APART;
+        }
+        SHELF
+    })
+    .pad_xy(5.0, 0.0);
+    let corner = PANEL - 2.0;
+    column([on_it])
+        .fill(INSET)
+        .border(1.0, LINE)
+        .rounds([corner, corner, 0.0, 0.0])
+}
+
+/// A choice on the shelf, which opens a menu.
+fn choice(icon: El<Do>, name: El<Do>) -> El<Do> {
+    face(row([icon.stiff(), name]).gap(6.0))
+}
+
+/// The repository a sandbox is of.
+fn repository(sandbox: &NewSandboxView) -> El<Do> {
+    let chosen = sandbox.repositories.iter().find(|one| one.chosen);
+    let picture = match chosen.and_then(|one| one.mark.as_ref()) {
+        Some(mark) => tile(Some(mark), false, 16.0),
+        None => middle(mark(icons::FOLDER_GIT_2, 13.0, SECONDARY)).size(16.0, 16.0),
+    };
+    let (name, ink) = match &sandbox.repository {
+        Some(name) => (name.as_str(), TEXT),
+        None => ("Choose a Repository", SECONDARY),
+    };
+    let rows = (sandbox.repositories.iter())
+        .map(|one| Item::new(one.name.clone(), offer(&one.pick)).ticked(one.chosen));
+    let shown = words(span(name.to_owned(), BODY, ink)).cut_middle();
+    choice(picture, shown.most_width(NAME_MOST))
+        .name(format!("Repository: {name}"))
+        .menu(rows.collect())
+}
+
+/// The folder, a new worktree or a new sandbox; and for sandboxes what they
+/// run on.
+fn runs_in(page: &NewAgentView) -> Option<El<Do>> {
+    let now = page.places.iter().find(|at| at.chosen)?;
+    let icon = match now.place {
+        RunsIn::Folder => icons::FOLDER,
+        RunsIn::NewWorktree => icons::GIT_BRANCH,
+        RunsIn::NewSandbox => icons::BOX,
+    };
+    let runs_on = page.sandbox.as_ref().and_then(|it| it.runs_on.as_ref());
+    let name = match runs_on {
+        Some(on) => format!("{} on {on}", now.name),
+        None => now.name.clone(),
+    };
+    let places = (page.places.iter())
+        .map(|at| Item::new(at.name.clone(), offer(&at.pick)).ticked(at.chosen));
+    let mut items = vec![Item::Title("Where It Runs".to_owned())];
+    items.extend(places);
+    if let Some(sandbox) = page.sandbox.as_ref().filter(|it| it.runs_on.is_some()) {
+        items.push(Item::Title("Sandboxes Run On".to_owned()));
+        let on = sandbox.providers.iter();
+        items.extend(on.map(|at| Item::new(at.name.clone(), offer(&at.pick)).ticked(at.chosen)));
+        let more = sandbox.offers.iter();
+        items.extend(
+            more.map(|at| Item::new(format!("Connect {}…", at.name), offer(&at.connect.act))),
+        );
+    }
+    let shown = words(span(name.clone(), BODY, TEXT)).lines(1);
+    let shown = choice(mark(icon, 13.0, SECONDARY), shown)
+        .name(format!("Runs in: {name}"))
+        .help(&*now.detail)
+        .menu(items);
+    Some(shown)
+}
+
+/// The branch or pull request it starts from, and the list of others.
+fn starts_from(desk: &DeskScreen, page: &NewAgentView) -> Option<El<Do>> {
+    let from = page.start_from.as_ref()?;
+    let turn = offer(&from.turn);
+    let shown = face(
+        row([
+            words(span("from", BODY, SECONDARY)).lines(1).stiff(),
+            words(span(from.name.clone(), BODY, TEXT))
+                .cut_middle()
+                .most_width(NAME_MOST),
+        ])
+        .gap(5.0),
+    )
+    .name(format!("Starts from: {}", from.name))
+    .press(turn.clone());
+    let Offer::Ready(close) = turn else {
+        return Some(shown);
+    };
+    if !from.open {
+        return Some(shown);
+    }
+    let above = Opens::Beside(el::Beside {
+        below: false,
+        align: Align::Start,
+    });
+    let panel = start_points(&page.profile, from, desk.pages.keys.as_ref());
+    Some(shown.fill(HOVER).opens(above, close, panel))
+}
+
+/// What there is to start from, with a search over it that also takes one
+/// that is not listed.
+fn start_points(profile: &ByteKey, from: &StartFromView, keys: Option<&KeysWanted>) -> El<Do> {
+    const SEARCH: &str = "Branch or pull request";
+    let to = profile.clone();
+    let field = line_field(("start from", profile), &from.search, BODY, move |edit| {
+        Act::NewAgent(to.clone(), NewAgentAct::StartFromTyped(edit))
+    });
+    let field = field
+        .placeholder(SEARCH)
+        .on(Key::Enter, offer(&from.enter).ready().cloned());
+    let at = KeysTarget::Field(FieldId::StartFrom(profile.clone()));
+    let field = typed_in(field.el([]).name(SEARCH), at, keys);
+    let search = row([mark(icons::SEARCH, 15.0, SECONDARY).stiff(), field.grow()])
+        .gap(8.0)
+        .height(42.0)
+        .pad_xy(14.0, 0.0)
+        .leads_to_field();
+    let line = |at: &StartRow| {
+        let detail = maybe(at.detail.as_ref(), |detail| {
+            words(span(detail.clone(), SMALL, SECONDARY)).lines(1)
+        });
+        let ticked = maybe(at.chosen.then_some(icons::CHECK), |icon| {
+            mark(icon, 13.0, SECONDARY).stiff()
+        });
+        row([
+            column([words(span(at.name.clone(), BODY, TEXT)).lines(1), detail])
+                .gap(1.0)
+                .grow(),
+            ticked,
+        ])
+        .gap(8.0)
+        .pad_xy(8.0, 6.0)
+        .round(CONTROL)
+        .lights()
+        .name(&*at.name)
+        .role(Role::ListBoxOption)
+        .on(at.chosen)
+        .press(offer(&at.pick))
+    };
+    let mut rows: Vec<El<Do>> = from.branches.iter().map(line).collect();
+    if !from.pull_requests.is_empty() {
+        let title = "Carry On with a Pull Request";
+        let title = words(span(title, SMALL.weight(MEDIUM), SECONDARY)).lines(1);
+        rows.push(title.pads([10.0, 8.0, 4.0, 8.0]));
+        rows.extend(from.pull_requests.iter().map(line));
+    }
+    rows.extend(from.typed.iter().map(line));
+    let quiet = |said: String| words(span(said, SMALL, SECONDARY)).pad_xy(8.0, 6.0);
+    if from.looking {
+        rows.push(quiet("Looking for branches…".to_owned()));
+    }
+    rows.extend(from.said.clone().map(quiet));
+    let rows = scroll("start points", column(rows).pad(6.0)).most_height(340.0);
+    let panel = column([search, line_across(), rows]);
+    popover("Starts from", panel.width(380.0))
+}
+
+/// What a sandbox needs before it can start, or what happens first.
+fn sandbox_first(page: &NewAgentView) -> El<Do> {
+    let Some(sandbox) = &page.sandbox else {
+        return nothing();
+    };
+    if let Some(asks) = &sandbox.asks {
+        let title = words(span(asks.clone(), ROW.weight(MEDIUM), TEXT));
+        let offers = sandbox.offers.iter().map(crate::sandboxes::provider_offer);
+        return column([title.pad_xy(2.0, 0.0), card(offers)]).gap(8.0);
+    }
+    let first = maybe(sandbox.first.as_ref(), |first| {
+        let said = with_code(&first.words);
+        let ticks = first.env.iter().map(|file| {
+            let more = file.said.as_deref().unwrap_or_default();
+            tick(&file.path, more, file.on, offer(&file.turn))
+        });
+        let files = maybe(first.env_words.as_ref(), |over| {
+            column([
+                words(span(over.clone(), SMALL, SECONDARY)),
+                column(ticks.collect::<Vec<_>>()).gap(8.0),
+            ])
+            .gap(8.0)
+        });
+        column([said, files])
+            .gap(12.0)
+            .pad_xy(14.0, 12.0)
+            .fill(CARD)
+            .border(1.0, LINE)
+            .round(CARD_CORNER)
+    });
+    column([first, maybe(sandbox.notice.as_ref(), notice_card)]).gap(8.0)
+}
+
+/// The folder it works in, and on which device.
+fn folder(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
     let (picture, name, ink) = match &page.folder {
         Some(folder) => (
             match &folder.mark {
@@ -172,7 +397,7 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
         .name(called)
         .help(whole)
         .press(choose);
-    let place = match page.folders.as_ref() {
+    match page.folders.as_ref() {
         Some(folders) => {
             let above = Opens::Beside(el::Beside {
                 below: false,
@@ -189,34 +414,7 @@ fn shelf(desk: &DeskScreen, page: &NewAgentView) -> El<Do> {
             }
         }
         None => place,
-    };
-    let workspace = maybe(page.new_worktree, |on| {
-        let turn = Act::NewAgent(page.profile.clone(), NewAgentAct::NewWorktree(!on));
-        row([
-            small_switch(on),
-            words(span(said::WORKSPACE, BODY, SECONDARY)).lines(1),
-        ])
-        .gap(6.0)
-        .height(BUTTON)
-        .pad_xy(8.0, 0.0)
-        .stiff()
-        .round(CONTROL)
-        .lights()
-        .name(said::WORKSPACE)
-        .help(said::workspace(on))
-        .role(Role::Switch)
-        .on(on)
-        .press(Offer::Ready(turn.into()))
-    });
-    let on_it = row([place, workspace, space()])
-        .gap(2.0)
-        .height(SHELF)
-        .pad_xy(5.0, 0.0);
-    let corner = PANEL - 2.0;
-    column([on_it])
-        .fill(INSET)
-        .border(1.0, LINE)
-        .rounds([corner, corner, 0.0, 0.0])
+    }
 }
 
 fn composer(

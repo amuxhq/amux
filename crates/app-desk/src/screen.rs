@@ -222,6 +222,8 @@ pub struct MenuView {
     pub agents: DeskOffer,
     pub devices: DeskOffer,
     pub usage: DeskOffer,
+    /// Hidden where the daemon runs none.
+    pub sandboxes: DeskOffer,
     pub settings: DeskOffer,
     pub back: DeskOffer,
     pub forward: DeskOffer,
@@ -261,6 +263,7 @@ impl Default for MenuView {
             agents: off(),
             devices: off(),
             usage: off(),
+            sandboxes: Offer::Hidden,
             settings: off(),
             back: off(),
             forward: off(),

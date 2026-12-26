@@ -3,14 +3,15 @@ use std::collections::BTreeMap;
 use ui_state::AgentKey;
 use wire::{ByteKey, HostEntry};
 
-use super::folders::in_repository;
 use super::starts::Start;
 use super::{
-    Agent, Device, Folder, Manner, NewAgent, NewAgentAct, NewAgentNews, Page, Place, Target, WhyNot,
+    Agent, Device, Folder, Manner, NewAgent, NewAgentAct, NewAgentNews, Page, Place, RunsIn,
+    Target, WhyNot,
 };
 use crate::body::Chat;
 use crate::kit::{ChatId, Cx, Follow, ProfileId, Told};
 use crate::message::MessageAct;
+use crate::sandboxes::{Known, Sandboxes};
 use crate::{NewAgentChoices, NewAgentPick, Why};
 
 impl NewAgent {
@@ -20,6 +21,7 @@ impl NewAgent {
         act: NewAgentAct,
         manner: &Manner,
         chats: &mut BTreeMap<ChatId, Chat>,
+        sandboxes: &mut Sandboxes,
         cx: &mut Cx<'_>,
     ) -> Vec<NewAgentNews> {
         match act {
@@ -45,15 +47,37 @@ impl NewAgent {
                 self.page.picking = false;
                 self.pick(&agent, &pick);
             }
-            NewAgentAct::NewWorktree(on) => self.page.new_worktree = on,
+            NewAgentAct::RunIn(place) => {
+                if self.page.place != place {
+                    // A branch chosen for one is one of the other's too.
+                    self.page.place = place;
+                    self.page.why = None;
+                    self.close_start_from();
+                }
+            }
+            NewAgentAct::StartFrom(from) => self.start_from(from),
+            NewAgentAct::ChoosingFrom(on) => match on {
+                true => self.choosing_from = true,
+                false => self.close_start_from(),
+            },
+            NewAgentAct::StartFromTyped(edit) => self.searching.edit(edit),
+            NewAgentAct::AllowOutside(number) => self.page.allowed = Some(number),
+            NewAgentAct::Repository(address) => {
+                if self.page.repository.as_ref() != Some(&address) {
+                    self.page.repository = Some(address);
+                    self.page.from = super::StartPoint::Usual;
+                }
+            }
+            NewAgentAct::RunOn(provider) => self.page.provider = Some(provider.0),
+            NewAgentAct::TurnEnv { path, on } => self.turn_env(path, on),
             NewAgentAct::Picking(on) => self.page.picking = on,
             NewAgentAct::Like(agent) => self.like(profile, agent, cx.told()),
             NewAgentAct::Start(target) => {
                 let may = self.may_start(profile, manner, cx.told()).is_ok();
                 // The page may have moved on as the person pressed: what
                 // they saw is what they asked for.
-                if may && self.target().as_ref() == Some(&target) {
-                    return vec![self.start(profile, manner, chats, cx)];
+                if may && self.target(profile, cx.told()).as_ref() == Some(&target) {
+                    return vec![self.start(profile, manner, chats, sandboxes, cx)];
                 }
             }
             NewAgentAct::PutAwayNotices => {
@@ -103,6 +127,8 @@ impl NewAgent {
         }
         self.page.device = Device::On(device);
         self.page.folder = None;
+        self.page.repository = None;
+        self.page.from = super::StartPoint::Usual;
         self.page.why = None;
         // One nobody picked is chosen for the new device as for the first.
         self.page.agent.take_if(|agent| !agent.picked);
@@ -111,6 +137,11 @@ impl NewAgent {
 
     pub(super) fn in_folder(&mut self, device: Vec<u8>, path: String, in_repository: Option<bool>) {
         self.on_device(device);
+        // What was picked of another folder is not of this one.
+        if self.page.folder.as_ref().is_none_or(|at| at.path != path) {
+            self.page.repository = None;
+            self.page.from = super::StartPoint::Usual;
+        }
         self.page.folder = Some(Folder {
             path,
             in_repository,
@@ -164,17 +195,29 @@ impl NewAgent {
         else {
             return;
         };
-        self.page.device = Device::On(agent.host);
-        self.page.folder = Some(Folder {
-            path: row.folder.clone(),
-            in_repository: None,
-        });
+        let sandbox = Known::of(profile, told).and_then(|known| known.sandbox(&agent.host));
+        match sandbox {
+            Some(sandbox) => {
+                self.page.place = RunsIn::NewSandbox;
+                self.page.repository = Some(sandbox.repository.clone());
+                self.page.provider = Some(sandbox.provider_id.clone());
+            }
+            None => {
+                self.page.device = Device::On(agent.host);
+                self.page.folder = Some(Folder {
+                    path: row.folder.clone(),
+                    in_repository: None,
+                });
+                self.page.place = RunsIn::Folder;
+                self.page.repository = None;
+            }
+        }
+        self.page.from = super::StartPoint::Usual;
         self.page.agent = Some(Agent {
             id: row.provider.clone(),
             name: wire::agents::name_or_id(&row.provider).to_owned(),
             picked: true,
         });
-        self.page.new_worktree = false;
         self.page.why = None;
         self.page.start_afresh();
         let settings = row.status().settings.clone().unwrap_or_default();
@@ -195,10 +238,23 @@ impl NewAgent {
     // --- starting -------------------------------------------------------------
 
     /// What a press would start.
-    pub(super) fn target(&self) -> Option<Target> {
+    pub(super) fn target(&self, profile: &ProfileId, told: &Told) -> Option<Target> {
+        let place = self.place(profile, told);
+        let (on, of) = match place {
+            RunsIn::NewSandbox => (
+                self.provider(Known::of(profile, told)?)?,
+                self.repository(profile, told)?,
+            ),
+            RunsIn::Folder | RunsIn::NewWorktree => (
+                self.page.device.id()?.clone(),
+                self.page.folder.as_ref()?.path.clone(),
+            ),
+        };
         Some(Target {
-            device: ByteKey(self.page.device.id()?.clone()),
-            folder: self.page.folder.as_ref()?.path.clone(),
+            place,
+            on: ByteKey(on),
+            of,
+            from: self.page.from.clone(),
             agent: self.page.agent.as_ref()?.id.clone(),
         })
     }
@@ -210,9 +266,12 @@ impl NewAgent {
         told: &Told,
     ) -> Result<(), Why> {
         let page = &self.page;
-        let host = self.host(profile, told).ok_or(Why::NoDevice)?;
-        if !host.reachable() {
-            return Err(Why::OutOfReach);
+        let sandbox = self.place(profile, told) == RunsIn::NewSandbox;
+        if !sandbox {
+            let host = self.host(profile, told).ok_or(Why::NoDevice)?;
+            if !host.reachable() {
+                return Err(Why::OutOfReach);
+            }
         }
         if page.agent.is_none() {
             return Err(Why::NoAgent);
@@ -220,7 +279,9 @@ impl NewAgent {
         if manner.needs_words && page.message.is_blank() {
             return Err(Why::NothingWritten);
         }
-        if page.folder.is_none() {
+        if sandbox {
+            self.may_start_sandbox(profile, told)?;
+        } else if page.folder.is_none() {
             return Err(Why::NoFolder);
         }
         if let Err(problem) = page.called() {
@@ -247,16 +308,27 @@ impl NewAgent {
         profile: &ProfileId,
         manner: &Manner,
         chats: &mut BTreeMap<ChatId, Chat>,
+        sandboxes: &mut Sandboxes,
         cx: &mut Cx<'_>,
     ) -> NewAgentNews {
-        let host = self.host(profile, cx.told());
-        let folder = self.page.folder.as_ref();
-        let outside = folder.and_then(|folder| in_repository(folder, host)) == Some(false);
-        let asked = self.settings().map(|it| crate::ControlsSummary::asked(&it));
+        let told = cx.told();
+        let place = self.place(profile, told);
+        let kind = self.kind(profile, told);
+        if let RunsIn::NewSandbox = place
+            && let Some(env) = &self.env
+        {
+            let (repository, picked) = (env.repository.clone(), env.picked());
+            if !picked.is_empty() {
+                sandboxes.share_env(profile, repository, picked, cx);
+            }
+        }
+        let asked = self
+            .settings(place)
+            .map(|it| crate::ControlsSummary::asked(&it));
         let next = self.page.next();
         self.last = Some(next.place());
         let page = std::mem::replace(&mut self.page, next);
-        let start = Start::begin(profile, page, !outside, manner.first_message, chats, cx);
+        let start = Start::begin(profile, page, kind, manner.first_message, chats, cx);
         let chat = start.chat(profile);
         if let (Some(at), Some(asked)) = (chats.get_mut(&chat), asked) {
             at.card.asked_to_run = asked;
@@ -303,6 +375,7 @@ impl NewAgent {
         }
         if shown {
             self.settle_page(profile, manner, cx);
+            self.settle_place(profile, cx);
         }
         self.settle_folders(profile, cx);
         self.keep(profile, chats, cx);
@@ -313,6 +386,8 @@ impl NewAgent {
     /// wrote goes with them.
     fn left(&mut self) {
         self.choosing = None;
+        self.close_start_from();
+        self.env = None;
         self.not_changed = None;
         if self.page.message.is_blank() {
             self.page = match &self.last {
@@ -352,6 +427,9 @@ impl NewAgent {
                 self.page.device = Device::On(host.host_id().to_vec());
             }
         }
+        if self.place(profile, told) == RunsIn::NewSandbox {
+            self.settle_sandbox_agent(profile, told);
+        }
         let Some(host) = self.host(profile, told).cloned() else {
             return;
         };
@@ -388,6 +466,11 @@ impl NewAgent {
             .max_by_key(|agent| agent.status().phase_since_ms)
             .filter(|_| manner.last_at_work)
             .and_then(|agent| host.provider(&agent.provider));
+        // A sandbox has an agent of its own choosing with no device's.
+        let sandbox = self.page.place == RunsIn::NewSandbox;
+        if sandbox && self.page.agent.is_some() {
+            return;
+        }
         let next = last.unwrap_or(first);
         let was = self.page.agent.replace(Agent {
             id: next.provider.clone(),
@@ -411,7 +494,7 @@ impl Page {
     }
 
     /// The agent's settings go back to its device's own.
-    fn start_afresh(&mut self) {
+    pub(super) fn start_afresh(&mut self) {
         self.chosen = NewAgentChoices::default();
         self.copied = (None, None, None);
     }
@@ -421,7 +504,9 @@ impl Page {
             device: self.device.clone(),
             folder: self.folder.clone(),
             agent: self.agent.clone(),
-            new_worktree: self.new_worktree,
+            place: self.place,
+            repository: self.repository.clone(),
+            provider: self.provider.clone(),
         }
     }
 
@@ -430,7 +515,9 @@ impl Page {
             device: place.device,
             folder: place.folder,
             agent: place.agent,
-            new_worktree: place.new_worktree,
+            place: place.place,
+            repository: place.repository,
+            provider: place.provider,
             ..Self::default()
         }
     }
@@ -448,7 +535,8 @@ pub(super) fn devices<'a>(profile: &ProfileId, told: &'a Told) -> Vec<&'a HostEn
     let fleet = told.fleet(profile).newest();
     let hosts = fleet.into_iter().flat_map(|fleet| fleet.hosts());
     let mut hosts: Vec<_> = hosts
-        .filter(|host| host.trusted().is_some() && !platform(host).is_phone())
+        .filter(|host| host.trusted().is_some())
+        .filter(|host| !platform(host).is_phone() && !host.is_sandbox())
         .collect();
     hosts.sort_by_key(|host| (!host.here(), host.name().to_lowercase()));
     hosts

@@ -21,8 +21,8 @@ use ssh::Ssh;
 pub use view::{
     AddChoices, AddEnd, AddFailed, AddStep, AddStepView, AddTick, AddingView, AskFailed, AskView,
     CodeView, DeviceRow, DeviceTool, DeviceToolState, DevicesAround, DevicesProblem, DevicesView,
-    FoundThere, ListChange, Others, PairingStage, PairingView, SshOffer, SshQuestionView,
-    UnpairQuestion,
+    FoundThere, ListChange, Others, PairingStage, PairingView, ReplaceRow, ReplaceView, SshOffer,
+    SshQuestionView, UnpairQuestion,
 };
 use wire::ask_to_pair_request::Of;
 use wire::{ByteKey, HostEntry, answer_ask_request};
@@ -30,7 +30,9 @@ use wire::{ByteKey, HostEntry, answer_ask_request};
 pub use crate::Reach;
 use crate::accounts::AccountsAct;
 use crate::body::News;
-use crate::kit::{Cx, Edit, Failure, Follow, Outcome, ProfileId, Told};
+use crate::kit::{Cx, Edit, Effect, Failure, Follow, Outcome, ProfileId, Told};
+use crate::sandboxes::words::{self, Held};
+use crate::sandboxes::{Known, ProviderKind};
 use crate::{Act, Device, DeviceLine, DevicePlace, NotTaken, Offer, PairEnd, Why};
 
 /// What a person does to the device list, or with a device on it.
@@ -81,6 +83,9 @@ pub enum DevicesAct {
     UnpairOthers(bool),
     ConfirmUnpair,
     CancelUnpair,
+    /// Opens the page one of the things a lost device held is replaced on.
+    ReplaceHeld(u32),
+    PutAwayHeld,
     /// Takes off the list a device that already unpaired this one.
     Remove(ByteKey),
     /// Asks how to add the machine SSH reaches by this name: one listed,
@@ -126,6 +131,8 @@ pub struct Devices {
     stands: Option<Vec<u8>>,
     ssh: Ssh,
     unpairing: Option<Unpairing>,
+    /// What a device unpaired as lost held, and only replacing takes back.
+    held: Option<HeldThere>,
     changing: Vec<Changing>,
     problem: Option<(ListChange, String, NotTaken)>,
     /// What was new on the list while the person was in front of it, marked
@@ -144,6 +151,15 @@ struct Unpairing {
     others_too: bool,
     call: Option<Outcome<wire::UnpairResponse>>,
     failed: Option<NotTaken>,
+    /// The accounts sandboxes ran on, by id.
+    keys: Vec<(Vec<u8>, ProviderKind)>,
+}
+
+/// What a device that was unpaired held of the person's.
+#[derive(Debug)]
+struct HeldThere {
+    device: String,
+    things: Vec<Held>,
 }
 
 /// A change to the list on its way, with the device it is of.
@@ -268,6 +284,7 @@ impl Devices {
                         others_too: true,
                         call: None,
                         failed: None,
+                        keys: Vec::new(),
                     });
                 }
             }
@@ -282,14 +299,25 @@ impl Devices {
                 let others = unpair_others(profile, &unpairing.host, cx.told());
                 let request = wire::UnpairRequest {
                     host_id: unpairing.host.clone(),
-                    others_too: unpairing.others_too && !others.is_empty(),
+                    // With nobody else to ask about, this is everywhere: its
+                    // sandboxes forget the device too.
+                    others_too: unpairing.others_too || others.is_empty(),
                 };
                 unpairing.failed = None;
+                // Gone from the list by the time it is said what it was.
+                unpairing.keys = provider_kinds(profile, cx.told());
                 unpairing.call = Some(cx.profile(profile).change(request));
             }
             DevicesAct::CancelUnpair => {
                 self.unpairing.take_if(|unpairing| unpairing.call.is_none());
             }
+            DevicesAct::ReplaceHeld(at) => {
+                let held = self.held.as_ref()?.things.get(at as usize)?;
+                if let Some(url) = held.url {
+                    cx.effect(Effect::OpenUrl(url.to_owned()));
+                }
+            }
+            DevicesAct::PutAwayHeld => self.held = None,
             DevicesAct::Remove(host) => {
                 let name = unpaired_here(profile, &host.0, cx.told())?;
                 let request = wire::UnpairRequest {
@@ -491,7 +519,23 @@ impl Devices {
         };
         if let Some(landed) = cx.landed(&mut unpairing.call) {
             match landed {
-                Ok(_) => self.unpairing = None,
+                Ok(answer) => {
+                    let fleet = cx.told().fleet_so_far(profile);
+                    let host = fleet.and_then(|fleet| fleet.host(&unpairing.host));
+                    let device = host.map(|host| host.name().to_owned());
+                    let peer = || answer.peer.as_ref().map(|peer| peer.name.clone());
+                    let things = answer.to_replace.iter();
+                    let things: Vec<Held> = things
+                        .filter_map(|name| held(name, &unpairing.keys))
+                        .collect();
+                    if !things.is_empty() {
+                        self.held = Some(HeldThere {
+                            device: device.or_else(peer).unwrap_or_default(),
+                            things,
+                        });
+                    }
+                    self.unpairing = None;
+                }
                 Err(failure) => unpairing.failed = Some(failure.into()),
             }
             return;
@@ -662,6 +706,24 @@ impl Devices {
             choosing: self.ssh.choices(profile, signed_in_as(profile, told)),
             adding: self.ssh.view(profile, told),
             unpair: self.unpair_view(profile, &devices),
+            replace: self.held.as_ref().map(|held| ReplaceView {
+                title: format!("Replace What {} Had", held.device),
+                detail: format!(
+                    "{} is unpaired, and gets nothing new. Whoever has it may still have these.",
+                    held.device
+                ),
+                things: (held.things.iter().zip(0..))
+                    .map(|(thing, at)| ReplaceRow {
+                        name: thing.name.clone(),
+                        detail: thing.detail.to_owned(),
+                        open: match thing.url {
+                            Some(_) => ready(DevicesAct::ReplaceHeld(at)),
+                            None => Offer::Hidden,
+                        },
+                    })
+                    .collect(),
+                done: ready(DevicesAct::PutAwayHeld),
+            }),
             problem: self
                 .problem
                 .as_ref()
@@ -919,6 +981,42 @@ fn end_of(failure: Failure) -> PairEnd {
     }
 }
 
+fn provider_kinds(profile: &ProfileId, told: &Told) -> Vec<(Vec<u8>, ProviderKind)> {
+    let known = Known::of(profile, told).into_iter();
+    let providers = known.flat_map(|known| &known.said.providers);
+    let kinds = providers.filter_map(|at| {
+        let kind = ProviderKind::of(at.kind())?;
+        Some((at.provider_id.clone(), kind))
+    });
+    kinds.collect()
+}
+
+/// Something a lost device held, by its name on the list the person's
+/// devices share.
+fn held(name: &str, keys: &[(Vec<u8>, ProviderKind)]) -> Option<Held> {
+    let (sort, rest) = name.split_once('/')?;
+    match sort {
+        "sign-in" => Some(words::held_program(rest)),
+        "sandbox-provider" => {
+            let hex = |id: &[u8]| {
+                id.iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+            };
+            let plain = rest.replace('-', "").to_lowercase();
+            let (_, kind) = keys.iter().find(|(id, _)| hex(id) == plain)?;
+            // A server has no key: it is a device of its own.
+            (*kind != ProviderKind::Server).then(|| words::held_key(*kind))
+        }
+        "env" => {
+            // The address is a host, an owner and a name.
+            let at = rest.match_indices('/').nth(2)?.0;
+            Some(words::held_env(&rest[..at], &rest[at + 1..]))
+        }
+        _ => None,
+    }
+}
+
 /// Whether unpairing this device is asked about: it is paired, and still
 /// trusts this one.
 fn unpair_asked(profile: &ProfileId, host: &[u8], told: &Told) -> bool {
@@ -963,4 +1061,35 @@ fn signed_in_as(profile: &ProfileId, told: &Told) -> Option<String> {
     let profile = crate::accounts::profile(profile, told)?;
     let signed_in = crate::accounts::Standing::of(profile).signed_in();
     (signed_in && !profile.email.is_empty()).then(|| profile.email.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_lost_device_held_is_named_as_the_person_knows_it() {
+        let boat = vec![0xb0; 16];
+        let server = vec![0x5e; 16];
+        let keys = [(boat, ProviderKind::Boat), (server, ProviderKind::Server)];
+        let named = |name: &str| held(name, &keys).map(|held| (held.name, held.url.is_some()));
+        let some = |name: &str, page| Some((name.to_owned(), page));
+        assert_eq!(named("sign-in/claude"), some("Claude sign-in", true));
+        assert_eq!(named("sign-in/github"), some("GitHub sign-in", true));
+        let id = |byte: &str| {
+            let (four, two) = (byte.repeat(4), byte.repeat(2));
+            format!(
+                "sandbox-provider/{four}-{two}-{two}-{two}-{}",
+                byte.repeat(6)
+            )
+        };
+        assert_eq!(named(&id("b0")), some("boat key", true));
+        // A server has none: it is a device, and unpaired like one.
+        assert_eq!(named(&id("5e")), None);
+        assert_eq!(
+            named("env/github.com/acme/shop/web/.env"),
+            some("web/.env of shop", false)
+        );
+        assert_eq!(named("repository/github.com/acme/shop"), None);
+    }
 }

@@ -18,6 +18,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
     case arrowUpToLine = "arrow-up-to-line"
     case ban
     case bell
+    case box
     case brain
     case bug
     case check
@@ -163,6 +164,7 @@ public enum AmuxIcon: String, CaseIterable, Sendable {
         case .arrowUpToLine: [.stroke("M5 3h14"), .stroke("m18 13-6-6-6 6"), .stroke("M12 7v14")]
         case .ban: [.stroke("M2.0 12.0A10.0 10.0 0 1 0 22.0 12.0A10.0 10.0 0 1 0 2.0 12.0Z"), .stroke("M4.929 4.929 19.07 19.071")]
         case .bell: [.stroke("M10.268 21a2 2 0 0 0 3.464 0"), .stroke("M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326")]
+        case .box: [.stroke("M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"), .stroke("m3.3 7 8.7 5 8.7-5"), .stroke("M12 22V12")]
         case .brain: [.stroke("M12 18V5"), .stroke("M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"), .stroke("M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"), .stroke("M17.996 5.125a4 4 0 0 1 2.526 5.77"), .stroke("M18 18a4 4 0 0 0 2-7.465"), .stroke("M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"), .stroke("M6 18a4 4 0 0 1-2-7.465"), .stroke("M6.004 5.125a4 4 0 0 0-2.526 5.77")]
         case .bug: [.stroke("M12 20v-9"), .stroke("M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z"), .stroke("M14.12 3.88 16 2"), .stroke("M21 21a4 4 0 0 0-3.81-4"), .stroke("M21 5a4 4 0 0 1-3.55 3.97"), .stroke("M22 13h-4"), .stroke("M3 21a4 4 0 0 1 3.81-4"), .stroke("M3 5a4 4 0 0 0 3.55 3.97"), .stroke("M6 13H2"), .stroke("m8 2 1.88 1.88"), .stroke("M9 7.13V6a3 3 0 1 1 6 0v1.13")]
         case .check: [.stroke("M20 6 9 17l-5-5")]

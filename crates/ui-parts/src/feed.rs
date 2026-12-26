@@ -490,6 +490,7 @@ fn attached(parts: &[ProsePart]) -> impl Iterator<Item = &BlobRef> {
 pub fn began(activity: &ActivityNotice) -> i64 {
     match activity {
         ActivityNotice::Working { since_ms }
+        | ActivityNotice::StartingSandbox { since_ms }
         | ActivityNotice::Thinking { since_ms }
         | ActivityNotice::Running { since_ms, .. }
         | ActivityNotice::SubagentsWorking { since_ms, .. }

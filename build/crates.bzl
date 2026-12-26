@@ -1036,6 +1036,8 @@ CRATES = {
             "//crates/provider-script:provider-script",
             "//crates/relay-core:relay-core",
             "//crates/release:release",
+            "//crates/sandbox-core:sandbox-core",
+            "//crates/shared-values:shared-values",
             "//crates/socket-core:socket-core",
             "//crates/store:store",
             "//crates/supervisor-core:supervisor-core",

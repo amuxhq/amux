@@ -17,6 +17,7 @@ use crate::drawn::Drawn;
 use crate::open_chat;
 use crate::over::{not_made, over};
 use crate::rail::rail;
+use crate::sandboxes::sandboxes_middle;
 use crate::settings::settings;
 use crate::setup::setup;
 use crate::shortcuts::shortcuts;
@@ -81,6 +82,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         Rail::Agents => agents(desk, tall, app.opens, now.ms()),
         Rail::Devices => devices(desk, around.command, app.nearby, now),
         Rail::Usage => accounts(desk),
+        Rail::Sandboxes => nothing(),
     };
     let (sidebar, above) = match (columns.sidebar > 0.0, columns.stacked) {
         (true, _) => {
@@ -112,6 +114,7 @@ fn workspace(desk: &DeskScreen, app: &FromApp) -> El<Do> {
         // It is behind the tools or the list, which has all the room.
         (_, true) => nothing(),
         (Rail::Usage, _) => usage_middle(desk, now),
+        (Rail::Sandboxes, _) => sandboxes_middle(desk),
         (Rail::Devices, _) => {
             let room = size(window - RAIL_WIDTH - GAP - columns.sidebar, tall);
             match crate::tools::of_device(desk, drawn, room, around.command) {

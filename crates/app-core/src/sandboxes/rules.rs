@@ -1,0 +1,335 @@
+use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
+
+use super::connect::{Connecting, To};
+use super::env::EnvFiles;
+use super::signing::Signing;
+use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
+use crate::body::News;
+use crate::kit::{ChatId, Cx, Effect, Follow, Outcome, ProfileId};
+
+/// What a server's person runs on it to let it run sandboxes, or to let
+/// them have more of it.
+pub(super) const SERVER_COMMAND: &str = "sudo amux setup sandboxes";
+
+/// Whether the person may be sent there from what is shown here.
+fn may_go(url: &str) -> bool {
+    let kinds = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
+    let pages = kinds.into_iter().filter_map(ProviderKind::pages);
+    let mut urls = pages.flat_map(|pages| [pages.billing, pages.status]);
+    urls.any(|one| one == url)
+}
+
+impl Sandboxes {
+    pub fn act(&mut self, profile: &ProfileId, act: SandboxesAct, cx: &mut Cx<'_>) -> Option<News> {
+        // One thing is asked for once.
+        if self.busy(&act) {
+            return None;
+        }
+        match act {
+            SandboxesAct::Open => return Some(News::OpenSandboxes),
+            SandboxesAct::Connect(kind) => self.connect(profile, To::Account(kind), cx),
+            SandboxesAct::ConnectServer(host) => self.connect(profile, To::Server(host.0), cx),
+            SandboxesAct::OpenKeyPage => self.connecting(|it| it.open_page(cx)),
+            SandboxesAct::KeyTyped(edit) => self.connecting(|it| it.typed(edit)),
+            SandboxesAct::SendKey => self.connecting(|it| it.send(cx)),
+            SandboxesAct::Copied(text) => self.connecting(|it| it.copied(&text, cx)),
+            SandboxesAct::Disconnect(id) => self.sheet = Some(Sheet::Disconnect(id.0)),
+            SandboxesAct::SignIn(program) => {
+                let signing = Signing::begin(profile, program, cx);
+                self.sheet = Some(Sheet::SignIn(Box::new(signing)));
+            }
+            SandboxesAct::OpenSignInPage => self.signing(|it| it.open_page(cx)),
+            SandboxesAct::CopyCode => self.signing(|it| it.copy_code(cx)),
+            SandboxesAct::AnswerTyped(edit) => self.signing(|it| it.typed(edit)),
+            SandboxesAct::SendAnswer => self.signing(|it| it.send(cx)),
+            SandboxesAct::SetSize { repository, size } => {
+                let set = wire::SetRepositorySizeRequest {
+                    repository: repository.clone(),
+                    size: Some(size.into()),
+                };
+                let sent = Sent::Size(cx.profile(profile).change(set));
+                let name = words::repository(&repository);
+                let not_done = format!("The size for {name} wasn’t changed.");
+                self.goes(SandboxesAct::SetSize { repository, size }, not_done, sent);
+            }
+            SandboxesAct::SetUp(repository) => {
+                let set_up = wire::SetUpRepositoryRequest {
+                    repository: repository.clone(),
+                    // The one last used.
+                    provider_id: Vec::new(),
+                };
+                let sent = Sent::SetUp(cx.profile(profile).change(set_up));
+                let name = words::repository(&repository);
+                let not_done = format!("Setting up {name} didn’t start.");
+                self.goes(SandboxesAct::SetUp(repository), not_done, sent);
+            }
+            SandboxesAct::FindEnv(repository) => {
+                self.sheet = Some(Sheet::Env(EnvFiles::find(profile, repository, cx)));
+            }
+            SandboxesAct::TurnEnv { path, on } => {
+                if let Some(Sheet::Env(files)) = &mut self.sheet {
+                    files.turn(path, on);
+                }
+            }
+            SandboxesAct::ShareEnv => {
+                if let Some(Sheet::Env(files)) = &self.sheet {
+                    let (repository, paths) = (files.repository.clone(), files.picked());
+                    if !paths.is_empty() {
+                        self.sheet = None;
+                        self.share_env(profile, repository, paths, cx);
+                    }
+                }
+            }
+            SandboxesAct::ForgetEnv { repository, path } => {
+                let forget = wire::SetEnvFileRequest {
+                    repository: repository.clone(),
+                    path: path.clone(),
+                    contents: None,
+                };
+                let sent = Sent::SetEnv(cx.profile(profile).change(forget));
+                let not_done = format!("{path} wasn’t removed.");
+                self.goes(SandboxesAct::ForgetEnv { repository, path }, not_done, sent);
+            }
+            SandboxesAct::OpenChat(sandbox) => {
+                let known = Known::of(profile, cx.told())?;
+                return known.chat_of(&sandbox.0).map(|agent| {
+                    News::OpenChat(ChatId {
+                        profile: profile.clone(),
+                        agent,
+                    })
+                });
+            }
+            SandboxesAct::StartWithoutSetup(sandbox) => {
+                let start = wire::StartWithoutSetupRequest {
+                    sandbox_id: sandbox.0.clone(),
+                };
+                let sent = Sent::WithoutSetup(cx.profile(profile).change(start));
+                let not_done = "It still waits for setup.".to_owned();
+                self.goes(SandboxesAct::StartWithoutSetup(sandbox), not_done, sent);
+            }
+            SandboxesAct::UseBigger(sandbox) => {
+                let bigger = wire::UseBiggerMachineRequest {
+                    sandbox_id: sandbox.0.clone(),
+                };
+                let sent = Sent::Bigger(cx.profile(profile).change(bigger));
+                let not_done = "The sandbox is as large as it was.".to_owned();
+                self.goes(SandboxesAct::UseBigger(sandbox), not_done, sent);
+            }
+            SandboxesAct::TryAgain(sandbox) => {
+                let want = wire::WantAwakeRequest {
+                    sandbox_id: sandbox.0.clone(),
+                };
+                self.trying.push(Trying {
+                    sandbox: sandbox.0,
+                    wanted: cx.profile(profile).listen(want),
+                    begun: false,
+                });
+            }
+            SandboxesAct::NotNow(sandbox) => {
+                let known = Known::of(profile, cx.told())?;
+                let trouble = known.sandbox(&sandbox.0)?.trouble;
+                self.not_now.insert((sandbox.0, trouble));
+            }
+            SandboxesAct::StartAnother(sandbox) => {
+                let known = Known::of(profile, cx.told())?;
+                let agent = known.chat_of(&sandbox.0)?;
+                return Some(News::NewAgentLike(ChatId {
+                    profile: profile.clone(),
+                    agent,
+                }));
+            }
+            SandboxesAct::SleepOne(provider) => {
+                let known = Known::of(profile, cx.told())?;
+                let sandbox_id = known.idle_longest(&provider.0)?.sandbox_id.clone();
+                let sleep = wire::SleepNowRequest { sandbox_id };
+                let sent = Sent::Sleep(cx.profile(profile).change(sleep));
+                let not_done = "No sandbox was put to sleep.".to_owned();
+                self.goes(SandboxesAct::SleepOne(provider), not_done, sent);
+            }
+            SandboxesAct::RaiseLimit(provider) => {
+                self.sheet = Some(Sheet::RaiseLimit(provider.0));
+            }
+            SandboxesAct::CopyCommand => {
+                cx.effect(Effect::Copy(SERVER_COMMAND.to_owned()));
+            }
+            SandboxesAct::Recover { provider, name } => {
+                let recover = wire::RecoverMachineRequest {
+                    provider_id: provider.0.clone(),
+                    name: name.clone(),
+                };
+                let sent = Sent::Recover(cx.profile(profile).change(recover));
+                let not_done = format!("{name} wasn’t recovered.");
+                self.goes(SandboxesAct::Recover { provider, name }, not_done, sent);
+            }
+            SandboxesAct::DeleteMachine { provider, name } => {
+                let provider = provider.0;
+                self.sheet = Some(Sheet::DeleteMachine { provider, name });
+            }
+            SandboxesAct::Yours { device, yours } => {
+                let set = wire::SetDeviceYoursRequest {
+                    host_id: device.0.clone(),
+                    yours,
+                };
+                let sent = Sent::Yours(cx.profile(profile).change(set));
+                let not_done = "Your answer wasn’t kept.".to_owned();
+                self.goes(SandboxesAct::Yours { device, yours }, not_done, sent);
+            }
+            SandboxesAct::GoTo(url) => {
+                if may_go(&url) {
+                    cx.effect(Effect::OpenUrl(url));
+                }
+            }
+            SandboxesAct::Confirm => self.confirm(profile, cx),
+            SandboxesAct::PutAwaySheet => self.sheet = None,
+            SandboxesAct::PutAwayTrouble => drop(self.troubles.pop_front()),
+        }
+        None
+    }
+
+    fn connecting(&mut self, act: impl FnOnce(&mut Connecting)) {
+        if let Some(Sheet::Connect(connecting)) = &mut self.sheet {
+            act(connecting);
+        }
+    }
+
+    fn signing(&mut self, act: impl FnOnce(&mut Signing)) {
+        if let Some(Sheet::SignIn(signing)) = &mut self.sheet {
+            act(signing);
+        }
+    }
+
+    fn connect(&mut self, profile: &ProfileId, to: To, cx: &mut Cx<'_>) {
+        let connecting = Connecting::begin(profile, to, cx);
+        self.sheet = Some(Sheet::Connect(Box::new(connecting)));
+    }
+
+    fn goes(&mut self, act: SandboxesAct, not_done: String, sent: Sent) {
+        self.doing.push(Doing {
+            act,
+            not_done,
+            sent,
+        });
+    }
+
+    /// Keeps these files of this device's checkout for the repository's
+    /// sandboxes.
+    pub(crate) fn share_env(
+        &mut self,
+        profile: &ProfileId,
+        repository: String,
+        paths: Vec<String>,
+        cx: &mut Cx<'_>,
+    ) {
+        let share = wire::ShareEnvFilesRequest {
+            repository: repository.clone(),
+            paths,
+        };
+        let sent = Sent::ShareEnv(cx.profile(profile).change(share));
+        let name = words::repository(&repository);
+        let not_done = format!("The .env files of {name} weren’t shared.");
+        self.goes(SandboxesAct::ShareEnv, not_done, sent);
+    }
+
+    fn confirm(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
+        match self.sheet.take() {
+            Some(Sheet::Disconnect(id)) => {
+                let known = Known::of(profile, cx.told());
+                let name = known.map(|known| known.provider_name(&id));
+                let disconnect = wire::DisconnectSandboxProviderRequest {
+                    provider_id: id.clone(),
+                };
+                let sent: Outcome<_> = cx.profile(profile).change(disconnect);
+                let not_done = format!("{} is still connected.", name.unwrap_or_default());
+                let act = SandboxesAct::Disconnect(wire::ByteKey(id));
+                self.goes(act, not_done, Sent::Disconnect(sent));
+            }
+            Some(Sheet::DeleteMachine { provider, name }) => {
+                let delete = wire::DeleteMachineRequest {
+                    provider_id: provider.clone(),
+                    name: name.clone(),
+                };
+                let sent = Sent::DeleteMachine(cx.profile(profile).change(delete));
+                let not_done = format!("{name} wasn’t deleted.");
+                let provider = wire::ByteKey(provider);
+                self.goes(
+                    SandboxesAct::DeleteMachine { provider, name },
+                    not_done,
+                    sent,
+                );
+            }
+            // Nothing else is a question.
+            other => self.sheet = other,
+        }
+    }
+
+    /// `current` is whether this is the profile in front.
+    pub fn settle(&mut self, profile: &ProfileId, current: bool, cx: &mut Cx<'_>) -> Vec<News> {
+        if current {
+            cx.follow(Follow::Sandboxes(profile.clone()));
+        } else {
+            self.sheet = None;
+        }
+        self.hear(cx);
+        self.try_again(cx);
+        let mut news = Vec::new();
+        match &mut self.sheet {
+            Some(Sheet::Connect(connecting)) => {
+                if let Some(provider) = connecting.settle(profile, cx) {
+                    self.sheet = None;
+                    news.push(News::SandboxesConnected {
+                        profile: profile.clone(),
+                        provider,
+                    });
+                }
+            }
+            Some(Sheet::SignIn(signing)) => {
+                if signing.settle(cx) {
+                    self.sheet = None;
+                }
+            }
+            Some(Sheet::Env(files)) => files.settle(cx),
+            _ => {}
+        }
+        if let Some(known) = Known::of(profile, cx.told()) {
+            self.level(known.said);
+        }
+        news
+    }
+
+    /// What was put aside is so for as long as it is wrong, and no longer.
+    fn level(&mut self, said: &Said) {
+        self.not_now.retain(|(sandbox, trouble)| {
+            let mut sandboxes = said.sandboxes.iter();
+            *trouble != SandboxTrouble::Unspecified as i32
+                && sandboxes.any(|one| one.sandbox_id == *sandbox && one.trouble == *trouble)
+        });
+    }
+
+    /// Holds what is tried again until it is up, or was let go once more.
+    fn try_again(&mut self, cx: &mut Cx<'_>) {
+        self.trying.retain_mut(|one| {
+            while let Some(now) = cx.next(&mut one.wanted) {
+                let stopped = now.trouble() == SandboxTrouble::NeverAnswered;
+                one.begun |= !stopped;
+                if now.power() == SandboxPower::Awake || one.begun && stopped {
+                    return false;
+                }
+            }
+            cx.ended(&one.wanted).is_none()
+        });
+    }
+
+    fn hear(&mut self, cx: &mut Cx<'_>) {
+        let mut at = 0;
+        while at < self.doing.len() {
+            let Some(came) = self.doing[at].sent.heard(cx) else {
+                at += 1;
+                continue;
+            };
+            let Doing { not_done, .. } = self.doing.remove(at);
+            if let Err(why) = came {
+                self.troubles.push_back((not_done, why.to_string()));
+            }
+        }
+    }
+}

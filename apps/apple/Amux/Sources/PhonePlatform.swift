@@ -127,6 +127,11 @@ final class PhonePlatformImpl: PhonePlatform {
             openSettings(page)
         case .copy(let words):
             UIPasteboard.general.string = words
+        case .readClipboard(let profile):
+            // The system asks the person first where another app copied it.
+            if UIPasteboard.general.hasStrings, let words = UIPasteboard.general.string {
+                phone?.send(.act(.sandboxes(profile, .copied(words))))
+            }
         case .readFile(let source):
             read(source) { $0 }
         case .readPicture(let source, let hidden):

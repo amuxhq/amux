@@ -25,6 +25,7 @@ macro_rules! service {
     (AgentService) => { wire::agent_service_client::AgentServiceClient<Conn> };
     (FileService) => { wire::file_service_client::FileServiceClient<Conn> };
     (ReviewService) => { wire::review_service_client::ReviewServiceClient<Conn> };
+    (SandboxService) => { wire::sandbox_service_client::SandboxServiceClient<Conn> };
     (TerminalService) => { wire::terminal_service_client::TerminalServiceClient<Conn> };
 }
 

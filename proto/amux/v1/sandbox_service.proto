@@ -89,6 +89,9 @@ enum SandboxTrouble {
   SANDBOX_TROUBLE_SET_UP_FAILED = 8;
   SANDBOX_TROUBLE_OUT_OF_MEMORY = 9;
   SANDBOX_TROUBLE_DISK_NEARLY_FULL = 10;
+  // It started and never took what it was told, so it was stopped. It is left
+  // so until somebody newly wants it awake.
+  SANDBOX_TROUBLE_NEVER_ANSWERED = 11;
 }
 
 message SandboxProviderStatus {

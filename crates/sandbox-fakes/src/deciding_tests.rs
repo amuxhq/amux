@@ -411,6 +411,39 @@ fn a_machine_another_device_just_started_is_not_stopped() {
     assert_eq!(world.power(), Some(Power::Running));
 }
 
+/// A machine whose disk came back empty takes nothing it is told. It is
+/// stopped after a while and left, with the reason, until the person asks
+/// again; it is neither deleted nor made afresh.
+#[test]
+fn a_machine_that_never_takes_what_it_is_told_is_let_go() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world
+        .run(&mut device, true, PATIENCE, World::linked)
+        .unwrap();
+    let id = world.rules.id(&world.entry.asked.as_ref().unwrap().name);
+    world.resting = true;
+    world.call(Call::Stop { id: id.unwrap() }).unwrap();
+    let _ = world.run(&mut device, false, 20 * 60_000, |_| false);
+    world.diskless = true;
+    let _ = world.run(&mut device, true, 20 * 60_000, |_| false);
+    assert_eq!(world.power(), Some(Power::Asleep));
+    world.done.clear();
+    let _ = world.run(&mut device, true, 5 * 60 * 60_000, |_| false);
+    assert!(world.done.is_empty(), "{:?}", world.done);
+    assert!(
+        matches!(device.trouble(), Some(ProviderError::Busy { said, .. }) if said == "no disk")
+    );
+
+    world.diskless = false;
+    device.try_now();
+    world
+        .run(&mut device, true, 60_000, World::linked)
+        .expect("asked again, it is tried again");
+    assert_eq!(device.trouble(), None);
+    assert_eq!(world.rules.created.len(), 1);
+}
+
 /// Where a machine cannot stop itself, a linked device does it once it has
 /// rested a while, and moves its deadline while it works.
 #[test]

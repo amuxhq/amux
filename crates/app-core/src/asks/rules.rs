@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
-use ui_state::{InputState, Refusal, RefusalReason};
+use ui_state::{InputState, RefusalReason};
 use wire::Input;
 
+use super::ask::AskBody;
 use super::view::opens_here;
-use super::{AskField, Asks, AsksAct, Entered, Keys, Questions, Writing};
+use super::{AskField, Asks, AsksAct, Entered, Given, Keys, NotTaken, Questions, Writing};
 use crate::act::FieldId;
 use crate::kit::{ChatId, Cx, Effect, Field, KeysTarget, Ms, Offer, Shared, Told, Words};
+use crate::sandboxes::chat::in_sandbox;
 use crate::{
     Act, AskCard, AskDraft, AskEvent, AskMode, AskSpec, AskSpecBody, AskSubmit, AskTransition,
     CardState, FormValue, StepAdvance, ask_card, ask_draft_init, ask_reduce, ask_submit_input,
@@ -146,14 +148,14 @@ impl Asks {
 
     /// Says why the last answer was turned away, when its ask had already
     /// closed and nothing else is left to say so.
-    pub fn settle(
+    pub(crate) fn settle(
         &mut self,
         chat: &ChatId,
         way: Questions,
         open: bool,
         writing: Writing,
         cx: &mut Cx<'_>,
-    ) -> Option<Refusal> {
+    ) -> Option<NotTaken> {
         self.stand(chat, way, open, writing, cx);
         self.hear_given(chat, cx)
     }
@@ -213,20 +215,40 @@ impl Asks {
         }
     }
 
-    fn hear_given(&mut self, chat: &ChatId, cx: &mut Cx<'_>) -> Option<Refusal> {
-        let (ask, id) = self.given.as_ref()?;
+    fn hear_given(&mut self, chat: &ChatId, cx: &mut Cx<'_>) -> Option<NotTaken> {
+        let Given { ask, input, .. } = self.given.as_ref()?;
         let state = cx.told().session(chat)?.state();
         let open = self
             .card(chat, cx.told())
             .is_some_and(|card| card.key == *ask);
-        let given = state.input_state(id);
-        if open || !state.caught_up() || given == Some(InputState::Sent) {
+        let given = state.input_state(input);
+        let refused = match &given {
+            Some(InputState::Rejected(why)) => Some(why.reason),
+            _ => None,
+        };
+        // A sandbox that slept long comes back as a machine started afresh.
+        // Its agent, which is not back yet or no longer asks, has not
+        // exited: it is carrying on.
+        let restarted = in_sandbox(chat, cx.told())
+            && matches!(
+                refused,
+                Some(
+                    RefusalReason::ClosedAsk
+                        | RefusalReason::Exiting
+                        | RefusalReason::Exited
+                        | RefusalReason::AgentClosed
+                )
+            );
+        if !restarted && (open || !state.caught_up() || given == Some(InputState::Sent)) {
             return None;
         }
-        cx.discard(chat, id.clone());
-        self.given = None;
+        cx.discard(chat, input.clone());
+        let words = self.given.take()?.words;
         match given? {
-            InputState::Rejected(why) if why.reason == RefusalReason::ClosedAsk => Some(why),
+            InputState::Rejected(_) if restarted => Some(NotTaken::TooLate(words)),
+            InputState::Rejected(why) if why.reason == RefusalReason::ClosedAsk => {
+                Some(NotTaken::Refused(why))
+            }
             _ => None,
         }
     }
@@ -318,7 +340,12 @@ impl Asks {
             ..input
         };
         let id = cx.send(chat, input);
-        self.given = id.map(|id| (card.key.clone(), id));
+        let words = self.entered.as_ref().map(|entered| entered.written(card));
+        self.given = id.map(|input| Given {
+            ask: card.key.clone(),
+            input,
+            words: words.unwrap_or_default(),
+        });
     }
 }
 
@@ -355,6 +382,22 @@ impl Entered {
         if self.keys != Keys::Away {
             self.keys = Keys::Taken;
         }
+    }
+
+    /// What was written in it, a line for each field; nothing that is
+    /// hidden as it is typed.
+    fn written(&self, card: &AskCard) -> String {
+        let secret = |at: &u32| match &card.body {
+            AskBody::Question(all) => all.get(*at as usize).is_some_and(|one| one.secret),
+            _ => false,
+        };
+        let shown = self.fields.iter().filter(|(field, _)| match field {
+            AskField::Other(at) => !secret(at),
+            _ => true,
+        });
+        let words = shown.map(|(_, held)| held.words().text.trim().to_owned());
+        let words: Vec<String> = words.filter(|words| !words.is_empty()).collect();
+        words.join("\n")
     }
 
     /// Whether anything was entered.

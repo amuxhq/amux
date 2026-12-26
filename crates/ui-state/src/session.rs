@@ -568,10 +568,21 @@ impl SessionState {
     /// is never gated; while the chat is not current a client refuses a
     /// send at once and keeps the draft (see [`Composer::Waiting`]). A
     /// subagent its parent's provider runs takes nothing from a composer. A
+    /// sandbox takes them asleep, as they wake it. A
     /// new agent takes sends before its chat first streams: they wait for
     /// its first message and go after it.
     pub fn can_send(&self) -> bool {
-        (self.caught_up || self.never_streamed()) && !self.exited() && !self.native()
+        (self.caught_up || self.never_streamed() || self.wakes())
+            && !self.exited()
+            && !self.native()
+    }
+
+    /// The agent is in a sandbox, and what is sent to it wakes it: whether
+    /// the chat is followed there just now holds nothing up.
+    pub fn wakes(&self) -> bool {
+        let host = self.host.as_ref();
+        self.connection != Connection::Reconnecting
+            && host.is_some_and(|host| host.is_sandbox() && host.reachable())
     }
 
     /// Nothing has streamed here yet, as in the chat of a new agent its

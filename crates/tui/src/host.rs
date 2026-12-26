@@ -105,6 +105,7 @@ impl Host {
             Effect::ShowFile(_)
             | Effect::Quit
             | Effect::Browse(_)
+            | Effect::ReadClipboard { .. }
             | Effect::OpenSettings(_)
             | Effect::ShareText(_)
             | Effect::AskToNotify

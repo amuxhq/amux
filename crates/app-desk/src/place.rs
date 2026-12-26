@@ -22,6 +22,8 @@ pub enum Rail {
     Agents,
     Devices,
     Usage,
+    /// Where sandboxes run, and what they have.
+    Sandboxes,
 }
 
 /// One of the app's windows.
@@ -140,7 +142,8 @@ impl Place {
     /// The list of the part in front is: only the agents' gives way in a
     /// window too narrow for it.
     pub(crate) fn a_list_shown(&self) -> bool {
-        self.sidebar_shown() || self.main && self.sidebar && self.rail != Rail::Agents
+        let listed = matches!(self.rail, Rail::Devices | Rail::Usage);
+        self.sidebar_shown() || self.main && self.sidebar && listed
     }
 
     /// The tools beside the chat on screen.
@@ -264,6 +267,9 @@ impl Place {
                 }
                 Rail::Usage => {
                     pages.insert(Page::Usage);
+                }
+                Rail::Sandboxes => {
+                    pages.insert(Page::Sandboxes);
                 }
             }
         }

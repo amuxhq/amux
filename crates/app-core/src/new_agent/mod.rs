@@ -13,13 +13,14 @@
 //!   behind them.
 //! - What is started is what the page showed when it was pressed.
 //!
-//! `rules` is the page, `starts` the agents on their way, `folders` the
+//! `rules` is the page, `place` where it runs and what it starts from, `starts` the agents on their way, `folders` the
 //! chooser of a folder, `offers` what each agent can be started with, `keep`
 //! what outlives the app, and `view` what is shown.
 
 mod folders;
 mod keep;
 mod offers;
+mod place;
 mod rules;
 mod starts;
 mod view;
@@ -33,6 +34,11 @@ pub use folders::{
 use keep::Keeping;
 pub use offers::Offered;
 use offers::Offers;
+pub use place::{
+    FirstSandbox, NewSandboxView, PlaceChoice, ProviderChoice, RepositoryChoice, RunsIn,
+    StartFromView, StartPoint, StartRow,
+};
+use place::{Points, runs_in_sandboxes};
 use starts::Start;
 pub use starts::UnsureStart;
 use ui_state::AgentKey;
@@ -42,6 +48,7 @@ use wire::ByteKey;
 use crate::NewAgentChoices;
 use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
+use crate::sandboxes::env::EnvFiles;
 pub use crate::{FolderChoice, NewAgentPick};
 
 /// What differs between apps in how an agent is started.
@@ -97,7 +104,24 @@ pub enum NewAgentAct {
         agent: String,
         pick: NewAgentPick,
     },
-    NewWorktree(bool),
+    /// In the folder, a new worktree of it, or a sandbox.
+    RunIn(RunsIn),
+    StartFrom(StartPoint),
+    /// Opens the menu of branches and pull requests, or closes it.
+    ChoosingFrom(bool),
+    StartFromTyped(Edit),
+    /// Its code was written outside, and may run beside the person's
+    /// sign-ins.
+    AllowOutside(u32),
+    /// The repository a sandbox is of, by its address.
+    Repository(String),
+    /// What a sandbox runs on, by the provider's id.
+    RunOn(ByteKey),
+    /// Whether the repository's sandboxes get this .env file.
+    TurnEnv {
+        path: String,
+        on: bool,
+    },
     /// Opens the list of agents and their settings to pick from, or closes
     /// it.
     Picking(bool),
@@ -115,8 +139,12 @@ pub enum NewAgentAct {
 /// What a press starts.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Target {
-    pub device: ByteKey,
-    pub folder: String,
+    pub place: RunsIn,
+    /// The device; what a sandbox runs on, by its provider's id.
+    pub on: ByteKey,
+    /// The folder; the address of a sandbox's repository.
+    pub of: String,
+    pub from: StartPoint,
     pub agent: String,
 }
 
@@ -181,6 +209,12 @@ pub struct NewAgent {
     /// begins there.
     last: Option<Place>,
     offers: Offers,
+    points: Points,
+    /// The .env files of a repository that has had no sandbox.
+    env: Option<EnvFiles>,
+    choosing_from: bool,
+    /// What a branch or a pull request is looked for by.
+    searching: Field,
     choosing: Option<Choosing>,
     /// Folders being kept or taken off a device's list.
     changes: Vec<FolderChange>,
@@ -207,7 +241,9 @@ struct Place {
     device: Device,
     folder: Option<Folder>,
     agent: Option<Agent>,
-    new_worktree: bool,
+    place: RunsIn,
+    repository: Option<String>,
+    provider: Option<Vec<u8>>,
 }
 
 /// What is asked for.
@@ -226,7 +262,14 @@ struct Page {
     /// The model, effort and permission that came with another agent's
     /// settings: nobody picked them, so no later agent starts on them.
     copied: (Option<String>, Option<String>, Option<String>),
-    new_worktree: bool,
+    place: RunsIn,
+    from: StartPoint,
+    /// The repository picked for a sandbox, by its address.
+    repository: Option<String>,
+    /// What a sandbox was picked to run on.
+    provider: Option<Vec<u8>>,
+    /// The pull request from outside the person said may be used.
+    allowed: Option<u32>,
     /// The list of agents and their settings is open.
     picking: bool,
     unattached: Option<NotAttached>,
@@ -234,7 +277,14 @@ struct Page {
     why: Option<WhyNot>,
     /// What was asked for, when it may have been done after all. Asked
     /// again just so, it is the same agent.
-    again: Option<wire::CreateAgentRequest>,
+    again: Option<Request>,
+}
+
+/// What was asked for: an agent of a device, or a sandbox of this one.
+#[derive(Clone, Debug, PartialEq)]
+enum Request {
+    Agent(Box<wire::CreateAgentRequest>),
+    Task(Box<wire::StartTaskRequest>),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

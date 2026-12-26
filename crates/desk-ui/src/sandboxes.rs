@@ -1,0 +1,368 @@
+//! Everything about sandboxes but starting one: the page in the middle of
+//! the window, what is asked over it, and what is said where the person is.
+//! The core says all of it, in its own words.
+
+use app_core::kit::{Edit, KeysTarget, Offer as Offered};
+use app_core::sandboxes::{
+    ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
+    SandboxesAct, SignInRow, UnknownRow,
+};
+use app_core::{Act, FieldId, Why};
+use app_desk::DeskScreen;
+use gui::el::{El, Item, by_hand, column, mark, maybe, nothing, row, space, words};
+use gui::geom::rect;
+use gui::text::span;
+use gui::window::Key;
+
+use crate::controls::{
+    Controls, Tone, button, buttons, chip, harmless, sheet, small_button, spinner, waiting,
+};
+use crate::fields::{boxed, line_field, refused};
+use crate::forms::{card, group, tick, two_lines, wide_page};
+use crate::theme::*;
+use crate::tile::{device_tile, provider_tile, tile};
+use crate::words::offer;
+use crate::{Do, icons, middle};
+
+const TILE: f32 = 28.0;
+/// Past this a line of words and what is done about it stand too far apart.
+const WIDEST: f32 = 680.0;
+
+pub fn sandboxes_middle(desk: &DeskScreen) -> El<Do> {
+    let Some(page) = &desk.pages.sandboxes else {
+        return nothing();
+    };
+    if page.loading {
+        return waiting("Loading sandboxes").grow();
+    }
+    let mut parts = Vec::new();
+    if let Some(about) = &page.about {
+        parts.push(words(span(about.clone(), ROW, SECONDARY)));
+    }
+    let yours = page.yours.iter().map(|row| {
+        let notice = SandboxNotice {
+            title: row.title.clone(),
+            detail: Some(row.detail.clone()),
+            waits: false,
+            buttons: vec![row.yes.clone(), row.no.clone()],
+        };
+        notice_card(&notice)
+    });
+    parts.extend(yours);
+    let connected = page.providers.iter().map(provider);
+    let offers = page.offers.iter().map(provider_offer);
+    parts.push(match page.providers.is_empty() {
+        true => group("Where They Run", offers, ""),
+        false => column([group("Where They Run", connected, ""), card(offers)]).gap(10.0),
+    });
+    if !page.repositories.is_empty() {
+        let rows = page.repositories.iter().map(repository);
+        parts.push(group("Repositories", rows, ""));
+    }
+    let rows = page.sign_ins.iter().map(signed_in);
+    parts.push(group("Signed In To", rows, &page.reads_everything));
+    if let Some(title) = &page.unknown_title {
+        parts.push(group(title, page.unknown.iter().map(unknown), ""));
+    }
+    let page = wide_page("sandboxes", WIDEST, parts);
+    column([page]).grow_down().grow()
+}
+
+/// A button of the core's: the label, and what it does.
+fn quiet(it: &SandboxButton) -> El<Do> {
+    small_button(&it.label, Tone::Quiet, offer(&it.act))
+}
+
+fn listed(tile: El<Do>, said: El<Do>, end: impl IntoIterator<Item = El<Do>>) -> El<Do> {
+    let mut kids = vec![tile, said.grow()];
+    kids.extend(end);
+    row(kids).gap(12.0).pad_xy(14.0, 10.0)
+}
+
+fn provider(it: &ProviderRow) -> El<Do> {
+    let line = listed(
+        device_tile(icons::BOX, TILE),
+        two_lines(it.name.clone(), it.account.clone()),
+        [quiet(&it.disconnect)],
+    )
+    .id(&it.provider.0)
+    .name(&*it.name);
+    match &it.notice {
+        Some(notice) => column([
+            line,
+            said(notice, SMALL).pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0]),
+        ]),
+        None => line,
+    }
+}
+
+pub fn provider_offer(it: &ProviderOffer) -> El<Do> {
+    let connect = small_button(&it.connect.label, Tone::Quiet, offer(&it.connect.act));
+    listed(
+        device_tile(icons::BOX, TILE),
+        // What it costs is never cut short.
+        column([
+            words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+            words(span(it.about.clone(), SMALL, SECONDARY)),
+        ])
+        .gap(2.0),
+        [connect.name(format!("Connect {}", it.name))],
+    )
+    .name(&*it.name)
+}
+
+fn repository(it: &RepositoryRow) -> El<Do> {
+    let more = match &it.count {
+        Some(count) => format!("{} · {count}", it.line),
+        None => it.line.clone(),
+    };
+    let size = it.sizes.iter().find(|size| size.chosen);
+    let size = maybe(size.or(it.sizes.first()), |size| {
+        let sizes = (it.sizes.iter())
+            .map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
+        let title = Item::Title("New Sandboxes Get".to_owned());
+        chip(None, &size.name, true)
+            .name(format!("Size of new sandboxes: {}", size.name))
+            .menu([title].into_iter().chain(sizes).collect())
+    });
+    let does = (it.buttons.iter()).map(|it| Item::new(it.label.clone(), offer(&it.act)));
+    let more_does = middle(mark(icons::ELLIPSIS, 16.0, SECONDARY))
+        .size(BUTTON, BUTTON)
+        .stiff()
+        .round(CONTROL)
+        .lights()
+        .name(format!("More for {}", it.name))
+        .menu(does.collect());
+    let line = listed(
+        tile(it.mark.as_ref(), false, TILE),
+        two_lines(it.name.clone(), more),
+        [size.stiff(), more_does],
+    );
+    let files = it.env.iter().map(|(path, remove)| {
+        row([
+            mark(icons::FILE, 12.0, TERTIARY).stiff(),
+            words(span(path.clone(), SMALL_CODE, SECONDARY)).cut_middle(),
+            space(),
+            quiet(remove).name(format!("Remove {path}")),
+        ])
+        .gap(6.0)
+    });
+    let files: Vec<_> = files.collect();
+    match files.is_empty() {
+        true => line,
+        false => column([
+            line,
+            column(files)
+                .gap(4.0)
+                .pads([0.0, 14.0, 12.0, 14.0 + TILE + 12.0]),
+        ]),
+    }
+    .id(&it.address)
+}
+
+fn signed_in(it: &SignInRow) -> El<Do> {
+    let ink = if it.stopped { CAUTION } else { SECONDARY };
+    let said = column([
+        words(span(it.name.clone(), ROW.weight(MEDIUM), TEXT)).lines(1),
+        words(span(it.line.clone(), SMALL, ink)).lines(1),
+    ]);
+    let sign_in = quiet(&it.sign_in).name(format!("{} to {}", it.sign_in.label, it.name));
+    let tile = match it.agent {
+        true => provider_tile(&it.program, &it.name, TILE),
+        false => device_tile(icons::GIT_BRANCH, TILE),
+    };
+    listed(tile, said.gap(2.0), [sign_in])
+}
+
+fn unknown(it: &UnknownRow) -> El<Do> {
+    let delete = small_button(&it.delete.label, Tone::Destructive, offer(&it.delete.act));
+    listed(
+        device_tile(icons::BOX, TILE),
+        two_lines(it.name.clone(), it.provider.clone()),
+        [
+            quiet(&it.recover).name(format!("Recover {}", it.name)),
+            delete.name(format!("Delete {}", it.name)),
+        ],
+    )
+}
+
+/// What is said, with what can be done about it under it.
+fn said(notice: &SandboxNotice, set: gui::text::Type) -> El<Do> {
+    let ink = if notice.waits { SECONDARY } else { TEXT };
+    let detail = maybe(notice.detail.as_ref(), |detail| {
+        words(span(detail.clone(), SMALL, SECONDARY)).selects()
+    });
+    let does = notice.buttons.iter().map(quiet);
+    let does = match notice.buttons.is_empty() {
+        true => nothing(),
+        false => column([buttons(does)]).pads([6.0, 0.0, 0.0, 0.0]),
+    };
+    column([
+        words(span(notice.title.clone(), set, ink)).selects(),
+        detail,
+        does,
+    ])
+    .gap(3.0)
+}
+
+/// Something wrong, or waited for, on a card of its own: over the message in
+/// a chat and on the New Agent page, and at the foot of the list of agents.
+pub fn notice_card(notice: &SandboxNotice) -> El<Do> {
+    let (icon, ink) = match notice.waits {
+        true => (icons::CLOCK, SECONDARY),
+        false => (icons::CIRCLE_ALERT, CAUTION),
+    };
+    // Beside its words where there is the room for both, and under them
+    // where there is not.
+    let words_of = column([
+        words(span(notice.title.clone(), BODY.weight(MEDIUM), TEXT)).selects(),
+        maybe(notice.detail.as_ref(), |detail| {
+            words(span(detail.clone(), SMALL, SECONDARY)).selects()
+        }),
+    ])
+    .gap(2.0);
+    let does = notice.buttons.iter().enumerate().map(|(at, it)| {
+        let tone = if at == 0 { Tone::Primary } else { Tone::Quiet };
+        let tone = if notice.waits { Tone::Quiet } else { tone };
+        small_button(&it.label, tone, offer(&it.act))
+    });
+    // The one to press first is at the end, as in every sheet.
+    let does: Vec<_> = does.collect::<Vec<_>>().into_iter().rev().collect();
+    let none = does.is_empty();
+    let kids = [
+        column([mark(icon, 15.0, ink)]).pads([1.0, 0.0, 0.0, 0.0]),
+        words_of,
+        row(does).gap(6.0),
+    ];
+    by_hand(kids, move |room| {
+        const ICON: f32 = 15.0;
+        const APART: f32 = 9.0;
+        let said = ICON + APART;
+        let wide = room.natural(2);
+        let beside = room.width - said - wide - 14.0;
+        let fits = none || beside >= 230.0;
+        let width = match (none, fits) {
+            (true, _) | (_, false) => room.width - said,
+            (false, true) => beside,
+        };
+        let tall = room.height_at(1, width);
+        room.put(0, rect(0.0, 0.0, ICON, ICON + 1.0));
+        if none {
+            room.put(1, rect(said, 0.0, width, tall));
+            room.put(2, rect(said, tall, 0.0, 0.0));
+            return tall;
+        }
+        let does = 24.0;
+        if fits {
+            let all = tall.max(does);
+            room.put(1, rect(said, ((all - tall) / 2.0).round(), width, tall));
+            room.put(0, rect(0.0, ((all - tall) / 2.0).round(), ICON, ICON + 1.0));
+            let y = ((all - does) / 2.0).round();
+            room.put(2, rect(room.width - wide, y, wide, does));
+            return all;
+        }
+        room.put(1, rect(said, 0.0, width, tall));
+        room.put(2, rect(said, tall + 8.0, wide.min(width), does));
+        tall + 8.0 + does
+    })
+    .pad_xy(12.0, 10.0)
+    .fill(CARD)
+    .border(1.0, LINE)
+    .round(CARD_CORNER)
+    .name(&*notice.title)
+}
+
+/// What there is to say wherever the person is, at the foot of the list of
+/// agents.
+pub fn sandbox_notices(desk: &DeskScreen) -> El<Do> {
+    let notices = &desk.pages.sandboxes_around.notices;
+    maybe(notices.first(), |notice| {
+        column([notice_card(notice)]).pads([0.0, 8.0, 8.0, 8.0])
+    })
+}
+
+/// What is asked over the window.
+pub fn asks<'a>(desk: &DeskScreen, it: &'a SandboxSheet) -> (&'a Offered<Act, Why>, El<Do>) {
+    let profile = desk.pages.agents.as_ref().map(|it| it.profile.clone());
+    let profile = profile.unwrap_or_default();
+    let away = &it.put_away;
+    let plain = |said: &String| words(span(said.clone(), BODY, SECONDARY)).selects();
+    let code = maybe(it.code.as_ref(), |code| {
+        words(span(code.clone(), CODE.sized(20.0), TEXT)).selects()
+    });
+    let ticks = it.ticks.iter().map(|it| {
+        let said = it.said.as_deref().unwrap_or_default();
+        tick(&it.path, said, it.on, offer(&it.turn))
+    });
+    let ticks: Vec<_> = ticks.collect();
+    let ticks = match ticks.is_empty() {
+        true => nothing(),
+        false => column(ticks).gap(10.0),
+    };
+    let first = it.buttons.first();
+    let field = maybe(it.field.as_ref(), |field| {
+        let id = match field.secret {
+            true => FieldId::SandboxKey(profile.clone()),
+            false => FieldId::SandboxCode(profile.clone()),
+        };
+        let (secret, to) = (field.secret, profile.clone());
+        let typed = move |edit: Edit| {
+            let typed = match secret {
+                true => SandboxesAct::KeyTyped(edit),
+                false => SandboxesAct::AnswerTyped(edit),
+            };
+            Act::Sandboxes(to.clone(), typed)
+        };
+        let enter = first.and_then(|it| offer(&it.act).ready().cloned());
+        let line = line_field(("sandbox", secret), &field.given, SMALL_CODE, typed)
+            .placeholder(&field.label)
+            .on(Key::Enter, enter);
+        boxed(
+            line,
+            &field.label,
+            KeysTarget::Field(id),
+            desk.pages.keys.as_ref(),
+        )
+    });
+    let run = maybe(it.command.as_ref(), |line| {
+        words(span(line.clone(), SMALL_CODE, TEXT))
+            .selects()
+            .pad_xy(10.0, 8.0)
+            .fill(INSET)
+            .border(1.0, LINE)
+            .round(CONTROL)
+    });
+    let working = maybe(it.working.as_ref(), |working| {
+        row([
+            spinner(working),
+            words(span(working.clone(), BODY, SECONDARY)),
+        ])
+        .gap(8.0)
+    });
+    // The one it is for at the end, and the way out before all of them.
+    let does = it.buttons.iter().enumerate().rev().map(|(at, one)| {
+        let tone = match (at, it.loses) {
+            (0, true) => Tone::Destroys,
+            (0, false) => Tone::Primary,
+            _ => Tone::Quiet,
+        };
+        button(&one.label, tone, offer(&one.act))
+    });
+    let mut end = vec![space(), harmless(&away.label, offer(&away.act))];
+    end.extend(does);
+    let shown = column([
+        words(span(it.title.clone(), READING.weight(SEMIBOLD), TEXT)),
+        column(it.words.iter().map(plain).collect::<Vec<_>>()).gap(8.0),
+        code,
+        run,
+        ticks,
+        field,
+        refused(it.problem.clone()),
+        working,
+        row(end).gap(8.0),
+    ])
+    .gap(14.0)
+    .width(SHEET + 40.0)
+    .pad(20.0);
+    (&away.act, sheet(&it.title, shown))
+}

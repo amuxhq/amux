@@ -173,7 +173,9 @@ pages both say, which reads the same on every screen we draw and is in
 `ui-parts`: a chat's rows in `said`, what stands around them and the message
 being written in `around` and `writing`, and an agent's row, its card and a new
 agent in `fleet`, `card` and `new_agent`. What must read alike everywhere, such as a provider's
-own refusal, comes from the core as text.
+own refusal, comes from the core as text. So does everything about sandboxes
+(`app-core/src/sandboxes/words.rs`): most of it explains what costs money, holds
+secrets or loses work, and is right or wrong whatever the screen.
 
 ## Adding a screen
 
@@ -460,6 +462,15 @@ parts drag it.
 **Usage is a bar chart on the rail**, with everything in the card that opens over
 it. A ring that emptied as the account nearest its limit ran out was tried and
 dropped, as was one ring for each provider: what is left is a glance away.
+
+**Where an agent runs is a menu, not a switch.** The shelf over a new message
+reads as one line: the folder or repository, where in it (this folder, a new
+worktree, a new sandbox), and what it starts from. Where they do not all fit the
+widest name is cut and the others stay whole.
+
+**A sandbox is not a device.** It has no row among the devices and no list of its
+own: its agents are in the list of agents with what it runs on beside them, and
+the Sandboxes page has only what all of them share.
 
 **Pictures are not compared and overlaps fail nothing.** Many are meant, and a
 check that cries wolf gets switched off.

@@ -4,12 +4,14 @@ use ui_state::{AgentKey, Attention, DeleteWarning, FleetState, shown_name};
 use wire::{Agent, Filing, Kind};
 
 use super::{
-    Asking, Change, Doing, Fleet, FleetAct, Later, NotDone, Sent, Stood, Trouble, Walk, Word,
+    Asking, Change, Doing, Fleet, FleetAct, Later, NotDone, SandboxGoing, Sent, Stood, Trouble,
+    Walk, Word,
 };
 use crate::News;
 use crate::kit::{
     ChatId, Cx, Effect, Failure, Field, Follow, Have, NotSent, ProfileId, Told, Words,
 };
+use crate::sandboxes::Known;
 
 /// An agent its profile lists: one being started is not there to be asked
 /// anything of yet.
@@ -102,6 +104,26 @@ fn fleet_folder(profile: &ProfileId, agent: &AgentKey, told: &Told) -> Option<St
     Some(fleet.agent(agent)?.folder.clone())
 }
 
+/// What goes with the agent, when it is the last of a sandbox: a sandbox is
+/// for its chats, and with none it is only something to pay for.
+fn sandbox_going(profile: &ProfileId, agent: &AgentKey, cx: &mut Cx<'_>) -> Option<SandboxGoing> {
+    let known = Known::of(profile, cx.told())?;
+    let sandbox = known.sandbox(&agent.host)?;
+    let mut roots = known.fleet?.roots();
+    if roots.any(|at| at.host_id == agent.host && at.agent_id != agent.agent) {
+        return None;
+    }
+    let gone = sandbox.power() == wire::SandboxPower::Gone;
+    drop(roots);
+    if gone {
+        return Some(SandboxGoing::Gone);
+    }
+    let look = wire::PreviewDeleteSandboxRequest {
+        sandbox_id: agent.host.clone(),
+    };
+    Some(SandboxGoing::Looking(cx.profile(profile).ask(look)))
+}
+
 impl Fleet {
     pub fn act(&mut self, profile: &ProfileId, act: FleetAct, cx: &mut Cx<'_>) -> Option<News> {
         match act {
@@ -170,12 +192,17 @@ impl Fleet {
             FleetAct::RenameNow(agent) => self.rename(profile, agent, cx),
             FleetAct::Delete(agent) => {
                 if self.may(profile, &agent, Change::Delete, cx.told()) {
-                    let look = wire::PreviewDeleteRequest::default();
-                    let looking = cx.agent(&chat(profile, &agent)).ask(look);
+                    let sandbox = sandbox_going(profile, &agent, cx);
+                    // What goes with a sandbox is all of it.
+                    let looking = sandbox.is_none().then(|| {
+                        let look = wire::PreviewDeleteRequest::default();
+                        cx.agent(&chat(profile, &agent)).ask(look)
+                    });
                     self.asking = Some(Asking::Delete {
+                        warning: looking.as_ref().map(|_| DeleteWarning::Checking),
                         agent,
-                        warning: Some(DeleteWarning::Checking),
-                        looking: Some(looking),
+                        looking,
+                        sandbox,
                     });
                 }
             }
@@ -253,14 +280,29 @@ impl Fleet {
     }
 
     fn delete(&mut self, profile: &ProfileId, agent: AgentKey, discard: bool, cx: &mut Cx<'_>) {
-        let asked =
-            matches!(&self.asking, Some(Asking::Delete { agent: asked, .. }) if *asked == agent);
+        let Some(Asking::Delete {
+            agent: asked,
+            sandbox,
+            ..
+        }) = &self.asking
+        else {
+            return;
+        };
+        let sandbox = sandbox.is_some();
         // One somebody started again meanwhile is not the one that was
         // asked about.
-        if !asked || !self.may(profile, &agent, Change::Delete, cx.told()) {
+        if *asked != agent || !self.may(profile, &agent, Change::Delete, cx.told()) {
             return;
         }
         self.asking = None;
+        if sandbox {
+            let delete = wire::DeleteSandboxRequest {
+                sandbox_id: agent.host.clone(),
+            };
+            let sent = Sent::SandboxDeleted(cx.profile(profile).change(delete));
+            self.goes(profile, agent, Change::Delete, sent, cx.told());
+            return;
+        }
         let delete = wire::DeleteAgentRequest {
             discard_changes: discard,
             ..Default::default()
@@ -326,6 +368,7 @@ impl Fleet {
                 Sent::Filed(outcome) => cx.heard(outcome).map(|result| result.map(drop)),
                 Sent::Renamed(outcome) => cx.heard(outcome).map(|result| result.map(drop)),
                 Sent::Deleted(outcome) => cx.heard(outcome).map(|result| result.map(drop)),
+                Sent::SandboxDeleted(outcome) => cx.heard(outcome).map(|result| result.map(drop)),
             };
             landed.extend(heard.map(|result| (agent.clone(), result)));
         }
@@ -429,6 +472,21 @@ impl Fleet {
             && listed(cx.told(), profile, agent).is_some_and(|row| !Change::Settle.suits(row))
         {
             self.asking = None;
+        }
+        if let Some(Asking::Delete {
+            sandbox: Some(going),
+            ..
+        }) = &mut self.asking
+            && let SandboxGoing::Looking(looking) = going
+            && let Some(found) = cx.heard(looking)
+        {
+            *going = match found {
+                Ok(found) => match found.unreachable {
+                    Some(words) => SandboxGoing::Unknown(words),
+                    None => SandboxGoing::Holds(found.unpushed),
+                },
+                Err(why) => SandboxGoing::Unknown(why.to_string()),
+            };
         }
         if let Some(Asking::Delete {
             warning, looking, ..

@@ -35,6 +35,7 @@ pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -
     };
     let home = [icons::HOME, icons::HOME_SOLID];
     let machines = [icons::DEVICES, icons::DEVICES_SOLID];
+    let boxes = [icons::BOX, icons::BOX];
     let used = [icons::USAGE, icons::USAGE_SOLID];
     let cog = [icons::SETTINGS, icons::SETTINGS_SOLID];
     column([
@@ -55,6 +56,15 @@ pub fn rail(desk: &DeskScreen, faces: &Faces, mac: bool, tall: f32, now: &Now) -
             devices,
             TERTIARY,
             &menu.devices,
+        ),
+        part(
+            Rail::Sandboxes,
+            boxes,
+            "Sandboxes",
+            "⌘4",
+            false,
+            TERTIARY,
+            &menu.sandboxes,
         ),
         space().grow_down(),
         usage(desk, mac, tall, now, used),

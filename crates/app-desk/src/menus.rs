@@ -12,7 +12,7 @@ use app_core::terminals::TerminalsAct;
 use app_core::{Act, Body, ByteKey, FieldId, Page, Why};
 
 use crate::history::Way;
-use crate::place::Place;
+use crate::place::{Place, Rail};
 use crate::screen::{
     DeskFrame, DeskOffer, DeviceFilesView, MenuView, NotMadeNotice, SidebarView, TabView,
     ToolsView, UsageAt, Windows,
@@ -239,6 +239,9 @@ impl Place {
             let nowhere = unless_not(can(way), Why::NowhereToGo);
             unless(off.clone().or(nowhere), DeskIntent::Go(way))
         };
+        let sandboxes =
+            (body.accounts.current()).is_some_and(|id| app_core::sandboxes::offered(id, told));
+        let no_list = (self.rail == Rail::Sandboxes).then_some(Why::NothingInFront);
         let agent = chat.and_then(|chat| {
             let fleet = &body.profiles.get(&chat.profile)?.fleet;
             fleet.agent_menu(chat, told)
@@ -257,7 +260,10 @@ impl Place {
             }),
             closes_tab: on && tab.is_some(),
             sidebar_shown: self.a_list_shown(),
-            sidebar: unless(off.clone(), DeskIntent::Sidebar(SidebarAct::Toggle)),
+            sidebar: unless(
+                off.clone().or(no_list),
+                DeskIntent::Sidebar(SidebarAct::Toggle),
+            ),
             tools_shown: shown.is_some(),
             tools: tool(unless_not(offers_tools, Why::NoFolder), ToolsAct::Toggle),
             tools_wide: self.covered(),
@@ -288,6 +294,10 @@ impl Place {
             agents: unless(off.clone(), DeskIntent::OpenPage(Page::Fleet)),
             devices: unless(off.clone(), DeskIntent::OpenPage(Page::Devices)),
             usage: unless(off.clone(), DeskIntent::OpenPage(Page::Usage)),
+            sandboxes: match sandboxes {
+                true => unless(off.clone(), DeskIntent::OpenPage(Page::Sandboxes)),
+                false => Offer::Hidden,
+            },
             settings: ready(DeskIntent::OpenPage(Page::Settings)),
             back: go(Way::Back),
             forward: go(Way::Forward),

@@ -4,7 +4,7 @@
 //! all of that is the core's, and this only draws it and keeps where the
 //! list is scrolled.
 
-use app_core::fleet::{AgentQuestion, AgentRow, FleetAct};
+use app_core::fleet::{AgentQuestion, AgentRow, FleetAct, SandboxGoes};
 use app_core::{
     Act, AgentKey, ExitCause, FieldId, FleetRow, RowState, SecondLine, SectionKind, SettleWarning,
 };
@@ -654,10 +654,14 @@ fn question(face: &Face, paint: &mut Paint<'_>, area: Rect) -> Vec<Spot> {
         AgentQuestion::Delete {
             card,
             warning,
+            sandbox,
             delete,
             cancel,
         } => (
-            delete_sentences(&card.name, warning.as_ref()),
+            match sandbox {
+                Some(goes) => sandbox_sentences(&card.name, goes),
+                None => delete_sentences(&card.name, warning.as_ref()),
+            },
             "Delete",
             delete,
             cancel,
@@ -761,6 +765,14 @@ fn close_sentence(warning: &SettleWarning, name: &str) -> String {
         (None, false) if warning.provider_subagent => format!("Settle {name}?"),
         (None, false) => format!("Settle {name}? A message resumes it."),
     }
+}
+
+/// What goes with the last agent of a sandbox.
+fn sandbox_sentences(name: &str, goes: &SandboxGoes) -> Vec<String> {
+    let first = [format!("Delete {name}, its history and its sandbox?")];
+    let lines = goes.unpushed.iter().map(|line| format!("  {line}"));
+    let said = first.into_iter().chain([goes.words.clone()]);
+    said.chain(lines).collect()
 }
 
 /// What asking before a delete says.

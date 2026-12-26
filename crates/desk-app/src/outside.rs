@@ -11,9 +11,10 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use app_core::ByteKey;
 use app_core::kit::{CopyStep, Effect, FileBytes, Hearing, HostNews, Input};
 use app_core::reports::{self, Area, FrameSize, Frozen};
+use app_core::sandboxes::SandboxesAct;
+use app_core::{Act, ByteKey};
 use app_desk::{DeskIntent, Window as Which};
 use app_driver::Poster;
 use desk_ui::drawn::{Made, Work};
@@ -27,6 +28,7 @@ use tokio::runtime::Handle;
 use crate::copies::Copies;
 use crate::kept::{self, Files};
 use crate::pages::WebPages;
+use crate::pane::ReadsClip;
 use crate::picked::PickedFiles;
 use crate::reach::{Pick, Reach};
 use crate::system::page;
@@ -91,6 +93,7 @@ pub struct Outside {
     /// pressed it.
     answers: (Sender<Do>, Receiver<Do>),
     copies: Copies,
+    clip: ReadsClip,
     /// What was done for the screens elsewhere, until the app comes to it.
     ready: (Sender<Ready>, Receiver<Ready>),
     /// The columns' widths, while they are still to be written.
@@ -118,12 +121,14 @@ impl Outside {
         runtime: Handle,
         kept: PathBuf,
         reach: Rc<dyn Reach>,
+        clip: ReadsClip,
     ) -> Self {
         let (ready, files) = (channel(), Files::new());
         let sites = reach.remembers().then(|| kept::file(&kept, SITES));
         Self {
             pages: WebPages::new(core.clone(), files.kept.clone(), sites),
             picked: RefCell::default(),
+            clip,
             answers: channel(),
             copies: Copies::new(files.copies.clone(), &kept, core.clone(), ready.0.clone()),
             ready,
@@ -318,6 +323,14 @@ impl Outside {
         match effect {
             Effect::OpenUrl(url) => self.open(&url),
             Effect::Copy(text) => copy(text, window),
+            Effect::ReadClipboard { profile } => {
+                let core = self.core.clone();
+                self.clip.replace(Some(Box::new(move |words| {
+                    let copied = SandboxesAct::Copied(words);
+                    core.post(Input::Intent(Act::Sandboxes(profile, copied).into()));
+                })));
+                window.ask(Ask::Paste);
+            }
             Effect::ReadFile { source } => {
                 let held = self.picked.borrow_mut().take(source);
                 self.answer(source, || held.ok_or("The file is gone.")?.read());

@@ -20,6 +20,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
     ArrowUpToLine("arrow-up-to-line", false),
     Ban("ban", false),
     Bell("bell", false),
+    Box("box", false),
     Brain("brain", false),
     Bug("bug", false),
     Check("check", false),
@@ -155,6 +156,7 @@ enum class AmuxIcon(val id: String, val drawn: Boolean) {
             ArrowUpToLine -> listOf(IconOp.Stroke("M5 3h14"), IconOp.Stroke("m18 13-6-6-6 6"), IconOp.Stroke("M12 7v14"))
             Ban -> listOf(IconOp.Stroke("M2.0 12.0A10.0 10.0 0 1 0 22.0 12.0A10.0 10.0 0 1 0 2.0 12.0Z"), IconOp.Stroke("M4.929 4.929 19.07 19.071"))
             Bell -> listOf(IconOp.Stroke("M10.268 21a2 2 0 0 0 3.464 0"), IconOp.Stroke("M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"))
+            Box -> listOf(IconOp.Stroke("M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"), IconOp.Stroke("m3.3 7 8.7 5 8.7-5"), IconOp.Stroke("M12 22V12"))
             Brain -> listOf(IconOp.Stroke("M12 18V5"), IconOp.Stroke("M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"), IconOp.Stroke("M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"), IconOp.Stroke("M17.996 5.125a4 4 0 0 1 2.526 5.77"), IconOp.Stroke("M18 18a4 4 0 0 0 2-7.465"), IconOp.Stroke("M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"), IconOp.Stroke("M6 18a4 4 0 0 1-2-7.465"), IconOp.Stroke("M6.004 5.125a4 4 0 0 0-2.526 5.77"))
             Bug -> listOf(IconOp.Stroke("M12 20v-9"), IconOp.Stroke("M14 7a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4z"), IconOp.Stroke("M14.12 3.88 16 2"), IconOp.Stroke("M21 21a4 4 0 0 0-3.81-4"), IconOp.Stroke("M21 5a4 4 0 0 1-3.55 3.97"), IconOp.Stroke("M22 13h-4"), IconOp.Stroke("M3 21a4 4 0 0 1 3.81-4"), IconOp.Stroke("M3 5a4 4 0 0 0 3.55 3.97"), IconOp.Stroke("M6 13H2"), IconOp.Stroke("m8 2 1.88 1.88"), IconOp.Stroke("M9 7.13V6a3 3 0 1 1 6 0v1.13"))
             Check -> listOf(IconOp.Stroke("M20 6 9 17l-5-5"))

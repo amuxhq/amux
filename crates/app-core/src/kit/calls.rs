@@ -65,6 +65,27 @@ macro_rules! with_calls {
             Change Profile ProfileAdminService offer_sign_in OfferSignIn(wire::OfferSignInRequest) -> wire::OfferSignInResponse;
             Change Profile ProfileAdminService answer_sign_in_offer AnswerSignInOffer(wire::AnswerSignInOfferRequest) -> wire::AnswerSignInOfferResponse;
 
+            Listen Profile SandboxService subscribe_sandboxes Sandboxes(wire::SubscribeSandboxesRequest) -> wire::SubscribeSandboxesResponse;
+            Converse Profile SandboxService connect_sandbox_provider ConnectSandboxProvider(wire::ConnectSandboxProviderRequest) -> wire::ConnectSandboxProviderResponse;
+            Converse Profile SandboxService sign_in_for_sandboxes SignInForSandboxes(wire::SignInForSandboxesRequest) -> wire::SignInForSandboxesResponse;
+            Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
+            Ask Profile SandboxService find_env_files FindEnvFiles(wire::FindEnvFilesRequest) -> wire::FindEnvFilesResponse;
+            Ask Profile SandboxService preview_delete_sandbox PreviewDeleteSandbox(wire::PreviewDeleteSandboxRequest) -> wire::PreviewDeleteSandboxResponse;
+            Change Profile SandboxService disconnect_sandbox_provider DisconnectSandboxProvider(wire::DisconnectSandboxProviderRequest) -> wire::DisconnectSandboxProviderResponse;
+            Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;
+            Change Profile SandboxService start_without_setup StartWithoutSetup(wire::StartWithoutSetupRequest) -> wire::StartWithoutSetupResponse;
+            Change Profile SandboxService set_up_repository SetUpRepository(wire::SetUpRepositoryRequest) -> wire::SetUpRepositoryResponse;
+            Change Profile SandboxService set_repository_size SetRepositorySize(wire::SetRepositorySizeRequest) -> wire::SetRepositorySizeResponse;
+            Change Profile SandboxService use_bigger_machine UseBiggerMachine(wire::UseBiggerMachineRequest) -> wire::UseBiggerMachineResponse;
+            Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;
+            Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
+            Change Profile SandboxService share_env_files ShareEnvFiles(wire::ShareEnvFilesRequest) -> wire::ShareEnvFilesResponse;
+            Change Profile SandboxService set_env_file SetEnvFile(wire::SetEnvFileRequest) -> wire::SetEnvFileResponse;
+            Change Profile SandboxService set_device_yours SetDeviceYours(wire::SetDeviceYoursRequest) -> wire::SetDeviceYoursResponse;
+            Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
+            Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;
+
+            Ask Host HostService list_start_points ListStartPoints(wire::ListStartPointsRequest) -> wire::ListStartPointsResponse;
             Ask Host HostService get_catalogue GetCatalogue(wire::GetCatalogueRequest) -> wire::GetCatalogueResponse;
             Ask Host HostService get_activity GetActivity(wire::GetActivityRequest) -> wire::GetActivityResponse;
             Change Host HostService pin_folder PinFolder(wire::PinFolderRequest) -> wire::PinFolderResponse;

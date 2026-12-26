@@ -9,10 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message as _;
-use ui_state::AgentKey;
 
 use super::starts::{Stage, Start};
-use super::{Agent, Device, Folder, NewAgent, Page, WhyNot};
+use super::{Agent, Device, Folder, NewAgent, Page, Request, RunsIn, StartPoint, WhyNot};
 use crate::NewAgentChoices;
 use crate::body::Chat;
 use crate::kit::{ChatId, Cx, Effect, FileBytes, Ms, ProfileId, Words};
@@ -73,13 +72,26 @@ struct KeptPage {
     chosen: Option<wire::AgentSettings>,
     #[prost(message, optional, tag = "10")]
     copied: Option<wire::AgentSettings>,
-    #[prost(bool, tag = "11")]
-    new_worktree: bool,
+    /// Which of [`PLACES`] it runs in.
+    #[prost(uint32, tag = "11")]
+    place: u32,
     #[prost(oneof = "KeptWhy", tags = "12, 13, 14, 15")]
     why: Option<KeptWhy>,
     #[prost(message, optional, tag = "16")]
     again: Option<wire::CreateAgentRequest>,
+    #[prost(message, optional, tag = "17")]
+    again_task: Option<wire::StartTaskRequest>,
+    #[prost(message, optional, tag = "18")]
+    from: Option<wire::StartFrom>,
+    #[prost(string, optional, tag = "19")]
+    repository: Option<String>,
+    #[prost(bytes = "vec", optional, tag = "20")]
+    provider: Option<Vec<u8>>,
+    #[prost(uint32, optional, tag = "21")]
+    allowed: Option<u32>,
 }
+
+const PLACES: [RunsIn; 3] = [RunsIn::Folder, RunsIn::NewWorktree, RunsIn::NewSandbox];
 
 #[derive(Clone, PartialEq, prost::Oneof)]
 enum KeptWhy {
@@ -105,6 +117,9 @@ struct KeptStart {
     /// The agent is there, and its message is going to it.
     #[prost(bool, tag = "4")]
     made: bool,
+    /// In place of `request`, for a sandbox.
+    #[prost(message, optional, tag = "5")]
+    task: Option<wire::StartTaskRequest>,
 }
 
 fn record_name(profile: &ProfileId) -> String {
@@ -189,16 +204,13 @@ impl NewAgent {
         self.returned
             .extend(record.returned.into_iter().map(|page| page.page(files)));
         for start in record.starts {
-            let (Some(page), Some(request)) = (start.page, start.request) else {
+            let request = Request::kept(start.request, start.task);
+            let (Some(page), Some(request)) = (start.page, request) else {
                 continue;
             };
             let mut page = page.page(files);
             let message = std::mem::take(&mut page.message);
-            let host = page.device.id().cloned().unwrap_or_default();
-            let agent = AgentKey {
-                host,
-                agent: request.agent_id.clone(),
-            };
+            let agent = page.agent_of(&request);
             let made = start.made;
             let mut start = Start {
                 agent,
@@ -310,7 +322,8 @@ impl NewAgent {
                     let message = parcel.or(drafted).unwrap_or(&start.page.message);
                     KeptStart {
                         page: Some(keep(&start.page, message)),
-                        request: Some(start.request.clone()),
+                        request: start.request.of_agent(),
+                        task: start.request.of_task(),
                         input: start.input.clone(),
                         made: matches!(start.stage, Stage::Made),
                     }
@@ -334,6 +347,30 @@ impl Record {
                 _ => None,
             })
             .collect()
+    }
+}
+
+impl Request {
+    fn kept(
+        agent: Option<wire::CreateAgentRequest>,
+        task: Option<wire::StartTaskRequest>,
+    ) -> Option<Self> {
+        let task = task.map(|task| Self::Task(Box::new(task)));
+        task.or_else(|| Some(Self::Agent(Box::new(agent?))))
+    }
+
+    fn of_agent(&self) -> Option<wire::CreateAgentRequest> {
+        match self {
+            Self::Agent(agent) => Some(wire::CreateAgentRequest::clone(agent)),
+            Self::Task(_) => None,
+        }
+    }
+
+    fn of_task(&self) -> Option<wire::StartTaskRequest> {
+        match self {
+            Self::Task(task) => Some(wire::StartTaskRequest::clone(task)),
+            Self::Agent(_) => None,
+        }
     }
 }
 
@@ -364,14 +401,19 @@ impl KeptPage {
                 permission: page.copied.2.clone(),
                 ..wire::AgentSettings::default()
             }),
-            new_worktree: page.new_worktree,
+            place: PLACES.iter().position(|at| *at == page.place).unwrap_or(0) as u32,
             why: page.why.clone().map(|why| match why {
                 WhyNot::Refused(words) => KeptWhy::Refused(words),
                 WhyNot::OutOfReach(words) => KeptWhy::OutOfReach(words.unwrap_or_default()),
                 WhyNot::Lost => KeptWhy::Lost(true),
                 WhyNot::NotKnown => KeptWhy::NotKnown(true),
             }),
-            again: page.again.clone(),
+            again: page.again.as_ref().and_then(Request::of_agent),
+            again_task: page.again.as_ref().and_then(Request::of_task),
+            from: page.from.wire(),
+            repository: page.repository.clone(),
+            provider: page.provider.clone(),
+            allowed: page.allowed,
         }
     }
 
@@ -400,7 +442,11 @@ impl KeptPage {
                 mode: chosen.mode,
             },
             copied: (copied.model, copied.effort, copied.permission),
-            new_worktree: self.new_worktree,
+            place: PLACES.get(self.place as usize).copied().unwrap_or_default(),
+            from: StartPoint::of(self.from.as_ref()),
+            repository: self.repository,
+            provider: self.provider,
+            allowed: self.allowed,
             why: self.why.map(|why| match why {
                 KeptWhy::Refused(words) => WhyNot::Refused(words),
                 KeptWhy::OutOfReach(words) => {
@@ -409,7 +455,7 @@ impl KeptPage {
                 KeptWhy::Lost(_) => WhyNot::Lost,
                 KeptWhy::NotKnown(_) => WhyNot::NotKnown,
             }),
-            again: self.again,
+            again: Request::kept(self.again, self.again_task),
             ..Page::default()
         };
         page.name.give(Words::plain(self.name));

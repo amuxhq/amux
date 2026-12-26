@@ -97,6 +97,9 @@ pub enum Notice {
     /// A message, or what was asked of one, was not taken.
     NotSent(ui_state::Refusal),
     NotAttached(NotAttached),
+    /// An answer that came after its question was lost: the agent goes on
+    /// without it.
+    AnswerTooLate,
     /// Withdrawn or sent now too late: the agent had started on it.
     NoLongerWaiting,
     /// A command whose answer was lost.

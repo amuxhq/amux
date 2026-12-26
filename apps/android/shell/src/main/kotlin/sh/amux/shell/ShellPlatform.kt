@@ -30,6 +30,13 @@ object ShellPlatform {
         manager.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
+    /** The words on the clipboard, where it holds any and the app is in front. */
+    fun copiedText(context: Context): String? {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+        val clip = manager.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
+        return clip.getItemAt(0).text?.toString()
+    }
+
     /**
      * Opens an external `http`/`https` URL in Chrome Custom Tabs (falling back
      * to `ACTION_VIEW`), or a `mailto:` URL via `ACTION_VIEW`.

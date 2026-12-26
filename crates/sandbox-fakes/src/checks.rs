@@ -550,10 +550,19 @@ impl Walk<'_> {
         let done = stopped.and(started).map_err(|error| error.to_string());
         let done = done.and(asleep).and(up);
         let has = match (self.bench.real, other) {
+            // A person's own server gives fewer processors where it has
+            // fewer, and its sizes differ in memory alone.
             (true, Some(other)) => self
-                .says(id, "nproc")
+                .says(id, "echo $(nproc) $(awk '/MemTotal/ {print $2}' /proc/meminfo)")
                 .await
-                .and_then(|cpus| same(&cpus, &other.cpus.to_string())),
+                .and_then(|said| {
+                    let mut numbers = said.split(' ').filter_map(|word| word.parse().ok());
+                    let (cpus, kib) = (numbers.next(), numbers.next());
+                    let most = u64::from(other.memory_gb) << 20;
+                    let right = cpus.is_some_and(|cpus: u64| cpus <= other.cpus.into())
+                        && kib.is_some_and(|kib| kib <= most && kib > most / 4 * 3);
+                    is(right, || format!("{said}, not {other:?}"))
+                }),
             _ => Ok(()),
         };
         let _ = self.say("it is started at another size", done.and(has));
@@ -739,7 +748,7 @@ fn cksum(bytes: &[u8]) -> u32 {
     !crc
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use sandbox_core::provider::Facts;
 

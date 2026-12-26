@@ -22,8 +22,7 @@ you've paired.
 
 - **[amux Pro](https://amux.sh/docs/account/plans-and-billing/)**, with your
   devices signed in to that account. Your devices reach a sandbox through
-  amux's relay. Sandboxes on [your own server](#use-your-own-server) work
-  without Pro wherever your devices reach that server directly.
+  amux's relay, those on [your own server](#use-your-own-server) too.
 - **An account with a service that runs the machines:** [boat](https://boat.dev),
   [Fly Sprites](https://sprites.dev) or [E2B](https://e2b.dev). You pay them for
   the machines, not amux. Or a Linux server of your own.
@@ -69,19 +68,24 @@ for the key. The others are `sprites` and `e2b`.
 ## Use your own server
 
 Any Linux server can run sandboxes if it has an x86-64 processor that can run
-virtual machines, and systemd. A rented one is often a virtual machine itself,
-and then needs what its host calls nested virtualization.
+virtual machines, systemd, and at least 40 GB of disk free. A rented one is
+often a virtual machine itself, and then needs what its host calls nested
+virtualization.
 
 1. Install amux on the server and [pair it](../get-started/add-another-computer.md)
    with your devices.
 2. On the server, run:
 
    ```sh
-   sudo amux setup sandboxes
+   amux setup sandboxes
    ```
 
-   It says what's missing if the server can't do it. Otherwise it asks how much
-   memory and disk sandboxes may have between them, and suggests both.
+   It needs root, so it asks for your password. It says what's missing if the server can't do it. Otherwise it asks how much
+   memory and disk sandboxes may have between them, and suggests both. The disk
+   may be set aside at once and can be made larger later, not smaller.
+
+   The server then downloads what sandboxes start from, about 1.3 GB. The first
+   one can start when that's done, which takes a few minutes.
 3. Open **Sandboxes** on any of your devices. The server is listed by its name.
    Choose **Connect**.
 
@@ -91,19 +95,21 @@ the network the server is on, or another sandbox.
 - **To change the memory or disk,** run the command again.
 - **After you update amux on the server,** run it again too, so that sandboxes
   get the new version.
-- **To stop,** run `sudo amux setup sandboxes --off`. It deletes every sandbox on
+- **To stop,** run it with `--off` at the end. It deletes every sandbox on
   the server, after asking.
 
 An awake sandbox takes its full memory from what you allowed, so 24 GB is room
-for three of 8 GB. One that doesn't fit starts when another goes to sleep.
+for three of 8 GB. One that doesn't fit starts when another goes to sleep, or
+when the server's other programs use less. On a server that allows less than
+8 GB, or has fewer than 8 processors, a sandbox gets what there is.
 
 ## Sign in
 
 Agents in a sandbox need sign-ins too. On the same page, sign in to:
 
 - **Claude** or **Codex**, whichever you want to run there
-- **GitHub**, to clone a private repository and to push. A public repository
-  can be cloned without it.
+- **GitHub**, to clone a private repository, to list its branches and pull
+  requests, and to push. A public repository needs it only for pushing.
 
 These are sign-ins of their own, so the ones on your devices stay as they are.
 Every sandbox gets them. Sign in once, not once for each sandbox.
@@ -119,8 +125,14 @@ runs from **This Folder** to **New Sandbox**. In the terminal app, that's
 `ctrl+s` and then `w`.
 
 Then choose what it starts from: the repository's main branch, another branch,
-or a pull request by its number. The sandbox clones what's been pushed. Commits
-and changes that are only on your device don't come along, so push them first.
+or a pull request. The newest of each are listed, and you can type the name of
+any other branch or the number of any other pull request. The sandbox clones
+what's been pushed. Commits and changes that are only on your device don't come
+along, so push them first. A branch you never pushed can't be chosen until you
+do.
+
+amux asks before it starts from a pull request written by someone who can't
+push to the repository, or one it can't find.
 
 If you haven't connected a provider or signed in yet, the page says so and lets
 you do it there. Your message stays in the box.
@@ -132,6 +144,9 @@ amux new claude --sandbox --prompt "Fix the flaky cart spec"
 amux new claude --sandbox --branch checkout --prompt "Finish the gift cards"
 amux new codex --sandbox --pr 482 --prompt "Address the review comments"
 ```
+
+Your agents can start them too: ask one to
+[try something in a sandbox](agents-working-together.md#in-a-sandbox).
 
 Nobody may be there to answer a question, so unless you choose a permission
 yourself, the agent starts on one that doesn't stop to ask: **Auto** where the
@@ -262,7 +277,8 @@ boat, yours names the provider you use.
 | amux can't use your boat account any more | The key was deleted or has ended. Choose **Reconnect** and give it a new one. |
 | boat won't start another sandbox | Your boat plan or credit is used up. **Open Billing** goes to boat's page for it. |
 | Starts when another sandbox sleeps | You have as many awake as boat allows. Wait, or choose **Sleep One Now**. |
-| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or allow them more by running `sudo amux setup sandboxes` again. |
+| Your sandboxes are using all the memory they may | Your own server has no room for another. Wait, choose **Sleep One Now**, or allow them more by [running the command again](#use-your-own-server). |
+| This server's memory is in use by its other programs | Your own server is busy with something else. The sandbox starts when there's room. |
 | Your server is offline | Turn it on. The sandbox starts when it's back. |
 | This sandbox ran out of memory | Choose **Use a Bigger Machine**. |
 | This sandbox is nearly out of room | Its disk is almost full. Ask the agent to delete what it doesn't need. |

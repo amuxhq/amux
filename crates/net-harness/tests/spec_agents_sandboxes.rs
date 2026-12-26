@@ -1,0 +1,410 @@
+//! Agents that start sandboxes: a subagent of an agent on a person's device,
+//! working on a machine of its own. The agent asks with amux's tools, as its
+//! provider calls them, and gets its subagent's report as it does anyone's.
+
+use std::process::Command;
+
+use net_harness::AgentDecl;
+use provider_fakes::script::{Step, Tool, ToolClass};
+use sandbox_core::provider::Power;
+use serde_json::{Value, json};
+use store::AgentRow;
+use support::*;
+use uuid::Uuid;
+use wire::{Lifecycle, Phase};
+
+use crate::spec_sandboxes::{IN_SHOP, OPENED, SHOP, World, quick};
+use crate::support;
+
+/// A call of one of amux's tools.
+fn calls(tool: &str, input: Value) -> Step {
+    Step::Tool(Tool {
+        name: Some(format!("mcp__amux__{tool}")),
+        class: ToolClass::Consequential,
+        input: Some(input),
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
+fn starts(name: &str) -> Step {
+    starts_with(name, json!({}))
+}
+
+fn starts_with(name: &str, more: Value) -> Step {
+    let mut asked = json!({
+        "agent": "claude", "task": "Open the shop.", "name": name, "workspace": "new_sandbox",
+    });
+    for (key, value) in more.as_object().unwrap() {
+        asked[key] = value.clone();
+    }
+    calls("start_subagent", asked)
+}
+
+/// Works for `ms`, and says that the shop is open.
+fn opens_after(ms: u64) -> Vec<Step> {
+    vec![
+        text("On it."),
+        Step::Pause { ms },
+        text(OPENED),
+        Step::TurnEnd,
+        text("It is closed."),
+        Step::TurnEnd,
+    ]
+}
+
+/// The agent on the desk that starts the others. It takes what they send it
+/// as turns of their own.
+async fn lead(world: &mut World, mut first: Vec<Step>) {
+    let folder = world.net.host("desk").unwrap().work.join("shop");
+    std::fs::create_dir_all(&folder).unwrap();
+    let origin = format!("https://{SHOP}");
+    for args in [
+        &["init", "--quiet", "--initial-branch=main"][..],
+        &["remote", "add", "origin", &origin],
+    ] {
+        let mut git = Command::new("git");
+        let ran = git.args(args).current_dir(&folder).status().unwrap();
+        assert!(ran.success());
+    }
+    first.push(Step::TurnEnd);
+    let lead = AgentDecl::new("lead", "desk")
+        .prompt("Get the shop open.")
+        .cwd("shop")
+        .steps(first);
+    world.net.spawn(lead).await.unwrap();
+}
+
+async fn rows(world: &World, device: &str) -> Vec<AgentRow> {
+    let runtime = world.net.runtime(device).unwrap();
+    let rows = runtime.read_store(|store| store.agents().unwrap()).await;
+    rows.unwrap()
+}
+
+/// `name`'s row on `device` once it `is` so.
+async fn until_row(
+    world: &World,
+    device: &str,
+    name: &str,
+    is: impl Fn(&AgentRow) -> bool,
+) -> AgentRow {
+    let what = format!("{name} on the {device}");
+    let found = world.until(&what, || async {
+        let rows = rows(world, device).await.into_iter();
+        let row = rows.rev().find(|row| row.name == name);
+        match row {
+            Some(row) if is(&row) => Ok(row),
+            other => Err(format!("{other:?}")),
+        }
+    });
+    found.await.unwrap()
+}
+
+/// The subagent `name` once the desk has it from its sandbox, which the
+/// world's own calls are about from here.
+async fn until_works(world: &mut World, name: &str) -> AgentRow {
+    let row = until_row(world, "desk", name, |row| row.incarnation > 0).await;
+    world.sandbox = Uuid::from_slice(&row.agent.host).unwrap();
+    world.agent = Uuid::from_slice(&row.agent.agent).unwrap();
+    row
+}
+
+/// Everything the lead has said, been sent and been answered.
+async fn heard(world: &World) -> String {
+    let key = world.net.agent("lead").unwrap().key();
+    let runtime = world.net.runtime("desk").unwrap();
+    let items = runtime.read_store(move |store| store.last_n(&key, u32::MAX).unwrap());
+    let items = items.await.unwrap();
+    items
+        .iter()
+        .map(|item| format!("{} {}\n", item.text, String::from_utf8_lossy(&item.body)))
+        .collect()
+}
+
+async fn until_heard(world: &World, wanted: &str) {
+    let what = format!("the lead to hear {wanted:?}");
+    let heard = world.until(&what, || async {
+        let heard = heard(world).await;
+        heard.contains(wanted).then_some(()).ok_or(heard)
+    });
+    heard.await.unwrap();
+}
+
+/// How many reports of its subagent the lead was sent that say `wanted`.
+async fn reports(world: &World, wanted: &str) -> usize {
+    let key = world.net.agent("lead").unwrap().key();
+    let runtime = world.net.runtime("desk").unwrap();
+    let items = runtime.read_store(move |store| store.last_n(&key, u32::MAX).unwrap());
+    let items = items.await.unwrap();
+    items
+        .iter()
+        .filter(|item| !item.input_id.is_empty() && item.text.contains(wanted))
+        .count()
+}
+
+/// It works on a machine of its own with more freedom than the agent that
+/// started it, reports, and sleeps. A message from that agent wakes it. Every
+/// one of the person's devices shows whose it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_in_a_sandbox_works_reports_and_wakes_for_its_parents_message() {
+    let mut world = World::new(&["desk", "laptop"], quick(), opens_after(0)).await;
+    let steps = vec![starts_with(
+        "scout",
+        json!({ "permission": "bypassPermissions" }),
+    )];
+    lead(&mut world, steps).await;
+    let scout = until_works(&mut world, "scout").await;
+    until_heard(&world, OPENED).await;
+    let lead = world.net.agent("lead").unwrap().clone();
+    assert_eq!(scout.parent, Some(lead.key()));
+    let settled = until_row(&world, "desk", "scout", |row| {
+        row.status.settings().permission.is_some()
+    });
+    let settled = settled.await;
+    let permission = settled.status.settings().permission.clone();
+    assert_eq!(permission.as_deref(), Some("bypassPermissions"));
+
+    let shared = world.shared("desk").unwrap();
+    let parent = shared.parent.unwrap();
+    assert_eq!(parent.host_id, lead.host_id.as_bytes());
+    assert_eq!(parent.agent_id, lead.id.as_bytes());
+    assert_eq!(shared.repository, SHOP);
+    let elsewhere = until_row(&world, "laptop", "scout", |row| row.parent.is_some()).await;
+    assert_eq!(elsewhere.parent, Some(lead.key()));
+
+    world.until_power(Power::Asleep).await;
+    assert_eq!(reports(&world, OPENED).await, 1);
+    let words = wire::MessageBody {
+        text: "Close it.".into(),
+        ..wire::MessageBody::default()
+    };
+    let to = wire::AgentRef {
+        host_id: scout.agent.host.clone(),
+        agent_id: scout.agent.agent.clone(),
+    };
+    let tools = world.net.tools("lead").await.unwrap();
+    let scout = tools.agent(&to);
+    let id = Uuid::new_v4().as_bytes().to_vec();
+    let sent = scout.send_message(id, words);
+    tokio::time::timeout(world.ground.patience(), sent)
+        .await
+        .expect("the message is held no longer")
+        .unwrap();
+    let again = world.until("its report on that", || async {
+        // It ended with its first report, so it plays its part from the start.
+        let reports = reports(&world, OPENED).await;
+        (reports == 2).then_some(()).ok_or(reports)
+    });
+    again.await.unwrap();
+    assert_eq!(world.machines().await.len(), 1);
+    world.end().await;
+}
+
+/// The device is shut while the subagent works. Its report keeps no machine
+/// awake, and is collected once the device is back, with nobody opening the
+/// chat.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_waits_for_a_device_that_was_off() {
+    let mut world = World::new(&["desk"], quick(), opens_after(4_000)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    until_works(&mut world, "scout").await;
+    until_row(&world, "desk", "scout", |row| {
+        row.status.phase() == Phase::Working
+    })
+    .await;
+    world.net.stop_daemon("desk").await.unwrap();
+    world.until_power(Power::Asleep).await;
+    world.net.restart_daemon("desk").await.unwrap();
+    until_heard(&world, OPENED).await;
+    world.until_power(Power::Asleep).await;
+    assert_eq!(reports(&world, OPENED).await, 1);
+    world.end().await;
+}
+
+/// In a sandbox an agent starts its subagents beside it, and no more
+/// sandboxes. It writes to the agent that started it by its name.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_in_a_sandbox_starts_subagents_there_and_no_sandbox() {
+    let steps = vec![
+        starts("deeper"),
+        calls(
+            "start_subagent",
+            json!({ "agent": "claude", "task": "Sweep.", "name": "sweeper" }),
+        ),
+        calls(
+            "message_agent",
+            json!({ "to": "lead", "text": "The key is under the mat." }),
+        ),
+        text(OPENED),
+        Step::TurnEnd,
+        Step::TurnEnd,
+    ];
+    let mut world = World::new(&["desk"], quick(), steps).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    until_works(&mut world, "scout").await;
+    until_heard(&world, "The key is under the mat.").await;
+    let sweeper = until_row(&world, "desk", "sweeper", |_| true).await;
+    assert_eq!(sweeper.agent.host, world.sandbox.as_bytes());
+    assert_eq!(world.machines().await.len(), 1);
+    let names: Vec<String> = rows(&world, "desk")
+        .await
+        .into_iter()
+        .map(|row| row.name)
+        .collect();
+    assert!(!names.contains(&"deeper".to_owned()), "{names:?}");
+    world.end().await;
+}
+
+/// Five may be at work for an agent and its subagents. The next is refused
+/// with what to do about it, and those that finished make room.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sixth_sandbox_waits_for_one_of_five_to_finish() {
+    let mut world = World::new(&["desk"], quick(), opens_after(12_000)).await;
+    if world.ground.is_real() {
+        // Nobody pays for six machines to see a number.
+        return world.end().await;
+    }
+    let mut first: Vec<Step> = (1..=6).map(|at| starts(&format!("scout-{at}"))).collect();
+    first.push(Step::TurnEnd);
+    lead(&mut world, first).await;
+    until_heard(&world, "5 sandboxes at work").await;
+    let heard_now = heard(&world).await;
+    assert!(heard_now.contains("stop_subagent"), "{heard_now}");
+    assert_eq!(world.machines().await.len(), 5);
+    assert!(
+        !rows(&world, "desk")
+            .await
+            .iter()
+            .any(|row| row.name == "scout-6")
+    );
+
+    until_works(&mut world, "scout-1").await;
+    until_row(&world, "desk", "scout-1", |row| {
+        row.status.phase() == Phase::Idle || row.lifecycle == Lifecycle::Exited as i32
+    })
+    .await;
+    let tools = world.net.agent_dir("lead").unwrap();
+    let task = wire::StartTaskRequest {
+        sandbox_id: Uuid::new_v4().as_bytes().to_vec(),
+        agent: Some(wire::CreateAgentRequest {
+            agent_id: Uuid::new_v4().as_bytes().to_vec(),
+            name: Some("scout-7".into()),
+            provider: "claude".into(),
+            folder: world
+                .net
+                .host("desk")
+                .unwrap()
+                .work
+                .join("shop")
+                .display()
+                .to_string(),
+            initial_prompt: Some(net_harness::submission(b"open-the-shop-07", "Open it.")),
+            ..wire::CreateAgentRequest::default()
+        }),
+        ..wire::StartTaskRequest::default()
+    };
+    let ask = wire::SpawnAsk {
+        of: Some(wire::spawn_ask::Of::Task(task)),
+        host_id: Vec::new(),
+    };
+    let made = agent_dir::agent_sock::spawn(&tools, ask).await;
+    let made = made.unwrap_or_else(|error| panic!("no answer: {error:?}"));
+    let agent_dir::agent_sock::Spawned::Created(made) = made else {
+        panic!("one that finished made no room: {made:?}");
+    };
+    assert_eq!(made.agent.unwrap().name, "scout-7");
+    world.end().await;
+}
+
+/// A subagent stops with the agent that started it, and goes with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_in_a_sandbox_follows_its_parent() {
+    let mut world = World::new(&["desk"], quick(), opens_after(0)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    let scout = until_works(&mut world, "scout").await;
+    until_heard(&world, OPENED).await;
+    world.until_power(Power::Asleep).await;
+    world.net.close_agent("lead").await.unwrap();
+    until_row(&world, "desk", "scout", |row| {
+        row.is_closed() && row.lifecycle == Lifecycle::Exited as i32
+    })
+    .await;
+    world.until_power(Power::Asleep).await;
+    world.net.delete("lead").await.unwrap();
+    let gone = world.until("the subagent to be deleted", || async {
+        let rows = rows(&world, "desk").await;
+        let there = rows.iter().find(|row| row.agent == scout.agent);
+        there.is_none().then_some(()).ok_or("it is there")
+    });
+    gone.await.unwrap();
+    world.end().await;
+}
+
+/// The agent that started it is deleted, and the subagent's work is nowhere
+/// else. Nobody said it may go, so its chat stays, as one of the person's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_with_work_that_is_nowhere_else_outlives_its_parent() {
+    let mut world = World::new(&["desk"], quick(), opens_after(0)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    let scout = until_works(&mut world, "scout").await;
+    until_heard(&world, OPENED).await;
+    world
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
+        .await;
+    world.until_power(Power::Asleep).await;
+    world.net.delete("lead").await.unwrap();
+    let let_go = world.until("it to be nobody's subagent", || async {
+        let shared = world.shared("desk").ok_or("it is deleted")?;
+        shared.parent.is_none().then_some(()).ok_or("it is one yet")
+    });
+    let_go.await.unwrap();
+    world.until_power(Power::Asleep).await;
+    let rows = rows(&world, "desk").await;
+    assert!(rows.iter().any(|row| row.agent == scout.agent), "{rows:?}");
+    world.end().await;
+}
+
+/// An agent of the person's own that an agent started for them is nobody's
+/// subagent on any device, and says who started it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_started_for_the_person_stands_by_itself() {
+    let mut world = World::new(&["desk", "laptop"], quick(), opens_after(0)).await;
+    let asked = json!({
+        "agent": "claude", "task": "Open the shop.", "name": "planner",
+        "workspace": "new_sandbox",
+    });
+    lead(&mut world, vec![calls("start_agent", asked)]).await;
+    until_works(&mut world, "planner").await;
+    world.until_says("desk", OPENED).await;
+    let lead = world.net.agent("lead").unwrap().clone();
+    let shared = world.shared("desk").unwrap();
+    assert_eq!(shared.parent, None);
+    assert_eq!(shared.started_by.unwrap().agent_id, lead.id.as_bytes());
+    for device in ["desk", "laptop"] {
+        let row = until_row(&world, device, "planner", |row| row.started_by.is_some()).await;
+        assert_eq!(row.parent, None, "{device}");
+        assert_eq!(row.started_by, Some(lead.key()), "{device}");
+    }
+    assert_eq!(reports(&world, OPENED).await, 0);
+    world.end().await;
+}
+
+/// The machine is deleted in the provider's console with the subagent at
+/// work on it and the device shut. No report is coming, and the agent that
+/// waits is told so once the device is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_is_told_that_its_subagents_machine_is_gone() {
+    let mut world = World::new(&["desk"], quick(), opens_after(60_000)).await;
+    lead(&mut world, vec![starts("scout")]).await;
+    until_works(&mut world, "scout").await;
+    until_row(&world, "desk", "scout", |row| {
+        row.status.phase() == Phase::Working
+    })
+    .await;
+    world.net.stop_daemon("desk").await.unwrap();
+    let machine = world.machines().await.remove(0);
+    world.ground.vanish(&machine.id).await;
+    world.net.restart_daemon("desk").await.unwrap();
+    until_heard(&world, "no longer has its sandbox").await;
+    world.end().await;
+}

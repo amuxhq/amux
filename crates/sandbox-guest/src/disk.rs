@@ -390,7 +390,7 @@ mod tests {
             std::fs::create_dir_all(at.parent().unwrap()).unwrap();
             std::fs::write(at, bytes).unwrap();
         };
-        write("clean", TOKEN[..TOKEN.len() - 1].as_bytes());
+        write("clean", &TOKEN.as_bytes()[..TOKEN.len() - 1]);
         write("where/it/is/known", TOKEN.as_bytes());
         let known = [disk.join("where/it/is/known")];
         let secrets = [secret("the sign-in for github", TOKEN)];

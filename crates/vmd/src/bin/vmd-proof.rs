@@ -3,12 +3,12 @@
 //! tried without building all of amux.
 
 fn main() -> anyhow::Result<()> {
-    #[cfg(unix)]
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     return proof::main();
-    #[cfg(not(unix))]
+    #[allow(unreachable_code)]
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
 #[path = "proof/mod.rs"]
 mod proof;

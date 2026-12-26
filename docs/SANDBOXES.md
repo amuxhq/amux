@@ -87,6 +87,17 @@ memory, because the turn that asked would be lost with it. Where memory is
 kept as long as the machine sleeps, a question doesn't hold it. A question whose
 turn was lost is closed in the chat, and an answer to it is refused.
 
+**Started by an agent.** The entry says which agent started the sandbox, and
+whether its chat is that agent's subagent, so every device lists it under its
+parent. It is written by the device that agent is on. Of what the sandbox
+itself says about another host's agent, a device believes only that one, and
+takes messages and reports only for it. The sandbox owes its report as any host
+does. While that device is off the report waits there and does not keep the
+sandbox awake: the device last heard of a chat at work, so it wakes the sandbox
+when it is back, and is handed the report as soon as they are linked. What an
+agent may ask for, and how many it may have awake, is in
+[agent tools](AGENT_TOOLS.md#in-a-sandbox).
+
 **Deleting.** The entry is marked deleted, which every device hears, and
 whichever is on deletes the machine, ends the sandbox's relay tokens, and
 forgets the entry.

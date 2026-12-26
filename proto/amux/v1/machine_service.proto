@@ -55,6 +55,7 @@ message VirtualMachine {
   string address = 4;
   // Why its last start failed. Empty when it did not.
   string problem = 5;
+  int64 made_at_ms = 6;
 }
 
 message DescribeMachinesRequest {}

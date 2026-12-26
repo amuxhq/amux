@@ -450,7 +450,7 @@ impl ProfileRuntime {
             ..self.for_carrier(address, run)
         };
         let id = HostId::from_bytes(trial.sandbox);
-        self.make_sandbox(id, sandbox, task, None).await
+        self.make_sandbox(id, sandbox, task).await.map(drop)
     }
 
     async fn makes_chat(
@@ -490,8 +490,9 @@ impl ProfileRuntime {
             work: Some(Work::SetUpWork(SetUpWork { agent: Some(agent) })),
             ..self.for_carrier(address, run)
         };
-        self.make_sandbox(HostId::from_bytes(id), sandbox, task, None)
+        self.make_sandbox(HostId::from_bytes(id), sandbox, task)
             .await
+            .map(drop)
     }
 
     fn part_of(&self, address: &str, run: &SetUpRun, part: SetUpPart) -> SharedSandbox {

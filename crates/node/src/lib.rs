@@ -71,6 +71,7 @@ pub mod shared;
 pub mod sign_in;
 mod spec;
 mod ssh_machines;
+mod start_points;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;
@@ -121,7 +122,7 @@ pub use link_layer::pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_l
 pub use link_layer::pairing::ssh::relay_stdio_to_unix_socket;
 pub use link_layer::pairing::ssh::{read_message, ssh_stdio, write_message};
 pub use link_layer::platform::firewall;
-pub use link_layer::trust::Role;
+pub use link_layer::trust::{Role, Starter};
 pub use offers::{CatalogueError, HostCatalogue, Offers, PROVIDERS};
 pub use outbox::{
     DrainReport, HttpSender, NoopSender, Push, PushCloud, PushFuture, PushRecipient, PushSender,

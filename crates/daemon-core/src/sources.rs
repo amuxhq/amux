@@ -411,8 +411,7 @@ impl Daemon {
             .map(|row| row.agent)
             .filter(|key| {
                 !self.is_own_host(&key.host)
-                    && HostId::from_slice(&key.host)
-                        .is_none_or(|host| !self.sources.trusted.contains(&host))
+                    && HostId::from_slice(&key.host).is_none_or(|host| !self.is_paired(host))
             })
             .collect();
         for key in &untrusted {
@@ -440,6 +439,25 @@ impl Daemon {
         for host in self.touched.hosts.clone() {
             self.follow_if_reachable(host, out);
         }
+    }
+
+    /// A device that controls this sandbox may take its agents' reports again
+    /// once a route reaches it: no follower says so, as one does of a host
+    /// that is followed.
+    pub(crate) fn owe_touched(&mut self) {
+        let back = |host: &HostId| {
+            !self.sources.trusts(*host) && self.reachable(*host) && self.is_paired(*host)
+        };
+        if self.touched.hosts.iter().any(back) {
+            self.deliveries_due();
+        }
+    }
+
+    /// Whether `host` is paired with this one, followed or not: a sandbox
+    /// follows none of the devices that control it, and owes them reports.
+    pub(crate) fn is_paired(&self, host: HostId) -> bool {
+        self.sources.trusts(host)
+            || self.trust().role(uuid::Uuid::from_bytes(host.0)) == Some(Role::Controller)
     }
 
     fn follow_if_reachable(&mut self, host: HostId, out: &mut Vec<Output>) {
@@ -737,11 +755,11 @@ impl Daemon {
             tracing::warn!(host = %crate::hex(&host.0), "a sandbox listed another host's agent as its own");
             return None;
         }
-        let own = self.store.own_host();
         let may_name = |named: &wire::AgentRef| {
             named.host_id == host.0
-                || (named.host_id == own
-                    && started_for.is_some_and(|agent| named.agent_id == agent))
+                || started_for.is_some_and(|starter| {
+                    named.host_id == starter.host.0 && named.agent_id == starter.agent
+                })
         };
         agent.parent = agent.parent.filter(may_name);
         agent.started_by = agent.started_by.filter(may_name);
@@ -999,16 +1017,17 @@ impl Daemon {
         self.parent_changed(key, ParentSays::Deleted, out)
     }
 
-    /// Keeps a chat of a sandbox this host has never heard from. Said again,
-    /// it changes what the person calls the chat and how they filed it, and
-    /// not what it is taken to be at.
+    /// Keeps a chat of a sandbox this host has never heard from, or in a
+    /// sandbox the agent that started it, whose host tells it nothing. Said
+    /// again, it changes what the person calls the chat and how they filed
+    /// it, and not what it is taken to be at.
     pub(crate) fn await_chat(
         &mut self,
         call: CallId,
         agent: &Agent,
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
-        let host = HostId::from_slice(&agent.host_id).filter(|host| self.sources.trusts(*host));
+        let host = HostId::from_slice(&agent.host_id).filter(|host| self.is_paired(*host));
         if host.is_some() && self.store.host_generation(&agent.host_id)?.is_none() {
             let said = from_wire(agent);
             match self.store.agent_by_id(&agent.agent_id)? {
@@ -2086,7 +2105,10 @@ mod tests {
         store.assign_role(
             uuid::Uuid::from_bytes(PEER),
             Role::Sandbox {
-                started_for: Some(PARENT),
+                started_for: Some(crate::trust::Starter {
+                    host: HostId(OWN),
+                    agent: PARENT,
+                }),
             },
         );
         daemon.trust_for_test(store);

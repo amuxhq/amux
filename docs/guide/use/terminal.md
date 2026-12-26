@@ -120,7 +120,9 @@ amux new claude --sandbox --pr 482 --prompt "Address the review comments"
 a new branch named after it, and amux says where the worktree is. `--sandbox`
 starts it in a [sandbox](sandboxes.md) of that repository instead, so it needs
 its `--prompt` there and then, and `--on` says what the sandbox runs on. With
-either, `--branch` or `--pr` says what the work starts from. `--permission` and
+either, `--branch` or `--pr` says what the work starts from, and amux asks first
+about a pull request written by someone who can't push to the repository, or
+one it can't find. `--permission` and
 `--mode` take the agent program's own values: `--mode plan` starts it planning,
 and the permission is the one it goes back to when you approve the plan.
 

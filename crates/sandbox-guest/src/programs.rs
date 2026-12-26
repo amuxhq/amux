@@ -109,7 +109,7 @@ fn install(program: &str, command: &mut Command) -> Result<(), String> {
     Err(format!("installing {program}: {last}"))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use wire::{CheckWork, CreateAgentRequest, SharedValue};
 

@@ -426,7 +426,7 @@ impl Daemon {
             // A parent on a host this one is no longer paired with can
             // never be reached again: the report goes. The child itself
             // carries on.
-            if self.sources.knows_trust() && !self.sources.trusts(host) {
+            if self.sources.knows_trust() && !self.is_paired(host) {
                 self.remove_delivery(&row, Removal::Unpaired)?;
                 return Ok(Judged::Counted(Outcome::Stale { there: false }));
             }
@@ -1947,6 +1947,57 @@ mod tests {
             },
             "the parent's host reads it back as the message a parent here is handed"
         );
+    }
+
+    /// A sandbox follows none of the devices that control it, and the agent
+    /// that started its own is on one of them: the report is owed there, and
+    /// goes only with the device.
+    #[test]
+    fn a_sandbox_owes_its_report_to_an_agent_on_a_device_that_controls_it() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let mut daemon = daemon(&dir);
+        let mut trust = crate::trust::TrustStore::of_hosts(vec![FAR]);
+        let far = uuid::Uuid::from_bytes(FAR.0);
+        trust.assign_role(far, crate::trust::Role::Controller);
+        daemon.trust_for_test(trust);
+        step(&mut daemon, Input::Started);
+        owe_report(
+            &mut daemon,
+            AgentKey::new(FAR.0.to_vec(), PARENT.0.to_vec()),
+        );
+        let out = step(&mut daemon, Input::Swept);
+        let sent = |output: &Output| {
+            let request = match output {
+                Output::Call {
+                    host: FAR, request, ..
+                } => request,
+                _ => return false,
+            };
+            matches!(request, PeerRequest::DeliverReport(_))
+        };
+        assert!(out.iter().any(sent), "{out:?}");
+        assert_eq!(daemon.store.deliveries().unwrap().len(), 1);
+
+        // The device was off, and is told as soon as it is back.
+        let call = out.iter().find_map(|output| match output {
+            Output::Call {
+                host: FAR, call, ..
+            } => Some(*call),
+            _ => None,
+        });
+        let answer = Answer::Failed(PeerFailure::NotSent);
+        let call = call.unwrap();
+        let out = step(&mut daemon, Input::PeerAnswer { call, answer });
+        assert!(!out.iter().any(sent), "{out:?}");
+        let back = Input::LinkUp {
+            link: crate::ids::LinkId(1),
+            peer: FAR,
+            kind: core_ring::CarrierKind::Direct,
+            lan: false,
+            resumed: None,
+        };
+        let out = step(&mut daemon, back);
+        assert!(out.iter().any(sent), "{out:?}");
     }
 
     #[test]

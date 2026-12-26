@@ -102,6 +102,8 @@ pub struct Launch {
     pub agents: Vec<crate::agents::AgentProgram>,
     /// How the accounts sandboxes run on are opened.
     pub accounts: crate::shared::providers::Accounts,
+    /// Where GitHub's API is.
+    pub github_api: String,
     /// Environment additions for every provider child.
     pub provider_env: HashMap<String, String>,
     pub agent: settings::AgentSettings,
@@ -194,6 +196,7 @@ impl Default for Launch {
             runs_programs: !cfg!(any(target_os = "ios", target_os = "android")),
             agents: Vec::new(),
             accounts: Default::default(),
+            github_api: crate::start_points::API.to_owned(),
             provider_env: HashMap::new(),
             agent: settings::AgentSettings::default(),
             core: daemon_core::Settings::default(),
@@ -1085,7 +1088,12 @@ impl ProfileRuntime {
     /// The settings the profile's core reads, without the rest of
     /// [`Launch`].
     pub(crate) fn core_settings(&self) -> daemon_core::Settings {
-        self.launch.lock().unwrap().core
+        let mut settings = self.launch.lock().unwrap().core;
+        if self.sandboxed().is_some() {
+            // It stays up for a report it owes, which its person pays for.
+            settings.delivery_retry_ms = settings.delivery_retry_ms.min(5_000);
+        }
+        settings
     }
 
     /// The profile's directory.

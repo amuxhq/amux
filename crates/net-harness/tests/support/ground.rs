@@ -26,6 +26,7 @@ use sandbox_core::provider::{
 };
 use sandbox_core::setup::CLEAN;
 use sandbox_fakes::folders::Folders;
+use sandbox_fakes::own_server;
 use sandbox_fakes::rules::{Fault, Verb};
 use sandbox_providers::{Boat, E2b, SandboxProvider, Sprites};
 use serde::Deserialize;
@@ -39,9 +40,10 @@ pub struct Real {
     /// The relay's certificate, for this process to trust.
     pub relay_ca: PathBuf,
     pub pack: String,
-    /// `boat`, `sprites` or `e2b`.
+    /// `boat`, `sprites`, `e2b` or `server`.
     pub provider: String,
-    /// A file with a line `boat: <key>`, `fly:` for Sprites.
+    /// A file with a line `boat: <key>`, `fly:` for Sprites. A `server:` has
+    /// where its service's socket is on this computer.
     pub keys: PathBuf,
     /// How long a story leaves a machine asleep before it wakes it.
     #[serde(default)]
@@ -197,6 +199,8 @@ cd /opt
 if ! test -e amux-test/ready; then
   mkdir -p amux-test
   curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
+  # Where a server's machines have it, it is a link to a disk of many's.
+  rm -f /usr/local/bin/amux
   cat > /usr/local/bin/amux <<'AMUX'
 #!/bin/sh
 export AMUX_CONFIG=/opt/amux-test/config.toml AMUX_CLOUD_TLS_CA=/opt/amux-test/relay-ca.pem
@@ -223,6 +227,7 @@ cd /opt
 test -e amux-test/ready && exit 0
 mkdir -p amux-test
 curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
+rm -f /usr/local/bin/amux
 install -m 755 amux-test/amux /usr/local/bin/amux
 if test -n "$REPOSITORY"; then
   umask 077
@@ -244,6 +249,7 @@ impl OnReal {
             "boat" => Arc::new(Boat::new(&real.key("boat"))),
             "sprites" => Arc::new(Sprites::new(&real.key("fly"))),
             "e2b" => Arc::new(E2b::new(&real.key("e2b"))),
+            "server" => own_server::at(&real.key("server")),
             other => panic!("no provider is called {other}"),
         };
         assert!(

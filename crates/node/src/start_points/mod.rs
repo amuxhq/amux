@@ -1,0 +1,208 @@
+//! Where new work in a repository can start: the branches a checkout here
+//! knows, said at once, and then what GitHub has.
+
+mod github;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use futures_util::{StreamExt as _, stream};
+pub(crate) use github::API;
+use github::{OnGitHub, Trouble};
+use prost::Message as _;
+use sign_ins::GITHUB;
+use wire::list_start_points_request::Of;
+use wire::{ErrorCode, ListStartPointsResponse, SharedSignIn, StartBranch};
+
+use crate::grpc::{EventStream, wire_error};
+use crate::runtime::ProfileRuntime;
+use crate::shared::sign_ins::SIGN_IN;
+
+/// The most branches answered: a repository of many people has thousands,
+/// and one that is not listed can be named all the same.
+const MOST: usize = 300;
+
+/// A checkout on this host.
+#[derive(Clone, Debug, Default)]
+struct Here {
+    default_branch: String,
+    branches: BTreeMap<String, git_facts::Branch>,
+}
+
+impl Here {
+    fn read(root: &Path) -> Self {
+        let branches = git_facts::branches(root).unwrap_or_else(|error| {
+            tracing::warn!(root = %root.display(), %error, "reading the branches failed");
+            BTreeMap::new()
+        });
+        Self {
+            default_branch: crate::workspaces::default_branch(root).unwrap_or_default(),
+            branches,
+        }
+    }
+}
+
+/// What the call answers with, of what is known by then.
+fn answer(
+    here: Option<&Here>,
+    there: Option<&OnGitHub>,
+    signed_in: bool,
+) -> ListStartPointsResponse {
+    let default_branch = [
+        there.map(|there| &there.default_branch),
+        here.map(|here| &here.default_branch),
+    ];
+    let mut default_branch = default_branch.into_iter().flatten();
+    let default_branch = default_branch.find(|name| !name.is_empty());
+    let default_branch = default_branch.cloned().unwrap_or_default();
+
+    let mut found: BTreeMap<&str, (i64, StartBranch)> = BTreeMap::new();
+    for (name, branch) in here.iter().flat_map(|here| &here.branches) {
+        let on_github = there.and_then(|there| there.branches.there.get(name));
+        let gone = there.is_some_and(|there| there.branches.lacks(name));
+        let only_here = gone || (branch.origin.is_none() && on_github.is_none());
+        if only_here && branch.here.is_none() {
+            continue;
+        }
+        // Pushed since origin was last fetched, from here or elsewhere.
+        let pushed = on_github.is_some_and(|(commit, _)| branch.here.as_ref() == Some(commit));
+        let said = StartBranch {
+            name: name.clone(),
+            checked_out: branch.checked_out,
+            unpushed_commits: if pushed { 0 } else { branch.unpushed },
+            only_here,
+        };
+        found.insert(name, (branch.worked_at, said));
+    }
+    for (name, (_, pushed_at)) in there.iter().flat_map(|there| &there.branches.there) {
+        let (worked_at, _) = found.entry(name).or_insert_with(|| {
+            let name = name.clone();
+            let said = StartBranch {
+                name,
+                ..StartBranch::default()
+            };
+            (0, said)
+        });
+        *worked_at = pushed_at.unwrap_or_default().max(*worked_at);
+    }
+    found.remove(&*default_branch);
+    let mut branches: Vec<(i64, StartBranch)> = found.into_values().collect();
+    // Those of one time stay in the order of their names.
+    branches.sort_by_key(|(worked_at, _)| std::cmp::Reverse(*worked_at));
+    branches.truncate(MOST);
+
+    let trouble = there.and_then(|there| there.trouble);
+    ListStartPointsResponse {
+        branches: branches.into_iter().map(|(_, branch)| branch).collect(),
+        pull_requests: there.map_or_else(Vec::new, |there| there.pull_requests.clone()),
+        no_pull_requests: trouble.map(|trouble| why(trouble, here.is_some(), signed_in)),
+        default_branch,
+    }
+}
+
+/// Why pull requests are not listed, and without a checkout branches, in a
+/// person's words.
+fn why(trouble: Trouble, checkout: bool, signed_in: bool) -> String {
+    let (missing, type_one) = match checkout {
+        true => ("pull requests", "Type a pull request’s number."),
+        false => (
+            "branches and pull requests",
+            "Type a branch, or a pull request’s number.",
+        ),
+    };
+    match trouble {
+        Trouble::Elsewhere if checkout => {
+            "amux lists pull requests only of repositories on GitHub.".to_owned()
+        }
+        Trouble::Elsewhere => {
+            "This device has no copy of this repository to read its branches from. Type one."
+                .to_owned()
+        }
+        Trouble::Unreached => {
+            format!("GitHub didn’t answer, so {missing} aren’t listed. {type_one}")
+        }
+        Trouble::SignedOut => format!(
+            "The GitHub sign-in for sandboxes no longer works. Sign in again to list {missing}."
+        ),
+        Trouble::NotSeen if signed_in => {
+            format!("The GitHub sign-in for sandboxes can’t see this repository. {type_one}")
+        }
+        Trouble::NotSeen => format!(
+            "If this repository is private, sign in to GitHub for sandboxes to list {missing}."
+        ),
+        Trouble::TooOften if signed_in => {
+            format!("GitHub won’t answer for a while, so {missing} aren’t listed. {type_one}")
+        }
+        Trouble::TooOften => format!(
+            "GitHub answers little without a sign-in. Sign in to GitHub for sandboxes to list \
+             {missing}, or try again in an hour."
+        ),
+        Trouble::Refused => format!("GitHub wouldn’t list {missing}. {type_one}"),
+    }
+}
+
+impl ProfileRuntime {
+    /// Says where new work in `of` can start: what a checkout here knows as
+    /// soon as it is read, and then what GitHub has too.
+    pub(crate) async fn list_start_points(
+        self: &Arc<Self>,
+        of: Of,
+    ) -> Result<EventStream<ListStartPointsResponse>, wire::Error> {
+        let (root, repository) = match of {
+            Of::Folder(folder) => os::task::aside(move || worked_in(&folder))
+                .await
+                .map_err(|error| wire_error(ErrorCode::Internal, error.to_string()))??,
+            Of::Repository(repository) => (self.checkout_of(&repository), Some(repository)),
+        };
+        let token = self.github_token();
+        let signed_in = token.is_some();
+        // Asked while the checkout is read. Dropping the call leaves it to
+        // end by itself, within seconds.
+        let api = self.launch().github_api;
+        let there = tokio::spawn(async move {
+            github::read(&api, repository.as_deref().unwrap_or_default(), token).await
+        });
+        let here = match root {
+            Some(root) => os::task::aside(move || Here::read(&root)).await.ok(),
+            None => None,
+        };
+        let first = here
+            .as_ref()
+            .map(|here| answer(Some(here), None, signed_in));
+        let whole = async move {
+            let there = there.await.unwrap_or_else(|_| OnGitHub {
+                trouble: Some(Trouble::Unreached),
+                ..OnGitHub::default()
+            });
+            answer(here.as_ref(), Some(&there), signed_in)
+        };
+        let said = stream::iter(first).chain(stream::once(whole));
+        Ok(said.map(Ok).boxed())
+    }
+
+    /// The sign-in sandboxes have with GitHub.
+    fn github_token(&self) -> Option<String> {
+        let name = format!("{SIGN_IN}{GITHUB}");
+        self.shared().read(|list| {
+            let sign_in = SharedSignIn::decode(list.get(&name)?).ok()?;
+            Some(sign_in.secret).filter(|secret| !secret.is_empty())
+        })
+    }
+}
+
+/// The working tree `folder` is in, and the repository it is a checkout of
+/// where it has an origin.
+fn worked_in(folder: &str) -> Result<(Option<PathBuf>, Option<String>), wire::Error> {
+    let folder = Path::new(folder);
+    if git_facts::working_tree(folder).is_none() {
+        return Err(wire_error(
+            ErrorCode::FailedPrecondition,
+            format!("{} is not in a git repository", folder.display()),
+        ));
+    }
+    Ok((Some(folder.to_owned()), git_facts::origin(folder)))
+}
+
+#[cfg(test)]
+mod tests;

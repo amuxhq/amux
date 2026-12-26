@@ -88,7 +88,7 @@ async fn makes(runtime: &Runtime) -> Result<HostId, wire::Error> {
         for_sign_in: true,
         ..SharedSandbox::default()
     };
-    me.make_sandbox(id, sandbox, SandboxConfig::default(), None)
+    me.make_sandbox(id, sandbox, SandboxConfig::default())
         .await?;
     Ok(id)
 }

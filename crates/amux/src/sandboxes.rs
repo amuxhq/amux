@@ -29,6 +29,9 @@ pub struct Options {
 }
 
 pub async fn run(options: Options) -> Result<()> {
+    if !vmd::is_root()? {
+        return as_root();
+    }
     if options.off {
         return turn_off(options.yes);
     }
@@ -87,6 +90,18 @@ pub async fn run(options: Options) -> Result<()> {
          Pair this server with your other devices, if you haven't: amux pair"
     );
     Ok(())
+}
+
+/// Runs this same command again through `sudo`, by its whole path: root
+/// doesn't look where amux is installed.
+fn as_root() -> Result<()> {
+    use std::os::unix::process::CommandExt as _;
+
+    let error = std::process::Command::new("sudo")
+        .arg(std::env::current_exe()?)
+        .args(std::env::args_os().skip(1))
+        .exec();
+    Err(error).context("This needs root, and sudo could not be run")
 }
 
 /// Asks for a number of GB, with `suggested` for an empty answer.

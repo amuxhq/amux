@@ -26,7 +26,7 @@ use crate::support;
 
 pub(crate) const SHOP: &str = "example.com/acme/shop";
 /// A machine of its own has its work at the root, a folder in its home.
-const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
+pub(crate) const IN_SHOP: &str = "cd /work/shop 2>/dev/null || cd ~/work/shop";
 /// A device of the same person's that never met the others, and is connected
 /// to the same account.
 const STRANGER: &str = "stranger";
@@ -133,7 +133,7 @@ impl World {
     /// The first of `devices` is connected to the provider, and shares it.
     /// How to set the shop up was given up before, so its tasks start at once
     /// on machines of their own.
-    async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
+    pub(crate) async fn new(devices: &[&str], traits: Traits, steps: Vec<Step>) -> Self {
         let files = [(".agents/setup", "echo ready > node_modules\n")];
         let world = Self::with(devices, traits, steps, &files).await;
         for device in [devices[0], STRANGER] {
@@ -307,7 +307,7 @@ impl World {
         }
     }
 
-    async fn send(&self, device: &str, text: &str) -> Result<(), client::RpcError> {
+    pub(crate) async fn send(&self, device: &str, text: &str) -> Result<(), client::RpcError> {
         let person = self.net.person(device).await.unwrap();
         let input = prompt(FakeKind::Claude, Uuid::new_v4().as_bytes(), text);
         let chat = person.agent(&self.chat());
@@ -339,7 +339,7 @@ impl World {
         self.ground.provider().list().await.unwrap().machines
     }
 
-    async fn until_power(&self, wanted: Power) {
+    pub(crate) async fn until_power(&self, wanted: Power) {
         self.until(&format!("the machine to be {wanted:?}"), || async {
             match self.machines().await.first() {
                 Some(machine) if machine.power == wanted => Ok(()),
@@ -718,7 +718,16 @@ async fn a_machine_deleted_behind_our_back_is_said_to_be_gone() {
     let preview = world.preview_delete("desk").await;
     assert!(preview.unreachable.is_some());
     assert!(world.machines().await.is_empty());
-    world.delete("desk").await;
+    let amux = net_harness::Binaries::built().amux();
+    let removed = tokio::process::Command::new(amux)
+        .arg("--config")
+        .arg(&world.net.host("desk").unwrap().config)
+        .args(["rm", "open-the-shop"])
+        .output();
+    let removed = removed.await.unwrap();
+    let said = String::from_utf8_lossy(&removed.stderr);
+    assert!(removed.status.success(), "{said}");
+    world.until_nowhere().await;
     world.end().await;
 }
 
@@ -771,7 +780,7 @@ async fn a_sandbox_goes_when_its_last_chat_is_deleted() {
     let sandbox = desk.host(world.sandbox.as_bytes());
     let another = sandbox.agents().create(another).await.unwrap();
     world
-        .on_machine("echo 12.40 > \"$HOME/work/shop/till.txt\"")
+        .on_machine(&format!("{IN_SHOP} && echo 12.40 > till.txt"))
         .await;
     let another = wire::AgentRef {
         host_id: another.host_id,

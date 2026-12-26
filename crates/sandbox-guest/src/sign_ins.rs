@@ -132,7 +132,7 @@ fn set_git(places: &Places, name: &str, values: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use std::process::Stdio;
 

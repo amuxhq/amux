@@ -143,6 +143,7 @@ pub struct Told {
     pub size: Size,
     pub address: String,
     pub problem: String,
+    pub made_at_ms: i64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,12 +201,17 @@ impl Held {
     }
 
     fn told(&self) -> Told {
+        let (size, made_at_ms) = {
+            let made = lock(&self.made);
+            (made.size, made.at_ms)
+        };
         Told {
             name: self.machine.name.clone(),
             power: self.power(),
-            size: lock(&self.made).size,
+            size,
             address: self.machine.place.inside(),
             problem: lock(&self.work).problem.clone(),
+            made_at_ms,
         }
     }
 }
@@ -524,7 +530,7 @@ impl Service {
             return Ok(held.told());
         }
         if !from.exists() {
-            return Err(Failed::Refused("That copy isn't on this server.".into()));
+            return Err(Failed::Gone);
         }
         let size = self.fit(asked);
         self.admit(name, size)?;
@@ -543,6 +549,9 @@ impl Service {
             copy: copy.map(str::to_owned),
             asked,
             size,
+            at_ms: SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |since| since.as_millis() as i64),
         };
         let machine = Machine::make(&self.shared, name, &made, &from)?;
         let held = Held::new(machine, made);

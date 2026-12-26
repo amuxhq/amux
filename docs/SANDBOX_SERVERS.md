@@ -20,7 +20,7 @@ sandbox provider.
 
 ## Turning it on
 
-`sudo amux setup sandboxes` checks the server (x86-64, KVM, systemd, cgroup
+`amux setup sandboxes` asks for root, checks the server (x86-64, KVM, systemd, cgroup
 version 2), asks for the memory and disk sandboxes may take, and installs:
 
 | Where | What |

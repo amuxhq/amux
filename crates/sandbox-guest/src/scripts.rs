@@ -181,7 +181,7 @@ pub fn put(folder: &Path, script: &SetUpScript) -> io::Result<Vec<&'static str>>
         }
         std::fs::create_dir_all(folder.join(".agents"))?;
         std::fs::write(&at, text)?;
-        #[cfg(unix)]
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         if !tracked {
             use std::os::unix::fs::PermissionsExt as _;
             std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755))?;
@@ -257,7 +257,7 @@ impl Runs {
             .stdin(Stdio::null())
             .stdout(log.try_clone().map_err(failed)?)
             .stderr(log);
-        #[cfg(unix)]
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command.spawn().map_err(failed)?;
         let why = loop {
@@ -285,7 +285,7 @@ impl Runs {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, unix))] // out of scope on Windows: holding sandboxes
 mod tests {
     use super::*;
 

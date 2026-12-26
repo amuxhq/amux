@@ -184,6 +184,7 @@ impl Daemon {
         if !self.touched.serialized {
             self.release_held(&mut released, true, out);
         }
+        self.owe_touched();
         self.settle_deliveries(out);
         self.settle_introductions(out);
         self.tell_presence();
@@ -445,7 +446,7 @@ impl Daemon {
                     })
                 }
                 deliveries::Removal::Unpaired => {
-                    HostId::from_slice(&parent.host).is_some_and(|host| !self.sources.trusts(host))
+                    HostId::from_slice(&parent.host).is_some_and(|host| !self.is_paired(host))
                 }
                 deliveries::Removal::AcceptedThere | deliveries::Removal::StaleThere => true,
             };

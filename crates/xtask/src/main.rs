@@ -106,6 +106,7 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/terminal_service.proto",
     "amux/v1/terminal_process.proto",
     "amux/v1/tunnel_service.proto",
+    "amux/v1/machine_service.proto",
     "amux/v1/sandbox.proto",
     "amux/v1/sandbox_control_service.proto",
     "amux/v1/sandbox_service.proto",

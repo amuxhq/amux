@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 async-trait = { workspace = true }
 sandbox-core = { workspace = true }
+tonic = { workspace = true }
+wire = { workspace = true, features = ["grpc"] }
 
 [lints]
 workspace = true

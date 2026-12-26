@@ -23,6 +23,7 @@ use wire::{
     SandboxProviderKind as Kind, SetEnvFileRequest, ShareEnvFilesRequest,
 };
 
+use crate::peer_server::Pair;
 use crate::support;
 
 /// An account opened with a key, which here says whether it is a good one.
@@ -139,6 +140,34 @@ async fn a_pasted_key_connects_an_account_once() {
     assert_eq!(gone.unwrap_err().code(), tonic::Code::NotFound);
     drop((service, runtime));
     daemon.shutdown().await.unwrap();
+}
+
+/// A server is connected by the paired host it is, which answers for itself
+/// over the link: one that holds no machines says so, and one that isn't
+/// paired is said to be out of reach.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_answers_for_itself_when_it_is_connected() {
+    let pair = Pair::new().await;
+    let laptop = &pair.laptop_runtime;
+    let mut service = wire::sandbox_service_client(addressed(laptop, "amux.local").await);
+    let stranger = node::HostId::from_u128(7);
+    for (host, says) in [
+        (pair.desk_runtime.host(), "aren't turned on"),
+        (stranger, "cannot be reached"),
+    ] {
+        let step = Step::ServerHostId(host.as_bytes().to_vec());
+        let asked = ConnectSandboxProviderRequest { step: Some(step) };
+        let events = service
+            .connect_sandbox_provider(futures_util::stream::iter([asked]))
+            .await;
+        let event = events.unwrap().into_inner().message().await.unwrap();
+        match event.unwrap().event.unwrap() {
+            Event::Refused(said) => assert!(said.contains(says), "{said}"),
+            other => panic!("{other:?}"),
+        }
+    }
+    let held = laptop.shared().read(|list| connected(list).count());
+    assert_eq!(held, 0);
 }
 
 fn git(at: &Path, args: &[&str]) {

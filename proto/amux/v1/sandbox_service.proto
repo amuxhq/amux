@@ -146,10 +146,12 @@ message UnknownMachine {
 
 message ConnectSandboxProviderRequest {
   oneof step {
+    // An account, opened with a key.
     SandboxProviderKind kind = 1;
     // The key the person made at the provider.
     string key = 2;
-    // The paired host that is to run the machines.
+    // A server, by the paired host it is. It takes no key, so this is the
+    // only message.
     bytes server_host_id = 3;
   }
 }

@@ -35,6 +35,7 @@ CORES_ALLOWED_LOCAL = {
     "agent-core": {"core-ring", "interpret", "journal", "wire"},
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
+    "vm-core": set(),
     "sandbox-core": set(),
     "shared-values": set(),
     "sign-ins": set(),

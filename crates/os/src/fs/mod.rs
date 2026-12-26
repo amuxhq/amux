@@ -524,6 +524,21 @@ pub fn stage_file(
     imp::stage_file(src, exec_cache, dst, executable)
 }
 
+/// Clones `from` to a new file at `to`, sharing every block until one side
+/// writes it. Fails, rather than copying, on a filesystem that cannot: XFS,
+/// btrfs and APFS can.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
+    imp::clone_file(from, to)
+}
+
+/// Swaps two paths in one step, so that a crash leaves both as they were or
+/// both exchanged. Durable once their directory is synced.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn exchange(one: &Path, other: &Path) -> io::Result<()> {
+    imp::exchange(one, other)
+}
+
 /// Marks a cached blob read-only on Unix (`0o555` if `executable`, else
 /// `0o444`). Windows: no-op, so cached and staged trees can be removed
 /// without clearing read-only attributes.

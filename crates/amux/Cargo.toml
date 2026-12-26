@@ -47,6 +47,7 @@ wire = { workspace = true, features = ["grpc"] }
 # The terminal client, which `amux` and `amux attach` open, is not offered
 # on Windows (src/ui.rs).
 [target.'cfg(unix)'.dependencies]
+vmd = { workspace = true }
 tui = { workspace = true }
 app-term = { workspace = true }
 

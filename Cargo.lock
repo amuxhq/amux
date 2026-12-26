@@ -248,6 +248,7 @@ dependencies = [
  "tui",
  "ui-state",
  "uuid",
+ "vmd",
  "wire",
 ]
 
@@ -3284,6 +3285,7 @@ dependencies = [
  "tracing-subscriber",
  "ui-format",
  "uuid",
+ "vm-core",
  "windows-sys 0.61.2",
  "wire",
  "wt",
@@ -5086,6 +5088,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "sandbox-core",
+ "tonic",
+ "wire",
 ]
 
 [[package]]
@@ -6518,6 +6522,35 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vm-core"
+version = "0.1.0"
+
+[[package]]
+name = "vmd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "futures-util",
+ "hyper-util",
+ "os",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tls",
+ "tokio",
+ "tonic",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "vm-core",
+ "wire",
+ "zstd",
+]
 
 [[package]]
 name = "vsimd"

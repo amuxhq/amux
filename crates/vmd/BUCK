@@ -1,0 +1,17 @@
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_library", "cargo_deps")
+
+DEPS = cargo_deps()
+
+amux_rust_library(
+    deps = DEPS,
+    include = {"//:sandbox/image.txt": "sandbox/image.txt"},
+)
+
+# Not shipped: what tries the service on a real server.
+amux_rust_binary(
+    name = "vmd-proof",
+    crate_root = "src/bin/vmd-proof.rs",
+    srcs = glob(["src/bin/**/*.rs"]),
+    deps = DEPS,
+    tool = True,
+)

@@ -1,0 +1,342 @@
+//! What a machine needs of the server: a process of its own, a network of
+//! its own, and to be on the hardware its memory was saved on.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail};
+
+/// The user Firecracker runs as, which owns nothing else.
+pub const VM_USER: &str = "amux-vm";
+pub const SLICE: &str = "amuxvm.slice";
+/// Every machine's network interface starts with this, and no other does.
+pub const TAP: &str = "amuxvm";
+
+/// The servers machines ask for names when this one's own can't be reached
+/// from them, as a resolver on the loopback can't.
+const PUBLIC_DNS: &str = "1.1.1.1";
+
+/// The one Firecracker machines run. Another version is another file, so an
+/// update doesn't pull it from under them.
+pub fn firecracker() -> PathBuf {
+    Path::new(crate::setup::PROGRAMS).join(format!("firecracker-{}", crate::service::FIRECRACKER))
+}
+
+/// Runs a program and answers what it printed.
+pub fn command(program: &str, args: &[&str]) -> Result<String> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| format!("{program} could not be run"))?;
+    if !output.status.success() {
+        bail!(
+            "{program} {}: {}",
+            args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Where a machine is on this server. Its number is its own for as long as
+/// it exists, since its memory remembers its address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The first two numbers of the network all machines share.
+    pub network: [u8; 2],
+    pub number: u16,
+}
+
+/// Four addresses for each machine.
+pub const PLACES: u16 = 1 << 14;
+
+impl Place {
+    fn address(self, last: u16) -> String {
+        let at = self.number * 4 + last;
+        let [a, b] = self.network;
+        format!("{a}.{b}.{}.{}", at >> 8, at & 255)
+    }
+
+    pub fn inside(self) -> String {
+        self.address(2)
+    }
+
+    pub fn outside(self) -> String {
+        self.address(1)
+    }
+
+    pub fn tap(self) -> String {
+        format!("{TAP}{}", self.number)
+    }
+
+    pub fn mac(self) -> String {
+        let [high, low] = self.number.to_be_bytes();
+        format!("06:61:6d:78:{high:02x}:{low:02x}")
+    }
+
+    fn unit(self) -> String {
+        format!("amux-vm-{}.service", self.number)
+    }
+
+    /// Makes the machine's interface, shut. The address machines know this
+    /// side by never changes, so that one that wakes finds it at once.
+    pub fn make_network(self) -> Result<()> {
+        let tap = self.tap();
+        if Path::new("/sys/class/net").join(&tap).exists() {
+            return Ok(());
+        }
+        command(
+            "ip",
+            &["tuntap", "add", &tap, "mode", "tap", "user", VM_USER],
+        )?;
+        command("ip", &["link", "set", &tap, "address", "06:61:6d:78:ff:ff"])?;
+        let address = format!("{}/30", self.outside());
+        command("ip", &["address", "add", &address, "dev", &tap])?;
+        Ok(())
+    }
+
+    pub fn network_is_open(self) -> bool {
+        let flags = Path::new("/sys/class/net").join(self.tap()).join("flags");
+        fs::read_to_string(flags)
+            .ok()
+            .and_then(|flags| u32::from_str_radix(flags.trim().trim_start_matches("0x"), 16).ok())
+            .is_some_and(|flags| flags & 1 == 1)
+    }
+
+    pub fn set_network(self, open: bool) -> Result<()> {
+        let state = if open { "up" } else { "down" };
+        command("ip", &["link", "set", &self.tap(), state])?;
+        Ok(())
+    }
+
+    pub fn remove_network(self) {
+        let _ = command("ip", &["link", "delete", &self.tap()]);
+    }
+
+    /// Whether the machine's process, or anything it left, is alive.
+    pub fn is_alive(self) -> bool {
+        let events = Path::new("/sys/fs/cgroup")
+            .join(SLICE)
+            .join(self.unit())
+            .join("cgroup.events");
+        fs::read_to_string(events).is_ok_and(|events| events.contains("populated 1"))
+    }
+
+    /// Starts Firecracker as a unit of its own, so that it outlives this
+    /// service. It can reach its own folder, the shared images and KVM.
+    pub fn spawn(
+        self,
+        firecracker: &Path,
+        machines: &Path,
+        dir: &Path,
+        args: &[&str],
+    ) -> Result<()> {
+        let unit = format!("--unit={}", self.unit());
+        let slice = format!("--slice={SLICE}");
+        let user = format!("--property=User={VM_USER}");
+        let hidden = format!("--property=TemporaryFileSystem={}", machines.display());
+        let own = format!("--property=BindPaths={}", dir.display());
+        let mut all = vec![
+            "--quiet",
+            "--collect",
+            "--service-type=exec",
+            &unit,
+            &slice,
+            &user,
+            "--property=SupplementaryGroups=kvm",
+            "--property=KillSignal=SIGKILL",
+            // Firecracker finds the memory in use by asking what is present,
+            // which misses what was swapped out.
+            "--property=MemorySwapMax=0",
+            "--property=UMask=0077",
+            "--property=NoNewPrivileges=yes",
+            "--property=ProtectSystem=strict",
+            "--property=ProtectHome=yes",
+            "--property=PrivateTmp=yes",
+            "--property=DevicePolicy=closed",
+            "--property=DeviceAllow=/dev/kvm rw",
+            "--property=DeviceAllow=/dev/net/tun rw",
+            &hidden,
+            &own,
+        ];
+        let program = firecracker.to_str().context("a path isn't text")?;
+        all.push(program);
+        all.extend(args);
+        command("systemd-run", &all)?;
+        Ok(())
+    }
+
+    /// Ends the process, as pulling the plug would.
+    pub fn end(self) -> Result<()> {
+        let _ = command("systemctl", &["stop", &self.unit()]);
+        let started = Instant::now();
+        while self.is_alive() {
+            if started.elapsed() > Duration::from_secs(30) {
+                bail!("the machine's process does not end");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+}
+
+/// What a memory file depends on. One saved on anything else starts from
+/// its disk instead.
+pub fn fingerprint(firecracker: &str) -> Result<String> {
+    let processor = fs::read_to_string("/proc/cpuinfo")?;
+    let mut found = format!(
+        "firecracker {firecracker}\n{}",
+        fs::read_to_string("/proc/version")?
+    );
+    for line in processor.lines().take_while(|line| !line.is_empty()) {
+        let name = line.split(':').next().unwrap_or_default().trim();
+        if [
+            "vendor_id",
+            "cpu family",
+            "model",
+            "stepping",
+            "microcode",
+            "flags",
+        ]
+        .contains(&name)
+        {
+            found.push_str(line);
+            found.push('\n');
+        }
+    }
+    Ok(found)
+}
+
+/// Lets machines out to the internet and nowhere else: not to this server,
+/// not to the network it is on, and not to each other. The server may reach
+/// them.
+pub fn set_rules(network: [u8; 2]) -> Result<()> {
+    fs::write("/proc/sys/net/ipv4/ip_forward", "1")?;
+    let resolvers = ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"]
+        .iter()
+        .find_map(|path| fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    let mut nft = Command::new("nft")
+        .args(["-f", "-"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("nft could not be run")?;
+    std::io::Write::write_all(
+        &mut nft.stdin.take().context("no pipe")?,
+        rules(network, &resolver(&resolvers)).as_bytes(),
+    )?;
+    let output = nft.wait_with_output()?;
+    if !output.status.success() {
+        bail!("nft: {}", String::from_utf8_lossy(&output.stderr));
+    }
+    let_through_other_firewalls();
+    Ok(())
+}
+
+/// A packet has to be let through by every firewall there is. Docker and ufw
+/// drop what they don't know, and firewalld refuses it.
+fn let_through_other_firewalls() {
+    let any = format!("{TAP}+");
+    for way in ["-i", "-o"] {
+        let rule = ["FORWARD", way, &any, "-j", "ACCEPT"];
+        let with = |action: &'static str| [&["-w", action][..], &rule[..]].concat();
+        if command("iptables", &with("-C")).is_err() {
+            let _ = command("iptables", &with("-I"));
+        }
+    }
+    if command("firewall-cmd", &["--state"]).is_ok() {
+        let _ = command(
+            "firewall-cmd",
+            &["--zone=trusted", &format!("--add-interface={any}")],
+        );
+    }
+}
+
+pub fn remove_rules() {
+    let _ = command("nft", &["delete", "table", "inet", TAP]);
+    let any = format!("{TAP}+");
+    for way in ["-i", "-o"] {
+        let _ = command(
+            "iptables",
+            &["-w", "-D", "FORWARD", way, &any, "-j", "ACCEPT"],
+        );
+    }
+    let _ = command(
+        "firewall-cmd",
+        &["--zone=trusted", &format!("--remove-interface={any}")],
+    );
+}
+
+/// The first name server a machine can reach through this one.
+fn resolver(resolv_conf: &str) -> String {
+    resolv_conf
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("nameserver"))
+        .filter_map(|address| address.trim().parse::<std::net::Ipv4Addr>().ok())
+        .find(|address| !address.is_loopback())
+        .map_or(PUBLIC_DNS.to_owned(), |address| address.to_string())
+}
+
+fn rules([a, b]: [u8; 2], resolver: &str) -> String {
+    format!(
+        r#"table inet {TAP}
+delete table inet {TAP}
+table inet {TAP} {{
+  chain names {{
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "{TAP}*" ip daddr {a}.{b}.0.0/16 meta l4proto {{ tcp, udp }} th dport 53 dnat ip to {resolver}
+  }}
+  chain out {{
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr {a}.{b}.0.0/16 oifname != "{TAP}*" masquerade
+  }}
+  chain through {{
+    type filter hook forward priority filter - 10; policy accept;
+    iifname "{TAP}*" jump from
+    oifname "{TAP}*" ct state established,related accept
+    oifname "{TAP}*" drop
+  }}
+  chain here {{
+    type filter hook input priority filter - 10; policy accept;
+    iifname "{TAP}*" ct state established,related accept
+    iifname "{TAP}*" ct status dnat accept
+    iifname "{TAP}*" drop
+  }}
+  chain from {{
+    ip saddr != {a}.{b}.0.0/16 drop
+    meta nfproto != ipv4 drop
+    ct state established,related accept
+    ct status dnat accept
+    ip daddr {{ 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 }} drop
+  }}
+}}
+"#
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_place_is_still_inside_its_network() {
+        let place = Place {
+            network: [10, 213],
+            number: PLACES - 1,
+        };
+        assert_eq!(place.inside(), "10.213.255.254");
+        assert_eq!(place.outside(), "10.213.255.253");
+        assert!(place.tap().len() < 16, "the kernel's limit on a name");
+    }
+
+    #[test]
+    fn a_resolver_on_the_loopback_is_passed_over() {
+        let both = "# made\nnameserver 127.0.0.53\nnameserver ::1\nnameserver 192.168.1.1\n";
+        assert_eq!(resolver(both), "192.168.1.1");
+        assert_eq!(resolver("nameserver 127.0.0.1\n"), PUBLIC_DNS);
+    }
+}

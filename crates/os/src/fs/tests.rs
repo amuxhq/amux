@@ -393,3 +393,21 @@ fn set_modified_sets_a_files_and_a_folders_time() {
         );
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn an_exchange_swaps_two_folders_and_their_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    for path in [&one, &other] {
+        fs::create_dir(path).unwrap();
+        fs::write(
+            path.join("name"),
+            path.file_name().unwrap().as_encoded_bytes(),
+        )
+        .unwrap();
+    }
+    exchange(&one, &other).unwrap();
+    assert_eq!(fs::read(one.join("name")).unwrap(), b"other");
+    assert_eq!(fs::read(other.join("name")).unwrap(), b"one");
+}

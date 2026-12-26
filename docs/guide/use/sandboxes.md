@@ -179,7 +179,8 @@ starts, and amux saves a new disk for those after it.
 To have the same setup everywhere, commit your own script as `.agents/setup`.
 It runs as a shell script in a fresh clone, on Ubuntu, and may run more than
 once. Put what has to be started each time, such as a database, in
-`.agents/resume`.
+`.agents/resume`. If the project needs settings that your shared `.env` file
+hasn't got, add those there too: every sandbox gets `.env` as you shared it.
 
 amux searches the disk before it keeps it. If your setup wrote a sign-in or a
 secret from a `.env` file somewhere else on it, amux doesn't keep that disk.
@@ -204,9 +205,11 @@ You don't choose a size when you start an agent. If a build needs more, open
 **Sandboxes**, find the repository and pick another size. New sandboxes for it
 get that one.
 
-If a sandbox runs out of memory, its chat says so and offers **Use a Bigger
-Machine**. The sandbox restarts at the next size up with its files kept, and so
-do new ones for that repository. On E2B only new ones can be bigger.
+If a sandbox runs out of memory, the program using the most is stopped, usually
+a build, so that the sandbox goes on. The agent sees that it was stopped, and
+the chat says so and offers **Use a Bigger Machine**. The sandbox restarts at
+the next size up with its files kept, and so do new ones for that repository.
+On E2B only new ones can be bigger.
 
 ## Share a .env file
 

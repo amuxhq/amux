@@ -237,12 +237,27 @@ pub(super) fn has_execute_bit(meta: &Metadata) -> bool {
     meta.permissions().mode() & 0o111 != 0
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn c_path(path: &Path) -> io::Result<std::ffi::CString> {
     use std::os::unix::ffi::OsStrExt as _;
 
     std::ffi::CString::new(path.as_os_str().as_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a path holds a NUL"))
+}
+
+pub(super) fn free_space(path: &Path) -> io::Result<u64> {
+    let path = c_path(path)?;
+    let mut told = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: the path ends in a zero, and `told` is read only once filled.
+    let told = unsafe {
+        if libc::statvfs(path.as_ptr(), told.as_mut_ptr()) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        told.assume_init()
+    };
+    // Each is as wide as the system has it.
+    #[allow(clippy::unnecessary_cast)]
+    let (blocks, size) = (told.f_bavail as u64, told.f_frsize as u64);
+    Ok(blocks.saturating_mul(size))
 }
 
 #[cfg(target_os = "linux")]

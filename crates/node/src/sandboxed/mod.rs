@@ -39,6 +39,7 @@ use crate::{HostId, pairing};
 
 pub mod clean;
 mod instructions;
+pub mod memory;
 mod setup;
 mod sign_in;
 mod work;
@@ -47,6 +48,8 @@ mod work;
 const SANDBOX: &str = "sandbox";
 /// How often it looks at what goes on in it.
 const LOOK: Duration = Duration::from_secs(1);
+/// A disk with less left than this is nearly full.
+const ROOM: u64 = 1 << 30;
 /// How long the command that stops the machine has. A provider may take a
 /// minute to stop one.
 const STOP_WITHIN: Duration = Duration::from_secs(150);
@@ -512,6 +515,10 @@ impl Sandboxed {
         };
         going_on.at_work |= self.calls_for_carrier(runtime).await;
         let ways = self.ways();
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
+        let free = os::fs::free_space(&self.root).ok();
+        #[cfg(not(unix))]
+        let free: Option<u64> = None;
         let mut act = {
             let mut now = self.now.lock().unwrap();
             // Counted again under the lock a call enters by.
@@ -523,9 +530,11 @@ impl Sandboxed {
             let act = now.rest.next(&going_on, &ways, self.now_ms());
             let (busy, resting) = (going_on.at_work, now.rest.resting());
             self.state.send_if_modified(|state| {
-                let was = (state.busy, state.resting);
+                let was = state.clone();
                 (state.busy, state.resting) = (busy, resting && act != Some(Act::Settle));
-                was != (state.busy, state.resting)
+                state.out_of_memory = memory::ran_out();
+                state.disk_nearly_full = free.is_some_and(|free| free < ROOM);
+                was != *state
             });
             act
         };

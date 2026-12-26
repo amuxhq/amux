@@ -58,12 +58,12 @@ pub struct Real {
     /// real Claude and Codex, for the stories about those.
     #[serde(default)]
     pub real_agents: bool,
-    /// A repository of a test's own, `github.com/<owner>/<name>`, which its
-    /// machines clone with a key that opens nothing else.
+    /// The repository a real agent sets up, `github.com/<owner>/<name>`.
     #[serde(default)]
     pub repository: String,
+    /// A key that opens that one and nothing else, where it is private.
     #[serde(default)]
-    pub repository_key: PathBuf,
+    pub repository_key: Option<PathBuf>,
 }
 
 impl Real {
@@ -261,9 +261,10 @@ impl OnReal {
             at,
             pack: real.pack.clone(),
             real_agents: real.real_agents,
-            repository: real.repository.strip_prefix("github.com/").map(|name| {
-                let key = std::fs::read(&real.repository_key).expect("the repository's key");
-                (name.to_owned(), key)
+            repository: real.repository_key.as_ref().map(|key| {
+                let name = real.repository.strip_prefix("github.com/");
+                let name = name.expect("a repository on GitHub").to_owned();
+                (name, std::fs::read(key).expect("the repository's key"))
             }),
             script,
             idle,
@@ -272,7 +273,8 @@ impl OnReal {
                 .then(|| "/.sprite/bin/sprite-env stop --cold".to_owned()),
             asleep: Duration::from_secs(real.asleep_secs),
             times: real.times.clone(),
-            mark: format!("test-{:x}", now.as_millis()),
+            // Two runs may start in one millisecond.
+            mark: format!("test-{:x}", now.as_nanos()),
             ready: Mutex::default(),
             loses_create: AtomicBool::new(false),
             starts: Mutex::new(0),
@@ -398,7 +400,11 @@ impl SandboxProvider for OnReal {
             sleeps_itself: self.sleeps_cold.clone().or(real.sleeps_itself.clone()),
             // A story's sleeps are shorter than any loses memory for.
             memory: self.forgets.then_some(Duration::ZERO),
-            default_size: real.sizes[0],
+            // What a repository's own setup needs, a person's machine must do.
+            default_size: match self.real_agents {
+                true => real.default_size,
+                false => real.sizes[0],
+            },
             ..real
         }
     }

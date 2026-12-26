@@ -26,8 +26,8 @@ use wire::{
     SetUpScript, SetUpUse, TellSetUpRequest,
 };
 
+use super::Sandboxed;
 use super::work::{self, checkout, work_folder};
-use super::{Sandboxed, places};
 use crate::HostId;
 use crate::runtime::ProfileRuntime;
 

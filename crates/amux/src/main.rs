@@ -24,7 +24,7 @@ mod profiles;
 mod relaunch;
 mod relay;
 mod sandbox;
-#[cfg(unix)]
+#[cfg(unix)] // out of scope on Windows: holding sandboxes
 mod sandboxes;
 mod server;
 mod setup;
@@ -332,7 +332,7 @@ enum Command {
     Relay,
     /// Hold this server's virtual machines for sandboxes, as root: what the
     /// unit `amux setup sandboxes` installs runs.
-    #[cfg(unix)]
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     #[command(hide = true)]
     Vmd,
     /// What amux runs on itself.
@@ -393,7 +393,7 @@ enum SetupCommand {
     },
     /// Let your devices run sandboxes on this Linux server, each in a
     /// virtual machine of its own. Run it with sudo.
-    #[cfg(unix)]
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
     Sandboxes(sandboxes::Options),
 }
 
@@ -638,7 +638,7 @@ fn main() -> ExitCode {
             )
         }
         Command::Relay => report(relay::run(cli.config.as_deref())),
-        #[cfg(unix)]
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         Command::Vmd => {
             tracing_subscriber::fmt()
                 .with_env_filter("warn,vmd=info")
@@ -663,7 +663,7 @@ fn main() -> ExitCode {
         },
         // The firewall is the machine's, not the installation's: no config
         // is read, and amux needn't be running.
-        #[cfg(unix)]
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         Command::Setup {
             command: SetupCommand::Sandboxes(options),
         } => report(block_on(sandboxes::run(options))),
@@ -1253,7 +1253,7 @@ mod tests {
             &["amux", "supervise", "--inherit", "state"],
             &["amux", "daemon"],
             &["amux", "relay"],
-            #[cfg(unix)]
+            #[cfg(unix)] // out of scope on Windows: holding sandboxes
             &["amux", "vmd"],
             &["amux", "internal", "agent", "/dir"],
             &[

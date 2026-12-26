@@ -90,8 +90,8 @@ async fn until_row(
 ) -> AgentRow {
     let what = format!("{name} on the {device}");
     let found = world.until(&what, || async {
-        let row = rows(world, device).await.into_iter();
-        let row = row.filter(|row| row.name == name).last();
+        let rows = rows(world, device).await.into_iter();
+        let row = rows.rev().find(|row| row.name == name);
         match row {
             Some(row) if is(&row) => Ok(row),
             other => Err(format!("{other:?}")),

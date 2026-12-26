@@ -222,7 +222,7 @@ impl ToHost {
     async fn send(self, request: http::Request<Body>) -> Result<http::Response<Body>, Status> {
         let gone = || Status::unavailable("amux is stopping.");
         let runtime = self.runtime.upgrade().ok_or_else(gone)?;
-        #[cfg(unix)]
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         if self.host == runtime.host() {
             return crate::api::machines_here(request).await;
         }

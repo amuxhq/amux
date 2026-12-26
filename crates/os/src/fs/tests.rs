@@ -394,6 +394,7 @@ fn set_modified_sets_a_files_and_a_folders_time() {
     }
 }
 
+// Unix only by nature: Windows has no call that swaps two folders.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn an_exchange_swaps_two_folders_and_their_contents() {

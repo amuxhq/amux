@@ -90,7 +90,9 @@ fn set_clock(sent_at_ms: i64) {
         .duration_since(UNIX_EPOCH)
         .unwrap_or(Duration::ZERO)
         .as_millis() as i64;
-    if !cfg!(target_os = "linux") || sent_at_ms - now < CLOCK_OFF {
+    // A sandbox runs Linux. Anything else is a computer that plays one in a
+    // test, and keeps its clock.
+    if std::env::consts::OS != "linux" || sent_at_ms - now < CLOCK_OFF {
         return;
     }
     let to = format!("@{}.{:03}", sent_at_ms / 1000, sent_at_ms % 1000);

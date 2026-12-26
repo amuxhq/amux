@@ -53,8 +53,8 @@ fn answer(
         there.map(|there| &there.default_branch),
         here.map(|here| &here.default_branch),
     ];
-    let default_branch = default_branch.into_iter().flatten();
-    let default_branch = default_branch.filter(|name| !name.is_empty()).next();
+    let mut default_branch = default_branch.into_iter().flatten();
+    let default_branch = default_branch.find(|name| !name.is_empty());
     let default_branch = default_branch.cloned().unwrap_or_default();
 
     let mut found: BTreeMap<&str, (i64, StartBranch)> = BTreeMap::new();

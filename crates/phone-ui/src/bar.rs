@@ -16,7 +16,7 @@ use ui_parts::said::{count_of, device, facts, offer, plural};
 use ui_parts::{
     devices as of_devices, files as of_files, fleet, review as of_review, terminal as of_terminal,
 };
-use ui_state::{Composer, Waiting};
+use ui_state::{Attention, Composer, Waiting};
 
 use crate::agents::from_frame;
 use crate::does::Do;
@@ -48,6 +48,29 @@ pub struct Bar {
     /// Before the title, where there is no way back.
     pub start: Vec<Button>,
     pub end: Vec<Button>,
+    /// Under the bar: the agent that started this one. Android's stands on the
+    /// page, but an iPhone fades what the page has there.
+    pub parent: Option<Parent>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parent {
+    pub said: String,
+    /// It or another of its family waits for the person.
+    pub waits: bool,
+    pub does: Offer<Do>,
+}
+
+impl Parent {
+    pub fn of(chat: &ChatPane) -> Option<Self> {
+        let parent = chat.card.as_ref()?.parent.as_ref()?;
+        let card = &parent.card;
+        Some(Self {
+            said: format!("From {}", card.name),
+            waits: [card.attention, card.family_attention].contains(&Attention::NeedsYou),
+            does: offer(&parent.go),
+        })
+    }
 }
 
 /// What is on the page is read again.
@@ -440,6 +463,7 @@ fn chat(chat: &ChatPane) -> Bar {
         under: works_on(chat),
         opens: turn.ready().cloned(),
         end: changes.into_iter().chain(more(choices)).collect(),
+        parent: Parent::of(chat),
         ..titled(name)
     }
 }

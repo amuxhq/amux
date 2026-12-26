@@ -22,8 +22,8 @@ pub use app_embedded::{EdgeOverrides, EmbeddedRuntime, ProfileId, StartConfig};
 use app_values::{AccountReply, AccountRequest, BridgeError, Lifecycle};
 #[cfg(unix)]
 pub use page::{
-    BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar, DrawnField, DrawnPage,
-    DrawnSheet, PageHost,
+    BarAct, BarButton, BarChanged, BarChoice, BarParent, BarPull, BarShows, DrawnBar, DrawnField,
+    DrawnPage, DrawnSheet, PageHost,
 };
 
 /// What a stopped runtime answers.

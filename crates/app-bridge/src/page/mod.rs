@@ -24,7 +24,7 @@ use android as system;
 use app_core::FieldId;
 use app_core::kit::{ChatId, Given, HostNews};
 use app_phone::{PhoneIntent, PhonePlace, PhoneScreen};
-pub use bar::{BarAct, BarButton, BarChanged, BarChoice, BarPull, BarShows, DrawnBar};
+pub use bar::{BarAct, BarButton, BarChanged, BarChoice, BarParent, BarPull, BarShows, DrawnBar};
 #[cfg(target_os = "ios")]
 use ios as system;
 

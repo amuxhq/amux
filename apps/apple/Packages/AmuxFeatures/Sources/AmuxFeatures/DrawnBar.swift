@@ -20,6 +20,8 @@ public struct DrawnBar {
     public let opens: (() -> Void)?
     public let start: [DrawnBarButton]
     public let end: [DrawnBarButton]
+    /// Under the bar: the agent that started this one.
+    public let parent: DrawnBarParent?
 
     /// Nothing of it would be seen.
     var isEmpty: Bool { title.isEmpty && under == nil && start.isEmpty && end.isEmpty }
@@ -27,7 +29,7 @@ public struct DrawnBar {
     public init(
         title: String, under: String?, path: Bool, changed: DrawnChange?, large: Bool, searches: Bool,
         pulls: DrawnBarPull?, opens: (() -> Void)?,
-        start: [DrawnBarButton], end: [DrawnBarButton]
+        start: [DrawnBarButton], end: [DrawnBarButton], parent: DrawnBarParent?
     ) {
         self.title = title
         self.under = under
@@ -39,6 +41,20 @@ public struct DrawnBar {
         self.opens = opens
         self.start = start
         self.end = end
+        self.parent = parent
+    }
+}
+
+public struct DrawnBarParent {
+    public let said: String
+    /// It or another of its family waits for the person.
+    public let waits: Bool
+    public let act: (() -> Void)?
+
+    public init(said: String, waits: Bool, act: (() -> Void)?) {
+        self.said = said
+        self.waits = waits
+        self.act = act
     }
 }
 

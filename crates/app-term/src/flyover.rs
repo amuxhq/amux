@@ -7,7 +7,7 @@ use app_core::card::{EffortChoice, ModeChoice, ModelChoice, PermissionChoice, Se
 use app_core::devices::Reach;
 use app_core::kit::{ChatId, Cx, ProfileId, Told};
 use app_core::new_agent::{
-    FolderChoice, FoldersAct, Manner, NewAgentAct, NewAgentPick, NewAgentView,
+    FolderChoice, FoldersAct, Manner, NewAgentAct, NewAgentPick, NewAgentView, StartRow,
 };
 use app_core::{Act, Body, FieldId};
 
@@ -25,14 +25,27 @@ pub enum Setting {
     /// The permission and the mode, in one list, as one key steps through
     /// both.
     Controls,
+    /// In the folder, a new worktree of it, or a sandbox.
+    Place,
     Folder,
     Device,
+    /// The repository a sandbox is of.
+    Repository,
+    /// What a sandbox runs on, and what else could be connected.
+    RunsOn,
+    /// The branch or pull request new work starts from.
+    StartFrom,
 }
 
 impl Setting {
     /// Words to write rather than a list to pick from.
     fn written(self) -> bool {
-        matches!(self, Setting::Name | Setting::Folder)
+        matches!(self, Setting::Name | Setting::Folder | Setting::StartFrom)
+    }
+
+    /// A list that typing narrows.
+    fn narrows(self) -> bool {
+        matches!(self, Setting::Agent | Setting::Repository)
     }
 }
 
@@ -47,7 +60,7 @@ impl On {
     /// The letters that name a setting after Ctrl+S.
     pub(crate) fn letters(&self) -> Vec<char> {
         match self {
-            On::NewAgent(_) => vec!['n', 'a', 'm', 'e', 'p', 'd', 'w', 'h'],
+            On::NewAgent(_) => vec!['n', 'a', 'm', 'e', 'p', 'w', 'd', 'h', 'f'],
             On::Chat(_) => vec!['m', 'e', 'p'],
         }
     }
@@ -59,13 +72,18 @@ pub(crate) struct Open {
     pub(crate) of: Setting,
     /// The choice the arrows moved to; the current one until they move.
     walk: Option<usize>,
-    /// What was typed to narrow a list of agents.
+    /// What was typed to narrow a list.
     filter: String,
 }
 
 impl Open {
     pub(crate) fn written(&self) -> bool {
         self.of.written()
+    }
+
+    /// Its field was written in, so what the arrows were on may be gone.
+    pub(crate) fn typed(&mut self) {
+        self.walk = None;
     }
 }
 
@@ -78,8 +96,13 @@ pub struct Flyover {
     pub walk: Option<usize>,
     /// Typed to narrow the list, where typing does.
     pub filter: Option<String>,
-    /// The field that takes what is typed: a name, or a folder's path.
+    /// The field that takes what is typed: a name, a folder's path, or a
+    /// branch.
     pub field: Option<FieldId>,
+    /// More choices are on their way.
+    pub looking: bool,
+    /// Said under the choices: why some are not there.
+    pub said: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +129,20 @@ pub enum What {
     Permission(PermissionChoice),
     Mode(ModeChoice),
     Folder(FolderChoice),
+    /// Something the core has named, with what it says of it.
+    Named {
+        name: String,
+        detail: String,
+    },
+    PullRequest {
+        name: String,
+        detail: String,
+    },
+    /// Something sandboxes could run on, once connected.
+    Connect {
+        name: String,
+        detail: String,
+    },
 }
 
 pub(crate) fn new_agent_view(
@@ -119,8 +156,8 @@ pub(crate) fn new_agent_view(
 }
 
 /// The key after Ctrl+S: what the setting it names opens, or None when it
-/// names none here, so it does its own job. The workspace has no list: its
-/// letter turns it on or off.
+/// names none here, so it does its own job. In a sandbox, the letters of the
+/// folder and the device are its repository's and what it runs on.
 pub(crate) fn open(
     on: &On,
     manner: &Manner,
@@ -138,17 +175,19 @@ pub(crate) fn open(
         'm' => Setting::Model,
         'e' => Setting::Effort,
         'p' => Setting::Controls,
-        'd' => Setting::Folder,
-        'h' => Setting::Device,
-        _ => {
-            if let On::NewAgent(profile) = on
-                && let Some(view) = new_agent_view(body, profile, manner, cx.told())
-                && let Some((_, turn)) = view.worktree()
-            {
-                let act = Act::NewAgent(profile.clone().into(), turn);
-                body.act(act, cx);
+        'w' => Setting::Place,
+        'f' => Setting::StartFrom,
+        letter => {
+            let view = match on {
+                On::NewAgent(profile) => new_agent_view(body, profile, manner, cx.told()),
+                On::Chat(_) => None,
+            };
+            match (letter, view.is_some_and(|view| view.sandbox.is_some())) {
+                ('d', false) => Setting::Folder,
+                ('d', true) => Setting::Repository,
+                (_, false) => Setting::Device,
+                (_, true) => Setting::RunsOn,
             }
-            return Some(None);
         }
     };
     Some(open_setting(on, manner, body, of, cx))
@@ -162,14 +201,21 @@ pub(crate) fn open_setting(
     of: Setting,
     cx: &mut Cx<'_>,
 ) -> Option<Open> {
-    if of == Setting::Folder {
+    // These two are menus of the core's, which reads what is in them.
+    if matches!(of, Setting::Folder | Setting::StartFrom) {
         let On::NewAgent(profile) = on else {
             return None;
         };
-        let view = new_agent_view(body, profile, manner, cx.told());
-        match view.as_ref().map(|view| &view.choose_folder) {
+        let view = new_agent_view(body, profile, manner, cx.told())?;
+        let opens = match (of, &view.start_from) {
+            (Setting::Folder, _) => Some(&view.choose_folder),
+            (_, Some(from)) if from.open => None,
+            (_, from) => Some(&from.as_ref()?.turn),
+        };
+        match opens {
             Some(app_core::Offer::Ready(act)) => body.act(act.clone(), cx),
-            _ => return None,
+            Some(_) => return None,
+            None => {}
         }
     }
     let open = Open {
@@ -191,6 +237,7 @@ pub(crate) fn view(
 ) -> Option<Flyover> {
     let mut field = None;
     let mut walk = None;
+    let (mut looking, mut said) = (false, None);
     let choices = match on {
         On::NewAgent(profile) => {
             let page = new_agent_view(body, profile, manner, told)?;
@@ -239,6 +286,70 @@ pub(crate) fn view(
                         pick: device.pick.clone().map(TermIntent::Act),
                     })
                     .collect(),
+                Setting::Place => (page.places.iter())
+                    .map(|place| {
+                        let (name, detail) = (place.name.clone(), place.detail.clone());
+                        named(What::Named { name, detail }, place.chosen, &place.pick)
+                    })
+                    .collect(),
+                Setting::Repository => {
+                    let needle = open.filter.to_lowercase();
+                    let sandbox = page.sandbox.as_ref()?;
+                    (sandbox.repositories.iter())
+                        .filter(|one| one.address.to_lowercase().contains(&needle))
+                        .map(|one| {
+                            // Two can have one name.
+                            let same = |at: &&_| {
+                                let at: &app_core::new_agent::RepositoryChoice = at;
+                                at.name == one.name
+                            };
+                            let detail = match sandbox.repositories.iter().filter(same).count() {
+                                0 | 1 => String::new(),
+                                _ => one.address.clone(),
+                            };
+                            let name = one.name.clone();
+                            named(What::Named { name, detail }, one.chosen, &one.pick)
+                        })
+                        .collect()
+                }
+                Setting::RunsOn => {
+                    let sandbox = page.sandbox.as_ref()?;
+                    let on = sandbox.providers.iter().map(|one| {
+                        let (name, detail) = (one.name.clone(), String::new());
+                        named(What::Named { name, detail }, one.chosen, &one.pick)
+                    });
+                    let more = sandbox.offers.iter().map(|one| {
+                        let (name, detail) = (one.name.clone(), one.about.clone());
+                        named(What::Connect { name, detail }, false, &one.connect.act)
+                    });
+                    on.chain(more).collect()
+                }
+                Setting::StartFrom => {
+                    let from = page.start_from.as_ref().filter(|from| from.open)?;
+                    field = Some(FieldId::StartFrom(key));
+                    (looking, said) = (from.looking, from.said.clone());
+                    let detail = |row: &StartRow| row.detail.clone().unwrap_or_default();
+                    let branch = |row: &StartRow| {
+                        let (name, detail) = (row.name.clone(), detail(row));
+                        named(What::Named { name, detail }, row.chosen, &row.pick)
+                    };
+                    let pull = |row: &StartRow| {
+                        let (name, detail) = (row.name.clone(), detail(row));
+                        named(What::PullRequest { name, detail }, row.chosen, &row.pick)
+                    };
+                    let branches = from.branches.iter().map(branch);
+                    let pulls = from.pull_requests.iter().map(pull);
+                    let typed = from.typed.iter().map(branch);
+                    let choices: Vec<Choice> = branches.chain(pulls).chain(typed).collect();
+                    // With something typed, what Enter takes.
+                    walk = open.walk.map(|at| at.min(choices.len().saturating_sub(1)));
+                    walk = walk.or_else(|| {
+                        let enter = from.enter.clone().map(TermIntent::Act);
+                        enter.ready()?;
+                        choices.iter().position(|choice| choice.pick == enter)
+                    });
+                    choices
+                }
                 Setting::Agent => {
                     let needle = open.filter.to_lowercase();
                     page.agents
@@ -269,11 +380,6 @@ pub(crate) fn view(
         On::Chat(chat) => {
             let pane = body.pane(chat, told)?;
             let runs_on = &pane.card.as_ref()?.runs_on;
-            let line = |what: What, current: bool, pick: &app_core::Offer| Choice {
-                what,
-                current,
-                pick: pick.clone().map(TermIntent::Act),
-            };
             match open.of {
                 Setting::Model => {
                     let (older, newest): (Vec<_>, Vec<_>) =
@@ -282,7 +388,7 @@ pub(crate) fn view(
                     models
                         .map(|model| {
                             let current = model.choice.current;
-                            line(What::Model(model.choice.clone()), current, &model.pick)
+                            named(What::Model(model.choice.clone()), current, &model.pick)
                         })
                         .collect()
                 }
@@ -291,20 +397,20 @@ pub(crate) fn view(
                     .iter()
                     .map(|effort| {
                         let current = effort.choice.current;
-                        line(What::Effort(effort.choice.clone()), current, &effort.pick)
+                        named(What::Effort(effort.choice.clone()), current, &effort.pick)
                     })
                     .collect(),
                 Setting::Controls => {
                     let permissions = runs_on.permissions.iter().map(|permission| {
                         let current = permission.choice.current;
-                        line(
+                        named(
                             What::Permission(permission.choice.clone()),
                             current,
                             &permission.pick,
                         )
                     });
                     let modes = runs_on.modes.iter().map(|mode| {
-                        line(
+                        named(
                             What::Mode(mode.choice.clone()),
                             mode.choice.current,
                             &mode.pick,
@@ -316,7 +422,8 @@ pub(crate) fn view(
             }
         }
     };
-    if !open.of.written() && !choices.iter().any(|choice| choice.pick.ready().is_some()) {
+    let nothing = !choices.iter().any(|choice| choice.pick.ready().is_some());
+    if nothing && !open.of.written() && open.filter.is_empty() {
         return None;
     }
     let last = choices.len().saturating_sub(1);
@@ -333,9 +440,19 @@ pub(crate) fn view(
         of: open.of,
         choices,
         walk,
-        filter: (open.of == Setting::Agent).then(|| open.filter.clone()),
+        filter: open.of.narrows().then(|| open.filter.clone()),
         field,
+        looking,
+        said,
     })
+}
+
+fn named(what: What, current: bool, pick: &app_core::Offer) -> Choice {
+    Choice {
+        what,
+        current,
+        pick: pick.clone().map(TermIntent::Act),
+    }
 }
 
 /// A new agent's model, effort, or permission and mode, from what its
@@ -399,8 +516,8 @@ fn settings_choices(
 
 /// A key while the flyover is open. The arrows move in a list, Enter or a
 /// choice's number picks and closes it, and Esc closes it unchanged. A
-/// list of agents is narrowed by typing; a name or a folder is written in
-/// its field, and Enter keeps it.
+/// list of agents or repositories is narrowed by typing; a name, a folder or
+/// a branch is written in its field, and Enter keeps it.
 pub(crate) fn key(
     slot: &mut Option<Open>,
     on: &On,
@@ -430,6 +547,30 @@ pub(crate) fn key(
         Setting::Name => {
             if key.is(Code::Esc) || (key.is(Code::Enter) && plain) {
                 *slot = None;
+            }
+        }
+        Setting::StartFrom => {
+            let walk = shown.walk;
+            let last = shown.choices.len().saturating_sub(1);
+            match key.code {
+                Code::Up => open.walk = Some(walk.unwrap_or(0).saturating_sub(1)),
+                Code::Down => open.walk = Some(walk.map_or(0, |at| (at + 1).min(last))),
+                Code::Enter if plain => {
+                    let picked = walk.and_then(|at| shown.choices.get(at));
+                    if let Some(TermIntent::Act(act)) = picked.and_then(|it| it.pick.ready()) {
+                        let act = act.clone();
+                        *slot = None;
+                        body.act(act, cx);
+                    }
+                }
+                Code::Esc => {
+                    *slot = None;
+                    if let Some(profile) = profile {
+                        let close = NewAgentAct::ChoosingFrom(false);
+                        body.act(Act::NewAgent(profile.into(), close), cx);
+                    }
+                }
+                _ => {}
             }
         }
         Setting::Folder => {

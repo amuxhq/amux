@@ -8,6 +8,7 @@ mod golden;
 mod home;
 mod pages;
 mod report;
+mod sandboxes;
 mod selection;
 mod setup;
 mod theme;

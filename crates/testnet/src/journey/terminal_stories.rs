@@ -1875,7 +1875,9 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
         "the name given",
     )?;
     journey.keys(&pane, &["C-s", "w"])?;
-    journey.wait_terms(&pane, &["· new workspace │"])?;
+    journey.wait_terms(&pane, &["╭─ Runs in"])?;
+    pick(journey, &pane, "New Worktree")?;
+    journey.wait_terms(&pane, &["· new worktree │"])?;
     journey.type_text(&pane, "Redesign the landing page.")?;
     journey.wait_terms(&pane, &["› Redesign the landing page."])?;
     journey.frame(&pane, "worktree-set")?;
@@ -1948,7 +1950,7 @@ fn new_agent_worktree(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["n"])?;
     journey.wait_terms(
         &pane,
-        &["What should the new agent work on?", "· new workspace │"],
+        &["What should the new agent work on?", "· new worktree │"],
     )?;
     journey.keys(&pane, &["C-s", "n"])?;
     journey.wait_terms(&pane, &["╭─ Name"])?;

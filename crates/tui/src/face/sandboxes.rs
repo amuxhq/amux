@@ -1,0 +1,327 @@
+//! Everything about sandboxes but choosing one for a new agent: their page,
+//! what is asked about them over the window, and what is said with things
+//! to press where the person is. The core says all of it, in its own words.
+
+use app_core::devices::ReplaceView;
+use app_core::sandboxes::{
+    EnvTick, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet, SandboxesPage,
+};
+use app_core::{ByteKey, FieldId, Offer};
+use app_term::{Needs, TermIntent};
+use ratatui::style::{Modifier, Style};
+
+use super::doc::{Doc, MARGIN};
+use crate::text::{str_width, wrap};
+use crate::theme::Theme;
+
+/// Where what is under a line starts.
+const UNDER: usize = MARGIN + 2;
+
+/// A button's words as a row's action, which the footer says in lower case.
+fn verb(button: &SandboxButton) -> String {
+    button.label.to_lowercase()
+}
+
+/// The buttons of one thing, on as many lines as they need.
+fn buttons<'a>(doc: &mut Doc, all: impl IntoIterator<Item = &'a SandboxButton>) {
+    let theme = doc.theme;
+    let mut begun = false;
+    for one in all {
+        if one.act == Offer::Hidden {
+            continue;
+        }
+        let words = format!("[{}]", one.label);
+        let over = doc.at() + 2 + str_width(&words) + MARGIN > doc.width;
+        match begun && !over {
+            true => doc.put("  ", theme.muted()),
+            false => doc.line().put("  ", theme.muted()),
+        };
+        begun = true;
+        press(doc, &words, &one.act);
+    }
+}
+
+fn press(doc: &mut Doc, words: &str, act: &Offer) {
+    let theme = doc.theme;
+    match act {
+        Offer::Ready(act) => {
+            doc.button(words, theme.text(), TermIntent::Act(act.clone()));
+        }
+        Offer::Disabled(_) | Offer::Hidden => {
+            doc.put(words, theme.faint());
+        }
+    }
+}
+
+fn notice(doc: &mut Doc, it: &SandboxNotice, indent: usize) {
+    let theme = doc.theme;
+    let ink = match it.waits {
+        true => theme.muted(),
+        false => theme.warning(),
+    };
+    doc.para(&it.title, indent, ink);
+    if let Some(detail) = &it.detail {
+        doc.para(detail, indent, theme.muted());
+    }
+    buttons(doc, &it.buttons);
+}
+
+fn tick(doc: &mut Doc, it: &EnvTick) {
+    let theme = doc.theme;
+    doc.line().put("  ", theme.muted());
+    press(doc, if it.on { "[x]" } else { "[ ]" }, &it.turn);
+    doc.put(format!(" {}", it.path), theme.text());
+    if let Some(said) = &it.said {
+        let fits = doc.at() + 2 + str_width(said) + MARGIN <= doc.width;
+        match fits {
+            true => doc.put(format!("  {said}"), theme.muted()),
+            false => doc.para(said, UNDER + "[x] ".len(), theme.muted()),
+        };
+    }
+}
+
+/// A name and what is said of it, wrapped under its own column, with what
+/// `does` puts on the first line.
+fn named(
+    doc: &mut Doc,
+    name: (&str, Style),
+    column: usize,
+    said: (&str, Style),
+    does: impl FnOnce(&mut Doc),
+) {
+    let room = doc.width.saturating_sub(column + MARGIN).max(12);
+    let mut parts = wrap(said.0, room).into_iter();
+    doc.line().put(name.0, name.1).pad_to(column);
+    if let Some(first) = parts.next() {
+        doc.put(first, said.1);
+    }
+    does(doc);
+    for part in parts {
+        doc.line().pad_to(column).put(part, said.1);
+    }
+}
+
+/// What stands over the box being written in, or over the list: the stops
+/// are [`Needs::presses`], in their order.
+pub(super) fn needs(it: &Needs, width: usize, theme: Theme) -> Doc {
+    let mut doc = Doc::new(width, theme);
+    if let Some(asks) = &it.asks {
+        doc.para(asks, MARGIN, theme.text());
+        let names = it.offers.iter().map(|one| str_width(&one.name));
+        let column = UNDER + "[Connect]  ".len() + names.max().unwrap_or(0) + 2;
+        for one in &it.offers {
+            doc.line().put("  ", theme.muted());
+            press(
+                &mut doc,
+                &format!("[{}]", one.connect.label),
+                &one.connect.act,
+            );
+            doc.put(format!("  {}", one.name), theme.text())
+                .pad_to(column)
+                .put(&one.about, theme.muted());
+        }
+    }
+    if let Some(first) = &it.first {
+        doc.para(&first.words, MARGIN, theme.muted());
+        if let Some(over) = &first.env_words {
+            doc.para(over, MARGIN, theme.muted());
+        }
+        for one in &first.env {
+            tick(&mut doc, one);
+        }
+    }
+    if let Some(it) = &it.notice {
+        notice(&mut doc, it, MARGIN);
+    }
+    doc.mark(it.on);
+    doc
+}
+
+pub(super) fn page(doc: &mut Doc, page: &SandboxesPage) {
+    let theme = doc.theme;
+    doc.blank().line().put("Sandboxes", theme.emphasis());
+    if page.loading {
+        doc.blank()
+            .para("Reading what they run on…", MARGIN, theme.faint());
+        return;
+    }
+    if let Some(about) = &page.about {
+        doc.blank().para(about, MARGIN, theme.muted());
+    }
+    for one in &page.yours {
+        doc.blank().para(&one.title, MARGIN, theme.warning());
+        doc.para(&one.detail, MARGIN, theme.muted());
+        buttons(doc, [&one.yes, &one.no]);
+    }
+    let names = page.providers.iter().map(|one| &one.name);
+    let names = names
+        .chain(page.repositories.iter().map(|one| &one.name))
+        .chain(page.sign_ins.iter().map(|one| &one.name))
+        .chain(page.unknown.iter().map(|one| &one.name));
+    let offered = page.offers.iter().map(|one| 2 + str_width(&one.name));
+    let widest = names.map(|name| str_width(name)).chain(offered).max();
+    let widest = widest.unwrap_or(0);
+    let column = MARGIN + widest.min(doc.width / 3) + 3;
+    doc.heading("Where they run");
+    for one in &page.providers {
+        doc.line()
+            .put(&one.name, theme.text())
+            .pad_to(column)
+            .put(&one.account, theme.muted())
+            .careful(&verb(&one.disconnect), &one.disconnect.act);
+        if let Some(it) = &one.notice {
+            notice(doc, it, UNDER);
+        }
+    }
+    for one in &page.offers {
+        doc.line()
+            .put(format!("+ {}", one.name), theme.muted())
+            .pad_to(column)
+            .put(&one.about, theme.faint())
+            .offer(&verb(&one.connect), &one.connect.act);
+    }
+    if !page.repositories.is_empty() {
+        doc.heading("Repositories");
+        for one in &page.repositories {
+            repository(doc, one, column);
+        }
+    }
+    doc.heading("Signed in to");
+    for one in &page.sign_ins {
+        let ink = match one.stopped {
+            true => theme.warning(),
+            false => theme.muted(),
+        };
+        doc.line()
+            .put(&one.name, theme.text())
+            .pad_to(column)
+            .put(&one.line, ink)
+            .offer(&verb(&one.sign_in), &one.sign_in.act);
+    }
+    doc.para(&page.reads_everything, MARGIN, theme.faint());
+    if let Some(title) = &page.unknown_title {
+        doc.blank().para(title, MARGIN, theme.muted());
+        for one in &page.unknown {
+            doc.line()
+                .put(&one.name, theme.text())
+                .pad_to(column)
+                .put(&one.provider, theme.muted())
+                .offer(&verb(&one.recover), &one.recover.act)
+                .careful(&verb(&one.delete), &one.delete.act);
+        }
+    }
+}
+
+fn repository(doc: &mut Doc, it: &RepositoryRow, column: usize) {
+    let theme = doc.theme;
+    let said = match &it.count {
+        Some(count) => format!("{} · {count}", it.line),
+        None => it.line.clone(),
+    };
+    let name = (it.name.as_str(), theme.text());
+    named(doc, name, column, (&said, theme.muted()), |doc| {
+        for one in &it.buttons {
+            doc.offer(&verb(one), &one.act);
+        }
+    });
+    if !it.sizes.is_empty() {
+        doc.line().put("  New sandboxes get", theme.faint());
+        for size in &it.sizes {
+            match doc.at() + 2 + str_width(&size.name) + MARGIN > doc.width {
+                true => doc.line().pad_to(UNDER),
+                false => doc.put("  ", theme.muted()),
+            };
+            match (&size.pick, size.chosen) {
+                (Offer::Ready(act), false) => {
+                    doc.button(&size.name, theme.muted(), TermIntent::Act(act.clone()));
+                }
+                (_, true) => {
+                    let ink = theme.text().add_modifier(Modifier::UNDERLINED);
+                    doc.put(&size.name, ink);
+                }
+                _ => {
+                    doc.put(&size.name, theme.faint());
+                }
+            }
+        }
+    }
+    for (path, remove) in &it.env {
+        doc.line()
+            .put("  All get  ", theme.faint())
+            .put(path, theme.muted())
+            .careful(&verb(remove), &remove.act);
+    }
+}
+
+/// What is asked over the window. The keys begin in its field, else on what
+/// it is for, or on the way out where that loses something for good.
+pub(super) fn sheet(
+    doc: &mut Doc,
+    profile: &ByteKey,
+    it: &SandboxSheet,
+    fields: &super::Fields<'_>,
+) {
+    let theme = doc.theme;
+    doc.blank().line().put(&it.title, theme.emphasis());
+    for words in &it.words {
+        doc.blank().para(words, MARGIN, theme.text());
+    }
+    if let Some(code) = &it.code {
+        doc.blank()
+            .line()
+            .put("  ", theme.muted())
+            .put(code, theme.emphasis());
+    }
+    if let Some(command) = &it.command {
+        doc.blank().para(command, UNDER, theme.code());
+    }
+    if !it.ticks.is_empty() {
+        doc.blank();
+    }
+    for one in &it.ticks {
+        tick(doc, one);
+    }
+    if let Some(field) = &it.field {
+        doc.asking = Some(doc.stops().len());
+        doc.blank()
+            .line()
+            .put(&field.label, theme.muted())
+            .put("  ", theme.muted());
+        let does = it.buttons.first().and_then(|one| one.act.ready());
+        let enter = does.cloned().map(TermIntent::Act);
+        match field.secret {
+            true => fields.secret(doc, FieldId::SandboxKey(profile.clone()), enter),
+            false => fields.put(doc, FieldId::SandboxCode(profile.clone()), "", enter),
+        }
+    }
+    if let Some(problem) = &it.problem {
+        doc.blank().para(problem, MARGIN, theme.warning());
+    }
+    if let Some(working) = &it.working {
+        doc.blank().para(working, MARGIN, theme.muted());
+    }
+    doc.blank();
+    buttons(doc, it.buttons.iter().chain([&it.put_away]));
+    if doc.asking.is_none() {
+        doc.asking = match it.loses {
+            true => doc.stops().len().checked_sub(1),
+            false => Some(0),
+        };
+    }
+}
+
+/// What a lost device held, each with the way to the page it is replaced on.
+pub(super) fn replaces(doc: &mut Doc, it: &ReplaceView) {
+    let theme = doc.theme;
+    doc.heading(&it.title);
+    doc.para(&it.detail, MARGIN, theme.muted());
+    let names = it.things.iter().map(|one| str_width(&one.name));
+    let column = MARGIN + names.max().unwrap_or(0).min(doc.width / 3) + 3;
+    for one in &it.things {
+        let name = (one.name.as_str(), theme.text());
+        named(doc, name, column, (&one.detail, theme.muted()), |doc| {
+            doc.offer("open page", &one.open).asks();
+        });
+    }
+    doc.line().offer("done", &it.done);
+}

@@ -374,6 +374,18 @@ impl Doc {
         self.spot(from, to, Click::Field(id))
     }
 
+    /// Words pressed where a line holds several, so the one walked to is
+    /// told apart.
+    pub(crate) fn button(&mut self, words: &str, style: Style, intent: TermIntent) -> &mut Self {
+        let from = self.at();
+        self.put(words, style);
+        let to = self.at();
+        let row = self.lines.len().saturating_sub(1);
+        self.stops
+            .push((row, Some(from), Stop::Press(intent.clone())));
+        self.spot(from, to, Click::Do(intent))
+    }
+
     /// The whole current line, pressed by a click along it or by Enter
     /// once walked to.
     pub(crate) fn press_line(&mut self, intent: TermIntent) -> &mut Self {

@@ -193,6 +193,9 @@ pub(super) fn draw(
             .offer("cancel", &question.cancel)
             .asks();
     }
+    if let Some(replace) = &view.replace {
+        super::sandboxes::replaces(doc, replace);
+    }
     if let Some(pairing) = &view.pairing {
         doc.heading(&format!("Pairing with {}", pairing.name));
         stage(doc, &pairing.name, &pairing.stage);

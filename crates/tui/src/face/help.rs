@@ -9,7 +9,12 @@ use crate::theme::Theme;
 /// The width of the keys' column.
 const KEYS: usize = 24;
 
-pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'static>> {
+pub(super) fn lines(
+    leader: char,
+    sandboxes: bool,
+    width: usize,
+    theme: Theme,
+) -> Vec<Line<'static>> {
     let leader = format!("ctrl+{leader}");
     let mut rows: Vec<(String, &str)> = [
         ("Home", ""),
@@ -62,6 +67,10 @@ pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'stati
             "select text to copy (option+drag in iTerm2 and Ghostty)",
         ),
         (
+            "tab",
+            "to the buttons of what is said over the box, then to the tool beside it",
+        ),
+        (
             "esc",
             "back out one level: a flyover, a field, the pane; never stops the agent",
         ),
@@ -78,6 +87,11 @@ pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'stati
     .into_iter()
     .map(|(key, words)| (key.to_owned(), words))
     .collect();
+    // Said only where there are any.
+    let theirs = "sandboxes: what they run on, their repositories and sign-ins";
+    if sandboxes && let Some(at) = rows.iter().position(|(key, _)| key == ",") {
+        rows.insert(at, (app_term::SANDBOXES_KEY.to_string(), theirs));
+    }
     // The leader's chords, by their whole keys.
     let chords: [(&str, &str); 12] = [
         ("s", "home"),
@@ -101,6 +115,10 @@ pub(super) fn lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'stati
             .iter()
             .map(|(key, words)| (format!("{leader} {key}"), *words)),
     );
+    if sandboxes {
+        let key = format!("{leader} {}", app_term::SANDBOXES_KEY);
+        rows.insert(rows.len() - 1, (key, "sandboxes"));
+    }
     let mut lines = vec![
         Line::from(Span::styled("  Keys", theme.emphasis())),
         Line::default(),

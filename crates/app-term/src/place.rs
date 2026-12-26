@@ -13,12 +13,14 @@ use app_core::fleet::{AgentQuestion, FleetAct, Walk};
 use app_core::kit::{ChatId, Cx, Have, Ms, ProfileId, Told};
 use app_core::new_agent::{Manner, NewAgentAct};
 use app_core::reports::ReportsAct;
-use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool};
+use app_core::sandboxes::SandboxSheet;
+use app_core::{Act, Body, ChatPane, FieldId, Offer, Page, Tool, Why};
 
 use crate::flyover::{self, On};
 use crate::frame::{Answer, ChatAt, HelpOf, Keys, Leader, Notice, Selected, Steps, ToolAt};
 use crate::keys::{Code, Key};
 use crate::layout::Layout;
+use crate::needs::Needs;
 use crate::{Go, TermConfig, TermIntent};
 
 /// How long the leader waits before showing what can follow: typed quickly,
@@ -39,6 +41,9 @@ const TOOL_BESIDE: u16 = 100;
 pub const SETTINGS_KEY: char = ',';
 pub const USAGE_KEY: char = 'u';
 pub const REPORT_KEY: char = 'b';
+/// The key that opens the page about sandboxes: the letter that, after
+/// Ctrl+S, says where a new agent runs.
+pub const SANDBOXES_KEY: char = 'w';
 
 /// Where the person is.
 #[derive(Debug)]
@@ -76,6 +81,8 @@ pub struct Place {
     armed: bool,
     /// The settings flyover, and where it was opened.
     flyover: Option<(On, flyover::Open)>,
+    /// The keys are on this one of the things to press over the box.
+    needs: Option<usize>,
 }
 
 /// What fills the terminal.
@@ -84,9 +91,9 @@ pub(crate) enum At {
     Home(HomeAt),
     NewAgent,
     Chat(ChatId),
-    /// A page of its own, and the chat it was opened from, which leaving it
+    /// A page of its own, and where it was opened from, which leaving it
     /// goes back to.
-    Page(Page, Option<ChatId>),
+    Page(Page, Box<At>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +152,7 @@ impl Place {
             manner: config.manner,
             armed: false,
             flyover: None,
+            needs: None,
         }
     }
 
@@ -182,10 +190,10 @@ impl Place {
         self.held = Some(now);
     }
 
-    fn page(&mut self, page: Page) {
-        let back = match &self.at {
-            At::Page(_, back) => back.clone(),
-            _ => self.chat().cloned(),
+    pub(crate) fn page(&mut self, page: Page) {
+        let back = match std::mem::replace(&mut self.at, At::NewAgent) {
+            At::Page(_, back) => back,
+            at => Box::new(at),
         };
         self.at = At::Page(page, back);
         self.help = None;
@@ -193,7 +201,11 @@ impl Place {
 
     fn leave_page(&mut self, body: &mut Body) {
         match std::mem::replace(&mut self.at, At::Home(HomeAt::List)) {
-            At::Page(_, Some(chat)) => self.open(body, chat),
+            At::Page(_, back) => match *back {
+                At::Chat(chat) => self.open(body, chat),
+                At::NewAgent => self.at = At::NewAgent,
+                _ => self.home(),
+            },
             _ => self.home(),
         }
     }
@@ -404,6 +416,14 @@ impl Place {
             self.setup_key(body, key, cx);
             return;
         }
+        // Something asked about sandboxes has them too, over wherever the
+        // person is.
+        if let Some(sheet) = Self::sheet(body, cx.told()) {
+            if key.is(Code::Esc) {
+                press(body, &sheet.put_away.act, cx);
+            }
+            return;
+        }
         // Settings and usage have every key but Ctrl+C: they are screens of
         // their own, with no chat under them.
         if let At::Page(..) = self.at {
@@ -486,6 +506,79 @@ impl Place {
         }
     }
 
+    /// What is asked about sandboxes.
+    fn sheet(body: &Body, told: &Told) -> Option<SandboxSheet> {
+        let profile = body.accounts.current()?;
+        body.profiles
+            .get(profile)?
+            .sandboxes
+            .around(profile, told)
+            .sheet
+    }
+
+    /// The daemon runs sandboxes, so there is a page about them.
+    fn has_sandboxes(body: &Body, told: &Told) -> bool {
+        let profile = body.accounts.current();
+        profile.is_some_and(|profile| app_core::sandboxes::offered(profile, told))
+    }
+
+    /// What stands over the box or the list, and which of it has the keys.
+    fn needs(&self, body: &Body, told: &Told) -> Needs {
+        let Some(profile) = body.accounts.current() else {
+            return Needs::default();
+        };
+        let mut needs = match &self.at {
+            At::NewAgent => {
+                let page = flyover::new_agent_view(body, profile, &self.manner, told);
+                page.map(|page| Needs::of_new_agent(&page))
+                    .unwrap_or_default()
+            }
+            At::Chat(chat) => {
+                let pane = body.pane(chat, told);
+                Needs::of_notice(pane.as_ref().and_then(|pane| pane.sandbox.as_ref()))
+            }
+            At::Home(_) => {
+                let at = body.profiles.get(profile);
+                let around = at.map(|at| at.sandboxes.around(profile, told));
+                Needs::of_notice(around.as_ref().and_then(|around| around.notices.first()))
+            }
+            At::Page(..) => Needs::default(),
+        };
+        let last = needs.presses().len().checked_sub(1);
+        needs.on = self.needs.zip(last).map(|(on, last)| on.min(last));
+        needs
+    }
+
+    /// A key while the things to press over the box have them. Past the last
+    /// one Tab goes on to what is next, as from the message.
+    fn needs_key(&mut self, body: &mut Body, needs: &Needs, key: Key, cx: &mut Cx<'_>) {
+        let on = needs.on.unwrap_or(0);
+        let presses = needs.presses();
+        match key.code {
+            Code::Esc => self.needs = None,
+            Code::Up | Code::Left | Code::BackTab => self.needs = on.checked_sub(1),
+            Code::Down | Code::Right => self.needs = Some((on + 1).min(presses.len() - 1)),
+            Code::Tab if on + 1 < presses.len() => self.needs = Some(on + 1),
+            Code::Tab => {
+                self.needs = None;
+                if self.panes().is_some_and(|panes| panes.tool.is_some()) {
+                    self.give(Pane::Tool);
+                }
+            }
+            Code::Enter | Code::Char(' ') if !key.ctrl && !key.alt => {
+                let act = presses[on].clone();
+                // A file ticked leaves the keys where they are, for the next.
+                if needs.first.as_ref().is_none_or(|first| {
+                    !first.env.iter().any(|file| file.turn.ready() == Some(&act))
+                }) {
+                    self.needs = None;
+                }
+                body.act(act, cx);
+            }
+            _ => {}
+        }
+    }
+
     fn reporting(body: &Body) -> bool {
         body.reports.view(body.accounts.current()).is_some()
     }
@@ -513,6 +606,7 @@ impl Place {
             'h' => self.at = At::Home(HomeAt::Devices),
             SETTINGS_KEY => self.page(Page::Settings),
             USAGE_KEY => self.page(Page::Usage),
+            SANDBOXES_KEY if Self::has_sandboxes(body, cx.told()) => self.page(Page::Sandboxes),
             'd' => self.ended = true,
             'o' => self.overview(body, cx),
             'n' => {
@@ -570,6 +664,11 @@ impl Place {
                     None => {}
                 }
             }
+        }
+        let needs = self.needs(body, cx.told());
+        if needs.on.is_some() {
+            self.needs_key(body, &needs, key, cx);
+            return;
         }
         match self.at.clone() {
             At::Home(HomeAt::List) => self.home_key(body, key, cx),
@@ -716,6 +815,12 @@ impl Place {
             Code::Char('h') => self.at = At::Home(HomeAt::Devices),
             Code::Char(SETTINGS_KEY) => self.page(Page::Settings),
             Code::Char(USAGE_KEY) => self.page(Page::Usage),
+            Code::Char(SANDBOXES_KEY) if Self::has_sandboxes(body, cx.told()) => {
+                self.page(Page::Sandboxes);
+            }
+            Code::Tab if !self.needs(body, cx.told()).presses().is_empty() => {
+                self.needs = Some(0);
+            }
             Code::Char('r') => {
                 if let Some(row) = row {
                     press(body, &row.menu.rename, cx);
@@ -769,6 +874,9 @@ impl Place {
         match key.code {
             Code::Char('s') if key.ctrl && !key.alt => self.armed = true,
             Code::Esc => self.home(),
+            Code::Tab if !self.needs(body, cx.told()).presses().is_empty() => {
+                self.needs = Some(0);
+            }
             // Shift+Tab steps the permission, and plan among them, as in a
             // chat.
             Code::BackTab => {
@@ -782,9 +890,19 @@ impl Place {
                     at.new_agent
                         .view(&profile, &self.manner, &at.sandboxes, cx.told())
                 });
-                if let Some(page) = page {
-                    press(body, &page.enter, cx);
+                let Some(page) = page else {
+                    return;
+                };
+                // Where it cannot start until something over the box is
+                // done, that takes the keys rather than being done unseen.
+                if let Offer::Disabled(Why::NoProvider | Why::ProviderInTrouble | Why::NotConfirmed) =
+                    page.enter
+                    && !Needs::of_new_agent(&page).presses().is_empty()
+                {
+                    self.needs = Some(0);
+                    return;
                 }
+                press(body, &page.enter, cx);
             }
             _ => {}
         }
@@ -1099,6 +1217,9 @@ impl Place {
                     press(body, &card.runs_on.next, cx);
                 }
             }
+            Code::Tab if !Needs::of_notice(pane.sandbox.as_ref()).presses().is_empty() => {
+                self.needs = Some(0);
+            }
             // Tab hands the keys to the tool open beside the message.
             Code::Tab if !key.ctrl && !key.alt => {
                 if self
@@ -1149,7 +1270,13 @@ impl Place {
             // A click calls off a leader left waiting, as a paste does.
             self.leader_at = None;
             self.panel = false;
-            // Typing, or a click, goes back to the message from what waits.
+            // Typing, or a click, goes back to the message.
+            self.needs = None;
+            if let Act::NewAgent(_, NewAgentAct::StartFromTyped(_)) = &act
+                && let Some((_, open)) = &mut self.flyover
+            {
+                open.typed();
+            }
             if let Some(chat) = self.chat().cloned()
                 && let Some(panes) = self.panes.get_mut(&chat)
             {
@@ -1274,6 +1401,10 @@ impl Place {
         }
         if self.flyover.is_some() && self.flyover_here(body, cx.told()).is_none() {
             self.flyover = None;
+            moved = true;
+        }
+        if self.needs.is_some() && self.needs(body, cx.told()).on.is_none() {
+            self.needs = None;
             moved = true;
         }
         self.timers(cx);
@@ -1411,6 +1542,8 @@ impl Place {
             narrow,
             answer: self.answer,
             flyover: self.flyover_here(body, told),
+            needs: self.needs(body, told),
+            sandboxes: Self::has_sandboxes(body, told),
             setting_keys: match self.armed {
                 true => self.on(body).map(|on| on.letters()).unwrap_or_default(),
                 false => Vec::new(),
@@ -1459,6 +1592,9 @@ impl Place {
         }
         if let Some(flyover) = self.flyover_here(body, told) {
             return flyover.field;
+        }
+        if Self::sheet(body, told).is_some() || self.needs(body, told).on.is_some() {
+            return None;
         }
         match &self.at {
             At::Home(HomeAt::Search) => Some(FieldId::AgentSearch(profile.clone().into())),
@@ -1529,6 +1665,9 @@ impl Place {
         if self.setting_up(body) {
             return Keys::Setup;
         }
+        if Self::sheet(body, told).is_some() {
+            return Keys::Sheet;
+        }
         if let At::Page(page, _) = &self.at {
             return Keys::Page(*page);
         }
@@ -1546,6 +1685,9 @@ impl Place {
         }
         if Self::question(body, told).is_some() {
             return Keys::Question;
+        }
+        if self.needs(body, told).on.is_some() {
+            return Keys::Needs;
         }
         match &self.at {
             At::Home(HomeAt::Devices) => Keys::Devices,

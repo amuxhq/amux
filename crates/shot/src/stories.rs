@@ -156,6 +156,7 @@ pub(crate) mod chats;
 pub use chats::big_review;
 mod homes;
 mod pages;
+mod sandboxes;
 mod setup;
 mod world;
 
@@ -215,6 +216,35 @@ pub fn all() -> Vec<Story> {
         story("usage.today", pages::usage_today),
         story("usage.no-limits", pages::usage_no_limits),
         story("usage.blocked", pages::usage_blocked),
+        // Sandboxes.
+        story("sandboxes.notice", sandboxes::notice),
+        whole("sandboxes.page", sandboxes::page),
+        story("sandboxes.none", sandboxes::none),
+        story("sandboxes.left-over", sandboxes::left_over),
+        story("sandboxes.disconnect", sandboxes::disconnect),
+        story("sandboxes.new", sandboxes::new),
+        story("sandboxes.new-from", sandboxes::new_from),
+        story("sandboxes.new-from-outside", sandboxes::new_from_outside),
+        story("sandboxes.new-connect", sandboxes::new_connect),
+        story("sandboxes.new-signed-out", sandboxes::new_signed_out),
+        story("sandboxes.new-first", sandboxes::new_first),
+        story("sandboxes.connect", sandboxes::connect),
+        story("sandboxes.connect-typed", sandboxes::connect_typed),
+        story("sandboxes.connect-refused", sandboxes::connect_refused),
+        story("sandboxes.server-first", sandboxes::server_first),
+        story("sandboxes.server", sandboxes::server),
+        story("sandboxes.sign-in", sandboxes::sign_in),
+        story("sandboxes.sign-in-code", sandboxes::sign_in_code),
+        story("sandboxes.chat-memory", sandboxes::chat_memory),
+        story("sandboxes.chat-waits", sandboxes::chat_waits),
+        story(
+            "sandboxes.chat-never-answered",
+            sandboxes::chat_never_answered,
+        ),
+        story("sandboxes.chat-pro", sandboxes::chat_pro),
+        story("sandboxes.delete", sandboxes::delete),
+        story("sandboxes.lost", sandboxes::lost),
+        story("sandboxes.replace", sandboxes::replace),
         // Pairing.
         story("pair.compare", homes::pair_compare),
         story("pair.nobody", homes::pair_nobody),

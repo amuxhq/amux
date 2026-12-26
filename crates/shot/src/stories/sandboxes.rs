@@ -1,0 +1,334 @@
+//! Agents that run in a sandbox: starting one, the page about them, and
+//! what is said when one is not at work. Each is reached by the keys a
+//! person would press.
+
+use app_core::devices::DevicesAct;
+use app_core::fleet::FleetAct;
+use app_core::sandboxes::SandboxesAct;
+use app_core::{Act, ByteKey, FieldId};
+use app_world::shown::{self, SHOP, SITE};
+use app_world::{Machine, Sandboxes, World};
+use crossterm::event::KeyCode;
+use tui::Theme;
+use ui_state::AgentKey;
+use wire::SandboxTrouble;
+
+use super::Shown;
+use super::world::{press, term};
+use crate::seen::Seen;
+
+const TASK: &str = "Round the cart totals once, at the end.";
+
+/// A device whose sandboxes run on boat, and one of them.
+fn boxed(theme: Theme, change: impl FnOnce(&mut Sandboxes)) -> (Seen, Machine) {
+    let mut w = World::new(1);
+    let here = w.machine("studio");
+    let sandbox = w.machine("boat");
+    w.pair(here, sandbox);
+    let checked_out = [
+        (here, "src/shop", SHOP),
+        (here, "src/website", SITE),
+        (sandbox, "work/shop", SHOP),
+    ];
+    for (at, folder, address) in checked_out {
+        at.write(&format!("{folder}/README.md"), "# Read me\n");
+        at.repo(folder);
+        let url = format!("https://{address}.git");
+        at.git(folder, &["remote", "add", "origin", &url]);
+    }
+    let agents = [
+        (
+            "claude",
+            "pricing-page",
+            "src/website",
+            "Rewrite the pricing page.",
+            "It’s rewritten.",
+        ),
+        (
+            "codex",
+            "cart-tests",
+            "src/shop",
+            "Make the cart tests faster.",
+            "They take 4 seconds.",
+        ),
+    ];
+    for (provider, name, folder, task, saying) in agents {
+        let agent = here.agent_of(provider, name, &format!("~/{folder}"));
+        here.say(&agent, task);
+        here.agent_says(&agent, saying);
+    }
+    here.sandboxes(change);
+    here.has_as_a_sandbox(sandbox, false);
+    (term(w, here, theme), sandbox)
+}
+
+fn does(seen: &mut Seen, act: SandboxesAct) {
+    let profile = ByteKey(seen.here.profile());
+    seen.send(Act::Sandboxes(profile, act));
+    seen.draw();
+}
+
+/// Ctrl+S, then a setting's letter.
+fn set(seen: &mut Seen, letter: char) {
+    seen.ctrl('s');
+    seen.press(letter);
+}
+
+/// The New Agent page with a sandbox of `shop` chosen and a task written.
+fn new_sandbox(seen: &mut Seen) {
+    seen.press('n');
+    set(seen, 'w');
+    seen.click_on("New Sandbox");
+    set(seen, 'd');
+    seen.typed("shop");
+    seen.code(KeyCode::Enter);
+    seen.typed(TASK);
+}
+
+// --- their page ---------------------------------------------------------------
+
+/// Two repositories, one with a file of secrets, sandboxes awake and
+/// asleep, and Codex signed out there.
+fn on_the_page(theme: Theme, change: impl FnOnce(&mut Sandboxes)) -> Seen {
+    let (mut seen, _) = boxed(theme, change);
+    seen.press('w');
+    seen
+}
+
+pub fn notice(theme: Theme) -> Shown {
+    boxed(theme, Sandboxes::in_use).0.into()
+}
+
+pub fn page(theme: Theme) -> Shown {
+    on_the_page(theme, Sandboxes::in_use).into()
+}
+
+pub fn none(theme: Theme) -> Shown {
+    on_the_page(theme, |at| at.on = true).into()
+}
+
+/// A device nobody has said is theirs, and machines from another setup.
+pub fn left_over(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    let laptop = seen.w.machine("laptop");
+    seen.w.pair(seen.here, laptop);
+    seen.here.sandboxes(|at| at.left_over(laptop.host_id()));
+    seen.w.settle();
+    seen.press('w');
+    seen.into()
+}
+
+pub fn disconnect(theme: Theme) -> Shown {
+    let mut seen = on_the_page(theme, Sandboxes::in_use);
+    seen.code(KeyCode::Down);
+    seen.press('d');
+    seen.into()
+}
+
+// --- a new agent ---------------------------------------------------------------
+
+pub fn new(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    new_sandbox(&mut seen);
+    seen.into()
+}
+
+pub fn new_from(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    new_sandbox(&mut seen);
+    set(&mut seen, 'f');
+    seen.into()
+}
+
+pub fn new_from_outside(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    new_sandbox(&mut seen);
+    set(&mut seen, 'f');
+    seen.typed("490");
+    seen.code(KeyCode::Enter);
+    seen.code(KeyCode::Tab);
+    seen.into()
+}
+
+fn unconnected(theme: Theme) -> Seen {
+    let (mut seen, _) = boxed(theme, |at| {
+        at.all_well();
+        at.said.providers.clear();
+    });
+    new_sandbox(&mut seen);
+    seen
+}
+
+pub fn new_connect(theme: Theme) -> Shown {
+    unconnected(theme).into()
+}
+
+pub fn new_signed_out(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::signs_in);
+    new_sandbox(&mut seen);
+    set(&mut seen, 'a');
+    seen.typed("codex");
+    seen.code(KeyCode::Enter);
+    seen.into()
+}
+
+/// The first sandbox of a repository, which has files git leaves out.
+pub fn new_first(theme: Theme) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::first);
+    new_sandbox(&mut seen);
+    seen.into()
+}
+
+// --- what is asked ---------------------------------------------------------------
+
+/// Boat, from the New Agent page.
+fn connecting(theme: Theme) -> Seen {
+    let mut seen = unconnected(theme);
+    seen.code(KeyCode::Tab);
+    seen.code(KeyCode::Enter);
+    seen
+}
+
+pub fn connect(theme: Theme) -> Shown {
+    connecting(theme).into()
+}
+
+fn typed(theme: Theme) -> Seen {
+    let mut seen = connecting(theme);
+    seen.typed("boat_not_a_key");
+    let key = FieldId::SandboxKey(ByteKey(seen.here.profile()));
+    let written = seen.app.written(&key).text;
+    assert_eq!(written, "boat_not_a_key", "the field had the keys");
+    seen
+}
+
+pub fn connect_typed(theme: Theme) -> Shown {
+    typed(theme).into()
+}
+
+pub fn connect_refused(theme: Theme) -> Shown {
+    let mut seen = typed(theme);
+    seen.code(KeyCode::Enter);
+    seen.into()
+}
+
+pub fn server_first(theme: Theme) -> Shown {
+    let mut seen = on_the_page(theme, Sandboxes::all_well);
+    does(&mut seen, SandboxesAct::AskServer);
+    seen.into()
+}
+
+pub fn server(theme: Theme) -> Shown {
+    let mut seen = on_the_page(theme, Sandboxes::all_well);
+    let refuses = "studio isn’t set up for sandboxes.".to_owned();
+    seen.here.sandboxes(|at| at.refuses = Some(refuses));
+    let here = ByteKey(seen.here.host_id());
+    does(&mut seen, SandboxesAct::ConnectServer(here));
+    seen.into()
+}
+
+fn signing_in(theme: Theme, program: &str) -> Shown {
+    let (mut seen, _) = boxed(theme, Sandboxes::signs_in);
+    does(&mut seen, SandboxesAct::SignIn(program.to_owned()));
+    seen.into()
+}
+
+pub fn sign_in(theme: Theme) -> Shown {
+    signing_in(theme, "claude")
+}
+
+pub fn sign_in_code(theme: Theme) -> Shown {
+    signing_in(theme, "github")
+}
+
+// --- one sandbox -------------------------------------------------------------------
+
+/// The agent in the sandbox, at work on `shop`, with its chat open.
+fn in_chat(theme: Theme) -> (Seen, Machine, AgentKey) {
+    let (mut seen, sandbox) = boxed(theme, Sandboxes::all_well);
+    let agent = sandbox.agent_in("cart-totals", "~/work/shop");
+    sandbox.say(
+        &agent,
+        "The totals in the cart are off by a cent. Find out why and fix it.",
+    );
+    sandbox.agent_says(
+        &agent,
+        "Each line was rounded before the sum. Now only the sum is, and the tests cover carts of \
+         up to fifty lines.",
+    );
+    seen.w.settle();
+    seen.open(&agent);
+    (seen, sandbox, agent)
+}
+
+fn trouble(theme: Theme, trouble: SandboxTrouble) -> Shown {
+    let (mut seen, sandbox, _) = in_chat(theme);
+    let mut said = shown::one(sandbox.host_id());
+    said.trouble = trouble as i32;
+    seen.here.sandboxes(|at| at.said.sandboxes = vec![said]);
+    seen.w.settle();
+    seen.draw();
+    seen.into()
+}
+
+pub fn chat_memory(theme: Theme) -> Shown {
+    trouble(theme, SandboxTrouble::OutOfMemory)
+}
+
+pub fn chat_waits(theme: Theme) -> Shown {
+    trouble(theme, SandboxTrouble::TooManyAwake)
+}
+
+pub fn chat_never_answered(theme: Theme) -> Shown {
+    trouble(theme, SandboxTrouble::NeverAnswered)
+}
+
+pub fn chat_pro(theme: Theme) -> Shown {
+    trouble(theme, SandboxTrouble::NeedsPro)
+}
+
+/// With work in it that is nowhere else.
+pub fn delete(theme: Theme) -> Shown {
+    let (mut seen, sandbox, agent) = in_chat(theme);
+    seen.here.sandboxes(|at| {
+        at.said.sandboxes = vec![shown::one(sandbox.host_id())];
+        at.holds_work(sandbox.host_id());
+    });
+    seen.w.settle();
+    seen.chord('s');
+    seen.fleet(FleetAct::Settle(agent.clone()));
+    seen.fleet(FleetAct::Delete(agent));
+    seen.draw();
+    seen.into()
+}
+
+/// A laptop unpaired everywhere because it was lost, and what it had.
+fn losing(theme: Theme) -> Seen {
+    let (mut seen, _) = boxed(theme, Sandboxes::all_well);
+    let laptop = seen.w.machine("laptop");
+    let den = seen.w.machine("den-mini");
+    seen.w.pair(seen.here, laptop);
+    seen.w.pair(seen.here, den);
+    seen.here.sandboxes(Sandboxes::had_everything);
+    seen.w.settle();
+    seen.press('h');
+    let profile = ByteKey(seen.here.profile());
+    let id = ByteKey(laptop.host_id());
+    seen.send(Act::Devices(profile, DevicesAct::Unpair(id)));
+    seen.draw();
+    seen
+}
+
+pub fn lost(theme: Theme) -> Shown {
+    losing(theme).into()
+}
+
+pub fn replace(theme: Theme) -> Shown {
+    let mut seen = losing(theme);
+    let list = seen.app.screen().pages.devices.as_ref();
+    let asked = list.and_then(|list| list.unpair.as_ref());
+    let unpair = asked.expect("it is asked about").unpair.clone();
+    press(&mut seen, &unpair);
+    seen.draw();
+    seen.into()
+}

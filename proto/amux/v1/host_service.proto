@@ -42,6 +42,53 @@ service HostService {
   // pinned folder stays pinned. A person's act, refused to an agent. The
   // host's own entry says the change.
   rpc RemoveFolder(RemoveFolderRequest) returns (RemoveFolderResponse);
+  // Where new work in a repository can start: its branches and its open pull
+  // requests, as `origin` has them now. Read over the network, so it may
+  // take a second. A person's to ask, refused to an agent.
+  rpc ListStartPoints(ListStartPointsRequest) returns (ListStartPointsResponse);
+}
+
+message ListStartPointsRequest {
+  oneof of {
+    // A folder of this host's, for a new worktree there.
+    string folder = 1;
+    // `github.com/acme/shop`, for a sandbox. Asked of the host the client is
+    // attached to, which reads its own checkout where it has one and
+    // otherwise asks GitHub with the sign-in sandboxes have, so a phone
+    // needs no other device on.
+    string repository = 2;
+  }
+}
+
+message ListStartPointsResponse {
+  // Empty when `origin` names none.
+  string default_branch = 1;
+  // Newest work first, without the default branch.
+  repeated StartBranch branches = 2;
+  // Newest first.
+  repeated StartPullRequest pull_requests = 3;
+  // Why pull requests could not be listed, in a person's words.
+  optional string no_pull_requests = 4;
+}
+
+message StartBranch {
+  string name = 1;
+  // Checked out in the folder asked about, or in this host's checkout.
+  bool checked_out = 2;
+  // Commits this host has on it that `origin` does not: a sandbox starts
+  // without them.
+  uint32 unpushed_commits = 3;
+}
+
+message StartPullRequest {
+  uint32 number = 1;
+  string title = 2;
+  string branch = 3;
+  // Its branch is in somebody else's copy of the repository, so its code was
+  // written by someone who cannot push to this one.
+  bool from_outside = 4;
+  uint32 comments = 5;
+  bool checks_failing = 6;
 }
 
 message GetCatalogueRequest {

@@ -80,6 +80,7 @@ pub fn sign_in_statuses(list: &List, now_ms: i64) -> Vec<ProgramSignInStatus> {
             program: program.to_owned(),
             ends_at_ms: sign_in.ends_at_ms,
             works: sign_in.ends_at_ms.is_none_or(|ends| ends > now_ms),
+            renewed_by_host_id: sign_in.renewed_by_host_id,
         })
         .collect()
 }

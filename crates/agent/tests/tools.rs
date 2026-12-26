@@ -280,6 +280,13 @@ impl HostService for Fleet {
     ) -> Result<Response<wire::RemoveFolderResponse>, Status> {
         Err(Status::unimplemented("remove"))
     }
+
+    async fn list_start_points(
+        &self,
+        _: Request<wire::ListStartPointsRequest>,
+    ) -> Result<Response<wire::ListStartPointsResponse>, Status> {
+        Err(Status::unimplemented("no tool asks it"))
+    }
 }
 
 #[tonic::async_trait]

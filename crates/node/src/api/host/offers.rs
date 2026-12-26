@@ -14,6 +14,7 @@ use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
     ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
+    ListStartPointsRequest, ListStartPointsResponse,
     PinFolderRequest, PinFolderResponse, RedeemResetRequest, RedeemResetResponse,
     RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest, RemoveFolderResponse,
 };
@@ -128,5 +129,12 @@ impl HostService for Offers {
         let runtime = upgrade(&self.runtime)?;
         runtime.remove_folder(request.into_inner().path).await;
         Ok(Response::new(RemoveFolderResponse {}))
+    }
+
+    async fn list_start_points(
+        &self,
+        _: Request<ListStartPointsRequest>,
+    ) -> Result<Response<ListStartPointsResponse>, Status> {
+        Err(Status::unimplemented("listing where work can start"))
     }
 }

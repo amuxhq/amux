@@ -240,8 +240,8 @@ impl SandboxService for Sandboxes {
         request: Request<FindEnvFilesRequest>,
     ) -> Result<Response<FindEnvFilesResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        let files = runtime.find_env_files(&request.get_ref().repository).await;
-        Ok(Response::new(FindEnvFilesResponse { files }))
+        let found = runtime.find_env_files(&request.get_ref().repository).await;
+        Ok(Response::new(found))
     }
 
     async fn share_env_files(

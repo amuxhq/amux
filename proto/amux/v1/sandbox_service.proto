@@ -100,20 +100,41 @@ message SandboxProviderStatus {
   string said = 5;
   repeated SandboxSize sizes = 6;
   SandboxSize default_size = 7;
+  // A machine that is there can take another size. Otherwise a size is for
+  // the next one.
+  bool resizes = 8;
+  // The paired host it is, for a person's own server.
+  bytes server_host_id = 9;
 }
 
 message SandboxRepositoryStatus {
   string address = 1;
   SandboxSize size = 2;
-  bool has_copy = 3;
-  bool has_script = 4;
+  repeated PreparedCopy copies = 3;
+  // How it is set up; absent until somebody has worked that out.
+  SetUpScript set_up = 4;
   repeated string env_paths = 5;
+  // The sandbox whose chat is working out how to set it up, or did last.
+  bytes set_up_sandbox_id = 6;
+  SetUpStanding set_up_standing = 7;
+}
+
+// How far a repository is from new sandboxes starting ready.
+enum SetUpStanding {
+  // Nobody has begun.
+  SET_UP_STANDING_UNSPECIFIED = 0;
+  SET_UP_STANDING_WORKING = 1;
+  SET_UP_STANDING_READY = 2;
+  // It was given up, and sandboxes start with what works.
+  SET_UP_STANDING_FAILED = 3;
 }
 
 message ProgramSignInStatus {
   string program = 1;
   optional int64 ends_at_ms = 2;
   bool works = 3;
+  // The host that gets the next one before this ends; empty when none does.
+  bytes renewed_by_host_id = 4;
 }
 
 // Where a sandbox's machine is, as a person would say it.
@@ -273,6 +294,9 @@ message FindEnvFilesRequest {
 message FindEnvFilesResponse {
   // Empty where this device has no checkout of the repository.
   repeated FoundEnvFile files = 1;
+  // That checkout says itself how to set the repository up, in
+  // `.agents/setup`.
+  bool has_script = 2;
 }
 
 // A file by name alone: what is in it stays on the computer until its

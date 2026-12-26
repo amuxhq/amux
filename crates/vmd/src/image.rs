@@ -130,8 +130,9 @@ impl Registry<'_> {
 }
 
 /// Makes the image called `name` ready, unless it is, and answers its
-/// folder. `said` hears how far it is.
-pub async fn ready(images: &Path, name: &str, said: impl Fn(String)) -> Result<PathBuf> {
+/// folder. `downloaded` hears how much of it is here, in percent, and nothing
+/// while it isn't downloading.
+pub async fn ready(images: &Path, name: &str, downloaded: impl Fn(Option<u32>)) -> Result<PathBuf> {
     let mut registry = Registry {
         name: Name::parse(name)?,
         client: tls::https().build()?,
@@ -143,7 +144,6 @@ pub async fn ready(images: &Path, name: &str, said: impl Fn(String)) -> Result<P
             return Ok(dir);
         }
     }
-    said("Finding the sandbox image".into());
     registry.sign_in().await?;
     let (named, mut manifest) = registry.manifest(registry.name.version).await?;
     let dir = images.join(named.trim_start_matches("sha256:"));
@@ -183,16 +183,15 @@ pub async fn ready(images: &Path, name: &str, said: impl Fn(String)) -> Result<P
             |bytes| hex(bytes) == hash,
             |received| {
                 let done = (before + received) * 100 / whole.max(1);
-                said(format!("Downloading the sandbox image, {done}%"));
+                downloaded(Some(done as u32));
             },
         )
         .await?;
         before += layer["size"].as_u64().unwrap_or_default();
-        said("Unpacking the sandbox image".into());
         let into = root.clone();
         tokio::task::spawn_blocking(move || unpack(&file, &into)).await??;
     }
-    said("Making the sandbox disk".into());
+    downloaded(None);
     let made = new.clone();
     tokio::task::spawn_blocking(move || make_disk(&made)).await??;
     fs::rename(&new, &dir)?;

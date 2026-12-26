@@ -1,9 +1,8 @@
 use std::collections::BTreeSet;
 
-use wire::{ByteKey, HostEntry, SandboxPower, SandboxTrouble, SetUpStanding};
+use wire::{ByteKey, SandboxPower, SandboxTrouble, SetUpStanding};
 
-use super::connect::{Stage, To};
-use super::rules::SERVER_COMMAND;
+use super::connect::Stage;
 use super::{
     Known, MachineSize, ProviderKind, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, Sheet,
     ready, words,
@@ -39,19 +38,34 @@ pub struct ProviderRow {
     pub provider: ByteKey,
     pub kind: Option<ProviderKind>,
     pub name: String,
-    /// The account, as the provider names it.
+    /// The account, as the provider names it; or how a server stands.
     pub account: String,
+    /// The server is getting ready, and nobody has to do anything.
+    pub at_work: bool,
+    /// The line is about something that went wrong.
+    pub failed: bool,
     pub notice: Option<SandboxNotice>,
-    /// Asks first.
-    pub disconnect: SandboxButton,
+    /// Asks first. A server is there for as long as sandboxes are on there.
+    pub button: Option<SandboxButton>,
+    /// What else there is to do with it.
+    pub menu: Vec<SandboxButton>,
+    /// Who else changes it, where this person can't.
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProviderOffer {
     pub kind: ProviderKind,
+    /// Which of the person's own it is.
+    pub server: Option<ByteKey>,
     pub name: String,
     pub about: String,
-    pub connect: SandboxButton,
+    /// None on a server that can't.
+    pub connect: Option<SandboxButton>,
+    /// The same in a new agent's menu, "Connect boat…", where it goes there.
+    pub choose: Option<String>,
+    /// It was tried, and `about` is why it isn't one.
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -140,8 +154,11 @@ pub struct SandboxSheet {
     pub words: Vec<String>,
     /// To be given to a page that asks for it.
     pub code: Option<String>,
-    /// To be run on a server.
+    /// How much of a server they may have.
+    pub amounts: Vec<Amount>,
+    /// To be run on a server, and what is said over it.
     pub command: Option<String>,
+    pub command_words: Option<String>,
     /// Files shown whole: each one's path, and what is in it.
     pub files: Vec<(String, String)>,
     pub ticks: Vec<EnvTick>,
@@ -160,8 +177,26 @@ pub struct SandboxSheet {
 pub struct SheetField {
     pub label: String,
     pub given: Given,
-    /// It is a key: nobody else is to see it.
+    /// It is a key or a password: nobody else is to see it.
     pub secret: bool,
+    /// Said under it.
+    pub note: Option<String>,
+}
+
+/// How much of one thing, out of what there is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Amount {
+    pub name: String,
+    /// What comes of the one that is chosen.
+    pub said: String,
+    pub choices: Vec<SizeChoice>,
+}
+
+impl Amount {
+    pub fn chosen(&self) -> &str {
+        let chosen = self.choices.iter().find(|it| it.chosen);
+        chosen.map_or("", |it| &it.name)
+    }
 }
 
 /// What there is about sandboxes wherever the person is.
@@ -174,16 +209,8 @@ pub struct SandboxesAround {
     pub notices: Vec<SandboxNotice>,
 }
 
-fn sentence(kind: ProviderKind) -> String {
-    match kind {
-        ProviderKind::Server => "Connect Your Server".to_owned(),
-        kind => format!("Connect {}", kind.name()),
-    }
-}
-
 impl Sandboxes {
-    /// The accounts there are to connect, and the paired Linux devices that
-    /// could run sandboxes themselves.
+    /// What there is to connect for somebody starting an agent.
     pub(crate) fn offers(&self, profile: &ProfileId, known: Known<'_>) -> Vec<ProviderOffer> {
         let accounts = [ProviderKind::Boat, ProviderKind::Sprites, ProviderKind::E2b];
         let has = |kind: ProviderKind| {
@@ -191,41 +218,19 @@ impl Sandboxes {
             providers.any(|at| at.kind() == kind.wire())
         };
         let accounts = accounts.into_iter().filter(|kind| !has(*kind));
-        let accounts = accounts.map(|kind| ProviderOffer {
+        let offers = accounts.map(|kind| ProviderOffer {
             kind,
+            server: None,
             name: kind.name().to_owned(),
             about: kind.about().to_owned(),
-            connect: self.button(profile, "Connect", SandboxesAct::Connect(kind)),
+            connect: Some(self.button(profile, "Connect", SandboxesAct::Connect(kind))),
+            choose: Some(format!("Connect {}…", kind.name())),
+            failed: false,
         });
-        let linux = |host: &&HostEntry| {
-            host.trusted().is_some()
-                && !host.is_sandbox()
-                && host.platform() == wire::Platform::Linux
-        };
-        let hosts = || known.fleet.into_iter().flat_map(|fleet| fleet.hosts());
-        let connected = |host: &HostEntry| {
-            let mut providers = known.said.providers.iter();
-            providers.any(|at| at.server_host_id == host.host_id())
-        };
-        // Whoever has paired none is not to miss that they could.
-        let none = !hosts().any(|host| linux(&host));
-        let could = none.then(|| ProviderOffer {
-            kind: ProviderKind::Server,
-            name: ProviderKind::Server.name().to_owned(),
-            about: ProviderKind::Server.about().to_owned(),
-            connect: self.button(profile, "Connect", SandboxesAct::AskServer),
-        });
-        let servers = hosts().filter(linux).filter(|host| !connected(host));
-        let servers = servers.map(|host| {
-            let connect = SandboxesAct::ConnectServer(ByteKey(host.host_id().to_vec()));
-            ProviderOffer {
-                kind: ProviderKind::Server,
-                name: host.name().to_owned(),
-                about: ProviderKind::Server.about().to_owned(),
-                connect: self.button(profile, "Connect", connect),
-            }
-        });
-        accounts.chain(servers).chain(could).collect()
+        let servers = self.servers(profile, known).into_iter();
+        // What costs nothing more comes first.
+        let servers = servers.filter(|it| it.choose.is_some());
+        servers.chain(offers).collect()
     }
 
     pub fn page(&self, profile: &ProfileId, told: &Told) -> SandboxesPage {
@@ -253,23 +258,26 @@ impl Sandboxes {
                 .to_owned()
         });
         page.providers = (said.providers.iter())
-            .map(|at| ProviderRow {
-                provider: ByteKey(at.provider_id.clone()),
-                kind: ProviderKind::of(at.kind()),
-                name: known.provider_name(&at.provider_id),
-                account: match ProviderKind::of(at.kind()) {
-                    Some(ProviderKind::Server) => ProviderKind::Server.about().to_owned(),
-                    _ => at.label.clone(),
-                },
-                notice: known.provider_notice(profile, &at.provider_id, self),
-                disconnect: self.button(
-                    profile,
-                    "Disconnect",
-                    SandboxesAct::Disconnect(ByteKey(at.provider_id.clone())),
-                ),
-            })
+            .map(|at| self.provider(profile, known, at))
             .collect();
-        page.offers = self.offers(profile, known);
+        let (failed, offers): (Vec<_>, _) =
+            (self.offers(profile, known).into_iter()).partition(|it| it.failed);
+        page.providers
+            .extend(failed.into_iter().map(|it| ProviderRow {
+                provider: it.server.unwrap_or_default(),
+                kind: Some(it.kind),
+                name: it.name,
+                account: it.about,
+                at_work: false,
+                failed: true,
+                notice: None,
+                button: it.connect,
+                menu: Vec::new(),
+                note: None,
+            }));
+        page.offers = offers;
+        let cannot = self.servers(profile, known).into_iter();
+        page.offers.extend(cannot.filter(|it| it.choose.is_none()));
         page.repositories = (said.repositories.iter())
             .map(|at| self.repository(profile, known, at))
             .collect();
@@ -300,6 +308,35 @@ impl Sandboxes {
         page.unknown_title =
             (!page.unknown.is_empty()).then(|| words::from_another_setup(page.unknown.len()));
         page
+    }
+
+    fn provider(
+        &self,
+        profile: &ProfileId,
+        known: Known<'_>,
+        at: &wire::SandboxProviderStatus,
+    ) -> ProviderRow {
+        let id = || ByteKey(at.provider_id.clone());
+        let mut it = ProviderRow {
+            provider: id(),
+            kind: ProviderKind::of(at.kind()),
+            name: known.provider_name(&at.provider_id),
+            account: at.label.clone(),
+            at_work: false,
+            failed: false,
+            notice: known.provider_notice(profile, &at.provider_id, self),
+            button: None,
+            menu: Vec::new(),
+            note: None,
+        };
+        match it.kind {
+            Some(ProviderKind::Server) => self.server_row(profile, known, &mut it),
+            _ => {
+                let disconnect = self.button(profile, "Disconnect", SandboxesAct::Disconnect(id()));
+                it.button = Some(disconnect);
+            }
+        }
+        it
     }
 
     fn repository(
@@ -497,13 +534,19 @@ impl Sandboxes {
         }
     }
 
-    fn sheet(&self, profile: &ProfileId, known: Option<Known<'_>>) -> Option<SandboxSheet> {
+    pub(super) fn sheet(
+        &self,
+        profile: &ProfileId,
+        known: Option<Known<'_>>,
+    ) -> Option<SandboxSheet> {
         let button = |label: &str, act| self.button(profile, label, act);
         let mut sheet = SandboxSheet {
             title: String::new(),
             words: Vec::new(),
             code: None,
+            amounts: Vec::new(),
             command: None,
+            command_words: None,
             files: Vec::new(),
             ticks: Vec::new(),
             field: None,
@@ -523,65 +566,40 @@ impl Sandboxes {
                     label: label.to_owned(),
                     act: Offer::Disabled(why),
                 };
-                match &it.to {
-                    To::Account(kind) => {
-                        sheet.title = sentence(*kind);
-                        if it.page.is_some() {
-                            sheet.words.push(kind.make_a_key().to_owned());
-                        }
-                        sheet.words.push(words::KEY_IS_SHARED.to_owned());
-                        sheet.words.extend(kind.beware().map(str::to_owned));
-                        sheet.field = it.waits().then(|| SheetField {
-                            label: match kind {
-                                ProviderKind::Sprites => "Token".to_owned(),
-                                _ => "API key".to_owned(),
-                            },
-                            given: it.key.given(),
-                            secret: true,
-                        });
-                        if it.waits() {
-                            let connect = match it.key.words().text.trim().is_empty() {
-                                true => off(Why::NothingWritten, "Connect"),
-                                false => button("Connect", SandboxesAct::SendKey),
-                            };
-                            let open = button("Open the Page Again", SandboxesAct::OpenKeyPage);
-                            sheet.buttons.extend([connect, open]);
-                        }
-                    }
-                    To::Server(host) => {
-                        let fleet = known.and_then(|known| known.fleet);
-                        let named = fleet.and_then(|fleet| fleet.host(host));
-                        let name = named.map_or("the Server", |host| host.name());
-                        sheet.title = format!("Connect {name}");
-                        if matches!(it.stage, Stage::Failed(_)) {
-                            sheet.words.push(format!(
-                                "If {name} doesn’t run sandboxes yet, run this on it first."
-                            ));
-                            sheet.command = Some(SERVER_COMMAND.to_owned());
-                        }
-                    }
+                sheet.title = format!("Connect {}", it.to.name());
+                if it.page.is_some() {
+                    sheet.words.push(it.to.make_a_key().to_owned());
+                }
+                sheet.words.push(words::KEY_IS_SHARED.to_owned());
+                sheet.words.extend(it.to.beware().map(str::to_owned));
+                sheet.field = it.waits().then(|| SheetField {
+                    label: match it.to {
+                        ProviderKind::Sprites => "Token".to_owned(),
+                        _ => "API key".to_owned(),
+                    },
+                    given: it.key.given(),
+                    secret: true,
+                    note: None,
+                });
+                if it.waits() {
+                    let connect = match it.key.words().text.trim().is_empty() {
+                        true => off(Why::NothingWritten, "Connect"),
+                        false => button("Connect", SandboxesAct::SendKey),
+                    };
+                    let open = button("Open the Page Again", SandboxesAct::OpenKeyPage);
+                    sheet.buttons.extend([connect, open]);
                 }
                 match &it.stage {
                     Stage::Opening => sheet.working = Some("Opening the page…".to_owned()),
                     Stage::Checking => sheet.working = Some("Connecting…".to_owned()),
                     Stage::Waiting => {}
                     Stage::Refused(said) => {
-                        sheet.problem = Some(match &it.to {
-                            To::Account(_) => words::key_refused(said),
-                            To::Server(_) => said.clone(),
-                        });
+                        sheet.problem = Some(words::key_refused(said));
                     }
                     Stage::Failed(words) => {
                         sheet.problem = Some(words.clone());
-                        let again = match &it.to {
-                            To::Account(kind) => SandboxesAct::Connect(*kind),
-                            To::Server(host) => SandboxesAct::ConnectServer(ByteKey(host.clone())),
-                        };
+                        let again = SandboxesAct::Connect(it.to);
                         sheet.buttons.push(button("Try Again", again));
-                        if sheet.command.is_some() {
-                            let copy = button("Copy Command", SandboxesAct::CopyCommand);
-                            sheet.buttons.push(copy);
-                        }
                     }
                 }
             }
@@ -615,6 +633,7 @@ impl Sandboxes {
                                 label: "Code".to_owned(),
                                 given: it.answer.given(),
                                 secret: false,
+                                note: None,
                             });
                         }
                         let answered = !it.answer.words().text.trim().is_empty();
@@ -660,27 +679,10 @@ impl Sandboxes {
                     });
                 }
             }
-            Sheet::Server => {
-                sheet.title = sentence(ProviderKind::Server);
-                sheet.words.push("First add it to your devices.".to_owned());
-                sheet.words.push(
-                    "Then run this on it. After that it’s listed here by its name, to connect."
-                        .to_owned(),
-                );
-                sheet.command = Some(SERVER_COMMAND.to_owned());
-                let add = button("Add a Device", SandboxesAct::AddDevice);
-                let copy = button("Copy Command", SandboxesAct::CopyCommand);
-                sheet.buttons.extend([add, copy]);
-            }
             Sheet::Disconnect(id) => {
                 let name = provider(id);
                 sheet.title = format!("Disconnect {name}?");
-                let of = known.map(|known| known.said.sandboxes.iter());
-                let of = of
-                    .into_iter()
-                    .flatten()
-                    .filter(|one| one.provider_id == *id);
-                let stay = match of.count() {
+                let stay = match known.map_or(0, |known| known.count_on(id)) {
                     0 => "None of your sandboxes are there.".to_owned(),
                     1 => "The sandbox there stays, and can’t be used until you connect again."
                         .to_owned(),
@@ -716,15 +718,26 @@ impl Sandboxes {
                     .collect();
                 sheet.put_away.label = "Done".to_owned();
             }
-            Sheet::RaiseLimit(id) => {
-                let name = provider(id);
-                sheet.title = format!("Raise the Limit on {name}");
-                let run = format!("Run this on {name}. It asks how much memory they may have.");
-                sheet.words.push(run);
-                sheet.command = Some(SERVER_COMMAND.to_owned());
-                let copy = button("Copy Command", SandboxesAct::CopyCommand);
-                sheet.buttons.push(copy);
-                sheet.put_away.label = "Done".to_owned();
+            Sheet::Server(it) => {
+                let host = known?.fleet?.host(&it.host)?;
+                self.server_sheet(profile, it, host, &mut sheet)?;
+            }
+            Sheet::TurnOff(id) => {
+                sheet.title = format!("Turn Off Sandboxes on {}?", provider(id));
+                sheet.words.push(match known.map_or(0, |known| known.count_on(id)) {
+                    0 => "It has none now.".to_owned(),
+                    1 => "This deletes its sandbox and the sandbox’s chats, with any work that \
+                          isn’t pushed."
+                        .to_owned(),
+                    count => format!(
+                        "This deletes its {count} sandboxes and their chats, with any work that \
+                         isn’t pushed."
+                    ),
+                });
+                sheet.loses = true;
+                sheet
+                    .buttons
+                    .push(button("Turn Off", SandboxesAct::Confirm));
             }
         }
         Some(sheet)

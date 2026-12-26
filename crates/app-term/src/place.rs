@@ -1322,10 +1322,6 @@ impl Place {
         }
     }
 
-    pub(crate) fn devices(&mut self) {
-        self.at = At::Home(HomeAt::Devices);
-    }
-
     pub(crate) fn on_new_agent(&self) -> bool {
         self.at == At::NewAgent
     }

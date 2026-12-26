@@ -1,7 +1,7 @@
 # vm-core
 
 What `vmd`, the service that turns a Linux server into a place for
-sandboxes, decides. Two pure functions, given what was found and the time:
+sandboxes, decides. Pure functions, given what was found and the time:
 
 - `next` says the one step that brings a machine closer to awake or asleep,
   from its files and its process. There is no record of steps under way: a
@@ -9,6 +9,9 @@ sandboxes, decides. Two pure functions, given what was found and the time:
   there.
 - `admit` says whether another machine may start within the memory and disk
   the person allowed, and which old memory files to drop to make room.
+- `Server` says whether a server can hold sandboxes at all, or the first
+  thing in the way, and what to offer them of it, from what any account there
+  may read. `State` is what root's part leaves for those accounts to read.
 
 A sleeping machine is its disk and, as a bonus, its memory in a file. The
 rules that keep both whole:

@@ -200,8 +200,10 @@ impl Known<'_> {
         let idle = self.idle_longest(provider).is_some();
         let sleep =
             idle.then(|| sandboxes.button(profile, "Sleep One Now", SandboxesAct::SleepOne(id())));
-        let raise = server
-            .then(|| sandboxes.button(profile, "Raise the Limit", SandboxesAct::RaiseLimit(id())));
+        // An administrator's limit is theirs to raise.
+        let raise = (self.held(provider).filter(|held| !held.by_administrator)).map(|_| {
+            sandboxes.button(profile, "Raise the Limit", SandboxesAct::ChangeServer(id()))
+        });
         SandboxNotice {
             // A server's words are ours, and say which of its limits it is.
             title: said

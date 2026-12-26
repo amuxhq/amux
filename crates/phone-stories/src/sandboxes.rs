@@ -9,7 +9,7 @@ use app_core::{Act, AgentKey, FieldId};
 use app_phone::{PhoneConfig, PhoneIntent, PhonePage, Tab};
 use app_world::shown::{self, SHOP, SITE};
 use app_world::{Machine, Sandboxes, World};
-use wire::{ByteKey, SandboxStatus, SandboxTrouble};
+use wire::{ByteKey, RootAccess, SandboxStatus, SandboxTrouble};
 
 use crate::pocket::{ADA, MAC, PHONE, Pocket, Scene, Screens, finishes, repositories, titled};
 
@@ -18,7 +18,6 @@ pub const SCENES: &[Scene] = &[
     nothing_connected,
     left_over,
     connecting,
-    a_server,
     signing_in,
     starting_one,
     the_first,
@@ -26,6 +25,11 @@ pub const SCENES: &[Scene] = &[
     setting_up,
     deleting,
     a_lost_device,
+    their_servers,
+    setting_a_server_up,
+    a_server_for_an_administrator,
+    changing_a_server,
+    a_server_to_start_on,
 ];
 
 struct Boxed {
@@ -131,10 +135,10 @@ fn the_page(screens: &Screens) {
     at.show(screens, "sandboxes.page");
     let page = at.p.app.screen().pages.sandboxes.as_ref();
     let disconnect = page.expect("the page is open").providers[0]
-        .disconnect
-        .act
-        .clone();
-    at.p.press(&disconnect);
+        .button
+        .clone()
+        .expect("an account can be");
+    at.p.press(&disconnect.act);
     at.show(screens, "sandboxes.disconnect");
 }
 
@@ -169,22 +173,6 @@ fn connecting(screens: &Screens) {
     at.show(screens, "sandboxes.connect-typed");
     at.does(SandboxesAct::SendKey);
     at.show(screens, "sandboxes.connect-refused");
-}
-
-/// A server of the person's own: how to come by one, and one that runs none
-/// yet.
-fn a_server(screens: &Screens) {
-    let mut at = boxed(Sandboxes::all_well);
-    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
-    at.does(SandboxesAct::AskServer);
-    at.show(screens, "sandboxes.server-first");
-    at.does(SandboxesAct::PutAwaySheet);
-    let server = at.p.w.server("vps");
-    at.p.w.pair(at.p.phone, server);
-    let refuses = "vps isn’t set up for sandboxes.".to_owned();
-    at.says(|it| it.refuses = Some(refuses));
-    at.does(SandboxesAct::ConnectServer(ByteKey(server.host_id())));
-    at.show(screens, "sandboxes.server");
 }
 
 fn signing_in(screens: &Screens) {
@@ -293,4 +281,70 @@ fn a_lost_device(screens: &Screens) {
     let unpair = asked.expect("it is asked about").unpair.clone();
     at.p.press(&unpair);
     at.show(screens, "sandboxes.replace");
+}
+
+/// A server that can run sandboxes, paired with the phone, from its row.
+fn a_server(says: wire::SandboxServer) -> (Boxed, Machine) {
+    let mut at = boxed(Sandboxes::all_well);
+    let atlas = at.p.w.server("atlas");
+    at.p.w.pair(at.p.phone, atlas);
+    atlas.says_of_sandboxes(Some(says));
+    at.p.w.settle();
+    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+    (at, atlas)
+}
+
+fn type_password(at: &mut Boxed, text: &str) {
+    let field = FieldId::SandboxKey(at.p.profile());
+    at.p.app.type_into(&field, text);
+}
+
+/// The person's own servers beside boat, each as it stands.
+fn their_servers(screens: &Screens) {
+    let mut at = boxed(Sandboxes::all_well);
+    shown::servers(&mut at.p.w, at.p.phone);
+    at.p.w.settle();
+    at.p.go(PhoneIntent::Open(PhonePage::Sandboxes));
+    at.show(screens, "sandboxes.servers");
+}
+
+fn setting_a_server_up(screens: &Screens) {
+    let (mut at, atlas) = a_server(shown::offered("ada", RootAccess::Password, ""));
+    atlas.sandboxes(|it| it.sudo = "open sesame".to_owned());
+    let host = || ByteKey(atlas.host_id());
+    at.does(SandboxesAct::SetUpServer(host()));
+    at.show(screens, "sandboxes.server-set-up");
+    type_password(&mut at, "open says me");
+    at.does(SandboxesAct::SendServer);
+    at.show(screens, "sandboxes.server-wrong-password");
+    type_password(&mut at, "open sesame");
+    at.does(SandboxesAct::SendServer);
+    at.show(screens, "sandboxes.server-begun");
+}
+
+/// Whoever is an administrator there runs a command.
+fn a_server_for_an_administrator(screens: &Screens) {
+    let (mut at, atlas) = a_server(shown::offered("jlw", RootAccess::Administrator, ""));
+    at.does(SandboxesAct::SetUpServer(ByteKey(atlas.host_id())));
+    at.show(screens, "sandboxes.server-administrator");
+}
+
+fn changing_a_server(screens: &Screens) {
+    let (mut at, atlas) = a_server(shown::held(|_| {}));
+    let id = atlas.host_id();
+    at.says(|it| it.on_a_server(id.clone(), "atlas"));
+    at.does(SandboxesAct::ChangeServer(ByteKey(id.clone())));
+    at.does(SandboxesAct::GiveMemory(48));
+    at.show(screens, "sandboxes.server-change");
+    at.does(SandboxesAct::PutAwaySheet);
+    at.does(SandboxesAct::TurnOffServer(ByteKey(id)));
+    at.show(screens, "sandboxes.server-turn-off");
+}
+
+/// With nothing connected, a server the person has comes first.
+fn a_server_to_start_on(screens: &Screens) {
+    let (mut at, _) = a_server(shown::offered("ada", RootAccess::Password, ""));
+    at.says(|it| it.said.providers.clear());
+    at.new_sandbox();
+    at.show(screens, "sandboxes.new-server");
 }

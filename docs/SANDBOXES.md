@@ -16,8 +16,8 @@ except that they look after it and it puts itself to sleep.
 | `node::sandboxed` | The sandbox's own side: takes what it is told, starts its agent, does what `rest` says |
 | [`sandbox-fakes`](../crates/sandbox-fakes/README.md) | A pretend provider, and the checks every provider passes |
 
-How the person's own server holds machines is in
-[sandboxes on a server](SANDBOX_SERVERS.md). The list the devices share, and
+How the person's own server says that it can hold machines, is set up from any
+device, and holds them is in [sandboxes on a server](SANDBOX_SERVERS.md). The list the devices share, and
 what a sandbox is given of it, is in
 [the network protocol](PROTOCOL.md#the-list-a-persons-devices-share).
 

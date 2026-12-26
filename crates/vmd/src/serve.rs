@@ -20,7 +20,8 @@ use wire::{
     MachineLimits, MachinePower, MachineSize, RunInMachineRequest, RunInMachineResponse,
     SaveMachineCopyRequest, SaveMachineCopyResponse, SetMachineLimitsRequest,
     SetMachineLimitsResponse, StartVirtualMachineRequest, StartVirtualMachineResponse,
-    StopVirtualMachineRequest, StopVirtualMachineResponse, VirtualMachine,
+    StopVirtualMachineRequest, StopVirtualMachineResponse, TurnOffMachinesRequest,
+    TurnOffMachinesResponse, VirtualMachine,
 };
 
 use crate::machine::{Size, clear};
@@ -80,11 +81,13 @@ async fn prepare(service: Arc<Service>, amux: PathBuf) {
     let image = service.config().image;
     let mut has_image = false;
     loop {
-        let said = |said| service.say(said);
         let got = async {
             if !has_image {
                 let images = store.join("images");
-                let current = image::ready(&images, &image, said).await?;
+                let current = image::ready(&images, &image, |percent| {
+                    service.downloaded(percent);
+                })
+                .await?;
                 service.image_is(current.clone());
                 image::keep_only(&images, &current)?;
                 has_image = true;
@@ -93,7 +96,7 @@ async fn prepare(service: Arc<Service>, amux: PathBuf) {
             if let Some(found) = tools::found(&tools)? {
                 service.tools_are(found);
             }
-            let newest = tools::ready(&tools, &amux, said).await?;
+            let newest = tools::ready(&tools, &amux).await?;
             service.tools_are(newest.clone());
             tools::keep_only(&tools, &newest)?;
             anyhow::Ok(())
@@ -103,7 +106,7 @@ async fn prepare(service: Arc<Service>, amux: PathBuf) {
             Ok(()) => TOOLS_EVERY,
             Err(error) => {
                 tracing::warn!("{error:#}");
-                service.say(format!("{error:#}"));
+                service.went_wrong(format!("{error:#}"));
                 TRY_AGAIN
             }
         };
@@ -283,7 +286,7 @@ impl MachineService for Calls {
                     cpus: largest.cpus,
                     memory_mib: largest.memory_mib,
                 }),
-                preparing: service.preparing_said(),
+                preparing: service.preparing(),
             })
         });
         Ok(Response::new(told.await?))
@@ -300,6 +303,14 @@ impl MachineService for Calls {
         self.ask(move |service| service.set_limits(limits.memory_mib, limits.disk_bytes))
             .await?;
         Ok(Response::new(SetMachineLimitsResponse {}))
+    }
+
+    async fn turn_off_machines(
+        &self,
+        _: Request<TurnOffMachinesRequest>,
+    ) -> Answer<TurnOffMachinesResponse> {
+        self.ask(|service| service.turn_off()).await?;
+        Ok(Response::new(TurnOffMachinesResponse {}))
     }
 
     async fn list_machines(&self, _: Request<ListMachinesRequest>) -> Answer<ListMachinesResponse> {

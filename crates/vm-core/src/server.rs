@@ -1,0 +1,331 @@
+//! Whether a server can hold sandboxes, what to offer them of it, and what is
+//! written down for everybody on it once somebody asked for them.
+//!
+//! All of it is told from what anybody may read there, so a person sees what
+//! would come of it before they are asked to let root do it.
+
+use serde::{Deserialize, Serialize};
+
+const GIB: u64 = 1 << 30;
+/// What one sandbox gets where there is enough.
+pub const SANDBOX_GB: u32 = 8;
+/// Less than this starts none.
+pub const LEAST_MEMORY_GB: u32 = 2;
+pub const LEAST_DISK_GB: u32 = 20;
+
+/// Everything of a sandbox server's is in here, below what anybody may read.
+pub const ROOT: &str = "/var/lib/amuxvm";
+
+/// Locked, in there, by whoever is setting them up.
+pub const AT_WORK: &str = "setup.lock";
+/// The file there that [`State`] is in.
+pub const STATE: &str = "state.json";
+
+/// What was found on a server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub is_x86_64: bool,
+    pub is_container: bool,
+    pub has_systemd: bool,
+    pub has_cgroup_2: bool,
+    /// Its processor says that it runs virtual machines.
+    pub runs_machines: bool,
+    /// It is one itself, on somebody else's computer more often than not.
+    pub is_a_machine: bool,
+    pub free_memory_mib: u64,
+    pub all_memory_mib: u64,
+    pub free_disk: u64,
+    /// This build of amux names a sandbox image to start machines from.
+    pub has_image: bool,
+}
+
+impl Server {
+    /// Reads what `/proc/cpuinfo` and `/proc/meminfo` say into the rest.
+    pub fn reading(self, processor: &str, memory: &str) -> Self {
+        let flags = processor.lines().find(|line| line.starts_with("flags"));
+        let has = |flag: &str| {
+            let mut flags = flags.into_iter().flat_map(str::split_whitespace);
+            flags.any(|at| at == flag)
+        };
+        let mib = |name: &str| {
+            let line = memory.lines().find_map(|line| line.strip_prefix(name));
+            let kib = line.and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok());
+            kib.unwrap_or(0) / 1024
+        };
+        Server {
+            runs_machines: has("vmx") || has("svm"),
+            is_a_machine: has("hypervisor"),
+            free_memory_mib: mib("MemAvailable:"),
+            all_memory_mib: mib("MemTotal:"),
+            ..self
+        }
+    }
+
+    /// The first thing in the way of sandboxes here, as a sentence for the
+    /// person. What only root can find out, that virtual machines are turned
+    /// off in the firmware, may still come after it.
+    pub fn obstacle(&self) -> Option<String> {
+        let offer = self.suggest();
+        Some(match () {
+            () if !self.is_x86_64 => "It needs an x86-64 processor for now".to_owned(),
+            () if self.is_container => "It’s a container, and they need a whole machine".to_owned(),
+            () if !self.has_systemd => "It doesn’t run systemd".to_owned(),
+            () if !self.has_cgroup_2 => {
+                "Its Linux is too old. Ubuntu 22.04, Debian 11 or Fedora 31 are new enough"
+                    .to_owned()
+            }
+            () if !self.runs_machines && self.is_a_machine => {
+                "The company you rent it from would have to allow virtual machines in it".to_owned()
+            }
+            () if !self.runs_machines => {
+                "Its processor doesn’t offer virtual machines. That may be turned off in its \
+                 firmware settings"
+                    .to_owned()
+            }
+            () if offer.memory_gb < LEAST_MEMORY_GB => format!(
+                "It has {} GB of memory free, and one sandbox needs 3 GB",
+                self.free_memory_mib / 1024
+            ),
+            () if offer.disk_gb < LEAST_DISK_GB => format!(
+                "It has {} GB of disk free, and sandboxes need 40 GB",
+                self.free_disk / GIB
+            ),
+            () if !self.has_image => "This build of amux has no sandbox image".to_owned(),
+            () => return None,
+        })
+    }
+
+    /// What to offer someone turning this on, in whole sandboxes: three
+    /// quarters of the memory that is free, and half the free disk, from
+    /// 50 GB to 500 GB, with 20 GB left.
+    pub fn suggest(&self) -> Amounts {
+        let memory_gb = (self.free_memory_mib / 4 * 3 / 1024) as u32;
+        let disk = (self.free_disk / 2)
+            .clamp(50 * GIB, 500 * GIB)
+            .min(self.free_disk.saturating_sub(20 * GIB));
+        Amounts {
+            memory_gb: match memory_gb / SANDBOX_GB {
+                0 => memory_gb,
+                sandboxes => sandboxes * SANDBOX_GB,
+            },
+            disk_gb: (disk / GIB / 10 * 10) as u32,
+        }
+    }
+}
+
+/// What a person allows all the sandboxes on a server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Amounts {
+    /// What all awake ones may have between them.
+    pub memory_gb: u32,
+    pub disk_gb: u32,
+}
+
+impl Amounts {
+    /// Why a server doesn't give these, where sandboxes have `had_gb` of its
+    /// disk already.
+    pub fn refused(self, server: &Server, had_gb: u32) -> Option<String> {
+        let all = (server.all_memory_mib / 1024) as u32;
+        let free = (server.free_disk / GIB) as u32;
+        Some(match () {
+            () if self.memory_gb < LEAST_MEMORY_GB => {
+                format!("Sandboxes need at least {LEAST_MEMORY_GB} GB of memory.")
+            }
+            () if self.disk_gb < LEAST_DISK_GB => {
+                format!("Sandboxes need at least {LEAST_DISK_GB} GB of disk.")
+            }
+            () if self.memory_gb > all => format!("This server has {all} GB of memory."),
+            () if self.disk_gb >= free + had_gb => {
+                format!("This server has {free} GB of disk free.")
+            }
+            () => return None,
+        })
+    }
+}
+
+/// What somebody who is an administrator of a server runs there to have it
+/// hold sandboxes for `account`, or changes what those may have with. It
+/// brings an amux of its own: the account's copy could have been changed by
+/// the agents that account runs.
+pub fn administrators_command(account: &str, amounts: Amounts) -> String {
+    let Amounts { memory_gb, disk_gb } = amounts;
+    format!(
+        "curl -fsSL https://amux.sh/install | sudo sh -s -- sandboxes --for {account} \
+         --memory {memory_gb} --disk {disk_gb}"
+    )
+}
+
+/// How the account amux runs as gets root to do something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Root {
+    /// It is root, or `sudo` doesn't ask it.
+    Free,
+    /// `sudo` asks for its password.
+    Password,
+    /// Not known to be able to. `sudo` may still know it by name.
+    Somebody,
+}
+
+/// The groups `sudo` listens to, on the systems people run servers with.
+const MAY: [&str; 4] = ["sudo", "wheel", "admin", "google-sudoers"];
+
+/// Whether `sudo` is worth asking. It writes to the server's administrator
+/// about an account it doesn't know.
+pub fn may_sudo<'a>(mut groups: impl Iterator<Item = &'a str>) -> bool {
+    groups.any(|group| MAY.contains(&group))
+}
+
+/// What is written down where anybody on the server may read it, from the
+/// moment somebody asked for sandboxes: [`STATE`] in [`ROOT`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    /// The account they are for, by number and by name.
+    pub owner: u32,
+    pub account: String,
+    /// Somebody else set them up for it, and changes them.
+    pub by_administrator: bool,
+    pub amounts: Amounts,
+    pub stage: Stage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Stage {
+    SettingUp,
+    On,
+    /// They could not be set up, and why.
+    Failed(String),
+}
+
+impl State {
+    /// The state as it is, given whether anybody is still at work on it: a
+    /// setup that was cut off wrote nothing about it.
+    pub fn seen(mut self, at_work: bool) -> Self {
+        if self.stage == Stage::SettingUp && !at_work {
+            self.stage = Stage::Failed("it stopped halfway".to_owned());
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rented server with room for five, as its files say it.
+    fn server() -> Server {
+        let processor = "processor\t: 0\nflags\t\t: fpu vme svm avx2\n";
+        let memory = "MemTotal:       65536000 kB\nMemFree: 1 kB\nMemAvailable:   60817408 kB\n";
+        Server {
+            is_x86_64: true,
+            is_container: false,
+            has_systemd: true,
+            has_cgroup_2: true,
+            runs_machines: false,
+            is_a_machine: false,
+            free_memory_mib: 0,
+            all_memory_mib: 0,
+            free_disk: 310 * GIB,
+            has_image: true,
+        }
+        .reading(processor, memory)
+    }
+
+    #[test]
+    fn the_first_thing_in_the_way_is_said() {
+        assert_eq!(server().obstacle(), None);
+        let without = |change: fn(&mut Server)| {
+            let mut server = server();
+            change(&mut server);
+            server.obstacle().unwrap_or_default()
+        };
+        for (change, says) in [
+            (
+                (|at| at.is_x86_64 = false) as fn(&mut Server),
+                "x86-64 processor",
+            ),
+            (|at| at.is_container = true, "a container"),
+            (|at| at.has_systemd = false, "systemd"),
+            (|at| at.has_cgroup_2 = false, "too old"),
+            (|at| at.runs_machines = false, "firmware"),
+            (
+                |at| (at.runs_machines, at.is_a_machine) = (false, true),
+                "The company you rent it from",
+            ),
+            (|at| at.free_memory_mib = 2 * 1024, "2 GB of memory free"),
+            (|at| at.free_disk = 39 * GIB, "39 GB of disk free"),
+            (|at| at.has_image = false, "no sandbox image"),
+        ] {
+            let said = without(change);
+            assert!(said.contains(says), "{said:?} doesn’t say {says:?}");
+        }
+        // One that is rented and allows it is as good as any.
+        assert_eq!(without(|at| at.is_a_machine = true), "");
+    }
+
+    /// `svm_lock` or a model called "vmx" is not the flag.
+    #[test]
+    fn only_the_processors_own_flag_counts() {
+        let said = "model name\t: vmx svm\nflags\t\t: fpu svm_lock hypervisor\n";
+        let read = server().reading(said, "");
+        assert!(!read.runs_machines && read.is_a_machine);
+    }
+
+    #[test]
+    fn whole_sandboxes_are_offered_where_one_fits() {
+        for (free_memory_gb, free_disk_gb, memory_gb, disk_gb) in [
+            (58, 310, 40, 150),
+            (58, 140, 40, 70),
+            (11, 2000, 8, 500),
+            // Three quarters of ten is less than one: what there is, then.
+            (10, 75, 7, 50),
+            (6, 45, 4, 20),
+            (2, 10, 1, 0),
+        ] {
+            let mut at = server();
+            at.free_memory_mib = free_memory_gb * 1024;
+            at.free_disk = free_disk_gb * GIB;
+            let offered = Amounts { memory_gb, disk_gb };
+            assert_eq!(at.suggest(), offered, "{free_memory_gb} and {free_disk_gb}");
+            if at.obstacle().is_none() {
+                assert_eq!(offered.refused(&at, 0), None, "what is offered is taken");
+            }
+        }
+    }
+
+    #[test]
+    fn more_than_there_is_is_refused_and_what_they_have_counts() {
+        let at = server();
+        let refused = |memory_gb, disk_gb, had| {
+            let said = Amounts { memory_gb, disk_gb }.refused(&at, had);
+            said.unwrap_or_default()
+        };
+        assert_eq!(refused(62, 309, 0), "");
+        assert!(refused(63, 100, 0).contains("62 GB of memory"));
+        assert!(refused(1, 100, 0).contains("at least 2 GB"));
+        assert!(refused(8, 19, 0).contains("at least 20 GB"));
+        assert!(refused(8, 310, 0).contains("310 GB of disk free"));
+        assert_eq!(refused(8, 400, 150), "");
+    }
+
+    #[test]
+    fn a_setup_nobody_is_at_work_on_has_failed() {
+        let state = |stage| State {
+            owner: 1000,
+            account: "ada".to_owned(),
+            by_administrator: false,
+            amounts: server().suggest(),
+            stage,
+        };
+        let cut_off = state(Stage::SettingUp);
+        assert_eq!(cut_off.clone().seen(true), cut_off);
+        assert!(matches!(cut_off.seen(false).stage, Stage::Failed(_)));
+        assert_eq!(state(Stage::On).seen(false).stage, Stage::On);
+    }
+
+    #[test]
+    fn sudo_is_asked_only_where_the_account_may() {
+        assert!(may_sudo(["ada", "docker", "wheel"].into_iter()));
+        assert!(!may_sudo(["jlw", "docker", "sudoers"].into_iter()));
+    }
+}

@@ -102,7 +102,7 @@ fn words(choice: &Choice) -> (String, String, bool) {
         What::Named { name, detail } | What::PullRequest { name, detail } => {
             (name.clone(), detail.clone(), false)
         }
-        What::Connect { name, detail } => (format!("Connect {name}…"), detail.clone(), false),
+        What::Connect { name, detail } => (name.clone(), detail.clone(), false),
     }
 }
 

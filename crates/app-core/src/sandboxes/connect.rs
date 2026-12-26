@@ -1,19 +1,19 @@
-//! Connecting an account or a server sandboxes are to run on.
+//! Connecting an account sandboxes are to run on.
 //!
 //! A key is made on the provider's own page, which opens by itself, and is
 //! copied there. As the person comes back it is taken from the clipboard and
 //! tried: they have nothing to paste. Where a client cannot read the
 //! clipboard they paste it in the field.
 
+use wire::ConnectSandboxProviderRequest as Say;
 use wire::connect_sandbox_provider_request::Step;
 use wire::connect_sandbox_provider_response::Event;
-use wire::{ConnectSandboxProviderRequest as Say, SandboxProviderKind};
 
 use super::ProviderKind;
 use crate::kit::{Cx, Edit, Effect, Failure, Field, ProfileId, Talking, Words};
 
 pub(super) struct Connecting {
-    pub(super) to: To,
+    pub(super) to: ProviderKind,
     talk: Option<Talking<Say>>,
     pub(super) key: Field,
     pub(super) page: Option<String>,
@@ -35,13 +35,6 @@ impl std::fmt::Debug for Connecting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum To {
-    Account(ProviderKind),
-    /// A paired device, by its id.
-    Server(Vec<u8>),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Stage {
     Opening,
     /// For a key.
@@ -53,21 +46,16 @@ pub(super) enum Stage {
 }
 
 impl Connecting {
-    pub(super) fn begin(profile: &ProfileId, to: To, cx: &mut Cx<'_>) -> Self {
-        let (step, stage) = match &to {
-            To::Account(kind) => {
-                let kind: SandboxProviderKind = kind.wire();
-                (Step::Kind(kind as i32), Stage::Opening)
-            }
-            To::Server(host) => (Step::ServerHostId(host.clone()), Stage::Checking),
+    pub(super) fn begin(profile: &ProfileId, to: ProviderKind, cx: &mut Cx<'_>) -> Self {
+        let first = Say {
+            step: Some(Step::Kind(to.wire() as i32)),
         };
-        let first = Say { step: Some(step) };
         Self {
             talk: Some(cx.profile(profile).converse(first)),
             to,
             key: Field::default(),
             page: None,
-            stage,
+            stage: Stage::Opening,
             away: false,
             tried: None,
         }
@@ -82,11 +70,8 @@ impl Connecting {
     }
 
     pub(super) fn copied(&mut self, text: &str, cx: &mut Cx<'_>) {
-        let To::Account(kind) = self.to else {
-            return;
-        };
         let text = text.trim();
-        if self.waits() && kind.is_key(text) && self.tried.as_deref() != Some(text) {
+        if self.waits() && self.to.is_key(text) && self.tried.as_deref() != Some(text) {
             self.key.give(Words::plain(text));
             self.send(cx);
         }

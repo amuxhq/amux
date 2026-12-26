@@ -37,12 +37,15 @@ pub fn env_paths<'a>(
 
 /// Puts in `project`, the checkout of `repository`, the files `values` holds
 /// for it, where they changed, and takes away those it no longer does. With
-/// no values, none that was put is left.
+/// no values, none that was put is left. One that `is_tracked` says the
+/// branch has in Git is the branch's: over it, a person's own values would go
+/// out with the next commit.
 pub fn apply(
     places: &Places,
     values: &[SharedValue],
     repository: &str,
     project: &Path,
+    is_tracked: impl Fn(&str) -> bool,
 ) -> io::Result<()> {
     let record = record(places);
     let put: BTreeMap<String, String> = match std::fs::read(&record) {
@@ -58,7 +61,7 @@ pub fn apply(
             continue;
         };
         let inside = |part| matches!(part, Component::Normal(_));
-        if !Path::new(path).components().all(inside) {
+        if !Path::new(path).components().all(inside) || is_tracked(path) {
             continue;
         }
         let contents = SharedEnvFile::decode(file)
@@ -77,7 +80,8 @@ pub fn apply(
         }
         now.insert(path.to_owned(), hash);
     }
-    for path in put.keys().filter(|path| !now.contains_key(*path)) {
+    let gone = |path: &&String| !now.contains_key(*path) && !is_tracked(path);
+    for path in put.keys().filter(gone) {
         match std::fs::remove_file(project.join(path)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             _ => {}
@@ -113,7 +117,15 @@ mod tests {
             ),
         };
         let apply = |values: &[SharedValue]| {
-            apply(&places, values, "github.com/acme/shop", &project).unwrap();
+            let is_tracked = |path: &str| path == "committed/.env";
+            apply(
+                &places,
+                values,
+                "github.com/acme/shop",
+                &project,
+                is_tracked,
+            )
+            .unwrap();
         };
         let read = |path: &str| std::fs::read_to_string(project.join(path)).ok();
 
@@ -127,7 +139,12 @@ mod tests {
         apply(&[file("web/.env", "A=2")]);
         assert_eq!(read("web/.env").as_deref(), Some("A=2"));
         std::fs::write(project.join(".env"), "its own").unwrap();
+        std::fs::create_dir(project.join("committed")).unwrap();
+        std::fs::write(project.join("committed/.env"), "the branch's").unwrap();
+        apply(&[file("committed/.env", "KEY=a person's")]);
+        assert_eq!(read("committed/.env").as_deref(), Some("the branch's"));
         apply(&[]);
+        assert_eq!(read("committed/.env").as_deref(), Some("the branch's"));
         assert_eq!(read("web/.env"), None);
         assert_eq!(read(".env").as_deref(), Some("its own"));
     }

@@ -181,6 +181,13 @@ pub fn put_back(folder: &Path, changed: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether Git has the file at `path` in the checkout at `folder`.
+pub fn is_tracked(folder: &Path, path: &str) -> bool {
+    let look = ["--literal-pathspecs", "ls-files", "--error-unmatch", "--"];
+    let look = [&look[..], &[path]].concat();
+    git(folder, &look).is_ok_and(|found| found.is_some())
+}
+
 /// Has Git not offer the file at `path` in the checkout at `folder`.
 pub fn leave_out(folder: &Path, path: &str) -> io::Result<()> {
     let exclude = folder.join(".git/info/exclude");
@@ -323,6 +330,7 @@ mod tests {
         };
         let changed = put(folder, &script).unwrap();
         assert_eq!(changed, [RESUME]);
+        assert!(is_tracked(folder, RESUME) && !is_tracked(folder, SET_UP));
         let runs = Runs {
             folder: folder.to_owned(),
             log: folder.join(".git/log"),

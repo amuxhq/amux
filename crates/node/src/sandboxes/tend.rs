@@ -7,7 +7,7 @@ use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, to
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
-    HoldAwakeRequest, SandboxConfig, SandboxMachine, SandboxPower, SandboxServer, SandboxSize,
+    HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower, SandboxSize,
     SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
@@ -439,7 +439,7 @@ impl ProfileRuntime {
         let facts = provider.facts();
         let server = facts.links_with.clone().and_then(|line| {
             let host_id = self.server_of(&sandbox)?;
-            Some(SandboxServer { host_id, line })
+            Some(SandboxLine { host_id, line })
         });
         let cloud = match sandbox.cloud.clone().filter(|_| !fresh_token) {
             Some(cloud) => Some(cloud),

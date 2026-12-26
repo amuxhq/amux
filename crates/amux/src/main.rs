@@ -348,10 +348,10 @@ enum SandboxCommand {
     /// Connect something for sandboxes to run on.
     ///
     /// An account is opened with a key: this prints the page to make one on
-    /// and reads it. Your own Linux server is named as any paired device is,
-    /// once `amux setup sandboxes` has run there.
+    /// and reads it. Your own Linux server needs no connecting: it is there
+    /// once `amux setup sandboxes` has run on it.
     Connect {
-        /// boat, sprites, e2b, or a paired server's name.
+        /// boat, sprites or e2b.
         to: String,
     },
     /// How many sandboxes each repository has, and what they run on.

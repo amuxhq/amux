@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use sha2::Sha256;
+pub use vm_core::ROOT;
+use vm_core::{Amounts, Stage, State};
 
 use crate::host::{self, VM_USER, command};
 use crate::image::{download, hex};
@@ -13,8 +15,6 @@ use crate::machine::clear;
 use crate::service::{Config, Done, FIRECRACKER, Failed, free_space};
 
 const FIRECRACKER_SHA256: &str = "400ed33374acad0ab938d0462bfcc4b86a972ea0ae36c8caaab2cf9dc9df5d4a";
-/// Where everything this keeps is.
-pub const ROOT: &str = "/var/lib/amuxvm";
 /// Programs root runs: a copy of amux nobody else can change, and
 /// Firecracker. Systems with SELinux run what is here and not what is in
 /// `/var/lib`.
@@ -23,13 +23,6 @@ const SERVICE: &str = "amux-vmd.service";
 const UNIT: &str = "/etc/systemd/system/amux-vmd.service";
 /// The networks machines may be given, the first that is free here.
 const NETWORKS: [[u8; 2]; 4] = [[10, 213], [10, 147], [172, 29], [10, 61]];
-
-/// The sandbox image this amux starts machines from, named by its digest so
-/// that it never changes. None until one is published.
-pub fn image() -> Option<&'static str> {
-    let name = include_str!("../../../sandbox/image.txt").trim();
-    (!name.is_empty()).then_some(name)
-}
 
 /// The names of the sandboxes on this server.
 pub fn sandboxes() -> Result<Vec<String>> {
@@ -44,16 +37,9 @@ pub fn sandboxes() -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// What was found on a server that can hold sandboxes.
-#[derive(Clone, Copy, Debug)]
-pub struct Found {
-    pub free_memory_mib: u64,
-    pub all_memory_mib: u64,
-    pub free_disk: u64,
-    /// What to offer, or what sandboxes have when they are on already.
-    pub memory_mib: u64,
-    pub disk_bytes: u64,
-    pub on: bool,
+/// What sandboxes on this server have, once they were turned on.
+pub fn amounts() -> Option<Amounts> {
+    Some(Config::read(Path::new(ROOT)).ok()?.amounts())
 }
 
 /// Whether this process may do what turning it on takes.
@@ -61,94 +47,107 @@ pub fn is_root() -> Result<bool> {
     Ok(command("id", &["-u"])?.trim() == "0")
 }
 
-/// Looks at whether this server can do it, or says the first thing that is
-/// in the way and what to do about it.
-pub fn check() -> Result<Found> {
-    if !cfg!(target_arch = "x86_64") {
-        bail!("Sandboxes need an x86-64 server for now.");
-    }
-    if !Path::new("/run/systemd/system").exists() {
-        bail!("Sandboxes need a server that runs systemd.");
-    }
-    if !Path::new("/sys/fs/cgroup/cgroup.controllers").exists() {
-        bail!(
-            "This system is too old: it needs cgroup version 2, which has been the default since \
-             Ubuntu 22.04, Debian 11 and Fedora 31."
-        );
-    }
+/// Whether virtual machines run here, which only root can try: the
+/// processor's word for it is no more than that where they are turned off.
+fn try_machines() -> Result<()> {
     let _ = command("modprobe", &["-a", "kvm_intel", "kvm_amd", "tun"]);
-    if let Err(error) = OpenOptions::new().read(true).write(true).open("/dev/kvm") {
-        let processor = fs::read_to_string("/proc/cpuinfo")?;
-        if processor.contains(" vmx") || processor.contains(" svm") {
-            bail!(
-                "This server's processor can run virtual machines, but /dev/kvm can't be opened: {error}. Look for virtualization in its firmware settings."
-            );
-        }
-        bail!(
-            "This server can't run virtual machines. If it is your own, turn virtualization on in \
-             its firmware settings. If you rent it, it is probably a virtual machine itself: ask \
-             for nested virtualization, or for a dedicated server."
-        );
-    }
-    let memory = fs::read_to_string("/proc/meminfo")?;
-    let of = |name: &str| {
-        let line = memory.lines().find_map(|line| line.strip_prefix(name));
-        line.and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
-            .context("how much memory there is")
-    };
-    let (available, all_memory_mib) = (of("MemAvailable:")?, of("MemTotal:")? / 1024);
-    let free_disk = free_space(Path::new("/var/lib"))?;
-    if Path::new(ROOT).join("config.json").exists() {
-        let config = Config::read(Path::new(ROOT))?;
-        return Ok(Found {
-            free_memory_mib: available / 1024,
-            all_memory_mib,
-            free_disk,
-            memory_mib: config.memory_mib,
-            disk_bytes: config.disk_bytes,
-            on: true,
-        });
-    }
-    let (memory_mib, disk_bytes) = vm_core::suggest(available / 1024, free_disk);
-    if memory_mib < 1024 {
-        bail!(
-            "This server has {} MB of memory free. A sandbox needs more than 1 GB.",
-            available / 1024
-        );
-    }
-    if disk_bytes < 20 << 30 {
-        bail!(
-            "This server has {} GB of disk free. Sandboxes need 40 GB.",
-            free_disk >> 30
-        );
-    }
-    Ok(Found {
-        free_memory_mib: available / 1024,
-        all_memory_mib,
-        free_disk,
-        memory_mib,
-        disk_bytes,
-        on: false,
+    let kvm = OpenOptions::new().read(true).write(true).open("/dev/kvm");
+    kvm.map(drop).map_err(|error| {
+        anyhow::anyhow!(
+            "virtual machines are turned off, most likely in its firmware settings ({error})"
+        )
     })
+}
+
+/// Writes what everybody on the server may read of its sandboxes.
+pub fn say(state: &State) -> Result<()> {
+    let (to, new) = (
+        Path::new(ROOT).join(vm_core::STATE),
+        Path::new(ROOT).join("state.new"),
+    );
+    fs::write(&new, serde_json::to_vec_pretty(state)?)?;
+    set_mode(&new, 0o644)?;
+    File::open(&new)?.sync_all()?;
+    Ok(fs::rename(new, to)?)
 }
 
 /// What the person chose.
 #[derive(Clone, Debug)]
 pub struct Choices {
-    pub memory_mib: u64,
-    pub disk_bytes: u64,
+    pub amounts: Amounts,
     pub image: String,
+    /// The account they are for, by number and by name.
     pub owner: u32,
+    pub account: String,
+    /// Somebody else sets this up for that account.
+    pub by_administrator: bool,
     /// The amux to run as the service.
     pub amux: std::path::PathBuf,
 }
 
-/// Turns it on, or changes what is on to this amux. `said` hears each step.
-pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
+/// Turns it on, or changes what is on to this amux, and answers whether there
+/// was anything to do. `said` hears each step.
+/// One of these is at work at a time, and holds [`vm_core::AT_WORK`] while it
+/// is, so that everybody can tell a setup under way from one cut off.
+pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<bool> {
     let root = Path::new(ROOT);
+    let _at_work = alone(root)?;
+    let before = Config::read(root).ok();
+    if let Some(config) = before.as_ref().filter(|at| at.owner != choices.owner) {
+        bail!(
+            "Sandboxes on this server are {}’s, and it can’t have them for two accounts.",
+            config.account
+        );
+    }
+    // What an administrator set up stays theirs, whoever of them runs this.
+    let by_administrator =
+        choices.by_administrator || before.as_ref().is_some_and(|at| at.by_administrator);
+    let choices = &Choices {
+        by_administrator,
+        ..choices.clone()
+    };
+    if let Some(config) = &before
+        && is_as_chosen(config, choices)?
+    {
+        return Ok(false);
+    }
+    let state = |stage| State {
+        owner: choices.owner,
+        account: choices.account.clone(),
+        by_administrator,
+        amounts: choices.amounts,
+        stage,
+    };
+    // What is on stays on, whatever comes of changing it.
+    if before.is_none() {
+        say(&state(Stage::SettingUp))?;
+    }
+    let done = install(choices, said).await;
+    if let Err(error) = &done
+        && before.is_none()
+    {
+        say(&state(Stage::Failed(format!("{error:#}"))))?;
+    }
+    done.map(|()| true)
+}
+
+/// Whether everything is on already as it is asked for, by the same amux.
+fn is_as_chosen(config: &Config, choices: &Choices) -> Result<bool> {
+    let running = Path::new(PROGRAMS).join("amux");
+    Ok(config.amounts() == choices.amounts
+        && config.image == choices.image
+        && config.by_administrator == choices.by_administrator
+        && command("systemctl", &["is-active", "--quiet", SERVICE]).is_ok()
+        && running.exists()
+        && fs::read(running)? == fs::read(&choices.amux)?)
+}
+
+async fn install(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
+    let root = Path::new(ROOT);
+    let disk_bytes = u64::from(choices.amounts.disk_gb) << 30;
+    let memory_mib = u64::from(choices.amounts.memory_gb) << 10;
+    try_machines()?;
     said("Installing what it needs");
-    fs::create_dir_all(root)?;
-    set_mode(root, 0o711)?;
     let clones = can_clone(root)?;
     install_programs(clones)?;
     if command("id", &["-u", VM_USER]).is_err() {
@@ -179,33 +178,35 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
         said("Setting room aside");
         let leave_free = if clones {
             fs::create_dir_all(root.join("store"))?;
-            free_space(root)?.saturating_sub(choices.disk_bytes)
+            free_space(root)?.saturating_sub(disk_bytes)
         } else {
             clear(&root.join("pool"))?;
-            make_pool(root, choices.disk_bytes)?;
+            make_pool(root, disk_bytes)?;
             0
         };
         let config = Config {
-            memory_mib: choices.memory_mib,
-            disk_bytes: choices.disk_bytes,
+            memory_mib,
+            disk_bytes,
             leave_free,
             network: free_network(&command("ip", &["-4", "route", "show", "table", "all"])?)?,
             image: choices.image.clone(),
             owner: choices.owner,
+            account: choices.account.clone(),
+            by_administrator: choices.by_administrator,
         };
         config.write(root)?;
     } else {
         mount_pool(root)?;
         let mut config = Config::read(root)?;
         config
-            .resize(root, choices.memory_mib, choices.disk_bytes)
+            .resize(root, memory_mib, disk_bytes)
             .map_err(|failed| match failed {
                 Failed::Refused(said) => anyhow::anyhow!(said),
                 Failed::Later(error) => error,
                 other => anyhow::anyhow!("{other:?}"),
             })?;
         config.image.clone_from(&choices.image);
-        config.owner = choices.owner;
+        config.by_administrator = choices.by_administrator;
         config.write(root)?;
     }
     said("Starting");
@@ -233,8 +234,47 @@ WantedBy=multi-user.target
     Ok(())
 }
 
+/// Holds [`vm_core::AT_WORK`] for as long as what it answers is kept.
+fn alone(root: &Path) -> Result<File> {
+    fs::create_dir_all(root)?;
+    set_mode(root, 0o711)?;
+    let at_work = File::create(root.join(vm_core::AT_WORK))?;
+    set_mode(&root.join(vm_core::AT_WORK), 0o644)?;
+    // Whoever only looks whether it is held holds it for a moment too.
+    for _ in 0..20 {
+        if at_work.try_lock().is_ok() {
+            return Ok(at_work);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("Sandboxes are being set up or turned off here already.")
+}
+
+/// Has the service that asks for it turned off. It couldn't do so itself: it
+/// ends with its unit.
+pub fn begin_turning_off() -> Result<()> {
+    command(
+        "systemd-run",
+        &[
+            "--quiet",
+            "--collect",
+            "--unit",
+            "amux-sandboxes-off",
+            &format!("{PROGRAMS}/amux"),
+            "setup",
+            "sandboxes",
+            "--off",
+            "--yes",
+        ],
+    )?;
+    Ok(())
+}
+
 /// Turns it off and removes everything it made: every sandbox here with it.
 pub fn turn_off() -> Result<()> {
+    let _at_work = alone(Path::new(ROOT))?;
+    // First, so that nobody takes them for being on while they go.
+    clear(&Path::new(ROOT).join(vm_core::STATE))?;
     let _ = command("systemctl", &["disable", "--now", "--quiet", SERVICE]);
     let _ = command("systemctl", &["stop", host::SLICE]);
     host::remove_rules();
@@ -427,12 +467,7 @@ pub fn mount_pool(root: &Path) -> Result<()> {
 }
 
 /// Makes the pool larger, with everything on it in use.
-pub fn grow_pool(root: &Path, from: u64, to: u64) -> Done<()> {
-    if to < from {
-        return Err(Failed::Refused(
-            "The room for sandboxes on this server can only be made larger.".into(),
-        ));
-    }
+pub fn grow_pool(root: &Path, to: u64) -> Done<()> {
     let (pool, store) = (root.join("pool"), root.join("store"));
     let (pool, store) = (
         pool.to_str().context("a path isn't text")?,

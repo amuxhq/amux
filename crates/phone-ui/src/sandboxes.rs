@@ -4,7 +4,7 @@
 
 use app_core::devices::ReplaceView;
 use app_core::sandboxes::{
-    ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
+    Amount, ProviderOffer, ProviderRow, RepositoryRow, SandboxButton, SandboxNotice, SandboxSheet,
     SandboxesPage, SignInRow, UnknownRow,
 };
 use app_core::{ByteKey, FieldId};
@@ -144,12 +144,42 @@ fn two(look: &Look, name: &str, under: &str, ink: Shade) -> [El<Do>; 2] {
 }
 
 fn provider(look: &Look, it: &ProviderRow) -> El<Do> {
-    let row = acts(
-        look,
-        boxed_mark(look),
-        two(look, &it.name, &it.account, MUTED),
-        vec![small(look, &it.disconnect, &it.name, INK)],
-    );
+    let ink = if it.failed { REMOVED } else { MUTED };
+    let [name, stands] = two(look, &it.name, &it.account, ink);
+    let stands = match it.at_work {
+        true => row([
+            dot(MUTED).stiff(),
+            words(span(it.account.clone(), look.detail, MUTED)),
+        ])
+        .gap(8.0),
+        false => stands,
+    };
+    let note = maybe(it.note.as_ref(), |note| {
+        words(span(note.clone(), look.detail, MUTED))
+    });
+    let row = match it.menu.is_empty() {
+        true => acts(
+            look,
+            boxed_mark(look),
+            [name, column([stands, note]).gap(2.0)],
+            (it.button.iter())
+                .map(|button| small(look, button, &it.name, INK))
+                .collect(),
+        ),
+        false => {
+            let does = it.menu.iter();
+            let does = does.map(|it| Item::new(it.label.clone(), offer(&it.act)));
+            line(
+                look,
+                boxed_mark(look),
+                column([name, stands]).gap(2.0),
+                mark(icons::ELLIPSIS, look.grown(20.0).min(30.0), MUTED),
+            )
+            .held(HELD)
+            .name(format!("{}, {}", it.name, it.account))
+            .menu(does.collect())
+        }
+    };
     let row = match &it.notice {
         Some(notice) => column([
             row,
@@ -165,7 +195,9 @@ pub fn provider_offer(look: &Look, it: &ProviderOffer) -> El<Do> {
         look,
         boxed_mark(look),
         two(look, &it.name, &it.about, MUTED),
-        vec![small(look, &it.connect, &it.name, INK)],
+        (it.connect.iter())
+            .map(|connect| small(look, connect, &it.name, INK))
+            .collect(),
     )
 }
 
@@ -218,8 +250,9 @@ fn repository(look: &Look, it: &RepositoryRow) -> El<Do> {
     let files = match files.is_empty() {
         true => nothing(),
         false => column(files)
-            .gap(8.0)
-            .pads([0.0, 16.0, 12.0, PLAIN + side(look) + 14.0]),
+            // Room for a finger on each.
+            .gap(16.0)
+            .pads([8.0, 16.0, 12.0, PLAIN + side(look) + 14.0]),
     };
     column([head, files]).id(&it.address)
 }
@@ -296,13 +329,15 @@ pub fn notice_panel(look: &Look, notice: &SandboxNotice) -> El<Do> {
 
 /// The field of what is asked.
 pub fn written(profile: &ByteKey, sheet: &SandboxSheet) -> Vec<Written> {
-    let field = sheet.field.iter().map(|field| Written {
-        secret: field.secret,
-        ..Written::new(
-            field_of(profile, field.secret),
-            field.given.clone(),
-            &field.label,
-        )
+    let field = sheet.field.iter().map(|field| {
+        let id = field_of(profile, field.secret);
+        let mut it = Written::new(id, field.given.clone(), &field.label);
+        it.secret = field.secret;
+        // Its label stands over it.
+        if field.note.is_some() {
+            it.hint.clear();
+        }
+        it
     });
     field.collect()
 }
@@ -312,6 +347,27 @@ fn field_of(profile: &ByteKey, secret: bool) -> FieldId {
         true => FieldId::SandboxKey(profile.clone()),
         false => FieldId::SandboxCode(profile.clone()),
     }
+}
+
+/// How much of a server they may have, and what comes of that much.
+fn amount(look: &Look, it: &Amount) -> El<Do> {
+    let sizes = it.choices.iter();
+    let sizes =
+        sizes.map(|size| Item::new(size.name.clone(), offer(&size.pick)).ticked(size.chosen));
+    let chosen = words(span(it.chosen().to_owned(), look.body, MUTED));
+    let name = words(span(it.name.clone(), look.body, INK));
+    let said = words(span(it.said.clone(), look.detail, MUTED));
+    let (what, end) = match look.stacks() {
+        true => (column([name, chosen, said]), chevron(look)),
+        false => (
+            column([name, said]),
+            row([chosen.lines(1), chevron(look)]).gap(6.0),
+        ),
+    };
+    line(look, nothing(), what.gap(2.0), end)
+        .held(HELD)
+        .name(format!("{}, {}, {}", it.name, it.chosen(), it.said))
+        .menu(sizes.collect())
 }
 
 /// What is asked about sandboxes, over whatever is on screen.
@@ -331,6 +387,11 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
             .fill(SUNKEN)
             .round(CONTROL)
     }));
+    if !it.amounts.is_empty() {
+        let amounts = it.amounts.iter().map(|it| amount(look, it));
+        content.push(ruled(look, PAD, amounts).fill(SUNKEN).round(CONTROL));
+    }
+    content.extend(it.command_words.iter().map(quiet));
     content.extend(it.command.as_ref().map(|command| {
         words(span(command.clone(), look.small_mono, INK))
             .selects()
@@ -379,7 +440,17 @@ pub fn asks(profile: &ByteKey, it: &SandboxSheet, app: &FromApp) -> El<Do> {
                 .pad_xy(12.0, 8.0)
                 .border(1.0, LINE)
                 .round(CONTROL);
-            let mut foot = vec![place];
+            let label = field
+                .note
+                .as_ref()
+                .map(|_| words(span(field.label.clone(), look.detail, INK)).unsaid());
+            let mut foot: Vec<_> = label.into_iter().chain([place]).collect();
+            foot.extend(
+                field
+                    .note
+                    .as_ref()
+                    .map(|note| words(span(note.clone(), look.detail, MUTED))),
+            );
             foot.extend(problem);
             foot.extend(working);
             foot.push(answers(look, vec![away, first]));

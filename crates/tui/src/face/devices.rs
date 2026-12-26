@@ -163,6 +163,9 @@ pub(super) fn draw(
             MARGIN,
             theme.warning(),
         );
+        if let Some(stay) = &question.sandboxes {
+            doc.para(stay, MARGIN, theme.muted());
+        }
         if !question.others.is_empty() {
             let flip = if question.others_too {
                 &question.turn_off
@@ -271,6 +274,12 @@ pub(super) fn draw(
                         theme.muted(),
                     );
                     doc.para(run_there, MARGIN + 2, theme.code());
+                }
+                if let Some(set_up) = &adding.sandboxes {
+                    let can = format!("{} can run sandboxes too.", adding.name);
+                    doc.line()
+                        .put(can, theme.text())
+                        .offer("set up sandboxes", &set_up.act);
                 }
             }
             Some(AddEnd::Failed { step, why }) => {

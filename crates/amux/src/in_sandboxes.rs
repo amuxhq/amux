@@ -32,26 +32,15 @@ async fn now(client: &Client) -> Result<(SubscribeSandboxesResponse, ui_state::F
     Ok((said, fleet_of(hosts)))
 }
 
-/// `amux sandbox connect`: an account, opened with a key the person makes, or
-/// a paired server of their own.
+/// `amux sandbox connect`: an account, opened with a key the person makes.
 pub async fn connect(client: &Client, to: &str) -> Result<()> {
-    let (first, name) = match ProviderKind::typed(to) {
-        Some(kind) => (Step::Kind(kind.wire() as i32), kind.name().to_owned()),
-        None => {
-            let host = client.inventory().resolve_host(to).await.ok();
-            let host = host.filter(|host| host.trusted().is_some() && !host.is_sandbox());
-            let host = host.with_context(|| {
-                format!("{to} is not boat, sprites, e2b or a device paired with this one")
-            })?;
-            let name = host.name().to_owned();
-            (Step::ServerHostId(host.host_id().to_vec()), name)
-        }
-    };
-    let server = matches!(first, Step::ServerHostId(_));
+    let kind =
+        ProviderKind::typed(to).with_context(|| format!("{to} is not boat, sprites or e2b"))?;
+    let name = kind.name();
     let (keys, sent) = tokio::sync::mpsc::unbounded_channel();
     let sandboxes = client.sandboxes();
     let mut events = sandboxes
-        .connect(first, sent)
+        .connect(Step::Kind(kind.wire() as i32), sent)
         .await
         .map_err(crate::refused)?;
     let mut typed = Typed::new();
@@ -63,7 +52,6 @@ pub async fn connect(client: &Client, to: &str) -> Result<()> {
             .map_err(crate::refused)?
         {
             Event::ProviderId(id) => break id,
-            Event::Refused(words) if server => bail!("{words}"),
             Event::Refused(words) => eprintln!("{}", once::key_refused(&words)),
             Event::KeyPage(page) => println!("Make a key for amux here:\n  {page}\n"),
         }
@@ -80,7 +68,7 @@ pub async fn connect(client: &Client, to: &str) -> Result<()> {
     let label = held
         .find(|at| at.provider_id == provider)
         .map(|at| at.label);
-    match label.filter(|label| !server && !label.is_empty()) {
+    match label.filter(|label| !label.is_empty()) {
         Some(label) => println!("✓ Connected as {label}"),
         None => println!("✓ Connected to {name}"),
     }

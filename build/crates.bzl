@@ -144,6 +144,7 @@ CRATES = {
             "cfg(unix)": [
                 "//crates/app-term:app-term",
                 "//crates/tui:tui",
+                "//crates/vm-core:vm-core",
                 "//crates/vmd:vmd"
             ]
         },
@@ -248,6 +249,7 @@ CRATES = {
             "//crates/ui-code:ui-code",
             "//crates/ui-format:ui-format",
             "//crates/ui-state:ui-state",
+            "//crates/vm-core:vm-core",
             "//crates/wire:wire",
             "//third-party/rust:jiff",
             "//third-party/rust:prost",
@@ -1881,7 +1883,9 @@ CRATES = {
     },
     "vm-core": {
         "version": "0.1.0",
-        "deps": [],
+        "deps": [
+            "//third-party/rust:serde"
+        ],
         "when": {},
         "optional": {},
         "dev": []

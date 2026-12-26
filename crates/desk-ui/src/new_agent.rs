@@ -219,9 +219,12 @@ fn runs_in(page: &NewAgentView) -> Option<El<Do>> {
         let on = sandbox.providers.iter();
         items.extend(on.map(|at| Item::new(at.name.clone(), offer(&at.pick)).ticked(at.chosen)));
         let more = sandbox.offers.iter();
-        items.extend(
-            more.map(|at| Item::new(format!("Connect {}…", at.name), offer(&at.connect.act))),
-        );
+        items.extend(more.filter_map(|at| {
+            Some(Item::new(
+                at.choose.clone()?,
+                offer(&at.connect.as_ref()?.act),
+            ))
+        }));
     }
     let shown = words(span(name.clone(), BODY, TEXT)).lines(1);
     let shown = choice(mark(icon, 13.0, SECONDARY), shown)

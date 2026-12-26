@@ -220,6 +220,13 @@ impl Machine {
         self.place.settle();
     }
 
+    /// Has the device say this of being a server for sandboxes.
+    pub fn says_of_sandboxes(&self, said: Option<wire::SandboxServer>) {
+        self.here().shell.sandboxes.borrow_mut().server = said;
+        self.here().shell.moved.set(true);
+        self.said_again();
+    }
+
     /// What was asked about its sandboxes, looked at.
     pub fn of_sandboxes<R>(&self, look: impl FnOnce(&Sandboxes) -> R) -> R {
         look(&self.here().shell.sandboxes.borrow())

@@ -1,11 +1,13 @@
 use wire::{AgentNameProblem, ByteKey};
 
-use super::folders::{FoldersView, in_repository};
+use super::folders::FoldersView;
 use super::offers::Offered;
+use super::place::{NewSandboxView, PlaceChoice, StartFromView};
 use super::rules::{devices, plan_after, platform};
-use super::{Device, FoldersAct, Manner, NewAgent, NewAgentAct, WhyNot};
+use super::{Device, FoldersAct, Manner, NewAgent, NewAgentAct, RunsIn, WhyNot};
 use crate::kit::{Given, ProfileId, Shared, Told};
 use crate::message::{Chip, NotAttached};
+use crate::sandboxes::Sandboxes;
 use crate::{Act, FieldId, NewAgentPick, Offer, Reach, SettingChange, Why};
 
 /// The page an agent is started from.
@@ -38,9 +40,14 @@ pub struct NewAgentView {
     pub turn_picker: Offer,
     /// The agent the person had picked, which its device no longer offers.
     pub gave_way: Option<String>,
-    /// Whether it gets a workspace of its own; absent where it can have
-    /// none.
-    pub new_worktree: Option<bool>,
+    pub place: RunsIn,
+    /// Where it can run: with only its folder to run in there is nothing
+    /// to choose, and nothing here.
+    pub places: Vec<PlaceChoice>,
+    /// Absent where it runs in the folder as it is.
+    pub start_from: Option<StartFromView>,
+    /// Absent unless it runs in one.
+    pub sandbox: Option<NewSandboxView>,
     /// Steps through the permissions that still ask, and planning: the
     /// terminal's Shift+Tab. Tab is never it: it goes on to what is next.
     pub step: Offer,
@@ -91,6 +98,20 @@ pub struct AgentChoice {
 }
 
 impl NewAgentView {
+    /// Turns a new worktree on or off, for a client with one switch for it;
+    /// absent where it can have none.
+    pub fn worktree(&self) -> Option<(bool, NewAgentAct)> {
+        let has = |at: &PlaceChoice| at.place == RunsIn::NewWorktree;
+        self.places.iter().find(|at| has(at))?;
+        let on = self.place == RunsIn::NewWorktree;
+        let other = if on {
+            RunsIn::Folder
+        } else {
+            RunsIn::NewWorktree
+        };
+        Some((on, NewAgentAct::RunIn(other)))
+    }
+
     pub fn fields(&self) -> Vec<(FieldId, Given)> {
         let profile = &self.profile;
         let mut fields = vec![
@@ -101,6 +122,10 @@ impl NewAgentView {
             let id = FieldId::NewAgentFolder(profile.clone());
             fields.push((id, folders.words.clone()));
         }
+        if let Some(from) = self.start_from.as_ref().filter(|from| from.open) {
+            let id = FieldId::StartFrom(profile.clone());
+            fields.push((id, from.search.clone()));
+        }
         fields
     }
 }
@@ -110,12 +135,26 @@ pub(super) fn act(profile: &ProfileId, act: NewAgentAct) -> Act {
 }
 
 impl NewAgent {
-    pub fn view(&self, profile: &ProfileId, manner: &Manner, told: &Told) -> NewAgentView {
+    pub fn view(
+        &self,
+        profile: &ProfileId,
+        manner: &Manner,
+        sandboxes: &Sandboxes,
+        told: &Told,
+    ) -> NewAgentView {
         let of = |does: NewAgentAct| Offer::Ready(act(profile, does));
         let page = &self.page;
         let host = self.host(profile, told);
         let folder = page.folder.as_ref();
-        let start = match (self.may_start(profile, manner, told), self.target()) {
+        let place = self.place(profile, told);
+        let mut places = self.place_choices(profile, told);
+        if places.len() == 1 {
+            places.clear();
+        }
+        let start = match (
+            self.may_start(profile, manner, told),
+            self.target(profile, told),
+        ) {
             (Ok(()), Some(target)) => of(NewAgentAct::Start(target)),
             (Err(why), _) => Offer::Disabled(why),
             (Ok(()), None) => Offer::Hidden,
@@ -177,10 +216,11 @@ impl NewAgent {
             picking: page.picking,
             turn_picker,
             gave_way: page.gave_way.clone(),
-            new_worktree: folder
-                .filter(|folder| in_repository(folder, host) != Some(false))
-                .map(|_| page.new_worktree),
-            step: self.step().map_or(Offer::Hidden, of),
+            place,
+            places,
+            start_from: self.start_from_view(profile, told),
+            sandbox: self.sandbox_view(profile, sandboxes, told),
+            step: self.step(place).map_or(Offer::Hidden, of),
             start,
             unattached: page.unattached.clone(),
             why: page.why.clone(),
@@ -222,24 +262,33 @@ impl NewAgent {
             .collect()
     }
 
-    fn agent_choices(&self, profile: &ProfileId, told: &Told) -> Vec<AgentChoice> {
-        let Some(host) = self.host(profile, told) else {
-            return Vec::new();
+    pub(super) fn agent_choices(&self, profile: &ProfileId, told: &Told) -> Vec<AgentChoice> {
+        let place = self.place(profile, told);
+        let sandbox = place == RunsIn::NewSandbox;
+        let host = self.host(profile, told);
+        let Some(host) = host.filter(|host| !sandbox || !host.providers.is_empty()) else {
+            return match sandbox {
+                true => self.agents_of_sandboxes(profile, told),
+                false => Vec::new(),
+            };
         };
+        let choosing = self.chosen(place);
         let chosen = self.page.agent.as_ref().map(|agent| agent.id.as_str());
         let providers = host.providers.iter();
+        let providers = providers.filter(|at| !sandbox || super::runs_in_sandboxes(&at.provider));
         providers
             .map(|provider| {
                 let id = provider.provider.as_str();
                 let chosen = chosen == Some(id);
                 let descriptor = provider.descriptor.as_ref();
                 let hint = descriptor.map(|at| at.sign_in_hint.clone());
-                let choices = chosen.then_some(&self.page.chosen);
+                let choices = chosen.then_some(&choosing);
                 AgentChoice {
                     agent: id.to_owned(),
                     name: provider.name().to_owned(),
                     chosen,
-                    signed_out: (provider.signed_in == Some(false))
+                    // Sandboxes have a sign-in of their own.
+                    signed_out: (provider.signed_in == Some(false) && !sandbox)
                         .then(|| hint.unwrap_or_default()),
                     offered: self.offers.state(host.host_id(), id),
                     settings: self.offers.settings(host.host_id(), id, choices),
@@ -250,17 +299,18 @@ impl NewAgent {
     }
 
     /// What an agent started now would run on, once its device has said.
-    pub(super) fn settings(&self) -> Option<Shared<crate::SettingsView>> {
+    pub(super) fn settings(&self, place: RunsIn) -> Option<Shared<crate::SettingsView>> {
         let device = self.page.device.id()?;
         let agent = self.page.agent.as_ref()?.id.as_str();
-        self.offers.settings(device, agent, Some(&self.page.chosen))
+        self.offers
+            .settings(device, agent, Some(&self.chosen(place)))
     }
 
     /// The next of the settings one key steps through, as in a chat.
-    fn step(&self) -> Option<NewAgentAct> {
+    fn step(&self, place: RunsIn) -> Option<NewAgentAct> {
         let device = self.page.device.id()?;
         let agent = self.page.agent.as_ref()?.id.as_str();
-        let settings = self.settings()?;
+        let settings = self.settings(place)?;
         let plan_after = plan_after(self.offers.catalogue(device, agent)?);
         let pick = match crate::cycle_step(&settings, plan_after)? {
             SettingChange::Mode(mode) => NewAgentPick::Mode(Some(mode)),

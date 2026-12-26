@@ -73,6 +73,7 @@ pub fn title_row(
         (Rail::Agents, None) => page("New Agent"),
         (Rail::Devices, _) => page("Devices"),
         (Rail::Usage, _) => page("Usage"),
+        (Rail::Sandboxes, _) => page("Sandboxes"),
     };
     let restart = maybe(desk.pages.update.as_ref(), |update| {
         small_button("Restart to Update", Tone::Accent, offer(&update.restart))

@@ -22,6 +22,7 @@ use crate::notifications::NotificationsAct;
 use crate::previews::PreviewsAct;
 use crate::reports::ReportsAct;
 use crate::review::ReviewAct;
+use crate::sandboxes::SandboxesAct;
 use crate::settings::SettingsAct;
 use crate::setup::SetupAct;
 use crate::terminals::TerminalsAct;
@@ -46,6 +47,7 @@ pub enum Act {
     Devices(ByteKey, DevicesAct),
     Setup(ByteKey, SetupAct),
     Usage(ByteKey, UsageAct),
+    Sandboxes(ByteKey, SandboxesAct),
     // Above them.
     Accounts(AccountsAct),
     Settings(SettingsAct),
@@ -111,6 +113,13 @@ pub enum Why {
     SettingUp,
     /// What it acts on is not in front: no chat, review or tool is.
     NothingInFront,
+    /// No provider or server is connected for sandboxes to run on.
+    NoProvider,
+    /// The repository a sandbox is to be of is not chosen, or has no remote
+    /// to clone it from.
+    NoRepository,
+    /// The provider cannot start one just now, as said beside it.
+    ProviderInTrouble,
     /// There is no place before, or after, this one.
     NowhereToGo,
     /// The agent works in no workspace whose device shows its pages.
@@ -190,6 +199,13 @@ pub enum FieldId {
     SshTarget(ByteKey),
     SshConnectsAs(ByteKey),
     SshName(ByteKey),
+    /// In one profile, by its id: a provider's key, which is not shown, and
+    /// what a sign-in's page gave to bring back.
+    SandboxKey(ByteKey),
+    SandboxCode(ByteKey),
+    /// In one profile, by its id: what a branch or a pull request to start
+    /// from is looked for by.
+    StartFrom(ByteKey),
     /// The computer's name, on the first step of setting up in one profile.
     SetupName(ByteKey),
     /// On the ask this names, which a chat's agent has open.
@@ -232,6 +248,15 @@ impl FieldId {
             }
             FieldId::SshName(profile) => {
                 Act::Devices(profile.clone(), DevicesAct::AddNameTyped(edit))
+            }
+            FieldId::SandboxKey(profile) => {
+                Act::Sandboxes(profile.clone(), SandboxesAct::KeyTyped(edit))
+            }
+            FieldId::SandboxCode(profile) => {
+                Act::Sandboxes(profile.clone(), SandboxesAct::AnswerTyped(edit))
+            }
+            FieldId::StartFrom(profile) => {
+                Act::NewAgent(profile.clone(), NewAgentAct::StartFromTyped(edit))
             }
             FieldId::SetupName(profile) => Act::Setup(profile.clone(), SetupAct::NameTyped(edit)),
             FieldId::ReportNote => Act::Reports(ReportsAct::NoteTyped(edit)),

@@ -1,0 +1,368 @@
+//! Sandboxes: the accounts and servers they run on, the repositories they
+//! are of, what they are signed in to, and what there is to do about one.
+//!
+//! - A sandbox is never listed as a device, and nothing is said of it
+//!   sleeping or waking: a call to one wakes it.
+//! - What went wrong is said once, where the person can do something about
+//!   it, with the button that does it. A sign-in that stopped is one thing
+//!   wrong however many chats it is wrong in.
+//! - A provider's key and a sign-in's code go straight to the daemon. None
+//!   is kept here once it was taken.
+//! - Where the daemon runs none, nothing of any of this shows.
+//!
+//! `words` is every sentence, `rules` what a person does and what comes of
+//! it, `connect` and `signing` the two that take several steps, `env` the
+//! files a repository keeps to itself, `chat` what is said in one sandbox's
+//! chat, and `view` what is shown.
+
+pub(crate) mod chat;
+mod connect;
+pub(crate) mod env;
+mod rules;
+mod signing;
+mod view;
+pub(crate) mod words;
+
+use std::collections::{BTreeSet, VecDeque};
+
+use connect::Connecting;
+use env::EnvFiles;
+use signing::Signing;
+use ui_state::FleetState;
+pub use view::{
+    EnvTick, ProviderOffer, ProviderRow, RepositoryRow, SandboxSheet, SandboxesAround,
+    SandboxesPage, SignInRow, SizeChoice, UnknownRow, YoursRow,
+};
+use wire::{ByteKey, SandboxPower, SandboxStatus, SubscribeSandboxesResponse as Said};
+
+use crate::kit::{Edit, Failure, Listening, Outcome, ProfileId, Told};
+use crate::{Offer, Why};
+
+/// A label, and what pressing it does.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SandboxButton {
+    pub label: String,
+    pub act: Offer,
+}
+
+/// Something said, with what can be done about it: drawn as given.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SandboxNotice {
+    pub title: String,
+    pub detail: Option<String>,
+    /// It mends itself: nobody has to do anything.
+    pub waits: bool,
+    /// The first is the one to draw loudest.
+    pub buttons: Vec<SandboxButton>,
+}
+
+/// Where sandboxes run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
+pub enum ProviderKind {
+    Boat,
+    Sprites,
+    E2b,
+    /// A paired device of the person's own.
+    Server,
+}
+
+/// What a person does about sandboxes. Providers, sandboxes and devices are
+/// named by their ids.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum SandboxesAct {
+    /// Opens the page about them.
+    Open,
+    /// Connects an account, or again one whose key ended.
+    Connect(ProviderKind),
+    ConnectServer(ByteKey),
+    /// Opens the page a key is made on again.
+    OpenKeyPage,
+    KeyTyped(Edit),
+    SendKey,
+    /// What is on the clipboard as the person comes back. Taken only for
+    /// what it is: a key.
+    Copied(String),
+    /// Asks first.
+    Disconnect(ByteKey),
+    /// Signs `claude`, `codex` or `github` in for every sandbox.
+    SignIn(String),
+    OpenSignInPage,
+    CopyCode,
+    AnswerTyped(Edit),
+    SendAnswer,
+    SetSize {
+        repository: String,
+        size: MachineSize,
+    },
+    /// Works out how it is set up, afresh.
+    SetUp(String),
+    /// Looks for the .env files this device's checkout has.
+    FindEnv(String),
+    TurnEnv {
+        path: String,
+        on: bool,
+    },
+    ShareEnv,
+    ForgetEnv {
+        repository: String,
+        path: String,
+    },
+    /// Goes to the chat a sandbox is for.
+    OpenChat(ByteKey),
+    StartWithoutSetup(ByteKey),
+    UseBigger(ByteKey),
+    /// Has one that never answered started once more.
+    TryAgain(ByteKey),
+    /// Says no more of what is wrong with it, here.
+    NotNow(ByteKey),
+    /// Another agent in the place of one whose sandbox is gone.
+    StartAnother(ByteKey),
+    /// Puts to sleep the one longest idle at this provider.
+    SleepOne(ByteKey),
+    /// Says how a server's limit is raised.
+    RaiseLimit(ByteKey),
+    CopyCommand,
+    Recover {
+        provider: ByteKey,
+        name: String,
+    },
+    /// Asks first.
+    DeleteMachine {
+        provider: ByteKey,
+        name: String,
+    },
+    /// Whether a paired device is this person's.
+    Yours {
+        device: ByteKey,
+        yours: bool,
+    },
+    /// One of the pages amux sends people to.
+    GoTo(String),
+    Confirm,
+    PutAwaySheet,
+    PutAwayTrouble,
+}
+
+/// How large a machine is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Record)]
+pub struct MachineSize {
+    pub memory_gb: u32,
+    pub cpus: u32,
+}
+
+impl From<&wire::SandboxSize> for MachineSize {
+    fn from(size: &wire::SandboxSize) -> Self {
+        let wire::SandboxSize { cpus, memory_gb } = *size;
+        Self { memory_gb, cpus }
+    }
+}
+
+impl From<MachineSize> for wire::SandboxSize {
+    fn from(MachineSize { memory_gb, cpus }: MachineSize) -> Self {
+        Self { cpus, memory_gb }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Sandboxes {
+    sheet: Option<Sheet>,
+    doing: Vec<Doing>,
+    trying: Vec<Trying>,
+    /// What was not done, oldest first: what, and why.
+    troubles: VecDeque<(String, String)>,
+    /// What the person has seen and put aside, by sandbox.
+    not_now: BTreeSet<(Vec<u8>, i32)>,
+}
+
+/// What is asked over whatever is on screen, one at a time.
+#[derive(Debug)]
+enum Sheet {
+    Connect(Box<Connecting>),
+    SignIn(Box<Signing>),
+    Env(EnvFiles),
+    Disconnect(Vec<u8>),
+    DeleteMachine { provider: Vec<u8>, name: String },
+    RaiseLimit(Vec<u8>),
+}
+
+/// A sandbox that is wanted once more, for as long as it takes to come up.
+#[derive(Debug)]
+struct Trying {
+    sandbox: Vec<u8>,
+    wanted: Listening<wire::WantAwakeResponse>,
+    /// It was let go once more after it had begun.
+    begun: bool,
+}
+
+/// A change on its way.
+#[derive(Debug)]
+struct Doing {
+    act: SandboxesAct,
+    /// Said when it is not done.
+    not_done: String,
+    sent: Sent,
+}
+
+macro_rules! sent {
+    ($($name:ident($answer:ty)),* $(,)?) => {
+        #[derive(Debug)]
+        enum Sent { $($name(Outcome<$answer>)),* }
+
+        impl Sent {
+            fn heard(&mut self, cx: &mut crate::kit::Cx<'_>) -> Option<Result<(), Failure>> {
+                match self { $(Sent::$name(sent) => cx.heard(sent).map(|came| came.map(drop))),* }
+            }
+        }
+    };
+}
+sent!(
+    Disconnect(wire::DisconnectSandboxProviderResponse),
+    Size(wire::SetRepositorySizeResponse),
+    SetUp(wire::SetUpRepositoryResponse),
+    ShareEnv(wire::ShareEnvFilesResponse),
+    SetEnv(wire::SetEnvFileResponse),
+    WithoutSetup(wire::StartWithoutSetupResponse),
+    Bigger(wire::UseBiggerMachineResponse),
+    Sleep(wire::SleepNowResponse),
+    Recover(wire::RecoverMachineResponse),
+    DeleteMachine(wire::DeleteMachineResponse),
+    Yours(wire::SetDeviceYoursResponse),
+);
+
+/// Whether this daemon runs sandboxes at all.
+pub fn offered(profile: &ProfileId, told: &Told) -> bool {
+    Known::of(profile, told).is_some()
+}
+
+/// Everything the daemon says of sandboxes, with the fleet beside it.
+#[derive(Clone, Copy)]
+pub(crate) struct Known<'a> {
+    pub(crate) said: &'a Said,
+    pub(crate) fleet: Option<&'a FleetState>,
+}
+
+impl<'a> Known<'a> {
+    /// None where this daemon runs none, or has not said yet.
+    pub(crate) fn of(profile: &ProfileId, told: &'a Told) -> Option<Self> {
+        Some(Self {
+            said: told.sandboxes(profile).newest()?,
+            fleet: told.fleet_so_far(profile),
+        })
+    }
+
+    pub(crate) fn sandbox(self, id: &[u8]) -> Option<&'a SandboxStatus> {
+        self.said.sandboxes.iter().find(|one| one.sandbox_id == id)
+    }
+
+    pub(crate) fn provider(self, id: &[u8]) -> Option<&'a wire::SandboxProviderStatus> {
+        self.said.providers.iter().find(|one| one.provider_id == id)
+    }
+
+    pub(crate) fn repository(self, address: &str) -> Option<&'a wire::SandboxRepositoryStatus> {
+        let mut repositories = self.said.repositories.iter();
+        repositories.find(|one| one.address == address)
+    }
+
+    fn kind(self, id: &[u8]) -> Option<ProviderKind> {
+        ProviderKind::of(self.provider(id)?.kind())
+    }
+
+    /// What a provider is called: the company, or the server's own name;
+    /// with its account where two are with one company.
+    pub(crate) fn provider_name(self, id: &[u8]) -> String {
+        let Some(at) = self.provider(id) else {
+            return "The provider".to_owned();
+        };
+        let Some(kind) = ProviderKind::of(at.kind()) else {
+            return at.label.clone();
+        };
+        if kind == ProviderKind::Server {
+            let host = self.fleet.and_then(|fleet| fleet.host(&at.server_host_id));
+            return host
+                .map(|host| host.name().to_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| at.label.clone());
+        }
+        let same = self.said.providers.iter();
+        let several = same.filter(|one| one.kind == at.kind).count() > 1;
+        match several && !at.label.is_empty() {
+            true => format!("{} ({})", kind.name(), at.label),
+            false => kind.name().to_owned(),
+        }
+    }
+
+    /// The chat a sandbox is for: the oldest of its own.
+    pub(crate) fn chat_of(self, sandbox: &[u8]) -> Option<ui_state::AgentKey> {
+        let roots = self.fleet?.roots();
+        let of = roots.filter(|agent| agent.host_id == sandbox);
+        of.min_by_key(|agent| agent.created_at_ms)
+            .map(ui_state::agent_key)
+    }
+
+    /// The sandbox awake at this provider that has been idle longest.
+    fn idle_longest(self, provider: &[u8]) -> Option<&'a SandboxStatus> {
+        let fleet = self.fleet?;
+        let awake = self
+            .said
+            .sandboxes
+            .iter()
+            .filter(|one| one.provider_id == provider && one.power() == SandboxPower::Awake);
+        // Those whose every agent waits for a message, and since when.
+        let idle = awake.filter_map(|one| {
+            let agents = fleet.agents();
+            let mut agents = agents
+                .filter(|agent| agent.host_id == one.sandbox_id)
+                .peekable();
+            agents.peek()?;
+            let mut since = 0;
+            for agent in agents {
+                use ui_state::Attention::{Exited, Idle};
+                let rests = matches!(ui_state::attention(agent), Idle | Exited);
+                if !rests || agent.status().background_jobs > 0 {
+                    return None;
+                }
+                since = since.max(agent.status().phase_since_ms);
+            }
+            Some((since, one))
+        });
+        idle.min_by_key(|(since, _)| *since).map(|(_, one)| one)
+    }
+
+    /// The next size up at the sandbox's provider, where there is one.
+    fn next_size(self, sandbox: &SandboxStatus) -> Option<&'a wire::SandboxSize> {
+        let now = sandbox.size.as_ref()?.memory_gb;
+        let sizes = &self.provider(&sandbox.provider_id)?.sizes;
+        let larger = sizes.iter().filter(|size| size.memory_gb > now);
+        larger.min_by_key(|size| (size.memory_gb, size.cpus))
+    }
+}
+
+impl Sandboxes {
+    /// Whether the same was asked for and is on its way.
+    fn busy(&self, act: &SandboxesAct) -> bool {
+        if let SandboxesAct::TryAgain(sandbox) = act {
+            return self.trying.iter().any(|one| one.sandbox == sandbox.0);
+        }
+        self.doing.iter().any(|doing| doing.act == *act)
+    }
+
+    /// A button that is off while what it does is on its way.
+    pub(crate) fn button(
+        &self,
+        profile: &ProfileId,
+        label: impl Into<String>,
+        act: SandboxesAct,
+    ) -> SandboxButton {
+        SandboxButton {
+            label: label.into(),
+            act: match self.busy(&act) {
+                true => Offer::Disabled(Why::Working),
+                false => ready(profile, act),
+            },
+        }
+    }
+}
+
+pub(crate) fn ready(profile: &ProfileId, act: SandboxesAct) -> Offer {
+    Offer::Ready(crate::Act::Sandboxes(ByteKey(profile.clone()), act))
+}

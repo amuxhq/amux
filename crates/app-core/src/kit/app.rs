@@ -148,6 +148,12 @@ pub enum Output {
 pub enum Effect {
     OpenUrl(String),
     Copy(String),
+    /// Say what words are on the clipboard, as
+    /// [`crate::sandboxes::SandboxesAct::Copied`] of this profile: the person went to copy a
+    /// key for the app, and is back. A terminal cannot, and says nothing.
+    ReadClipboard {
+        profile: ByteKey,
+    },
     /// Read a file the person picked, off the main thread. `source` is the
     /// platform's own number for it.
     ReadFile {

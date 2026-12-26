@@ -205,8 +205,8 @@ fn runs_on(look: &Look, view: &NewAgentView) -> Vec<El<Do>> {
 }
 
 fn workspace(look: &Look, view: &NewAgentView) -> El<Do> {
-    maybe(view.new_worktree, |on| {
-        let turn = Act::NewAgent(view.profile.clone(), NewAgentAct::NewWorktree(!on));
+    maybe(view.worktree(), |(on, turn)| {
+        let turn = Act::NewAgent(view.profile.clone(), turn);
         let turn = Offer::Ready(turn.into());
         let under = "A worktree of its own, made from the folder’s repository";
         switched(look, says::WORKSPACE, Some(under), on, turn)

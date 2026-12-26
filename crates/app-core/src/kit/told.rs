@@ -28,6 +28,7 @@ pub enum Follow {
     Setup(ProfileId),
     SignInOffers(ProfileId),
     Inventory(ProfileId),
+    Sandboxes(ProfileId),
     Terminals(ChatId),
 }
 
@@ -48,6 +49,10 @@ impl Follow {
             Follow::SignInOffers(profile) => (
                 Address::Profile(profile.clone()),
                 Request::SignInOffers(Default::default()),
+            ),
+            Follow::Sandboxes(profile) => (
+                Address::Profile(profile.clone()),
+                Request::Sandboxes(Default::default()),
             ),
             Follow::Inventory(profile) => (
                 Address::Profile(profile.clone()),
@@ -231,6 +236,12 @@ impl Told {
         /// The accounts paired hosts offered this profile.
         sign_in_offers(profile: &ProfileId) -> wire::SubscribeSignInOffersResponse,
         Follow::SignInOffers(profile.clone()), SignInOffers
+    );
+    whole!(
+        /// Everything about a profile's sandboxes; refused where its daemon
+        /// runs none.
+        sandboxes(profile: &ProfileId) -> wire::SubscribeSandboxesResponse,
+        Follow::Sandboxes(profile.clone()), Sandboxes
     );
     whole!(
         /// The terminals of an agent's folder.

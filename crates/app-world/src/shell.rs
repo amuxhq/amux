@@ -62,6 +62,8 @@ pub(crate) struct Shell {
     /// It answers reviews as a host that does not name the row's counter
     /// a summary covers.
     pub(crate) no_review_counter: Cell<bool>,
+    /// Its sandboxes, as the test has them.
+    pub(crate) sandboxes: crate::sandboxes::Kept,
 }
 
 impl Shell {
@@ -103,6 +105,7 @@ impl Shell {
             moved: Cell::new(true),
             folders: RefCell::default(),
             no_review_counter: Cell::new(false),
+            sandboxes: Default::default(),
         }
     }
 

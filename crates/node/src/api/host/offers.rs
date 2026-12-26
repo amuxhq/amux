@@ -14,9 +14,9 @@ use tonic::{Request, Response, Status};
 use wire::host_service_server::HostService;
 use wire::{
     ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
-    ListStartPointsRequest, ListStartPointsResponse,
-    PinFolderRequest, PinFolderResponse, RedeemResetRequest, RedeemResetResponse,
-    RefreshLimitsRequest, RefreshLimitsResponse, RemoveFolderRequest, RemoveFolderResponse,
+    ListStartPointsRequest, ListStartPointsResponse, PinFolderRequest, PinFolderResponse,
+    RedeemResetRequest, RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse,
+    RemoveFolderRequest, RemoveFolderResponse,
 };
 
 use crate::api::Entry;

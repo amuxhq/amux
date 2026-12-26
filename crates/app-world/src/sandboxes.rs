@@ -1,0 +1,320 @@
+//! A daemon's sandboxes as a test scripts them: there is no provider here,
+//! so what the daemon says of them is what the test makes it say, and what
+//! it is asked is kept for the test to look at.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
+use std::task::Poll;
+
+use app_core::kit::{Request, Response};
+use futures_util::StreamExt as _;
+use futures_util::stream::{poll_fn, unfold};
+use wire::connect_sandbox_provider_response::Event as Connected;
+use wire::program_sign_in_card::State as Card;
+use wire::{connect_sandbox_provider_request, sign_in_for_sandboxes_request};
+
+use crate::answer::one;
+use crate::carry::{Answering, Written};
+use crate::here::Here;
+
+/// The address of the page a key is made on, whichever the provider.
+pub const KEY_PAGE: &str = "https://provider.invalid/keys";
+
+/// What a test makes of one device's sandboxes, and what was asked of them.
+#[derive(Default)]
+pub struct Sandboxes {
+    /// Whether the daemon runs them at all.
+    pub on: bool,
+    pub said: wire::SubscribeSandboxesResponse,
+    /// The keys a provider takes; any other is refused.
+    pub keys: BTreeSet<String>,
+    /// What each program's sign-in shows, step by step: the next once
+    /// something is typed.
+    pub sign_ins: BTreeMap<String, Vec<wire::ProgramSignInPage>>,
+    pub env: BTreeMap<String, wire::FindEnvFilesResponse>,
+    /// The branches and pull requests of a repository or folder; one that
+    /// is not here is answered as a device that knows no such call does.
+    pub start_points: BTreeMap<String, wire::ListStartPointsResponse>,
+    /// What each sandbox would lose.
+    pub holds: BTreeMap<Vec<u8>, wire::PreviewDeleteSandboxResponse>,
+    /// Why the next change is not made, once.
+    pub refuses: Option<String>,
+    /// Every change asked for, oldest first.
+    pub asked: Vec<Request>,
+    /// The sandboxes wanted awake just now.
+    pub awake: Vec<Vec<u8>>,
+    /// Paired machines its fleet lists as its sandboxes, and whether each
+    /// is asleep.
+    pub(crate) hosts: BTreeMap<Vec<u8>, bool>,
+    version: u64,
+}
+
+pub(crate) type Kept = Rc<RefCell<Sandboxes>>;
+
+impl Sandboxes {
+    pub(crate) fn change(&mut self, change: impl FnOnce(&mut Self)) {
+        change(self);
+        self.version += 1;
+    }
+
+    /// Says of the hosts that are sandboxes that they are.
+    pub(crate) fn marks(&self, event: &mut wire::InventoryEvent) {
+        use wire::host_entry::Standing;
+        use wire::inventory_event::Of;
+        use wire::trusted::Reach;
+        let mark = |entry: &mut wire::HostEntry| {
+            let Some(asleep) = self.hosts.get(entry.host_id()).copied() else {
+                return;
+            };
+            if let Some(Standing::Trusted(trusted)) = &mut entry.standing {
+                trusted.sandbox = true;
+                if asleep {
+                    trusted.reach = Some(Reach::Asleep(wire::Asleep::default()));
+                    trusted.current = false;
+                }
+            }
+        };
+        if let Some(Of::Host(entry)) = &mut event.of {
+            mark(entry);
+        }
+    }
+}
+
+fn no_such_service() -> wire::Error {
+    wire::Error::new(wire::ErrorCode::Unimplemented, wire::HOST_NEEDS_UPDATE)
+}
+
+fn refused(words: impl Into<String>) -> wire::Error {
+    wire::Error::new(wire::ErrorCode::FailedPrecondition, words.into())
+}
+
+/// The next message the app says on a call that goes both ways.
+async fn said(written: &Written) -> Request {
+    std::future::poll_fn(|_| match written.borrow_mut().pop_front() {
+        Some(said) => Poll::Ready(said),
+        None => Poll::Pending,
+    })
+    .await
+}
+
+/// Answers a call about sandboxes; None for any other.
+pub(crate) fn answer(
+    here: &Here,
+    request: Request,
+    written: Written,
+) -> Result<Answering, Request> {
+    let kept = here.shell.sandboxes.clone();
+    let on = kept.borrow().on;
+    let is_theirs = matches!(
+        request,
+        Request::Sandboxes(_)
+            | Request::ConnectSandboxProvider(_)
+            | Request::SignInForSandboxes(_)
+            | Request::WantAwake(_)
+            | Request::FindEnvFiles(_)
+            | Request::PreviewDeleteSandbox(_)
+            | Request::DisconnectSandboxProvider(_)
+            | Request::StartTask(_)
+            | Request::StartWithoutSetup(_)
+            | Request::SetUpRepository(_)
+            | Request::SetRepositorySize(_)
+            | Request::UseBiggerMachine(_)
+            | Request::SleepNow(_)
+            | Request::DeleteSandbox(_)
+            | Request::ShareEnvFiles(_)
+            | Request::SetEnvFile(_)
+            | Request::SetDeviceYours(_)
+            | Request::RecoverMachine(_)
+            | Request::DeleteMachine(_)
+            | Request::ListStartPoints(_)
+    );
+    if !is_theirs {
+        return Err(request);
+    }
+    if !on {
+        return Ok(one(async { Err(no_such_service()) }));
+    }
+    macro_rules! done {
+        ($call:ident) => {{
+            let refuses = {
+                let mut kept = kept.borrow_mut();
+                kept.asked.push(request.clone());
+                kept.refuses.take()
+            };
+            one(async move {
+                match refuses {
+                    Some(words) => Err(refused(words)),
+                    None => Ok(Response::$call(Box::default())),
+                }
+            })
+        }};
+    }
+    Ok(match &request {
+        Request::Sandboxes(_) => {
+            let mut told = None;
+            Box::pin(poll_fn(move |_| {
+                let kept = kept.borrow();
+                if told == Some(kept.version) {
+                    return Poll::Pending;
+                }
+                told = Some(kept.version);
+                let said = Response::Sandboxes(Box::new(kept.said.clone()));
+                Poll::Ready(Some(Ok(said)))
+            }))
+        }
+        Request::WantAwake(want) => {
+            // Held for as long as the call is.
+            struct Wanted(Kept, Vec<u8>);
+            impl Drop for Wanted {
+                fn drop(&mut self) {
+                    let mut kept = self.0.borrow_mut();
+                    let at = kept.awake.iter().position(|id| *id == self.1);
+                    at.map(|at| kept.awake.remove(at));
+                }
+            }
+            kept.borrow_mut().awake.push(want.sandbox_id.clone());
+            let wanted = Wanted(kept, want.sandbox_id.clone());
+            let mut told = None;
+            Box::pin(poll_fn(move |_| {
+                let Wanted(kept, id) = &wanted;
+                let kept = kept.borrow();
+                let mut sandboxes = kept.said.sandboxes.iter();
+                let stands = sandboxes.find(|one| one.sandbox_id == *id);
+                let Some(stands) = stands.filter(|_| told != Some(kept.version)) else {
+                    return Poll::Pending;
+                };
+                told = Some(kept.version);
+                let said = wire::WantAwakeResponse {
+                    power: stands.power,
+                    trouble: stands.trouble,
+                    said: stands.said.clone(),
+                };
+                Poll::Ready(Some(Ok(Response::WantAwake(Box::new(said)))))
+            }))
+        }
+        Request::ConnectSandboxProvider(first) => {
+            let step = first.step.clone();
+            Box::pin(
+                unfold(
+                    (kept, written, step, false),
+                    async |(kept, written, step, over)| {
+                        use connect_sandbox_provider_request::Step;
+                        if over {
+                            return None;
+                        }
+                        let step = match step {
+                            Some(step) => step,
+                            None => loop {
+                                if let Request::ConnectSandboxProvider(next) = said(&written).await
+                                    && let Some(step) = next.step
+                                {
+                                    break step;
+                                }
+                            },
+                        };
+                        let (event, over) = match step {
+                            Step::Kind(_) => (Ok(Connected::KeyPage(KEY_PAGE.to_owned())), false),
+                            Step::Key(key) if kept.borrow().keys.contains(&key) => {
+                                (Ok(Connected::ProviderId(key.into_bytes())), true)
+                            }
+                            Step::Key(_) => {
+                                let words = "This key isn’t one of ours.".to_owned();
+                                (Ok(Connected::Refused(words)), false)
+                            }
+                            Step::ServerHostId(host) => match kept.borrow_mut().refuses.take() {
+                                Some(words) => (Err(refused(words)), true),
+                                None => (Ok(Connected::ProviderId(host)), true),
+                            },
+                        };
+                        let event = event.map(|event| {
+                            let event = Some(event);
+                            let said = wire::ConnectSandboxProviderResponse { event };
+                            Response::ConnectSandboxProvider(Box::new(said))
+                        });
+                        Some((event, (kept, written, None, over)))
+                    },
+                )
+                .boxed_local(),
+            )
+        }
+        Request::SignInForSandboxes(first) => {
+            use sign_in_for_sandboxes_request::Step;
+            let program = match &first.step {
+                Some(Step::Program(program)) => program.clone(),
+                _ => String::new(),
+            };
+            let pages: VecDeque<_> = {
+                let kept = kept.borrow();
+                kept.sign_ins
+                    .get(&program)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into()
+            };
+            let first = true;
+            Box::pin(
+                unfold(
+                    (pages, written, first, false),
+                    async |(mut pages, written, first, over)| {
+                        if over {
+                            return None;
+                        }
+                        if !first {
+                            said(&written).await;
+                        }
+                        let page = pages.pop_front();
+                        let over = page.is_none();
+                        let state = Some(page.map_or(Card::Done(true), Card::Page));
+                        let card = Some(wire::ProgramSignInCard { state });
+                        let said = wire::SignInForSandboxesResponse { card };
+                        let said = Response::SignInForSandboxes(Box::new(said));
+                        Some((Ok(said), (pages, written, false, over)))
+                    },
+                )
+                .boxed_local(),
+            )
+        }
+        Request::FindEnvFiles(find) => {
+            let found = kept.borrow().env.get(&find.repository).cloned();
+            let found = Response::FindEnvFiles(Box::new(found.unwrap_or_default()));
+            one(async move { Ok(found) })
+        }
+        Request::PreviewDeleteSandbox(look) => {
+            let holds = kept.borrow().holds.get(&look.sandbox_id).cloned();
+            let holds = Response::PreviewDeleteSandbox(Box::new(holds.unwrap_or_default()));
+            one(async move { Ok(holds) })
+        }
+        Request::ListStartPoints(list) => {
+            use wire::list_start_points_request::Of;
+            let (Some(Of::Folder(of)) | Some(Of::Repository(of))) = &list.of else {
+                return Ok(one(async { Err(no_such_service()) }));
+            };
+            let found = kept.borrow().start_points.get(of).cloned();
+            one(async move {
+                let found = found.ok_or_else(no_such_service)?;
+                Ok(Response::ListStartPoints(Box::new(found)))
+            })
+        }
+        Request::DisconnectSandboxProvider(_) => {
+            done!(DisconnectSandboxProvider)
+        }
+        Request::StartTask(_) => done!(StartTask),
+        Request::StartWithoutSetup(_) => {
+            done!(StartWithoutSetup)
+        }
+        Request::SetUpRepository(_) => done!(SetUpRepository),
+        Request::SetRepositorySize(_) => {
+            done!(SetRepositorySize)
+        }
+        Request::UseBiggerMachine(_) => done!(UseBiggerMachine),
+        Request::SleepNow(_) => done!(SleepNow),
+        Request::DeleteSandbox(_) => done!(DeleteSandbox),
+        Request::ShareEnvFiles(_) => done!(ShareEnvFiles),
+        Request::SetEnvFile(_) => done!(SetEnvFile),
+        Request::SetDeviceYours(_) => done!(SetDeviceYours),
+        Request::RecoverMachine(_) => done!(RecoverMachine),
+        Request::DeleteMachine(_) => done!(DeleteMachine),
+        other => unreachable!("{:?} is not about sandboxes", other.kind()),
+    })
+}

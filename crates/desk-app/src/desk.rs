@@ -25,7 +25,7 @@ use gui::window::{Around, Content, Input as Given, Life, Opening, Time};
 
 use crate::attach::attach;
 use crate::outside::{Leaving, Outside, Ready};
-use crate::pane::Pane;
+use crate::pane::{Pane, ReadsClip};
 use crate::reach::Reach;
 use crate::system::{self, Window};
 use crate::updates::Updates;
@@ -58,6 +58,8 @@ pub struct Desk {
     runtime: tokio::runtime::Runtime,
     pub main: Rc<Pane>,
     pub settings: Rc<Pane>,
+    /// Who waits for the words on the clipboard.
+    clip: ReadsClip,
     windows: OnceCell<[Window; 2]>,
     launch: Rc<Turns<Starting>>,
     asked: Rc<Cell<Option<Starts>>>,
@@ -90,7 +92,9 @@ impl Desk {
             turns(starting)
         };
         let launch = starting();
-        let (main, settings) = (Pane::new(launch.clone()), Pane::new(starting()));
+        let clip = ReadsClip::default();
+        let main = Pane::new(launch.clone(), clip.clone());
+        let settings = Pane::new(starting(), clip.clone());
         Self {
             for_ask: Cell::new(start.for_ask),
             start,
@@ -99,6 +103,7 @@ impl Desk {
             settings: Rc::new(settings),
             windows: OnceCell::new(),
             launch,
+            clip,
             asked,
             updates: Updates::new(),
             again: Cell::default(),
@@ -174,6 +179,7 @@ impl Desk {
             self.runtime.handle().clone(),
             self.start.kept.clone(),
             self.start.reach.clone(),
+            self.clip.clone(),
         ));
         let core = Rc::new(RefCell::new(Core::new(owned)));
         let view = |which, pane: &Rc<Pane>, window: &Window| {

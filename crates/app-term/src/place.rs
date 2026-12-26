@@ -778,8 +778,10 @@ impl Place {
                 }
             }
             Code::Enter if !key.ctrl && !key.alt => {
-                let page = (body.profiles.get(&profile))
-                    .map(|at| at.new_agent.view(&profile, &self.manner, cx.told()));
+                let page = (body.profiles.get(&profile)).map(|at| {
+                    at.new_agent
+                        .view(&profile, &self.manner, &at.sandboxes, cx.told())
+                });
                 if let Some(page) = page {
                     press(body, &page.enter, cx);
                 }

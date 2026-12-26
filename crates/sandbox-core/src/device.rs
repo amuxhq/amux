@@ -191,6 +191,12 @@ impl Device {
         self.trouble.as_ref()
     }
 
+    /// It never took what it was told, and is stopped and left until
+    /// [`Self::try_now`].
+    pub fn given_up(&self) -> bool {
+        self.given_up
+    }
+
     /// Where the machine was when the provider last said.
     pub fn power(&self) -> Option<Power> {
         match self.view {

@@ -17,6 +17,7 @@ use ui_state::AgentKey;
 use crate::cloud::SERVICE;
 use crate::here::Here;
 use crate::inside::{Device, Inside};
+use crate::sandboxes::Sandboxes;
 use crate::shell::Shell;
 use crate::{Place, gits, install};
 
@@ -210,6 +211,27 @@ impl Machine {
     /// which of the row's counters a summary covers.
     pub fn names_no_review_counter(&self) {
         self.here().shell.no_review_counter.set(true);
+    }
+
+    /// Changes what its daemon says of its sandboxes.
+    pub fn sandboxes(&self, change: impl FnOnce(&mut Sandboxes)) {
+        self.here().shell.sandboxes.borrow_mut().change(change);
+        self.place.work();
+        self.place.settle();
+    }
+
+    /// What was asked about its sandboxes, looked at.
+    pub fn of_sandboxes<R>(&self, look: impl FnOnce(&Sandboxes) -> R) -> R {
+        look(&self.here().shell.sandboxes.borrow())
+    }
+
+    /// Has it list a machine it is paired with as a sandbox of its own, as
+    /// it is from when an app next asks for the fleet.
+    pub fn has_as_a_sandbox(&self, machine: Machine, asleep: bool) {
+        let host = machine.host_id();
+        self.sandboxes(|at| {
+            at.hosts.insert(host, asleep);
+        });
     }
 
     /// What the device says of one of its providers.

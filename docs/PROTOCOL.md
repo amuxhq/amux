@@ -50,7 +50,7 @@ properties` lists every one. The main machines:
 | [Presence](#chapter-3-presence), [routing](#chapter-4-routing-and-failover) | presence and routing | presence from links; a claimed host is dialled; a host with a working route eventually reads online |
 | [Replica rows](JOURNAL_AND_STORE.md#own-rows-and-replica-rows) | replication | the block is contiguous; the block agrees with the origin; no row survives from another generation; the cursor is complete; a whole turn is the origin's; a finished turn never changes; a replica whose origin and link fall quiet becomes current |
 | [The family rule](#the-family-rule) | family and deliveries | no child is deleted by a stale listing; an outbox row is deleted only on accept; each report reaches its parent exactly once; nothing is owed after unpair; every descendant of a stopped parent eventually stops on every reachable host |
-| [Paths](#the-link-socket-and-its-paths) | the path machine | a path carries the link only after a probe on it was answered; the link leaves a working path only for one that skips the forwarders it goes through; the relay path stays ready while the link is direct; after a lapse no packet goes on a path across networks; if any path works the link eventually uses one |
+| [Paths](#the-link-socket-and-its-paths) | the path machine | a path carries the link only after a probe on it was answered; the link leaves a working path only for a better kind, an address before a byte stream before a forwarder; the relay path stays ready while the link is direct; after a lapse no packet goes on a path across networks; if any path works the link eventually uses one |
 | [Forwarding](#chapter-6-relay-forwarding-and-entitlement) | forwarding per pair | packets flow between two links only while both are up, on one account and paid, or both pinned; nothing is forwarded for a link not yet admitted, held packets included; a lapse or expiry removes every pair through the link and tells both ends |
 | All of them at once | composed net | several daemons and their agents, every machine's promises judged together under link, crash and loss faults |
 
@@ -596,10 +596,13 @@ online until its next call fails, and the redial backoff paces any repeat. A
 client releases what it held for the host when it reads online again.
 
 An SSH link reaches the far daemon through `amux internal ssh-link`, a hidden command the
-SSH session runs, which joins its stdio to the profile's `link.sock`. The QUIC
-handshake through it pins both hosts' keys as a direct one does; the far
-daemon takes the peer from the key it presented and refuses one it does not
-trust.
+SSH session runs, which joins its stdio to the profile's `link.sock`. At both
+ends the stream is a path of the profile's own socket, below, so the link is
+like any other: it moves to the local network once that reaches the peer, and
+a paired host is reached through it. The QUIC handshake pins both hosts' keys
+as a direct one does. What arrives on `link.sock` is a paired host's link or
+nothing: it never reaches pairing, even while a code is on show, since a
+program that can open the socket is not thereby one that may ask to pair.
 
 How much a link may have on its way is each end's own choice, and no part of
 the wire. Both use Copa (`crates/link-layer/src/link/congestion.rs`), which reads the
@@ -612,9 +615,9 @@ the new path is not judged by the old one's round trip.
 
 ### The link socket and its paths
 
-A profile has one UDP socket, bound to `[::]` dual-stack (`0.0.0.0` where the
-OS has no IPv6) on the port it had last, and every link it dials or answers
-over UDP is a QUIC connection on it (`crates/link-layer/src/link/socket.rs`). quinn
+Every link of a profile, over UDP or a byte stream, is on its one socket. The
+socket is UDP, bound to `[::]` dual-stack (`0.0.0.0` where the
+OS has no IPv6) on the port it had last (`crates/link-layer/src/link/socket.rs`). quinn
 never sees the network: it sends to a stand-in address, one per peer in the
 unique-local prefix `fd61:6d75:7800::/48`, and the socket puts each packet on
 the path carrying that peer's link. Arrivals are mapped back to the peer's
@@ -667,7 +670,8 @@ address it has left, says nothing of where the host dialled in from.
 
 A byte-stream path carries the same datagrams, each behind a two-byte
 big-endian length, so a frame holds at most 65,535 bytes. Each path gathers
-its frames into 64 KiB writes and reads its stream 64 KiB at a time.
+its frames into 64 KiB writes and reads its stream 64 KiB at a time. A stream
+that ends takes the link with it, unless the link has moved to another path.
 
 Which path carries a link is the path machine's decision, one per peer of the
 profile (`crates/path-core`, driven by `crates/link-layer/src/link/paths.rs`). Its
@@ -685,12 +689,12 @@ the machine probes it at once, twice if need be, half a second each (longer on
 a path whose round trips are). So a link whose path dies while it is in use is
 on another within three seconds. Only an answered probe lets a path
 carry the link, whose packets arriving on another path only prompt a probe
-there. Among working paths, one that skips the forwarders beats a forwarded
-one, then the lowest round trip, then IPv6 over IPv4. The link moves off a
-working path only to a better kind, from forwarded to direct, as soon as one
-answers; a path that stops working is left at once. Since a direct path is
-left only after two missed probes, two paths cannot trade the link back and
-forth faster than those take. While the
+there. Among working paths, one of the peer's addresses beats a byte stream,
+which beats a forwarder, then the lowest round trip, then IPv6 over IPv4. The
+link moves off a working path only to a better kind, as soon as one answers;
+a path that stops working is left at once. Since a better path is left only
+after two missed probes, two paths cannot trade the link back and forth faster
+than those take. While the
 link is direct the relay's path keeps being probed, so it is ready the moment
 the direct one fails. An address that falls silent is kept and probed until
 the peer stops listing it, so a link returns to it after an outage of any

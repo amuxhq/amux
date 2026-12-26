@@ -16,7 +16,7 @@ pub use io::{
     TUNNEL_PRIORITY,
 };
 pub(crate) use memory::ShutdownIo;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub use pairing::pairing_quic_client_config;
 pub use pairing::{PairingQuic, pairing_quic_channel, pairing_quic_channel_through};
 pub use relay_tls::{

@@ -154,11 +154,13 @@ pub mod harness {
     pub use link_layer::identity::{
         DeviceIdentity, device_key_path, load_or_create_device_identity_in,
     };
-    pub use link_layer::link::ByteStream;
+    pub use link_layer::link::quic::DEVICE_SERVER_NAME;
     pub use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
+    pub use link_layer::link::{ByteStream, LinkEndpoint};
     pub use link_layer::routing::LiveRoute;
     pub use link_layer::transport::{
-        relay_quic_client_config_with_roots, relay_quic_server_config_from_der,
+        pairing_quic_client_config, relay_quic_client_config_with_roots,
+        relay_quic_server_config_from_der,
     };
 
     pub use crate::api::testing::{Calling, InMemory, Served, served_as};

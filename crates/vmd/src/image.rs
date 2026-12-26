@@ -200,6 +200,17 @@ pub async fn ready(images: &Path, name: &str, said: impl Fn(String)) -> Result<P
     Ok(dir)
 }
 
+/// Deletes every image but `current`. Machines have disks of their own.
+pub fn keep_only(images: &Path, current: &Path) -> Result<()> {
+    for entry in fs::read_dir(images)? {
+        let path = entry?.path();
+        if path != current {
+            clear(&path)?;
+        }
+    }
+    Ok(())
+}
+
 /// Writes a download to `file`, and refuses it unless `right` knows its hash.
 pub async fn download<H: sha2::Digest>(
     mut answer: reqwest::Response,

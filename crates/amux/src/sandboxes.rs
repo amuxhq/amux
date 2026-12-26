@@ -101,10 +101,11 @@ fn choose(what: &str, suggested: u64, free: u64, ask: bool) -> Result<u64> {
 fn turn_off(yes: bool) -> Result<()> {
     let sandboxes = vmd::sandboxes()?;
     if !sandboxes.is_empty() && !yes {
-        println!(
-            "This deletes {} sandboxes and all the work in them that isn't pushed.",
-            sandboxes.len()
-        );
+        let these = match sandboxes.len() {
+            1 => "the sandbox on this server and all the work in it".to_owned(),
+            count => format!("{count} sandboxes and all the work in them"),
+        };
+        println!("This deletes {these} that isn't pushed.");
         print!("Continue? [y/N] ");
         std::io::stdout().flush()?;
         let mut typed = String::new();

@@ -27,12 +27,12 @@ fi
 [ -e /run/noise ] || head -c 100M /dev/urandom > /run/noise
 md5sum < /run/noise > /run/noise.sum
 cat > /run/busy.sh <<'X'
-( i=0; while :; do i=$((i+1)); echo $i > /run/count; sleep .05; done ) &
+( i=0; while :; do i=$((i+1)); echo $i > /run/count.new; mv /run/count.new /run/count; sleep .05; done ) &
 ( while :; do runuser -u postgres -- pgbench -n -c 2 -T 600; sleep .2; done ) &
 i=$(runuser -u postgres -- psql -qAtc 'select coalesce(max(n),0) from ledger')
 while :; do
   i=$((i+1))
-  runuser -u postgres -- psql -qc "insert into ledger values ($i)" && echo $i > /run/ledger
+  runuser -u postgres -- psql -qc "insert into ledger values ($i)" && echo $i > /run/ledger.new && mv /run/ledger.new /run/ledger
   sleep .02
 done
 X

@@ -702,10 +702,15 @@ impl Daemon {
                 }
                 Ok(())
             }
-            Some(inventory_event::Of::Agent(agent)) => match self.listed_by(host, agent) {
-                Some(agent) => self.replica_changed(&agent, out),
-                None => Ok(()),
-            },
+            Some(inventory_event::Of::Agent(agent)) => {
+                let generation = inventory.generation;
+                match self.listed_by(host, agent) {
+                    Some(agent) => self
+                        .heard_from(host, generation)
+                        .and_then(|()| self.replica_changed(&agent, out)),
+                    None => Ok(()),
+                }
+            }
             Some(inventory_event::Of::AgentRemoved(removed)) => {
                 self.replica_removed(&AgentKey::new(host.0, removed.agent_id), out)
             }
@@ -850,7 +855,10 @@ impl Daemon {
     /// rule for this host's own agents whose parent lives there, whatever
     /// happened while the hosts were apart: a parent listed as exited stops
     /// every live child here, however lately it was made, since an exited
-    /// row is definitive. A parent missing from the listing deletes only
+    /// row is definitive. A host never heard from that lists no agent at all
+    /// is a sandbox still making its first: the chat awaited of it is kept,
+    /// and the host stays unheard until it lists one. A parent missing from
+    /// the listing deletes only
     /// `children`, the agents that existed before the listing was asked
     /// for: a child made since may belong to a parent made so lately the
     /// listing predates it, and the live stream speaks for that parent. A
@@ -870,26 +878,20 @@ impl Daemon {
             .iter()
             .map(|agent| agent.agent_id.as_slice())
             .collect();
-        let unlisted: Vec<AgentKey> = self
+        let mut unlisted: Vec<AgentKey> = self
             .store
             .agents()?
             .into_iter()
             .map(|row| row.agent)
             .filter(|key| key.host == host.0 && !listed_keys.contains(key.agent.as_slice()))
             .collect();
-        if let Some(generation) = generation
-            && self.store.host_generation(&host.0)? != Some(generation)
+        if listed.is_empty()
+            && !unlisted.is_empty()
+            && self.store.host_generation(&host.0)?.is_none()
         {
-            // The replicas are not this stream's to reset: each source
-            // resumes after its cursor naming the generation it was taken
-            // under, and the origin answers the old one with a fresh tail.
-            // An exited agent's source had settled and would not look
-            // again; the sweep opens it again for that reset.
-            tracing::info!(host = %crate::hex(&host.0), generation, "the host came back under a new generation");
-            self.store.record_host_generation(&host.0, generation)?;
-            self.sources.settled.retain(|key| key.host != host.0);
-            self.sources.settling.retain(|key| key.host != host.0);
-            self.touched.host_set = true;
+            unlisted.clear();
+        } else {
+            self.heard_from(host, generation)?;
         }
         for key in &unlisted {
             self.drop_replica(key, true, out)?;
@@ -954,6 +956,27 @@ impl Daemon {
         // what it is to be told.
         self.deliveries_due();
         self.introductions_due();
+        Ok(())
+    }
+
+    /// Keeps the generation `host` said it is in.
+    fn heard_from(&mut self, host: HostId, generation: Option<u64>) -> Result<(), StoreError> {
+        let Some(generation) = generation else {
+            return Ok(());
+        };
+        if self.store.host_generation(&host.0)? == Some(generation) {
+            return Ok(());
+        }
+        // The replicas are not this stream's to reset: each source
+        // resumes after its cursor naming the generation it was taken
+        // under, and the origin answers the old one with a fresh tail.
+        // An exited agent's source had settled and would not look
+        // again; the sweep opens it again for that reset.
+        tracing::info!(host = %crate::hex(&host.0), generation, "the host is in a new generation");
+        self.store.record_host_generation(&host.0, generation)?;
+        self.sources.settled.retain(|key| key.host != host.0);
+        self.sources.settling.retain(|key| key.host != host.0);
+        self.touched.host_set = true;
         Ok(())
     }
 
@@ -2234,6 +2257,58 @@ mod tests {
             await_chat(&mut daemon, 903, "late", Idle),
             Some(("its own".to_owned(), Unspecified))
         );
+    }
+
+    /// A sandbox may be linked to before it has made the agent it is for. Its
+    /// chat stays, with whoever reads it, however often the sandbox lists
+    /// nothing, and once it has listed the agent a listing without it is the
+    /// end of the chat.
+    #[test]
+    fn a_sandboxs_chat_outlasts_a_listing_from_before_its_agent_was_made() {
+        let mut daemon = daemon();
+        let mut inventory = following(&mut daemon);
+        let chat = ClientRequest::AwaitChat(Box::new(listed(wire::Lifecycle::Live)));
+        let reads = ClientRequest::SubscribeSession {
+            agent_id: THEIRS.to_vec(),
+            tail: 10,
+        };
+        for (call, request) in [(CallId(900), chat), (WATCHING, reads)] {
+            step(&mut daemon, Input::ClientCall { call, request });
+        }
+        let entry = || {
+            inventory_event::Of::Host(wire::HostEntry {
+                generation: 1,
+                ..wire::HostEntry::default()
+            })
+        };
+        let caught_up = || inventory_event::Of::CaughtUp(CaughtUp::default());
+        let own = || inventory_event::Of::Agent(listed(wire::Lifecycle::Live));
+        // Each listing of the sandbox's, then what its stream says after it,
+        // and whether the chat is there still.
+        for (listing, then, kept) in [
+            (vec![entry(), caught_up()], None, true),
+            (vec![entry(), caught_up()], Some(own()), true),
+            (vec![entry(), caught_up()], None, false),
+        ] {
+            let mut out = Vec::new();
+            for of in listing.into_iter().chain(then) {
+                out.extend(step(&mut daemon, inventory_event(inventory, of)));
+            }
+            assert_eq!(daemon.store.agent(&key()).unwrap().is_some(), kept);
+            let ended = out
+                .iter()
+                .any(|output| matches!(output, Output::EndCall { call: WATCHING, .. }));
+            assert_eq!(ended, !kept, "{out:?}");
+            if kept {
+                let lagged = inventory_event::Of::Lagged(wire::Lagged::default());
+                let again = step(&mut daemon, inventory_event(inventory, lagged));
+                inventory = calls(&again)
+                    .iter()
+                    .find(|(_, request)| matches!(request, PeerRequest::FollowAgents))
+                    .expect("it asks for the listing afresh")
+                    .0;
+            }
+        }
     }
 
     /// The calls the step made of `PEER`.

@@ -866,5 +866,6 @@ async fn a_real_claude_sets_a_repository_up() {
             "files with it, and programs left running"
         );
     }
+    drop(desk);
     story.world.end().await;
 }

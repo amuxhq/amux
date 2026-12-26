@@ -56,12 +56,12 @@ pub struct Real {
     /// real Claude and Codex, for the stories about those.
     #[serde(default)]
     pub real_agents: bool,
-    /// A repository of a test's own, `github.com/<owner>/<name>`, which its
-    /// machines clone with a key that opens nothing else.
+    /// The repository a real agent sets up, `github.com/<owner>/<name>`.
     #[serde(default)]
     pub repository: String,
+    /// A key that opens that one and nothing else, where it is private.
     #[serde(default)]
-    pub repository_key: PathBuf,
+    pub repository_key: Option<PathBuf>,
 }
 
 impl Real {
@@ -255,9 +255,10 @@ impl OnReal {
             at,
             pack: real.pack.clone(),
             real_agents: real.real_agents,
-            repository: real.repository.strip_prefix("github.com/").map(|name| {
-                let key = std::fs::read(&real.repository_key).expect("the repository's key");
-                (name.to_owned(), key)
+            repository: real.repository_key.as_ref().map(|key| {
+                let name = real.repository.strip_prefix("github.com/");
+                let name = name.expect("a repository on GitHub").to_owned();
+                (name, std::fs::read(key).expect("the repository's key"))
             }),
             script,
             idle,

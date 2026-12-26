@@ -336,9 +336,9 @@ stories in it are for real machines alone, and do nothing without: a disk kept
 with nothing on it of what its person gave, a disk with a secret on it that
 isn't kept, and a real Claude that sets up a repository it never saw. Run one
 by its whole name, as `spec_set_up::a_real_disk_is_kept`. The last needs
-`"real_agents": true`, a `repository` (`github.com/<owner>/<name>`) with a
-`repository_key` that opens it and nothing else, and `"works_secs": 1500`. It
-spends minutes of a Claude plan.
+`"real_agents": true`, a `repository` (`github.com/<owner>/<name>`), where that
+is private a `repository_key` that opens it and nothing else, and
+`"works_secs": 1500`. It spends minutes of a Claude plan.
 
 The devices are on this computer and the machines are on the internet, so they
 need an account service and a relay both can reach, with a paid account there.

@@ -999,8 +999,9 @@ impl Daemon {
         self.parent_changed(key, ParentSays::Deleted, out)
     }
 
-    /// Keeps the chat a sandbox is about to have, unless the sandbox, or a
-    /// device that heard from it, has said something of it already.
+    /// Keeps a chat of a sandbox this host has never heard from. Said again,
+    /// it changes what the person calls the chat and how they filed it, and
+    /// not what it is taken to be at.
     pub(crate) fn await_chat(
         &mut self,
         call: CallId,
@@ -1008,8 +1009,23 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
         let host = HostId::from_slice(&agent.host_id).filter(|host| self.sources.trusts(*host));
-        if host.is_some() && self.store.agent_by_id(&agent.agent_id)?.is_none() {
-            self.put_replica_row(agent, out)?;
+        if host.is_some() && self.store.host_generation(&agent.host_id)?.is_none() {
+            let said = from_wire(agent);
+            match self.store.agent_by_id(&agent.agent_id)? {
+                None => self.put_replica(&said, out)?,
+                Some(held) if held.agent == said.agent => {
+                    let row = AgentRow {
+                        name: said.name,
+                        title: said.title,
+                        filing: said.filing,
+                        ..held.clone()
+                    };
+                    if row != held {
+                        self.put_replica(&row, out)?;
+                    }
+                }
+                Some(_) => {}
+            }
         }
         out.push(Output::EndCall {
             call,
@@ -1023,15 +1039,18 @@ impl Daemon {
         agent: &Agent,
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
-        let row = from_wire(agent);
+        self.put_replica(&from_wire(agent), out)
+    }
+
+    fn put_replica(&mut self, row: &AgentRow, out: &mut Vec<Output>) -> Result<(), StoreError> {
         if row.lifecycle != wire::Lifecycle::Exited as i32 {
             let key = Key::from(&row.agent);
             self.sources.settled.remove(&key);
             self.sources.settling.remove(&key);
         }
-        self.store.put_agent(&row)?;
+        self.store.put_agent(row)?;
         self.publish_row(&row.agent, out)?;
-        self.recount_from(row.parent, out)
+        self.recount_from(row.parent.clone(), out)
     }
 
     fn drop_replica(
@@ -2127,14 +2146,19 @@ mod tests {
         assert_eq!(kept.name, "mine");
     }
 
-    /// The chat is listed from the start, and once the sandbox lists it
-    /// itself nothing said before changes it.
+    /// The chat is listed from the start, by the name its person last gave it
+    /// and as what this device takes it to be at, and once the sandbox lists it
+    /// itself nothing others say of it changes that.
     #[test]
     fn a_sandboxs_chat_is_listed_before_the_sandbox_is_there() {
         let mut daemon = daemon();
-        let await_chat = |daemon: &mut Daemon, call, name: &str| {
+        let await_chat = |daemon: &mut Daemon, call, name: &str, phase: wire::Phase| {
             let agent = Agent {
                 name: name.into(),
+                status: Some(Box::new(wire::AgentStatus {
+                    phase: phase as i32,
+                    ..wire::AgentStatus::default()
+                })),
                 ..listed(wire::Lifecycle::Live)
             };
             let request = ClientRequest::AwaitChat(Box::new(agent));
@@ -2153,31 +2177,39 @@ mod tests {
                 }
             )));
             let row = daemon.store.agent(&key()).unwrap();
-            row.map(|row| row.name)
+            row.map(|row| (row.name, row.status.phase()))
         };
+        use wire::Phase::{Idle, Starting, Unspecified};
         assert_eq!(
-            await_chat(&mut daemon, 900, "early"),
+            await_chat(&mut daemon, 900, "early", Starting),
             None,
             "of no host known"
         );
         let inventory = following(&mut daemon);
-        assert_eq!(
-            await_chat(&mut daemon, 901, "waiting").as_deref(),
-            Some("waiting")
-        );
+        for (call, name, phase) in [(901, "waiting", Starting), (902, "renamed", Idle)] {
+            assert_eq!(
+                await_chat(&mut daemon, call, name, phase),
+                Some((name.to_owned(), Starting))
+            );
+        }
         let own = Agent {
             name: "its own".into(),
             ..listed(wire::Lifecycle::Live)
         };
+        let host = wire::HostEntry {
+            generation: 1,
+            ..wire::HostEntry::default()
+        };
         for of in [
+            inventory_event::Of::Host(host),
             inventory_event::Of::Agent(own),
             inventory_event::Of::CaughtUp(CaughtUp::default()),
         ] {
             step(&mut daemon, inventory_event(inventory, of));
         }
         assert_eq!(
-            await_chat(&mut daemon, 902, "late").as_deref(),
-            Some("its own")
+            await_chat(&mut daemon, 903, "late", Idle),
+            Some(("its own".to_owned(), Unspecified))
         );
     }
 

@@ -285,3 +285,18 @@ fn a_machine_made_after_its_sandbox_was_deleted_and_left_is_caught() {
         "left alone, a deleted sandbox has no machine",
     );
 }
+
+#[test]
+fn a_sandbox_woken_for_good_by_a_copy_that_is_wrong_is_caught() {
+    finds(
+        Plant::WakesForNothing,
+        SandboxLife {
+            messages: 3,
+            put_backs: 1,
+            asleep: true,
+            ..SandboxLife::quiet(Kind::Keeps)
+        },
+        By::Depth(20),
+        "left alone, everything comes to rest",
+    );
+}

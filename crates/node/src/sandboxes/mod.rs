@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use link_layer::trust::Role;
 use prost::Message as _;
+use sandbox_core::device::Heard;
 use sandbox_providers::SandboxProvider;
 use shared_values::List;
 use tokio::sync::{Notify, watch};
@@ -35,10 +36,12 @@ use crate::shared::sandboxes::{SANDBOX, entries, is_deleted, sandboxes};
 use crate::{HostId, pairing};
 
 mod asked;
+mod chat;
 mod task;
 mod tend;
 
 pub(crate) use asked::preview_delete;
+pub(crate) use chat::fetch;
 
 /// How one stands, as whoever waits for it is told.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,18 +67,11 @@ impl Standing {
     }
 }
 
-#[derive(Default)]
-struct Now {
-    /// What it last said of itself, while there is a link to it.
-    said: Option<SandboxState>,
-    /// It has linked and said what it has, since this device started.
-    heard: bool,
-}
-
 /// One sandbox, on this device.
 pub(crate) struct Unit {
     id: HostId,
-    now: Mutex<Now>,
+    /// What it last said of itself, while there is a link to it.
+    said: Mutex<Option<SandboxState>>,
     /// How many here want it awake.
     wants: watch::Sender<usize>,
     /// Something it depends on changed.
@@ -105,7 +101,7 @@ impl Unit {
     }
 
     fn says(&self, said: Option<SandboxState>) {
-        self.now.lock().unwrap().said = said;
+        *self.said.lock().unwrap() = said;
         self.ring.notify_one();
     }
 }
@@ -140,11 +136,13 @@ impl ProfileRuntime {
         tokio::spawn(async move {
             // Dropped with this one, which is aborted as the profile stops.
             let mut tasks = JoinSet::new();
+            tasks.spawn(chat::follow(runtime.clone()));
             loop {
                 let Some(me) = runtime.upgrade() else { return };
                 hosts.borrow_and_update();
                 changes.borrow_and_update();
                 me.trust_sandboxes().await;
+                me.list_chats().await;
                 for unit in me.find_sandboxes() {
                     tasks.spawn(tend::look_after(runtime.clone(), unit.clone()));
                     tasks.spawn(tend::listen(runtime.clone(), unit.clone()));
@@ -178,7 +176,7 @@ impl ProfileRuntime {
             units.entry(id).or_insert_with(|| {
                 let unit = Arc::new(Unit {
                     id,
-                    now: Mutex::default(),
+                    said: Mutex::default(),
                     wants: watch::Sender::default(),
                     ring: Notify::new(),
                     standing: watch::Sender::default(),
@@ -280,19 +278,21 @@ impl ProfileRuntime {
         }
     }
 
-    /// Whether there is something in the sandbox this device waits to hear:
-    /// the last it heard of a chat there is that it was at work, or it has
-    /// not `heard` from it at all and has no chat of its to show.
-    async fn waits_to_hear(&self, sandbox: HostId, heard: bool) -> bool {
+    /// How far this device has heard the chats of the sandbox that were at
+    /// work the last it heard of them; none where none was.
+    async fn heard_at_work(&self, sandbox: HostId) -> Option<Heard> {
         let of = sandbox.as_bytes().to_vec();
         let rows = self.read_store(move |store| store.agents()).await;
         let at_work = [wire::Phase::Starting as i32, wire::Phase::Working as i32];
-        let Ok(Ok(rows)) = rows else { return false };
-        let mut its = rows.iter().filter(|row| row.agent.host == of).peekable();
-        its.peek().is_none() && !heard
-            || its.any(|row| {
-                row.lifecycle == wire::Lifecycle::Live as i32 && at_work.contains(&row.status.phase)
+        let rows = rows.ok()?.ok()?;
+        rows.iter()
+            .filter(|row| {
+                row.agent.host == of
+                    && row.lifecycle == wire::Lifecycle::Live as i32
+                    && at_work.contains(&row.status.phase)
             })
+            .map(|row| (row.source_generation, row.source_cursor))
+            .reduce(|all, one| (all.0.max(one.0), all.1 + one.1))
     }
 }
 

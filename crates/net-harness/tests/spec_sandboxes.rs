@@ -529,6 +529,46 @@ async fn two_devices_each_keep_the_chat_through_its_sleeps() {
     world.end().await;
 }
 
+/// A device that was off all the while lists the chat as its person last
+/// named it, idle, and starts no machine for that. It does when the chat is
+/// opened, and then has it whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_never_heard_of_a_sandbox_lists_its_chat_and_leaves_it_asleep() {
+    let mut world = World::new(&["desk", "laptop"], quick(), two_turns()).await;
+    world.net.stop_daemon("laptop").await.unwrap();
+    world.start("desk").await;
+    world.until_says("desk", OPENED).await;
+    let desk = world.net.person("desk").await.unwrap();
+    desk.agent(&world.chat()).rename("the-shop").await.unwrap();
+    drop(desk);
+    until("the other devices to be told its name", || async {
+        let chat = world.shared("desk").unwrap().chat.unwrap();
+        (chat.name == "the-shop").then_some(()).ok_or(chat.name)
+    })
+    .await
+    .unwrap();
+    world.until_power(Power::Asleep).await;
+    world.net.restart_daemon("laptop").await.unwrap();
+    let listed = until("the laptop to list it", || async {
+        let runtime = world.net.runtime("laptop").unwrap();
+        let agent = world.agent;
+        let row = runtime.read_store(move |store| store.agent_by_id(agent.as_bytes()).unwrap());
+        row.await.unwrap().ok_or("no row")
+    })
+    .await
+    .unwrap();
+    assert_eq!(listed.name, "the-shop");
+    assert_eq!(listed.status.phase(), wire::Phase::Idle);
+    // It would be on its way up within a second.
+    for _ in 0..12 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(world.machines().await[0].power, Power::Asleep);
+    }
+    assert_eq!(world.generation("laptop").await, None);
+    world.until_says("laptop", OPENED).await;
+    world.end().await;
+}
+
 fn asks() -> Vec<Step> {
     vec![
         Step::Ask(Ask::Question {

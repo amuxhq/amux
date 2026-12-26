@@ -17678,6 +17678,10 @@ pub struct SharedSandbox {
     /// has lost its disk, or not got it back yet.
     #[prost(bool, tag = "7")]
     pub told: bool,
+    /// The chat it was started for, as a device that never heard from the
+    /// sandbox lists it. A device with a link to the sandbox keeps it right.
+    #[prost(message, optional, tag = "8")]
+    pub chat: ::core::option::Option<SharedChat>,
 }
 impl ::prost::Name for SharedSandbox {
     const NAME: &'static str = "SharedSandbox";
@@ -17687,6 +17691,36 @@ impl ::prost::Name for SharedSandbox {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SharedSandbox".into()
+    }
+}
+/// What a list of chats shows of one that is not at work. What it is at only
+/// the sandbox says.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SharedChat {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// The agent program it runs, as on `Agent`.
+    #[prost(string, tag = "2")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "4")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, tag = "5")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(int64, tag = "6")]
+    pub created_at_ms: i64,
+    #[prost(enumeration = "Filing", tag = "7")]
+    pub filing: i32,
+}
+impl ::prost::Name for SharedChat {
+    const NAME: &'static str = "SharedChat";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SharedChat".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SharedChat".into()
     }
 }
 /// What reaches the relay and sends pushes for one sandbox, and does nothing

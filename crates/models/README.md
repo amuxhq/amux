@@ -462,16 +462,20 @@ wherever it begins. While the world is explored the clock stands still and a
 wait may be over at any moment; a long while passes only as an action of
 its own, a bounded number of times.
 
-One thing is left out, because the code is known to get it wrong and is left
-so. The provider puts back an older disk, and nothing in the sandbox tells
-it so. If it then comes to the same generation as before, and writes as much
-as it lost, before a device that has a copy of what was lost links to it,
-that device asks for what follows its last item and is taken to be up to
-date. It goes on showing messages the sandbox no longer has, and if the last
-of them is one the agent never answered, it takes the agent to be at work
-and starts the sandbox again whenever it sleeps. In the model such a device
-notices, so that everything else after a put-back disk is still judged; in
-the code it does not.
+One thing the code is known to get wrong, and is left so. The provider puts
+back an older disk, and nothing in the sandbox tells it so. If it then comes
+to the same generation as before, and writes as much as it lost, before a
+device that has a copy of what was lost links to it, that device asks for
+what follows its last item and is taken to be up to date. It goes on showing
+messages the sandbox no longer has. The model has such a device do the same
+and marks it as misled, and only what its copy says is then not judged.
+
+If the last of those messages is one the agent never answered, that device
+takes the agent to be at work for good. A device starts a sandbox to hear
+more of a chat it last heard of as at work, so it would start this one again
+whenever it sleeps. It does so once: where the sandbox linked and nothing
+new came of it, it is left asleep until a person asks for it or something new
+is heard. That everything comes to rest is what shows it.
 
 Each mistake in `Plant` puts back a bug the design is meant to rule out, and
 a test shows that the model finds it. The properties are in

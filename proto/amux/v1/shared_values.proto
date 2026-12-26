@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/agent_service.proto";
+import "amux/v1/inventory.proto";
 import "amux/v1/link.proto";
 
 // The small list of named values a person's own devices share with each
@@ -170,6 +171,22 @@ message SharedSandbox {
   // Its machine has taken that key. One that comes up without it after this
   // has lost its disk, or not got it back yet.
   bool told = 7;
+  // The chat it was started for, as a device that never heard from the
+  // sandbox lists it. A device with a link to the sandbox keeps it right.
+  SharedChat chat = 8;
+}
+
+// What a list of chats shows of one that is not at work. What it is at only
+// the sandbox says.
+message SharedChat {
+  bytes agent_id = 1;
+  // The agent program it runs, as on `Agent`.
+  string provider = 2;
+  string name = 3;
+  optional string title = 4;
+  string folder = 5;
+  int64 created_at_ms = 6;
+  Filing filing = 7;
 }
 
 // What reaches the relay and sends pushes for one sandbox, and does nothing

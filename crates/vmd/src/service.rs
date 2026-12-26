@@ -201,13 +201,17 @@ impl Held {
     }
 
     fn told(&self) -> Told {
+        let (size, made_at_ms) = {
+            let made = lock(&self.made);
+            (made.size, made.at_ms)
+        };
         Told {
             name: self.machine.name.clone(),
             power: self.power(),
-            size: lock(&self.made).size,
+            size,
             address: self.machine.place.inside(),
             problem: lock(&self.work).problem.clone(),
-            made_at_ms: lock(&self.made).at_ms,
+            made_at_ms,
         }
     }
 }

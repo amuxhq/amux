@@ -19,7 +19,7 @@ use super::{Runtime, Standing};
 use crate::HostId;
 use crate::grpc::EventStream;
 use crate::runtime::ProfileRuntime;
-use crate::shared::env_files::env_paths;
+use crate::shared::files::file_paths;
 use crate::shared::providers::connected;
 use crate::shared::sandboxes::{
     answered, proposal, repositories, said_no, sandboxes, script, set_up,
@@ -76,7 +76,7 @@ fn repositories_now(list: &List) -> Vec<SandboxRepositoryStatus> {
             copies: set_up.copies,
             copy_standing: run.standing,
             set_up: script(list, address),
-            env_paths: env_paths(list, address),
+            file_paths: file_paths(list, address),
             not_set_up: not_set_up.unwrap_or_default(),
             not_set_up_chat: chat,
             sets_up_first: sets_up_first(list, address),

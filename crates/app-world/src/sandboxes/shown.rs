@@ -118,7 +118,7 @@ impl Sandboxes {
     pub fn in_use(&mut self) {
         self.all_well();
         self.said.sign_ins[1].works = false;
-        self.said.repositories[0].env_paths = vec![".env".to_owned()];
+        self.said.repositories[0].file_paths = vec![".env".to_owned()];
         let site = &mut self.said.repositories[1];
         (site.copies, site.set_up) = (Vec::new(), None);
         site.not_set_up = "The database needs a file only your team has.".to_owned();
@@ -181,15 +181,15 @@ impl Sandboxes {
     pub fn first(&mut self) {
         self.all_well();
         self.said.repositories.clear();
-        let file = |path: &str, picked| wire::FoundEnvFile {
+        let file = |path: &str, picked| wire::FoundFile {
             path: path.to_owned(),
             picked,
         };
-        let found = wire::FindEnvFilesResponse {
+        let found = wire::FindFilesResponse {
             files: vec![file(".env", true), file(".env.production", false)],
             has_script: false,
         };
-        self.env.insert(SHOP.to_owned(), found);
+        self.files.insert(SHOP.to_owned(), found);
     }
 
     /// This sandbox has work that is nowhere else.
@@ -219,7 +219,7 @@ impl Sandboxes {
             "sign-in/claude".to_owned(),
             "sign-in/github".to_owned(),
             format!("sandbox-provider/{boat}"),
-            format!("env/{SHOP}/.env"),
+            format!("file/{SHOP}//.env"),
         ];
     }
 }

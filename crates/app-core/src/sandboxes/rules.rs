@@ -1,7 +1,7 @@
 use wire::{SandboxPower, SandboxTrouble, SubscribeSandboxesResponse as Said};
 
 use super::connect::Connecting;
-use super::env::EnvFiles;
+use super::files::RepositoryFiles;
 use super::server::{Choosing, Done};
 use super::signing::Signing;
 use super::{Doing, Known, ProviderKind, Sandboxes, SandboxesAct, Sent, Sheet, Trying, words};
@@ -54,32 +54,36 @@ impl Sandboxes {
             SandboxesAct::ViewScript(repository) => {
                 self.sheet = Some(Sheet::Script(repository));
             }
-            SandboxesAct::FindEnv(repository) => {
-                self.sheet = Some(Sheet::Env(EnvFiles::find(profile, repository, cx)));
+            SandboxesAct::FindFiles(repository) => {
+                self.sheet = Some(Sheet::Files(RepositoryFiles::find(profile, repository, cx)));
             }
-            SandboxesAct::TurnEnv { path, on } => {
-                if let Some(Sheet::Env(files)) = &mut self.sheet {
+            SandboxesAct::TurnFile { path, on } => {
+                if let Some(Sheet::Files(files)) = &mut self.sheet {
                     files.turn(path, on);
                 }
             }
-            SandboxesAct::ShareEnv => {
-                if let Some(Sheet::Env(files)) = &self.sheet {
+            SandboxesAct::ShareFiles => {
+                if let Some(Sheet::Files(files)) = &self.sheet {
                     let (repository, paths) = (files.repository.clone(), files.picked());
                     if !paths.is_empty() {
                         self.sheet = None;
-                        self.share_env(profile, repository, paths, cx);
+                        self.share_files(profile, repository, paths, cx);
                     }
                 }
             }
-            SandboxesAct::ForgetEnv { repository, path } => {
-                let forget = wire::SetEnvFileRequest {
+            SandboxesAct::ForgetFile { repository, path } => {
+                let forget = wire::SetFileRequest {
                     repository: repository.clone(),
                     path: path.clone(),
                     contents: None,
                 };
-                let sent = Sent::SetEnv(cx.profile(profile).change(forget));
+                let sent = Sent::SetFile(cx.profile(profile).change(forget));
                 let not_done = format!("{path} wasn’t removed.");
-                self.goes(SandboxesAct::ForgetEnv { repository, path }, not_done, sent);
+                self.goes(
+                    SandboxesAct::ForgetFile { repository, path },
+                    not_done,
+                    sent,
+                );
             }
             SandboxesAct::OpenChat(sandbox) => {
                 let known = Known::of(profile, cx.told())?;
@@ -227,21 +231,21 @@ impl Sandboxes {
 
     /// Keeps these files of this device's checkout for the repository's
     /// sandboxes.
-    pub(crate) fn share_env(
+    pub(crate) fn share_files(
         &mut self,
         profile: &ProfileId,
         repository: String,
         paths: Vec<String>,
         cx: &mut Cx<'_>,
     ) {
-        let share = wire::ShareEnvFilesRequest {
+        let share = wire::ShareFilesRequest {
             repository: repository.clone(),
             paths,
         };
-        let sent = Sent::ShareEnv(cx.profile(profile).change(share));
+        let sent = Sent::ShareFiles(cx.profile(profile).change(share));
         let name = words::repository(&repository);
         let not_done = format!("The .env files of {name} weren’t shared.");
-        self.goes(SandboxesAct::ShareEnv, not_done, sent);
+        self.goes(SandboxesAct::ShareFiles, not_done, sent);
     }
 
     fn confirm(&mut self, profile: &ProfileId, cx: &mut Cx<'_>) {
@@ -313,7 +317,7 @@ impl Sandboxes {
                     self.sheet = None;
                 }
             }
-            Some(Sheet::Env(files)) => files.settle(cx),
+            Some(Sheet::Files(files)) => files.settle(cx),
             Some(Sheet::Server(it)) => {
                 let host = it.host.clone();
                 match it.settle(profile, cx) {

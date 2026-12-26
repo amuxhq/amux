@@ -67,7 +67,7 @@ async fn two_devices_agree_once_their_person_says_both_are_theirs() {
     say_yours(&net, "nova", "mac", true);
     say_yours(&net, "mac", "nova", false);
     set(&net, "mac", "sign-in/claude", "token");
-    set(&net, "nova", "env/shop/.env", "A=1");
+    set(&net, "nova", "file/shop//.env", "A=1");
     let mut client = edge(&net, "nova").peer(host_id(&net, "mac")).await.unwrap();
     let mut following = client
         .peer
@@ -82,18 +82,18 @@ async fn two_devices_agree_once_their_person_says_both_are_theirs() {
     assert!(following.message().await.unwrap().is_some());
     drop(following);
     until_holds(&net, "nova", "sign-in/claude", Some("token")).await;
-    until_holds(&net, "mac", "env/shop/.env", Some("A=1")).await;
+    until_holds(&net, "mac", "file/shop//.env", Some("A=1")).await;
     set(&net, "nova", "sign-in/claude", "newer");
     until_holds(&net, "mac", "sign-in/claude", Some("newer")).await;
 
     net.stop_daemon("nova").await.unwrap();
     let mac = net.runtime("mac").unwrap();
-    assert!(mac.shared().delete("env/shop/.env").unwrap());
+    assert!(mac.shared().delete("file/shop//.env").unwrap());
     drop(mac);
     set(&net, "mac", "sign-in/github", "new");
     net.restart_daemon("nova").await.unwrap();
     until_holds(&net, "nova", "sign-in/github", Some("new")).await;
-    until_holds(&net, "nova", "env/shop/.env", None).await;
+    until_holds(&net, "nova", "file/shop//.env", None).await;
     let lists = ["mac", "nova"].map(|host| {
         let runtime = net.runtime(host).unwrap();
         runtime.shared().read(Clone::clone)
@@ -199,9 +199,9 @@ async fn nothing_but_the_shared_list_holds_a_value_from_it() {
     both_yours(&net, "mac", "nova");
     set(&net, "mac", "sandbox-provider/one", PLANTED[0]);
     set(&net, "nova", "sign-in/claude", PLANTED[1]);
-    set(&net, "nova", "env/shop/.env", PLANTED[2]);
+    set(&net, "nova", "file/shop//.env", PLANTED[2]);
     set(&net, "mac", "sign-in/github", PLANTED[3]);
-    until_holds(&net, "mac", "env/shop/.env", Some(PLANTED[2])).await;
+    until_holds(&net, "mac", "file/shop//.env", Some(PLANTED[2])).await;
     until_holds(&net, "nova", "sign-in/github", Some(PLANTED[3])).await;
     let nova = net.runtime("nova").unwrap();
     nova.shared().delete("sign-in/github").unwrap();

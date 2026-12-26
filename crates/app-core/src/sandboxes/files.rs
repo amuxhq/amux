@@ -3,22 +3,22 @@
 
 use std::collections::BTreeMap;
 
-use super::{EnvTick, words};
+use super::{FileTick, words};
 use crate::Offer;
 use crate::kit::{Asked, Cx, Failure, ProfileId};
 
 #[derive(Debug)]
-pub(crate) struct EnvFiles {
+pub(crate) struct RepositoryFiles {
     pub(crate) repository: String,
-    asked: Option<Asked<wire::FindEnvFilesResponse>>,
-    found: Option<Result<wire::FindEnvFilesResponse, Failure>>,
+    asked: Option<Asked<wire::FindFilesResponse>>,
+    found: Option<Result<wire::FindFilesResponse, Failure>>,
     /// What the person changed of what was picked for them.
     turned: BTreeMap<String, bool>,
 }
 
-impl EnvFiles {
+impl RepositoryFiles {
     pub(crate) fn find(profile: &ProfileId, repository: String, cx: &mut Cx<'_>) -> Self {
-        let find = wire::FindEnvFilesRequest {
+        let find = wire::FindFilesRequest {
             repository: repository.clone(),
         };
         Self {
@@ -44,7 +44,7 @@ impl EnvFiles {
         found.as_ref().err().map(ToString::to_string)
     }
 
-    fn files(&self) -> &[wire::FoundEnvFile] {
+    fn files(&self) -> &[wire::FoundFile] {
         match &self.found {
             Some(Ok(found)) => &found.files,
             _ => &[],
@@ -59,7 +59,7 @@ impl EnvFiles {
         self.turned.insert(path, on);
     }
 
-    fn on(&self, file: &wire::FoundEnvFile) -> bool {
+    fn on(&self, file: &wire::FoundFile) -> bool {
         self.turned.get(&file.path).copied().unwrap_or(file.picked)
     }
 
@@ -69,10 +69,10 @@ impl EnvFiles {
         picked.map(|file| file.path.clone()).collect()
     }
 
-    pub(crate) fn ticks(&self, turn: impl Fn(String, bool) -> Offer) -> Vec<EnvTick> {
+    pub(crate) fn ticks(&self, turn: impl Fn(String, bool) -> Offer) -> Vec<FileTick> {
         let files = self.files().iter();
         files
-            .map(|file| EnvTick {
+            .map(|file| FileTick {
                 path: file.path.clone(),
                 on: self.on(file),
                 said: (!file.picked).then(|| words::LOOKS_LIKE_PRODUCTION.to_owned()),

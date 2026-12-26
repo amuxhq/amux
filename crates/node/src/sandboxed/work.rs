@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use daemon_core::workspaces::{Key, Kind, Plan, PlanRefusal, Planned, Removal, StartFrom};
-use sandbox_guest::{env_files, programs, scripts, sign_ins};
+use sandbox_guest::{files, programs, scripts, sign_ins};
 use wire::sandbox_config::Work;
 use wire::start_from::At as From;
 use wire::{
@@ -115,7 +115,7 @@ impl Sandboxed {
         self.at_step(SandboxStep::Cloning, String::new());
         self.prepare(repository)?;
         let folder = check_out(&work_folder(), repository, named, from)?;
-        put_env_files(&self.root, &config)?;
+        put_files(&self.root, &config)?;
         // Written by a setup, and in nobody's changes until its person wants it
         // in Git.
         for path in [scripts::SET_UP, scripts::RESUME] {
@@ -360,7 +360,7 @@ fn check_out(
 
 /// Puts the repository's `.env` files in its checkout, once there is one,
 /// and has Git not offer them: a repository may have forgotten to say so.
-pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), String> {
+pub(super) fn put_files(root: &Path, config: &SandboxConfig) -> Result<(), String> {
     let Some(repository) = &config.repository else {
         return Ok(());
     };
@@ -370,9 +370,9 @@ pub(super) fn put_env_files(root: &Path, config: &SandboxConfig) -> Result<(), S
     }
     let is_tracked = |path: &str| scripts::is_tracked(&folder, path);
     let (places, address) = (places(root), &repository.address);
-    env_files::apply(&places, &config.values, address, &folder, is_tracked)
+    files::apply(&places, &config.values, address, &folder, is_tracked)
         .map_err(|error| format!("putting its .env files in place: {error}"))?;
-    for path in env_files::env_paths(&config.values, &repository.address) {
+    for path in files::file_paths(&config.values, &repository.address) {
         scripts::leave_out(&folder, path)
             .map_err(|error| format!("keeping its .env files out of Git: {error}"))?;
     }

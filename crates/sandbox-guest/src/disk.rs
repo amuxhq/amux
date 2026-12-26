@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD};
 use prost::Message as _;
-use wire::{SharedEnvFile, SharedSignIn, SharedValue};
+use wire::{SharedFile, SharedSignIn, SharedValue};
+
+use crate::files::file_name;
 
 /// Shorter ones are anywhere by chance.
 const SHORTEST: usize = 8;
@@ -65,8 +67,8 @@ pub fn secrets(
                 value: value.into_bytes(),
             }));
         }
-        if let Some(path) = value.name.strip_prefix(&format!("env/{repository}/"))
-            && let Ok(file) = SharedEnvFile::decode(held)
+        if let Some(path) = value.name.strip_prefix(&file_name(repository, ""))
+            && let Ok(file) = SharedFile::decode(held)
         {
             let text = String::from_utf8_lossy(&file.contents);
             for (variable, value) in settings(&text) {
@@ -434,11 +436,11 @@ mod tests {
     }
 
     fn env_file(path: &str, text: &str) -> SharedValue {
-        let file = SharedEnvFile {
+        let file = SharedFile {
             contents: text.as_bytes().to_vec(),
         };
         SharedValue {
-            name: format!("env/github.com/acme/shop/{path}"),
+            name: format!("file/github.com/acme/shop//{path}"),
             stamp: None,
             value: Some(file.encode_to_vec()),
         }

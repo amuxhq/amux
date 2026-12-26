@@ -332,11 +332,11 @@ fn sandbox_first(page: &NewAgentView) -> El<Do> {
     maybe(sandbox.first.as_ref(), |first| {
         let title = span(format!("{} ", first.title), SMALL.weight(SEMIBOLD), TEXT);
         let said = rich([title].into_iter().chain(coded(&first.words)));
-        let ticks = first.env.iter().map(|file| {
+        let ticks = first.files.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
             tick(&file.path, more, file.on, offer(&file.turn))
         });
-        let files = maybe(first.env_words.as_ref(), |over| {
+        let files = maybe(first.files_words.as_ref(), |over| {
             column([
                 words(span(over.clone(), SMALL, SECONDARY)),
                 column(ticks.collect::<Vec<_>>()).gap(8.0),

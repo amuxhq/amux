@@ -11,9 +11,9 @@ use super::folders::in_repository;
 use super::view::{AgentChoice, act};
 use super::{NewAgent, NewAgentAct};
 use crate::kit::{Cx, Given, Listening, Ms, ProfileId, Told};
-use crate::sandboxes::env::EnvFiles;
+use crate::sandboxes::files::RepositoryFiles;
 use crate::sandboxes::{
-    EnvTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, words,
+    FileTick, Known, ProviderOffer, SandboxButton, SandboxNotice, Sandboxes, SandboxesAct, words,
 };
 use crate::{NewAgentChoices, Offer, Why};
 
@@ -164,9 +164,9 @@ pub struct FirstSandbox {
     pub title: String,
     /// What comes before the task there.
     pub words: String,
-    pub env: Vec<EnvTick>,
+    pub files: Vec<FileTick>,
     /// Said over the files; absent with none.
-    pub env_words: Option<String>,
+    pub files_words: Option<String>,
 }
 
 /// What was asked of the branches and pull requests there are.
@@ -441,9 +441,9 @@ impl NewAgent {
         })
     }
 
-    pub(super) fn turn_env(&mut self, path: String, on: bool) {
-        if let Some(env) = &mut self.env {
-            env.turn(path, on);
+    pub(super) fn turn_file(&mut self, path: String, on: bool) {
+        if let Some(files) = &mut self.files {
+            files.turn(path, on);
         }
     }
 
@@ -487,11 +487,11 @@ impl NewAgent {
                 })
         });
         self.points.settle(profile, of, cx);
-        if first.as_ref() != self.env.as_ref().map(|env| &env.repository) {
-            self.env = first.map(|repository| EnvFiles::find(profile, repository, cx));
+        if first.as_ref() != self.files.as_ref().map(|files| &files.repository) {
+            self.files = first.map(|repository| RepositoryFiles::find(profile, repository, cx));
         }
-        if let Some(env) = &mut self.env {
-            env.settle(cx);
+        if let Some(files) = &mut self.files {
+            files.settle(cx);
         }
         if place == RunsIn::Folder {
             self.close_start_from();
@@ -752,16 +752,19 @@ impl NewAgent {
             }
             .to_owned()
         };
-        let first = self.env.as_ref().filter(|env| !env.looking());
-        let first = first.map(|env| {
-            let files = env.ticks(|path, on| of(NewAgentAct::TurnEnv { path, on }));
+        let first = self.files.as_ref().filter(|files| !files.looking());
+        let first = first.map(|files| {
+            let ticks = files.ticks(|path, on| of(NewAgentAct::TurnFile { path, on }));
             FirstSandbox {
-                title: words::first_sandbox(words::repository(&env.repository)),
-                words: words::sets_up_first(words::repository(&env.repository), env.has_script()),
-                env_words: (!files.is_empty()).then(|| {
+                title: words::first_sandbox(words::repository(&files.repository)),
+                words: words::sets_up_first(
+                    words::repository(&files.repository),
+                    files.has_script(),
+                ),
+                files_words: (!ticks.is_empty()).then(|| {
                     "Sandboxes get these files. Agents will be able to read them.".to_owned()
                 }),
-                env: files,
+                files: ticks,
             }
         });
         Some(NewSandboxView {

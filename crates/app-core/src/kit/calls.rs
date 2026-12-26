@@ -69,7 +69,7 @@ macro_rules! with_calls {
             Converse Profile SandboxService connect_sandbox_provider ConnectSandboxProvider(wire::ConnectSandboxProviderRequest) -> wire::ConnectSandboxProviderResponse;
             Converse Profile SandboxService sign_in_for_sandboxes SignInForSandboxes(wire::SignInForSandboxesRequest) -> wire::SignInForSandboxesResponse;
             Listen Profile SandboxService want_awake WantAwake(wire::WantAwakeRequest) -> wire::WantAwakeResponse;
-            Ask Profile SandboxService find_env_files FindEnvFiles(wire::FindEnvFilesRequest) -> wire::FindEnvFilesResponse;
+            Ask Profile SandboxService find_files FindFiles(wire::FindFilesRequest) -> wire::FindFilesResponse;
             Ask Profile SandboxService preview_delete_sandbox PreviewDeleteSandbox(wire::PreviewDeleteSandboxRequest) -> wire::PreviewDeleteSandboxResponse;
             Change Profile SandboxService disconnect_sandbox_provider DisconnectSandboxProvider(wire::DisconnectSandboxProviderRequest) -> wire::DisconnectSandboxProviderResponse;
             Change Profile SandboxService start_task StartTask(wire::StartTaskRequest) -> wire::StartTaskResponse;
@@ -78,8 +78,8 @@ macro_rules! with_calls {
             Change Profile SandboxService use_bigger_machine UseBiggerMachine(wire::UseBiggerMachineRequest) -> wire::UseBiggerMachineResponse;
             Change Profile SandboxService sleep_now SleepNow(wire::SleepNowRequest) -> wire::SleepNowResponse;
             Change Profile SandboxService delete_sandbox DeleteSandbox(wire::DeleteSandboxRequest) -> wire::DeleteSandboxResponse;
-            Change Profile SandboxService share_env_files ShareEnvFiles(wire::ShareEnvFilesRequest) -> wire::ShareEnvFilesResponse;
-            Change Profile SandboxService set_env_file SetEnvFile(wire::SetEnvFileRequest) -> wire::SetEnvFileResponse;
+            Change Profile SandboxService share_files ShareFiles(wire::ShareFilesRequest) -> wire::ShareFilesResponse;
+            Change Profile SandboxService set_file SetFile(wire::SetFileRequest) -> wire::SetFileResponse;
             Change Profile SandboxService set_device_yours SetDeviceYours(wire::SetDeviceYoursRequest) -> wire::SetDeviceYoursResponse;
             Change Profile SandboxService recover_machine RecoverMachine(wire::RecoverMachineRequest) -> wire::RecoverMachineResponse;
             Change Profile SandboxService delete_machine DeleteMachine(wire::DeleteMachineRequest) -> wire::DeleteMachineResponse;

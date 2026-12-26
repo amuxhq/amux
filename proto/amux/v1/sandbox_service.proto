@@ -45,11 +45,11 @@ service SandboxService {
   // Signs a program in for every sandbox, on a sandbox of its own.
   rpc SignInForSandboxes(stream SignInForSandboxesRequest) returns (stream SignInForSandboxesResponse);
   // The .env files this device's checkout of a repository has.
-  rpc FindEnvFiles(FindEnvFilesRequest) returns (FindEnvFilesResponse);
+  rpc FindFiles(FindFilesRequest) returns (FindFilesResponse);
   // Keeps the named ones of them for the repository's sandboxes.
-  rpc ShareEnvFiles(ShareEnvFilesRequest) returns (ShareEnvFilesResponse);
+  rpc ShareFiles(ShareFilesRequest) returns (ShareFilesResponse);
   // Keeps, or forgets, one file as the person wrote it.
-  rpc SetEnvFile(SetEnvFileRequest) returns (SetEnvFileResponse);
+  rpc SetFile(SetFileRequest) returns (SetFileResponse);
   // Says whether a paired device is this person's, and so may hold every
   // sign-in, provider key and .env file.
   rpc SetDeviceYours(SetDeviceYoursRequest) returns (SetDeviceYoursResponse);
@@ -123,7 +123,7 @@ message SandboxRepositoryStatus {
   repeated PreparedCopy copies = 3;
   // What new sandboxes are set up with, where a person said yes to it.
   SharedSetUpScript set_up = 4;
-  repeated string env_paths = 5;
+  repeated string file_paths = 5;
   // How the making of its newest copy stands.
   SetUpStanding copy_standing = 6;
   // Why it could not be set up, and the chat that says more; empty where it
@@ -328,13 +328,13 @@ message SetDeviceYoursRequest {
 
 message SetDeviceYoursResponse {}
 
-message FindEnvFilesRequest {
+message FindFilesRequest {
   string repository = 1;
 }
 
-message FindEnvFilesResponse {
+message FindFilesResponse {
   // Empty where this device has no checkout of the repository.
-  repeated FoundEnvFile files = 1;
+  repeated FoundFile files = 1;
   // That checkout says itself how to set the repository up, in
   // `.agents/setup`.
   bool has_script = 2;
@@ -342,28 +342,28 @@ message FindEnvFilesResponse {
 
 // A file by name alone: what is in it stays on the computer until its
 // person picks it.
-message FoundEnvFile {
+message FoundFile {
   // Inside the repository: `apps/web/.env.local`.
   string path = 1;
   // It is offered picked. One for production is not.
   bool picked = 2;
 }
 
-message ShareEnvFilesRequest {
+message ShareFilesRequest {
   string repository = 1;
   repeated string paths = 2;
 }
 
-message ShareEnvFilesResponse {}
+message ShareFilesResponse {}
 
-message SetEnvFileRequest {
+message SetFileRequest {
   string repository = 1;
   string path = 2;
   // Absent: the file is taken away.
   optional bytes contents = 3;
 }
 
-message SetEnvFileResponse {}
+message SetFileResponse {}
 
 message RecoverMachineRequest {
   bytes provider_id = 1;

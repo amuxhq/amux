@@ -31,12 +31,12 @@ pub type WriteError = rusqlite::Error;
 
 /// A [`List`] and the file that keeps it. The list never holds what the file
 /// refused.
-pub struct SharedFile {
+pub struct ListFile {
     conn: Connection,
     list: List,
 }
 
-impl SharedFile {
+impl ListFile {
     /// Opens the list at `path`, or starts an empty one there.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
         let mut conn = Connection::open(path)?;
@@ -119,7 +119,7 @@ mod tests {
     fn a_reopened_list_is_the_one_that_was_kept() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("shared.sqlite");
-        let mut file = SharedFile::open(&path).unwrap();
+        let mut file = ListFile::open(&path).unwrap();
         for (name, value, at) in [
             ("sign-in/claude", Some("token"), 1),
             ("sign-in/github", Some("token"), 1),
@@ -131,7 +131,7 @@ mod tests {
         }
         let kept = file.list().clone();
         drop(file);
-        assert_eq!(SharedFile::open(&path).unwrap().list(), &kept);
+        assert_eq!(ListFile::open(&path).unwrap().list(), &kept);
         assert_eq!(kept.get("sign-in/github"), None);
         assert!(kept.entry("sign-in/github").is_some());
     }
@@ -143,9 +143,6 @@ mod tests {
         let other = Connection::open(&path).unwrap();
         other.execute_batch("CREATE TABLE agents (id);").unwrap();
         drop(other);
-        assert!(matches!(
-            SharedFile::open(&path),
-            Err(OpenError::Foreign(_))
-        ));
+        assert!(matches!(ListFile::open(&path), Err(OpenError::Foreign(_))));
     }
 }

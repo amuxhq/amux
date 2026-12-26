@@ -48,7 +48,7 @@ use wire::ByteKey;
 use crate::NewAgentChoices;
 use crate::kit::{ChatId, Edit, Failure, Field, NotSent};
 use crate::message::{Message, MessageAct, NotAttached};
-use crate::sandboxes::env::EnvFiles;
+use crate::sandboxes::files::RepositoryFiles;
 pub use crate::{FolderChoice, NewAgentPick};
 
 /// What differs between apps in how an agent is started.
@@ -118,7 +118,7 @@ pub enum NewAgentAct {
     /// What a sandbox runs on, by the provider's id.
     RunOn(ByteKey),
     /// Whether the repository's sandboxes get this .env file.
-    TurnEnv {
+    TurnFile {
         path: String,
         on: bool,
     },
@@ -211,7 +211,7 @@ pub struct NewAgent {
     offers: Offers,
     points: Points,
     /// The .env files of a repository that has had no sandbox.
-    env: Option<EnvFiles>,
+    files: Option<RepositoryFiles>,
     choosing_from: bool,
     /// What a branch or a pull request is looked for by.
     searching: Field,

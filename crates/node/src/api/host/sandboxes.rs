@@ -16,16 +16,15 @@ use wire::{
     AnswerSetUpRequest, AnswerSetUpResponse, ConnectSandboxProviderRequest,
     ConnectSandboxProviderResponse, DeleteMachineRequest, DeleteMachineResponse,
     DeleteSandboxRequest, DeleteSandboxResponse, DisconnectSandboxProviderRequest,
-    DisconnectSandboxProviderResponse, ErrorCode, FindEnvFilesRequest, FindEnvFilesResponse,
+    DisconnectSandboxProviderResponse, ErrorCode, FindFilesRequest, FindFilesResponse,
     PreviewDeleteSandboxRequest, PreviewDeleteSandboxResponse, ProposeSetUpRequest,
     ProposeSetUpResponse, RecoverMachineRequest, RecoverMachineResponse, SandboxProviderKind,
-    SetDeviceYoursRequest, SetDeviceYoursResponse, SetEnvFileRequest, SetEnvFileResponse,
-    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareEnvFilesRequest,
-    ShareEnvFilesResponse, SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest,
-    SleepNowResponse, StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest,
-    SubscribeSandboxesResponse, UseBiggerMachineRequest, UseBiggerMachineResponse,
-    WantAwakeRequest, WantAwakeResponse, connect_sandbox_provider_request,
-    sign_in_for_sandboxes_request,
+    SetDeviceYoursRequest, SetDeviceYoursResponse, SetFileRequest, SetFileResponse,
+    SetRepositorySizeRequest, SetRepositorySizeResponse, ShareFilesRequest, ShareFilesResponse,
+    SignInForSandboxesRequest, SignInForSandboxesResponse, SleepNowRequest, SleepNowResponse,
+    StartTaskRequest, StartTaskResponse, SubscribeSandboxesRequest, SubscribeSandboxesResponse,
+    UseBiggerMachineRequest, UseBiggerMachineResponse, WantAwakeRequest, WantAwakeResponse,
+    connect_sandbox_provider_request, sign_in_for_sandboxes_request,
 };
 
 use crate::api::caller::{Caller, for_a_caller};
@@ -289,38 +288,39 @@ impl SandboxService for Sandboxes {
         Ok(Response::new(SetDeviceYoursResponse {}))
     }
 
-    async fn find_env_files(
+    async fn find_files(
         &self,
-        request: Request<FindEnvFilesRequest>,
-    ) -> Result<Response<FindEnvFilesResponse>, Status> {
+        request: Request<FindFilesRequest>,
+    ) -> Result<Response<FindFilesResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        let found = runtime.find_env_files(&request.get_ref().repository).await;
+        let found = runtime.find_files(&request.get_ref().repository).await;
+        let found = found.map_err(status)?;
         Ok(Response::new(found))
     }
 
-    async fn share_env_files(
+    async fn share_files(
         &self,
-        request: Request<ShareEnvFilesRequest>,
-    ) -> Result<Response<ShareEnvFilesResponse>, Status> {
+        request: Request<ShareFilesRequest>,
+    ) -> Result<Response<ShareFilesResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
-        let ShareEnvFilesRequest { repository, paths } = request.into_inner();
+        let ShareFilesRequest { repository, paths } = request.into_inner();
         runtime
-            .share_env_files(&repository, paths)
+            .share_files(&repository, paths)
             .await
             .map_err(status)?;
-        Ok(Response::new(ShareEnvFilesResponse {}))
+        Ok(Response::new(ShareFilesResponse {}))
     }
 
-    async fn set_env_file(
+    async fn set_file(
         &self,
-        request: Request<SetEnvFileRequest>,
-    ) -> Result<Response<SetEnvFileResponse>, Status> {
+        request: Request<SetFileRequest>,
+    ) -> Result<Response<SetFileResponse>, Status> {
         let runtime = self.of_a_person(&request)?;
         let file = request.into_inner();
         runtime
-            .set_env_file(&file.repository, &file.path, file.contents)
+            .set_file(&file.repository, &file.path, file.contents)
             .map_err(status)?;
-        Ok(Response::new(SetEnvFileResponse {}))
+        Ok(Response::new(SetFileResponse {}))
     }
 
     async fn recover_machine(

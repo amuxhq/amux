@@ -7,6 +7,7 @@
 //! is, and must not undo its removal by it.
 
 use prost::Message as _;
+use sandbox_guest::files::FILE;
 use shared_values::{List, Stamp};
 use wire::{DeviceStanding as Standing, SharedDevice, SharedSandboxProvider, SharedStanding};
 
@@ -18,7 +19,7 @@ pub const DEVICE: &str = "device/";
 /// Where the person's word of each is.
 pub const STANDING: &str = "standing/";
 /// What may hold a secret a lost device had, each under its own name.
-const SECRETS: [&str; 3] = ["sign-in/", PROVIDER, "env/"];
+const SECRETS: [&str; 3] = ["sign-in/", PROVIDER, FILE];
 
 /// What the person said of `host`, when they have.
 pub fn standing(list: &List, host: HostId) -> Option<Standing> {
@@ -143,7 +144,7 @@ mod tests {
             1,
         );
         set(&mut list, "sign-in/claude", Some(b"token"), 2);
-        set(&mut list, "env/shop/.env", Some(b"A=1"), 2);
+        set(&mut list, "file/shop//.env", Some(b"A=1"), 2);
         set(&mut list, "sign-in/github", Some(b"token"), 2);
         set(&mut list, "sign-in/github", None, 3);
         set(&mut list, "repository/shop", Some(b"size"), 3);
@@ -161,7 +162,7 @@ mod tests {
         assert!(devices(&list).is_empty());
         assert_eq!(
             still_to_replace(&list, PHONE),
-            ["sign-in/claude", "env/shop/.env"]
+            ["sign-in/claude", "file/shop//.env"]
         );
         // Disconnected before then, and with no key to replace.
         let account = SharedSandboxProvider {
@@ -172,6 +173,6 @@ mod tests {
         set(&mut list, "sandbox-provider/x", Some(&account), 5);
         assert_eq!(still_to_replace(&list, PHONE).len(), 2);
         set(&mut list, "sign-in/claude", Some(b"another"), 30);
-        assert_eq!(still_to_replace(&list, PHONE), ["env/shop/.env"]);
+        assert_eq!(still_to_replace(&list, PHONE), ["file/shop//.env"]);
     }
 }

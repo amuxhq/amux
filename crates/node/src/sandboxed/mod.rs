@@ -517,7 +517,7 @@ impl Sandboxed {
         let ways = self.ways();
         #[cfg(unix)] // out of scope on Windows: holding sandboxes
         let free = os::fs::free_space(&self.root).ok();
-        #[cfg(not(unix))]
+        #[cfg(not(unix))] // out of scope on Windows: holding sandboxes
         let free: Option<u64> = None;
         let mut act = {
             let mut now = self.now.lock().unwrap();

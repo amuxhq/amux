@@ -553,7 +553,10 @@ impl Walk<'_> {
             // A person's own server gives fewer processors where it has
             // fewer, and its sizes differ in memory alone.
             (true, Some(other)) => self
-                .says(id, "echo $(nproc) $(awk '/MemTotal/ {print $2}' /proc/meminfo)")
+                .says(
+                    id,
+                    "echo $(nproc) $(awk '/MemTotal/ {print $2}' /proc/meminfo)",
+                )
                 .await
                 .and_then(|said| {
                     let mut numbers = said.split(' ').filter_map(|word| word.parse().ok());

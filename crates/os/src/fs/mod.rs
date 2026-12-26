@@ -443,8 +443,7 @@ impl FileId {
     }
 }
 
-/// How much more the disk `path` is on takes, in bytes. Unix alone.
-#[cfg(unix)]
+/// How much more the disk `path` is on takes, in bytes.
 pub fn free_space(path: &Path) -> io::Result<u64> {
     imp::free_space(path)
 }

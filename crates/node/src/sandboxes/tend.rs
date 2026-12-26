@@ -8,8 +8,8 @@ use sandbox_core::device::{APPLY, Asked, Device, Do, Done, Entry, Next, Seen, to
 use sandbox_core::provider::{From, MachineName, Power, ProviderError, Size};
 use sandbox_providers::SandboxProvider;
 use wire::{
-    HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower, SandboxSize,
-    SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
+    CloudToken, HoldAwakeRequest, SandboxConfig, SandboxLine, SandboxMachine, SandboxPower,
+    SandboxSize, SandboxState, SandboxTrouble, SharedSandbox, WatchSandboxRequest,
 };
 
 use super::status::wire_size;
@@ -47,6 +47,9 @@ impl std::convert::From<ProviderError> for Failed {
 pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
     let mut device = Device::default();
     let mut needs_pro = false;
+    // Its token was refused, for as long as nothing changed about that.
+    let mut refused = false;
+    let mut paid = false;
     let mut values = None;
     let mut asked = 0;
     loop {
@@ -69,6 +72,11 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
         if asked > before {
             device.try_now();
         }
+        let pays = me.edge().is_some_and(|edge| edge.pays());
+        if refused && pays && !paid {
+            device.try_now();
+        }
+        paid = pays;
         let seen = unit.seen(&me, &sandbox, &device).await;
         let said = unit.said.lock().unwrap().clone().unwrap_or_default();
         if said.copy_is_old && !is_deleted {
@@ -155,7 +163,8 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
             (Next::Do(what), Some((provider, mark))) => {
                 tracing::debug!(sandbox = %unit.id, ?what, "doing");
                 let telling = matches!(what, Do::Tell { .. });
-                let does = me.does(&unit, &*provider, &mark, &sandbox, what);
+                let has_token = telling || matches!(what, Do::Create(_) | Do::Start(..));
+                let does = me.does(&unit, &*provider, &mark, &sandbox, what, refused);
                 let done = match tokio::time::timeout(ANSWERS_WITHIN, does).await {
                     Ok(done) => done,
                     Err(_) => Err(Failed::Provider(ProviderError::Busy {
@@ -168,26 +177,32 @@ pub(super) async fn look_after(runtime: Runtime, unit: Arc<Unit>) {
                 match done {
                     Ok(done) => {
                         needs_pro &= !telling;
+                        refused &= !has_token;
                         device.did(&entry(&kept, is_deleted), &provider.facts(), done, now);
                     }
                     Err(Failed::Provider(error)) => {
                         tracing::info!(sandbox = %unit.id, ?error, "a provider refused");
+                        needs_pro &= !matches!(error, ProviderError::Plan { .. });
+                        refused &= !has_token;
                         device.failed(error, now);
                     }
                     Err(Failed::Token(error)) => {
-                        needs_pro = matches!(error, SandboxTokenError::NeedsPro);
                         let said = error.to_string();
-                        device.failed(
-                            match error {
-                                SandboxTokenError::NeedsPro => ProviderError::Plan { said },
-                                SandboxTokenError::SignedOut => ProviderError::SignIn { said },
-                                SandboxTokenError::Unreachable(_) => ProviderError::Busy {
-                                    retry_after: None,
-                                    said,
-                                },
-                            },
-                            now,
-                        );
+                        needs_pro = matches!(error, SandboxTokenError::NeedsPro);
+                        refused = true;
+                        match error {
+                            SandboxTokenError::NeedsPro => {
+                                device.refused(ProviderError::Plan { said }, now);
+                            }
+                            SandboxTokenError::SignedOut => {
+                                device.refused(ProviderError::SignIn { said }, now);
+                            }
+                            SandboxTokenError::Unreachable(_) => {
+                                refused = false;
+                                let retry_after = None;
+                                device.failed(ProviderError::Busy { retry_after, said }, now);
+                            }
+                        }
                     }
                 }
             }
@@ -304,13 +319,13 @@ impl Unit {
             None => (SandboxTrouble::Unspecified, String::new()),
             Some(error) => {
                 let trouble = match error {
-                    _ if device.given_up() => SandboxTrouble::NeverAnswered,
                     ProviderError::Plan { .. } if needs_pro => SandboxTrouble::NeedsPro,
                     ProviderError::SignIn { .. } => SandboxTrouble::SignIn,
                     ProviderError::Plan { .. } => SandboxTrouble::Plan,
+                    ProviderError::Gone => SandboxTrouble::Gone,
+                    _ if device.given_up() => SandboxTrouble::NeverAnswered,
                     ProviderError::TooManyAwake { .. } => SandboxTrouble::TooManyAwake,
                     ProviderError::Busy { .. } => SandboxTrouble::Busy,
-                    ProviderError::Gone => SandboxTrouble::Gone,
                 };
                 (trouble, error.to_string())
             }
@@ -351,7 +366,12 @@ impl ProfileRuntime {
         mark: &str,
         sandbox: &SharedSandbox,
         what: Do,
+        refused: bool,
     ) -> Result<Done, Failed> {
+        // Before it costs anything: with no token nothing would reach it.
+        if matches!(what, Do::Create(_) | Do::Start(..)) {
+            self.token_for(unit, sandbox, provider, refused).await?;
+        }
         match what {
             Do::Name => {
                 let random = uuid::Uuid::new_v4().as_fields().0;
@@ -438,35 +458,10 @@ impl ProfileRuntime {
             return Err(ProviderError::Gone.into());
         };
         let facts = provider.facts();
-        let server = facts.links_with.clone().and_then(|line| {
-            let host_id = self.server_of(&sandbox)?;
-            Some(SandboxLine { host_id, line })
-        });
-        let cloud = match sandbox.cloud.clone().filter(|_| !fresh_token) {
-            Some(cloud) => Some(cloud),
-            // Its devices reach it through the computer it runs on. The relay
-            // is one more way there, for an account that has it.
-            None if server.is_some() && !self.edge().is_some_and(|edge| edge.pays()) => {
-                sandbox.cloud.clone()
-            }
-            None => {
-                let edge = self.edge().ok_or_else(|| ProviderError::Busy {
-                    retry_after: None,
-                    said: "amux is only just starting".into(),
-                })?;
-                match edge.new_sandbox_token(unit.id).await {
-                    Ok(token) => {
-                        self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
-                        Some(token)
-                    }
-                    Err(error) if server.is_some() => {
-                        tracing::info!(%error, sandbox = %unit.id, "goes on without the relay");
-                        sandbox.cloud.clone()
-                    }
-                    Err(error) => return Err(Failed::Token(error)),
-                }
-            }
-        };
+        let server = self.line_of(&sandbox, provider);
+        let cloud = self
+            .token_for(unit, &sandbox, provider, fresh_token)
+            .await?;
         // Its work, and the key it is to answer under, until it has them. One
         // that answers a link has both, though the device that handed them
         // over may have gone before it wrote so.
@@ -498,6 +493,54 @@ impl ProfileRuntime {
             pubkey: sandbox.pubkey.clone(),
             ..task
         })
+    }
+
+    /// How `sandbox` links to the computer it runs on; none for one on a
+    /// provider's.
+    fn line_of(
+        &self,
+        sandbox: &SharedSandbox,
+        provider: &dyn SandboxProvider,
+    ) -> Option<SandboxLine> {
+        let line = provider.facts().links_with?;
+        let host_id = self.server_of(sandbox)?;
+        Some(SandboxLine { host_id, line })
+    }
+
+    /// What `sandbox` is on the relay with: what it has, or with `fresh`
+    /// another. None where it is reached without.
+    async fn token_for(
+        &self,
+        unit: &Unit,
+        sandbox: &SharedSandbox,
+        provider: &dyn SandboxProvider,
+        fresh: bool,
+    ) -> Result<Option<CloudToken>, Failed> {
+        let held = sandbox.cloud.clone();
+        if held.is_some() && !fresh {
+            return Ok(held);
+        }
+        // Its devices reach it through the computer it runs on. The relay is
+        // one more way there, for an account that has it.
+        let has_line = self.line_of(sandbox, provider).is_some();
+        if has_line && !self.edge().is_some_and(|edge| edge.pays()) {
+            return Ok(held);
+        }
+        let edge = self.edge().ok_or_else(|| ProviderError::Busy {
+            retry_after: None,
+            said: "amux is only just starting".into(),
+        })?;
+        match edge.new_sandbox_token(unit.id).await {
+            Ok(token) => {
+                self.change_sandbox(unit, |sandbox| sandbox.cloud = Some(token.clone()))?;
+                Ok(Some(token))
+            }
+            Err(error) if has_line => {
+                tracing::info!(%error, sandbox = %unit.id, "goes on without the relay");
+                Ok(held)
+            }
+            Err(error) => Err(Failed::Token(error)),
+        }
     }
 
     /// The paired device `sandbox` runs on, by its id; none for one on a

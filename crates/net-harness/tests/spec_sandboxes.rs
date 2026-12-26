@@ -718,6 +718,34 @@ async fn a_sandbox_on_ones_own_server_uses_the_relay_once_the_account_pays() {
     world.end().await;
 }
 
+/// On an account that does not pay, nothing would reach a machine at a
+/// provider's: none is made, however long a task waits, and it is once the
+/// account pays.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_machine_is_made_until_the_account_pays() {
+    let mut world = World::new(&["desk"], quick(), two_turns()).await;
+    let free = net_harness::TierDecl::Free;
+    world.net.set_tier("ada", free).await.unwrap();
+    world.start("desk").await;
+    let mut service = world.service("desk").await;
+    let asked = wire::SubscribeSandboxesRequest {};
+    let said = service.subscribe_sandboxes(asked).await.unwrap();
+    until_said(&mut said.into_inner(), "that it needs Pro", |said| {
+        let sandbox = said.sandboxes.first()?;
+        (sandbox.trouble() == wire::SandboxTrouble::NeedsPro).then_some(())
+    })
+    .await;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(world.machines().await, []);
+    }
+
+    let pro = net_harness::TierDecl::Pro;
+    world.net.set_tier("ada", pro).await.unwrap();
+    world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
 /// Work that is about no repository is done in the machine's home.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_with_no_repository_is_done_in_the_home_folder() {

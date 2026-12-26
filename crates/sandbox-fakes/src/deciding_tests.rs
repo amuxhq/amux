@@ -29,6 +29,8 @@ struct World {
     link_lasts: bool,
     /// So many listings to come leave the machine out.
     left_out: u8,
+    /// The account gets no token for it.
+    no_token: bool,
     done: Vec<Do>,
 }
 
@@ -46,6 +48,7 @@ impl World {
             stops_as_told: false,
             link_lasts: false,
             left_out: 0,
+            no_token: false,
             done: Vec::new(),
         }
     }
@@ -128,6 +131,11 @@ impl World {
             Do::SetDeadline(id, from_now) => {
                 self.call(Call::SetDeadline { id, from_now })?;
             }
+            Do::Tell { .. } if self.no_token => {
+                return Err(ProviderError::Plan {
+                    said: "no Pro".into(),
+                });
+            }
             Do::Tell { id, .. } => {
                 self.call(Call::Run { id: id.clone() })?;
                 if std::mem::take(&mut self.stops_as_told) {
@@ -175,6 +183,7 @@ impl World {
             match device.next(&self.entry, self.seen(wanted), &facts, self.now) {
                 Next::Do(what) => match self.does(&what) {
                     Ok(done) => device.did(&self.entry, &facts, done, self.now),
+                    Err(error) if self.no_token => device.refused(error, self.now),
                     Err(error) => device.failed(error, self.now),
                 },
                 Next::Wait(at) => {
@@ -496,6 +505,32 @@ fn a_machine_that_never_takes_what_it_is_told_is_let_go() {
         .run(&mut device, true, 60_000, World::linked)
         .expect("asked again, it is tried again");
     assert_eq!(device.trouble(), None);
+    assert_eq!(world.rules.created.len(), 1);
+}
+
+/// A machine that was started and then has no token to link with, its account
+/// having lapsed, is stopped at once and costs nothing for as long as that is
+/// so, whoever waits for it. It is up again once that has changed.
+#[test]
+fn a_machine_whose_token_is_refused_is_let_go() {
+    let mut world = World::new(crate::like_boat());
+    let mut device = Device::default();
+    world.no_token = true;
+    let _ = world.run(&mut device, true, 60_000, |_| false);
+    assert_eq!(world.power(), Some(Power::Asleep));
+    world.done.clear();
+    let _ = world.run(&mut device, true, 5 * 60 * 60_000, |_| false);
+    assert!(world.done.is_empty(), "{:?}", world.done);
+    assert!(matches!(
+        device.trouble(),
+        Some(ProviderError::Plan { said }) if said == "no Pro"
+    ));
+
+    world.no_token = false;
+    device.try_now();
+    world
+        .run(&mut device, true, 60_000, World::linked)
+        .expect("it is tried again");
     assert_eq!(world.rules.created.len(), 1);
 }
 

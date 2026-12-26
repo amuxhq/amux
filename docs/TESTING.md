@@ -292,6 +292,8 @@ just android unit                          # Android host-JNI, JVM and Robolectr
 just android scope-audit                   # Android Release APK debug-surface and SQLite linkage audit
 just android journey                       # Android stories on amux-android-1; `<story>` for one
 just live claude all                   # live compatibility for one kind (qualification)
+just live sandboxes boat <file>        # a sandbox provider's checks on its owner's account (see Sandboxes)
+just live sandbox-stories run <file> <story>  # one sandbox story on real machines (see Sandboxes)
 just perf                                  # performance qualification (see Performance)
 just coverage                              # every workspace test with line coverage per crate
 just flaky <target> <test> 200             # one test 200 times in a row, stopping at its first failure

@@ -7,11 +7,11 @@
 //! and take what they need to run from its `pack`: a gzipped tar with
 //! `amux`, `fake-provider`, `relay-ca.pem`, `config.toml` and `origins/`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -73,6 +73,15 @@ pub struct Real {
     /// A key that opens that one and nothing else, where it is private.
     #[serde(default)]
     pub repository_key: Option<PathBuf>,
+    /// The folder the story of a person's day leaves its record in.
+    #[serde(default)]
+    pub record: Option<PathBuf>,
+    /// How long that story waits for the next day to come, and a file it
+    /// waits for as well.
+    #[serde(default)]
+    pub next_day_secs: u64,
+    #[serde(default)]
+    pub next_day: Option<PathBuf>,
 }
 
 impl Real {
@@ -84,6 +93,24 @@ impl Real {
             Some(key.trim().to_owned())
         };
         keys.lines().find_map(of).expect("a key of that name")
+    }
+
+    pub fn provider_key(&self) -> String {
+        self.key(match &*self.provider {
+            "sprites" => "fly",
+            other => other,
+        })
+    }
+
+    /// The provider's account that `key` opens.
+    pub fn opened_with(&self, key: &str) -> Arc<dyn SandboxProvider> {
+        match &*self.provider {
+            "boat" => Arc::new(Boat::new(key)),
+            "sprites" => Arc::new(Sprites::new(key)),
+            "e2b" => Arc::new(E2b::new(key)),
+            "server" => own_server::at(key),
+            other => panic!("no provider is called {other}"),
+        }
     }
 
     /// What the stories of real agents run on, where they were asked for.
@@ -152,6 +179,14 @@ impl Ground {
         }
     }
 
+    /// What the machines of the story's person are marked with.
+    pub fn mark(&self) -> String {
+        match self {
+            Ground::Pretend(_) => "abc123".to_owned(),
+            Ground::Real(real) => real.mark.clone(),
+        }
+    }
+
     /// Takes a machine away as a person does in the provider's console.
     pub async fn vanish(&self, id: &MachineRef) {
         match self {
@@ -174,8 +209,14 @@ pub struct OnReal {
     at: Arc<dyn SandboxProvider>,
     pack: String,
     real_agents: bool,
+    /// The machines made while this is set play it all the same, and what
+    /// each of those plays.
+    pretends: Mutex<Option<Script>>,
+    pretending: Mutex<BTreeMap<MachineRef, Script>>,
+    /// How many machines are fetching the pack now, which no person's does.
+    stocking: AtomicUsize,
     /// The repository its machines have a key to, and that key.
-    repository: Option<(String, Vec<u8>)>,
+    repository: Option<(String, String)>,
     /// What the pretend agents play.
     script: Script,
     idle: Duration,
@@ -197,16 +238,38 @@ pub struct OnReal {
     said: Mutex<Vec<String>>,
 }
 
-/// Puts in place what the machine takes from the pack, once. The pretend
-/// agent's plan is on standard input.
+/// Puts in place what the machine takes from the pack, once, and what it
+/// runs: with `REAL`, amux where a person's machine has it, which installs
+/// the rest; else that amux wrapped, and the pretend agent for Claude. A
+/// machine made from a copy of the other kind becomes this one. On standard
+/// input are the pretend agent's plan and the repository's key.
 const STOCK: &str = r#"set -e
 cd /opt
-if ! test -e amux-test/ready; then
+if ! test -e amux-test/amux; then
   mkdir -p amux-test
   curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
-  # Where a server's machines have it, it is a link to a disk of many's.
-  rm -f /usr/local/bin/amux
-  cat > /usr/local/bin/amux <<'AMUX'
+fi
+umask 077
+cat > amux-test/given.json
+python3 -c 'import json; given = json.load(open("/opt/amux-test/given.json"))
+open("/opt/amux-test/repository-key", "w").write(given["key"])
+import os; os.makedirs("/opt/amux-test/bin", 0o755, True)
+json.dump(given["script"], open("/opt/amux-test/script.json", "w"))
+json.dump(given["plan"], open("/opt/amux-test/bin/claude.plan.json", "w"))'
+rm amux-test/given.json
+umask 022
+if test -n "$REPOSITORY"; then
+  git config --system core.sshCommand "ssh -i /opt/amux-test/repository-key \
+-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+  git config --system url."git@github.com:$REPOSITORY".insteadOf "https://github.com/$REPOSITORY"
+fi
+# Where a server's machines have it, it is a link to a disk of many's.
+rm -f /usr/local/bin/amux
+if test -n "$REAL"; then
+  install -m 755 amux-test/amux /usr/local/bin/amux
+  exit 0
+fi
+cat > /usr/local/bin/amux <<'AMUX'
 #!/bin/sh
 export AMUX_CONFIG=/opt/amux-test/config.toml AMUX_CLOUD_TLS_CA=/opt/amux-test/relay-ca.pem
 export AMUX_TEST_DISCOVERY_MODE=disabled AMUX_TEST_INTERFACES=
@@ -214,34 +277,16 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///opt/amux-test/origins/.in
 export GIT_CONFIG_VALUE_0=https://example.com/ PATH=/opt/amux-test/bin:$PATH
 exec /opt/amux-test/amux "$@"
 AMUX
-  chmod 755 /usr/local/bin/amux
-  # Not beside the real one, which boat puts back on every new machine.
-  mkdir -p amux-test/bin
-  cp amux-test/fake-provider amux-test/bin/claude
-  touch amux-test/ready
-fi
-cat > amux-test/both.json
-python3 -c 'import json; both = json.load(open("/opt/amux-test/both.json"))
-json.dump(both["script"], open("/opt/amux-test/script.json", "w"))
-json.dump(both["plan"], open("/opt/amux-test/bin/claude.plan.json", "w"))'"#;
+chmod 755 /usr/local/bin/amux
+# Not beside the real one, which boat puts back on every new machine.
+cp amux-test/fake-provider amux-test/bin/claude"#;
 
-/// The same with amux itself where a person's machine has it, which installs
-/// the rest.
-const STOCK_AMUX_ALONE: &str = r#"set -e
-cd /opt
-test -e amux-test/ready && exit 0
-mkdir -p amux-test
-curl -fsS --retry 3 "$PACK" | tar -xz --no-same-owner -C amux-test
-rm -f /usr/local/bin/amux
-install -m 755 amux-test/amux /usr/local/bin/amux
-if test -n "$REPOSITORY"; then
-  umask 077
-  cat > amux-test/repository-key
-  git config --system core.sshCommand "ssh -i /opt/amux-test/repository-key \
--o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-  git config --system url."git@github.com:$REPOSITORY".insteadOf "https://github.com/$REPOSITORY"
-fi
-touch amux-test/ready"#;
+/// Installs Claude as `amux internal sandbox apply` would, which then finds
+/// it there, so that how long it takes is known by itself.
+const INSTALL_CLAUDE: &str = "set -e
+command -v claude >/dev/null && exit 0
+curl -fsSL https://claude.ai/install.sh | bash >&2
+ln -sf \"$HOME/.local/bin/claude\" /usr/local/bin/claude";
 
 /// What that amux is run with, for this story's relay.
 const AMUX_ALONE_WITH: &str = "export AMUX_CONFIG=/opt/amux-test/config.toml \
@@ -250,13 +295,7 @@ const AMUX_ALONE_WITH: &str = "export AMUX_CONFIG=/opt/amux-test/config.toml \
 
 impl OnReal {
     pub fn new(real: &Real, script: Script, idle: Duration, forgets: bool) -> Self {
-        let at: Arc<dyn SandboxProvider> = match &*real.provider {
-            "boat" => Arc::new(Boat::new(&real.key("boat"))),
-            "sprites" => Arc::new(Sprites::new(&real.key("fly"))),
-            "e2b" => Arc::new(E2b::new(&real.key("e2b"))),
-            "server" => own_server::at(&real.key("server")),
-            other => panic!("no provider is called {other}"),
-        };
+        let at = real.opened_with(&real.provider_key());
         assert!(
             !forgets || at.facts().resizes,
             "its machines never lose their memory asleep"
@@ -266,10 +305,14 @@ impl OnReal {
             at,
             pack: real.pack.clone(),
             real_agents: real.real_agents,
+            pretends: Mutex::default(),
+            pretending: Mutex::default(),
+            stocking: AtomicUsize::new(0),
             repository: real.repository_key.as_ref().map(|key| {
                 let name = real.repository.strip_prefix("github.com/");
                 let name = name.expect("a repository on GitHub").to_owned();
-                (name, std::fs::read(key).expect("the repository's key"))
+                let key = std::fs::read_to_string(key).expect("the repository's key");
+                (name, key)
             }),
             script,
             idle,
@@ -288,6 +331,21 @@ impl OnReal {
             made: Instant::now(),
             said: Mutex::default(),
         }
+    }
+
+    /// What the agents of the machines made from now on play, where those of
+    /// the others are real.
+    pub fn pretends(&self, script: Script) {
+        *self.pretends.lock().unwrap() = Some(script);
+    }
+
+    /// Whether some machine is busy with what only a story has it do.
+    pub fn is_stocking(&self) -> bool {
+        self.stocking.load(Relaxed) > 0
+    }
+
+    fn is_real(&self, id: &MachineRef) -> bool {
+        self.real_agents && !self.pretending.lock().unwrap().contains_key(id)
     }
 
     fn took(&self, what: &str, from: Instant) {
@@ -320,17 +378,22 @@ impl OnReal {
             agent_script_env: None,
             real: None,
         }));
-        let both = serde_json::json!({"plan": plan, "script": self.script});
-        let stock = match self.real_agents {
-            true => STOCK_AMUX_ALONE,
-            false => STOCK,
+        let (repository, key) = match &self.repository {
+            Some((name, key)) => (&**name, &**key),
+            None => ("", ""),
         };
-        let (repository, input) = match &self.repository {
-            Some((name, key)) if self.real_agents => (&**name, key.clone()),
-            _ => ("", both.to_string().into_bytes()),
-        };
-        let script = format!("PACK='{}' REPOSITORY='{repository}'\n{stock}", self.pack);
-        let ran = self.at.run(id, &script, &input).await?;
+        let plays = self.pretending.lock().unwrap().get(id).cloned();
+        let plays = plays.unwrap_or_else(|| self.script.clone());
+        let given = serde_json::json!({"plan": plan, "script": plays, "key": key});
+        let real = if self.is_real(id) { "yes" } else { "" };
+        let pack = &self.pack;
+        let script = format!("PACK='{pack}' REPOSITORY='{repository}' REAL='{real}'\n{STOCK}");
+        let from = Instant::now();
+        self.stocking.fetch_add(1, Relaxed);
+        let ran = self.at.run(id, &script, given.to_string().as_bytes()).await;
+        self.stocking.fetch_sub(1, Relaxed);
+        self.took("  stock, which only a story does", from);
+        let ran = ran?;
         if ran.exit_code != 0 {
             let said = String::from_utf8_lossy(&ran.stderr).into_owned();
             eprintln!("the machine was not stocked: {said}");
@@ -462,6 +525,10 @@ impl SandboxProvider for OnReal {
         let asked = Instant::now();
         let made = self.at.create(name, from, size).await?;
         self.took("  create", asked);
+        if let Some(script) = self.pretends.lock().unwrap().clone() {
+            let mut pretending = self.pretending.lock().unwrap();
+            pretending.insert(made.id.clone(), script);
+        }
         if self.loses_create.swap(false, Relaxed) {
             return Err(ProviderError::Busy {
                 retry_after: None,
@@ -507,11 +574,17 @@ impl SandboxProvider for OnReal {
         script: &str,
         input: &[u8],
     ) -> Result<RunOutput, ProviderError> {
+        let is_new = !self.ready.lock().unwrap().contains(id);
         if script == APPLY {
             self.stock(id).await?;
         }
+        if script == APPLY && is_new && self.is_real(id) {
+            let from = Instant::now();
+            let ran = self.at.run(id, INSTALL_CLAUDE, b"").await?;
+            self.took(&format!("  install Claude: {}", ran.exit_code), from);
+        }
         let from = Instant::now();
-        let ran = match self.real_agents && [APPLY, CLEAN].contains(&script) {
+        let ran = match self.is_real(id) && [APPLY, CLEAN].contains(&script) {
             true => {
                 let script = format!("{AMUX_ALONE_WITH}\n{script}");
                 self.at.run(id, &script, input).await?

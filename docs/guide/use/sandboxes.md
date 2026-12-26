@@ -139,6 +139,9 @@ amux new claude --sandbox --branch checkout --prompt "Finish the gift cards"
 amux new codex --sandbox --pr 482 --prompt "Address the review comments"
 ```
 
+Your agents can start them too: ask one to
+[try something in a sandbox](agents-working-together.md#in-a-sandbox).
+
 Nobody may be there to answer a question, so unless you choose a permission
 yourself, the agent starts on one that doesn't stop to ask: **Auto** where the
 agent has it, and otherwise one that never asks.

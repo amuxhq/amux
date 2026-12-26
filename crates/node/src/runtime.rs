@@ -1088,7 +1088,12 @@ impl ProfileRuntime {
     /// The settings the profile's core reads, without the rest of
     /// [`Launch`].
     pub(crate) fn core_settings(&self) -> daemon_core::Settings {
-        self.launch.lock().unwrap().core
+        let mut settings = self.launch.lock().unwrap().core;
+        if self.sandboxed().is_some() {
+            // It stays up for a report it owes, which its person pays for.
+            settings.delivery_retry_ms = settings.delivery_retry_ms.min(5_000);
+        }
+        settings
     }
 
     /// The profile's directory.

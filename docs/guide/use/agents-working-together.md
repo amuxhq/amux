@@ -32,7 +32,8 @@ amux gives every agent a small set of tools:
   it can reply the same way.
 - **Start a subagent**: a new Claude, Codex or other agent with a task, on this
   device or another one you've paired, with the model and effort the task
-  needs, in its own worktree if it asks for one.
+  needs, in its own worktree or its own [sandbox](sandboxes.md) if it asks for
+  one.
 - **Start an agent for you**, when you ask for one that's yours rather than
   its own subagent. See [An agent of your own](#an-agent-of-your-own).
 - **Settle its own subagents**, and only its own.
@@ -67,7 +68,8 @@ yourself.
 To start a subagent on another device, the agent needs a folder on that
 device. If it doesn't know one, it asks you.
 
-A subagent never gets more permission than the agent that started it. An
+A subagent on one of your devices never gets more permission than the agent
+that started it. An
 agent asks for a subagent's permission in that agent program's own terms,
 such as Claude's `default`, `acceptEdits` or `auto`, or Codex's `read-only`
 or `full-access`, and that's what you see on the subagent. By default it
@@ -102,6 +104,24 @@ What an agent is working on is what it said it's working on, or else the
 title of its conversation. It's never your prompt, since every agent can read
 the fleet.
 
+### In a sandbox
+
+Once you've [connected a sandbox provider](sandboxes.md#connect-a-provider), an
+agent can give a subagent a machine of its own:
+
+> Try the upgrade in a sandbox, and tell me what breaks.
+
+The subagent gets its own clone of the repository, from the main branch, another
+branch or a pull request. It only has what's been pushed, so the agent pushes
+its own commits first if the subagent needs them. Because it can't touch your
+device, it may do more without asking than the agent that started it, and
+unless the agent says otherwise it never stops to ask.
+
+An agent and its subagents can have five sandboxes awake at a time. If your
+device is off when a subagent finishes, its report waits in the sandbox, and the
+agent gets it when your device is back. An agent in a sandbox can start
+subagents there, but no more sandboxes.
+
 ## An agent of your own
 
 Ask an agent for a new agent of your own and it starts one that stands by
@@ -131,7 +151,9 @@ a question, and the agent that started it carries on without it.
 
 Settling or deleting an agent does the same to its subagents, and to their
 subagents in turn, on every device. A subagent on a device that's offline
-follows as soon as that device is back.
+follows as soon as that device is back. A subagent in a sandbox goes together
+with its sandbox. If it has work that isn't pushed anywhere, it isn't deleted:
+it stays in your agent list as an agent of your own.
 
 An hour after you settle the last agent in a worktree amux made, amux clears
 the big folders that builds and installs leave there, such as `node_modules`

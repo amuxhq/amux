@@ -271,6 +271,11 @@ message SharedSandbox {
   // It is there to sign a program in and for nothing else: it has no chat, no
   // list shows it, and it is deleted once that is over.
   bool for_sign_in = 12;
+  // The agent that started its chat, when one did, as `Agent.parent` and
+  // `Agent.started_by` say it. From the device that agent is on: of what the
+  // sandbox says itself nothing else is believed.
+  optional AgentRef parent = 13;
+  optional AgentRef started_by = 14;
 }
 
 enum SetUpPart {

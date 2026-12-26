@@ -446,6 +446,7 @@ impl Daemon {
                             .map(|by| self.name_of(by))
                             .unwrap_or_default(),
                         sandbox: matches!(trusted.role, Role::Sandbox { .. }),
+                        controls: trusted.role == Role::Controller,
                     })),
                     push_key: None,
                     fresh: !trusted.seen && !matches!(trusted.role, Role::Sandbox { .. }),

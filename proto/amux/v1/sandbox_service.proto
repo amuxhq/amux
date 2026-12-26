@@ -3,6 +3,7 @@ syntax = "proto3";
 package amux.v1;
 
 import "amux/v1/agent_service.proto";
+import "amux/v1/inventory.proto";
 import "amux/v1/sandbox.proto";
 import "amux/v1/shared_values.proto";
 
@@ -219,11 +220,19 @@ message StartTaskRequest {
   string repository = 3;
   // Absent: the default branch.
   StartFrom start_from = 4;
-  // With its first message. Its folder is the sandbox's to say.
+  // With its first message. Where it works there is the sandbox's to say, so
+  // a person's client names no folder. An agent names one here, which is in
+  // the checkout its subagent is to have a clone of, and no `repository`.
   CreateAgentRequest agent = 5;
+  // The account as an agent knows it, which is told no ids: by its label, or
+  // as its provider is called.
+  string provider_name = 6;
 }
 
-message StartTaskResponse {}
+message StartTaskResponse {
+  // The new agent, as the fleet lists it from now on.
+  Agent agent = 1;
+}
 
 message WantAwakeRequest {
   bytes sandbox_id = 1;

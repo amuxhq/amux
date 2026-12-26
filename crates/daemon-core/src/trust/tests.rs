@@ -120,7 +120,10 @@ fn a_full_entry() -> TrustEntry {
         introduced_by: Some(HostId([3; 16])),
         seen: false,
         role: Role::Sandbox {
-            started_for: Some([4; 16]),
+            started_for: Some(Starter {
+                host: HostId([5; 16]),
+                agent: [4; 16],
+            }),
         },
     }
 }

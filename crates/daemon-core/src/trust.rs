@@ -18,8 +18,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 pub use core_ring::trust::{
-    PUBKEY_LEN, PairingUpdate, Reachability, Role, TrustChange, TrustEntry, TrustError, TrustStore,
-    validate_pubkey,
+    PUBKEY_LEN, PairingUpdate, Reachability, Role, Starter, TrustChange, TrustEntry, TrustError,
+    TrustStore, validate_pubkey,
 };
 use serde::{Deserialize, Serialize};
 use store::{Sqlite, TrustedHost};
@@ -120,7 +120,9 @@ fn entry_to_row(entry: &TrustEntry, host_id: Uuid) -> TrustedHost {
             Role::Controller => 2,
         },
         started_for: match entry.role {
-            Role::Sandbox { started_for } => started_for.map(|agent| agent.to_vec()),
+            Role::Sandbox { started_for } => {
+                started_for.map(|starter| [starter.host.0, starter.agent].concat())
+            }
             Role::Peer | Role::Controller => None,
         },
     }
@@ -151,7 +153,13 @@ fn entry_from_row(row: &TrustedHost) -> Result<(Uuid, TrustEntry), String> {
                 started_for: row
                     .started_for
                     .as_deref()
-                    .and_then(|agent| agent.try_into().ok()),
+                    .and_then(|starter| starter.split_at_checked(16))
+                    .and_then(|(host, agent)| {
+                        Some(Starter {
+                            host: HostId::from_slice(host)?,
+                            agent: agent.try_into().ok()?,
+                        })
+                    }),
             },
             2 => Role::Controller,
             other => return Err(format!("unknown role {other}")),

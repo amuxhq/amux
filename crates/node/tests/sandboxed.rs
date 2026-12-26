@@ -2,7 +2,7 @@
 //! An agent has the run of the machine it is on, so every call a sandbox
 //! makes may be an agent's own, whatever it says of itself.
 
-use node::Role;
+use node::{Role, Starter};
 use prost::Message as _;
 use prost_types::FileDescriptorSet;
 use tonic::codegen::http::uri::PathAndQuery;
@@ -84,7 +84,7 @@ async fn a_sandbox_reaches_only_the_agent_that_started_it() {
             pair.laptop_runtime.host(),
             device("box", &pair.laptop_edge),
             Role::Sandbox {
-                started_for: Some(*pair.coder.id.as_bytes()),
+                started_for: Some(Starter::new(pair.desk_runtime.host(), pair.coder.id)),
             },
         )
         .await

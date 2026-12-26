@@ -63,7 +63,8 @@ CRATES = {
             "//crates/provider-fakes:provider-fakes",
             "//crates/source-tree:source-tree",
             "//third-party/rust:futures-util",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic-prost"
         ]
     },
     "agent-core": {

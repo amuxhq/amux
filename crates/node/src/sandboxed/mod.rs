@@ -203,6 +203,17 @@ pub fn places(root: &Path) -> Places {
     }
 }
 
+/// How long a report keeps the sandbox up while the device it is for can be
+/// reached, in milliseconds.
+const OWED: u64 = 2 * 60_000;
+
+fn is_online(runtime: &ProfileRuntime, host: &[u8]) -> bool {
+    HostId::from_slice(host)
+        .ok()
+        .and_then(|host| runtime.host_entry_of(host))
+        .is_some_and(|entry| matches!(entry.reach(), Some(wire::trusted::Reach::Online(_))))
+}
+
 /// In the root, once the sandbox's last chat was deleted.
 const IS_OVER: &str = "over";
 
@@ -411,6 +422,13 @@ impl Sandboxed {
             self.rouse(runtime).await;
         }
         self.set_controllers(runtime, &config).await?;
+        // Its own device tells a sandbox nothing, and the agent here writes to
+        // it by its name.
+        if let Some(starter) = config.starter.as_ref().and_then(work::listed)
+            && let Some(edge) = runtime.edge()
+        {
+            pairing::ask(&*edge, ClientRequest::AwaitChat(Box::new(starter))).await?;
+        }
         let (root, given) = (self.root.clone(), config.clone());
         blocking(move || {
             sign_ins::apply(&places(&root), &given.values)?;
@@ -560,16 +578,28 @@ impl Sandboxed {
     /// stopped.
     async fn going_on(&self, runtime: &ProfileRuntime) -> Option<Work> {
         let own = runtime.host().as_bytes().to_vec();
-        let agents = runtime
-            .read_store(|store| store.agents())
-            .await
-            .ok()?
-            .ok()?;
+        let kept = runtime.read_store(|store| Ok((store.agents()?, store.deliveries()?)));
+        let kept: Result<_, store::StoreError> = kept.await.ok()?;
+        let (agents, owed) = kept.ok()?;
         let stopped = self.has_stopped(&agents, runtime.clock_now());
         self.state.send_if_modified(|state| {
             std::mem::replace(&mut state.set_up_stopped, stopped) != stopped
         });
-        let mut going_on = Work::default();
+        // A device that is off collects a report when it is back. One that is
+        // on has heard that the agent is done, so it would not come for one
+        // that was lost on the way to it.
+        let at = self.now_ms();
+        let owes = agents.iter().any(|agent| {
+            agent.agent.host == own
+                && at < agent.status.phase_since_ms.max(0) as u64 + OWED
+                && owed.iter().any(|report| {
+                    report.child_id == agent.agent.agent && is_online(runtime, &report.parent.host)
+                })
+        });
+        let mut going_on = Work {
+            at_work: owes,
+            ..Work::default()
+        };
         let running = wire::Lifecycle::Live as i32;
         for agent in agents
             .iter()
@@ -697,6 +727,7 @@ fn merged(held: &SandboxConfig, given: SandboxConfig) -> SandboxConfig {
     (config.set_up_use, config.set_up_said) = (held.set_up_use, held.set_up_said.clone());
     config.carried_by_host_id = held.carried_by_host_id.clone();
     config.notice_opens = held.notice_opens.clone();
+    config.starter = held.starter.clone();
     config.values = values
         .entries()
         .map(|(name, entry)| shared_value(name.to_owned(), entry.clone()))

@@ -479,6 +479,7 @@ impl Page {
                     repository: repository.clone(),
                     start_from: self.from.wire(),
                     agent: Some(agent),
+                    ..wire::StartTaskRequest::default()
                 }));
             }
         }

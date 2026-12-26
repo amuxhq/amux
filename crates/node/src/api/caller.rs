@@ -199,6 +199,27 @@ impl Caller {
         Some(caller.to_header())
     }
 
+    /// What this host states of a calling agent, as a call carried for it
+    /// does. None for a person.
+    pub(crate) fn stated(&self) -> Option<wire::AgentCaller> {
+        match self {
+            Self::Person { .. } => None,
+            Self::Agent {
+                agent,
+                name,
+                incarnation,
+                provider,
+                permission,
+            } => Some(wire::AgentCaller {
+                agent_id: agent.agent.as_bytes().to_vec(),
+                name: name.clone(),
+                incarnation: *incarnation,
+                provider: provider.clone(),
+                permission: permission.clone(),
+            }),
+        }
+    }
+
     /// Who a host-service call that arrived on a link from `peer` is for,
     /// from the caller header the carrying node wrote. The header names a
     /// person or an agent and never a host: either is `peer`'s, the host

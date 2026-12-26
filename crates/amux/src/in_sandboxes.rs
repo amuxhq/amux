@@ -207,6 +207,7 @@ pub async fn start(
         repository: repository.clone(),
         start_from: from,
         agent: Some(agent),
+        ..wire::StartTaskRequest::default()
     };
     client.sandboxes().start(task).await.map_err(|error| {
         match provider.is_none() && error.code() == Some(ErrorCode::FailedPrecondition) {

@@ -47,12 +47,28 @@ pub enum Role {
     /// lives there, so nothing it asks is done, but for what it reports to
     /// the agent it was started for.
     Sandbox {
-        /// The agent here that asked for the sandbox, when one did. Kept
-        /// from when it was started: the sandbox could name any.
-        started_for: Option<[u8; 16]>,
+        /// The agent that asked for the sandbox, when one did. Kept from
+        /// when it was started: the sandbox could name any.
+        started_for: Option<Starter>,
     },
     /// A device that controls this host, which is a sandbox.
     Controller,
+}
+
+/// An agent on one of the person's devices that a sandbox was started for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Starter {
+    pub host: HostId,
+    pub agent: [u8; 16],
+}
+
+impl Starter {
+    pub fn new(host: Uuid, agent: Uuid) -> Self {
+        Self {
+            host: HostId(host.into_bytes()),
+            agent: agent.into_bytes(),
+        }
+    }
 }
 
 /// What the profile knows of one paired host.

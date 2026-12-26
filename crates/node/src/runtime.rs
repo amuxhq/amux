@@ -533,8 +533,9 @@ pub struct ProfileRuntime {
     /// Held while this host's own entry is read and reported to the core
     /// ([`ProfileRuntime::tell_own_host`]).
     pub(crate) telling_own_host: Mutex<()>,
-    /// This machine as a place for sandboxes, once it was looked at.
-    pub(crate) own_server: Mutex<Option<wire::SandboxServer>>,
+    /// This machine as a place for sandboxes.
+    #[cfg(unix)] // out of scope on Windows: holding sandboxes
+    pub(crate) own_server: Arc<crate::own_server::OwnServer>,
     /// The outbox drains and the retention sweep.
     pub(crate) background: Mutex<Vec<JoinHandle<()>>>,
     /// The dumps the core asked for that are still being written; none
@@ -888,7 +889,8 @@ impl ProfileRuntime {
             push,
             push_key: std::sync::Mutex::new(None),
             telling_own_host: Mutex::new(()),
-            own_server: Mutex::new(None),
+            #[cfg(unix)] // out of scope on Windows: holding sandboxes
+            own_server: Default::default(),
             background: Mutex::new(Vec::new()),
             core_dumps: Mutex::new(Some(Vec::new())),
             agent_dumps: Mutex::new(core_ring::DumpLimit::default()),

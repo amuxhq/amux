@@ -29,6 +29,7 @@ named_only!(
     CloudToken,
     ConnectSandboxProviderRequest,
     SetEnvFileRequest,
+    SetUpSandboxServerRequest,
     SignInForSandboxesRequest,
     SignInProgramRequest,
 );

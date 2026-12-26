@@ -16,7 +16,8 @@ use wire::{
     ErrorCode, GetActivityRequest, GetActivityResponse, GetCatalogueRequest, GetCatalogueResponse,
     ListStartPointsRequest, ListStartPointsResponse, PinFolderRequest, PinFolderResponse,
     RedeemResetRequest, RedeemResetResponse, RefreshLimitsRequest, RefreshLimitsResponse,
-    RemoveFolderRequest, RemoveFolderResponse,
+    RemoveFolderRequest, RemoveFolderResponse, SetUpSandboxServerRequest,
+    SetUpSandboxServerResponse,
 };
 
 use crate::api::Entry;
@@ -113,6 +114,32 @@ impl HostService for Offers {
             .map_err(|error| status(error.to_wire()))?;
         Ok(Response::new(RedeemResetResponse {
             outcome: outcome as i32,
+        }))
+    }
+
+    async fn set_up_sandbox_server(
+        &self,
+        request: Request<SetUpSandboxServerRequest>,
+    ) -> Result<Response<SetUpSandboxServerResponse>, Status> {
+        if let Caller::Agent { .. } = Caller::of(&request)? {
+            return Err(status(wire_error(
+                ErrorCode::PermissionDenied,
+                "only a person turns sandboxes on for a server",
+            )));
+        }
+        let runtime = upgrade(&self.runtime)?;
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
+        let outcome = runtime.set_up_server(request.into_inner()).await;
+        #[cfg(windows)]
+        let outcome = {
+            let _ = runtime;
+            Err(wire_error(
+                ErrorCode::FailedPrecondition,
+                "only a Linux server holds sandboxes",
+            ))
+        };
+        Ok(Response::new(SetUpSandboxServerResponse {
+            outcome: outcome.map_err(status)? as i32,
         }))
     }
 

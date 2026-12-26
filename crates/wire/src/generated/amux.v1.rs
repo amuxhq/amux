@@ -10214,6 +10214,44 @@ impl ::prost::Name for RemoveFolderResponse {
         "type.googleapis.com/amux.v1.RemoveFolderResponse".into()
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[prost(skip_debug)]
+pub struct SetUpSandboxServerRequest {
+    /// What all sandboxes there may have between them.
+    #[prost(uint32, tag = "1")]
+    pub memory_gb: u32,
+    #[prost(uint32, tag = "2")]
+    pub disk_gb: u32,
+    /// The account's password on the server, where `sudo` asks for one. It is
+    /// given to `sudo` once and kept nowhere.
+    #[prost(string, optional, tag = "3")]
+    pub password: ::core::option::Option<::prost::alloc::string::String>,
+}
+impl ::prost::Name for SetUpSandboxServerRequest {
+    const NAME: &'static str = "SetUpSandboxServerRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpSandboxServerRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpSandboxServerRequest".into()
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetUpSandboxServerResponse {
+    #[prost(enumeration = "SetUpServerOutcome", tag = "1")]
+    pub outcome: i32,
+}
+impl ::prost::Name for SetUpSandboxServerResponse {
+    const NAME: &'static str = "SetUpSandboxServerResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.SetUpSandboxServerResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.SetUpSandboxServerResponse".into()
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RedeemOutcome {
@@ -10246,6 +10284,41 @@ impl RedeemOutcome {
             "REDEEM_OUTCOME_RESET" => Some(Self::Reset),
             "REDEEM_OUTCOME_NOTHING_TO_RESET" => Some(Self::NothingToReset),
             "REDEEM_OUTCOME_NO_CREDIT" => Some(Self::NoCredit),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SetUpServerOutcome {
+    Unspecified = 0,
+    Started = 1,
+    /// Another password may be tried.
+    WrongPassword = 2,
+    /// `sudo` doesn't let this account, whatever its password: an administrator
+    /// does it.
+    NotAllowed = 3,
+}
+impl SetUpServerOutcome {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SET_UP_SERVER_OUTCOME_UNSPECIFIED",
+            Self::Started => "SET_UP_SERVER_OUTCOME_STARTED",
+            Self::WrongPassword => "SET_UP_SERVER_OUTCOME_WRONG_PASSWORD",
+            Self::NotAllowed => "SET_UP_SERVER_OUTCOME_NOT_ALLOWED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SET_UP_SERVER_OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
+            "SET_UP_SERVER_OUTCOME_STARTED" => Some(Self::Started),
+            "SET_UP_SERVER_OUTCOME_WRONG_PASSWORD" => Some(Self::WrongPassword),
+            "SET_UP_SERVER_OUTCOME_NOT_ALLOWED" => Some(Self::NotAllowed),
             _ => None,
         }
     }
@@ -10524,6 +10597,34 @@ pub mod host_service_client {
                 .insert(GrpcMethod::new("amux.v1.HostService", "ListStartPoints"));
             self.inner.server_streaming(req, path, codec).await
         }
+        /// Turns sandboxes on for this server, as HostEntry.sandbox_server offers
+        /// them. Answered once root let it begin, or didn't: the server does the rest
+        /// by itself, and its entry says how far it is. Asked again while they are
+        /// on, it changes nothing. A person's act, refused to an agent.
+        pub async fn set_up_sandbox_server(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetUpSandboxServerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetUpSandboxServerResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.HostService/SetUpSandboxServer",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.HostService", "SetUpSandboxServer"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -10618,6 +10719,17 @@ pub mod host_service_server {
             request: tonic::Request<super::ListStartPointsRequest>,
         ) -> std::result::Result<
             tonic::Response<Self::ListStartPointsStream>,
+            tonic::Status,
+        >;
+        /// Turns sandboxes on for this server, as HostEntry.sandbox_server offers
+        /// them. Answered once root let it begin, or didn't: the server does the rest
+        /// by itself, and its entry says how far it is. Asked again while they are
+        /// on, it changes nothing. A person's act, refused to an agent.
+        async fn set_up_sandbox_server(
+            &self,
+            request: tonic::Request<super::SetUpSandboxServerRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SetUpSandboxServerResponse>,
             tonic::Status,
         >;
     }
@@ -11010,6 +11122,52 @@ pub mod host_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.HostService/SetUpSandboxServer" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetUpSandboxServerSvc<T: HostService>(pub Arc<T>);
+                    impl<
+                        T: HostService,
+                    > tonic::server::UnaryService<super::SetUpSandboxServerRequest>
+                    for SetUpSandboxServerSvc<T> {
+                        type Response = super::SetUpSandboxServerResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetUpSandboxServerRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as HostService>::set_up_sandbox_server(&inner, request)
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetUpSandboxServerSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

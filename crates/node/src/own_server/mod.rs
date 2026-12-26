@@ -9,9 +9,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tokio::process::Command;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tonic::Status;
 use tonic::transport::{Channel, Endpoint};
@@ -26,6 +28,9 @@ use crate::runtime::ProfileRuntime;
 
 #[cfg(feature = "testing")]
 pub mod pretend;
+mod set_up;
+
+pub use set_up::GRANTED;
 
 const GIB: u64 = 1 << 30;
 /// How often it looks while sandboxes are being set up or got ready, which
@@ -60,6 +65,28 @@ impl Places {
             look_every: Duration::from_secs(15),
             pretend: None,
         })
+    }
+}
+
+/// What is known of this machine as a place for sandboxes, while it is
+/// followed as one.
+#[derive(Default)]
+pub(crate) struct OwnServer {
+    said: Mutex<Option<SandboxServer>>,
+    /// The account, and how it gets root, once both were found out.
+    may: Mutex<Option<(Account, Root)>>,
+    /// Has it looked at again now.
+    ring: Notify,
+    /// One is set up at a time.
+    setting_up: tokio::sync::Mutex<()>,
+}
+
+impl Places {
+    fn look(&self) -> Server {
+        match &self.pretend {
+            Some((server, _)) => server.clone(),
+            None => facts(),
+        }
     }
 }
 
@@ -132,12 +159,17 @@ pub fn facts() -> Server {
     .reading(&read("/proc/cpuinfo"), &read("/proc/meminfo"))
 }
 
+/// Whether somebody is setting sandboxes up in `root` now.
+pub fn at_work(root: &Path) -> bool {
+    fs::File::open(root.join(vm_core::AT_WORK))
+        .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
+}
+
 /// What root wrote down of the sandboxes here, if anything. An error is that
 /// it can't be told, which is not that there are none.
 fn state(root: &Path) -> std::io::Result<Option<State>> {
     // Looked at first: a setup that ends in between has written how it ended.
-    let at_work = fs::File::open(root.join(vm_core::AT_WORK))
-        .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(fs::TryLockError::WouldBlock)));
+    let at_work = at_work(root);
     let state = match fs::read(root.join(vm_core::STATE)) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         state => state?,
@@ -193,15 +225,26 @@ async fn doing(socket: &Path) -> Result<Doing, Status> {
     })
 }
 
-/// How a server stands, from what was found on it. `doing` is none while its
-/// service doesn't answer.
-fn standing(
-    account: &Account,
-    root: Root,
-    server: &Server,
+/// What there is of sandboxes on a server.
+struct Found {
     state: Option<State>,
+    /// None while its service doesn't answer.
     doing: Option<Doing>,
-) -> SandboxServer {
+}
+
+async fn found(places: &Places, account: &Account, state: Option<State>) -> Found {
+    let is_on =
+        matches!(&state, Some(state) if state.owner == account.uid && state.stage == Stage::On);
+    let doing = match is_on {
+        true => doing(&places.socket).await.ok(),
+        false => None,
+    };
+    Found { state, doing }
+}
+
+/// How a server stands, from what was found on it.
+fn standing(account: &Account, root: Root, server: &Server, found: Found) -> SandboxServer {
+    let Found { state, doing } = found;
     let offered = |failed: String| match server.obstacle() {
         Some(why) => Standing::Cannot(why),
         None => {
@@ -262,7 +305,7 @@ impl ProfileRuntime {
     /// aborted; none on one that can't be.
     pub(crate) fn start_own_server(&self) -> Option<JoinHandle<()>> {
         let places = self.launch().own_server?;
-        let runtime = self.me();
+        let (runtime, own) = (self.me(), self.own_server.clone());
         Some(tokio::spawn(async move {
             let account = match &places.pretend {
                 Some((_, account)) => account.clone(),
@@ -275,60 +318,67 @@ impl ProfileRuntime {
                 },
             };
             let root = account.root(&places.sudo).await;
-            let look = || match &places.pretend {
-                Some((server, _)) => server.clone(),
-                None => facts(),
-            };
-            let (mut server, mut looked) = (look(), Instant::now());
+            *own.may.lock().unwrap() = Some((account.clone(), root));
+            let (mut server, mut looked) = (places.look(), Instant::now());
             loop {
                 if looked.elapsed() > FACTS_FOR {
-                    (server, looked) = (look(), Instant::now());
+                    (server, looked) = (places.look(), Instant::now());
                 }
-                let state = match state(&places.root) {
-                    Ok(state) => state,
+                let under_way = match state(&places.root) {
+                    Ok(state) => {
+                        let found = found(&places, &account, state).await;
+                        let Some(me) = runtime.upgrade() else { return };
+                        me.server_is(&account, &server, found)
+                    }
                     Err(error) => {
                         tracing::warn!(%error, "what sandboxes there are here can't be told");
-                        tokio::time::sleep(places.look_every).await;
-                        continue;
+                        false
                     }
                 };
-                let mine = state.as_ref().filter(|state| state.owner == account.uid);
-                let stage = mine.map(|state| &state.stage);
-                let is_on = stage == Some(&Stage::On);
-                // One that failed may be tried again, for whoever waits.
-                let is_provider = match stage {
-                    Some(Stage::SettingUp | Stage::On) => Some(true),
-                    Some(Stage::Failed(_)) => None,
-                    None => Some(false),
+                let wait = match under_way {
+                    true => WHILE_UNDER_WAY,
+                    false => places.look_every,
                 };
-                let doing = match is_on {
-                    true => doing(&places.socket).await.ok(),
-                    false => None,
-                };
-                let now = standing(&account, root, &server, state, doing);
-                let under_way =
-                    matches!(&now.standing, Some(Standing::Held(held)) if held.getting_ready);
-                let Some(me) = runtime.upgrade() else { return };
-                me.server_stands(now);
-                if let Some(on) = is_provider {
-                    me.is_provider(on);
+                tokio::select! {
+                    () = own.ring.notified() => {}
+                    () = tokio::time::sleep(wait) => {}
                 }
-                drop(me);
-                tokio::time::sleep(if under_way {
-                    WHILE_UNDER_WAY
-                } else {
-                    places.look_every
-                })
-                .await;
             }
         }))
     }
 
-    fn server_stands(&self, now: SandboxServer) {
-        let before = self.own_server.lock().unwrap().replace(now.clone());
+    /// Says how this server stands, wherever that moved, and answers whether
+    /// it is being got ready.
+    fn server_is(&self, account: &Account, server: &Server, found: Found) -> bool {
+        // An attempt may have found that it was wrong about root.
+        let may = self.own_server.may.lock().unwrap().clone();
+        let root = may.map_or(Root::Somebody, |(_, root)| root);
+        let stage = found
+            .state
+            .as_ref()
+            .filter(|state| state.owner == account.uid)
+            .map(|state| &state.stage);
+        // One that failed may be tried again, for whoever waits.
+        let is_provider = match stage {
+            Some(Stage::SettingUp | Stage::On) => Some(true),
+            Some(Stage::Failed(_)) => None,
+            None => Some(false),
+        };
+        let now = standing(account, root, server, found);
+        let under_way = matches!(&now.standing, Some(Standing::Held(held)) if held.getting_ready);
+        let before = self.own_server.said.lock().unwrap().replace(now.clone());
         if before.as_ref() != Some(&now) {
             self.tell_own_host();
         }
+        if let Some(on) = is_provider {
+            self.is_provider(on);
+        }
+        under_way
+    }
+
+    /// What this server says of itself on its own entry.
+    pub(crate) fn server_said(&self) -> Option<SandboxServer> {
+        self.own_server.said.lock().unwrap().clone()
     }
 }
 
@@ -376,7 +426,7 @@ mod tests {
 
     fn stands(state: Option<State>, doing: Option<Doing>) -> Standing {
         let ada = account(1000, &[]);
-        let told = standing(&ada, Root::Password, &server(), state, doing);
+        let told = standing(&ada, Root::Password, &server(), Found { state, doing });
         assert_eq!((told.most_memory_gb, told.free_disk_gb), (62, 310));
         told.standing.unwrap()
     }
@@ -444,7 +494,11 @@ mod tests {
     fn a_server_that_cant_says_why() {
         let mut server = server();
         server.runs_machines = false;
-        let told = standing(&account(1000, &[]), Root::Free, &server, None, None);
+        let nothing = Found {
+            state: None,
+            doing: None,
+        };
+        let told = standing(&account(1000, &[]), Root::Free, &server, nothing);
         assert!(matches!(told.standing, Some(Standing::Cannot(why)) if why.contains("processor")));
     }
 

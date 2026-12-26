@@ -2,6 +2,9 @@
 //! run, or stops it being one.
 
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use vm_core::Amounts;
@@ -21,6 +24,10 @@ pub struct Options {
     /// them.
     #[arg(long, conflicts_with_all = ["memory", "disk"])]
     off: bool,
+    /// Begin, and leave the rest to go on by itself: how the server's amux
+    /// asks root for it.
+    #[arg(long, hide = true, requires_all = ["memory", "disk"])]
+    begin: bool,
     /// The sandbox image to start from, for trying one before it is
     /// published.
     #[arg(long, hide = true)]
@@ -33,6 +40,13 @@ pub async fn run(options: Options) -> Result<()> {
     }
     if options.off {
         return turn_off(options.yes);
+    }
+    if options.begin {
+        println!("{}", node::own_server::GRANTED);
+        let begun = begin(&options);
+        // Whoever asked reads one stream, `sudo`'s own words being on the
+        // other.
+        return begun.inspect_err(|error| println!("{error:#}"));
     }
     let mut server = node::own_server::facts();
     let image = options
@@ -104,6 +118,45 @@ fn as_root() -> Result<()> {
         .args(std::env::args_os().skip(1))
         .exec();
     Err(error).context("This needs root, and sudo could not be run")
+}
+
+/// Starts the setup apart from everything that asked for it, and leaves once
+/// it is at work: it takes minutes, and the amux that asked may be updated or
+/// stopped meanwhile. A scope of its own keeps it from going with that amux's
+/// service. A unit would run this program itself, which systems with SELinux
+/// don't let one do out of a person's home folder.
+fn begin(options: &Options) -> Result<()> {
+    let mut setup = std::process::Command::new("systemd-run");
+    setup
+        .args(["--scope", "--quiet", "--collect"])
+        .args(["--unit", "amux-sandboxes-setup", "--"])
+        .arg(std::env::current_exe()?)
+        .args(["setup", "sandboxes", "--yes"]);
+    for (name, given) in [("--memory", options.memory), ("--disk", options.disk)] {
+        setup.args(given.map(|gb| format!("{name}={gb}")));
+    }
+    setup
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // systemd answers nobody whose folder it can't enter.
+        .current_dir("/");
+    os::process::own_session(&mut setup);
+    let mut setup = setup.spawn().context("systemd-run")?;
+    for _ in 0..200 {
+        if node::own_server::at_work(Path::new(vm_core::ROOT)) {
+            return Ok(());
+        }
+        // One that ended before anybody saw it at work wrote down how.
+        if let Some(ended) = setup.try_wait()? {
+            if ended.success() || Path::new(vm_core::ROOT).join(vm_core::STATE).exists() {
+                return Ok(());
+            }
+            bail!("it couldn’t be started");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    bail!("it didn’t start")
 }
 
 /// Asks for a number of GB, with `suggested` for an empty answer.

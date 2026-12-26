@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -21,7 +22,7 @@ use wire::{
     StopVirtualMachineRequest, StopVirtualMachineResponse, VirtualMachine,
 };
 
-use super::{Account, Places};
+use super::{Account, GRANTED, Places};
 
 const GIB: u64 = 1 << 30;
 
@@ -29,10 +30,20 @@ const GIB: u64 = 1 << 30;
 pub struct PretendServer {
     pub account: Account,
     pub server: Server,
-    /// The command it has for `sudo`.
-    pub sudo: String,
     dir: PathBuf,
     held: Arc<Mutex<Held>>,
+}
+
+/// How a server's `sudo` takes being asked.
+#[derive(Clone, Copy, Debug)]
+pub enum Sudo {
+    Missing,
+    /// It asks for nothing.
+    Free,
+    /// It asks for this password.
+    Asks(&'static str),
+    /// It lets this account do nothing.
+    DoesNotKnow,
 }
 
 #[derive(Default)]
@@ -44,10 +55,10 @@ struct Held {
 
 impl PretendServer {
     /// One with room for five sandboxes, whose account `ada` gets root by
-    /// `sudo`. All of it is kept in `dir`.
+    /// `sudo`, for `open sesame`. All of it is kept in `dir`.
     pub fn new(dir: PathBuf) -> Self {
         fs::create_dir_all(dir.join("root")).unwrap();
-        PretendServer {
+        let server = PretendServer {
             account: Account {
                 uid: 1000,
                 name: "ada".to_owned(),
@@ -65,20 +76,68 @@ impl PretendServer {
                 free_disk: 310 * GIB,
                 has_image: true,
             },
-            sudo: "false".to_owned(),
             dir,
             held: Arc::default(),
-        }
+        };
+        server.sudo(Sudo::Asks("open sesame"));
+        server
     }
 
     pub fn places(&self) -> Places {
         Places {
             root: self.dir.join("root"),
             socket: self.dir.join("vmd"),
-            sudo: self.sudo.clone(),
+            sudo: self.dir.join("sudo").to_str().unwrap().to_owned(),
             look_every: Duration::from_millis(100),
             pretend: Some((self.server.clone(), self.account.clone())),
         }
+    }
+
+    /// Has its `sudo` be this one from now on. What it lets through puts
+    /// sandboxes on with what it was asked for.
+    pub fn sudo(&self, sudo: Sudo) {
+        let (dir, account) = (self.dir.display(), &self.account);
+        let check = match sudo {
+            Sudo::Missing => return drop(fs::remove_file(self.dir.join("sudo"))),
+            Sudo::Free => String::new(),
+            Sudo::Asks(password) => format!(
+                "[ \"$2\" = -S ] || {{ echo 'sudo: a password is required' >&2; exit 1; }}\n\
+                 printf '[sudo] password for {}: ' >&2\n\
+                 read -r typed\n\
+                 [ \"$typed\" = '{password}' ] || {{\n\
+                 echo 'Sorry, try again.' >&2; echo 'sudo: no password was provided' >&2; exit 1; }}\n",
+                account.name
+            ),
+            Sudo::DoesNotKnow => format!(
+                "echo '{} is not in the sudoers file.' >&2; exit 1\n",
+                account.name
+            ),
+        };
+        let script = format!(
+            "#!/bin/sh\n\
+             printf '%s\\n' \"$*\" >> '{dir}/asked'\n\
+             {check}\
+             [ \"$3\" = true ] && exit 0\n\
+             while [ $# -gt 1 ]; do\n\
+             case \"$1\" in --memory) memory=$2 ;; --disk) disk=$2 ;; esac\n\
+             shift\n\
+             done\n\
+             echo {GRANTED}\n\
+             printf '{{\"owner\":{},\"account\":\"{}\",\"by_administrator\":false,\
+             \"amounts\":{{\"memory_gb\":%s,\"disk_gb\":%s}},\"stage\":\"on\"}}' \
+             \"$memory\" \"$disk\" > '{dir}/new'\n\
+             mv '{dir}/new' '{dir}/root/state.json'\n",
+            account.uid, account.name,
+        );
+        let (to, new) = (self.dir.join("sudo"), self.dir.join("sudo.new"));
+        fs::write(&new, script).unwrap();
+        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(new, to).unwrap();
+    }
+
+    /// Everything its `sudo` was run with, a line for each time.
+    pub fn asked(&self) -> String {
+        fs::read_to_string(self.dir.join("asked")).unwrap_or_default()
     }
 
     /// What root writes down once somebody asked for sandboxes.

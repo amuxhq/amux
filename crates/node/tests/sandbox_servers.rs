@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use node::own_server::Places;
-use node::own_server::pretend::PretendServer;
+use node::own_server::pretend::{PretendServer, Sudo};
 use node::shared::providers::connected;
 use node::{Launch, ProfileRuntime};
 use sandbox_core::provider::{CopyName, From, MachineName, MachineRef, Power, ProviderError, Size};
@@ -13,7 +13,9 @@ use support::synthetic::quiet_launch;
 use support::*;
 use vm_core::{Amounts, Stage};
 use wire::sandbox_server::Standing;
-use wire::{MachinesPreparing, RootAccess, SandboxServer, SharedSandboxProvider};
+use wire::{
+    MachinesPreparing, RootAccess, SandboxServer, SetUpServerOutcome, SharedSandboxProvider,
+};
 
 use crate::peer_server::Pair;
 use crate::support;
@@ -146,6 +148,124 @@ async fn a_server_is_a_provider_for_as_long_as_sandboxes_are_on() {
     serving.abort();
     server.goes();
     providers_are(laptop, "it off everywhere", &[]).await;
+}
+
+/// Turning it on from another device: root is let in once by the account's
+/// password, which is in nothing but `sudo`'s input; the server follows by
+/// itself. Asked again, it changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_is_set_up_from_another_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    seen(&pair, "what it offers", |_| true).await;
+    let desk = pair.desk_runtime.host();
+    let to_desk = addressed(&pair.laptop_runtime, &desk.to_string()).await;
+    let set_up = async |memory_gb, password: Option<&str>| {
+        let asked = wire::SetUpSandboxServerRequest {
+            memory_gb,
+            disk_gb: 150,
+            password: password.map(str::to_owned),
+        };
+        assert!(!format!("{asked:?}").contains("sesame"));
+        let mut there = wire::host_service_client(to_desk.clone());
+        let answer = there.set_up_sandbox_server(asked).await;
+        answer.map(|answer| answer.into_inner().outcome())
+    };
+
+    let too_much = set_up(63, Some("open sesame")).await.unwrap_err();
+    assert_eq!(too_much.message(), "This server has 62 GB of memory.");
+    let nothing_typed = set_up(40, None).await.unwrap_err();
+    assert_eq!(nothing_typed.code(), tonic::Code::FailedPrecondition);
+    assert_eq!(server.asked(), "-k -n true\n", "found out as it started");
+    let wrong = set_up(40, Some("sesame")).await.unwrap();
+    assert_eq!(wrong, SetUpServerOutcome::WrongPassword);
+    let right = set_up(40, Some("open sesame")).await.unwrap();
+    assert_eq!(right, SetUpServerOutcome::Started);
+    let told = seen(&pair, "it on", |said| {
+        matches!(said.standing, Some(Standing::Held(_)))
+    })
+    .await;
+    let Some(Standing::Held(held)) = told.standing else {
+        unreachable!()
+    };
+    assert_eq!((held.memory_gb, held.disk_gb), (40, 150));
+
+    let asked = server.asked();
+    assert_eq!(set_up(24, None).await.unwrap(), SetUpServerOutcome::Started);
+    assert_eq!(server.asked(), asked, "root isn't asked for what is done");
+    assert_eq!(asked.lines().count(), 3);
+    assert!(asked.lines().all(|line| line.starts_with("-k ")), "{asked}");
+    assert!(!asked.contains("sesame"), "{asked}");
+}
+
+/// A server whose `sudo` won't have the account, or that has none, says that
+/// an administrator is needed, on every device and from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_lets_nobody_in_asks_for_its_administrator() {
+    for sudo in [Sudo::DoesNotKnow, Sudo::Missing] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = PretendServer::new(dir.path().join("server"));
+        let pair = Pair::with(Launch {
+            own_server: Some(server.places()),
+            ..quiet_launch()
+        })
+        .await;
+        seen(&pair, "what it offers", |_| true).await;
+        server.sudo(sudo);
+        let desk = pair.desk_runtime.host();
+        let to_desk = addressed(&pair.laptop_runtime, &desk.to_string()).await;
+        let asked = wire::SetUpSandboxServerRequest {
+            memory_gb: 40,
+            disk_gb: 150,
+            password: Some("open sesame".to_owned()),
+        };
+        let mut there = wire::host_service_client(to_desk);
+        let answer = there.set_up_sandbox_server(asked).await.unwrap();
+        let outcome = answer.into_inner().outcome();
+        assert_eq!(outcome, SetUpServerOutcome::NotAllowed, "{sudo:?}");
+        seen(&pair, "that an administrator is needed", |said| {
+            matches!(&said.standing, Some(Standing::Offered(offered))
+                if offered.root() == RootAccess::Administrator)
+        })
+        .await;
+    }
+}
+
+/// Where `sudo` asks for nothing, nothing is typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_whose_sudo_is_free_is_set_up_without_a_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = PretendServer::new(dir.path().join("server"));
+    server.sudo(Sudo::Free);
+    let pair = Pair::with(Launch {
+        own_server: Some(server.places()),
+        ..quiet_launch()
+    })
+    .await;
+    seen(&pair, "that sudo is free", |said| {
+        matches!(&said.standing, Some(Standing::Offered(offered))
+            if offered.root() == RootAccess::Free)
+    })
+    .await;
+    let mut here = wire::host_service_client(addressed(&pair.desk_runtime, "amux.local").await);
+    let asked = wire::SetUpSandboxServerRequest {
+        memory_gb: 8,
+        disk_gb: 20,
+        password: None,
+    };
+    let answer = here.set_up_sandbox_server(asked).await.unwrap();
+    assert_eq!(answer.into_inner().outcome(), SetUpServerOutcome::Started);
+    // What isn't a server has nobody to ask.
+    let mut laptop = wire::host_service_client(addressed(&pair.laptop_runtime, "amux.local").await);
+    let refused = laptop
+        .set_up_sandbox_server(wire::SetUpSandboxServerRequest::default())
+        .await;
+    assert_eq!(refused.unwrap_err().code(), tonic::Code::FailedPrecondition);
 }
 
 /// A machine used the whole way a device uses one: over the link to the

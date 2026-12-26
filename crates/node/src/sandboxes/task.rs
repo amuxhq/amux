@@ -237,7 +237,7 @@ impl ProfileRuntime {
         }
     }
 
-    /// The account a task runs on: the one named, else the one the
+    /// The account a task runs on: the one named and no other, else the one the
     /// repository's last ran on, else the one last used at all, else the only
     /// one there is.
     pub(super) fn provider_for(
@@ -256,10 +256,18 @@ impl ProfileRuntime {
             let newest = sandboxes(list).max_by_key(|(_, sandbox)| started(sandbox));
             (known, repository(list, address), newest)
         });
-        let named = Some(named).filter(|named| !named.is_empty());
+        if !named.is_empty() {
+            return match known.contains(&named) {
+                true => Ok(named),
+                false => Err(wire_error(
+                    ErrorCode::FailedPrecondition,
+                    "where this sandbox was to run is no longer connected",
+                )),
+            };
+        }
         let last = last.map(|repository| repository.provider_id);
         let newest = newest.map(|(_, sandbox)| sandbox.provider_id);
-        let usual = named.or(last).filter(|id| known.contains(id));
+        let usual = last.filter(|id| known.contains(id));
         usual
             .or(newest.filter(|id| known.contains(id)))
             .or_else(|| known.first().filter(|_| known.len() == 1).cloned())

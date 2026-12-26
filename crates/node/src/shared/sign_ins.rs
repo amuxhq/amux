@@ -234,7 +234,21 @@ impl ProfileRuntime {
         })
     }
 
+    /// Gets the shared pass's successor from this computer's Codex. Codex
+    /// here may be signed in to something else by now, which its person never
+    /// shared, so only the same account's pass takes the place of the old,
+    /// and only while that is still the one shared.
     async fn renew(&self) -> Result<(), String> {
+        let name = format!("{SIGN_IN}{CODEX}");
+        let before = self
+            .shared()
+            .read(|list| list.get(&name).map(<[u8]>::to_vec))
+            .ok_or("it is no longer shared")?;
+        let pass_of = |sign_in: &SharedSignIn| Pass::read(&sign_in.secret);
+        let old = SharedSignIn::decode(&*before)
+            .ok()
+            .and_then(|held| pass_of(&held));
+        let old = old.ok_or("what is shared is no pass")?;
         let steps = self.run_sign_in(CODEX, From::Held, futures_util::stream::pending().boxed());
         let last = tokio::time::timeout(RENEWAL, std::pin::pin!(steps).next())
             .await
@@ -242,8 +256,15 @@ impl ProfileRuntime {
         let last = last.unwrap_or_else(|| failed("it said nothing"));
         match (last.sign_in, last.card.and_then(|card| card.state)) {
             (Some(mut sign_in), _) => {
+                if pass_of(&sign_in).is_none_or(|new| new.account != old.account) {
+                    return Err("Codex here is signed in to another account".to_owned());
+                }
                 sign_in.renewed_by_host_id = self.host().as_bytes().to_vec();
-                keep(self.shared(), CODEX, &sign_in).map_err(|error| error.to_string())
+                let renewed = self.shared().change(&name, |list| match list.get(&name) {
+                    Some(now) if now == before => Some(sign_in.encode_to_vec()),
+                    now => now.map(<[u8]>::to_vec),
+                });
+                renewed.map(drop).map_err(|error| error.to_string())
             }
             (None, Some(State::Failed(why))) => Err(why),
             (None, _) => Err("it gave nothing".to_owned()),

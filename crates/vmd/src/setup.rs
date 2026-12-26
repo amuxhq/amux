@@ -48,6 +48,7 @@ pub fn sandboxes() -> Result<Vec<String>> {
 #[derive(Clone, Copy, Debug)]
 pub struct Found {
     pub free_memory_mib: u64,
+    pub all_memory_mib: u64,
     pub free_disk: u64,
     /// What to offer, or what sandboxes have when they are on already.
     pub memory_mib: u64,
@@ -62,7 +63,12 @@ pub fn check() -> Result<Found> {
         bail!("Sandboxes need an x86-64 server for now.");
     }
     if command("id", &["-u"])?.trim() != "0" {
-        bail!("This needs root. Run it again with sudo.");
+        // Spelled out, because root doesn't look where amux is installed.
+        let amux = std::env::current_exe()?;
+        bail!(
+            "This needs root. Run: sudo {} setup sandboxes",
+            amux.display()
+        );
     }
     if !Path::new("/run/systemd/system").exists() {
         bail!("Sandboxes need a server that runs systemd.");
@@ -88,16 +94,18 @@ pub fn check() -> Result<Found> {
         );
     }
     let memory = fs::read_to_string("/proc/meminfo")?;
-    let available = memory
-        .lines()
-        .find_map(|line| line.strip_prefix("MemAvailable:"))
-        .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
-        .context("how much memory is free")?;
+    let of = |name: &str| {
+        let line = memory.lines().find_map(|line| line.strip_prefix(name));
+        line.and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+            .context("how much memory there is")
+    };
+    let (available, all_memory_mib) = (of("MemAvailable:")?, of("MemTotal:")? / 1024);
     let free_disk = free_space(Path::new("/var/lib"))?;
     if Path::new(ROOT).join("config.json").exists() {
         let config = Config::read(Path::new(ROOT))?;
         return Ok(Found {
             free_memory_mib: available / 1024,
+            all_memory_mib,
             free_disk,
             memory_mib: config.memory_mib,
             disk_bytes: config.disk_bytes,
@@ -119,6 +127,7 @@ pub fn check() -> Result<Found> {
     }
     Ok(Found {
         free_memory_mib: available / 1024,
+        all_memory_mib,
         free_disk,
         memory_mib,
         disk_bytes,
@@ -141,7 +150,10 @@ pub struct Choices {
 pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     let root = Path::new(ROOT);
     said("Installing what it needs");
-    install_programs()?;
+    fs::create_dir_all(root)?;
+    set_mode(root, 0o711)?;
+    let clones = can_clone(root)?;
+    install_programs(clones)?;
     if command("id", &["-u", VM_USER]).is_err() {
         let shell = if Path::new("/usr/sbin/nologin").exists() {
             "/usr/sbin/nologin"
@@ -166,11 +178,9 @@ pub async fn turn_on(choices: &Choices, said: impl Fn(&str)) -> Result<()> {
     fetch_firecracker().await?;
     let _ = command("restorecon", &["-R", PROGRAMS]);
 
-    fs::create_dir_all(root)?;
-    set_mode(root, 0o711)?;
     if !root.join("config.json").exists() {
         said("Setting room aside");
-        let leave_free = if can_clone(root)? {
+        let leave_free = if clones {
             fs::create_dir_all(root.join("store"))?;
             free_space(root)?.saturating_sub(choices.disk_bytes)
         } else {
@@ -262,7 +272,8 @@ pub fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 }
 
 /// Installs the few programs this runs that a small system may be without.
-fn install_programs() -> Result<()> {
+/// XFS is only for a server whose own filesystem can't clone files.
+fn install_programs(clones: bool) -> Result<()> {
     let needed = [
         ("ip", "iproute2", "iproute"),
         ("nft", "nftables", "nftables"),
@@ -273,6 +284,7 @@ fn install_programs() -> Result<()> {
     ];
     let missing: Vec<_> = needed
         .iter()
+        .filter(|(program, ..)| !(clones && *program == "mkfs.xfs"))
         .filter(|(program, ..)| command("sh", &["-c", &format!("command -v {program}")]).is_err())
         .collect();
     if missing.is_empty() {
@@ -296,7 +308,14 @@ fn install_programs() -> Result<()> {
         let names: Vec<_> = common().collect();
         bail!("Install these, then run this again: {}", names.join(", "));
     };
-    command(program, &[start, &names].concat())?;
+    let installed = command(program, &[start, &names].concat());
+    if program == "pacman" {
+        // Fetching only a new list and then one package is what Arch asks
+        // people never to do.
+        installed.context("Update this system with pacman -Syu, then run this again")?;
+    } else {
+        installed?;
+    }
     Ok(())
 }
 

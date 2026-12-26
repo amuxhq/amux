@@ -357,7 +357,14 @@ impl Service {
             })
             .collect();
         let files: Vec<Asleep> = asleep.iter().map(|(_, file)| *file).collect();
-        match vm_core::admit(limits, awake, &files, self.free()?, size.memory_mib.into()) {
+        match vm_core::admit(
+            limits,
+            awake,
+            host::memory_for_machines()?,
+            &files,
+            self.free()?,
+            size.memory_mib.into(),
+        ) {
             Admission::Go => Ok(()),
             Admission::Drop(which) => {
                 for at in which {
@@ -377,6 +384,11 @@ impl Service {
                  another sleeps.",
                 config.memory_mib.div_ceil(1024)
             ))),
+            Admission::Wait(Full::Server) => Err(Failed::Full(
+                "This server's memory is in use by its other programs. This starts when \
+                 there is room."
+                    .into(),
+            )),
             Admission::Wait(Full::Disk) => Err(Failed::Full(format!(
                 "Your sandboxes have used {} of {} GB on this server's disk. This starts when \
                  another is deleted.",

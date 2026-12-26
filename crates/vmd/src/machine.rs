@@ -27,8 +27,9 @@ use vm_core::{Answer, Memory, Process, Seen, Step, Want};
 use crate::host::Place;
 use crate::{firecracker, guest};
 
-/// A machine that was loaded answers at once or not at all.
-const WAKES_WITHIN: Duration = Duration::from_secs(10);
+/// A machine that was loaded answers in under a second, unless a busy server
+/// or a slow disk is late with its memory. Giving up costs its programs.
+const WAKES_WITHIN: Duration = Duration::from_secs(30);
 /// A disk to check, or a server busy with others, makes a start slow.
 const STARTS_WITHIN: Duration = Duration::from_secs(120);
 

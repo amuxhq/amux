@@ -1476,16 +1476,21 @@ CRATES = {
         "deps": [
             "//crates/sandbox-core:sandbox-core",
             "//crates/sandbox-providers:sandbox-providers",
+            "//crates/tls:tls",
             "//third-party/rust:async-trait",
+            "//third-party/rust:http-body-util",
+            "//third-party/rust:hyper",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
             "//third-party/rust:tokio"
         ],
         "when": {},
         "optional": {},
         "dev": [
-            "//third-party/rust:http-body-util",
-            "//third-party/rust:hyper",
-            "//third-party/rust:hyper-util",
-            "//third-party/rust:serde_json",
+            "//third-party/rust:base64",
+            "//third-party/rust:jiff",
             "//third-party/rust:tempfile"
         ]
     },
@@ -1520,7 +1525,9 @@ CRATES = {
             "//third-party/rust:reqwest",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
-            "//third-party/rust:tonic"
+            "//third-party/rust:sha2",
+            "//third-party/rust:tonic",
+            "//third-party/rust:uuid"
         ],
         "when": {},
         "optional": {},

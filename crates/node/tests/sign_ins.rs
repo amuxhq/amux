@@ -5,12 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
-use node::{Daemon, Edge, Launch, ProfileRuntime, Role};
+use node::{Daemon, Launch, ProfileRuntime};
 use prost::Message as _;
 use provider_fakes::dispatch::{self, Plan};
-use provider_fakes::sign_in::{
-    CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, Vendor, claude_token, codex_pass,
-};
+use provider_fakes::sign_in::{CLAUDE_CODE, Vendor, claude_token, codex_pass};
 use support::synthetic::quiet_launch;
 use support::*;
 use tokio::sync::mpsc;
@@ -30,7 +28,6 @@ struct Device {
     vendor: Vendor,
     daemon: Daemon,
     runtime: Arc<ProfileRuntime>,
-    edge: Arc<Edge>,
 }
 
 impl Device {
@@ -56,13 +53,11 @@ impl Device {
             .await
             .unwrap();
         let runtime = runtime(&daemon, &install);
-        let edge = runtime.edge().unwrap();
         Device {
             install,
             vendor,
             daemon,
             runtime,
-            edge,
         }
     }
 
@@ -79,10 +74,9 @@ impl Device {
             install: _install,
             daemon,
             runtime,
-            edge,
             ..
         } = self;
-        drop((runtime, edge));
+        drop(runtime);
         daemon.shutdown().await.unwrap();
     }
 }

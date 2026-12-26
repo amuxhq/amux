@@ -84,7 +84,9 @@ def pack(certificate: Path, to: Path) -> None:
 
 
 def run(real: Path, story: str) -> int:
-    certificate = json.loads(real.read_text())["relay_ca"]
+    named = json.loads(real.read_text())
+    certificate = named["relay_ca"]
+    waits = named.get("asleep_secs", 0) + named.get("works_secs", 0)
     # The runner's own limit is for a machine that is a folder.
     command = subprocess.run(
         [BUCK2, "run", "//crates/net-harness:integration", "--emit-shell"]
@@ -95,7 +97,7 @@ def run(real: Path, story: str) -> int:
         text=True,
     ).stdout
     words = shlex.split(command)
-    words[words.index("--slow") + 1] = str(STORY_SECS)
+    words[words.index("--slow") + 1] = str(STORY_SECS + waits)
     words[words.index("--terminate-after") + 1] = "1"
     env = os.environ | {
         "AMUX_TEST_SANDBOXES": str(real.resolve()),

@@ -312,10 +312,7 @@ mod tests {
             let entry = list.change(&name, Some(sandbox.encode_to_vec()), 1_000, [1; 16]);
             list.take(name, entry.unwrap().unwrap());
         }
-        assert_eq!(
-            left_behind(&list, 1_000 + LEFT_AFTER - 1),
-            [HostId::nil(); 0]
-        );
+        assert!(left_behind(&list, 1_000 + LEFT_AFTER - 1).is_empty());
         assert_eq!(left_behind(&list, 1_000 + LEFT_AFTER), [signs_in]);
     }
 }

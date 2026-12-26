@@ -5,16 +5,17 @@ use std::time::Duration;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use reqwest::{Client, Method, RequestBuilder, StatusCode};
+use reqwest::{Client, Method, RequestBuilder};
 use sandbox_core::provider::{
     Account, CopyName, CopyRef, Facts, From, Listing, Machine, MachineName, MachineRef, Power,
     ProviderError, RunOutput, SavedCopy, Size,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::SandboxProvider;
+use crate::http::{self, ANSWERS_WITHIN, MOST_PAGES, Refused, busy, ms};
 
 const API: &str = "https://boat.dev/api/v1";
 
@@ -49,9 +50,6 @@ const COPY: &str = "amux-copy";
 
 /// The longest boat lets one command run.
 const RUN_WITHIN: u64 = 600;
-const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
-/// Two hundred machines on each: more is an answer that never ends.
-const MOST_PAGES: usize = 100;
 
 const fn size(cpus: u32, memory_gb: u32) -> Size {
     Size { cpus, memory_gb }
@@ -71,12 +69,8 @@ impl Boat {
 
     /// One that answers somewhere else, as a test's does.
     pub fn at(api: &str, key: &str) -> Self {
-        let http = tls::https()
-            .connect_timeout(Duration::from_secs(15))
-            .build()
-            .expect("an HTTPS client of these settings");
         Boat {
-            http,
+            http: http::client(),
             api: api.to_owned(),
             key: key.to_owned(),
         }
@@ -91,7 +85,7 @@ impl Boat {
 
     async fn info(&self, id: &str) -> Result<Sandbox, ProviderError> {
         let asked = self.ask(Method::GET, &format!("sandboxes/{id}"));
-        let one: One = answer(asked).await.map_err(Refused::error)?;
+        let one: One = answer(asked).await.map_err(error)?;
         Ok(one.sandbox)
     }
 
@@ -107,7 +101,7 @@ impl Boat {
             if let Some(cursor) = &cursor {
                 asked = asked.query(&[("cursor", cursor)]);
             }
-            let page: Page = answer(asked).await.map_err(Refused::error)?;
+            let page: Page = answer(asked).await.map_err(error)?;
             all.extend(page.sandboxes.into_iter().filter(Sandbox::exists));
             cursor = page.page_info.next_cursor;
             if !page.page_info.has_more {
@@ -131,14 +125,14 @@ impl Boat {
         let asked = self
             .ask(Method::POST, &format!("sandboxes/{id}/stop"))
             .json(&json!({"exact": true}));
-        done(asked).await.map_err(Refused::error)
+        done(asked).await.map_err(error)
     }
 
     async fn erase(&self, id: &str) -> Result<(), ProviderError> {
         let asked = self
             .ask(Method::DELETE, &format!("sandboxes/{id}"))
             .header("X-Ascii-Confirm-Delete", id);
-        match done(asked).await.map_err(Refused::error) {
+        match done(asked).await.map_err(error) {
             Err(ProviderError::Gone) => Ok(()),
             other => other,
         }
@@ -249,102 +243,46 @@ struct Ran {
     timed_out: bool,
 }
 
-/// An answer that was no success. `code` is boat's own word, and empty where
-/// something else on the way answered.
-struct Refused {
-    status: StatusCode,
-    code: String,
-    said: String,
-    retry_after: Option<Duration>,
+/// boat's own word for why it refused; empty where something else on the way
+/// answered.
+fn code(refused: &Refused) -> &str {
+    refused.text("code")
 }
 
-impl Refused {
-    fn new(status: StatusCode, header: Option<u64>, body: &[u8]) -> Self {
-        let body: Value = serde_json::from_slice(body).unwrap_or_default();
-        let text = |field: &str| body[field].as_str().unwrap_or_default().to_owned();
-        let within = [
-            &body["error"]["details"]["retryAfter"],
-            &body["retryAfterSeconds"],
-        ];
-        let seconds = header.or_else(|| within.iter().find_map(|seconds| seconds.as_u64()));
-        let mut said = text("message");
-        if said.is_empty() {
-            said = format!("boat answered {status}");
-        }
-        Refused {
-            status,
-            code: text("code"),
-            said,
-            retry_after: seconds.map(Duration::from_secs),
-        }
+fn error(refused: Refused) -> ProviderError {
+    let mut said = refused.text("message").to_owned();
+    if said.is_empty() {
+        said.clone_from(&refused.otherwise);
     }
-
-    fn error(self) -> ProviderError {
-        let said = self.said;
-        match (self.status.as_u16(), self.code.as_str()) {
-            // The second is a key made for something narrower.
-            (401, _) | (403, "api_key_action_forbidden" | "api_key_sandbox_forbidden") => {
-                ProviderError::SignIn { said }
-            }
-            (402 | 403, code) if !code.is_empty() => ProviderError::Plan { said },
-            (_, "trial_auto_stop_required" | "trial_compute_limit_reached" | "type_too_small") => {
-                ProviderError::Plan { said }
-            }
-            (429, "limit_reached" | "member_limit_reached") => ProviderError::TooManyAwake { said },
-            (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
-            _ => ProviderError::Busy {
-                retry_after: self.retry_after,
-                said,
-            },
+    match (refused.status, code(&refused)) {
+        // The second is a key made for something narrower.
+        (401, _) | (403, "api_key_action_forbidden" | "api_key_sandbox_forbidden") => {
+            ProviderError::SignIn { said }
         }
-    }
-}
-
-/// A time as boat writes it, `2026-12-26T05:04:46.097Z`.
-fn ms(time: Option<&str>) -> Option<u64> {
-    let time: jiff::Timestamp = time?.parse().ok()?;
-    time.as_millisecond().try_into().ok()
-}
-
-fn busy(said: impl Into<String>) -> ProviderError {
-    ProviderError::Busy {
-        retry_after: None,
-        said: said.into(),
-    }
-}
-
-/// Sends what is asked, and answers the body of a success.
-async fn sent(asked: RequestBuilder) -> Result<Vec<u8>, Refused> {
-    // An error's address holds the machine's id and never the key.
-    let lost = |error: reqwest::Error| Refused {
-        status: StatusCode::BAD_GATEWAY,
-        code: String::new(),
-        said: format!("boat could not be reached: {}", error.without_url()),
-        retry_after: None,
-    };
-    let answered = asked.send().await.map_err(lost)?;
-    let status = answered.status();
-    let header = answered.headers().get(reqwest::header::RETRY_AFTER);
-    let header = header.and_then(|value| value.to_str().ok()?.parse().ok());
-    let body = answered.bytes().await.map_err(lost)?;
-    match status.is_success() {
-        true => Ok(body.to_vec()),
-        false => Err(Refused::new(status, header, &body)),
+        (402 | 403, code) if !code.is_empty() => ProviderError::Plan { said },
+        (_, "trial_auto_stop_required" | "trial_compute_limit_reached" | "type_too_small") => {
+            ProviderError::Plan { said }
+        }
+        (429, "limit_reached" | "member_limit_reached") => ProviderError::TooManyAwake { said },
+        (404, "not_found") | (409, "snapshot_data_expired") => ProviderError::Gone,
+        _ => {
+            let within = [
+                &refused.body["error"]["details"]["retryAfter"],
+                &refused.body["retryAfterSeconds"],
+            ];
+            let seconds = within.iter().find_map(|seconds| seconds.as_u64());
+            let retry_after = refused.retry_after.or(seconds.map(Duration::from_secs));
+            ProviderError::Busy { retry_after, said }
+        }
     }
 }
 
 async fn done(asked: RequestBuilder) -> Result<(), Refused> {
-    sent(asked).await.map(drop)
+    http::sent("boat", asked).await.map(drop)
 }
 
 async fn answer<T: DeserializeOwned>(asked: RequestBuilder) -> Result<T, Refused> {
-    let body = sent(asked).await?;
-    serde_json::from_slice(&body).map_err(|error| Refused {
-        status: StatusCode::BAD_GATEWAY,
-        code: String::new(),
-        said: format!("boat answered something else than it says it does: {error}"),
-        retry_after: None,
-    })
+    http::answer("boat", asked).await
 }
 
 /// The smallest of boat's machines with the memory asked for.
@@ -377,9 +315,7 @@ impl SandboxProvider for Boat {
     }
 
     async fn check(&self) -> Result<Account, ProviderError> {
-        let me: Me = answer(self.ask(Method::GET, "me"))
-            .await
-            .map_err(Refused::error)?;
+        let me: Me = answer(self.ask(Method::GET, "me")).await.map_err(error)?;
         Ok(Account {
             label: me.user.email.unwrap_or(me.user.login),
         })
@@ -430,11 +366,11 @@ impl SandboxProvider for Boat {
         let made: One = match answer(asked).await {
             Ok(made) => made,
             // Another device asked for it at another size, just now.
-            Err(refused) if refused.code == "idempotency_key_reused" => {
+            Err(refused) if code(&refused) == "idempotency_key_reused" => {
                 let there = self.named(name).await?;
                 return there.ok_or_else(|| busy("it is being made"));
             }
-            Err(refused) => return Err(refused.error()),
+            Err(refused) => return Err(error(refused)),
         };
         if matches!(from, From::Copy(_)) {
             // For whoever looks at boat's own page. Nothing here reads it.
@@ -471,13 +407,13 @@ impl SandboxProvider for Boat {
         match done(asked).await {
             Err(refused)
                 if matches!(
-                    refused.code.as_str(),
+                    code(&refused),
                     "sandbox_running_stop_first" | "sandbox_resuming"
                 ) =>
             {
                 Ok(())
             }
-            other => other.map_err(Refused::error),
+            other => other.map_err(error),
         }
     }
 
@@ -493,7 +429,7 @@ impl SandboxProvider for Boat {
         let asked = self
             .ask(Method::PATCH, &format!("sandboxes/{}", id.0))
             .json(&json!({"ttlSeconds": from_now.as_secs()}));
-        done(asked).await.map_err(Refused::error)
+        done(asked).await.map_err(error)
     }
 
     async fn run(
@@ -515,7 +451,7 @@ impl SandboxProvider for Boat {
             // boat waits up to a minute for a machine that is starting.
             .timeout(ANSWERS_WITHIN + Duration::from_secs(RUN_WITHIN))
             .json(&asked);
-        let ran: Ran = answer(asked).await.map_err(Refused::error)?;
+        let ran: Ran = answer(asked).await.map_err(error)?;
         if ran.timed_out {
             return Err(busy("it took longer than boat waits for"));
         }
@@ -536,7 +472,7 @@ impl SandboxProvider for Boat {
         let asked = self
             .ask(Method::PATCH, &format!("sandboxes/{}", id.0))
             .json(&json!({"name": name.0, "labels": {OURS: "1", COPY: name.0}}));
-        done(asked).await.map_err(Refused::error)?;
+        done(asked).await.map_err(error)?;
         self.stop_whole(&id.0).await?;
         Ok(SavedCopy {
             id: CopyRef(id.0.clone()),

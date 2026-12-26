@@ -16,6 +16,7 @@ load("@toolchains//:nix.bzl", "nix_toolchain")
         "journeys/manifest.json",
         "justfile",
         "sandbox/image.txt",
+        "sandbox/install.sh",
         "tests/stories.json",
     ]
 ]

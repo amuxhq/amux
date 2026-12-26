@@ -9,11 +9,13 @@ use net_harness::{
 };
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Script, Step};
-use provider_fakes::sign_in::{CLAUDE_CODE, DEVICE_CODE, claude_token, codex_pass};
+use provider_fakes::sign_in::{
+    CLAUDE_CODE, DEVICE_CODE, NEW_GITHUB_TOKEN, claude_token, codex_pass,
+};
 use sandbox_core::provider::{Facts, Machine, Power, ProviderError};
 use sandbox_fakes::rules::{Fault, Traits, Verb};
 use sandbox_providers::SandboxProvider;
-use support::ground::{Ground, OnBoat, Real};
+use support::ground::{Ground, OnReal, Real};
 use support::*;
 use uuid::Uuid;
 use wire::program_sign_in_card::State as Card;
@@ -188,9 +190,9 @@ impl World {
                     ..Script::default()
                 };
                 let forgets = traits.facts.memory.is_some();
-                let boat = OnBoat::new(real, script, REAL_IDLE, forgets);
-                mark.clone_from(&boat.mark);
-                Ground::Boat(Arc::new(boat))
+                let machines = OnReal::new(real, script, REAL_IDLE, forgets);
+                mark.clone_from(&machines.mark);
+                Ground::Real(Arc::new(machines))
             }
         };
         *slot.lock().unwrap() = Some(ground.provider());
@@ -476,6 +478,7 @@ async fn a_task_is_done_in_a_sandbox_which_sleeps_and_wakes_for_the_next_message
     drop(runtime);
     let generation = world.generation("desk").await;
     world.until_power(Power::Asleep).await;
+    tokio::time::sleep(world.ground.asleep()).await;
     world.send("desk", "Close it.").await.unwrap();
     world.until_says("desk", "It is closed.").await;
     assert_eq!(world.generation("desk").await, generation);
@@ -509,6 +512,42 @@ async fn an_agent_started_with_no_message_waits_for_its_first() {
     );
     world.send("desk", "Open the shop.").await.unwrap();
     world.until_says("desk", OPENED).await;
+    world.end().await;
+}
+
+/// The provider stops a machine at its limit whatever it is doing. A device
+/// moves the limit on while a turn runs, and starts the machine again where
+/// the provider does not let it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_longer_than_a_machine_may_run_is_finished() {
+    let quick = quick();
+    let traits = Traits {
+        facts: Facts {
+            deadline: Some(Duration::from_secs(14)),
+            sleeps_itself: None,
+            stays_awake: None,
+            ..quick.facts
+        },
+        ..quick
+    };
+    let works = match Real::asked_for() {
+        Some(real) => Duration::from_secs(real.works_secs),
+        None => Duration::from_secs(17),
+    };
+    let steps = vec![
+        text("The paint has to dry."),
+        Step::Pause {
+            ms: works.as_millis() as u64,
+        },
+        text(OPENED),
+        Step::TurnEnd,
+    ];
+    let world = World::new(&["desk"], traits, steps).await;
+    world.start("desk").await;
+    world.until_says("desk", "The paint has to dry.").await;
+    tokio::time::sleep(works).await;
+    world.until_says("desk", OPENED).await;
+    assert_eq!(world.machines().await.len(), 1);
     world.end().await;
 }
 
@@ -1243,6 +1282,13 @@ async fn a_phone_signs_programs_in_with_no_computer() {
     let codex = kept("codex").unwrap();
     assert_eq!(codex.secret, pass);
     assert!(codex.renewed_by_host_id.is_empty());
+    gone().await.unwrap();
+
+    let mut github = SigningIn::begin(&world, "github").await;
+    let page = github.card().await;
+    assert!(matches!(&page, Card::Page(page) if page.code == DEVICE_CODE));
+    assert_eq!(github.card_after(&page).await, Card::Done(true));
+    assert_eq!(kept("github").unwrap().secret, NEW_GITHUB_TOKEN);
     gone().await.unwrap();
 
     let mut claude = SigningIn::begin(&world, "claude").await;

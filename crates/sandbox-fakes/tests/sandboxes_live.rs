@@ -21,7 +21,7 @@ fn open(provider: &str, key: &str, through: Option<&str>) -> Option<Arc<dyn Sand
         ("boat", Some(at)) => Arc::new(Boat::at(&format!("{at}/api/v1"), key)),
         ("e2b", None) => Arc::new(E2b::new(key)),
         ("e2b", Some(at)) => Arc::new(E2b::at(at, at, key)),
-        #[cfg(unix)]
+        #[cfg(unix)] // out of scope on Windows: holding sandboxes
         ("server", None) => sandbox_fakes::own_server::at(key),
         ("sprites", None) => Arc::new(Sprites::new(key)),
         ("sprites", Some(at)) => Arc::new(Sprites::at(&format!("{at}/v1"), key)),

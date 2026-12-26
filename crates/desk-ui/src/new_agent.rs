@@ -127,10 +127,10 @@ fn notes(page: &NewAgentView, device: Option<&str>) -> El<Do> {
         },
     );
     let stands = said::stands(page, device).into_iter().map(quiet);
-    let all = [once]
-        .into_iter()
-        .chain(stands)
-        .chain([sandbox_first(page)]);
+    let all = [once].into_iter().chain(stands).chain([
+        sandbox_first(page),
+        maybe(page.notice.as_ref(), notice_card),
+    ]);
     column(all.collect::<Vec<_>>()).gap(6.0)
 }
 
@@ -309,9 +309,7 @@ fn start_points(profile: &ByteKey, from: &StartFromView, keys: Option<&KeysWante
     }
     rows.extend(from.typed.iter().map(line));
     let quiet = |said: String| words(span(said, SMALL, SECONDARY)).pad_xy(8.0, 6.0);
-    if from.looking {
-        rows.push(quiet("Looking for branches…".to_owned()));
-    }
+    rows.extend(from.looking.clone().map(quiet));
     rows.extend(from.said.clone().map(quiet));
     let rows = scroll("start points", column(rows).pad(6.0)).most_height(340.0);
     let panel = column([search, line_across(), rows]);
@@ -328,7 +326,7 @@ fn sandbox_first(page: &NewAgentView) -> El<Do> {
         let offers = sandbox.offers.iter().map(crate::sandboxes::provider_offer);
         return column([title.pad_xy(2.0, 0.0), card(offers)]).gap(8.0);
     }
-    let first = maybe(sandbox.first.as_ref(), |first| {
+    maybe(sandbox.first.as_ref(), |first| {
         let said = with_code(&first.words);
         let ticks = first.env.iter().map(|file| {
             let more = file.said.as_deref().unwrap_or_default();
@@ -347,8 +345,7 @@ fn sandbox_first(page: &NewAgentView) -> El<Do> {
             .fill(CARD)
             .border(1.0, LINE)
             .round(CARD_CORNER)
-    });
-    column([first, maybe(sandbox.notice.as_ref(), notice_card)]).gap(8.0)
+    })
 }
 
 /// The folder it works in, and on which device.

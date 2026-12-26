@@ -22,7 +22,7 @@ pub struct Needs {
 impl Needs {
     pub(crate) fn of_new_agent(page: &NewAgentView) -> Self {
         let Some(sandbox) = &page.sandbox else {
-            return Self::default();
+            return Self::of_notice(page.notice.as_ref());
         };
         Self {
             asks: sandbox.asks.clone(),
@@ -31,7 +31,7 @@ impl Needs {
                 None => Vec::new(),
             },
             first: sandbox.first.clone(),
-            notice: sandbox.notice.clone(),
+            notice: page.notice.clone(),
             on: None,
         }
     }

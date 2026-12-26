@@ -266,7 +266,8 @@ impl NewAgent {
         told: &Told,
     ) -> Result<(), Why> {
         let page = &self.page;
-        let sandbox = self.place(profile, told) == RunsIn::NewSandbox;
+        let place = self.place(profile, told);
+        let sandbox = place == RunsIn::NewSandbox;
         if !sandbox {
             let host = self.host(profile, told).ok_or(Why::NoDevice)?;
             if !host.reachable() {
@@ -283,6 +284,9 @@ impl NewAgent {
             self.may_start_sandbox(profile, told)?;
         } else if page.folder.is_none() {
             return Err(Why::NoFolder);
+        }
+        if place != RunsIn::Folder {
+            self.may_run_its_code()?;
         }
         if let Err(problem) = page.called() {
             return Err(Why::NotAName(problem));

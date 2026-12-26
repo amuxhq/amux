@@ -231,7 +231,7 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             _ => None,
         });
     }
-    let quiet = flyover.looking.then(|| "Looking for branches…".to_owned());
+    let quiet = flyover.looking.clone();
     for said in quiet.into_iter().chain(flyover.said.clone()) {
         for part in text::wrap(&said, room.saturating_sub(8).clamp(8, 60)) {
             let mut line = Line::from(Span::raw("  "));
@@ -240,7 +240,7 @@ pub(super) fn draw(face: &Face, flyover: &Flyover, room: usize, theme: Theme) ->
             clicks.push(None);
         }
     }
-    if flyover.choices.is_empty() && flyover.of != Setting::Name && !flyover.looking {
+    if flyover.choices.is_empty() && flyover.of != Setting::Name && flyover.looking.is_none() {
         let mut none = Line::from(Span::raw("  "));
         push(&mut none, "nothing matches", theme.faint(), wide);
         rows.push(none);

@@ -9793,16 +9793,18 @@ impl ::prost::Name for ListStartPointsRequest {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListStartPointsResponse {
-    /// Empty when `origin` names none.
+    /// Empty when it is not known.
     #[prost(string, tag = "1")]
     pub default_branch: ::prost::alloc::string::String,
-    /// Newest work first, without the default branch.
+    /// Newest work first, without the default branch. The most recent few
+    /// hundred: another can be named all the same.
     #[prost(message, repeated, tag = "2")]
     pub branches: ::prost::alloc::vec::Vec<StartBranch>,
-    /// Newest first.
+    /// Newest first, the most recent thirty.
     #[prost(message, repeated, tag = "3")]
     pub pull_requests: ::prost::alloc::vec::Vec<StartPullRequest>,
-    /// Why pull requests could not be listed, in a person's words.
+    /// Why pull requests could not be listed, in a person's words; and
+    /// branches, where the host has no checkout to know them from.
     #[prost(string, optional, tag = "4")]
     pub no_pull_requests: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -9827,6 +9829,9 @@ pub struct StartBranch {
     /// without them.
     #[prost(uint32, tag = "3")]
     pub unpushed_commits: u32,
+    /// `origin` has no such branch, so a sandbox cannot start from it.
+    #[prost(bool, tag = "4")]
+    pub only_here: bool,
 }
 impl ::prost::Name for StartBranch {
     const NAME: &'static str = "StartBranch";
@@ -9850,6 +9855,8 @@ pub struct StartPullRequest {
     /// written by someone who cannot push to this one.
     #[prost(bool, tag = "4")]
     pub from_outside: bool,
+    /// Zero, and none failing, where GitHub did not say: it tells of checks
+    /// only when signed in to.
     #[prost(uint32, tag = "5")]
     pub comments: u32,
     #[prost(bool, tag = "6")]
@@ -10343,13 +10350,15 @@ pub mod host_service_client {
             self.inner.unary(req, path, codec).await
         }
         /// Where new work in a repository can start: its branches and its open pull
-        /// requests, as `origin` has them now. Read over the network, so it may
-        /// take a second. A person's to ask, refused to an agent.
+        /// requests. A host with a checkout says at once what that knows; then,
+        /// within seconds, every host says what GitHub has too, or why it could not
+        /// be asked, and the stream ends. Each message replaces the one before. A
+        /// person's to ask, refused to an agent.
         pub async fn list_start_points(
             &mut self,
             request: impl tonic::IntoRequest<super::ListStartPointsRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ListStartPointsResponse>,
+            tonic::Response<tonic::codec::Streaming<super::ListStartPointsResponse>>,
             tonic::Status,
         > {
             self.inner
@@ -10367,7 +10376,7 @@ pub mod host_service_client {
             let mut req = request.into_request();
             req.extensions_mut()
                 .insert(GrpcMethod::new("amux.v1.HostService", "ListStartPoints"));
-            self.inner.unary(req, path, codec).await
+            self.inner.server_streaming(req, path, codec).await
         }
     }
 }
@@ -10447,14 +10456,22 @@ pub mod host_service_server {
             tonic::Response<super::RemoveFolderResponse>,
             tonic::Status,
         >;
+        /// Server streaming response type for the ListStartPoints method.
+        type ListStartPointsStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::ListStartPointsResponse, tonic::Status>,
+            >
+            + std::marker::Send
+            + 'static;
         /// Where new work in a repository can start: its branches and its open pull
-        /// requests, as `origin` has them now. Read over the network, so it may
-        /// take a second. A person's to ask, refused to an agent.
+        /// requests. A host with a checkout says at once what that knows; then,
+        /// within seconds, every host says what GitHub has too, or why it could not
+        /// be asked, and the stream ends. Each message replaces the one before. A
+        /// person's to ask, refused to an agent.
         async fn list_start_points(
             &self,
             request: tonic::Request<super::ListStartPointsRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::ListStartPointsResponse>,
+            tonic::Response<Self::ListStartPointsStream>,
             tonic::Status,
         >;
     }
@@ -10809,11 +10826,13 @@ pub mod host_service_server {
                     struct ListStartPointsSvc<T: HostService>(pub Arc<T>);
                     impl<
                         T: HostService,
-                    > tonic::server::UnaryService<super::ListStartPointsRequest>
-                    for ListStartPointsSvc<T> {
+                    > tonic::server::ServerStreamingService<
+                        super::ListStartPointsRequest,
+                    > for ListStartPointsSvc<T> {
                         type Response = super::ListStartPointsResponse;
+                        type ResponseStream = T::ListStartPointsStream;
                         type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
+                            tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
@@ -10844,7 +10863,7 @@ pub mod host_service_server {
                                 max_decoding_message_size,
                                 max_encoding_message_size,
                             );
-                        let res = grpc.unary(method, req).await;
+                        let res = grpc.server_streaming(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)

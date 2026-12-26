@@ -71,6 +71,7 @@ pub mod shared;
 pub mod sign_in;
 mod spec;
 mod ssh_machines;
+mod start_points;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;

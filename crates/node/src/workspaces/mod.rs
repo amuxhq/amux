@@ -550,7 +550,7 @@ fn no_branch(name: &str, fetched: Result<(), String>) -> String {
 
 /// The repository's default branch: `origin`'s, else `main` or `master`,
 /// whichever there is.
-fn default_branch(repository: &Path) -> Option<String> {
+pub(crate) fn default_branch(repository: &Path) -> Option<String> {
     let origin = [
         "symbolic-ref",
         "--quiet",
